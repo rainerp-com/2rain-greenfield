@@ -299,6 +299,24 @@ test(
             if (said !== 'succeeded')
               no.push(`${sayWay(way)}\n    “${act.label}”: ${said}`);
           }
+          // A person has one clock: the next way begins with none that runs.
+          for (const [record, entityId] of new Map(
+            way.map((step) => [step.record, step.entityId]),
+          )) {
+            const { rows } = await at.pool.query(
+              `SELECT FROM platform.time_entry_heads WHERE state = 'open' AND record_id = $1`,
+              [records.get(record)],
+            );
+            const type = entityId.split('custom_')[1]!;
+            if (rows.length)
+              assert.equal(
+                await press(
+                  operation(`${type}_clock_out`),
+                  records.get(record)!,
+                ),
+                'succeeded',
+              );
+          }
         }
         t.diagnostic(
           `${String(ways.length)} ways, ${String(steps)} steps, ${String(no.length)} refused`,

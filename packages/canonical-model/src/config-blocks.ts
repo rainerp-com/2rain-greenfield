@@ -21,9 +21,9 @@ import {
 } from './config-blocks-checks.js';
 import { runNeeds, statedMake } from './config-blocks-flow.js';
 import { inBooks, statedTakeBack } from './config-blocks-stock-books.js';
-import { rolesWith, statedGoodsAct } from './config-blocks-goods.js';
+import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedLedgerAct } from './config-blocks-ledger.js';
-import { statedLinesAct } from './config-blocks-lines.js';
+import { statedLinesAct, writtenByTakes } from './config-blocks-lines.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import './config-blocks-alone.js';
 import './config-blocks-found.js';
@@ -48,6 +48,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { documentSendPermission } from './documents.js';
 import { ownLineRoles } from './own-lines.js';
 import {
   active,
@@ -61,8 +62,8 @@ import {
 } from './record-fact.js';
 import type { MoveConditionDefinition } from './move-condition.js';
 import {
-  choiceOfRecordMark,
   sharedRecordPermissionId,
+  STOCK_COST_UNSEEN_PERMISSION_ID,
 } from './role-choices.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { operandsOf } from './config-condition.js';
@@ -433,6 +434,7 @@ registerConfigBlock({
       const of = target(r.sourceEntity);
       links.set(of, [...(links.get(of) ?? []), r]);
     }
+    const written = writtenByTakes(design);
     const acts: Act[] = [];
     for (const op of live(design, 'operations')) {
       const { kind } = effectOf(op) as { kind: string };
@@ -447,6 +449,8 @@ registerConfigBlock({
         continue;
       const entityId = target(effectOf(op).entity);
       if (!entities.has(entityId)) continue;
+      // A button of an engine writes these, and nobody by hand.
+      if (kind !== 'archiveRecordEffect' && written.has(entityId)) continue;
       const making = kind === 'createRecordEffect';
       const editing = kind === 'updateRecordEffect';
       const machine = machineOf(design, entityId);
@@ -1160,14 +1164,14 @@ registerConfigBlock({
             // `withTick`: where goods move, the tick of a role that opens such a
             // record stands in for the right to read it, and so does the one
             // for not seeing what goods cost.
-            const tick = op.documentPosting
-              ? (choiceOfRecordMark(sharedRecordPermissionId(one) ?? '') ??
-                (unseen.includes(one) ? 'takeStock' : null))
+            const mark = op.documentPosting
+              ? (sharedRecordPermissionId(one) ??
+                (unseen.includes(one) ? STOCK_COST_UNSEEN_PERMISSION_ID : null))
               : null;
             return {
               permissionId: target(readOf(design, one)?.permission),
               to: 'read',
-              ...(tick === null ? {} : { or: rolesWith(design, tick) }),
+              ...(mark === null ? {} : { or: [mark] }),
             };
           }),
         );
@@ -2505,13 +2509,16 @@ registerConfigBlock({
   },
   reads: {
     documentEmails: `entityId templateId customerRelationId
-      final(operationId stateIds)`,
-    openItems: `entityId issue(operationId) states(open partiallySettled settled)`,
-    staffRoles: 'roleKey choices=sendPapers',
+      final(stateIds)`,
+    openItems: 'entityId states(open partiallySettled settled)',
+    staffRoles: 'choices=sendPapers',
   },
   quiet: {
     'what the paper and its reminders say': {
       documentEmails: 'subject words reminders(days subject words)',
+    },
+    'the action that makes it final: its stages say when that is': {
+      documentEmails: 'final(operationId)',
     },
   },
   open: {
@@ -2520,13 +2527,7 @@ registerConfigBlock({
   states: (design): Statement => ({
     acts: rows(design, 'documentEmails').map((one): Act => {
       const entityId = String(one.entityId);
-      const issue = live(design, 'openItems').find(
-        (item) => item.entityId === entityId,
-      )?.issue as Json | undefined;
       const final = one.final as Json | undefined;
-      const op = live(design, 'operations').find(
-        (o) => o.operationId === (final?.operationId ?? issue?.operationId),
-      );
       const states = live(design, 'openItems').find(
         (item) => item.entityId === entityId,
       )?.states as Json | undefined;
@@ -2542,17 +2543,14 @@ registerConfigBlock({
         block: 'sent paper',
         label: 'Send by email',
         entityId,
+        // A role sends papers only by a tick of its own, which takes no other
+        // right (`document_email_stored`, 0379), but to see the paper.
         by: {
-          ...(op
-            ? person(design, op, narrowings(design))
-            : { kind: 'person', rights: [] }),
-          // A role sends papers only by a tick of its own.
-          notRoles: rows(design, 'staffRoles')
-            .filter(
-              ({ choices }) =>
-                !(choices as string[] | undefined)?.includes('sendPapers'),
-            )
-            .map(({ roleKey }) => String(roleKey)),
+          kind: 'person',
+          rights: rightsOf(
+            [documentSendPermission(entityId), 'press'],
+            [target(readOf(design, entityId)?.permission), 'read'],
+          ),
         },
         ...(from ? { from } : {}),
         shows: [],

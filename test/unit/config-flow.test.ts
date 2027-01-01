@@ -367,6 +367,13 @@ test('a button that undoes a press: what it calls off, and by whom; only what th
       .find((way) => way.at(-1) === 'Undo papers'),
     ['New Lamp lease', 'New Parts', 'Write papers', 'Undo papers'],
   );
+  assert.deepEqual(
+    checkConfig(design, READY)
+      .ways.get(entity('lamp_loan'))!
+      .map((way) => way.map(({ act }) => act.label))
+      .find((way) => way.at(-1) === 'Undo it'),
+    ['New Lamp loan', 'Hand over', 'Undo it'],
+  );
 });
 
 test('planted faults: nothing calls off what a press made any more, and lines nobody may edit', () => {

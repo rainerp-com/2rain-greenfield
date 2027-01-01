@@ -70,7 +70,7 @@ function deskOf(
   const draft = (does: string, input: Values, who: Run = driver.owner()) =>
     driver.invoke(who, operation(does), input, false);
   return {
-    ...{ driver, make, met, told, books: booksOf(world) },
+    ...{ driver, make, met, told, books: booksOf(world), world, design: made },
     papers: {
       ...papers,
       /** Those of a type that name this record. */

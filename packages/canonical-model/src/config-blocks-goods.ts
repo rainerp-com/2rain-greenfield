@@ -86,13 +86,6 @@ const insideOf = (numbered: boolean): Inside => ({
   answers: [{ chosen: {} }],
 });
 const FAMILIES = Object.values(costInputs.sources).map(({ family }) => family);
-/** The roles with this tick. */
-export const rolesWith = (design: unknown, tick: string): readonly string[] =>
-  rows(design, 'staffRoles')
-    .filter(({ choices }) =>
-      (choices as readonly string[] | undefined)?.includes(tick),
-    )
-    .map(({ roleKey }) => String(roleKey));
 /** What says what goods cost (`costReads`): whoever moves goods at a cost has to
  * be able to read all of it. The tick “without seeing the cost” stands in only
  * where goods go out or are put back (K:4094, `config-blocks-lines.ts`). */

@@ -76,7 +76,9 @@ for (const { name, expect, people, design } of FAULTS)
 test('a role that Customize keeps from an action is named by the key it is stored under', () => {
   const VERSION = '0b0f1c1e-1111-4111-8111-111111111111';
   const act = operation('permit_action_give');
-  const wait = MADE_UP.find(({ name }) => name === 'a move that waits')!;
+  const wait = MADE_UP.find(({ name }) =>
+    name.startsWith('a move that waits'),
+  )!;
   const design = designOf(wait.patches());
   const key = 'admin';
   const may = (kept: readonly string[], held = key) =>

@@ -93,13 +93,20 @@ const at = (
               BY_STAGE.has(code) &&
               !acts.get(actId)!.needs.some(({ refusal }) => refusal === code)
             ) {
-              // It is stated by where the act begins, and by no need.
-              const { from } = acts.get(actId)!;
-              const now =
-                (await desk.stage(type, recordId)) ??
-                (await desk.bookingStage(type, does, recordId));
-              if (!from || from.includes(now))
-                no.push(`${actId}, ${what}: it should go from ${now}`);
+              // It is stated by where the act begins, in the stages of its
+              // record or in the row of its role, and by no need.
+              const { from, beside = [] } = acts.get(actId)!;
+              const now = await desk.stage(type, recordId);
+              const booking = await desk
+                .bookingStage(type, does, recordId)
+                .catch(() => `${beside[0]?.row ?? ''} none`);
+              if (
+                !(from && !from.includes(now ?? '')) &&
+                beside.every((one) => one.from?.includes(booking) ?? true)
+              )
+                no.push(
+                  `${actId}, ${what}: it should go from ${now ?? 'there'}, ${booking}`,
+                );
             } else if (
               code !== null &&
               !acts.get(actId)!.needs.some(({ refusal }) => refusal === code)

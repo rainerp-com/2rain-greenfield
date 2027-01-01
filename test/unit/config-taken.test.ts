@@ -92,30 +92,15 @@ test('a slip begins made ready, and its way goes from the record it is for to th
   }
 });
 
-test('a slip that somebody made by hand is never made ready, and that is told', () => {
-  const report = checkConfig(made, ALL);
-  for (const [paper, by] of [
-    ['slip', 'draft_take'],
-    ['return', 'draft_put_back'],
-  ] as const) {
-    const press = operation(`wick_sales_lines_stock_${by}`);
-    const ready = [...together(made).acts.values()].find(
-      ({ actId, entityId }) =>
-        actId.startsWith(`${press} `) &&
-        entityId === entity(`wick_sales_lines_stock_${paper}`) &&
-        actId.endsWith('_ready'),
-    )!;
-    assert.deepEqual(
-      ready.needs.map(({ want }) => want),
-      [{ kind: 'made', by: [press] }],
-    );
+test('nobody is told to write a slip by hand: no page offers it, and it would move nothing', () => {
+  const { acts } = together(made);
+  for (const paper of ['slip', 'return'])
     assert.ok(
-      report.hints.some(
-        ({ kind, subject }) =>
-          kind === 'onlyArchive' && subject === ready.actId,
+      ![...acts.values()].some(
+        ({ makes, entityId }) =>
+          makes && entityId === entity(`wick_sales_lines_stock_${paper}`),
       ),
     );
-  }
 });
 
 test('every act of a slip is there with its own stage, and takes the rights of all it names', () => {

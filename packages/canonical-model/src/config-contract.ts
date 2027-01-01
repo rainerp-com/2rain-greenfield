@@ -175,8 +175,8 @@ export interface Refused extends About {
 export interface ActRight {
   readonly permissionId: string;
   readonly to: 'press' | 'read' | 'inside';
-  /** Or one of these roles, by a tick of its own that stands in for it. A person
-   * may hold the one by this role and the other by that. */
+  /** Any of these stands in for it: the mark that a tick of a role brings. A
+   * person may hold the one by this role and the other by that. */
   readonly or?: readonly string[];
 }
 /** Rights that are asked together, each once. Asked twice, a tick stands in only
@@ -189,7 +189,7 @@ export const together = (all: readonly ActRight[]): ActRight[] => {
     const or =
       known === undefined
         ? one.or
-        : known.or?.filter((role) => one.or?.includes(role));
+        : known.or?.filter((mark) => one.or?.includes(mark));
     found.set(one.permissionId, {
       permissionId: one.permissionId,
       to: known === undefined || one.to === 'press' ? one.to : known.to,

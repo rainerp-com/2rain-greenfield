@@ -609,14 +609,19 @@ function statedUndo(design: unknown, button: Json): StatedMake {
       one.sourceEntityId === button.sourceEntityId &&
       perLinked === undefined &&
       typeof backLinkRelationId === 'string'
-      ? [{ relationId: backLinkRelationId, entityId: String(entityId) }]
+      ? [
+          {
+            ...{ relationId: backLinkRelationId, entityId: String(entityId) },
+            by: String(one.operationId),
+          },
+        ]
       : [];
   });
-  for (const { relationId, entityId } of linked)
+  for (const { relationId, entityId, by } of linked)
     ask(
       `${label} needs a ${labelOf(design, entityId)} that ${does} made, and that stands where it began`,
       {
-        ...{ kind: 'stage', one: true, madeBy: presses },
+        ...{ kind: 'stage', one: true, madeBy: [by] },
         stateIds: [target(machineOf(design, entityId)?.initialState)],
       },
       `Press ${does} first.`,

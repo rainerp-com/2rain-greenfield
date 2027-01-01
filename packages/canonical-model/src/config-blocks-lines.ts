@@ -13,7 +13,7 @@
  */
 import { billStagesOf } from './bill-stages.js';
 import { keptTo } from './config-blocks-bills.js';
-import { costsOf, rolesWith, STOCK_CHOICE } from './config-blocks-goods.js';
+import { costsOf, STOCK_CHOICE } from './config-blocks-goods.js';
 import {
   CALENDAR,
   OWN,
@@ -86,6 +86,18 @@ const takesOf = (design: unknown): readonly Take[] =>
     ];
   });
 const slipOf = ({ issue }: Take) => String((issue.header as Json).entity);
+/** Slips, returns and their lines: a button writes them and makes them ready in
+ * one press. What writes them by hand is kept for the check of a release alone
+ * (`apply/line-stock.ts`, A2): no page offers it, and what it makes stays a draft
+ * that moves nothing. So nobody is told of it. */
+export const writtenByTakes = (design: unknown): ReadonlySet<string> =>
+  new Set(
+    takesOf(design).flatMap((take) => [
+      ...[slipOf(take), fromOf(design, (take.issue.lines as Json).relation)],
+      String((take.put.header as Json).entity),
+      ...(take.put.lines ? [String((take.put.lines as Json).entity)] : []),
+    ]),
+  );
 /** Parts of a take that were never pressed: each stands in `open` too. */
 const GAPS = [
   ...['limitPerSlip', 'sets', 'itemLater', 'costPlan', 'costFor'],
@@ -330,7 +342,11 @@ function costRights(
   const unseen = costsOf(design, posting);
   return {
     unseen,
-    ticked: unseen.length > 0 && rolesWith(design, 'takeStock').length > 0,
+    ticked:
+      unseen.length > 0 &&
+      rows(design, 'staffRoles').some(({ choices }) =>
+        (choices as readonly string[] | undefined)?.includes('takeStock'),
+      ),
   };
 }
 const REFUSED = 'INVENTORY_STOCK_ACCOUNTING_REFUSED';
@@ -623,28 +639,6 @@ function writesBack(design: unknown, take: Take, op: Json): boolean {
   );
 }
 
-const buttonOf = (op: Json, take: Take) =>
-  String(op.label ?? (op === take.op ? 'Take from stock' : 'Put back'));
-/** The operations that write a slip and a return, each with how that is posted. */
-const writersOf = (
-  design: unknown,
-  take: Take,
-): readonly (readonly [op: Json, posting: Json])[] => [
-  [take.op, take.issue],
-  ...live(design, 'operations')
-    .filter((op) => op !== take.op && writesBack(design, take, op))
-    .map((op) => [op, take.put] as const),
-];
-/** The moves of this operation that bring a document to where it is confirmed. */
-const readies = (design: unknown, op: Json, { from }: Json) => {
-  const own = rows(effectOf(op), 'transitions').map(target);
-  return live(design, 'stateMachines')
-    .flatMap((machine) => rows(machine, 'transitions'))
-    .filter(({ toState }) => target(toState) === from)
-    .map(({ transitionId }) => String(transitionId))
-    .filter((id) => own.includes(id));
-};
-
 /** What a take asks of the acts around it: of the moves of its record, of its
  * lines, and of those that can be ordered for them. */
 function around(
@@ -683,16 +677,6 @@ function around(
       LIMIT,
       'Confirm the one that waits, or discard it.',
     );
-  // `waitingSlips`: only the press that writes one readies it, so one that
-  // somebody made by hand is never taken and never put back.
-  for (const [op, { header, state }] of writersOf(design, take))
-    for (const move of readies(design, op, state as Json))
-      on(`${String(op.operationId)} ${move}`)(
-        SAID,
-        `only a ${labelOf(design, String((header as Json).entity))} that “${buttonOf(op, take)}” wrote is made ready`,
-        { kind: 'made', by: [String(op.operationId)] },
-        `Archive it, and press “${buttonOf(op, take)}” instead.`,
-      );
   const table = String(host.lineEntity);
   const location = host.location as Json;
   const place = String(location.relation);
@@ -834,7 +818,7 @@ registerConfigBlock({
       lifecycle=active|retired`,
     fields: 'fieldId entity@ref label lifecycle=active|retired',
     entities: 'entityId label lifecycle=active|retired',
-    staffRoles: 'roleKey applicationPermissions choices=takeStock',
+    staffRoles: 'choices=takeStock',
   },
   quiet: {
     'how it is kept': { operations: 'lineStock(bindingVersion=lineStock/v1)' },

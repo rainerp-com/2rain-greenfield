@@ -91,6 +91,7 @@ import {
   VALIDATION_NODE_VERSION,
   type ResolvedOperand,
 } from './formula-validation.js';
+import { roleChoiceGrants } from './role-choices.js';
 import { companyRoleKey } from './role-reads.js';
 import { OWNER_SEAT_ROLE } from './time-clock.js';
 
@@ -799,11 +800,6 @@ export function unstated(design: unknown): NonNullable<Statement['open']> {
   }));
 }
 
-/** Whether two keys name one role. A design names a role by its own key; what
- * Customize keeps from a role (`operationRoleNarrowings`) names it by the key under
- * which the database stores it, and that carries a version (0118). */
-const sameRole = (one: string, other: string) =>
-  companyRoleKey(one) === companyRoleKey(other);
 /** Who may do what in one company, by role or by person. */
 interface Worker {
   readonly name: string;
@@ -812,12 +808,20 @@ interface Worker {
   /** As many people as are needed. */
   readonly many: boolean;
 }
+/** What only a tick of a role brings (`roleChoiceGrants`): it stands in no list of
+ * rights of the design, so that one is not missing there. */
+const isTickMark = (permissionId: string): boolean =>
+  /^northstar\.(?:roles|documents):permission\.|:permission\.document_(?:attach|paper|send)_/u.test(
+    permissionId,
+  );
 class Rights {
   readonly #byName: ReadonlySet<string>;
   readonly #there: ReadonlySet<string>;
   /** Whoever can hold rights: people, or one for each role and the owner. */
   readonly who: readonly Worker[];
   readonly #roles: ReadonlyMap<string, 'all' | readonly string[]>;
+  /** The marks that the ticks of each role bring. */
+  readonly #ticks: ReadonlyMap<string, ReadonlySet<string>>;
   constructor(
     design: unknown,
     readonly people: readonly Person[] | undefined,
@@ -838,6 +842,12 @@ class Rights {
         r.applicationPermissions as 'all' | string[],
       ]),
     );
+    this.#ticks = new Map(
+      roles.map((r) => [
+        String(r.roleKey),
+        new Set(roleChoiceGrants(design as Json, r as never).map(([id]) => id)),
+      ]),
+    );
     this.who = people
       ? people.map((one) => ({
           name: one.name,
@@ -850,7 +860,10 @@ class Rights {
                 company === undefined ||
                 companies.includes(company),
             )
-            .map(({ roleKey }) => roleKey),
+            // A design names a role by its own key. The database stores it under
+            // one that carries a version (0118), and so do the roles that
+            // Customize keeps from an action (`operationRoleNarrowings`).
+            .map(({ roleKey }) => companyRoleKey(roleKey)),
           many: false,
         }))
       : [
@@ -864,28 +877,33 @@ class Rights {
         ];
   }
   there(permissionId: string): boolean {
-    return this.#there.has(permissionId) || this.platform.has(permissionId);
+    return (
+      this.#there.has(permissionId) ||
+      this.platform.has(permissionId) ||
+      isTickMark(permissionId)
+    );
   }
   holds(one: Worker, permissionId: string, not: readonly string[] = []) {
     const by = this.platform.get(permissionId) ?? permissionId;
-    if (!this.#there.has(by)) return false;
+    const keys = one.roleKeys.filter(
+      (key) => !not.some((other) => companyRoleKey(other) === key),
+    );
+    if (keys.some((key) => this.#ticks.get(key)?.has(by))) return true;
+    // A mark that only a tick brings: the owner's seat needs none.
+    if (!this.#there.has(by)) return one.owner && isTickMark(by);
     if (one.owner && !not.includes(OWNER_SEAT_ROLE)) return true;
-    return one.roleKeys.some((key) => {
-      const gives = this.#roles.get(companyRoleKey(key));
-      return (
-        gives !== undefined &&
-        !not.some((other) => sameRole(other, key)) &&
-        selectionHolds(gives, by, this.#byName)
-      );
+    return keys.some((key) => {
+      const gives = this.#roles.get(key);
+      return gives !== undefined && selectionHolds(gives, by, this.#byName);
     });
   }
-  /** The right itself, or a role whose tick stands in for it. */
-  has(one: Worker, { permissionId, or }: ActRight, not?: readonly string[]) {
-    return (
-      this.holds(one, permissionId, not) ||
-      or?.some((role) => one.roleKeys.some((key) => sameRole(role, key))) ===
-        true
-    );
+  /** This right, or a mark that stands in for it. */
+  has(
+    one: Worker,
+    { permissionId, or = [] }: ActRight,
+    not?: readonly string[],
+  ) {
+    return [permissionId, ...or].some((id) => this.holds(one, id, not));
   }
   whoDoes(act: Act) {
     const { by } = act;
@@ -927,7 +945,7 @@ class Rights {
           ? one.owner
           : this.holds(one, permissionId) &&
             (approver.kind === 'anybody' ||
-              one.roleKeys.some((key) => sameRole(approver.roleKey, key)))),
+              one.roleKeys.includes(approver.roleKey))),
     );
   }
   /** For some asker, a person of its own for everybody's step: who they are. */
