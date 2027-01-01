@@ -139,6 +139,8 @@ export async function probeCreditReview(client: PoolClient, p: Review) {
        ($1,$2,$3,gen_random_uuid(),now(),$6,$5,13)`,
     [tenant, environment, owner, archived, bill, credit],
   );
+  const { probeOpenDraftRead } = await import('./open-draft-read.js');
+  await probeOpenDraftRead(client, scope, other, storage, invoice, note);
   await client.query('SET LOCAL SESSION AUTHORIZATION north_star_runtime');
   const onClient = <T>(run: (c: PoolClient) => Promise<T>) => run(client);
   const before = (record: string) =>
@@ -204,11 +206,23 @@ export async function probeCreditReview(client: PoolClient, p: Review) {
     ...parent,
     relationColumn: { ...parent.relationColumn, physicalName: 'record_id' },
   };
+  // First that nothing hides the supplied credit, then that nothing joins
+  // it, so that each fault is told by its own sentence.
+  const lineLink = { ...wrongColumn, sourceEntityId: 'alt_credit_line' };
+  assert.ok(
+    (await withParent(lineLink).catch(() => null))?.includes('credit'),
+    'a link from another line type hid the supplied credit',
+  );
+  const mine = await creditsFromButton(onClient, reads, notes, [
+    { creditLineId: local, invoiceLineId: line, count: 1, issued: true },
+  ]);
   assert.deepEqual(
-    await withParent({
-      ...wrongColumn,
-      sourceEntityId: 'alt_credit_line',
-    }).catch(() => null),
+    [...mine].map((n) => n.entityId),
+    ['credit'],
+    'a second type borrowed the supplied credit line',
+  );
+  assert.deepEqual(
+    await withParent(lineLink).catch(() => null),
     ['credit'],
     'a link from another line type hid the supplied credit',
   );
@@ -226,14 +240,6 @@ export async function probeCreditReview(client: PoolClient, p: Review) {
     'the supply accepted two identical parent links',
   );
   await client.query('ROLLBACK TO SAVEPOINT duplicate_parent');
-  const mine = await creditsFromButton(onClient, reads, notes, [
-    { creditLineId: local, invoiceLineId: line, count: 1, issued: true },
-  ]);
-  assert.deepEqual(
-    [...mine].map((n) => n.entityId),
-    ['credit'],
-    'a second type borrowed the supplied credit line',
-  );
   assert.deepEqual(
     await looseCreditsOn(onClient, reads, 'bill', [bill]),
     [{ number: 'GC', cents: '2500' }],

@@ -60,11 +60,18 @@ export class LineStockStorage {
     return quote(found[0]!.physicalName);
   }
 
-  relation(entity: StorageEntity, relationId: string): string {
-    const found = this.target.relations.find(
-      (r) => r.relationId === relationId,
+  relation(
+    entity: StorageEntity,
+    relationId: string,
+    targetEntityId?: string,
+  ): string {
+    const [found, more] = this.target.relations.filter(
+      (r) =>
+        r.relationId === relationId &&
+        r.sourceEntityId === entity.entityId &&
+        (targetEntityId === undefined || r.targetEntityId === targetEntityId),
     );
-    if (!found || found.sourceEntityId !== entity.entityId)
+    if (!found || more)
       throw new Error(`line-stock storage is missing ${relationId}`);
     return quote(found.relationColumn.physicalName);
   }

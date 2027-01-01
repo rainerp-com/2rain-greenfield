@@ -203,19 +203,24 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
       const named = async (item: OpenItemTypeBinding, asked: string[]) => {
         if (!asked.length) return;
         const link = item.posting?.counterRole.costObjectLink;
-        const relation = storage.relations.find(
-          (r) =>
-            r.sourceEntityId === item.lines!.entityId && r.relationId === link,
-        );
-        if (!link || relation?.targetEntityId !== record.entityId) return;
+        if (
+          !link ||
+          !storage.relations.some(
+            (r) =>
+              r.sourceEntityId === item.lines!.entityId &&
+              r.relationId === link &&
+              r.targetEntityId === record.entityId,
+          )
+        )
+          return;
         const line = at.entity(item.lines!.entityId);
         const { rows } = await moduleRead(pool, view, (client) =>
           client.query<StoredLine>(
             `SELECT ${at.id(line)}::text AS "lineId",
-                    ${at.relation(line, item.lines!.relationId)}::text AS "itemId"
+                    ${at.relation(line, item.lines!.relationId, item.entityId)}::text AS "itemId"
                FROM ${at.table(line)}
               WHERE ${at.id(line)} = ANY($1::uuid[]) AND ${at.company(line)} = $2::uuid
-                AND ${at.relation(line, link)} = $3::uuid`,
+                AND ${at.relation(line, link, record.entityId)} = $3::uuid`,
             [asked, company, record.recordId],
           ),
         );
@@ -235,9 +240,21 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
           if (!ids.length) continue;
           const line = at.entity(item.lines.entityId);
           const head = at.entity(item.entityId);
-          const of = at.relation(line, item.credits.lineRelationId);
-          const parent = at.relation(line, item.lines.relationId);
-          const bill = at.relation(head, item.credits.invoiceRelationId);
+          const of = at.relation(
+            line,
+            item.credits.lineRelationId,
+            item.credits.invoice.lines.entityId,
+          );
+          const parent = at.relation(
+            line,
+            item.lines.relationId,
+            item.entityId,
+          );
+          const bill = at.relation(
+            head,
+            item.credits.invoiceRelationId,
+            invoice,
+          );
           const { rows } = await moduleRead(pool, view, (client) =>
             client.query<{
               line: string;

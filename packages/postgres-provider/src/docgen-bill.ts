@@ -1120,9 +1120,10 @@ export async function executeBill(
       const creditNumber = await creditNumbers(
         client,
         storage,
-        toldCredits,
+        creditTypes,
         { ...tenantScope, company },
         supplied.flatMap((row) => row.credits),
+        toldCredits,
       );
       /** Source line -> a claim on it that is more than its slip has out. */
       const cameBack = new Map<
@@ -1204,7 +1205,13 @@ export async function executeBill(
                   ? added.reduce((n, d) => n + BigInt(d.cents), 0n)
                   : 0n),
               name: binding
-                ? await draftWords(client, storage, binding, tenantScope, id)
+                ? await draftWords(
+                    client,
+                    storage,
+                    binding,
+                    { ...tenantScope, company },
+                    id,
+                  )
                 : 'a draft of a kind of bill this application no longer has',
             });
           }
@@ -1674,7 +1681,7 @@ export async function executeBill(
             notes.push(
               other
                 ? ofTaken(
-                    `${what} is already on ${await draftWords(client, storage, other.binding, tenantScope, row.item_id)} and is not billed here${
+                    `${what} is already on ${await draftWords(client, storage, other.binding, { ...tenantScope, company }, row.item_id)} and is not billed here${
                       returned
                         ? '. Some of it came back, so that draft cannot be issued: remove the line there and press again.'
                         : '. Issue that draft, or remove the line there and press again.'
@@ -2894,7 +2901,7 @@ export async function executeBill(
           ? ['that belong together with', 'which belong together with']
           : ['that do not all belong together with', 'beside'];
         notes.push({
-          text: `It stands on ${await draftWords(client, storage, issue, tenantScope, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records ${others[0]!} ${recordName}: whoever issues it issues that too.`,
+          text: `It stands on ${await draftWords(client, storage, issue, { ...tenantScope, company }, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records ${others[0]!} ${recordName}: whoever issues it issues that too.`,
           plain: `It stands on a draft that also bills other records ${others[1]!} this one: whoever issues it issues that too.`,
           about: toldBillLines,
         });

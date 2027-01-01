@@ -89,7 +89,7 @@
     },
     {
       "name": "payment-state-paid",
-      "claim": "An application that fully used the payment still counts.",
+      "claim": "A payment that was used in full still counts, on every bill it paid.",
       "file": "packages/postgres-provider/src/bills-paid-fact.ts",
       "original": "[ids, company, [open, partiallySettled, settled]],",
       "replacement": "[ids, company, [open, partiallySettled]],",
@@ -97,6 +97,56 @@
         "files": ["test/postgres/paid-amount-credits.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a write-off is no payment",
+          "expected": "a write-off counted as paid"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "an ordinary credit is no payment",
+          "expected": "an ordinary credit counted as paid"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit of its line is no payment",
+          "expected": "Paid on its bills CAD 0\\.00"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "what was paid and then credited is not paid",
+          "expected": "Paid on its bills CAD 0\\.00"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit on the line of another record",
+          "expected": "Paid on its bills CAD 0\\.00"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit that names no line",
+          "expected": "one payment carried two records"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit of a line of another bill",
+          "expected": "a credit of another bill let one payment carry two records"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit that is held is no payment",
+          "expected": "Paid on its bills CAD 0\\.00"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "money of another company pays nothing",
+          "expected": "Paid on its bills CAD 0\\.00"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a share: a credit lowers what the bill comes to",
+          "expected": "a share was met by a credit"
+        },
         {
           "file": "test/postgres/paid-amount-credits.test.ts",
           "name": "the payment and the bill keep their own lines",

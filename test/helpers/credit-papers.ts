@@ -107,6 +107,8 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
       ...amountUses.map((use) => use.application.entityId),
     ].map((entityId) => ({
       entityId,
+      recordIdentity: { column: 'record_id' },
+      archive: { archivedAtColumn: 'archived_at' },
       legalEntity: { column: 'legal_entity_id' },
       physicalTableName: 'probe_' + entityId,
       columns: [

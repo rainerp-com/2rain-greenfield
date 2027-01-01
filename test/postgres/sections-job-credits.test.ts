@@ -6,6 +6,7 @@
  * stands for each currency. The workshop of PROOF-2 with a second kind of
  * invoice, whose lines name the job they are for.
  */
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -272,6 +273,14 @@ test(
                 });
                 return;
               }
+              // The next case reads beside this bill. It does so too when a
+              // later step here fails, so each case fails for its own reason.
+              first = {
+                type: invoice,
+                id: documentId,
+                job: job.id,
+                line: line!,
+              };
               const part = await credited('100');
               await reads(whole);
               await w.posted(`${credit}_action_issue`, part);
