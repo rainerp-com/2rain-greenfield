@@ -524,10 +524,17 @@ export function hiddenWith(
   definition: unknown,
   fieldIds: readonly string[],
   shown: readonly string[] = [],
+  /** Dependencies of stored values that the current design alone cannot name. */
+  also: readonly { readonly fieldId: string; readonly from: unknown }[] = [],
 ): ReadonlySet<string> {
   const hidden = new Set(fieldIds);
+  if (!hidden.size) return hidden;
   const seen = new Set(shown);
   const made = [
+    ...also.map(({ fieldId, from }) => ({
+      fieldId,
+      text: JSON.stringify(from) ?? '',
+    })),
     ...WORKED_OUT.flatMap((section) =>
       rowsOf(definition, section).map(({ fieldId, ...from }) => ({
         fieldId: String(fieldId),

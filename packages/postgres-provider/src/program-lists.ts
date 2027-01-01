@@ -4,6 +4,7 @@
  * (`program-kit-read.ts`) ask this same file, so the page says what the door does.
  */
 import { hiddenWith } from '../../canonical-model/src/role-reads.js';
+import { workedOut } from '../../runtime/src/agreed-prices.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 
 export interface Design {
@@ -28,6 +29,7 @@ export function fieldsClosed(
   design: Design,
   signed: FieldsSigned,
   entityId: string,
+  view: RequestRuntimeView,
 ): ReadonlySet<string> {
   const told = new Set(signed.told);
   const named = new Set(signed.named);
@@ -37,17 +39,28 @@ export function fieldsClosed(
       ((classification === 'confidential' || classification === 'restricted') &&
         !named.has(fieldId)),
   );
+  // The role may have widened after the yes. What the owner withheld
+  // then still follows old lookups and copies, including through today's
+  // figures. Withhold any possible target until its history has been read.
+  const unread = (view.formerUnread ?? []).map(({ fieldId }) => fieldId);
+  const earlier = view.formerStarts || view.formerCopies || unread.length;
+  const waitingHere = waits.flatMap(({ fieldId, entity }) =>
+    entity.targetId === entityId ? [fieldId] : [],
+  );
   return new Set([
     ...waits.map(({ fieldId }) => fieldId),
     ...hiddenWith(
       design,
       [
+        // The signed list spans every record type it covers.
         ...signed.hidden,
-        ...waits.flatMap(({ fieldId, entity }) =>
-          entity.targetId === entityId ? [fieldId] : [],
-        ),
+        ...unread,
+        ...waitingHere,
       ],
       signed.shown,
+      earlier && (signed.hidden.length || unread.length || waitingHere.length)
+        ? workedOut(view, new Set(signed.shown))
+        : [],
     ),
   ]);
 }

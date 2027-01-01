@@ -858,7 +858,7 @@ function closedFieldsOf(
         ).rows[0]?.signed,
     );
     if (!signed) throw new Refused('notHere', 'notAllowed');
-    return fieldsClosed(design, signed, entityId);
+    return fieldsClosed(design, signed, entityId, view);
   };
 }
 /** The record without the values of these fields, and which it had. */

@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "CHANGE-SIGNED-VALUES-1",
+  "entries": [
+    {
+      "name": "signed-value-history",
+      "claim": "A hidden field still hides values made from it after an older rule ends.",
+      "file": "packages/postgres-provider/src/program-lists.ts",
+      "original": "? workedOut(view, new Set(signed.shown))",
+      "replacement": "? []",
+      "test": {
+        "files": ["test/unit/program-fields-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "a field hidden at the yes stays closed, with what tells it",
+          "expected": "an ended rule exposed what the owner kept from the app"
+        }
+      ]
+    },
+    {
+      "name": "signed-value-pending",
+      "claim": "An unresolved earlier value and everything that depends on it wait for the read.",
+      "file": "packages/postgres-provider/src/program-lists.ts",
+      "original": "        ...unread,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/program-fields-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "a field hidden at the yes stays closed, with what tells it",
+          "expected": "a value was given before its source was known"
+        }
+      ]
+    },
+    {
+      "name": "signed-value-shown",
+      "claim": "Showing the calculated price does not expose its supporting values.",
+      "file": "packages/postgres-provider/src/program-lists.ts",
+      "original": "new Set(signed.shown)",
+      "replacement": "new Set<string>()",
+      "test": {
+        "files": ["test/unit/program-fields-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "a field hidden at the yes stays closed, with what tells it",
+          "expected": "a shown price and its evidence were treated as the same thing"
+        }
+      ]
+    },
+    {
+      "name": "signed-value-preview",
+      "claim": "The list preview respects what was withheld from this app when signed.",
+      "file": "packages/postgres-provider/src/program-kit-read.ts",
+      "original": "...fieldsClosed(design, app.fields, entityId, at.view),",
+      "replacement": "...fieldsClosed(design, app.fields, entityId, { ...at.view, formerCopies: [] }),",
+      "test": {
+        "files": ["test/unit/program-fields-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "a field hidden at the yes stays closed, with what tells it",
+          "expected": "the preview offered a field withheld when the owner signed"
+        }
+      ]
+    },
+    {
+      "name": "signed-value-current",
+      "claim": "The list preview reflects values withheld from the current role.",
+      "file": "packages/postgres-provider/src/program-kit-read.ts",
+      "original": "const current = roleReadsOfView(at.view);",
+      "replacement": "const current: ReturnType<typeof roleReadsOfView> = [];",
+      "test": {
+        "files": ["test/unit/program-fields-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "a field hidden at the yes stays closed, with what tells it",
+          "expected": "the preview offered a field withheld from the current role"
+        }
+      ]
+    }
+  ]
+}
