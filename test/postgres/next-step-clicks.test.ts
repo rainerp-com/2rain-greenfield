@@ -80,6 +80,14 @@ const publish = async (says: readonly RegExp[]) => {
     await page.waitForLoadState('load', { timeout: 180_000 });
   }
 };
+/** The stage that is stored, whatever page is open. */
+const stageNow = async () => {
+  const { rows } = await w.admin.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM platform.trust_business_change_documents WHERE record_id = $1`,
+    [round],
+  );
+  return rows[0]!.n === '1' ? 'Loading' : 'moved on';
+};
 const stageOf = async () =>
   (
     await clicks.page.locator('.composition-business-status').innerText()
@@ -116,11 +124,12 @@ test('the button of a list is pressed from the page of one record, which is tick
   const { page } = clicks;
   await openRound();
   await shot('loading');
-  const link = next().getByRole('link', { name: 'Next action: Send off' });
+  const link = next().getByRole('button', { name: 'Next action: Send off' });
   await link.click();
   await page.waitForLoadState('load');
   const read = await page.locator('main').innerText();
   assert.match(read, /North round/u);
+  assert.equal(await stageNow(), 'Loading', 'it was only read');
   await shot('ticked');
   await page
     .getByRole('button', { name: /Send off/u })
@@ -178,7 +187,7 @@ test('with it the person stands on the record the button made', async () => {
 test('nothing is marked where the company says so, and it is taken back on the live design', async () => {
   const { page } = clicks;
   await openRound();
-  await page.getByText('More', { exact: true }).first().click();
+  await page.locator('summary[aria-label="More record actions"]').click();
   await page.getByRole('button', { name: 'Return', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm Return' }).click();
   await page.waitForLoadState('load');

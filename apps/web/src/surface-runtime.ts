@@ -604,7 +604,6 @@ import {
 import {
   ANSWER,
   FILL,
-  buttonLink,
   readButtonLink,
   START,
   turnedLink,
@@ -15555,24 +15554,18 @@ async function listNextButtons(
         ).has(record.recordId)
       )
         continue;
-      const link = buttonLink(
-        {
-          page: surfaceHref(list, undefined, false, {
+      // The press of the list itself: what it asks or reviews comes first there.
+      const box = tickBox(record);
+      found.push({
+        actionId: revision.actionId,
+        elsewhere: true,
+        html: `<form method="post" action="${escapeHtml(
+          surfaceHref(list, undefined, false, {
             view,
             legalEntitySelection: scope ? [scope] : [],
           }),
-          button: revision,
-          ticked: [record.recordId],
-          hiddenFieldIds: [],
-        },
-        {},
-      );
-      if ('href' in link)
-        found.push({
-          actionId: revision.actionId,
-          elsewhere: true,
-          html: `<a class="secondary-action" data-action-id="${escapeHtml(revision.actionId)}" href="${escapeHtml(link.href)}">${escapeHtml(revision.label.text)}</a>`,
-        });
+        )}"><input type="hidden" name="${escapeHtml(box.name)}" value="${escapeHtml(box.value)}"><button class="secondary-action" name="${TICK_BUTTON}" value="${escapeHtml(revision.label.text)}" data-action-id="${escapeHtml(revision.actionId)}">${escapeHtml(revision.label.text)}</button></form>`,
+      });
     }
   }
   return found;
