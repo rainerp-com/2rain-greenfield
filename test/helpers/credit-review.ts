@@ -184,14 +184,6 @@ export async function probeCreditReview(client: PoolClient, p: Review) {
     ['200', '4000', '6000'],
     'a line with another parent counted towards the bill',
   );
-  const mine = await creditsFromButton(onClient, reads, notes, [
-    { creditLineId: local, invoiceLineId: line, count: 1, issued: true },
-  ]);
-  assert.deepEqual(
-    [...mine].map((n) => n.entityId),
-    ['credit'],
-    'a second type borrowed the supplied credit line',
-  );
   const parent = storage.relations.find(
     (r) =>
       r.sourceEntityId === note.lines!.entityId &&
@@ -214,11 +206,23 @@ export async function probeCreditReview(client: PoolClient, p: Review) {
     ...parent,
     relationColumn: { ...parent.relationColumn, physicalName: 'record_id' },
   };
+  // First that nothing hides the supplied credit, then that nothing joins
+  // it, so that each fault is told by its own sentence.
+  const lineLink = { ...wrongColumn, sourceEntityId: 'alt_credit_line' };
+  assert.ok(
+    (await withParent(lineLink).catch(() => null))?.includes('credit'),
+    'a link from another line type hid the supplied credit',
+  );
+  const mine = await creditsFromButton(onClient, reads, notes, [
+    { creditLineId: local, invoiceLineId: line, count: 1, issued: true },
+  ]);
   assert.deepEqual(
-    await withParent({
-      ...wrongColumn,
-      sourceEntityId: 'alt_credit_line',
-    }).catch(() => null),
+    [...mine].map((n) => n.entityId),
+    ['credit'],
+    'a second type borrowed the supplied credit line',
+  );
+  assert.deepEqual(
+    await withParent(lineLink).catch(() => null),
     ['credit'],
     'a link from another line type hid the supplied credit',
   );
