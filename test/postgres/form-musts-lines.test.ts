@@ -73,11 +73,46 @@ test('a form with lines is marked too', { timeout: 900_000 }, async () => {
         await box('lines_quantity').fill('100');
         assert.equal(await star('lines_why'), false);
 
-        // The save without it is refused in the same words.
+        // The rule is already on the page. Check that the save itself stops
+        // here, puts the refusal on the right control and sends no request.
+        let sent = 0;
+        tab.on('request', (request) => {
+          if (request.isNavigationRequest() && request.method() === 'POST')
+            sent += 1;
+        });
+        const save = tab.getByRole('button', { name: 'Save draft' });
+        const refusal = async (local: string, words: string) => {
+          await save.click();
+          assert.equal(sent, 0, `a blank ${local} was sent`);
+          assert.equal(await box(local).getAttribute('aria-invalid'), 'true');
+          assert.equal(
+            await box(local).evaluate((control) => {
+              const ids = control.getAttribute('aria-describedby')?.split(' ');
+              return ids
+                ?.map((id) => document.getElementById(id))
+                .find((node) => node?.hasAttribute('data-field-error'))
+                ?.lastChild?.textContent;
+            }),
+            words,
+          );
+          assert.equal(
+            await box(local).evaluate(
+              (control) => document.activeElement === control,
+            ),
+            true,
+          );
+        };
         await box('name').fill('A mending');
-        await tab.getByRole('button', { name: 'Save draft' }).click();
-        await tab.waitForLoadState('load');
-        assert.match(await clicks.text(), new RegExp(LINE_WORDS.reason, 'u'));
+        await refusal('reason', LINE_WORDS.reason);
+        await box('reason').fill('Same day');
+        assert.equal(await box('reason').getAttribute('aria-invalid'), null);
+        await box('lines_quantity').fill('101');
+        await refusal('lines_why', LINE_WORDS.why);
+        await box('lines_quantity').fill('100');
+        assert.equal(await box('lines_why').getAttribute('aria-invalid'), null);
+        assert.equal(await tab.locator('[data-client-error]').count(), 0);
+        await Promise.all([tab.waitForEvent('load'), save.click()]);
+        assert.equal(sent, 1, 'the corrected form is sent exactly once');
       } finally {
         await clicks.page.context().browser()!.close();
         await app.close();

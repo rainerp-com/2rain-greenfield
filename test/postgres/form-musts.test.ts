@@ -304,6 +304,17 @@ test(
                 false,
                 'nothing is taken there',
               );
+              assert.equal(
+                await tab.locator('[data-form-error-summary]').count(),
+                0,
+                'the summary no longer points at the hidden box',
+              );
+              assert.equal(
+                await box('relation', 'visit_keeper').getAttribute(
+                  'aria-invalid',
+                ),
+                null,
+              );
               await box('field', 'visit_for').selectOption(FOR('press'));
               assert.equal(await marked('relation', 'visit_keeper'), false);
               const first = await box('relation', 'visit_keeper')
@@ -359,6 +370,44 @@ test(
               assert.equal(await marked('field', 'contact_phone'), true);
               await box('field', 'contact_phone').fill('1');
               assert.equal(await marked('field', 'contact_mail'), false);
+              // A one-line box cannot represent a saved line break. The
+              // stored answer is still there when a different box changes.
+              const reason = 'First trip\nSecond trip';
+              const order = await goes('oil_order', { barrels: '101', reason });
+              await tab.goto(href('oil_order', order));
+              const savedReason = holder('field', 'oil_order_reason').locator(
+                '[data-unavailable-value-for]',
+              );
+              assert.ok(await savedReason.isVisible());
+              await box('field', 'oil_order_barrels').fill('102');
+              assert.ok(await savedReason.isVisible());
+              assert.equal(
+                await box('field', 'oil_order_reason').evaluate((control) =>
+                  control.matches(':invalid'),
+                ),
+                false,
+                'a saved value kept on an edit is not a blank',
+              );
+              const empty = holder('field', 'oil_order_reason').locator(
+                '.form-empty-intent',
+              );
+              await box('field', 'oil_order_barrels').fill('101');
+              await empty.locator('summary').click();
+              await empty.locator('select').selectOption('clear');
+              assert.equal(
+                await box('field', 'oil_order_reason').evaluate((control) =>
+                  control.matches(':invalid'),
+                ),
+                true,
+                'clearing that value leaves a blank',
+              );
+              await empty.locator('select').selectOption('nothing');
+              assert.equal(
+                await box('field', 'oil_order_reason').evaluate((control) =>
+                  control.matches(':invalid'),
+                ),
+                false,
+              );
             } finally {
               await clicks.page.context().browser()!.close();
             }

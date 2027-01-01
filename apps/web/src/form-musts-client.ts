@@ -37,23 +37,33 @@ export const FORM_MUSTS_CLIENT_SCRIPT = String.raw`
     ? ([...control.options].find((one) => one.defaultSelected) || control.options[0] || { value: '' }).value
     : control.defaultValue;
   const controlsOf = (field) => [...field.querySelectorAll('input:not([type=hidden],[type=color],[type=checkbox]),select,textarea')].filter((one) => !one.closest('.form-empty-intent'));
+  // An unavailable choice or a saved value the browser cannot display is
+  // kept unless the person has expressly chosen to clear it.
+  const clearing = (field) => field?.querySelector('select[data-empty-intent-for]')?.value === 'clear';
+  const unavailable = (field) => field?.querySelector('[data-unavailable-value-for]');
   const draw = (field) => {
     const controls = controlsOf(field);
     const form = controls[0] && controls[0].form;
     if (!form) return;
     const rules = JSON.parse(field.dataset.boxAsks);
-    let touched = controls.some((one) => one.value !== stood(one));
+    let touched = clearing(field) || controls.some((one) => one.value !== stood(one));
     const all = (ways) => ways.some((cases) => cases.every((one) => {
       const control = form.elements.namedItem(one.value);
       if (!control || control.value === undefined) return false;
-      if (control instanceof HTMLElement && control.value !== stood(control)) touched = true;
+      // A blank control cannot tell us which unavailable answer was saved.
+      if (control instanceof HTMLElement) {
+        const box = control.closest('.form-field');
+        if (!control.value && unavailable(box) && !clearing(box)) return false;
+        if (control.value !== stood(control) || clearing(box)) touched = true;
+      }
       return holds(one, control.value);
     }));
-    const empty = controls.every((one) => one.value.trim() === '');
+    const blank = controls.every((one) => one.value.trim() === '');
+    const empty = blank && (!unavailable(field) || clearing(field));
     const found = (rules.must || []).find(({ when }) => all(when));
     // A saved record that nobody touched is saved as it stands.
     const must = found && !(rules.kept && empty && !touched) ? found : null;
-    const gone = !must && empty && !field.contains(document.activeElement) && (rules.unused || []).some(all);
+    const gone = !must && blank && !unavailable(field) && !field.contains(document.activeElement) && (rules.unused || []).some(all);
     field.toggleAttribute('data-box-unused', gone);
     const mark = field.querySelector('.form-field__required');
     if (mark && rules.must) mark.hidden = !must;
@@ -69,7 +79,12 @@ export const FORM_MUSTS_CLIENT_SCRIPT = String.raw`
         else control.removeAttribute('aria-required');
       }
       // One box alone can say it; of several that are one value the server says it.
-      if (controls.length === 1) control.setCustomValidity(must && empty ? must.says : '');
+      if (controls.length === 1 && rules.must) {
+        const problem = must && empty ? must.says : '';
+        const changed = field.hasAttribute('data-client-invalid') && control.validity.customError && control.validationMessage !== problem;
+        control.setCustomValidity(problem);
+        if (changed) control.dispatchEvent(new Event('box-refusal-changed', { bubbles: true }));
+      }
     }
     // A must is never out of sight.
     if (!must) return;
@@ -93,6 +108,7 @@ export const FORM_MUSTS_CLIENT_SCRIPT = String.raw`
     document.addEventListener(type, drawAll, true);
     document.addEventListener(type, drawAll);
   }
+  document.querySelector('form[data-document-editor]')?.addEventListener('submit', drawAll, true);
   document.addEventListener('focusout', () => setTimeout(drawAll));
   document.addEventListener('reset', () => setTimeout(drawAll));
   window.addEventListener('pageshow', drawAll);
