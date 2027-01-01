@@ -20,6 +20,7 @@ import type { SurfaceLayout } from '../../packages/canonical-model/src/layout.js
 import {
   designInUse,
   partsAwayOf,
+  partsAwayProblem,
   type PartAway,
 } from '../../packages/canonical-model/src/parts-away.js';
 import {
@@ -34,6 +35,7 @@ import {
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { diffSemanticModels } from '../../packages/compiler/src/diff.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { countPartsAway } from '../../packages/postgres-provider/src/part-away-count.js';
 import { isReviewedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { asSaved } from '../helpers/as-saved.js';
 import { shows } from '../helpers/change-history-fixture.js';
@@ -47,6 +49,7 @@ import {
   LINK,
   N,
   STAND,
+  without,
 } from '../helpers/parts-away-world.js';
 
 type Row = Record<string, unknown>;
@@ -133,6 +136,68 @@ test('a part that reads a box by itself says so of it in the design', () => {
     { fieldId: box('height'), fill: fixed('1'), entityId: STAND },
     { fieldId: box('notes'), entityId: STAND, oneValue: true },
   ]);
+});
+
+test('an empty counted box and an absent answer cannot acquire a default on the next record', async () => {
+  const words = kitePart('Words', {
+    boxes: () => [{ fieldId: box('notes'), readByEngine: true }],
+  });
+  const declared = (fieldId: string, value: string) => ({
+    ...base,
+    fields: (base.fields as Row[]).map((field) =>
+      field.fieldId === fieldId
+        ? {
+            ...field,
+            defaultSemantics: 'declaredDefault',
+            defaultValue: { kind: 'textValue', schemaVersion: 'v6', value },
+          }
+        : field,
+    ),
+  });
+  const problem = (design: Row, part: EnginePart) =>
+    partsAwayProblem(without(design, part), () => undefined)?.rule;
+  const notes = declared(box('notes'), 'Under cover');
+  assert.equal(problem(base, words), undefined);
+  assert.match(
+    problem(notes, words) ?? '',
+    /a new record would get the default value/u,
+    'an empty counted box kept a default',
+  );
+  assert.equal(
+    problem(declared(box('wind'), answer('wind_calm')), GALES),
+    undefined,
+  );
+  assert.match(
+    problem(declared(box('wind'), answer('wind_gale')), GALES) ?? '',
+    /default answer in “Wind”/u,
+  );
+  // The query returns no differing rows. The draft must not conclude
+  // from this alone that a missing value would stay empty.
+  const draft = (design: Row) =>
+    countPartsAway(
+      {
+        query: (sql: string) => {
+          if (sql.includes('current_policy_memberships'))
+            return Promise.resolve({ rows: [{ all: true }] });
+          assert.match(sql, /part_boxes_held/u);
+          return Promise.resolve({ rows: [{ many: '0', few: [] }] });
+        },
+      } as never,
+      {} as never,
+      'release',
+      design,
+      design,
+      {
+        kind: 'declareEnginePart',
+        part: words.partId,
+        show: false,
+        writes: { away: without(design, words).partsAway[0] },
+      } as never,
+    );
+  assert.ok('change' in (await draft(base)));
+  const proposed = await draft(notes);
+  assert.ok('refused' in proposed, 'an empty counted box passed the draft');
+  assert.match(proposed.refused, /a new record would get the default value/u);
 });
 
 test('whoever says yes reads what goes, what is filled in, and what comes back', () => {

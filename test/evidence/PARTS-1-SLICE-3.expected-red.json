@@ -164,6 +164,42 @@
           "expected": "an old draft showed the inferred filler"
         }
       ]
+    },
+    {
+      "name": "parts1-empty-default",
+      "claim": "An empty-only part cannot let a database default change the value on the next record.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "box.oneValue && row.defaultSemantics === 'declaredDefault'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/part-put-away.test.ts"],
+        "namePattern": "an empty counted box and an absent answer cannot acquire a default on the next record"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-put-away.test.ts",
+          "name": "an empty counted box and an absent answer cannot acquire a default on the next record",
+          "expected": "an empty counted box kept a default"
+        }
+      ]
+    },
+    {
+      "name": "parts1-empty-draft",
+      "claim": "An empty-only part cannot let a database default change the value on the next record.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "fill === undefined && row?.defaultSemantics === 'declaredDefault'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/part-put-away.test.ts"],
+        "namePattern": "an empty counted box and an absent answer cannot acquire a default on the next record"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-put-away.test.ts",
+          "name": "an empty counted box and an absent answer cannot acquire a default on the next record",
+          "expected": "an empty counted box passed the draft"
+        }
+      ]
     }
   ]
 }

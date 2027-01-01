@@ -596,6 +596,12 @@ export function partsAwayProblem(
         continue;
       }
       if (!box.fill) {
+        if (box.oneValue && row.defaultSemantics === 'declaredDefault')
+          return refuse(
+            id,
+            name,
+            'the records are empty here, but a new record would get the default value.',
+          );
         if (
           row.presence === 'required' &&
           row.defaultSemantics !== 'declaredDefault'
@@ -641,6 +647,17 @@ export function partsAwayProblem(
         return refuse(optionId, name, `it is of “${other}” already.`);
       away.set(optionId, part);
       if (!active(row)) continue;
+      const declared = row.defaultValue;
+      if (
+        row.defaultSemantics === 'declaredDefault' &&
+        (declared === optionId ||
+          (declared as Row | undefined)?.value === optionId)
+      )
+        return refuse(
+          optionId,
+          name,
+          `it is the default answer in “${String(row.label)}”. Change the default first.`,
+        );
       const past = written(optionId, name, target(row.entity));
       if (past) return past;
       if (

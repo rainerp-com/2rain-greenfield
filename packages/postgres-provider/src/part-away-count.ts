@@ -464,11 +464,11 @@ async function countedEntry(
       const row = rows(design, 'fields').find(
         ({ fieldId }) => fieldId === box.fieldId,
       );
-      if (
-        fill === undefined &&
-        row?.presence === 'required' &&
-        row.defaultSemantics !== 'declaredDefault'
-      )
+      if (fill === undefined && row?.defaultSemantics === 'declaredDefault')
+        throw refuse(
+          `“${words.box(box.fieldId)}” is empty, but a new record would get the default value. Change the default first, or keep “${away.label}”.`,
+        );
+      if (fill === undefined && row?.presence === 'required')
         throw refuse(
           `“${words.box(box.fieldId)}” has to be filled in, and no record has anything in it yet, so there is no value to go on with. Fill it in first, or keep “${away.label}”.`,
         );
