@@ -36,7 +36,7 @@ The 36 tests in `line-account`, `record-invoiced-words` and `record-names` passe
 
 An independent read of 0efb5a028f..918e9f4d90 says ACCEPT, with no must (1 January 2027). Left for later, none of it a wrong amount: where a stored bill's type is gone from the release, the payment check stops instead of answering, and the stock account leaves out the whole record and not the one line. No test covers a type that is gone. The let-go read hides every kind of error, and looking up bills asks one query for each document type.
 
-The control `payment-state-paid` now names all eleven cases that lose a fully used payment. `margin-company-credit` broke a second case only because that case needed a bill noted at the end of the first. The bill is now noted when it is issued.
+The control `payment-state-paid` now names all eleven cases that lose a fully used payment. `margin-company-credit` broke a second case only because that case needed a bill noted at the end of the first. The bill is now noted when it is issued. In the credit probe a hidden credit and a borrowed one each have their own sentence, so `credit-review-parent` and `payment-state-child` name their own fault again.
 
 ## Test it yourself
 
