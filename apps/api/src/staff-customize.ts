@@ -29,6 +29,7 @@ import {
   isReviewedPart,
   STAFF_ACTS_OPENABLE,
   STAFF_REVIEWABLE,
+  treesOnlyAdded,
   type OpenedKinds,
 } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
@@ -198,11 +199,14 @@ export function namesUnavailable(
 }
 
 const NOT_OPEN = 'This kind of change is not open here yet.';
-const notOpen = (): DraftOutcome =>
+/** OPEN-MORE-1: what a change that was made by hand reads, or an older page. */
+const PARTS_STAY =
+  'A tree can be added to a page here, and everything else on that page stays as it is. Open Customize again and use “Put a tree on a page”.';
+const notOpen = (message: string = NOT_OPEN): DraftOutcome =>
   Object.freeze({
     status: 'refused',
     code: 'CUSTOMIZE_KIND_NOT_OPEN',
-    message: NOT_OPEN,
+    message,
   });
 
 /** True when every kind the change carries is open to that writer. */
@@ -807,6 +811,12 @@ export function staffCustomize(
           return notOpen();
         if (parsed.status === 'parsed' && namesUnavailable(parsed.patch, read))
           return noSuchType();
+        // Asked of the whole design, where the page this person reads shows less.
+        if (
+          parsed.status === 'parsed' &&
+          !treesOnlyAdded(parsed.patch, new Set(open.byPerson), read.definition)
+        )
+          return notOpen(PARTS_STAY);
         return offered(
           await drafting.draftStaffPreview(input, author, generation, signal),
         );

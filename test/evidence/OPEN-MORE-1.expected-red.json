@@ -37,6 +37,23 @@
       ]
     },
     {
+      "name": "om1-a-tree-takes-no-part-off",
+      "claim": "In the real sign-in a change made by hand puts no tree on a page that leaves out another part of it or stands in the place of one: the draft and the staff worker ask the design.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "onlyAddsParts(definition, member, isTreeSource)",
+      "replacement": "typeof onlyAddsParts === 'function'",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "a tree takes no other part off its page, also in a change made by hand",
+          "expected": "it was let through: every other part left out"
+        }
+      ]
+    },
+    {
       "name": "om1-trips-go-by-their-words",
       "claim": "What the buttons for trips stand on is shut in the database where the installer gave none of their words.",
       "file": "db/migrations/0512_open_from_the_start.sql",

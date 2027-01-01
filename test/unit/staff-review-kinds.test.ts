@@ -31,14 +31,22 @@ import {
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
   holdsClosedPart,
+  treesOnlyAdded,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import {
   enginePart,
   engineParts,
 } from '../../packages/canonical-model/src/engine-parts.js';
 import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
+import { applyChain, authoredWith } from '../helpers/change-history-fixture.js';
 import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
+import {
+  entity,
+  shoreTypes,
+  WHERE_IT_IS,
+} from '../helpers/record-tree-types.js';
+import { pageOfType, treeOn, treesByHand } from '../helpers/tree-by-hand.js';
 
 const RULING = "the owner's yes of 2026-12-23, Q1";
 
@@ -216,6 +224,50 @@ test('with a tree of records only that part of a page opens, and with a word for
     asks(['declareChangeHistory'], { ...changes, of: 'askedShort' }),
     false,
   );
+});
+
+// The shape of a change does not tell what else stood on its page: the draft and
+// the staff worker ask the design.
+test('a tree takes no other part off its page, also in a change made by hand', () => {
+  const opened = openedKinds(['declareRecordTree']);
+  // Two parts stand on each page by themselves; a nook has tables below them.
+  const live = authoredWith([
+    ...shoreTypes(),
+    WHERE_IT_IS,
+    ...['cabin', 'nook'].flatMap((type) => [
+      { kind: 'declareChangeHistory', entity: entity(type), show: true },
+      { kind: 'declareOtherNames', entity: entity(type), names: 'on' },
+    ]),
+  ]);
+  const asks = (change: object, design: unknown = live) =>
+    treesOnlyAdded(change as CustomizationPatch, opened, design);
+  const after = (change: object, design = live) => {
+    const applied = applyChain([change as Record<string, unknown>], design);
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    return applied.authored as Record<string, unknown>;
+  };
+  for (const type of ['cabin', 'nook']) {
+    const first = treeOn(pageOfType(live, type));
+    assert.equal(asks(first), true, `what the form writes is shut: ${type}`);
+    const arranged = after(first);
+    const next = treeOn(pageOfType(arranged, type));
+    assert.equal(next.edits.length, 1);
+    assert.equal(asks(next, arranged), true, 'an arranged page takes no tree');
+    for (const design of [live, arranged])
+      for (const [way, change] of Object.entries(
+        treesByHand(pageOfType(design, type)),
+      )) {
+        // Nothing else in the program stops it.
+        after(change, design);
+        assert.equal(everyKindOpened(change, opened), true, way);
+        assert.equal(asks(change, design), false, `it was let through: ${way}`);
+      }
+    // Made on another design than the live one, and behind another change.
+    assert.equal(asks(first, arranged), false);
+    assert.equal(asks({ kind: 'changeSet', patches: [first] }), false);
+  }
+  // What is no tree on a page is not asked here.
+  assert.equal(asks({ kind: 'addField' }), true);
 });
 
 // CALENDAR-SET-1: an act of an engine that opens by its own name, and it alone.

@@ -4,6 +4,7 @@ import { DEFAULT_RECORD_PARTS } from '../../canonical-model/src/record-part-defa
 import { isTreeSource } from '../../canonical-model/src/record-tree-level-source.js';
 import { enginePart } from '../../canonical-model/src/engine-parts.js';
 import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
+import { onlyAddsParts } from '../../customization/src/layout-revision.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -1215,7 +1216,8 @@ const STANDS_BY_ITSELF: ReadonlySet<string> = new Set(
  * while every other part of a page waits for its review. The first change of a
  * page writes down what stood on it by itself; such parts go along, and no
  * other. `staff_member_opened` asks for the shape: a part that is no tree goes
- * only with the writing down; which parts stand by themselves is asked here.
+ * only with the writing down; which parts stand by themselves is asked here,
+ * and whether all of them were written down by `treesOnlyAdded`.
  */
 export function isTreeOnPage(
   member: SingleCustomizationPatch,
@@ -1246,6 +1248,27 @@ export function isTreeOnPage(
     )
   );
 }
+
+/**
+ * OPEN-MORE-1: whether a tree that `isTreeOnPage` lets by only comes to its page.
+ * Taking a part off and changing one stay closed, also by a change made by hand
+ * that leaves a part out where the page is written down first, or that puts the
+ * tree under the ID of a part that stands there. The shape does not tell, so it
+ * is asked beside `everyKindOpened` wherever the design is at hand: at the draft
+ * and by the staff worker. Alone: in a set another change could come first.
+ */
+export const treesOnlyAdded = (
+  change: CustomizationPatch,
+  opened: OpenedKinds,
+  definition: unknown,
+): boolean =>
+  (change.kind === 'changeSet' ? change.patches : [change]).every(
+    (member) =>
+      !isTreeOnPage(member, opened) ||
+      (change.kind !== 'changeSet' &&
+        member.kind === 'addLayoutRevision' &&
+        onlyAddsParts(definition, member, isTreeSource)),
+  );
 
 /** A figure of `record-under-source.ts`, but what the books hold as cost. */
 const FROM_BELOW = /^northstar\.under:figure\.(?!.*(?<!\.of)\.cost(?:\.|$))/u;
