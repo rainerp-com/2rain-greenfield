@@ -3778,7 +3778,11 @@ const assistantConfirmation = {
 // PRICE-LIST-ANY-1: it tells the value of this other field of its record type:
 // whoever may not see that one does not see this one either (`role-reads.ts`).
 const sameAmount = { tellsFieldId: CanonicalIdSchema.optional() };
+/** CHANGE-1 (TRIAL): a must that came later is asked of a record that was there
+ * before when somebody edits it. */
+const askedOfOld = { askedOfOld: z.literal(true).optional() };
 const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
+  ...askedOfOld,
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
   ...sameAmount,
@@ -3786,6 +3790,7 @@ const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
   numbering: FieldNumberingSchema.optional(),
 });
 const authoredV6FieldDefinition = authoredV3FieldDefinition.extend({
+  ...askedOfOld,
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
   ...sameAmount,

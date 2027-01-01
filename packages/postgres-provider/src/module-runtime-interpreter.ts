@@ -10309,6 +10309,7 @@ interface PinnedStorageTarget extends StorageTargetPayloadV1 {
   fieldLabels?: ReadonlyMap<string, string>;
   /** MUST-FILL-1: the text fields of the pinned definition that must be filled. */
   requiredTexts?: ReadonlySet<string>;
+  askedOfOld?: ReadonlySet<string>;
   definitionDigest?: string;
   /** CROSS-RECORD-RULES S1: present when a guard guardMove wrote is pinned. */
   guardLabels?: GuardMoveLabels;
@@ -14990,6 +14991,24 @@ function refuseEmptiedText(
   input: MutationInput,
   prior: RawRecord | null,
 ): void {
+  // CHANGE-1 (TRIAL): an old record that is edited is filled in with it. An
+  // action of it, or its archive, is no edit and waits for nothing.
+  if (prior && definition.effect.kind === 'updateRecordEffect')
+    for (const fieldId of (storage as Partial<PinnedStorageTarget>)
+      .askedOfOld ?? [])
+      if (
+        Object.hasOwn(prior.values, fieldId) &&
+        holdsNothing(
+          Object.hasOwn(input.patch, fieldId)
+            ? input.patch[fieldId]
+            : prior.values[fieldId],
+        )
+      )
+        throw failure(
+          'MODULE_REQUIRED_FIELD_EMPTIED',
+          `“${frozenFieldLabel(storage, fieldId)}” must be filled in now. Fill it in with this change.`,
+          fieldId,
+        );
   const left = prior
     ? []
     : (input.leftEmpty ?? []).filter((id) => !Object.hasOwn(input.patch, id));
@@ -34193,6 +34212,7 @@ export async function loadPinnedStorageTarget(
     slice: logicBlockDefinition,
     fieldLabels,
     requiredTexts,
+    askedOfOld,
   } = await pinnedLogicBlockDefinition(
     client,
     request,
@@ -34205,6 +34225,7 @@ export async function loadPinnedStorageTarget(
     logicBlockDefinition,
     fieldLabels,
     requiredTexts,
+    askedOfOld,
     definitionDigest: String(manifest.normalizedDefinitionDigest),
     ...(guardLabels ? { guardLabels } : {}),
   };
@@ -34224,6 +34245,7 @@ async function pinnedLogicBlockDefinition(
   readonly slice: LogicBlockDefinitionSlice;
   readonly fieldLabels: ReadonlyMap<string, string>;
   readonly requiredTexts: ReadonlySet<string>;
+  readonly askedOfOld: ReadonlySet<string>;
 }> {
   const { rows } = await client.query<{ desired_state: Buffer }>(
     `SELECT revision.desired_state FROM platform.tenant_releases AS release
@@ -34278,13 +34300,18 @@ async function pinnedLogicBlockDefinition(
         })
       : NO_BLOCKS,
     fieldLabels,
+    // CHANGE-1 (TRIAL): asked of an old record when somebody edits it.
+    askedOfOld: new Set(
+      ((parsed.fields ?? []) as { askedOfOld?: true; fieldId: string }[])
+        .filter((field) => field.askedOfOld)
+        .map(({ fieldId }) => fieldId),
+    ),
     requiredTexts: new Set(
       (parsed.fields ?? [])
         .filter(
           (field) =>
-            field.presence === 'required' &&
-            field.lifecycle !== 'retired' &&
-            field.fieldType.kind === 'textFieldType',
+            // CHANGE-1 (TRIAL): of whatever type, not only a text.
+            field.presence === 'required' && field.lifecycle !== 'retired',
         )
         .map(({ fieldId }) => fieldId),
     ),
@@ -34299,6 +34326,7 @@ const pinnedDefinitions = new Map<
     readonly slice: LogicBlockDefinitionSlice;
     readonly fieldLabels: ReadonlyMap<string, string>;
     readonly requiredTexts: ReadonlySet<string>;
+    readonly askedOfOld: ReadonlySet<string>;
   }
 >();
 

@@ -2585,6 +2585,7 @@ export function buildStorageTransitionEnvelope(
       if (
         oldField &&
         oldField.shapeFingerprint !== field.shapeFingerprint &&
+        !asksOtherwiseOnly(oldField, field, sourceField) &&
         !isAdditiveSearchMappingTransition(oldField, field) &&
         !isAdditiveEnumDomainTransition(oldField, field, sourceField) &&
         !enumRelabel(oldField, field, sourceField) &&
@@ -3197,6 +3198,32 @@ function isFieldRequirednessRelaxation(
     columnShapeFingerprint(
       { ...candidateField, presence: 'required' },
       false,
+    ) === previous.shapeFingerprint
+  );
+}
+
+/**
+ * CHANGE-1 (TRIAL, not for release): a released field whose column may be empty
+ * must be filled from today, or need not be any more, and NOTHING ELSE moved.
+ * The column allows an empty value before and after, for the records that have
+ * one, so there is no DDL and no debt: the design asks, never the column.
+ */
+function asksOtherwiseOnly(
+  previous: StorageColumnTarget,
+  candidate: StorageColumnTarget,
+  candidateField: Field,
+): boolean {
+  if (!previous.nullable || !candidate.nullable) return false;
+  if (candidateField.defaultValue !== undefined) return false;
+  const must = candidateField.presence === 'required';
+  return (
+    columnShapeFingerprint(
+      {
+        ...candidateField,
+        presence: must ? 'optional' : 'required',
+        defaultSemantics: must ? 'nullable' : 'none',
+      },
+      !must,
     ) === previous.shapeFingerprint
   );
 }

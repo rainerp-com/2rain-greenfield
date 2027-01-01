@@ -159,6 +159,8 @@ export const WRITING_KINDS = [
   'declareLifecycle',
   'declareLineFill',
   'declareLineStock',
+  // CHANGE-1: what comes back by an ending can be any of these.
+  'declareLiveChange',
   'declareMadePlan',
   'declareOwnCompanyBills',
   'extendLifecycle',

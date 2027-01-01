@@ -5,10 +5,13 @@ import {
   type UntrustedDefinitionSandboxAttestation,
 } from '@north-star/compiler';
 
+import { workOutLiveChange } from './live-change.js';
+import { parseSerializedRelease } from './release-envelope.js';
 import { compileChain } from './sandbox-chain.js';
 import {
   SANDBOX_PROTOCOL_VERSION,
   sayStarted,
+  type LiveChangeRequest,
   type SandboxRequest,
 } from './sandbox.js';
 
@@ -34,7 +37,7 @@ process.once('message', (message: unknown) => {
   const envelope = message as {
     protocol?: unknown;
     kind?: unknown;
-    request?: SandboxRequest;
+    request?: SandboxRequest | LiveChangeRequest;
   };
   if (
     envelope.protocol !== SANDBOX_PROTOCOL_VERSION ||
@@ -46,7 +49,18 @@ process.once('message', (message: unknown) => {
     });
     return;
   }
-  reply({ response: compileChain(envelope.request, observed) });
+  const { request } = envelope;
+  if ('liveChange' in request) {
+    const { normalizedDefinitionBytes } = parseSerializedRelease(request.tip);
+    reply({
+      response: workOutLiveChange(request.liveChange, {
+        ...request.input,
+        tip: normalizedDefinitionBytes,
+      }),
+    });
+    return;
+  }
+  reply({ response: compileChain(request, observed) });
 });
 sayStarted();
 

@@ -192,6 +192,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-papers.test.ts',
     'test/unit/payment-service.test.ts',
     'test/unit/asked-short.test.ts',
+    'test/unit/live-chance-3.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -257,6 +258,8 @@ export const reachabilityProducers = [
     'test/unit/approval-steps-form.test.ts',
     'test/unit/formula-rule.test.ts',
     'test/unit/ask-from-list.test.ts',
+    'test/unit/live-chance-2.test.ts',
+    'test/unit/live-chance-6.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -334,6 +337,8 @@ export const reachabilityProducers = [
     'test/unit/tax-boxes.test.ts',
     'test/unit/mail-outlook.test.ts',
     'test/unit/paper-lines.test.ts',
+    'test/unit/live-chance-1.test.ts',
+    'test/unit/live-chance-4.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -729,6 +734,7 @@ export const reachabilityProducers = [
     'test/unit/mail-server-reading.test.ts',
     'test/unit/closed-words-301.test.ts',
     'test/unit/record-tree-stays.test.ts',
+    'test/unit/live-change.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -814,6 +820,7 @@ export const reachabilityProducers = [
     'test/unit/staff-programs.test.ts',
     'test/unit/program-process.test.ts',
     'test/unit/list-look.test.ts',
+    'test/unit/live-chance-5.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

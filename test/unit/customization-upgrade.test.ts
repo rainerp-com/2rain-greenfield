@@ -370,6 +370,8 @@ interface ReplayCase {
   subject: string;
   /** What it names may be gone there: it is made without that, in silence. */
   goesOn?: true;
+  /** CHANGE-1: on a newer version it is no change of its own. */
+  noneOfItsOwn?: true;
 }
 function retirement(
   table: string,
@@ -2659,6 +2661,26 @@ const cases = {
     code: '',
     subject: LADDERS,
   },
+  // CHANGE-1: on a newer version it is no change of its own: the one it names is
+  // left out there, or stands in the other form (`what-stands.ts`). Its tests on
+  // a newer version are `live-change` and the 300 designs of `live-chance`.
+  declareLiveChange: {
+    conflict: base,
+    change: {
+      kind: 'declareLiveChange',
+      of: '00000000-0000-4000-8000-000000000001',
+      difference: [
+        {
+          at: ['entities', { one: `entityId ${id('entity.item')}` }, 'label'],
+          was: '2743a0e9d27438078dcb1e3d820434eed2b1fcfbbf7f27a3e8129c88538c534b',
+          now: 'Thing',
+        },
+      ],
+    },
+    code: 'WHOLE_PACKAGE_FAILURE',
+    subject: id('entity.item'),
+    noneOfItsOwn: true,
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {
@@ -3351,6 +3373,12 @@ for (const [at, [kind, example]] of replays.entries()) {
       origins,
       upgradeReplay: true,
     });
+    if (example.noneOfItsOwn) {
+      // Nothing is made of it there, so nothing of ours stands in its way.
+      assert.notEqual(conflict.status, 'replayConflict');
+      assert.equal((await compiling).status, 'compiled');
+      return;
+    }
     assert.equal(conflict.status, 'replayConflict');
     assert.ok(
       conflict.findings.some(

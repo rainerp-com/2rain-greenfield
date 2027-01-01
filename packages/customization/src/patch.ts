@@ -60,6 +60,7 @@ import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js'
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { MenuPatch } from './change-kinds/declare-menu.js';
+import { LiveChangePatch } from './change-kinds/declare-live-change.js';
 import { RecordTreePatch } from './change-kinds/declare-record-tree.js';
 import { OddRulePatch } from './change-kinds/declare-odd-rule.js';
 import { ExpectedNeedPatch } from './change-kinds/declare-expected-need.js';
@@ -1301,6 +1302,9 @@ const singlePatchKinds = [
   PresentationRevisionPatchSchema,
   PopupRevisionSchema.extend({ kind: z.literal('addPopupActionRevision') }),
   LayoutRevisionSchema,
+  // CHANGE-1: never in a set until slice 4: each difference is worked out by the
+  // server on the live design, and a set would change that under it.
+  LiveChangePatch,
   ...ChangeMemberSchema.options,
   z.strictObject({
     kind: z.literal('saveWorkflow'),
@@ -1691,6 +1695,11 @@ function unsupportedMember(
     return unsupported(
       'move rules in a grouped draft',
       'A rule on an action needs its own draft.',
+    );
+  if (memberKind === 'declareLiveChange')
+    return unsupported(
+      'endings in a grouped draft',
+      'To end or change an earlier change needs its own draft.',
     );
   if (memberKind === 'narrowPermission' || memberKind === 'unNarrowPermission')
     return unsupported(

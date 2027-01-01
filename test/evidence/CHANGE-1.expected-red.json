@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "packet": "CHANGE-1",
+  "entries": [
+    {
+      "name": "ch1-money-ends-unsaid",
+      "claim": "What holds money, stock or a signature is not ended before its kind says what stays (silent harm: an undo that writes nothing, stock that nobody can put back).",
+      "file": "packages/customization/src/live-change.ts",
+      "original": "      if (problem) return problem;\n",
+      "replacement": "      void problem;\n",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "what holds money or stock is not ended until it says what stays of it",
+          "expected": "'live'"
+        },
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "a place to sign, and a credit for corrected time, are refused as money is",
+          "expected": "cannot be made again as it was"
+        }
+      ]
+    },
+    {
+      "name": "ch1-another-rule-ended",
+      "claim": "An ending never ends the rule that replaced the one it names (silent harm: nothing is booked any more under a rule that nobody ended).",
+      "file": "packages/customization/src/live-change.ts",
+      "original": "    if (later)\n",
+      "replacement": "    if (later && !ends)\n",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "a posting rule ends only where it is the one that stands",
+          "expected": "'live'"
+        },
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "a numbering ends by its own way: the numbers stay in their field",
+          "expected": "'live'"
+        }
+      ]
+    },
+    {
+      "name": "ch1-role-widens",
+      "claim": "No role gets more by an ending (silent harm: a right comes back and nobody is told).",
+      "file": "packages/customization/src/live-rights.ts",
+      "original": "    if (more) said.push(",
+      "replacement": "    if (more && !was) said.push(",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "no right comes back by an ending, whatever kind it is about",
+          "expected": "'live'"
+        }
+      ]
+    },
+    {
+      "name": "ch1-approval-goes",
+      "claim": "No approval goes or changes by an ending (silent harm: a step that nobody has to agree to any more).",
+      "file": "packages/customization/src/live-rights.ts",
+      "original": "  if (approvalsChanged(live, next, { before: live, after: live }))\n",
+      "replacement": "  if (approvalsChanged(live, live, { before: live, after: live }))\n",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "an approval neither goes nor changes by an ending, and an ended one does not come back",
+          "expected": "'live'"
+        }
+      ]
+    },
+    {
+      "name": "ch1-difference-elsewhere",
+      "claim": "What was worked out on one design is never put on another (silent harm: a change that nobody read).",
+      "file": "packages/customization/src/live-edits.ts",
+      "original": "      (stands === undefined ? undefined : digest(stands)) !== was\n",
+      "replacement": "      (stands === undefined ? undefined : digest(stands)) === null\n",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "a difference is put on the design it was worked out on, and on no other",
+          "expected": "Expected values to be strictly (deep-)?equal"
+        }
+      ]
+    },
+    {
+      "name": "ch1-sent-difference",
+      "claim": "What a change does is worked out here and never taken from whoever sends it (silent harm: any right or posting rule, under the title of an ending).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (patch.difference || patch.leaves)\n",
+      "replacement": "    if (patch.difference && patch.leaves)\n",
+      "test": {
+        "files": ["test/postgres/live-change-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-stands.test.ts",
+          "name": "a change is ended by its own company alone, and nobody brings what it does",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    }
+  ]
+}

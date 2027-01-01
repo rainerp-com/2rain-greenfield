@@ -1199,6 +1199,8 @@ const MAY_WRITE = {
   declareBookingSlot: 'an exchange that is written down, below',
   declareFollower: 'a date that goes along, below',
   declareLifecycle: 'a receipt in the unit it is typed in, below',
+  declareLiveChange:
+    'whatever kind comes back by it: lines do in the designs of live-chance',
   declareLineStock:
     'the address of a direct delivery and the parts of a set, below',
   extendLifecycle: 'a receipt in the unit it is typed in, below',

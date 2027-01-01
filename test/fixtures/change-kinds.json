@@ -5333,5 +5333,29 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareLiveChange": {
+    "change": {
+      "kind": "declareLiveChange",
+      "of": "00000000-0000-4000-8000-000000000001",
+      "difference": [
+        {
+          "at": [
+            "entities",
+            {
+              "one": "entityId northstar.app:entity.item"
+            },
+            "label"
+          ],
+          "was": "2743a0e9d27438078dcb1e3d820434eed2b1fcfbbf7f27a3e8129c88538c534b",
+          "now": "Thing"
+        }
+      ]
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }

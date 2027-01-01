@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import type pg from 'pg';
+import pg from 'pg';
 
 import {
   openComposedApplicationRuntime,
@@ -77,6 +77,29 @@ export async function twoCompanies(
     LINEAGE_INSTALL_VOLUME,
   );
 }
+
+/** CHANGE-1: the same with one company, for what no other one can see. */
+export const oneCompany = (
+  name: string,
+  run: (a: Company, admin: pg.Pool) => Promise<void>,
+): Promise<void> =>
+  withEphemeralPostgres(
+    name,
+    async ({ connection, pool }) => {
+      const database = String(connection.database);
+      const a = await companyOf(
+        `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${database}`,
+        database,
+        name,
+      );
+      try {
+        await run(a, pool);
+      } finally {
+        await a.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
 
 /** The same company opened by another version of the product. */
 export const openedBy = (company: Company, newer: unknown) =>
@@ -170,6 +193,42 @@ async function companyOf(
     )
       .map((row) => String(row.values[id('field', `zorble_${lines}_${value}`)]))
       .toSorted();
+  /** CHANGE-1: the design that is live, as it is stored. */
+  const design = async (): Promise<Json> => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      const { rows } = await client.query<{ design: Uint8Array }>(
+        `SELECT r.desired_state AS design
+           FROM platform.active_release_pointers p
+           JOIN platform.tenants t ON t.id = p.tenant_id
+           JOIN platform.tenant_releases l
+             ON l.tenant_id = p.tenant_id AND l.release_id = p.release_id
+           JOIN platform.app_package_revisions r
+             ON r.tenant_id = l.tenant_id
+            AND r.revision_id = l.app_package_revision_id
+          WHERE t.slug = $1`,
+        [tenantSlug],
+      );
+      return JSON.parse(new TextDecoder().decode(rows[0]!.design)) as Json;
+    } finally {
+      await client.end();
+    }
+  };
+  /** CHANGE-1: a change as the service recorded it. */
+  const recorded = async (patchId: string): Promise<Json> => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      const { rows } = await client.query<{ payload: Buffer }>(
+        'SELECT payload FROM platform.customization_patches WHERE patch_id = $1',
+        [patchId],
+      );
+      return JSON.parse(rows[0]!.payload.toString('utf8')) as Json;
+    } finally {
+      await client.end();
+    }
+  };
   const read = (recordId: string, type = 'zorble') =>
     world.read(`custom_${type}`, recordId);
   return {
@@ -179,6 +238,8 @@ async function companyOf(
     publish,
     ship,
     takeBack,
+    design,
+    recorded,
     read,
     addLine,
     linesOf,
@@ -202,6 +263,21 @@ async function companyOf(
         recordId,
         expectedRevision: (await read(recordId, type)).revision,
         patch: named(type, values),
+      }),
+    /** CHANGE-1: a new record, or what refuses it. */
+    tryAdd: (values: Values) =>
+      invoke('custom_zorble_create', {
+        recordId: randomUUID(),
+        legalEntityId: COMPANY,
+        values: named('zorble', values),
+        relations: {},
+      }),
+    /** An action with the values it asks for. */
+    press: async (recordId: string, action: string, values: Values) =>
+      invoke(act('zorble', action).split('operation.')[1]!, {
+        recordId,
+        expectedRevision: (await read(recordId)).revision,
+        arguments: named('zorble', values),
       }),
     move: async (recordId: string, action: string) =>
       invoke(act('zorble', action).split('operation.')[1]!, {

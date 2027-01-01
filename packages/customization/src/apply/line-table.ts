@@ -294,7 +294,9 @@ export function addLineTable(
     ensureChildTables(authored, parentForm);
   } else {
     const headerFields = list(authored, 'fields').filter(
-      (field) => (field.entity as Json).targetId === patch.entity,
+      (field) =>
+        (field.entity as Json).targetId === patch.entity &&
+        field.lifecycle !== 'retired',
     );
     parentForm.documentEditor = {
       ...(machine ? editorLifecycle(authored, patch.entity, machine) : {}),

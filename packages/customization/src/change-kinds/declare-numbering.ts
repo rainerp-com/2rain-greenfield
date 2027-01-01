@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
 import { applyNumbering } from '../apply/declare-numbering.js';
-import { numberingOffers, type NumberingOffer } from '../own-numbering.js';
+import {
+  numberedBy,
+  numberingOffers,
+  type NumberingOffer,
+} from '../own-numbering.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId, draftName } from './draft-ids.js';
 
@@ -54,6 +58,18 @@ export const numberingKind = defineChangeKind({
   takenOff: {
     holds: ['check'],
     fills: ({ numberField }) => (numberField ? [numberField] : []),
+    // The numbers that were given stay on the records, in their own field.
+    ends: (patch, design) => {
+      const field = patch.remove ? undefined : numberedBy(patch, design);
+      return field
+        ? {
+            kind: 'declareNumbering',
+            entity: patch.entity,
+            numberField: field,
+            remove: 'yes',
+          }
+        : null;
+    },
   },
   refusal: {
     code: 'CUSTOMIZE_NUMBERING_INVALID',

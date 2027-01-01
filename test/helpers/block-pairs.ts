@@ -275,8 +275,13 @@ export const BLOCKS = {
 } as const satisfies Record<string, Block>;
 export type BlockId = keyof typeof BLOCKS;
 
-/** Change kinds that carry other changes and are no block of their own. */
-export const CARRIER_KINDS: readonly string[] = ['changeSet'];
+/** Change kinds that carry other changes, or are about them, and are no block
+ * of their own. */
+export const CARRIER_KINDS: readonly string[] = [
+  'changeSet',
+  // CHANGE-1: it ends a change that is live, or gives it another form.
+  'declareLiveChange',
+];
 
 export interface Pair {
   readonly a: BlockId;

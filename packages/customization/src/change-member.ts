@@ -44,6 +44,7 @@ const PRICE = ['price'] as const;
 const KIND_EFFECTS: Readonly<
   Record<CustomizationPatchKind, readonly ChangeSetEffect[]>
 > = {
+  declareLiveChange: NONE,
   declareResourceBlock: NONE,
   declareResourceEligibility: NONE,
   declareBookingClass: NONE,
@@ -388,6 +389,7 @@ const REFUSED_IN_SETS: Readonly<
   saveWorkflow: 'Makes or changes a workflow',
   saveLogicBlock: 'Makes or changes a program of your own',
   changeSet: 'Makes several changes together',
+  declareLiveChange: 'Changes, or ends from today, an earlier change',
   addCalculatedDisplayField: 'Adds a calculated display',
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',
