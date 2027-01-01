@@ -358,7 +358,9 @@ test('the assistant does, leaves to a person or cannot do each act as it is writ
         // The three numbers of the record: does, a person's, not yet.
         assert.deepEqual(
           count(kinds.map((kind) => STEP_ANSWERS[kind])),
-          [15, 119, 68],
+          // payWhole uses the same acts as settle. Adding and removing stock
+          // are still buttons the assistant cannot press.
+          [16, 119, 70],
         );
         assert.deepEqual(
           count(operations.map((one) => OPERATION_ANSWERS[actOf(one)]!)),

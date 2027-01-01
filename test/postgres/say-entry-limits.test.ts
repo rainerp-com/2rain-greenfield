@@ -318,13 +318,16 @@ test(
                 .at(-1)!
                 .steps.map(({ effect }) => /worked out by the/u.test(effect));
             };
-            const by = await w.journal(firstOf(0), '777', FUEL);
+            // Keep this pile of unreadied drafts off the day of the later
+            // posting test, including on the first day of a month.
+            const seenOn = firstOf(-6);
+            const by = await w.journal(seenOn, '777', FUEL);
             a.session.noteRequest('Cover from the bank');
-            const [own] = await a.does(head({ date: firstOf(0), memo: '777' }));
+            const [own] = await a.does(head({ date: seenOn, memo: '777' }));
             for (let at = 0; at < 50; at += 1)
               await a.look(
                 DRAFT,
-                await w.journal(firstOf(0), `Seen ${String(at)}`, FUEL),
+                await w.journal(seenOn, `Seen ${String(at)}`, FUEL),
               );
             assert.ok(
               !a.session
