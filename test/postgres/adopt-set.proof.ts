@@ -60,6 +60,43 @@ test(
           let page = await set.yes(seen);
           for (let i = 0; i < 8 && /data-step-go-on/u.test(page.html); i++)
             page = await set.press(page.form('goOn'));
+          if (page.text.includes('REQUEST_RUNTIME_VIEW_UNAVAILABLE')) {
+            // Keep the cause of a failed press in the proof. The ordinary
+            // page hides database errors, and a repeated press is idempotent.
+            const report = await w.as('manager', async (view) => {
+              try {
+                const gateway = w.app.runtime.readySets;
+                const shown = await gateway.open(view, at, own.setId);
+                if (!shown || !('revision' in shown)) return 'Set unavailable';
+                const here = {
+                  setId: own.setId,
+                  company: at,
+                  revision: shown.revision,
+                };
+                const did =
+                  shown.state === 'asking'
+                    ? await gateway.yes(
+                        view,
+                        here,
+                        'do',
+                        seen.form('yes').setDigest!,
+                      )
+                    : await gateway.goOn(view, here);
+                return JSON.stringify({
+                  was: shown.state,
+                  now: did && ('state' in did ? did.state : did.kind),
+                });
+              } catch (error) {
+                const causes: string[] = [];
+                for (let e = error; e instanceof Error; e = e.cause)
+                  causes.push(
+                    (e.stack ?? e.message).split('\n').slice(0, 7).join('\n'),
+                  );
+                return causes.join('\n');
+              }
+            });
+            assert.fail(report);
+          }
           assert.match(
             page.text,
             /All of it is done/u,
