@@ -1,3 +1,3 @@
-by NEXT-STEP-1, 2027-01-01T00:06Z
+by NEXT-STEP-1, 2027-01-01T06:29Z
 
-The next step of every record type, chosen per stage in Customize; the guess without a choice; where a person stands after a button that made one record; the starters' own choices. Files: packages/customization/src/apply/lifecycle.ts, apps/web/src/component-registry.ts (recordNextStep), the stage editor of Customize, the starters' lifecycle entries. Branch packet/NEXT-STEP-1 from packet/BATCH-307.
+NEXT-STEP-1 on packet/NEXT-STEP-1 at 5dcf36ac16, on BATCH-307 at 955b5576e8, no migration. "Take payment" works and both starter trading tests are green; build, types, lint, controls and 19 database files green. Waits only for the read of what changed after 4c4437b44a (READ-NEXT-STEP-1-2); then one line on open-next-batch for BATCH-308. Files: customization/src/starter-parts.ts and presentation-revision.ts, domain/src/starters/trade-steps.ts, web/src/component-registry.ts (recordNextStep), surface-composition.ts (madePage), surface-runtime.ts (madePageOf), docgen-bill.ts (sourceStateFieldId), capability-inserts.ts.
