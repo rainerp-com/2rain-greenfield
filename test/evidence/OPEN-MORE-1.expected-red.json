@@ -5,7 +5,7 @@
     {
       "name": "om1-the-installer-can-close-what-is-open-from-the-start",
       "claim": "A kind of change that is open from the first day is shut for a customer when the installer closes it.",
-      "file": "db/migrations/0512_open_from_the_start.sql",
+      "file": "db/migrations/0516_open_from_the_start.sql",
       "original": "\n      WHERE NOT EXISTS (SELECT FROM latest l WHERE l.change_kind=s.change_kind)",
       "replacement": "",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "om1-trips-go-by-their-words",
       "claim": "What the buttons for trips stand on is shut in the database where the installer gave none of their words.",
-      "file": "db/migrations/0512_open_from_the_start.sql",
+      "file": "db/migrations/0516_open_from_the_start.sql",
       "original": "\n      WHERE EXISTS (SELECT FROM opened o WHERE o.change_kind IN ('fitIn','bookNewTimes','planDay'))",
       "replacement": "",
       "test": {

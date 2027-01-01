@@ -2,7 +2,7 @@
 
 Status: CODE FINAL (two reads; the second, of the cure, is ACCEPT at b8ea15e4a2; full CI rides batch 308)
 CI tier: pull request
-Branch `packet/OPEN-MORE-1` from `packet/BATCH-307`. Critical: rights; one migration (0512, provisional: 0512 to 0515 are kept for others). The yes: board, `agreement-desk-decides-openings`, `agreement-desk-link-later`, `agreement-desk-list-of-changes`, by the owner's word of 31 December 2026.
+Branch `packet/OPEN-MORE-1` from `packet/BATCH-307`. Critical: rights; one migration (0516; it was 0512 in the lane). The yes: board, `agreement-desk-decides-openings`, `agreement-desk-link-later`, `agreement-desk-list-of-changes`, by the owner's word of 31 December 2026.
 
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** No page, block, right or kind is new. Every one of these a company adds itself in Customize, by forms that were there. What changes is who may use them behind the real sign-in. Proven on a kennel, a shore and "zorbs", types no line of the program names.
 
@@ -67,7 +67,7 @@ On packet/BATCH-307 at 955b5576ec, in the lane, with the pinned Node 22.22.2 and
 Green besides: `migrations`, `record-parts-rows`, `record-parts-rights`, `record-parts-budget`, `standing-authority`, `upgrade-not-locked-out`. The unit files that name the layout code or a form of Customize, 88 files with 1,446 tests, ran on the next commit that stands on this one (BOOKING-SET-FORM-1). Left to the full run: `customization-upgrade`, which was cut off by a time limit before its end.
 
 ## For whoever joins
-- Migration 0512 (0516 or later at the join) states `staff_open_change_kinds` (0416) and `staff_member_opened` (0277) whole. Whoever states one later takes these lines along. Three controls of SIGNIN-KINDS-1 name this file.
+- Migration 0516 (0512 in the lane) states `staff_open_change_kinds` (0416) and `staff_member_opened` (0277) whole. Whoever states one later takes these lines along. Three controls of SIGNIN-KINDS-1 name this file.
 - `readyFormMember` and the closed parts kept every row.
 - Suites 885 and 910 are provisional for the five new files.
 - One line in `staff-kind-fields.json` (`one` of a record type) is a red of BATCH-307 alone.

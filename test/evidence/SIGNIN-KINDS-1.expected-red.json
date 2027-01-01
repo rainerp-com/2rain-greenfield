@@ -149,7 +149,7 @@
     {
       "name": "kinds-one-customer",
       "claim": "Crossed company boundary: a kind opened for one customer is open for no other.",
-      "file": "db/migrations/0512_open_from_the_start.sql",
+      "file": "db/migrations/0516_open_from_the_start.sql",
       "original": "      FROM north_star_internal.staff_change_admissions a WHERE (a.tenant_id,a.environment_id)=(t,e)\n",
       "replacement": "      FROM north_star_internal.staff_change_admissions a WHERE (t,e) IS NOT NULL\n",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "kinds-no-second-writer",
       "claim": "Nothing changes while off: no migration, starter or release opens a kind.",
-      "file": "db/migrations/0512_open_from_the_start.sql",
+      "file": "db/migrations/0516_open_from_the_start.sql",
       "original": "-- CREATE OR REPLACE keeps the grants. No table, role, right or grant; the parts that stay closed in any kind stay closed.\n",
       "replacement": "INSERT INTO north_star_internal.staff_change_admissions(tenant_id,environment_id,change_kind,opened,ruling)\n  SELECT tenant_id,environment_id,'saveListView',true,'opened by a migration' FROM platform.staff_relying_parties;\n",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "kinds-closed-part",
       "claim": "Wider authority (review B1): a kind that is open stays closed in the database when it holds a closed power: ending customer links, a tax code, stock, a workflow start.",
-      "file": "db/migrations/0512_open_from_the_start.sql",
+      "file": "db/migrations/0516_open_from_the_start.sql",
       "original": "    AND NOT north_star_internal.staff_member_closed_part(member), false)",
       "replacement": "    AND true, false)",
       "test": {

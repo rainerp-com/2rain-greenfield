@@ -1,4 +1,4 @@
-// postgres-suite: postgres-885 (estimate 120 s)
+// postgres-suite: postgres-896 (estimate 120 s)
 /**
  * PUBLISH-CLEAN-1 in the real sign-in: the check of a requested review is cut
  * off in its clean-up, and the next pass of the staff worker archives what it
