@@ -32,6 +32,7 @@ interface Total {
   readonly operator: string;
   readonly source?: unknown;
   readonly window?: unknown;
+  readonly filter?: unknown;
   readonly aggregandFieldId?: string;
   readonly relationId?: string;
 }
@@ -152,6 +153,38 @@ export function shortfallTotalProblem(
     : null;
 }
 
+/** The figure and every one it is worked out from, totals of totals included. */
+function figuresBehind(design: object, fieldId: string): ReadonlySet<string> {
+  const derived = new Map(
+    rows<Derived>(design, 'derivedTotals').map((one) => [one.fieldId, one]),
+  );
+  const totals = new Map(
+    rows<Total>(design, 'rollups').map((one) => [one.fieldId, one]),
+  );
+  const read = new Set([fieldId]);
+  for (const id of read) {
+    for (const operand of derivedOperandIds(
+      derived.get(id)?.expression ?? NOTHING,
+    ))
+      read.add(operand);
+    const adds = totals.get(id)?.aggregandFieldId;
+    if (adds !== undefined) read.add(adds);
+  }
+  return read;
+}
+
+/** Whether the figure counts only the records that meet a condition, so that
+ * what a button just made may not be counted yet. */
+export function shortfallHasCondition(
+  design: object,
+  fieldId: string,
+): boolean {
+  const read = figuresBehind(design, fieldId);
+  return rows<Total>(design, 'rollups').some(
+    (one) => read.has(one.fieldId) && one.filter !== undefined,
+  );
+}
+
 /**
  * The links of the new line through which this figure counts what the button
  * makes, and whether it adds up the field the difference goes into. The new
@@ -164,15 +197,7 @@ function countedLinks(
   toLineEntityId: string,
   intoFieldId: string,
 ): { readonly links: readonly string[]; readonly grows: boolean } {
-  const derived = new Map(
-    rows<Derived>(design, 'derivedTotals').map((one) => [one.fieldId, one]),
-  );
-  const read = new Set([fieldId]);
-  for (const id of read)
-    for (const operand of derivedOperandIds(
-      derived.get(id)?.expression ?? NOTHING,
-    ))
-      read.add(operand);
+  const read = figuresBehind(design, fieldId);
   const mine = new Set(
     rows<{
       readonly relationId: string;
@@ -184,11 +209,14 @@ function countedLinks(
   const behind = rows<Total>(design, 'rollups').filter(
     (one) => read.has(one.fieldId) && mine.has(one.relationId ?? ''),
   );
+  const adding = behind.filter(
+    (one) => one.operator === 'sum' && one.aggregandFieldId === intoFieldId,
+  );
+  // The link of the total that adds up the field, before one that only counts.
+  const by = adding.length ? adding : behind;
   return {
-    links: [...new Set(behind.map((one) => one.relationId!))],
-    grows: behind.some(
-      (one) => one.operator === 'sum' && one.aggregandFieldId === intoFieldId,
-    ),
+    links: [...new Set(by.map((one) => one.relationId!))],
+    grows: adding.length > 0,
   };
 }
 const NOTHING: DerivedTerm = { kind: 'decimalLiteral', value: '0' };
@@ -228,6 +256,8 @@ export function shortfallCountsProblem(
     workedOutLabel(design, button.fieldId) ?? 'The figure for what it has';
   if (button.again && !grows)
     return `${label} does not add up ${into.label}, so what the button makes would not count and the next press would make it again. Choose a total of ${into.label}, or let the button be pressed once.`;
+  if (button.link === undefined && links.length > 1)
+    return `${label} counts the new lines by ${String(links.length)} links of theirs, so it is not clear which one the button writes. Choose a figure that goes by one link.`;
   return links.length && !links.includes(button.link ?? '')
     ? `${label} counts the new lines by their link to this one, so the button has to write that link into each of them.`
     : null;

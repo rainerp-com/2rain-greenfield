@@ -1,3 +1,4 @@
+import { shortfallHasCondition } from '../../canonical-model/src/shortfall-total.js';
 import {
   buttonNamed,
   whereButton,
@@ -6667,7 +6668,7 @@ function documentGenerationSentence(
         ? `, with the difference copied into ${named(list.shortfall.toFieldId)}; ${
             // COPY-LEFT-1: what is left, and who may be told.
             figure(list.shortfall.haveFieldId)
-              ? `${named(list.shortfall.haveFieldId)} is worked out at the moment of the press, and two presses at once never both take the rest; if nothing is left the button says so, and whoever may not see all that it counts is refused`
+              ? `${named(list.shortfall.haveFieldId)} is worked out at the moment of the press${shortfallHasCondition(to, list.shortfall.haveFieldId) ? '. It counts only records that meet its condition: until what the button made meets it, another press copies the same rest again' : ', and two presses at once never both take the rest'}; if nothing is left the button says so, and whoever may not see all that it counts is refused`
               : 'if no line is short the button refuses'
           }`
         : ''

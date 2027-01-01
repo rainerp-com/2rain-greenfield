@@ -81,6 +81,31 @@ test('a total of linked records, and a figure made of one, say what a line has',
   }
 });
 
+test('the review promises nothing of a total that counts only some records', () => {
+  const some = applied(
+    design,
+    value(WISHED, {
+      kind: 'total',
+      label: 'Came in red',
+      relationId: relation(`${CAME}_of`),
+      aggregandFieldId: field(`${CAME}_came`),
+      where: [
+        { fieldId: field(`${CAME}_kite`), operator: 'equal', value: 'Red' },
+      ],
+    }),
+  );
+  const review = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(some as never) as never,
+    to: normalizeApplicationPackage(
+      applied(some, nextCrate('came_in_red')) as never,
+    ) as never,
+    storage: [],
+  }).text;
+  assert.match(review, /another press copies the same rest again/u);
+  assert.doesNotMatch(review, /never both take the rest/u);
+});
+
 test('what cannot say it is refused in words', () => {
   const more = applied(
     design,
@@ -142,6 +167,37 @@ test('what cannot say it is refused in words', () => {
   const once = nextCrate('crate_lines');
   once.target.repeat = 'once';
   applied(other, once);
+  // Counted by two links of the new line: nobody can say which one to write.
+  const twice = applied(
+    more,
+    {
+      kind: 'addLink',
+      entity: id('entity', CAME),
+      label: 'Instead of',
+      target: id('entity', WISHED),
+      required: false,
+    },
+    value(WISHED, {
+      kind: 'total',
+      label: 'Came instead',
+      relationId: relation(`${CAME}_instead_of`),
+      aggregandFieldId: field(`${CAME}_came`),
+    }),
+    value(WISHED, {
+      kind: 'derivedTotal',
+      label: 'Came at all',
+      expression: {
+        kind: 'arithmetic',
+        operator: 'add',
+        left: { kind: 'value', label: 'Came so far' },
+        right: { kind: 'value', label: 'Came instead' },
+      },
+      scale: 2,
+    }),
+  );
+  const unclear = nextCrate('came_at_all');
+  delete (unclear.target.lines as { backLink?: string }).backLink;
+  assert.match(refusal(twice, unclear), /by 2 links of theirs/u);
   // Nor does a figure stand for what is needed.
   assert.match(
     refusal(more, nextCrate('lost', 'came', 'came_so_far')),

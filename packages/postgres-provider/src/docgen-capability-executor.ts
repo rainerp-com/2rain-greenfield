@@ -823,6 +823,7 @@ function docgenExecutor(
                   [sourceId],
                 );
             let lines: CopiedLine[] = [];
+            let uncopied: string | undefined;
             for (const list of lists) {
               const copied = (
                 await copiedLines(
@@ -836,7 +837,8 @@ function docgenExecutor(
                   !replay,
                 )
               ).get(sourceId);
-              if (copied?.problem) refused(copied.problem);
+              // Said after `seesWhatIsLeft`: it tells of what a line has.
+              uncopied ??= copied?.problem;
               lines.push(
                 ...(copied?.cells ?? []).map((cells, at) =>
                   lineOf(list, cells, copied!.from[at]),
@@ -950,7 +952,14 @@ function docgenExecutor(
                 )
               ).rows;
             }
-            return { values: row.values, lines, each, stood, leftBehind };
+            return {
+              values: row.values,
+              lines,
+              each,
+              stood,
+              leftBehind,
+              uncopied,
+            };
           });
           if (!perLine)
             return {
@@ -1063,9 +1072,11 @@ function docgenExecutor(
           linked
             ? read.each.filter((x) => x.own === true).map(({ id }) => id)
             : [sourceId],
+          linked?.entity.entityId,
         ))
       )
         refused(`${generation.label}: ${LEFT_UNSEEN}`);
+      if (read.uncopied) refused(read.uncopied);
       // MANY-MAKERS-1: by name, only what the person may see, at most a cap.
       const chosen =
         linked && !read.replay
@@ -1672,6 +1683,7 @@ async function previewLinked(
       own?.buttons.map(({ lines }) => lines) ?? [],
       company,
       rows.filter((x) => x.own).map(({ id }) => id),
+      making.entity.entityId,
     ))
   )
     return {

@@ -1,6 +1,6 @@
 # COPY-LEFT-1: a button copies what is left; totals over records; a stage and a button in one change
 
-Status: BUILT, 1 January 2027 (not read yet)
+Status: BUILT, 1 January 2027 (read once at 6ca6839d08: REVISE, one must; cured, that difference to be read)
 CI tier: pull request
 Branch `packet/COPY-LEFT-1`, on `packet/BATCH-307` 955b5576ec. No migration, table, right, login, function of the database, kind of change or package.
 
@@ -20,7 +20,9 @@ Branch `packet/COPY-LEFT-1`, on `packet/BATCH-307` 955b5576ec. No migration, tab
    - `readFigureOf` works it out as the record's page does. The press compares every line's figure again under the key of the source (`linesAsTheyStand`).
    - The new line names the line it came from, or the figure would never count it and the next press would copy the rest again. The form writes that link by itself (`shortfallLink`). A button that may be pressed again is refused unless its figure adds up the field that the difference goes into (`shortfallCountsProblem`, asked by the change and the compiler). Found by the click test: until then a button made in the form took the rest twice.
    - A figure without a value is refused and names the line; it is never taken for nothing.
-   - `seesWhatIsLeft` reads one line as the person before anything is said. Withheld, or over the person's own records alone: refused.
+   - `seesWhatIsLeft` reads one line as the person before anything is said, also before the words that a figure has no value. Of one press for many linked records it asks the ones the person may open.
+   - A total with a condition does not count a fresh line that does not meet it: the review says so and promises nothing. A figure over two links of the new line is refused in words.
+   Withheld, or over the person's own records alone: refused.
 2. **Stage and button.** Readers of the live design carry the field that a stage is kept in. `extendLifecycle` left it there with the old stages, and the button's check then met two versions of it. It is taken out when a stage is added and made anew, as `put-away.ts` does.
 3. **Totals on records.** ADR-0094 refused every change of a total while records exist. No record holds a total that is worked out at the look, so nothing can be stale. Refused as before where a value written at saving reads it, through any number of figures (`heldByARecord`). Amendment in the ADR.
    - The handoff's suspicion about "The bill comes first" is not so: it adds no worked-out value, and goes live over arrivals. "List price" and "Billed and open" failed in a company with orders: for the totals, and because both fix the currency of an order when it is made. They say now that saved records keep theirs, so all three go live.
@@ -32,9 +34,11 @@ Quantities into stock papers (1); which changes may go live over records (`deriv
 - PostgreSQL, made-up types: `copy-left-press` (12 of 20, a figure with a fraction, the same press again, taken back, six presses at once, a figure without a value, somebody without the right, somebody who sees only their own records of what is counted), `copy-left-goes-live` (through Customize on a company with records). The shipped starter: `copy-left-starter` (three later ways over an arrival and an order).
 - Unit: `copy-left` 4 (the compiler, the form, the review, every refusal), `stage-and-button` 1 (red first with CANON_STATE_FIELD_COLLISION).
 - Neighbours, green: PostgreSQL `docgen-raise`, `document-from-source`, `derived-chains-customize`, `line-pricing-posting`, `totals-rule-size`; unit `docgen-customize`, `customize-forms`, `customization`, `design-writes`, `closed-parts-kept`, `made-totals`, `role-reads`, `line-prices`, `derived-chains`, all five `starter-*`, and others that name what changed.
-- Controls, seen red and restored: `cl-rest-taken-twice`, `cl-figure-told`, `cl-no-value-is-nothing`, `cl-stored-reader-forgotten`, `cl-line-link-forgotten`, `cl-uncounted-let-through`. All older ones still find their lines.
+- Controls, seen red and restored: `cl-rest-taken-twice`, `cl-figure-told`, `cl-no-value-is-nothing`, `cl-stored-reader-forgotten`, `cl-line-link-forgotten`, `cl-uncounted-let-through`, `cl-empty-figure-told`. All older ones still find their lines.
 - Types (both projects), eslint and prettier on what changed, `regen-shared --check`: clean.
 - Run again on the merged tree: build, both type checks, the naming check, the three PostgreSQL files, both unit files, `general-blocks`, `repository-hygiene`, `record-names`, `role-reads`, `design-writes`, `closed-parts-kept`, `docgen-customize`, `customize-forms`, and `cl-figure-told`. The other neighbours and controls ran before the merge.
+- One press for two linked records, each with its own rest: in `copy-left-press`.
+- All unit suites ran at 6ca6839d08: two reds of this piece (the packing and the times of test files), cured. Three files were ended for want of memory there and run alone after it; three of `zone-data-entries` need the pinned Node.
 - Browser: `copy-left-clicks`, made in Customize and pressed twice.
 - NOT run: the whole database and browser suites.
 

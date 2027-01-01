@@ -108,6 +108,23 @@
       "test": {
         "files": ["test/unit/copy-left.test.ts"]
       }
+    },
+    {
+      "name": "cl-empty-figure-told",
+      "claim": "Wider right: who may not see a figure is not told that it has no value either.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "              uncopied ??= copied?.problem;",
+      "replacement": "              uncopied ??= copied?.problem;\n              if (uncopied) refused(uncopied);",
+      "kills": [
+        {
+          "file": "test/postgres/copy-left-press.test.ts",
+          "name": "who may not see all that came is refused and told no number",
+          "expected": "a figure was told: that it has no value"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/copy-left-press.test.ts"]
+      }
     }
   ]
 }

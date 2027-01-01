@@ -28,6 +28,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { LinkedMaking } from './docgen-per-linked.js';
@@ -192,7 +193,9 @@ const isStored = (entity: Entity, fieldId: string) =>
  * COPY-LEFT-1: whether this person sees, whole, every figure by which these
  * lists leave lines out. What a button copies says what the figure is; and one
  * that counts only the person's own records would copy too much. Asked as the
- * person, through one line of these records. Not inside a press's transaction.
+ * person, through one line of these records; of many linked ones (`linkedId`),
+ * of those alone that the person may open, for the press says of the others only
+ * that there are some. Not inside a press's transaction.
  */
 export async function seesWhatIsLeft(
   pool: Pool,
@@ -203,7 +206,21 @@ export async function seesWhatIsLeft(
   lists: readonly Lines[],
   company: string,
   sourceIds: readonly string[],
+  linkedId?: string,
 ): Promise<boolean> {
+  let opened = sourceIds;
+  if (linkedId !== undefined && lists.some(({ shortfall }) => shortfall)) {
+    const labels = await readRecordLabels(
+      queries,
+      view,
+      linkedId,
+      sourceIds,
+      company,
+    );
+    opened = sourceIds.filter(
+      (one) => (labels.get(one) ?? UNOPENABLE_RECORD) !== UNOPENABLE_RECORD,
+    );
+  }
   for (const { fromRelationId, shortfall } of lists) {
     const { entity, table, parent, ofCompany } = linesOf(
       storage,
@@ -216,7 +233,7 @@ export async function seesWhatIsLeft(
           `SELECT record_id::text AS id FROM ${table}
             WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])
               AND ${ofCompany}=$4 AND archived_at IS NULL LIMIT 1`,
-          [context.tenantId, context.environmentId, [...sourceIds], company],
+          [context.tenantId, context.environmentId, [...opened], company],
         ),
       ),
     );
@@ -571,7 +588,7 @@ export async function copiedLines(
     if (figures && asks && values[known] === null && !strange.has(source))
       strange.set(
         source,
-        `Line ${spoken}: what it has cannot be worked out, because something it counts is empty. Nothing was made.`,
+        `Line ${spoken}: what it has cannot be worked out: the figure has no value now. Nothing was made.`,
       );
     lines.map.forEach((pair, k) => {
       const value = becomes(pair, values[k] ?? null, !asks);
