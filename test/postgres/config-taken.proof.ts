@@ -692,10 +692,34 @@ const everyWay =
     for (const way of ways) {
       const said = await pressWay(
         ...([desk.world, desk.driver, way] as const),
-        ({ act }, recordId, who) =>
-          act.actId.includes('_stock_draft_')
-            ? desk.driver.invoke(who, act.actId, { recordId }, false)
-            : Promise.resolve(undefined),
+        async ({ act, yes, entityId }, recordId, who) => {
+          // What comes back is asked beside the button, where a type asks it.
+          if (act.actId.includes('_stock_draft_'))
+            return desk.driver.invoke(
+              who,
+              act.actId,
+              {
+                recordId,
+                ...(act.actId ===
+                operation(`${WAITS}_lines_stock_draft_put_back`)
+                  ? { sendAgain: true }
+                  : {}),
+              },
+              false,
+            );
+          if (!yes || act.to === undefined) return undefined;
+          // Somebody else says yes first.
+          const type = entityId.split('custom_')[1]!;
+          const does = act.actId.split(`custom_${type}_`)[1]!;
+          const said = await desk.papers.yes(
+            type,
+            does.replace('action_', ''),
+            recordId,
+          );
+          return said === 'decided'
+            ? desk.papers.act(type, does, recordId)
+            : said;
+        },
         async ({ entityId }) =>
           entityId === id('entity.location')
             ? shelf
