@@ -197,7 +197,7 @@
     {
       "name": "mc-record-with-waiting-cost-stays",
       "claim": "A record is not archived or merged away while a cost of it waits on an account, so no cost is left there that nobody can give back.",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0512_clock_keeps_record.sql",
       "original": "    THEN RAISE EXCEPTION 'stockFinish.stillWaits'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {

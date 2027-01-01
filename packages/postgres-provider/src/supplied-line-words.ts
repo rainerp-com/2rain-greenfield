@@ -141,6 +141,46 @@ const textFields = (entity: Entity): string[] =>
     .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
     .map((c) => auditFieldId(c.canonicalFieldId));
 
+// A change can predate the company being recorded in its audit. Such
+// history belongs to a record only when no other company holds its ID.
+// The current cells use the same tenant, company and type as these changes.
+async function historyPlaces(
+  client: PoolClient,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  entity: Entity,
+  places: readonly { readonly lineId: string; readonly company: string }[],
+) {
+  const twice = new Set<string>();
+  if (entity.legalEntity) {
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${fulfillmentTable(entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+          GROUP BY record_id HAVING count(DISTINCT legal_entity_id)>1`,
+        [scope.tenantId, scope.environmentId, places.map((p) => p.lineId)],
+      ),
+    );
+    for (const { id } of rows) twice.add(id);
+  }
+  return JSON.stringify(
+    places.map(({ lineId, company }) => ({
+      id: lineId,
+      company: entity.legalEntity ? company : null,
+      twice: twice.has(lineId),
+    })),
+  );
+}
+
+const historyAt = (parameter: string) =>
+  `JOIN platform.trust_action_invocations i
+     ON (i.tenant_id,i.environment_id,i.invocation_id)=(d.tenant_id,d.environment_id,d.invocation_id)
+   JOIN jsonb_to_recordset(${parameter}::jsonb) p(id text, company text, twice boolean)
+     ON p.id=d.record_id AND (p.company IS NULL OR p.company=coalesce(
+       i.policy_inputs#>>'{legalEntityId,value}',
+       (SELECT made#>>'{newState,value}' FROM jsonb_array_elements(d.changes) made
+         WHERE made->>'fieldId'='legalEntityId' LIMIT 1),
+       CASE WHEN NOT p.twice THEN p.company END))`;
+
 /**
  * What people changed on each line since the revision it was supplied at. Only
  * lines whose revision moved are read; the others are not in the answer.
@@ -155,6 +195,7 @@ export async function editsSinceClaim(
   },
   lines: readonly {
     readonly lineId: string;
+    readonly company: string;
     readonly claimed: number;
     readonly current: number;
   }[],
@@ -191,13 +232,14 @@ export async function editsSinceClaim(
                    WHERE c#>>'{oldState,state}' IN ('CLEARED','ABSENT')
                       OR c#>>'{oldState,state}' = 'VALUE' AND c#>>'{oldState,value}' = '') AS blank
        FROM platform.trust_business_change_documents d
+       ${historyAt('$4')}
       WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3
-        AND d.record_id = ANY($4::text[]) AND d.invocation_outcome='SUCCEEDED'`,
+        AND d.invocation_outcome='SUCCEEDED'`,
     [
       asked.tenantId,
       asked.environmentId,
       asked.line.entityId,
-      moved.map((line) => line.lineId),
+      await historyPlaces(client, asked, asked.line, moved),
       textFields(asked.line),
     ],
   );
@@ -257,6 +299,7 @@ export async function saysAnother(
   client: PoolClient,
   scope: {
     readonly line: Entity;
+    readonly company: string;
     readonly tenantId: string;
     readonly environmentId: string;
   },
@@ -273,7 +316,8 @@ export async function saysAnother(
        FROM jsonb_to_recordset($4::jsonb) AS a(line_id text, claimed bigint, field text, now text)
        LEFT JOIN LATERAL (
          SELECT c->'oldState' AS was
-           FROM platform.trust_business_change_documents d, jsonb_array_elements(d.changes) c
+           FROM platform.trust_business_change_documents d
+           ${historyAt('$5')}, jsonb_array_elements(d.changes) c
           WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3
             AND d.record_id=a.line_id AND d.revision>a.claimed
             AND d.invocation_outcome='SUCCEEDED' AND c->>'fieldId'=a.field
@@ -290,6 +334,15 @@ export async function saysAnother(
           claimed: one.claimed,
           field: auditFieldId(one.fieldId),
           now: one.now,
+        })),
+      ),
+      await historyPlaces(
+        client,
+        scope,
+        scope.line,
+        [...new Set(asked.map((one) => one.lineId))].map((lineId) => ({
+          lineId,
+          company: scope.company,
         })),
       ),
     ],
@@ -336,6 +389,7 @@ export async function fieldsMoved(
   client: PoolClient,
   scope: {
     readonly entity: Entity;
+    readonly company: string;
     readonly tenantId: string;
     readonly environmentId: string;
   },
@@ -361,6 +415,7 @@ export async function fieldsMoved(
                                    THEN (c#>>'{oldState,value}')::numeric <> (c#>>'{newState,value}')::numeric
                                    ELSE true END)))), false) AS moved
        FROM platform.trust_business_change_documents d
+       ${historyAt('$9')}
       WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3 AND d.record_id=$4
         AND d.revision>$5 AND d.revision<=$6 AND d.invocation_outcome='SUCCEEDED'`,
     [
@@ -372,6 +427,9 @@ export async function fieldsMoved(
       asked.current,
       asked.fieldIds.map(auditFieldId),
       textFields(scope.entity),
+      await historyPlaces(client, scope, scope.entity, [
+        { lineId: asked.recordId, company: scope.company },
+      ]),
     ],
   );
   const { told, moved } = rows[0]!;
@@ -509,7 +567,7 @@ export async function wordsOfRows(
              : ''
          }
         WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.record_id = ANY($3::uuid[])
-          AND ($4::uuid IS NOT NULL)`,
+          AND ${billed.legalEntity ? `r.${identifier(billed.legalEntity.column)}=$4::uuid` : '$4::uuid IS NOT NULL'}`,
       [asked.tenantId, asked.environmentId, [...recordIds], asked.company],
     ),
   );
@@ -557,6 +615,7 @@ export async function draftName(
   client: PoolClient,
   asked: {
     readonly nameFieldId: string | undefined;
+    readonly company: string;
     readonly tenantId: string;
     readonly environmentId: string;
     readonly document: Entity;
@@ -586,8 +645,14 @@ export async function draftName(
             client.query<{ name: string | null }>(
               `SELECT ${identifier(column.physicalName)}::text AS name
                  FROM ${fulfillmentTable(party)}
-                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-              [asked.tenantId, asked.environmentId, asked.partyId],
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+                  ${party.legalEntity ? `AND ${identifier(party.legalEntity.column)}=$4` : ''}`,
+              [
+                asked.tenantId,
+                asked.environmentId,
+                asked.partyId,
+                ...(party.legalEntity ? [asked.company] : []),
+              ],
             ),
           )
         ).rows[0]?.name
@@ -785,6 +850,7 @@ export async function namesOfLines(
       readonly environmentId: string;
     };
   },
+  company: string,
   line: Entity,
   lineIds: readonly string[],
 ): Promise<ReadonlyMap<string, string>> {
@@ -794,8 +860,13 @@ export async function namesOfLines(
     client.query<{ record_id: string; name: string | null }>(
       `SELECT record_id::text, ${name} AS name
          FROM ${fulfillmentTable(line)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])`,
-      [request.context.tenantId, request.context.environmentId, [...lineIds]],
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[]) AND legal_entity_id=$4`,
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        [...lineIds],
+        company,
+      ],
     ),
   );
   return new Map(

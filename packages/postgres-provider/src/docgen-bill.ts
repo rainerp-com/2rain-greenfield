@@ -2834,6 +2834,7 @@ export async function executeBill(
           partyTypeOf &&
           documentId === undefined && {
             name: await draftName(client, {
+              company,
               nameFieldId: bill.draftNameFieldId,
               ...tenantScope,
               document: entityOf(item.entityId),

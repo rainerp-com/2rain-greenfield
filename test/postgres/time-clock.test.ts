@@ -1080,7 +1080,11 @@ test('an archive checks the exact company, type and ID of the running clock', as
     );
   try {
     await w.record(REPAIR, 'One ID B', w.companyB, record);
-    assert.equal(await outcome(guard(REPAIR, COMPANY)), 'merge.runningClock');
+    assert.equal(
+      await outcome(guard(REPAIR, COMPANY)),
+      'merge.runningClock',
+      'the live clock did not hold its own record',
+    );
     assert.equal(
       await outcome(guard(REPAIR, w.companyB)),
       'succeeded',
