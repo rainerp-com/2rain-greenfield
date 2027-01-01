@@ -61,12 +61,7 @@ test(
           tenantSlug: slug,
         });
         try {
-          const other = worldOver(
-            beside.runtime,
-            slug,
-            w.databaseUrl,
-            slug,
-          );
+          const other = worldOver(beside.runtime, slug, w.databaseUrl, slug);
           const made = async (operation: string, input: object) => {
             const done = await other.invoke(operation, input as never);
             assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
@@ -172,7 +167,7 @@ test(
             if (compared)
               assert.match(
                 said,
-                /Compared with the ledger.{0,200}CAD 120\.50 120\.50 0\.00/u,
+                /Compared with the ledger CAD: this total equals the ledger’s receivable account, 120\.50\./u,
                 `${day}: ${said.slice(0, 1_200)}`,
               );
             else assert.doesNotMatch(said, /Compared with the ledger/u);
@@ -203,7 +198,16 @@ test(
                 const review = await w.visit(
                   url,
                   pastedBills(
-                    [['Name', 'Customer', 'Number', 'Document date', 'Amount left'], ...rows],
+                    [
+                      [
+                        'Name',
+                        'Customer',
+                        'Number',
+                        'Document date',
+                        'Amount left',
+                      ],
+                      ...rows,
+                    ],
                     '225.50',
                   ),
                 );
@@ -238,29 +242,32 @@ test(
               },
             );
 
-          await t.test('the books begin, and the button brings all in', async () => {
-            await clock('Etc/GMT-14', '00:00');
-            await w.begin(passed, START);
-            for (const [at, days] of [
-              [passed, [EVE, START, FIRST]],
-              [comes, [dayOf(Date.parse(FIRST) - DAY), FIRST]],
-            ] as const) {
-              const { said } = await w.throughPages(at);
-              t.diagnostic(said.at(-1)!.replace(/\s+/gu, ' '));
-              assert.deepEqual(await w.all(at, 'receivable'), {
-                papers: 12_050,
-                account: 12_050,
-              });
-              assert.equal(await w.entriesOf(at), 5);
-              for (const day of days) await owed(at, day);
-              // Money of today goes on an old bill now: 120.50 less 15.50.
-              await w.paper(at, PAYMENT, ash, '15.50', { day: FIRST });
-              assert.deepEqual(await w.all(at, 'receivable'), {
-                papers: 10_500,
-                account: 10_500,
-              });
-            }
-          });
+          await t.test(
+            'the books begin, and the button brings all in',
+            async () => {
+              await clock('Etc/GMT-14', '00:00');
+              await w.begin(passed, START);
+              for (const [at, days] of [
+                [passed, [EVE, START, FIRST]],
+                [comes, [dayOf(Date.parse(FIRST) - DAY), FIRST]],
+              ] as const) {
+                const { said } = await w.throughPages(at);
+                t.diagnostic(said.at(-1)!.replace(/\s+/gu, ' '));
+                assert.deepEqual(await w.all(at, 'receivable'), {
+                  papers: 12_050,
+                  account: 12_050,
+                });
+                assert.equal(await w.entriesOf(at), 5);
+                for (const day of days) await owed(at, day);
+                // Money of today goes on an old bill now: 120.50 less 15.50.
+                await w.paper(at, PAYMENT, ash, '15.50', { day: FIRST });
+                assert.deepEqual(await w.all(at, 'receivable'), {
+                  papers: 10_500,
+                  account: 10_500,
+                });
+              }
+            },
+          );
 
           await t.test('the other customer has what it had', async () => {
             assert.deepEqual(await neighbour(), before);
