@@ -7,6 +7,7 @@ import {
   type CompanyMoveGateway,
   type CompanyMoveSubject,
 } from './company-moves.js';
+import type { StepAskLines } from '../../canonical-model/src/asked-shape.js';
 import { recordChoices } from './record-choices.js';
 import type {
   StepAnswers,
@@ -29,7 +30,26 @@ const goodsIn = (answers: StepAnswers) => {
     if (group !== GOODS || !ask || !value) continue;
     lines.set(Number(at), { ...lines.get(Number(at)), [ask]: value });
   }
-  return [...lines].sort(([a], [b]) => a - b).map(([, line]) => line);
+  return [...lines].sort(([a], [b]) => a - b);
+};
+
+/** The box more that a line has where the two companies follow an item in two
+ * ways. It is no ask of the catalogue: a button that stands stays what it is. */
+const ARRIVES: StepAskLines = {
+  id: GOODS,
+  label: 'Goods',
+  type: 'lines',
+  most: COMPANY_MOVE_LINES,
+  asks: [
+    {
+      id: 'arrives',
+      label: 'Number it arrives under',
+      type: 'text',
+      required: false,
+      starts: 'empty',
+      maximumLength: 80,
+    },
+  ],
 };
 
 type Preview = Extract<CompanyMoveAnswer, { kind: 'preview' }>;
@@ -38,6 +58,7 @@ type Moved = Extract<CompanyMoveAnswer, { kind: 'moved' }>;
 /** What is read before the yes, in the general parts of any act. */
 function partsOf(shown: Preview, itemType: string): readonly StepPart[] {
   const numbered = shown.lines.some(({ number }) => number !== null);
+  const two = shown.lines.some(({ number, arrives }) => number !== arrives);
   const costs = shown.lines.some(({ cost }) => cost !== null);
   const entry = (
     company: string,
@@ -66,7 +87,14 @@ function partsOf(shown: Preview, itemType: string): readonly StepPart[] {
       title: `From ${shown.from.name} to ${shown.to.name}`,
       columns: [
         { label: 'Product' },
-        ...(numbered ? [{ label: 'Lot or serial number' }] : []),
+        ...(two
+          ? [
+              { label: `Number in ${shown.from.name}` },
+              { label: `Number in ${shown.to.name}` },
+            ]
+          : numbered
+            ? [{ label: 'Lot or serial number' }]
+            : []),
         { label: 'Quantity', figures: true as const },
         { label: 'From place' },
         { label: 'To place' },
@@ -74,7 +102,11 @@ function partsOf(shown: Preview, itemType: string): readonly StepPart[] {
       ],
       rows: shown.lines.map((line) => [
         { entityId: itemType, recordId: line.item.id, label: line.item.name },
-        ...(numbered ? [line.number ?? ''] : []),
+        ...(two
+          ? [line.number ?? '', line.arrives ?? '']
+          : numbered
+            ? [line.number ?? '']
+            : []),
         `${line.quantity} ${line.unit}`,
         line.fromPlace.name,
         line.toPlace.name,
@@ -107,10 +139,8 @@ function partsOf(shown: Preview, itemType: string): readonly StepPart[] {
   ];
 }
 
-const refusedAs = ({
-  reason,
-  sentence,
-}: Extract<CompanyMoveAnswer, { kind: 'refused' }>): StepRefused => ({
+type Refusal = Extract<CompanyMoveAnswer, { kind: 'refused' }>;
+const refusedAs = ({ reason, sentence }: Refusal): StepRefused => ({
   kind: 'refused',
   reason,
   sentence,
@@ -162,9 +192,15 @@ export function companyMoveEngines({
   const reading = async (
     view: RequestRuntimeView,
     subject: CompanyMoveSubject,
-  ): Promise<StepRefused | StepReading> => {
+    asked?: (
+      wrong: Refusal & { readonly at: NonNullable<Refusal['at']> },
+    ) => Promise<StepAsking | StepRefused>,
+  ): Promise<StepRefused | StepReading | StepAsking> => {
     const shown = await moves.preview(view, subject);
-    if (shown.kind === 'refused') return refusedAs(shown);
+    if (shown.kind === 'refused')
+      return asked && shown.at
+        ? asked({ ...shown, at: shown.at })
+        : refusedAs(shown);
     if (shown.kind !== 'preview') return { kind: 'refused', reason: 'changed' };
     const { digest, grant } = shown;
     return {
@@ -217,7 +253,19 @@ export function companyMoveEngines({
     if (sentence !== null)
       return { kind: 'refused', reason: 'refused', sentence };
     const [item, place] = [typeOf(view, 'item'), typeOf(view, 'location')];
-    const own = await moves.companies(view);
+    // Two numbers only where the two companies follow one of the goods apart.
+    const {
+      companies: own,
+      byCompany,
+      apart: two,
+    } = await moves.form(
+      view,
+      { from: answers.from || thing.company || '', to: answers.to || '' },
+      [
+        ...goodsIn(answers).flatMap(([, line]) => line.item ?? []),
+        ...(thing.entityId === item && thing.recordId ? [thing.recordId] : []),
+      ],
+    );
     const starts = {
       ...(own.some(({ id }) => id === thing.company) && {
         from: thing.company!,
@@ -257,7 +305,13 @@ export function companyMoveEngines({
       hints: [
         'The goods go at what they cost. There is no price and no sale: for that, make an invoice.',
         'One line for each lot or serial number.',
+        ...(two
+          ? [
+              'One of the two companies follows some of these goods by number and the other does not, or not in the same way. “Number it arrives under” is their number in the company they come to.',
+            ]
+          : []),
       ],
+      ...(byCompany && !two && { closed: { [`${GOODS}.arrives`]: '' } }),
       problem: null,
     };
   };
@@ -276,7 +330,10 @@ export function companyMoveEngines({
         );
       },
       companies,
-      read: (
+      // Asked only where somebody follows an item apart: else nothing is read.
+      asks: async (view: RequestRuntimeView) =>
+        (await moves.followsApart(view)) ? [ARRIVES] : [],
+      read: async (
         view: RequestRuntimeView,
         thing: StepThing,
         answers: StepAnswers,
@@ -284,21 +341,36 @@ export function companyMoveEngines({
       ) => {
         if (!filled) return asking(view, thing, answers, search);
         const goods = goodsIn(answers);
-        return goods.length > COMPANY_MOVE_LINES
-          ? Promise.resolve<StepRefused>({ kind: 'refused', reason: 'refused' })
-          : reading(view, {
-              ask: {
-                from: answers.from ?? '',
-                to: answers.to ?? '',
-                fromPlace: answers.fromPlace ?? '',
-                toPlace: answers.toPlace ?? '',
-                lines: goods.map(({ item, quantity, number }) => ({
-                  item: item ?? '',
-                  quantity: quantity ?? '',
-                  ...(number && { number }),
-                })),
-              },
-            });
+        if (goods.length > COMPANY_MOVE_LINES)
+          return { kind: 'refused', reason: 'refused' } satisfies StepRefused;
+        return reading(
+          view,
+          {
+            ask: {
+              from: answers.from ?? '',
+              to: answers.to ?? '',
+              fromPlace: answers.fromPlace ?? '',
+              toPlace: answers.toPlace ?? '',
+              lines: goods.map(([, { item, quantity, number, arrives }]) => ({
+                item: item ?? '',
+                quantity: quantity ?? '',
+                ...(number && { number }),
+                ...(arrives && { arrives }),
+              })),
+            },
+          },
+          // A number that is missing or too much is asked at its own box.
+          async ({ sentence, at }) => {
+            const form = await asking(view, thing, answers, search);
+            return form.kind === 'ask'
+              ? {
+                  ...form,
+                  problem: sentence,
+                  problemAt: `${GOODS}.${String(goods[at.line]![0])}.${at.side === 'to' ? 'arrives' : 'number'}`,
+                }
+              : form;
+          },
+        );
       },
       did,
     } satisfies StepEngine),

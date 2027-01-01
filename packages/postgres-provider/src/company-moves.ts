@@ -23,6 +23,11 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
+  companyMoveFollowed,
+  numbersOf,
+  type FollowedInBoth,
+} from './company-move-followed.js';
+import {
   COMPANY_MOVE_NO_ACTION,
   COMPANY_MOVE_UNAVAILABLE,
   COMPANY_MOVE_WENT,
@@ -75,7 +80,11 @@ import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 export interface CompanyMoveLineAsk {
   readonly item: string;
   readonly quantity: string;
+  /** The number it leaves under. */
   readonly number?: string;
+  /** The number it arrives under, where the two companies follow it in two
+   * ways; else it keeps the one it left under. */
+  readonly arrives?: string;
 }
 export interface CompanyMoveAsk {
   readonly from: string;
@@ -92,7 +101,9 @@ export interface CompanyMoveLine {
   readonly item: CompanyMoveNamed;
   readonly quantity: string;
   readonly unit: string;
+  /** The number it leaves under, and the one it arrives under. */
   readonly number: string | null;
+  readonly arrives: string | null;
   readonly fromPlace: CompanyMoveNamed;
   readonly toPlace: CompanyMoveNamed;
   /** "24.50"; null where nothing is booked or the person sees no costs. */
@@ -120,6 +131,8 @@ export type CompanyMoveAnswer =
       /** `changed`: read it again; `notAllowed`: nothing more is told. */
       readonly reason: 'notAllowed' | 'changed' | 'refused';
       readonly sentence: string;
+      /** The line, counted from 0, and the number of it that is wrong. */
+      readonly at?: { readonly line: number; readonly side: 'from' | 'to' };
     }
   /** It was moved, and cannot be read at this moment. */
   | { readonly kind: 'went'; readonly sentence: string }
@@ -171,6 +184,20 @@ export interface CompanyMoveGateway {
   /** The person's companies, when there are two or more and it is open here. */
   companies(view: RequestRuntimeView): Promise<readonly CompanyMoveNamed[]>;
   recent(view: RequestRuntimeView): Promise<readonly CompanyMoveRecent[]>;
+  /** Whether a company of the customer follows items in a way of its own. */
+  followsApart(view: RequestRuntimeView): Promise<boolean>;
+  /** What the form offers and asks: the companies of the person; whether any
+   * item may be followed in two ways at all; and whether these two companies
+   * follow one of these items so, for a line of it has two numbers. */
+  form(
+    view: RequestRuntimeView,
+    pair: { readonly from: string; readonly to: string },
+    items: readonly string[],
+  ): Promise<{
+    readonly companies: readonly CompanyMoveNamed[];
+    readonly byCompany: boolean;
+    readonly apart: boolean;
+  }>;
   read(view: RequestRuntimeView, moveId: string): Promise<CompanyMoveAnswer>;
   preview(
     view: RequestRuntimeView,
@@ -228,7 +255,11 @@ interface PlanLine {
   readonly item: string;
   readonly unit: string;
   readonly quantity: string;
+  /** The number it leaves under. */
   readonly number: string | null;
+  /** The number it arrives under, said only where that is another, or none
+   * (`stock_company_move_arrives`). */
+  readonly arrives?: string | null;
   readonly from: string;
   readonly to: string;
   readonly fromLine: string;
@@ -251,6 +282,8 @@ interface Plan {
   readonly withheld: boolean;
   /** Some of these goods went the same way in the last minutes. */
   readonly lately: boolean;
+  /** Lines past their last good day that arrive without a number. */
+  readonly past?: readonly string[];
   readonly digest: string;
   readonly currency?: string;
   readonly scale?: number;
@@ -281,9 +314,42 @@ type StoredAnswer =
   StoredMove | { readonly own: 'from' | 'to'; readonly undo: boolean } | null;
 
 const WENT: CompanyMoveAnswer = { kind: 'went', sentence: COMPANY_MOVE_WENT };
+/** Everything one press writes, before it writes. */
+interface PreparedMove {
+  readonly keys: {
+    readonly move: string;
+    readonly from: string;
+    readonly to: string;
+  };
+  readonly from: string;
+  readonly to: string;
+  readonly lines: readonly PlanLine[];
+  readonly asked: object;
+}
+type WrongNumber = NonNullable<
+  Extract<CompanyMoveAnswer, { kind: 'refused' }>['at']
+>;
+/** The number a line says it arrives under, where it is another than the one it
+ * leaves under: the form of the stored line. */
+const sameArrival = (l: CompanyMoveLineAsk) => {
+  const arrives = canonicalStockTrackingNumber(l.arrives ?? '') ?? '';
+  return arrives === (canonicalStockTrackingNumber(l.number ?? '') ?? '')
+    ? ''
+    : arrives;
+};
+
+class Refused extends Error {
+  constructor(
+    code: string,
+    /** What it is about, where it is refused before all of it was prepared. */
+    readonly about?: PreparedMove,
+    readonly at?: WrongNumber,
+  ) {
+    super(code);
+  }
+}
 /** Ends a rehearsal: everything it wrote is taken back with it. */
 class Rehearsed extends Error {}
-class Refused extends Error {}
 /** A refusal of the posting, and whose half it was. */
 class HalfRefused extends Error {
   constructor(
@@ -293,6 +359,10 @@ class HalfRefused extends Error {
     super(posting.message);
   }
 }
+
+/** What a line arrives under, as the database reads it. */
+const arrivesUnder = (l: PlanLine) =>
+  l.arrives === undefined ? l.number : l.arrives;
 
 const money = (minor: string, scale: number) => minorText(BigInt(minor), scale);
 
@@ -338,12 +408,25 @@ export function createCompanyMoveGateway(options: {
           .rows[0]!.a,
     );
 
-  const companyIds = async (view: RequestRuntimeView) => {
+  type Prepared = PreparedMove;
+  /** The companies of the person, and in the same breath whether any company
+   * follows an item in a way of its own: most never do, and nothing more is
+   * asked then. */
+  const reach = async (
+    view: RequestRuntimeView,
+  ): Promise<{
+    readonly ids: readonly string[];
+    readonly byCompany: boolean;
+  }> => {
     const docs = documents(view);
-    if (!docs || !options.approvalPool) return [];
-    const ids = await ask<readonly string[]>(
+    if (!docs || !options.approvalPool) return { ids: [], byCompany: false };
+    const { ids, own } = await ask<{
+      readonly ids: readonly string[];
+      readonly own: boolean;
+    }>(
       view,
-      'platform.stock_company_move_companies($1,$2,$3,$4,$5)',
+      `jsonb_build_object('ids',platform.stock_company_move_companies($1,$2,$3,$4,$5),
+        'own',north_star_internal.stock_followed_by_company())`,
       pinned(view, docs),
     );
     const may: string[] = [];
@@ -356,8 +439,10 @@ export function createCompanyMoveGateway(options: {
         )) === 'eligible'
       )
         may.push(id);
-    return may.length > 1 ? may : [];
+    return { ids: may.length > 1 ? may : [], byCompany: own };
   };
+  const companyIds = async (view: RequestRuntimeView) =>
+    (await reach(view)).ids;
   const companyNames = async (
     view: RequestRuntimeView,
     ns: string,
@@ -380,13 +465,31 @@ export function createCompanyMoveGateway(options: {
     });
   };
 
+  const storageOf = (view: RequestRuntimeView) => async () =>
+    (await options.storage(view.release.releaseId)).target;
+  /** How each of the two follows these items; null: every company alike. */
+  const followedIn = (
+    view: RequestRuntimeView,
+    move: {
+      readonly from: string;
+      readonly to: string;
+      readonly lines: readonly { readonly item: string }[];
+    },
+    byCompany: boolean,
+  ): Promise<FollowedInBoth | null> =>
+    byCompany
+      ? companyMoveFollowed.of(pool, view, storageOf(view), move, [
+          ...new Set(move.lines.map(({ item }) => item)),
+        ])
+      : Promise.resolve(null);
+
   /** What is asked, with the IDs the press will give everything it makes. */
   const prepare = async (
     view: RequestRuntimeView,
     docs: Documents,
     subject: CompanyMoveSubject,
     requestKey: string,
-  ) => {
+  ): Promise<Prepared> => {
     const id = (name: string) => pressId(requestKey, name);
     // Cents are shared out by the order of these IDs: they stand in the order of
     // the lines, so that every look and the yes share them out alike.
@@ -413,14 +516,17 @@ export function createCompanyMoveGateway(options: {
         : null;
       if (!stored || !('move' in stored))
         throw new Refused('companyMove.unavailable');
-      await admitted(view, docs, stored);
+      const byCompany = await admitted(view, docs, stored);
       const idsAt = lineIds(stored.lines.length);
-      return {
+      const back: Prepared = {
         keys,
         from: stored.to,
         to: stored.from,
         lines: stored.lines.map((l, at) => ({
           ...l,
+          // It leaves under the number it arrived under.
+          number: arrivesUnder(l),
+          ...(l.arrives !== undefined && { arrives: l.number }),
           from: l.to,
           to: l.from,
           ...idsAt(at),
@@ -433,6 +539,23 @@ export function createCompanyMoveGateway(options: {
           })),
         },
       };
+      // A company that began or stopped following since keeps these goods in
+      // another way now: they no longer go back as they came.
+      const followed = await followedIn(view, back, byCompany);
+      for (const l of back.lines) {
+        const how = followed?.get(l.item);
+        if (!how) continue;
+        for (const [side, number] of [
+          ['from', l.number],
+          ['to', arrivesUnder(l)],
+        ] as const)
+          if ((how[side] === 'none') !== (number === null))
+            throw new Refused(
+              `companyMove.followedSince: ${side} ${l.line}`,
+              back,
+            );
+      }
+      return back;
     }
     const { ask: a } = subject;
     if (
@@ -450,7 +573,7 @@ export function createCompanyMoveGateway(options: {
     if (a.from === a.to) throw new Refused('companyMove.sameCompany');
     // Before anything else is read, so that every answer to a person without
     // both rights is the same one.
-    await admitted(view, docs, a);
+    const byCompany = await admitted(view, docs, a);
     const units = new Map<string, string>();
     for (const item of new Set(a.lines.map((l) => l.item))) {
       const read = await queryGateway.invoke(view, {
@@ -464,29 +587,41 @@ export function createCompanyMoveGateway(options: {
       units.set(item, unit);
     }
     const idsAt = lineIds(a.lines.length);
+    const followed = await followedIn(view, a, byCompany);
+    let wrong: { readonly says: string; readonly at: WrongNumber } | null =
+      null;
     const lines: PlanLine[] = a.lines.map((l, index) => {
       const line = String(index + 1);
-      const number = canonicalStockTrackingNumber(l.number ?? '');
+      const numbers = numbersOf(l, followed?.get(l.item));
+      if ('wrong' in numbers)
+        wrong ??= {
+          says: `companyMove.number: ${numbers.side} ${numbers.wrong} ${line}`,
+          at: { line: index, side: numbers.side },
+        };
       return {
         line,
         item: l.item,
         unit: units.get(l.item)!,
         quantity: plainQuantity(l.quantity),
-        number: number || null,
+        ...('wrong' in numbers ? { number: null } : numbers),
         from: a.fromPlace,
         to: a.toPlace,
         ...idsAt(index),
       };
     });
-    return {
+    const asks: Prepared = {
       keys,
       from: a.from,
       to: a.to,
       lines,
       asked: { from: a.from, to: a.to, lines },
     };
+    const { says, at } =
+      (wrong as { readonly says: string; readonly at: WrongNumber } | null) ??
+      {};
+    if (says) throw new Refused(says, asks, at);
+    return asks;
   };
-  type Prepared = Awaited<ReturnType<typeof prepare>>;
 
   /** Both documents made and posted, or a rehearsal of it that writes nothing. */
   const perform = async (
@@ -558,7 +693,7 @@ export function createCompanyMoveGateway(options: {
         locationId: out ? l.from : l.to,
         unitId: l.unit,
         quantity: `${out ? '-' : ''}${l.quantity}`,
-        number: l.number,
+        number: out ? l.number : arrivesUnder(l),
       })),
     });
     const half = (client: PoolClient, plan: Plan, at: string, out: boolean) =>
@@ -639,6 +774,9 @@ export function createCompanyMoveGateway(options: {
       name: names.get(id) ?? 'a record you cannot open',
     });
   };
+  /** "Rose candle L-1 (M-4 in RENTAL)": by both numbers, where it has two. */
+  const calledOf = (thing: string, l: PlanLine, to: string) =>
+    `${thing}${l.number === null ? '' : ` ${l.number}`}${l.arrives ? ` (${l.arrives} in ${to})` : ''}`;
   const shownLines = (
     lines: readonly PlanLine[],
     name: (id: string) => CompanyMoveNamed,
@@ -649,6 +787,7 @@ export function createCompanyMoveGateway(options: {
       quantity: l.quantity,
       unit: l.unit,
       number: l.number,
+      arrives: arrivesUnder(l),
       fromPlace: name(l.from),
       toPlace: name(l.to),
       cost:
@@ -660,9 +799,11 @@ export function createCompanyMoveGateway(options: {
   const refusal = async (
     view: RequestRuntimeView,
     docs: Documents,
-    prepared: Prepared | null,
+    preparing: Prepared | null,
     error: unknown,
   ): Promise<CompanyMoveAnswer> => {
+    const prepared =
+      preparing ?? (error instanceof Refused ? (error.about ?? null) : null);
     // A wait that ran out or a lost connection is no refusal: another press of
     // the same form may still go through. Whoever asked says what is known.
     const fault = error instanceof HalfRefused ? error.posting : error;
@@ -671,7 +812,12 @@ export function createCompanyMoveGateway(options: {
     const said = (
       sentence: string,
       reason: 'notAllowed' | 'changed' | 'refused' = 'refused',
-    ): CompanyMoveAnswer => ({ kind: 'refused', reason, sentence });
+    ): CompanyMoveAnswer => ({
+      kind: 'refused',
+      reason,
+      sentence,
+      ...(error instanceof Refused && error.at && { at: error.at }),
+    });
     if (
       error instanceof SemanticQueryPolicyDeniedError ||
       error instanceof SemanticOperationPolicyDeniedError
@@ -692,8 +838,8 @@ export function createCompanyMoveGateway(options: {
       to: company(prepared?.to ?? '').name,
       line: (line) => {
         const l = prepared?.lines.find((one) => one.line === line);
-        return l
-          ? `${name(l.item).name}${l.number === null ? '' : ` ${l.number}`}`
+        return l && known
+          ? calledOf(name(l.item).name, l, company(prepared.to).name)
           : 'A product';
       },
     };
@@ -839,6 +985,8 @@ export function createCompanyMoveGateway(options: {
               l.item,
               l.quantity,
               l.number ?? '',
+              // Without a word of its own it arrives as it left.
+              l.arrives ?? '',
               l.from,
               l.to,
             ]),
@@ -850,6 +998,7 @@ export function createCompanyMoveGateway(options: {
                 l.item,
                 plainQuantity(l.quantity),
                 canonicalStockTrackingNumber(l.number ?? '') ?? '',
+                sameArrival(l),
                 subject.ask.fromPlace,
                 subject.ask.toPlace,
               ]),
@@ -891,14 +1040,15 @@ export function createCompanyMoveGateway(options: {
     view: RequestRuntimeView,
     docs: Documents,
     pair: { readonly from: string; readonly to: string },
-  ) => {
-    const own = await companyIds(view);
+  ): Promise<boolean> => {
+    const { ids: own, byCompany } = await reach(view);
     if (!own.includes(pair.from) || !own.includes(pair.to))
       throw new Refused('companyMove.unavailable');
     if (requiresIssueReview(view, docs.post.operationId))
       throw new Refused('companyMove.reviewed');
     if (await withoutAction(view))
       throw new Refused('companyMove.noStockAction');
+    return byCompany;
   };
   /** The release names the quantity of a movement only while a document of the
    * design posts stock (0413 `stock_quantity_column`). */
@@ -908,15 +1058,41 @@ export function createCompanyMoveGateway(options: {
     return !facts?.fieldColumns.quantityDelta;
   };
 
+  /** These companies of the person by their names, in the order of those. */
+  const named = async (view: RequestRuntimeView, ids: readonly string[]) => {
+    const docs = documents(view);
+    if (!docs || !ids.length) return [];
+    const company = await companyNames(view, docs.ns, ids);
+    return ids
+      .map(company)
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  };
+
   return Object.freeze({
-    async companies(view) {
-      const docs = documents(view);
-      const ids = await companyIds(view);
-      if (!docs || !ids.length) return [];
-      const company = await companyNames(view, docs.ns, ids);
-      return ids
-        .map(company)
-        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    companies: async (view) => named(view, await companyIds(view)),
+    followsApart: (view) => companyMoveFollowed.anyApart(pool, view),
+    async form(view, { from, to }, items) {
+      const { ids, byCompany } = await reach(view);
+      const known = [...new Set(items)].filter((item) => WHOLE_ID.test(item));
+      // How a company follows an item is told only to who holds both.
+      const both = from !== to && ids.includes(from) && ids.includes(to);
+      const followed =
+        byCompany && both && known.length
+          ? await companyMoveFollowed.of(
+              pool,
+              view,
+              storageOf(view),
+              { from, to },
+              known,
+            )
+          : null;
+      return {
+        companies: await named(view, ids),
+        byCompany,
+        apart: [...(followed?.values() ?? [])].some(
+          (how) => how.from !== how.to,
+        ),
+      };
     },
     documentType: (view) => documents(view)?.entity ?? null,
     lacks: async (view) =>
@@ -1009,6 +1185,12 @@ export function createCompanyMoveGateway(options: {
             undo,
             total,
             lately: plan.lately,
+            without: plan.lines
+              .filter((l) => l.number !== null && arrivesUnder(l) === null)
+              .map((l) => `${name(l.item).name} ${l.number!}`),
+            past: plan.lines
+              .filter((l) => plan.past?.includes(l.line))
+              .map((l) => `${name(l.item).name} ${l.number!}`),
           }),
           entries: plan.accounts
             ? {

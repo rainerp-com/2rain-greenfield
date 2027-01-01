@@ -302,7 +302,8 @@ export interface StepAsking {
     readonly says: string;
   };
   /** An ask that this person is not asked, each with what stands in its place
-   * (empty: nothing does, and it is not shown):
+   * (empty: nothing does, and it is not shown); a box of the lines by its group
+   * (`goods.number`):
    * whatever is sent for it is the engine's to refuse. */
   readonly closed?: StepAnswers;
   /** Asks whose turn has not come: a column before there is a file. They are not
@@ -533,11 +534,12 @@ export interface StepEngine {
   readonly kind: string;
   /** STANDING-YES-1A: what this very thing asks beside the asks of the entry: an
    * act that stands behind a row asks of whoever does it what its own button
-   * asks. Empty for who may not be told of the thing. */
+   * asks. Empty for who may not be told of the thing. Lines with the ID of a
+   * group of the entry bring that group more boxes. */
   asks?(
     view: RequestRuntimeView,
     thing: StepThing,
-  ): Promise<readonly StepAsk[]>;
+  ): Promise<readonly (StepAsk | StepAskLines)[]>;
   /** The whole right, beyond that of the operations it rests on: in the other
    * company too, on this very record. It names no reason to who may not. Where
    * its offer says `any`, nothing else asks: with an answer it asks the exact
@@ -1622,20 +1624,41 @@ export function createStepButtonGateway(options: {
     if (!found || !own.length) return found;
     const { entry, revision } = found.button;
     const button: StepButton = entry.button;
+    const more = own.filter(
+      (one): one is StepAskLines =>
+        one.type === 'lines' && button.asks.some(({ id }) => id === one.id),
+    );
+    const asks = [
+      ...button.asks.map((ask) => {
+        const boxes = more.find(({ id }) => id === ask.id);
+        return ask.type === 'lines' && boxes
+          ? { ...ask, asks: [...ask.asks, ...boxes.asks] }
+          : ask;
+      }),
+      ...own.filter((one) => !more.some(({ id }) => id === one.id)),
+    ];
+    const paths = [
+      ...own
+        .filter((one) => !more.some(({ id }) => id === one.id))
+        .map(({ id }) => [id]),
+      ...more.flatMap(({ id, asks: boxes }) =>
+        boxes.map((box) => [id, box.id]),
+      ),
+    ];
     return {
       ...found,
       button: {
         ...found.button,
         entry: {
           ...entry,
-          button: { ...button, asks: [...button.asks, ...own] },
+          button: { ...button, asks },
         },
         revision: {
           ...revision,
           inputs: [
             ...revision.inputs,
-            ...own.map(({ id }) => ({
-              binding: stepAskId(revision.surface, id),
+            ...paths.map((path) => ({
+              binding: stepAskId(revision.surface, ...path),
               source: { kind: 'userEntry' as const },
             })),
           ],
@@ -2111,6 +2134,13 @@ export function createStepButtonGateway(options: {
             lines: Array.from({ length: count }, (_, at) =>
               worded
                 .of(ask)
+                .filter(
+                  (inner) =>
+                    !Object.hasOwn(
+                      asking.closed ?? {},
+                      `${ask.id}.${inner.ask.id}`,
+                    ),
+                )
                 .map((inner) =>
                   one(
                     inner.ask as StepAsk,
