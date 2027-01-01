@@ -6,6 +6,7 @@
  * stands for each currency. The workshop of PROOF-2 with a second kind of
  * invoice, whose lines name the job they are for.
  */
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
