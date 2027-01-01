@@ -148,17 +148,22 @@ async function inThread(
     resourceLimits: { maxOldGenerationSizeMb: 768, stackSizeMb: 4 },
     workerData: design,
   };
-  // From source (tests, development) the worker needs the same loader the
-  // process has; the built worker is plain JavaScript.
-  const worker = typescript
-    ? new Worker(
-        `import(${JSON.stringify(
-          pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm/api'))
-            .href,
-        )}).then(({ register }) => { register(); return import(${JSON.stringify(module.href)}); })`,
-        { ...options, eval: true },
-      )
-    : new Worker(module, options);
+  // A thread has none of the loaders of its process. From source (tests,
+  // development) it needs the one for TypeScript, and built the one with which
+  // the server starts, or it finds no package (`scripts/start-production.mjs`).
+  const loader = typescript
+    ? `import(${JSON.stringify(
+        pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm/api'))
+          .href,
+      )}).then(({ register }) => register())`
+    : `import('node:module').then(({ register }) => register(${JSON.stringify(
+        new URL('../../../../scripts/production-resolve.mjs', import.meta.url)
+          .href,
+      )}))`;
+  const worker = new Worker(
+    `${loader}.then(() => import(${JSON.stringify(module.href)}))`,
+    { ...options, eval: true },
+  );
   // A server that is being closed does not wait for a warning.
   worker.unref();
   let timer: ReturnType<typeof setTimeout> | undefined;

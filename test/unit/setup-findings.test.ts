@@ -3,7 +3,22 @@
  * types only; no code names them.
  */
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve as resolvePath } from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
+
+import ts from 'typescript';
 
 import { handOff } from '../../apps/api/src/assistant-endpoint.js';
 import { SpendMeter } from '../../packages/operations-agent/src/index.js';
@@ -227,6 +242,63 @@ test('the thread gives the same answer, and the same design is worked out once',
   );
   assert.equal(again, first);
   assert.deepEqual(broke, []);
+});
+
+test('the built thread finds its packages, as the server is started', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'setup-check-built-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await symlink(resolvePath('packages'), join(root, 'packages'));
+  await cp(
+    'scripts/production-resolve.mjs',
+    `${root}/scripts/production-resolve.mjs`,
+  );
+  await mkdir(join(root, 'dist'));
+  await writeFile(join(root, 'dist/package.json'), '{"type":"module"}');
+  // Every file that the two reach, made into JavaScript where the build puts it.
+  const from = 'packages/postgres-provider/src/';
+  const files = new Set([
+    `${from}setup-check.ts`,
+    `${from}setup-check-worker.ts`,
+  ]);
+  for (const file of files) {
+    if (file.endsWith('.json')) {
+      await cp(file, join(root, 'dist', file));
+      continue;
+    }
+    const { outputText } = ts.transpileModule(await readFile(file, 'utf8'), {
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.ESNext,
+      },
+    });
+    const to = join(root, 'dist', file.replace(/\.ts$/u, '.js'));
+    await mkdir(dirname(to), { recursive: true });
+    await writeFile(to, outputText);
+    for (const { fileName } of ts.preProcessFile(outputText).importedFiles)
+      if (fileName.startsWith('.'))
+        files.add(join(dirname(file), fileName.replace(/\.js$/u, '.ts')));
+  }
+  await writeFile(
+    join(root, 'ask.mjs'),
+    `import { readFile } from 'node:fs/promises';
+     import { register } from 'node:module';
+     register('./scripts/production-resolve.mjs', import.meta.url);
+     const { setUpChecker } = await import('./dist/${from}setup-check.js');
+     const check = setUpChecker({ broke: (error) => console.error(error) });
+     const design = await readFile(new URL('./design.json', import.meta.url));
+     console.log(JSON.stringify(await check('a', async () => design, 60_000)));`,
+  );
+  await writeFile(
+    join(root, 'design.json'),
+    JSON.stringify(designOf([...WICK, TRIM_LIGHTS])),
+  );
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    join(root, 'ask.mjs'),
+  ]);
+  assert.deepEqual(JSON.parse(stdout), {
+    is: 'checked',
+    design: JSON.parse(JSON.stringify(after)) as unknown,
+  });
 });
 
 test('nobody waits longer than they said; the answer is there the next time', async () => {
