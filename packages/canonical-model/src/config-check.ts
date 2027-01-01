@@ -94,6 +94,7 @@ import {
 import { roleChoiceGrants } from './role-choices.js';
 import { companyRoleKey } from './role-reads.js';
 import { OWNER_SEAT_ROLE } from './time-clock.js';
+import { companyRoleKey } from './role-reads.js';
 
 export type Question =
   | 'what'
@@ -821,6 +822,8 @@ interface Worker {
   readonly name: string;
   readonly owner: boolean;
   readonly roleKeys: readonly string[];
+  /** Rights of each specific version, when supplied by the staff check. */
+  readonly held?: ReadonlyMap<string, ReadonlySet<string>>;
   /** As many people as are needed. */
   readonly many: boolean;
 }
@@ -872,23 +875,28 @@ class Rights {
       ]),
     );
     this.who = people
-      ? people.map((one) => ({
-          name: one.name,
-          owner: one.seat === 'owner',
+      ? people.map((one) => {
           // A role is held in a company, and gives nothing in another one.
-          roleKeys: one.roles
-            .filter(
-              ({ companies }) =>
-                companies === 'all' ||
-                company === undefined ||
-                companies.includes(company),
-            )
-            // A design names a role by its own key. The database stores it under
-            // one that carries a version (0118), and so do the roles that
-            // Customize keeps from an action (`operationRoleNarrowings`).
-            .map(({ roleKey }) => roleKey),
-          many: false,
-        }))
+          const here = one.roles.filter(
+            ({ companies }) =>
+              companies === 'all' ||
+              company === undefined ||
+              companies.includes(company),
+          );
+          return {
+            name: one.name,
+            owner: one.seat === 'owner',
+            roleKeys: here.map(({ roleKey }) => roleKey),
+            held: new Map(
+              here.flatMap(({ roleKey, permissionIds }) =>
+                permissionIds === undefined
+                  ? []
+                  : [[roleKey, new Set(permissionIds)] as const],
+              ),
+            ),
+            many: false,
+          };
+        })
       : [
           { name: 'the owner', owner: true, roleKeys: [], many: false },
           ...roles.map((r) => ({
@@ -908,11 +916,19 @@ class Rights {
   }
   holds(one: Worker, permissionId: string, not: readonly string[] = []) {
     const by = this.platform.get(permissionId) ?? permissionId;
-    const keys = one.roleKeys
-      .filter((key) => !not.some((other) => sameRole(key, other)))
+    const usable = one.roleKeys.filter(
+      (key) => !not.some((other) => sameRole(key, other)),
+    );
+    // A sealed role has its own grants, including the marks of its ticks.
+    if (
+      (this.#there.has(by) || isTickMark(by)) &&
+      usable.some((key) => one.held?.get(key)?.has(by))
+    )
+      return true;
+    const keys = usable
+      .filter((key) => !one.held?.has(key))
       .map(companyRoleKey);
     if (keys.some((key) => this.#ticks.get(key)?.has(by))) return true;
-    // A mark that only a tick brings: the owner's seat needs none.
     if (!this.#there.has(by)) return one.owner && isTickMark(by);
     if (one.owner && !not.includes(OWNER_SEAT_ROLE)) return true;
     return keys.some((key) => {
@@ -966,9 +982,18 @@ class Rights {
             ))) &&
         (approver.kind === 'owner'
           ? one.owner
-          : this.holds(one, permissionId) &&
-            (approver.kind === 'anybody' ||
-              one.roleKeys.some((key) => sameRole(key, approver.roleKey)))),
+          : approver.kind === 'anybody'
+            ? this.holds(one, permissionId)
+            : // move_approval_named requires the grant on the named role
+              // itself. Other roles and the owner seat supply no such grant.
+              one.roleKeys.some(
+                (key) =>
+                  sameRole(key, approver.roleKey) &&
+                  this.holds(
+                    { ...one, roleKeys: [key], owner: false },
+                    permissionId,
+                  ),
+              )),
     );
   }
   /** For some asker, a person of its own for everybody's step: who they are. */

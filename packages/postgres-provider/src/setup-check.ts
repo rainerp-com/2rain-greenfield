@@ -15,6 +15,7 @@ import {
   type CheckedSetUp,
 } from '../../canonical-model/src/config-told.js';
 import { withinTime } from '../../runtime/src/request-deadline.js';
+import type { PeopleJob } from './setup-people.js';
 
 /** Designs checked at once by one server, and how many more may wait. */
 const AT_ONCE = 2;
@@ -133,9 +134,10 @@ export function setUpChecker(options: SetUpCheckerOptions): SetUpChecker {
   };
 }
 
-/** One design in a fresh thread: no environment, and memory of its own. */
-async function inThread(
-  design: Uint8Array,
+/** One design in a fresh thread. PEOPLE-1 sends anonymous seats with it,
+ * without ever passing a staff result through the cache of designs. */
+export async function inThread(
+  design: Uint8Array | PeopleJob,
   longestMs: number,
 ): Promise<unknown> {
   const typescript = import.meta.url.endsWith('.ts');
