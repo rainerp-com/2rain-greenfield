@@ -4,6 +4,11 @@
  * The check runs on the designs after replay. The change cannot silently
  * uncover an earlier rule on the same field, or switch to another button.
  */
+import {
+  costsOf,
+  roleReadsOf,
+  roleSees,
+} from '../../canonical-model/src/role-reads.js';
 import type { Json } from './apply/shared.js';
 import type { KeptAtEnd } from './taken-off.js';
 
@@ -37,16 +42,35 @@ export function keptAsPromised(
     const isThis = (b: Json) => b.operationId === kept.operation;
     const before = rows(live, table).filter(isThis);
     const button = before[0];
+    const stillLinked = (d: Json) =>
+      rows(d, 'relations').some(
+        (r) =>
+          r.relationId === kept.link &&
+          active(r) &&
+          (r.sourceEntity as Json | undefined)?.targetId === kept.made &&
+          (r.targetEntity as Json | undefined)?.targetId === entity,
+      );
     if (
       before.length !== 1 ||
       !button ||
       button.sourceEntityId !== entity ||
       target(button).kind !== 'create' ||
-      target(button).entityId !== kept.made
+      target(button).entityId !== kept.made ||
+      target(button).backLinkRelationId !== kept.link ||
+      [
+        'lines',
+        'moreLines',
+        'ownLine',
+        'perLine',
+        'perLinked',
+        'mark',
+        'stampFieldIds',
+        'files',
+      ].some((key) => target(button)[key] !== undefined)
     )
       return false;
     return (
-      [live, next].every((d) => has(d, kept.made)) &&
+      [live, next].every((d) => has(d, kept.made) && stillLinked(d)) &&
       !rows(next, table).some(isThis) &&
       !rows(next, 'operations').some((op) => isThis(op) && active(op))
     );
@@ -84,6 +108,28 @@ export function keptAsPromised(
   ].some((name) => rows(next, name).some(onField));
 }
 
+/** A saved answer can tell a hidden input long after its rule is gone.
+ * Compare what is actually withheld, including through other record types.
+ * Comparing only the fields ticked by the owner misses calculated values. */
+export function remainsHidden(
+  kept: KeptAtEnd,
+  live: Json,
+  next: Json,
+): boolean {
+  if (kept.table === 'documentGenerations') return true;
+  const { field } = kept;
+  if (costsOf(live).has(field) && !costsOf(next).has(field)) return false;
+  const roles = new Set(roleReadsOf(live).map(({ roleKey }) => roleKey));
+  for (const role of roles) {
+    if (
+      roleSees(live, role).hidden.has(field) &&
+      !roleSees(next, role).hidden.has(field)
+    )
+      return false;
+  }
+  return true;
+}
+
 /** Tell only what the resulting design actually stops doing. */
 export function keptWords(
   live: Json,
@@ -111,7 +157,8 @@ export function keptWords(
   );
   for (const button of rows(live, 'documentGenerations')) {
     if (buttons.has(button.operationId)) continue;
-    if (target(button).kind !== 'create') continue;
+    if (target(button).kind !== 'create' || !target(button).backLinkRelationId)
+      continue;
     const entity = String(button.sourceEntityId);
     const made = String(target(button).entityId);
     if (
@@ -120,6 +167,7 @@ export function keptWords(
           table: 'documentGenerations',
           entity,
           made,
+          link: String(target(button).backLinkRelationId),
           operation: String(button.operationId),
         },
         live,

@@ -32,6 +32,7 @@ export type KeptAtEnd =
       readonly table: 'documentGenerations';
       readonly entity: string;
       readonly made: string;
+      readonly link: string;
       readonly operation: string;
     };
 
@@ -267,6 +268,7 @@ const STATED = Object.freeze({
             table: 'documentGenerations',
             entity: source,
             made: target.entity,
+            link: target.backLink,
             operation: ids.operationId,
           }
         : null,

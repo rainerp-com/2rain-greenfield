@@ -58,6 +58,8 @@ export async function restoredRightsProblem(
   );
   if (rights.owner && !rows[0]?.owner)
     return `${rights.sentence} Only an owner can ask for this change.`;
+  if (!rows[0]?.held && rights.grants.some((grant) => grant.global))
+    return `${rights.sentence} To allow manual entry again, the person asking must be able to create and edit these records across the whole workspace. They must also hold any other permissions this change needs together in one company or across the workspace.`;
   if (!rows[0]?.held)
     return `${rights.sentence} The person asking for the change must hold all these permissions together in one company or across the whole workspace.`;
   return null;

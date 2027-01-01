@@ -15,6 +15,7 @@ import { oneCompany, ZORBLE } from '../helpers/taken-back-world.js';
 
 const read = 'northstar.app:permission.custom_zorble_read';
 const create = 'northstar.app:permission.custom_zorble_create';
+const update = 'northstar.app:permission.custom_zorble_update';
 const role = (permissions: string[]) => ({
   kind: 'saveStaffRole',
   role: { roleKey: 'desk', label: 'Desk', applicationPermissions: permissions },
@@ -59,7 +60,7 @@ test(
         const principalId = randomUUID();
         const first = randomUUID();
         const second = randomUUID();
-        const grant = async (permission: string, company: string) => {
+        const grant = async (permission: string, company: string | null) => {
           const roleId = randomUUID();
           const scope = [tenant_id, environment_id, roleId];
           await admin.query(
@@ -82,14 +83,17 @@ test(
           environmentId: environment_id,
           principalId,
         });
-        const canGive = () =>
+        const canGive = (manual = false) =>
           withTrustedRequestTransaction(pool, person, (client) =>
             restoredRightsProblem(client, person, {
               sentence: 'The desk would gain a right.',
-              grants: [read, create].map((permission) => ({
-                permission,
-                resource: ZORBLE,
-              })),
+              grants: (manual ? [create, update] : [read, create]).map(
+                (permission) => ({
+                  permission,
+                  resource: ZORBLE,
+                  ...(manual && { global: true as const }),
+                }),
+              ),
               owner: false,
               problem: null,
             }),
@@ -100,6 +104,24 @@ test(
         );
         await grant(create, first);
         assert.equal(await canGive(), null, 'two roles in the same company');
+
+        // Giving this role in one company is different from letting
+        // people type a previously calculated value across the workspace.
+        // Check the writer permission independently of the owner check.
+        await grant(update, first);
+        assert.match(
+          (await canGive(true)) ?? '',
+          /create and edit these records across the whole workspace/u,
+          'one company restored manual entry everywhere',
+        );
+        await grant(create, null);
+        assert.ok(await canGive(true), 'a local update grant was enough');
+        await grant(update, null);
+        assert.equal(
+          await canGive(true),
+          null,
+          'both global writers were held',
+        );
 
         const setResource = async (resource: string) => {
           const changed = await admin.query(

@@ -7,6 +7,7 @@ import test from 'node:test';
 import type { Pool } from 'pg';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   box,
@@ -97,21 +98,38 @@ test(
         (await a.read(first)).values[box('zorble_' + field)];
       assert.equal(Number(await answer('amount')), 24);
       assert.equal(Number(await answer('usual')), 13);
-      const press = async () =>
+      const press = async (recordId: string) =>
         a.invoke('custom_zorble_wisp_generate', {
-          recordId: first,
-          expectedRevision: (await a.read(first)).revision,
+          recordId,
+          expectedRevision: (await a.read(recordId)).revision,
         });
-      assert.equal(await press(), 'saved');
+      assert.equal(await press(first), 'saved');
       const drafts = () => a.world.list(id('query', 'wisp_list'));
       const made = await drafts();
       assert.equal(made.length, 1);
       const draft = made[0]!.recordId;
       const before = await a.read(draft, 'wisp');
       assert.equal(before.values[box('wisp_name')], 'A');
+      const { tenantId, environmentId } = a.runtime.identity;
+      const table = physicalNameFor('table', id('entity', 'wisp'));
+      const column = physicalNameFor(
+        'column',
+        relation('wisp_zorble') + '/target-record-id',
+      );
+      const checkLink = async () => {
+        const { rows } = await admin.query<{ source: string }>(
+          `SELECT "${column}" AS source FROM north_star_module."${table}"
+            WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4) AND archived_at IS NULL`,
+          [tenantId, environmentId, COMPANY, draft],
+        );
+        assert.deepEqual(rows, [{ source: first }]);
+      };
+      await checkLink();
       await a.ship(end(create), 'end the button');
+      // The old source would also be refused by the once-only rule.
+      const fresh = await add('No draft yet');
       assert.notEqual(
-        await press(),
+        await press(fresh),
         'saved',
         'a removed button still made a record',
       );
@@ -119,6 +137,7 @@ test(
         (await drafts()).map((r) => r.recordId),
         [draft],
       );
+      await checkLink();
       const kept = await a.read(draft, 'wisp');
       assert.equal(kept.revision, before.revision);
       assert.deepEqual(kept.values, before.values);
@@ -127,6 +146,7 @@ test(
         'saved',
       );
 
+      await checkLink();
       await a.ship(end(start), 'end the starting value');
       assert.equal(
         Number(await answer('usual')),
@@ -184,6 +204,7 @@ test(
       );
       assert.equal(await a.edit(first, { amount: '17' }), 'saved');
       assert.equal(Number(await answer('amount')), 17);
+      await checkLink();
       assert.equal(Number(await answer('usual')), 13);
       assert.equal(
         Number((await a.read(second)).values[box('zorble_amount')]),

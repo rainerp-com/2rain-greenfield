@@ -1243,7 +1243,9 @@ test('every kind of change is on the list, or has a reason', () => {
   // COST-LATER-1: of older releases, those such a change made are read.
   assert.deepEqual(
     [...WRITING_KINDS].sort(),
-    [...EXAMPLE_WRITES, ...Object.keys(MAY_WRITE)]
+    // Stored formulas have their own input reader, even when there is
+    // no copy operation anywhere in the company's design.
+    [...EXAMPLE_WRITES, ...Object.keys(MAY_WRITE), 'addDerivedValue']
       .filter((kind) => kind !== 'changeSet')
       .sort(),
   );

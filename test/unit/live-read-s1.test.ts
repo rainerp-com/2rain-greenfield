@@ -8,6 +8,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  formerValuesOf,
+  READ_AT_ONCE_AT_MOST,
+} from '../../packages/postgres-provider/src/former-starting-values.js';
+import { roleReadsOfView } from '../../packages/runtime/src/role-reads.js';
+
+import {
   normalizeApplicationPackage,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
@@ -25,6 +31,7 @@ import {
   opensRights,
   restoredRights,
 } from '../../packages/customization/src/live-rights.js';
+import { keptAsPromised } from '../../packages/customization/src/live-kept.js';
 import { holdsOnLive } from '../../packages/customization/src/live-change.js';
 import { DESIGN, same } from '../helpers/live-chance.js';
 import { company, type LiveCompany } from '../helpers/live-company.js';
@@ -479,4 +486,294 @@ test('ending a removal checks the file import and its actual per-row action', ()
   );
   assert.deepEqual(returningRevisions(later, later), []);
   assert.deepEqual(returningRevisions(later, {} as never), []);
+});
+
+test('the end of a formula needs the owner and all writers across companies', () => {
+  const amount = id('field', 'zorble_amount');
+  const type = { entityId: ZORBLE };
+  const calc = { fieldId: amount, entityId: ZORBLE, keepsSaved: true };
+  const field = {
+    fieldId: amount,
+    entity: { targetId: ZORBLE },
+    label: 'Amount',
+  };
+  const declared = [
+    'createRecordEffect',
+    'updateRecordEffect',
+    'updateRecordEffect',
+  ];
+  const operations = declared.map((kind, n) => ({
+    operationId: 'operation' + String(n),
+    permission: { targetId: 'grant' + String(n) },
+    effect: { kind, entity: { targetId: ZORBLE } },
+  }));
+  const permissions = operations.map(({ permission }) => ({
+    permissionId: permission.targetId,
+    resource: { targetId: ZORBLE },
+    action: 'write',
+  }));
+  const now = { entities: [type], fields: [field], operations, permissions };
+  const then = { ...now, derivedDecimals: [calc] };
+  const rights = (next: Json) => restoredRights(then as never, next as never);
+  const needed = rights(now)!;
+  assert.equal(needed.owner, true, 'manual entry reopened without the owner');
+  assert.equal(needed.problem, null);
+  assert.deepEqual(
+    needed.grants.map((g) => g.permission).sort(),
+    ['grant0', 'grant1', 'grant2'],
+    'a writer was not checked',
+  );
+  assert.ok(
+    needed.grants.every((g) => g.global === true && g.resource === ZORBLE),
+    'a company grant was enough for every company',
+  );
+  assert.ok(
+    rights({ ...now, operations: operations.slice(1) })?.problem,
+    'no way to create was accepted',
+  );
+  assert.ok(
+    rights({
+      ...now,
+      permissions: permissions.map((p, i) =>
+        i === 2 ? { ...p, resource: { targetId: 'elsewhere' } } : p,
+      ),
+    })?.problem,
+    'a right over another type counted',
+  );
+  assert.equal(rights({ ...then, permissions }), null);
+  assert.equal(
+    rights({ ...now, fields: [{ ...field, lifecycle: 'retired' }] }),
+    null,
+  );
+});
+
+test('a former formula still hides the answer without any copy, even when a new formula reuses the field', async () => {
+  const entityId = 'northstar.app:entity.custom_zzrecord';
+  const field = (name: string) => 'northstar.app:field.custom_zzrecord_' + name;
+  const [secret, count, answer] = [
+    field('secret'),
+    field('count'),
+    field('answer'),
+  ] as const;
+  const fields = [secret, count, answer].map((fieldId) => ({
+    fieldId,
+    entity: { targetId: entityId },
+  }));
+  const rule = (source: string) => ({
+    entityId,
+    fieldId: answer,
+    expression: { kind: 'field', fieldId: source },
+  });
+  const examples = [
+    ['original', secret],
+    ['ended', null],
+    ['changed', count],
+  ] as const;
+  const designs = new Map(
+    examples.map(([id, source]) => [
+      'formula-only-' + id,
+      Buffer.from(
+        JSON.stringify({
+          fields,
+          derivedDecimals: source ? [rule(source)] : [],
+        }),
+      ),
+    ]),
+  );
+  for (const [id, source] of examples) {
+    const revisions = id === 'original' ? ['original'] : ['original', id];
+    const roleReads = [
+      { roleKey: 'shop', entityId, hiddenFieldIds: [secret], own: null },
+    ];
+    const projections = {
+      operation: {
+        payload: {
+          operations: source
+            ? [{ inputContract: { derivedFields: [rule(source)] } }]
+            : [],
+        },
+      },
+      query: { payload: { roleReads } },
+      surface: { payload: {} },
+    };
+    const { copies } = await formerValuesOf(
+      {
+        query: async (sql: string, args: unknown[]) => ({
+          rows: sql.includes('desired_state')
+            ? (args[1] as string[]).map((key) => ({
+                id: key,
+                desired_state: designs.get(key),
+              }))
+            : revisions.map((name, index) => ({
+                id: 'formula-only-' + name,
+                after: index ? 'formula-only-original' : null,
+                starts: false,
+                writes: (args[2] as string[]).includes(
+                  name === 'ended' ? 'declareLiveChange' : 'addDerivedValue',
+                ),
+                since: new Date(Date.UTC(2026, 1, index + 1)),
+              })),
+        }),
+      } as never,
+      { tenantId: 't', environmentId: 'e' } as never,
+      { projections } as never,
+    );
+    if (id === 'original') {
+      assert.equal(copies.length, 0, 'a live formula was counted twice');
+      continue;
+    }
+    assert.equal(copies.length, 1, 'the only old formula disappeared');
+    const hidden = roleReadsOfView({
+      projections,
+      formerCopies: copies,
+    } as never)[0]!.hiddenFieldIds;
+    assert.ok(
+      hidden.includes(answer),
+      'a hidden input disclosed its last answer',
+    );
+    assert.ok(!hidden.includes(count), 'an unrelated field was hidden');
+  }
+});
+
+test('a former unread copy can still hold words, dates and numbers', async () => {
+  const ids = Array.from(
+    { length: READ_AT_ONCE_AT_MOST + 1 },
+    (_, i) => 'deferred-copy-' + String(i),
+  );
+  const name = 'northstar.app:field.custom_zzrecord_label';
+  const { mayHold, unread } = await formerValuesOf(
+    {
+      query: async (sql: string) => ({
+        rows: sql.includes('desired_state')
+          ? [
+              {
+                id: ids.at(-1),
+                desired_state: Buffer.from(
+                  JSON.stringify({
+                    fields: [
+                      {
+                        fieldId: name,
+                        entity: { targetId: 'custom' },
+                        fieldType: { kind: 'textFieldType' },
+                      },
+                    ],
+                  }),
+                ),
+              },
+            ]
+          : ids.map((id) => ({
+              id,
+              after: null,
+              starts: false,
+              writes: true,
+              since: new Date(0),
+            })),
+      }),
+    } as never,
+    { tenantId: 't', environmentId: 'e' } as never,
+    { projections: { operation: { payload: {} } } } as never,
+  );
+  assert.equal(unread.length, ids.length);
+  assert.deepEqual(
+    mayHold,
+    [{ entityId: 'custom', fieldId: name }],
+    'a copied name could be shown while its source was unread',
+  );
+});
+
+test('a missing current design is not an empty list of potentially hidden values', async () => {
+  const rows = Array.from({ length: READ_AT_ONCE_AT_MOST + 1 }, (_, index) => ({
+    id: 'missing-design-' + String(index),
+    after: null,
+    starts: false,
+    writes: true,
+    since: new Date(0),
+  }));
+  const read = (swaps: typeof rows) =>
+    formerValuesOf(
+      {
+        query: async (sql: string) => ({
+          rows: sql.includes('desired_state') ? [] : swaps,
+        }),
+      } as never,
+      { tenantId: 't', environmentId: 'e' } as never,
+      { projections: { operation: { payload: {} } } } as never,
+    );
+  await assert.rejects(
+    read(rows),
+    /cannot be read/u,
+    'a missing design disclosed unread fields',
+  );
+  await assert.rejects(
+    read(rows.slice(0, 1)),
+    /cannot be read/u,
+    'a missing requested revision was deferred',
+  );
+});
+
+test('a removed button cannot leave drafts without their original back link', () => {
+  const made = entity('shelf');
+  const backLink = id('relation', 'shelf_zorble');
+  const operation = id('operation', 'make_shelf');
+  const kept = {
+    table: 'documentGenerations',
+    entity: ZORBLE,
+    made,
+    link: backLink,
+    operation,
+  } as const;
+  const relation = {
+    relationId: backLink,
+    sourceEntity: { targetId: made },
+    targetEntity: { targetId: ZORBLE },
+  };
+  const next = {
+    entities: [ZORBLE, made].map((entityId) => ({ entityId })),
+    relations: [relation],
+  };
+  const live = (extra = {}) => ({
+    ...next,
+    documentGenerations: [
+      {
+        operationId: operation,
+        sourceEntityId: ZORBLE,
+        target: {
+          kind: 'create',
+          entityId: made,
+          backLinkRelationId: backLink,
+          ...extra,
+        },
+      },
+    ],
+  });
+  assert.ok(keptAsPromised(kept, live(), next));
+  assert.equal(
+    keptAsPromised(kept, live(), {
+      ...next,
+      relations: [{ ...relation, targetEntity: { targetId: made } }],
+    }),
+    false,
+    'the saved link pointed to another type',
+  );
+  assert.equal(keptAsPromised(kept, { ...live(), relations: [] }, next), false);
+  assert.equal(
+    keptAsPromised(kept, live({ backLinkRelationId: 'elsewhere' }), next),
+    false,
+  );
+  for (const feature of [
+    'lines',
+    'moreLines',
+    'ownLine',
+    'perLine',
+    'perLinked',
+    'mark',
+    'stampFieldIds',
+    'files',
+  ]) {
+    assert.equal(
+      keptAsPromised(kept, live({ [feature]: [] }), next),
+      false,
+      feature,
+    );
+  }
 });

@@ -32,7 +32,7 @@ import { plainWords, refusedWords } from './refused-words.js';
 import { authoredOfStored } from './stored-design.js';
 import { lessOf } from './live-less.js';
 import { heldBy, type KeptAtEnd } from './taken-off.js';
-import { keptAsPromised } from './live-kept.js';
+import { keptAsPromised, remainsHidden } from './live-kept.js';
 import { membersOf, type UpgradeAnswer } from './upgrade-answers.js';
 import type { ReplayOrigin, UpgradeFinding } from './upgrade-diagnostics.js';
 import { replayCustomizationPatches } from './upgrade-replay.js';
@@ -338,6 +338,11 @@ export function workOutLiveChange(
     return {
       refused:
         'A different rule would take its place or the records would lose a field. Check what changed before ending this.',
+    };
+  if (may.kept && !remainsHidden(may.kept, live, again))
+    return {
+      refused:
+        'A saved value could reveal a hidden field. Keep the saved value hidden from the same people before ending this rule.',
     };
   const naming = namesOfGone(plain, plainOf(again));
   if (naming.length)
