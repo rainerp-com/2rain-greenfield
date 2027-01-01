@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { recordSourceId } from '../../packages/canonical-model/src/record-sources.js';
+import { ROWS_COLUMN } from '../../packages/canonical-model/src/source-report.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { COMPANY as TIDEWATER, NS } from '../agent/agent-world.js';
@@ -18,8 +20,34 @@ import {
   relation,
 } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
+import {
+  sourceReportPatch,
+  sourceReportUrl,
+} from '../helpers/source-report-designs.js';
 
 const [TRIP, LOG] = ['custom_raft_trip', 'custom_yard_log'];
+const LOGS = `${NS}:surface.${LOG}_list`;
+type Authored = Parameters<typeof sourceReportPatch>[0];
+/** Two reports over the yard logs: only the first says a box of the part. */
+const reports: Authored[] = [];
+const report =
+  (label: string, ...columns: string[]) =>
+  (authored: unknown) => {
+    const made = sourceReportPatch(
+      authored as Authored,
+      LOGS,
+      { reads: recordSourceId(LOGS) },
+      {
+        label,
+        'figure0.column': ROWS_COLUMN,
+        ...Object.fromEntries(
+          columns.map((one, n) => [`by${String(n)}.column`, field(one)]),
+        ),
+      },
+    );
+    reports.push(made);
+    return made as never;
+  };
 const type = (label: string, ...fields: unknown[]) => ({
   kind: 'addRecordType',
   label,
@@ -28,20 +56,24 @@ const type = (label: string, ...fields: unknown[]) => ({
 });
 
 test('the company without the part', { timeout: 300_000 }, async (t) => {
-  const release = keyedRoleReadsRelease({
-    kind: 'changeSet',
-    patches: [
-      type('Yard log', { label: 'Pump word', type: 'text' }),
-      type('Raft trip'),
-      {
-        kind: 'addLink',
-        entity: entity(LOG),
-        label: 'Ferry',
-        target: entity(TRIP),
-        required: false,
-      },
-    ],
-  });
+  const release = keyedRoleReadsRelease(
+    {
+      kind: 'changeSet',
+      patches: [
+        type('Yard log', { label: 'Pump word', type: 'text' }),
+        type('Raft trip'),
+        {
+          kind: 'addLink',
+          entity: entity(LOG),
+          label: 'Ferry',
+          target: entity(TRIP),
+          required: false,
+        },
+      ],
+    },
+    report('Logs by word', `${LOG}_name`, `${LOG}_pump_word`),
+    report('Logs by name', `${LOG}_name`),
+  );
   const w = await roleReadsWorldOf('reader-away', release);
   const harbour = w.companyB;
   const { reads, pages } = await w.run(w.ana.actor, async (view) =>
@@ -115,6 +147,26 @@ test('the company without the part', { timeout: 300_000 }, async (t) => {
       };
       assert.match(await asks(TIDEWATER), /Pump word/u);
       assert.doesNotMatch(await asks(harbour), /Pump word|Raft trip/u);
+    });
+    await t.test('3. a report over the rows of that list', async () => {
+      const page = async (report: Authored, company: string) => {
+        const answer = await fetch(
+          sourceReportUrl(app.baseUrl, report, LOGS, company),
+          { headers: { cookie } },
+        );
+        return { status: answer.status, html: await answer.text() };
+      };
+      const [byWord, byName] = reports as [Authored, Authored];
+      const there = await page(byWord, TIDEWATER);
+      assert.equal(there.status, 200);
+      assert.match(there.html, /Pump word/u);
+      // No such report, as for a list that is away; the other one is as it was.
+      const away = await page(byWord, harbour);
+      assert.equal(away.status, 404);
+      assert.doesNotMatch(away.html, /Pump word/u);
+      const other = await page(byName, harbour);
+      assert.equal(other.status, 200);
+      assert.doesNotMatch(other.html, /Pump word/u);
     });
   } finally {
     await app.close();
