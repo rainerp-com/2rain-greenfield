@@ -10449,9 +10449,12 @@ async function assertCompanionIdentitiesPersisted(
   );
   const projection = `is not the projection of stock count ${command.stockCountId}`;
   // PARTS-1: a reason the count leaves empty holds the filler, where there is one.
-  const reasonColumn = (name: 'code' | 'narrative') =>
-    requiredField(binding.transaction, `inventory_transaction_reason_${name}`)
-      .name;
+  const reasonField = {
+    code: 'inventory_transaction_reason_code',
+    narrative: 'inventory_transaction_reason_narrative',
+  } as const;
+  const reasonColumn = (name: keyof typeof reasonField) =>
+    requiredField(binding.transaction, reasonField[name]).name;
   const reasons = binding.absent(binding.transaction).row<string | null>({
     [reasonColumn('code')]: command.reason.code || null,
     [reasonColumn('narrative')]: command.reason.narrative,
