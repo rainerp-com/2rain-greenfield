@@ -498,6 +498,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED'
   // RECORD-TREE-1: records that are there already do not fit the new tree.
   | 'CUSTOMIZE_RECORD_TREE_STORED'
+  // CHANGE-MUST: a record that is there has nothing in what becomes a must.
+  | 'CUSTOMIZE_MUSTS_LACKING'
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
   | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
   | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
@@ -2110,7 +2112,8 @@ function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
       return 'ROLE_NOT_DELEGABLE';
     if (
       error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS' ||
-      error.code === 'CUSTOMIZE_RECORD_TREE_STORED'
+      error.code === 'CUSTOMIZE_RECORD_TREE_STORED' ||
+      error.code === 'CUSTOMIZE_MUSTS_LACKING'
     )
       return 'STORAGE_REFUSED';
     // STAFF-APPROVAL-MERGE-1 (review I4): a calculation that fails its own

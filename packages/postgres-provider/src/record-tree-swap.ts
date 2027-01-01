@@ -33,7 +33,8 @@ const TOO_LONG = (tree: string) =>
   `The records that are there already could not be checked for the tree “${tree}” in ${String(CHECK_LIMIT_MILLISECONDS / 1_000)} seconds, so it was not switched on. Nothing was changed. Switch again when fewer people are at work.`;
 
 export class RecordTreeStoredRefusal extends Error {
-  readonly code = RECORD_TREE_STORED;
+  readonly code: typeof RECORD_TREE_STORED | 'CUSTOMIZE_MUSTS_LACKING' =
+    RECORD_TREE_STORED;
 }
 
 export interface StoredRelease {

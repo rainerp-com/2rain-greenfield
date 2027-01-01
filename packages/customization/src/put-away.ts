@@ -8,6 +8,7 @@
  * what a company made is put away. That ours loses nothing is ours to see to,
  * and the compiler refuses it as before.
  */
+import { carryOlder } from '../../canonical-model/src/older-may-lack.js';
 import { isTenantId, type Json } from './apply/shared.js';
 
 const rows = (design: Json, table: string): Json[] =>
@@ -37,8 +38,8 @@ export function putAway(
   /** The stored form of the live design: only there stands the column a
    * record type keeps its stage in. */
   stored: Json,
-  /** CHANGE-1: a must that is new was asked for, with a word on the records
-   * that are there. */
+  /** CHANGE-1: a must that is new was asked for, and every record is said to
+   * have it: the go-live counts that. */
   mustAsked = false,
 ): PutAway {
   const ids: string[] = [];
@@ -75,6 +76,8 @@ export function putAway(
       putBack(design, table, row, live, standing);
       if (table !== 'modules' && table !== 'storageMappings') ids.push(id);
     }
+  // A new must comes with its own answer, and stands in it already.
+  if (!mustAsked) carryOlder(design, live);
   // What may be empty in the live design may be empty in the records: it does
   // not become a must again because the change that let it be empty goes.
   for (const field of mustAsked ? [] : rows(design, 'fields')) {
@@ -106,24 +109,7 @@ export function putAway(
       link.required = false;
   }
   ids.push(...keepChoices(design, live));
-  carryMarks(design, live);
   return { ids };
-}
-
-/** CHANGE-1: what was said about the records of before stands on a field of the
- * live design. No recorded change holds it in this form, so it is carried over
- * wherever a design is made again, for as long as the field is a must. */
-export function carryMarks(design: Json, live: Json): void {
-  const marked = new Set(
-    rows(live, 'fields')
-      .filter(({ askedOfOld }) => askedOfOld === true)
-      .map(({ fieldId }) => fieldId),
-  );
-  for (const field of rows(design, 'fields')) {
-    const must = field.presence === 'required' && field.lifecycle !== 'retired';
-    if (must && marked.has(field.fieldId)) field.askedOfOld = true;
-    else if (!must) delete field.askedOfOld;
-  }
 }
 
 /** One row of what is stored comes back into a design, as retired. */

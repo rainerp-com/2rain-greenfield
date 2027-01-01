@@ -66,7 +66,7 @@ const WORDS: Readonly<
     now: (count, part) =>
       `${many(count, 'request waits', 'requests wait')} for a yes${of(part, ' to ')}`,
     end: (_, one) =>
-      `and that needs none any more. ${one ? 'It is' : 'They are'} taken back when this goes live, by this change and not by a person; whoever asked reads it on the record.`,
+      `and no yes to that is asked for any more. ${one ? 'It is' : 'They are'} taken back when this goes live, by this change and not by a person; whoever asked reads it on the record.`,
     until: '',
   },
   asks: {

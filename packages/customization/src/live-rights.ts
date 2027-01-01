@@ -122,12 +122,41 @@ export function opensRights(live: Design, next: Design): string | null {
         );
     }
 
-  if (approvalsChanged(live, next, { before: live, after: live }))
+  // An action that ends as a whole takes its yes with it: nobody does it any
+  // more, and a request that waits for it is taken back and told.
+  const ends = {
+    ...live,
+    operations: live.operations.filter(({ operationId }) =>
+      standsStill(now, operationId),
+    ),
+  } as Design;
+  const [before, after] = [whoSaysYes(ends), whoSaysYes(next)];
+  if (approvalsChanged(before, after, { before, after: before }))
     said.push('a yes that is asked for today is not asked for, or of others');
   return said.length
     ? `By this ${[...new Set(said)].slice(0, 5).join(', and ')}. To give a right back by ending or changing something is not open yet.`
     : null;
 }
+
+/** What an action asks for can stand beside its approval. It is no part of who
+ * has to say yes: an action that asks otherwise is asked for again. */
+const whoSaysYes = (design: Design): Design =>
+  ({
+    ...design,
+    stateMachines: list(design as unknown as Json, 'stateMachines').map(
+      (machine) => ({
+        ...machine,
+        transitions: list(machine, 'transitions').map(
+          ({ approval, ...move }) => {
+            if (!approval) return move;
+            const { argumentFields: _asks, ...yes } = approval as Json;
+            void _asks;
+            return { ...move, approval: yes };
+          },
+        ),
+      }),
+    ),
+  }) as unknown as Design;
 
 const standsStill = (design: Json, operationId: unknown) =>
   list(design, 'operations').some(

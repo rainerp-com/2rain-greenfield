@@ -231,22 +231,37 @@ test('a must, no must again, and a must once more', () => {
     'live',
   );
   const asked = one.chain.at(-1)!.id;
-  assert.equal(tint().presence, 'required');
-  assert.equal(tint().askedOfOld, true);
+  // Older records may lack it: who counts on every record having it sees that.
+  assert.equal(tint().presence, 'optional');
+  assert.equal(tint().olderMayLack, 'whenEdited');
   holds(one);
   assert.equal(one.ends(asked), 'live');
   assert.equal(tint().presence, 'optional');
-  assert.equal(tint().askedOfOld, undefined);
+  assert.equal(tint().olderMayLack, undefined);
   holds(one);
   // The must comes back by an ending: with the answer that was given for it.
   assert.equal(one.ends(one.chain.at(-1)!.id), 'live');
-  assert.equal(tint().presence, 'required');
-  assert.equal(tint().askedOfOld, true);
+  assert.equal(tint().olderMayLack, 'whenEdited');
   holds(one);
   assert.equal(one.ends(asked), 'live');
   assert.equal(one.ends(optional, { instead: other, old: 'newOnly' }), 'live');
+  assert.equal(tint().olderMayLack, 'newOnly');
+  holds(one);
+  // Another answer for the same must; then every record has it.
+  assert.equal(
+    one.ends(optional, { instead: other, old: 'whenEdited' }),
+    'live',
+  );
+  assert.equal(tint().olderMayLack, 'whenEdited');
+  holds(one);
+  assert.equal(one.ends(optional, { instead: other, old: 'every' }), 'live');
+  assert.equal(tint().olderMayLack, undefined);
   assert.equal(tint().presence, 'required');
   holds(one);
+  assert.match(
+    one.ends(optional, { instead: other, old: 'every' }),
+    /does what it does today/u,
+  );
 });
 
 test('what ended does not come back through a later one', () => {
@@ -633,10 +648,13 @@ test('a link that had to be chosen does not come back as a must in silence', () 
   });
   assert.equal(one.ends(set, { member: 2 }), 'live');
   holds(one);
-  assert.match(
-    one.ends(one.chain.at(-1)!.id),
-    /A link that is live cannot become a must yet/u,
+  const gone = one.chain.at(-1)!.id;
+  assert.match(one.ends(gone), /may have nothing in “[^”]+”\. Say what/u);
+  assert.equal(one.ends(gone, { old: 'newOnly' }), 'live');
+  assert.ok(
+    one.rows('relations').some((row) => row.olderMayLack === 'newOnly'),
   );
+  holds(one);
 });
 
 test('the answer about older records is asked for each box by itself', () => {

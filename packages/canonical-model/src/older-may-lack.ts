@@ -61,6 +61,43 @@ export function askedOfNobody(one: Record<string, unknown>): void {
   delete one.olderMayLack;
 }
 
+/** Whether the design says "every record has it" of a box or a link. */
+export const everyHas = (one: Asked): boolean =>
+  one.presence === 'required' || one.required === true;
+const TABLES = [
+  ['fields', 'fieldId'],
+  ['relations', 'relationId'],
+] as const;
+type Rows = Record<string, unknown>[];
+function mark(one: Record<string, unknown>, answer: unknown): void {
+  if (one.presence === undefined) one.required = false;
+  else
+    Object.assign(one, { presence: 'optional', defaultSemantics: 'nullable' });
+  one.olderMayLack = answer;
+}
+/**
+ * CHANGE-JOIN-1: what was said about the records of before stands on the box or
+ * the link of the live design. The recorded change may say only that it is a
+ * must, so wherever a design is made again the answer is carried over, for as
+ * long as the change is a must there. One that says its own answer keeps it.
+ */
+export function carryOlder(
+  design: Record<string, unknown>,
+  live: Record<string, unknown>,
+): void {
+  for (const [table, key] of TABLES) {
+    const marked = new Map(
+      ((live[table] ?? []) as Rows).flatMap((one) =>
+        one.olderMayLack === undefined ? [] : [[one[key], one.olderMayLack]],
+      ),
+    );
+    if (marked.size)
+      for (const one of (design[table] ?? []) as Rows)
+        if (everyHas(one) && marked.has(one[key]))
+          mark(one, marked.get(one[key]));
+  }
+}
+
 /** What a person said, as the design says it: a must with the word is one that
  * older records may lack, and stays one that may be empty. */
 export const asDeclared = (said: {
@@ -75,43 +112,27 @@ export const asDeclared = (said: {
     : { required: said.required === true, mark: {} };
 
 /**
- * A must that a change brings to records that are there, or brings back to them
- * by an ending, with the answer that was chosen. What was marked in `design`
- * stays as it was marked. Gives the IDs of what it marked, and writes into
- * `design`. `live` is the design before: what is no must there becomes one.
+ * What holds for the records that are there, of these boxes and links, by their
+ * IDs, written into a design: they may lack it, or every one of them has it,
+ * which the go-live counts.
  */
-export function markOlder(
+export function answerOlder(
   design: Record<string, unknown>,
-  live: Record<string, unknown>,
-  answer: OlderRecords,
-): readonly string[] {
-  const marked: string[] = [];
-  for (const [table, key] of [
-    ['fields', 'fieldId'],
-    ['relations', 'relationId'],
-  ] as const) {
-    const was = new Map(
-      ((live[table] ?? []) as Record<string, unknown>[]).map((one) => [
-        one[key],
-        one,
-      ]),
-    );
-    for (const one of (design[table] ?? []) as Record<string, unknown>[]) {
-      const before = was.get(one[key]);
-      const full = (row: Asked) =>
-        row.presence === 'required' || row.required === true;
-      if (!before || !full(one) || full(before)) continue;
-      if (table === 'fields')
-        Object.assign(one, {
-          presence: 'optional',
-          defaultSemantics: 'nullable',
-        });
-      else one.required = false;
-      one.olderMayLack = answer;
-      marked.push(String(one[key]));
+  answer: OlderRecords | 'every',
+  ids: ReadonlySet<string>,
+): void {
+  for (const [table, key] of TABLES)
+    for (const one of (design[table] ?? []) as Rows) {
+      if (!ids.has(String(one[key]))) continue;
+      if (answer !== 'every') {
+        mark(one, answer);
+        continue;
+      }
+      if (one.presence === undefined) one.required = true;
+      else
+        Object.assign(one, { presence: 'required', defaultSemantics: 'none' });
+      delete one.olderMayLack;
     }
-  }
-  return marked;
 }
 
 /** What does not hold together, in words, or null. */

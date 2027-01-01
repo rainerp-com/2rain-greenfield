@@ -11,6 +11,11 @@ import {
 } from '@north-star/canonical-model';
 
 import { canonicalize } from '../../canonical-model/src/index.js';
+import {
+  answerOlder,
+  carryOlder,
+  everyHas,
+} from '../../canonical-model/src/older-may-lack.js';
 import type { Json } from './apply/shared.js';
 import { takenOffOf } from './change-kinds/index.js';
 import { changeMemberTitle } from './change-member.js';
@@ -21,6 +26,7 @@ import {
   type SingleCustomizationPatch,
 } from './patch.js';
 import { putAway } from './put-away.js';
+import { relationLabels } from './relation-labels.js';
 import { plainWords, refusedWords } from './refused-words.js';
 import { authoredOfStored } from './stored-design.js';
 import { heldBy } from './taken-off.js';
@@ -234,6 +240,7 @@ export function workOutLiveChange(
     if (made.status === 'applied') {
       try {
         // What holds values is put away, as when it goes live.
+        carryOlder(made.authored, live);
         putAway(made.authored, live, plain, true);
         return { design: stored(made.authored) };
       } catch (error) {
@@ -291,28 +298,28 @@ export function workOutLiveChange(
     ? next.design
     : onLive(live, edits(now.design, next.design), true)!;
 
-  // A later change wrote over all of it: it ends, and that one stands. But what
-  // made no difference where it was made is not said to have ended.
-  const nothing = same(again, live) ? madeNothing(asked, input) : null;
-  if (nothing) return { refused: nothing };
-
   const naming = namesOfGone(plain, plainOf(again));
   if (naming.length)
     return {
       refused: `Something else still names what this takes off: ${[...new Set(naming.map(({ row, table }) => String(row.label ?? row.message ?? table)))].slice(0, 5).join(', ')}. Take that off first.`,
     };
   const old = patch.old ?? oldAnswer(asked, input);
-  const musts = newMusts(live, again);
-  if (musts.links.length)
+  const come = newMusts(live, again);
+  // Said again of a must that stands: another answer for it.
+  const musts =
+    come.length || !patch.old || !patch.instead
+      ? come
+      : answeredMusts(asked, input, live);
+  if (musts.length && !old)
     return {
-      refused: `Records are there that may have nothing in ${musts.links.join(', ')}. A link that is live cannot become a must yet.`,
+      refused: `Records are there already that may have nothing in ${musts.map(({ label }) => `“${label}”`).join(', ')}. Say what is asked of them: nothing, or that it is filled in when one is edited next; or that every one has it, which is counted.`,
     };
-  if (musts.fields.length && !old)
-    return {
-      refused: `Records are there already that may have nothing in ${musts.fields.map((row) => `“${String(row.label)}”`).join(', ')}. Say what is asked of them: nothing, or that it is filled in when one is edited next.`,
-    };
-  if (old === 'whenEdited')
-    for (const field of musts.fields) field.askedOfOld = true;
+  if (old) answerOlder(again, old, new Set(musts.map(({ id }) => id)));
+
+  // A later change wrote over all of it: it ends, and that one stands. But what
+  // made no difference where it was made is not said to have ended.
+  const nothing = same(again, live) ? madeNothing(asked, input) : null;
+  if (nothing) return { refused: nothing };
 
   const difference = toStore(edits(live, again));
   const put = onLive(live, ofStore(difference) ?? []);
@@ -324,7 +331,7 @@ export function workOutLiveChange(
     patch: {
       ...rest,
       ...(may.leaves.length && { leaves: may.leaves }),
-      ...(musts.fields.length && old && { old }),
+      ...(musts.length && old && { old }),
       difference: difference as NonNullable<LiveChange['difference']>,
     },
   };
@@ -345,26 +352,23 @@ const stored = (design: Json): Json =>
   authoredOfStored(new TextEncoder().encode(bytesOf(design)));
 const plainOf = (design: Json) => JSON.parse(bytesOf(design)) as Json;
 
-/** In words, where what it is about is no other thing at its own place. */
-function madeNothing(
-  asked: LiveChange,
-  { chain, origins, answers, base, held }: LiveChangeInput,
-): string | null {
-  const patchIds = [...origins.map(({ patchId }) => patchId), ITSELF];
-  const with_ = [...chain, asked];
-  const [now, next] = [chain, with_].map((of) =>
-    standingMembers(of, patchIds, answers),
-  ) as [ReturnType<typeof standingMembers>, ReturnType<typeof standingMembers>];
-  const at = now.findIndex(
-    (of, index) =>
-      chain[index]!.kind !== 'declareLiveChange' && !same(of, next[index]),
+type Standing = ReturnType<typeof standingMembers>;
+/** What stands with the change that is asked for. */
+const standingWith = (
+  asked: LiveChange | null,
+  { chain, origins, answers }: LiveChangeInput,
+): Standing =>
+  standingMembers(
+    asked ? [...chain, asked] : chain,
+    [...origins.map(({ patchId }) => patchId), ITSELF],
+    answers,
   );
-  if (at < 0)
-    return asked.instead
-      ? 'In this form it does what it does today.'
-      : 'What this is about ended by another change since, so nothing changes by this.';
-  // Both are made up to there, and not one change further.
-  const upTo = (stands: typeof now, last = at + 1) => {
+
+/** The design made of the changes up to one of them, as they stand; null: they
+ * cannot be made so. */
+const madeUpTo =
+  ({ chain, origins, base, held }: LiveChangeInput) =>
+  (stands: Standing, last: number): Json | null => {
     if (last <= held) return base;
     const made = replayCustomizationPatches(
       base,
@@ -382,9 +386,14 @@ function madeNothing(
               ? []
               : [
                   {
-                    patchId: patchIds[index]!,
+                    patchId: String(origins[index]!.patchId),
                     member,
-                    findings: [{ code: 'ENDED', subject: patchIds[index]! }],
+                    findings: [
+                      {
+                        code: 'ENDED',
+                        subject: String(origins[index]!.patchId),
+                      },
+                    ],
                     from: '0'.repeat(64),
                     answer: one
                       ? { do: 'change', to: one as Json }
@@ -398,13 +407,29 @@ function madeNothing(
     );
     return made.status === 'applied' ? stored(made.authored) : null;
   };
-  if (!same(upTo(now), upTo(next))) return null;
+
+/** In words, where what it is about is no other thing at its own place. */
+function madeNothing(asked: LiveChange, input: LiveChangeInput): string | null {
+  const now = standingWith(null, input);
+  const next = standingWith(asked, input);
+  const at = now.findIndex(
+    (of, index) =>
+      input.chain[index]!.kind !== 'declareLiveChange' &&
+      !same(of, next[index]),
+  );
+  if (at < 0)
+    return asked.instead
+      ? 'In this form it does what it does today.'
+      : 'What this is about ended by another change since, so nothing changes by this.';
+  // Both are made up to there, and not one change further.
+  const made = madeUpTo(input);
+  if (!same(made(now, at + 1), made(next, at + 1))) return null;
   // It made something, and all of it stays: a choice that a record can have.
   const never = next.with(
     at,
     next[at]!.map(() => null),
   );
-  if (!asked.instead && !same(upTo(never, at), upTo(next)))
+  if (!asked.instead && !same(made(never, at), made(next, at + 1)))
     return 'A record can have what this added, so it stays. Give it another name instead.';
   return asked.instead
     ? 'In this form it does what it does today.'
@@ -429,32 +454,70 @@ function oldAnswer(
   return undefined;
 }
 
+interface Must {
+  readonly id: string;
+  readonly label: string;
+}
+const MUSTS = [
+  ['fields', 'fieldId', 'entity'],
+  ['relations', 'relationId', 'sourceEntity'],
+] as const;
 /** The boxes and links that every record has to have from now on, and that a
  * record of today may not have. */
-function newMusts(live: Json, next: Json) {
+function newMusts(live: Json, next: Json): readonly Must[] {
   const standing = new Set(
     list(live, 'entities')
       .filter(({ lifecycle }) => lifecycle !== 'retired')
       .map(({ entityId }) => entityId),
   );
-  const owner = (row: Json) =>
-    ((row.entity ?? row.sourceEntity) as { targetId?: unknown }).targetId;
-  const more = (table: string, key: string, must: (row: Json) => boolean) =>
-    list(next, table).filter((row) => {
+  const links = relationLabels(next);
+  return MUSTS.flatMap(([table, key, owner]) =>
+    list(next, table).flatMap((row) => {
       const was = list(live, table).find((one) => one[key] === row[key]);
-      return (
-        was &&
+      const id = String(row[key]);
+      return was &&
         row.lifecycle !== 'retired' &&
-        must(row) &&
-        (was.lifecycle === 'retired' || !must(was)) &&
+        everyHas(row) &&
+        (was.lifecycle === 'retired' || !everyHas(was)) &&
         // Of a type that was put away no record was made without it.
-        standing.has(owner(row))
-      );
-    });
-  return {
-    fields: more('fields', 'fieldId', (row) => row.presence === 'required'),
-    links: more('relations', 'relationId', (row) => row.required === true).map(
-      (row) => `“${String(row.label ?? row.relationId)}”`,
+        standing.has((row[owner] as { targetId?: unknown }).targetId)
+        ? [{ id, label: String(row.label ?? links(id)) }]
+        : [];
+    }),
+  );
+}
+
+/** Those that older records may lack until now, and that the change itself says
+ * again: what it says of the older ones is another answer. */
+function answeredMusts(asked: LiveChange, input: LiveChangeInput, live: Json) {
+  const at = input.origins.findIndex(({ patchId }) => patchId === asked.of);
+  const made = madeUpTo(input);
+  const next = standingWith(asked, input);
+  const without = next.with(
+    at,
+    next[at]!.map((form, member) =>
+      member === (asked.member ?? 0) ? null : form,
     ),
-  };
+  );
+  const [plain, others] = [next, without].map((stands) => made(stands, at + 1));
+  const links = relationLabels(live);
+  return MUSTS.flatMap(([table, key]): readonly Must[] => {
+    const rest = new Set(list(others ?? {}, table).map((row) => row[key]));
+    const says = new Set(
+      list(plain ?? {}, table)
+        .filter((row) => everyHas(row) && !rest.has(row[key]))
+        .map((row) => row[key]),
+    );
+    return list(live, table)
+      .filter(
+        (row) =>
+          row.olderMayLack !== undefined &&
+          row.lifecycle !== 'retired' &&
+          says.has(row[key]),
+      )
+      .map((row) => {
+        const id = String(row[key]);
+        return { id, label: String(row.label ?? links(id)) };
+      });
+  });
 }

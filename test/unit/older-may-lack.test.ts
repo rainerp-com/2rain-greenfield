@@ -10,7 +10,8 @@ import { bindAggregateWindow } from '../../packages/canonical-model/src/filtered
 import {
   askedOfNobody,
   declaresOlderMayLack,
-  markOlder,
+  answerOlder,
+  carryOlder,
   mustBeGiven,
   olderMayLackProblem,
 } from '../../packages/canonical-model/src/older-may-lack.js';
@@ -206,12 +207,22 @@ test('what comes back as a must keeps its answer, and what is new is counted', (
   );
   assert.deepEqual(mustsThatCome(must as never, must as never), []);
   const back = structuredClone(must);
-  assert.deepEqual(markOlder(back, free, 'whenEdited'), [TINT, SHELF]);
+  answerOlder(back, 'whenEdited', new Set([TINT, SHELF]));
   assert.equal(one(back, 'fields', 'fieldId', TINT).olderMayLack, 'whenEdited');
   assert.deepEqual(mustsThatCome(free as never, back as never), []);
-  // One that was marked stays as it was marked.
-  const marked = design(MARKED, MARKED);
-  assert.deepEqual(markOlder(structuredClone(marked), free, 'whenEdited'), []);
+  // Made again as a plain must, it keeps what was said; free again, it is free.
+  const again = structuredClone(must);
+  carryOlder(again, back);
+  assert.deepEqual(again, back);
+  const own = design(MARKED, MARKED);
+  carryOlder(own, back);
+  assert.equal(one(own, 'fields', 'fieldId', TINT).olderMayLack, 'newOnly');
+  const let_ = structuredClone(free);
+  carryOlder(let_, back);
+  assert.deepEqual(let_, free);
+  // Said of every record: a full must, which the go-live counts.
+  answerOlder(back, 'every', new Set([TINT, SHELF]));
+  assert.deepEqual(back, must);
 });
 
 test('a figure that needs a value in every record refuses a marked box, in words', () => {

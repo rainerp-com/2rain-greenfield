@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { OLDER_RECORDS } from '../../../canonical-model/src/older-may-lack.js';
 import { applyLiveChange } from '../apply/declare-live-change.js';
 import { defineChangeKind } from './descriptor.js';
 
@@ -21,8 +22,9 @@ export const LiveChangePatch = z.strictObject({
   member: z.number().int().min(0).max(255).optional(),
   /** The same kind of change in another form. Absent: it ends. */
   instead: z.record(z.string(), z.unknown()).optional(),
-  /** Where the other form asks more: of whom. */
-  old: z.enum(['newOnly', 'whenEdited']).optional(),
+  /** Where the other form asks more: what holds for the records that are there.
+   * `every`: each of them has it, and that is counted in the go-live. */
+  old: z.enum([...OLDER_RECORDS, 'every']).optional(),
   /** Written by the server when it is drafted, never by its author: what stands
    * in the place of a part that something happened with (`taken-off.ts`). */
   leaves: z

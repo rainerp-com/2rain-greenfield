@@ -173,7 +173,13 @@ export function company(base: Json = firstPartyAuthored as Json) {
     simply: (): Json => {
       const made: CustomizationPatch[] = [];
       let design = base;
-      const make = (change: CustomizationPatch): Json => {
+      const make = (said: CustomizationPatch): Json => {
+        // A link that is a must comes by itself here, and no more in the set that
+        // made its type: it is said as one of a type in use (`asSeen`).
+        const change =
+          said.kind === 'addLink' && said.required && !said.olderRecords
+            ? { ...said, olderRecords: 'newOnly' as const }
+            : said;
         const next = applyCustomizationPatches(
           made.length ? authoredOfStored(store(design)) : base,
           [...made, change],
@@ -435,8 +441,18 @@ export function asSeen(design: Json, beside: Json): string {
       return !stays;
     });
   }
-  // The answer about records of before is on the field, and in no change.
-  for (const field of rowsOf(seen, 'fields')) delete field.askedOfOld;
+  // The answer about records of before is on the box or the link, and in no change.
+  for (const table of ['fields', 'relations'])
+    for (const row of rowsOf(seen, table))
+      if (row.olderMayLack !== undefined) {
+        delete row.olderMayLack;
+        if (table === 'relations') row.required = true;
+        else
+          Object.assign(row, {
+            presence: 'required',
+            defaultSemantics: 'none',
+          });
+      }
   const text = (value: unknown): unknown => {
     if (Array.isArray(value)) {
       const rows = value.filter(

@@ -18,9 +18,10 @@ import {
 } from './record-tree-swap.js';
 
 /** The Customize service says every refusal of the class it extends in the
- * refusal's own words: what the records that are there do not allow. A code of
- * its own belongs in the list of that service (record, "has to call"). */
-export class MustsLackingRefusal extends RecordTreeStoredRefusal {}
+ * refusal's own words: what the records that are there do not allow. */
+export class MustsLackingRefusal extends RecordTreeStoredRefusal {
+  override readonly code = 'CUSTOMIZE_MUSTS_LACKING';
+}
 
 type Row = Asked & {
   readonly fieldId?: string;
