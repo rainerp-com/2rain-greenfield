@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "packet": "PARTS-1-SLICE-2",
+  "entries": [
+    {
+      "name": "parts1-edit-keeps-what-was-typed",
+      "claim": "An edit never writes the filler, or anything else, over a unit that was typed before the part was put away.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    const judged = judgeAbsent(one, patch[absentId(one)], 'edit');\n",
+      "replacement": "    const judged = judgeAbsent(one, patch[absentId(one)], 'new');\n",
+      "test": {
+        "files": ["test/unit/parts-away-wall.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-wall.test.ts",
+          "name": "an edit: every value of a box that is away is refused, the filler and an empty one too",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "parts1-posting-keeps-no-other-unit",
+      "claim": "Goods kept in kg are not posted as pieces: the slip beside a posting never holds a unit that the company does not have.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      absentColumns(target, releaseOperations, entityId),\n",
+      "replacement": "      absentColumns(target, { operations: [] }, entityId),\n",
+      "test": {
+        "files": ["test/postgres/parts-away-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-stock.test.ts",
+          "name": "“kg”: no slip beside a posting, and no goods move",
+          "expected": "not refused"
+        }
+      ]
+    },
+    {
+      "name": "parts1-no-invoice-in-another-currency",
+      "claim": "An invoice in a currency that the company does not have is refused by name; it is never posted with the currency left out.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "    const values = absentColumns(\n      this.#binding.target,\n      request.view.projections.operation.payload,\n",
+      "replacement": "    const values = absentColumns(\n      this.#binding.target,\n      { operations: [] },\n",
+      "test": {
+        "files": ["test/postgres/receivables.test.ts"],
+        "namePattern": "^PARTS-1: with currencies and discounts put away"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/receivables.test.ts",
+          "name": "PARTS-1: with currencies and discounts put away, an invoice in another currency or with a discount is refused by name and nothing is written",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "parts1-app-writes-nothing-of-it",
+      "claim": "An app that may act alone is not on the list of the database for a box that is away, so the database refuses it even if the program that answers forgets to.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "  const design = designInUse(whole);\n",
+      "replacement": "  const design = whole;\n  void designInUse;\n",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "^an app, with the parts away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts away",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}
