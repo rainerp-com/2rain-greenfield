@@ -361,6 +361,11 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
         UNION ALL SELECT 'declareFirstPage',jsonb_build_object('page',v->'pageId','asks',a)
           FROM jsonb_array_elements(design->'ownPages') v,jsonb_array_elements(v->'parts') a
          WHERE a->>'kind'='try'
+        UNION ALL SELECT 'declareFileImport',v FROM jsonb_array_elements(design->'fileImports') v WHERE v ? 'step'
+        UNION ALL SELECT 'addWorkPlan',jsonb_build_object('surfaceId',s->'surfaceId','source',v)
+          FROM jsonb_array_elements(design->'surfaces') s,
+               jsonb_array_elements(s#>'{calendarResourceRows,body,sources}') v
+         WHERE s->>'lifecycle' IS DISTINCT FROM 'retired' AND v->>'kind'='plannedWork'
       ) r),
   restored AS (
     SELECT member FROM forms WHERE side=2 EXCEPT SELECT member FROM forms WHERE side=1)

@@ -325,6 +325,47 @@ test('a live change follows the standing members and asks what the author holds 
         'declareNumbering',
         'declareFollower',
         'declareFirstPage',
+        'declareFileImport',
+        'addWorkPlan',
+      );
+      const page = { entityId: thing, id: 'list' };
+      const ordinary = view({ fileImports: [page] });
+      const withStep = view({
+        fileImports: [{ ...page, step: { operationId: 'post' } }],
+      });
+      assert.equal(await admits(view(), ordinary), true);
+      assert.equal(await admits(withStep, withStep), true);
+      assert.equal(await admits(withStep, view()), true);
+      assert.equal(
+        await admits(view(), withStep),
+        false,
+        'a file page restored a closed operation after its removal ended',
+      );
+      assert.equal(await admits(ordinary, withStep), false);
+      const plan = (source: object, lifecycle = 'active') =>
+        view({
+          surfaces: [
+            {
+              surfaceId: 'schedule',
+              lifecycle,
+              calendarResourceRows: {
+                body: { sources: [{ kind: 'plannedWork', ...source }] },
+              },
+            },
+          ],
+        });
+      const passing = { passing: { hoursFieldId: 'wait' } };
+      assert.equal(await admits(view(), plan({})), true);
+      assert.equal(await admits(plan(passing), plan(passing)), true);
+      assert.equal(await admits(view(), plan(passing, 'retired')), true);
+      assert.equal(
+        await admits(plan({}), plan(passing)),
+        false,
+        'a superseded work plan brought back closed waiting hours',
+      );
+      assert.equal(
+        await admits(plan({}), plan({ also: [{ stands: { how: 'only' } }] })),
+        false,
       );
       assert.equal(await admits(view(), popup('update')), true);
       assert.equal(await admits(template('a'), template('b')), true);

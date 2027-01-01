@@ -3,6 +3,40 @@
   "packet": "CHANGE-RIGHTS-DB-1",
   "entries": [
     {
+      "name": "change-db-returned-plan",
+      "claim": "A simpler work plan cannot be ended to restore an earlier closed option.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "AND v->>'kind'='plannedWork'",
+      "replacement": "AND false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a superseded work plan brought back closed waiting hours"
+        }
+      ]
+    },
+    {
+      "name": "change-db-returned-import",
+      "claim": "A file import whose removal ends cannot restore a closed operation.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "FROM jsonb_array_elements(design->'fileImports') v WHERE v ? 'step'",
+      "replacement": "FROM jsonb_array_elements(design->'fileImports') v WHERE false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a file page restored a closed operation after its removal ended"
+        }
+      ]
+    },
+    {
       "name": "change-db-returned-tick",
       "claim": "A tick on a superseded role still needs its own admission.",
       "file": "db/migrations/0514_change_rights.sql",
