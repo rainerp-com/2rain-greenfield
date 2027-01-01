@@ -103,6 +103,37 @@ function onlyAsks(): FlowMade {
   };
 }
 
+/** The same ID, changed in place into one that a clock starts: it takes no role. */
+function byTheClock(): FlowMade {
+  const event = {
+    type: 'clock',
+    eventId: randomUUID(),
+    clockId: randomUUID(),
+    day: '2027-01-04',
+    dueAt: '2027-01-04T12:00:00.000Z',
+    late: 'false',
+    recordTypeId: '',
+    recordId: '',
+    legalEntityId: randomUUID(),
+  };
+  return {
+    workflowId: levyOver250().workflowId,
+    trigger: { kind: 'clock', triggerVersion: 'v1' },
+    grants: { operations: [], queries: [] },
+    body: `
+  sdk.now();
+`,
+    fixtures: [
+      {
+        event,
+        effects: [
+          { call: { kind: 'now' }, result: '2027-01-04T12:00:02.000Z' },
+        ],
+      },
+    ],
+  };
+}
+
 test(
   'the role of a workflow that was taken off is seen, used by nobody, and taken away',
   { timeout: 900_000 },
@@ -350,6 +381,27 @@ test(
                 assert.doesNotMatch(await list(), /Yard robot/u);
                 // It needs no role, and what another one had holds it up no more.
                 assert.deepEqual(await trip('Without'), works);
+              },
+            );
+
+            await t.test(
+              'what starts it takes no role now: the yes says that it runs on',
+              async () => {
+                await walk.live(saved, second);
+                await press('Narrow robot');
+                await sign();
+                await walk.live(await walk.written(byTheClock()), second);
+                assert.match(
+                  await list(),
+                  /What starts this workflow now takes no role, and it still has one: “Narrow robot”\./u,
+                );
+                const { names, review } = await press(TAKE_AWAY);
+                assert.deepEqual(names, [TAKE_AWAY]);
+                assert.match(review, /Nothing works with the role “Narrow/u);
+                const signed = await sign();
+                assert.match(signed, /The workflow itself runs on\./u);
+                assert.doesNotMatch(signed, /stops at its next step/u);
+                assert.equal(await holds(), '0');
               },
             );
 

@@ -45,8 +45,15 @@ DO $$ DECLARE x record; said text; BEGIN
     -- Taking away what a workflow left behind says nothing about the one that is there now.
     ('platform.workflow_role_put(uuid,text,uuid)', $was$label, grants, chosen_by)$was$, $now$label, grants, chosen_by, left_at)$now$),
     ('platform.workflow_role_put(uuid,text,uuid)', $was$role.grants, p);$was$, $now$role.grants, p, CASE WHEN chosen IS NULL THEN last.left_at END);$now$),
+    -- The release pointer first, as the go-live takes it: the two never wait for each other in a ring.
+    ('north_star_internal.workflow_role_terms(uuid,uuid,uuid,uuid)', $was$  SELECT * INTO y FROM platform.workflow_roles x$was$,
+      $now$  PERFORM north_star_internal.program_design_held(t, e);
+  SELECT * INTO y FROM platform.workflow_roles x$now$),
     ('north_star_internal.workflow_role_terms(uuid,uuid,uuid,uuid)', $was$'whatFollows', 'It stops at its next step, also a run that is under way, and what that run asked for can no longer be answered.',$was$,
       $now$'whatFollows', CASE WHEN before.left_at IS NOT NULL THEN 'The workflow that had this role was taken off the design. Nothing works with it, and this takes it away.'
+        WHEN EXISTS (SELECT FROM platform.active_release_pointers a JOIN platform.workflow_definitions d USING (tenant_id, environment_id, release_id)
+            WHERE (a.tenant_id, a.environment_id, d.workflow_id) = (t, e, y.workflow_id) AND NOT north_star_internal.workflow_takes_role(d.event_type))
+          THEN 'What starts this workflow now takes no role. Nothing works with this one, and this takes it away. The workflow itself runs on.'
         ELSE 'It stops at its next step, also a run that is under way, and what that run asked for can no longer be answered.' END,$now$),
     ('north_star_internal.workflow_role_terms(uuid,uuid,uuid,uuid)', $was$  RETURN jsonb_strip_nulls($was$,
       $now$  -- What another workflow under this ID had is not what this one has until now.

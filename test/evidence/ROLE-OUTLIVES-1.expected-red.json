@@ -47,6 +47,23 @@
       ]
     },
     {
+      "name": "role-outlives-says-it-runs-on",
+      "claim": "Who takes away a role that nothing works with is not told that the workflow stops.",
+      "file": "db/migrations/0512_role_outlives.sql",
+      "original": "AND NOT north_star_internal.workflow_takes_role(d.event_type))\n          THEN 'What starts",
+      "replacement": "AND false)\n          THEN 'What starts",
+      "test": {
+        "files": ["test/postgres/role-outlives.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "what starts it takes no role now: the yes says that it runs on",
+          "expected": "runs on"
+        }
+      ]
+    },
+    {
       "name": "programs-role-nothing-beyond-the-approver",
       "claim": "A role adds nothing to what whoever approved the live version may, also for a list that all companies share.",
       "file": "packages/postgres-provider/src/workflow-gateway.ts",
@@ -58,7 +75,18 @@
           "test/postgres/programs-role-shared.test.ts"
         ]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/programs-role.test.ts",
+          "name": "it adds nothing to who approved the live version",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "nor what whoever approved it may not read",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     },
     {
       "name": "programs-role-shared-only-by-the-mark",
@@ -73,25 +101,31 @@
         {
           "file": "test/postgres/programs-role-shared.test.ts",
           "name": "without the mark it finds nothing",
-          "expected": "Expected values to be strictly equal"
+          "expected": "Back at Harbour"
         },
         {
           "file": "test/postgres/programs-role-shared.test.ts",
           "name": "the mark in one role and the read in another do not add up",
-          "expected": "Expected values to be strictly equal"
+          "expected": "Back at Harbour"
         }
       ]
     },
     {
       "name": "programs-role-shared-no-act",
-      "claim": "The mark for a shared list opens no act on it.",
+      "claim": "An act that names no company is refused to the robot of a workflow, also where it holds the mark for a shared list.",
       "file": "packages/postgres-provider/src/current-policy.ts",
       "original": "              ? scope.legalEntityIds.length > 0 &&\n                scope.legalEntityIds.every((id) => id.toLowerCase() === company)\n              : scope",
       "replacement": "              ? scope.legalEntityIds.every((id) => id.toLowerCase() === company)\n              : scope",
       "test": {
         "files": ["test/postgres/programs-role-shared.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "the mark opens no act",
+          "expected": "'ALLOW' !== 'DENY'"
+        }
+      ]
     }
   ]
 }
