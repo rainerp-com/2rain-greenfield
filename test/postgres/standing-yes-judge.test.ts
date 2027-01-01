@@ -962,26 +962,39 @@ test(
               'an act of this kind is always a person’s',
             );
             // Twice the same button is no answer to which: such a design signs none.
+            const pays = booksAuthored([supplierTypes()]) as Row;
             for (const design of [
               madeCostDesign(),
-              booksAuthored([supplierTypes()]),
+              pays,
               booksAuthored([supplierTypes(), freightTypes()]),
             ] as Row[]) {
               const shapes = new Map(
                 standingActs(design).map((shape) => [shape.actId, shape]),
               );
-              for (const [actId, offers] of preparedOffers(design)) {
+              // Send each complete design once, with every action it offers.
+              const offersById = [...preparedOffers(design)];
+              const { rows } = await pool.query<{
+                act: string;
+                type: string | null;
+                called: string | null;
+                reason: string | null;
+              }>(
+                `SELECT act,
+                    (SELECT on_type FROM north_star_internal.standing_act_of($1::jsonb,act)) AS type,
+                    north_star_internal.standing_act_called($1::jsonb,act) AS called,
+                    CASE WHEN target IS NOT NULL THEN north_star_internal.standing_act_never($1::jsonb,act,target) END AS reason
+                   FROM unnest($2::text[], $3::text[]) AS asks(act,target)`,
+                [
+                  J(design),
+                  offersById.map(([id]) => id),
+                  offersById.map(([id]) => shapes.get(id)?.typeId ?? null),
+                ],
+              );
+              assert.equal(rows.length, offersById.length);
+              const answers = new Map(rows.map((row) => [row.act, row]));
+              for (const [actId, offers] of offersById) {
                 const shape = shapes.get(actId);
-                const [type, called] = [
-                  await one<string | null>(
-                    '(SELECT on_type FROM north_star_internal.standing_act_of($1::jsonb,$2))',
-                    [J(design), actId],
-                  ),
-                  await one<string | null>(
-                    'north_star_internal.standing_act_called($1::jsonb,$2)',
-                    [J(design), actId],
-                  ),
-                ];
+                const { type, called, reason } = answers.get(actId)!;
                 // The database and the form have the same closed list, by the same names.
                 assert.deepEqual(
                   [type, called],
@@ -990,11 +1003,9 @@ test(
                     : [null, null],
                   actId,
                 );
-                if (shape)
-                  assert.equal(await never(design, actId, shape.typeId), null);
+                if (shape) assert.equal(reason, null, actId);
               }
             }
-            const pays = booksAuthored([supplierTypes()]) as Row;
             assert.equal(
               await never(
                 pays,

@@ -162,12 +162,22 @@ test(
               },
             },
           });
-          const meanwhile = await done('issue', saved);
-          Object.assign(y.host, { operationGateway: gateway });
+          const meanwhile = await y.nudge('issue', saved);
+          try {
+            await y.pass();
+          } finally {
+            Object.assign(y.host, { operationGateway: gateway });
+          }
+          // The database has its own check too. A generic failure there must
+          // never replace the explanation the person needs at this step.
+          const waiting = await y.ask(meanwhile);
           assert.equal(
-            meanwhile.seen?.why,
+            waiting?.why,
             'Somebody changed its record at the moment the program did it.',
           );
+          assert.equal(waiting?.state, 'waits', J(waiting));
+          const faults = y.faults.splice(0);
+          assert.equal(faults.length, 0, String((faults[0] as Error)?.stack));
           assert.deepEqual(await booked(saved), []);
 
           // A grant that names another use than the one this transaction took posts nothing.

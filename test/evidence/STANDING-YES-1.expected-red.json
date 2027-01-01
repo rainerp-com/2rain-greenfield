@@ -557,7 +557,7 @@
     },
     {
       "name": "sy1-what-was-taken-is-what-is-done",
-      "claim": "The version of a paper that a program took is the one it issues. Without it 80.00 is taken and the 95.00 that somebody saves meanwhile is issued.",
+      "claim": "The program tells the person when a paper changes after it was taken. Without this check the database still refuses it, but the person loses the reason.",
       "file": "packages/postgres-provider/src/standing-yes.ts",
       "original": "      .expectedRevision !== revision\n",
       "replacement": "      .expectedRevision === null\n",
