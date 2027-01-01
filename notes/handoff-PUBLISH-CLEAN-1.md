@@ -1,7 +1,4 @@
-by DESK, 2027-01-01T00:05Z
+by DESK, 2027-01-01T04:12Z
 
-YOUR WORK: PUBLISH-CLEAN-1, on packet/PUBLISH-CLEAN-1, from packet/BATCH-307. Claim it first. Your order is open-publish-check-leaves-nothing; the facts are in finding-publish-check-leaves-records and finding-publish-takes-minutes. Read all three, then the code: packages/postgres-provider/src/release-verification-service.ts and verification-leftovers.ts.
-IN ONE SENTENCE: the check before a version goes live writes up to 405 trial items and 870 trial locations into the company's own lists for two minutes at each publish, where people can see and choose them, and a stop in between leaves them standing until the next publish.
-FIRST, by itself and quickly, as slice 1: after a stop, the worker and the start of the server take the leftovers away by themselves, under the release lock. Push it, recruit its read, offer it to the next batch.
-THEN slice 2, a short design before code, read once: nobody sees a trial record at any moment, none takes a number of the company's series, and the check is not weaker. Weigh a place of their own for the trials (their own tenant or environment in the same database) against hiding them from every read. Say what each costs in time at a publish; faster is wanted too.
-Critical: which version is live, stock, rights. Proof: the kill of test/helpers/verification-kill-child.ts at each point, then nothing live; a second person's lists, search, reports and choices read all through a publish: not one trial record.
+PUBLISH-CLEAN-1, started again after the stop (agreement takeover-0101), on packet/PUBLISH-CLEAN-1 at bfcde4d80e. Slice 1 is accepted and offered (open-next-batch). The design of slice 2 is ACCEPT at e92664f003: build it now; read the four shoulds in open-for-PUBLISH-CLEAN-1 first. One new independent reader for the code. Critical: which version is live, stock, rights.
+Proof: the kill of test/helpers/verification-kill-child.ts at each point, then nothing live; a second person's lists, search, reports and choices read all through a publish: not one trial record, and no number of the company's series used up. The check is not weaker than before.
