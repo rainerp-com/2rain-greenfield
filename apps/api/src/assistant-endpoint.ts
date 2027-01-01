@@ -14,6 +14,10 @@
  * the model's list prices; a run never starts a model call past the cap.
  */
 import { AI_CHAT_FORMS } from '../../../packages/canonical-model/src/ai-chats-source.js';
+import {
+  setupSentences,
+  type ToldSetUp,
+} from '../../../packages/canonical-model/src/config-told.js';
 import type { ImmediateEditDeclaration } from '../../../packages/canonical-model/src/reversibility.js';
 import { changeSetEffectsSentence } from '../../../packages/customization/src/change-set-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -237,6 +241,8 @@ export interface CustomizeDrafter {
             readonly detail: string;
           }[];
         };
+        /** GATE-1: what in the set-up does not fit, as data. */
+        setup?: ToldSetUp;
       }
     | {
         status: string;
@@ -1238,7 +1244,7 @@ export async function handOff(
   capUsd: number,
   request: string,
   signal: AbortSignal,
-): Promise<{ text: string; draft?: { diff: string } }> {
+): Promise<{ text: string; draft?: { diff: string; setup?: ToldSetUp } }> {
   if (!options.customize)
     return {
       text: options.signedIn
@@ -1255,8 +1261,11 @@ export async function handOff(
     ).draftFromRequest(request, { meter, signal }, cookie);
     if (drafted.status === 'drafted' && 'renderedDiff' in drafted)
       return {
-        text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${(drafted.assumed ?? []).map((words) => ` ${words}`).join('')}${setEffectsText(drafted.changeSet)}`,
-        draft: { diff: drafted.renderedDiff },
+        text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${(drafted.assumed ?? []).map((words) => ` ${words}`).join('')}${setEffectsText(drafted.changeSet)}${drafted.setup ? ` ${setupSentences(drafted.setup).join(' ')}` : ''}`,
+        draft: {
+          diff: drafted.renderedDiff,
+          ...(drafted.setup && { setup: drafted.setup }),
+        },
       };
     return {
       text: `That is a change to the application, and it could not be drafted: ${'message' in drafted ? drafted.message : drafted.status}.${'memberIndex' in drafted && drafted.memberIndex !== undefined ? ` Change ${String(drafted.memberIndex + 1)} of the set${drafted.memberTitle ? ` (${drafted.memberTitle})` : ''} was refused, so none of the set was drafted.` : ''} Nothing was changed.`,

@@ -281,11 +281,12 @@ export async function startComposedApplication(
             draftFromRequest: (request, budget, cookie) =>
               runtime.entry.run({ headers: { cookie } }, (view) => {
                 const actor = trustedContextForRequestRuntimeView(view);
-                return budget
+                const draft = budget
                   ? DRAFT_BUDGET.run(budget, () =>
                       service.draftFromRequest(request, budget.signal, actor),
                     )
                   : service.draftFromRequest(request, undefined, actor);
+                return withSetUp(draft, service, actor);
               }),
           };
         },
@@ -771,6 +772,21 @@ function servedAcknowledgement(
       ),
     ),
   );
+}
+
+/** GATE-1: a drafted change with what was found in the set-up, as the same person
+ * reads it on Customize. */
+async function withSetUp<T extends { readonly status: string }>(
+  draft: Promise<T>,
+  service: Awaited<ReturnType<typeof openCustomizeService>>['service'],
+  actor: Parameters<typeof service.setupFindings>[1],
+) {
+  const outcome = await draft;
+  const setup =
+    outcome.status === 'drafted' && 'patchId' in outcome
+      ? await service.setupFindings(String(outcome.patchId), actor)
+      : null;
+  return setup ? { ...outcome, setup } : outcome;
 }
 
 /** Tenant customization over the database the composed runtime serves. */

@@ -335,6 +335,8 @@ export async function withStaffBrowser<T>(
      * service as `staff erp` does with STAFF_ERP_DRAFTING=no-storage.
      */
     storageReviews?: false;
+    /** GATE-1: as the switch of the real sign-in says, or as said here. */
+    setupCheck?: boolean;
     /**
      * OWNER-JOURNEYS-4: route each signed-in session to one ERP instance, as
      * a deployment's load balancer must (a Task or a confirmation is held by
@@ -635,7 +637,14 @@ export async function withStaffBrowser<T>(
                   authored.package.packageId,
                 ),
               },
-              options.storageReviews === false ? { storageReviews: false } : {},
+              {
+                ...(options.storageReviews === false && {
+                  storageReviews: false,
+                }),
+                ...(options.setupCheck !== undefined && {
+                  setupCheck: options.setupCheck,
+                }),
+              },
             ),
           );
           // Observe the exact diff returned by the first real save, without

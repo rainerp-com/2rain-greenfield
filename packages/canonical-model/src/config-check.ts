@@ -125,6 +125,13 @@ export interface Finding {
   /** Nobody there holds the right to press it. In one company of several that
    * is no fault, where somebody does it in another one. */
   readonly nobody?: true;
+  /** GATE-1: whoever presses it cannot put it right there, and it can still be
+   * filled in: on another record, or by somebody else. */
+  readonly later?: true;
+  /** GATE-1: nothing leads on from that stage but the way back to where the record
+   * was before, and that is shut for good. Whether the work is over there, or the
+   * record waits to go on, no design says. */
+  readonly back?: true;
   /** The shortest way to the place where it stops. */
   readonly way?: readonly WayStep[];
 }
@@ -132,7 +139,11 @@ export interface Finding {
 export const HINT_KINDS = Object.freeze({
   onlyArchive: 'nothing leads on any more, and only Archive is left',
   neverThere: 'an act stands in a stage where it never works',
+  wayBack:
+    'the only way out of a stage leads back, and it is shut for good: right if the work is over there',
   otherAnswer: 'with one answer it is refused, wherever the others stand',
+  fillInLater:
+    'it can still be filled in, on another record or by somebody else, and nothing says beforehand that it is needed',
   fillIn: 'whoever is refused can fill it in there, and press again',
   nobodyHere: 'nobody does it here, and somebody or something else does',
   waits: 'what it waits for, or is refused for',
@@ -1444,6 +1455,10 @@ export class Walk {
         boxes.some((some) => some?.includes(one)),
       ) && boxes.length > 0
     );
+  }
+  /** Whether somebody, whoever it is, can still fill it in on that record. */
+  changedLater(act: Act, value: string, stage: string | null): boolean {
+    return this.#changers(act.entityId, value, stage).length > 0;
   }
   #nobody(act: Act): string {
     if (act.by.kind !== 'person') return '';
@@ -3410,12 +3425,19 @@ function walked(
       of: string,
       story: string,
       cure: string,
+      later = false,
     ) =>
       add({
         ...{ answer: 'doesNotHold', question, block, subject: act.actId },
         ...(of ? { of } : {}),
         ...{ story, cure },
+        ...(later && { later }),
       });
+    /** Of these boxes, one that no longer makes the record, and can be used. */
+    const canLater = ({ want, where }: Need, boxes: readonly Act[]) =>
+      where.at === 'own'
+        ? real.changedLater(act, valueOf(want), stage)
+        : boxes.some((one) => !one.makes && one !== act && !isMove(one));
     const open = (need: Need | null, why: string, cure?: string) =>
       add({
         ...{ answer: 'notKnown', question: 'open' },
@@ -3561,6 +3583,7 @@ function walked(
           boxes.includes(act)
             ? cure
             : `Let “${act.label}” ask for it itself, or make it a must.`,
+          canLater(need, boxes),
         );
       // One that links here can get such a line whenever somebody adds it.
       if (stands && want.kind === 'line' && need.where.at !== 'here')
@@ -3663,6 +3686,7 @@ function walked(
             valueOf(must.want),
             `${here()}: ${says}, and it never passes while ${name} is empty${when}. The box in ${names(boxes)} may stay empty, and does not say so.`,
             `Make ${name} a must, or let the check pass while it is empty.`,
+            canLater(must, boxes),
           );
       }
     }
@@ -4141,7 +4165,8 @@ function inTime({
       const { act, block } = first;
       const words = own.words(at, [...block.waitsFor, 0]);
       const never = `${says(block)}. ${words ? `When ${words}, that` : 'That'} never comes any more`;
-      const cure = `Let that be changed while it is “${real.name(stage)}”, or add a way to call it off.`;
+      const back = onlyBack(acts, ground.first(entityId), stage);
+      const cure = `${back ? 'If the work is not over there: let' : 'Let'} that be changed while it is “${real.name(stage)}”, or add ${back ? 'another way on' : 'a way to call it off'}.`;
       if (!hard)
         hints.push({
           kind: 'onlyArchive',
@@ -4154,8 +4179,9 @@ function inTime({
           ...{ answer: 'doesNotHold', question: 'when' },
           ...{ block: block.need?.block ?? act.block, subject: act.actId },
           of: valueOf(block.need?.want ?? { kind: 'some' }) || stage,
-          story: `${story(entityId, stage, at)} “${act.label}”: ${never}. Nothing there can be changed or tied to another one, and nothing else leads on: it is stuck for ever.${own.kept(at)}`,
+          story: `${story(entityId, stage, at)} “${act.label}”: ${never}. Nothing there can be changed or tied to another one, and nothing else leads on: it ${back ? `stays “${real.name(stage)}”` : 'is stuck'} for ever.${own.kept(at)}`,
           cure,
+          ...(back && { back }),
           way: own.way(at),
         });
     }
@@ -4212,6 +4238,27 @@ function inTime({
     });
   }
   return { findings, hints, follows, because };
+}
+
+/** A return leads to a stage this record must already have visited. Reaching
+ * the destination some other way does not make a forward step a return. */
+function onlyBack(acts: readonly Act[], first: string, stage: string): boolean {
+  const moves = acts.filter(({ to }) => to !== undefined);
+  const reaches = (without?: string) => {
+    const seen = new Set(first === without ? [] : [first]);
+    for (const at of seen) {
+      if (at === stage) return true;
+      for (const { from, to } of moves)
+        if (to !== without && from?.includes(at) !== false) seen.add(to!);
+    }
+    return false;
+  };
+  const out = new Set(
+    moves.flatMap(({ from, to }) =>
+      to !== stage && from?.includes(stage) !== false ? [to!] : [],
+    ),
+  );
+  return out.size > 0 && reaches() && [...out].every((to) => !reaches(to));
 }
 
 /** What an act waits for in a set-up that is right. */
@@ -4298,10 +4345,10 @@ const keyOf = ({ answer, question, block, subject, of }: Finding) =>
  * be of the design or of the people (somebody leaves, a role is taken away).
  */
 export function configChange(
-  before: ConfigReport,
-  after: ConfigReport,
+  before: Pick<ConfigReport, 'findings'>,
+  after: Pick<ConfigReport, 'findings'>,
 ): { readonly brings: readonly Finding[]; readonly cures: readonly Finding[] } {
-  const less = (one: ConfigReport, other: ConfigReport) => {
+  const less = (one: typeof before, other: typeof before) => {
     const known = new Set(other.findings.map(keyOf));
     return one.findings.filter((finding) => !known.has(keyOf(finding)));
   };

@@ -426,6 +426,90 @@ test('a described record type drafts as one typed patch and shows its plain diff
   });
 });
 
+test('a failed setup warning preserves approval and a saved draft, including their next buttons', async (t) => {
+  const calls: string[] = [];
+  const logged = t.mock.method(console, 'error', () => undefined);
+  const failed = () => Promise.reject(new Error('private design'));
+  const service: CustomizeScreenService = {
+    ...fakeService(calls),
+    setupFindings: async () => ({
+      state: 'checked',
+      leftOut: 0,
+      brings: [],
+      stood: [],
+      hints: [],
+      cannotFollow: [],
+      couldNotFollow: [],
+    }),
+    targets: failed,
+  };
+  const approved = await renderCustomizeScreen(service, '/?customize', {
+    action: 'approve',
+    patchId,
+  });
+  assert.match(approved.html, /data-customize-action="activate"/u);
+  assert.match(approved.html, /data-setup-findings="notChecked"/u);
+  assert.doesNotMatch(
+    approved.html,
+    /private design|data-customize-action="approve"/u,
+  );
+  assert.deepEqual(calls, [`approve ${patchId}`]);
+  const drafted = await renderCustomizeScreen(
+    { ...fakeService(calls), setupFindings: failed },
+    '/?customize',
+    {
+      action: 'draft',
+      kind: 'addRecordType',
+      label: 'Equipment',
+      field_1_label: 'Name',
+      field_1_type: 'text',
+    },
+  );
+  assert.match(drafted.html, /data-customize-result="drafted"/u);
+  assert.match(drafted.html, /data-customize-action="approve"/u);
+  assert.match(drafted.html, /data-setup-findings="notChecked"/u);
+  assert.equal(calls.length, 2);
+  assert.equal(logged.mock.callCount(), 2);
+  assert.doesNotMatch(
+    JSON.stringify(logged.mock.calls.map(({ arguments: args }) => args)),
+    /private design/u,
+  );
+});
+
+test('the setup warning has one deadline through the cure links after approval', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls: string[] = [];
+  const service: CustomizeScreenService = {
+    ...fakeService(calls),
+    setupFindings: async () => {
+      t.mock.timers.tick(2_500);
+      return {
+        state: 'checked',
+        leftOut: 0,
+        brings: [],
+        stood: [],
+        hints: [],
+        cannotFollow: [],
+        couldNotFollow: [],
+      };
+    },
+    targets: () => {
+      calls.push('targets');
+      return new Promise(() => {});
+    },
+  };
+  const page = renderCustomizeScreen(service, '/?customize', {
+    action: 'approve',
+    patchId,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [`approve ${patchId}`, 'targets']);
+  t.mock.timers.tick(500);
+  const approved = await page;
+  assert.match(approved.html, /data-customize-action="activate"/u);
+  assert.match(approved.html, /data-setup-findings="notInTime"/u);
+});
+
 test('approve, activate and roll back each act once and say what happened', async () => {
   const calls: string[] = [];
   const service = fakeService(calls);
