@@ -106,14 +106,15 @@ registerConfigBlock({
         tileId view)) openItemAccount(counterpartyEntityId
         direction=receivable partyQueryId sourceQueryIds titleFieldId
         version=open-item-account/v1)
-        presentation(buttons(buttonId=archive|create|edit
+        presentation(buttons(buttonId=archive|create|edit goesTo=made
         icon=arrow|box|calendar|check|clock|cross|edit|flag|invoice|lock|person|phone|plus|print|send|truck|wrench
         onForm place(as=button|menu at=bar|field|menu|rows|section fieldId
         menuId opens sectionId) purpose=danger|main|ordinary|quiet)
         density=comfortable|compact labels=above|beside
         menus(icon=arrow|box|calendar|check|clock|cross|edit|flag|invoice|lock|person|phone|plus|print|send|truck|wrench
         label(text) menuId place(at=field|section fieldId sectionId)
-        purpose=danger|main|ordinary|quiet) predecessor revisionId
+        purpose=danger|main|ordinary|quiet)
+        nextSteps(buttons=archive|create|edit stateId) predecessor revisionId
         sizing(bar=percent fieldId height=large|medium|small hidden
         kind=card|formField|lineColumn|lineTable|listColumn order
         overflow=truncate|wrap size=large|medium|small

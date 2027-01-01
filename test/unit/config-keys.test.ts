@@ -44,6 +44,14 @@ test('the sweep: every key and every answer the schema has is read, asks nothing
   // New ones of others are printed, are “not known” in the check, and turn
   // nothing red; the list for new work names each (`config-statements`).
   t.diagnostic(`silent: ${silentIn(swept).join(', ') || 'none'}`);
+  // These choices only point to existing buttons and records. They neither
+  // run the buttons nor change which actions the person may perform.
+  for (const key of ['nextSteps', 'nextSteps.buttons', 'nextSteps.stateId'])
+    assert.equal(swept.keys.get(`surfaces.presentation.${key}`), 'quiet', key);
+  assert.equal(
+    swept.answers.get('surfaces.presentation.buttons.goesTo=made'),
+    'quiet',
+  );
   for (const place of [
     'stateMachines.transitions.approval.inOrder.steps.when',
     'operations.effect:archiveRecordEffect.keeps.whileLinked.linkedStateIds',
