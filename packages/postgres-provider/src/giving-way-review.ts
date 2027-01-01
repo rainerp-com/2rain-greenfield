@@ -38,7 +38,6 @@ export async function givingWayWords(
   /** What leaves, each a positive quantity. */
   leaving: readonly FreedStock[],
   /** The return to the supplier, whose own lines' holds go with their goods. */
-  /** The return to the supplier, whose own lines' holds go with their goods. */
   sent?: {
     readonly operationId: string;
     readonly lines: Parameters<typeof planLineStockSentBack>[7];
