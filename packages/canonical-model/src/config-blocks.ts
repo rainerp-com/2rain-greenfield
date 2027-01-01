@@ -2692,18 +2692,29 @@ registerConfigBlock({
         const actIds = use.proposes
           ? actsOfMove(design, String((use.proposes as Json).transitionId))
           : writersOf(design, entityId);
+        // One that only fills in what is empty runs when a record is made, and
+        // only where that value was left empty (`logic-block-binding.ts` 264).
+        const spare =
+          !use.proposes &&
+          rows(use, 'sets').length > 0 &&
+          !rows(use, 'guards').length &&
+          rows(use, 'sets').every((set) => set.when === 'whenEmpty');
+        const made = writersOf(design, entityId, ['createRecordEffect']);
         for (const input of rows(use, 'inputs')) {
           const port = rows(block, 'inputs').find((p) => p.key === input.port);
           if (!port || port.optional === true || input.link) continue;
-          for (const actId of actIds)
+          for (const actId of spare ? made : actIds)
             needs.push({
               actId,
-              need: needOf(
-                'own code',
-                `“${fieldLabel(design, String(input.fieldId))}” has to be filled in, because “${String(block.label)}” reads it`,
-                { kind: 'filled', value: String(input.fieldId) },
-                `Make “${fieldLabel(design, String(input.fieldId))}” a must on the form, or let “${String(block.label)}” work without it.`,
-              ),
+              need: {
+                ...needOf(
+                  'own code',
+                  `“${fieldLabel(design, String(input.fieldId))}” has to be filled in, because “${String(block.label)}” reads it`,
+                  { kind: 'filled', value: String(input.fieldId) },
+                  `Make “${fieldLabel(design, String(input.fieldId))}” a must on the form, or let “${String(block.label)}” work without it.`,
+                ),
+                ...(spare ? { sometimes: true as const } : {}),
+              },
             });
         }
         const ring = block.ring as unknown as CodeRing | undefined;

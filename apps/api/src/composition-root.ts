@@ -441,6 +441,7 @@ export async function startComposedApplication(
         recordInvoiced: runtime.recordInvoiced,
         recordOrdered: runtime.recordOrdered,
         appUnchecked: runtime.appUnchecked,
+        formAsks: runtime.formAsks,
         raisedFrom: runtime.raisedFrom,
         madeByPress: runtime.madeByPress,
         unbilledLines: runtime.unbilledLines,

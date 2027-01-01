@@ -70,7 +70,7 @@ export const LEDGER_STYLES = `
 .surface-grid:has(.board-columns-slot){display:flex;flex-direction:column}.board-column .status-pill{justify-self:start}
 @media(max-width:800px){.board-column[data-selected="false"]{display:none}.board-columns{grid-template-columns:minmax(0,1fr)}}
 *,*::before,*::after{box-sizing:border-box}
-[hidden]{display:none!important}
+[hidden],[data-box-unused]{display:none!important}
 html{container:ledger / inline-size;font-size:16px;-webkit-text-size-adjust:100%}
 body{margin:0;min-width:320px;background:var(--paper);color:var(--ink);font:400 var(--t-body)/1.43 var(--f-ui);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 h1,h2,h3,p,dl,dd{margin:0}
@@ -501,6 +501,10 @@ input::placeholder,textarea::placeholder{color:var(--muted)}
 .form-empty-intent>summary{width:max-content;color:var(--accent-text);font-size:12px;cursor:pointer}
 .form-empty-intent>label{margin-top:4px}
 .form-field__required::after{content:" *" / ""}
+/* STAR-1: whatever page asks: a box that has to be filled in is marked, where its
+   words carry no mark of their own. The box itself says it aloud. The mark
+   stands where the words begin, and lifts nothing above what is beside it. */
+label:has(>:is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea)[required]):not(:has(.form-field__required),.editor-create__fields *)::before{content:"*" / "";position:absolute;margin-inline-start:-.65em;pointer-events:none}
 .form-legend{margin:12px 0 0;color:var(--muted);font-size:var(--t-small)}
 .form-field__hint{margin:0;color:var(--muted);font-size:var(--t-small)}
 .form-fill{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
@@ -1474,6 +1478,7 @@ table.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;
 table.review-pairs tr{padding:8px 0;border-bottom:1px solid var(--rule)}
 table.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}
 table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}
+table.review-pairs[data-asks] td:has([required])::before{content:attr(data-column-label) " *" / attr(data-column-label)}
 .demo-identity :is(select,button){min-width:44px;height:44px;min-height:44px;font-size:16px}
 main .composition-task-rows>button[type]{min-height:44px}
 }
@@ -1629,6 +1634,7 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .ask-lines td{padding:0 0 10px}
 .ask-lines tr[data-spare-line]{display:none}
 .ask-lines td::before{content:attr(data-column-label);display:block;margin-bottom:5px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+.ask-lines td[data-column-must]::before{content:attr(data-column-label) " *" / attr(data-column-label)}
 table.review-pairs[data-asks] td[data-ask-width]{grid-template-columns:minmax(0,1fr);gap:5px}
 }
 .form-fields label:has(>.field-unit),.field-off:has(>.field-unit){grid-template-columns:minmax(0,1fr) auto;align-items:center}

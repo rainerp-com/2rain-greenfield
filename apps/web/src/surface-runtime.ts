@@ -1235,6 +1235,7 @@ import {
   type SameNameAsked,
 } from './same-name.js';
 import { PRESS_COMPANY, pressCompanyOf, tickedForm } from './tick-press.js';
+import { loadFormAsks, type FormAsksGateway } from './form-musts.js';
 import { surfaceWithoutFields } from './withheld-fields.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 import {
@@ -1727,6 +1728,8 @@ export interface SurfaceRuntimeGateways {
     entityId: string,
     recordId: string,
   ) => Promise<string | null>;
+  /** STAR-1: what the save of a form asks, by the contract of the act. */
+  readonly formAsks?: FormAsksGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
   /** NEXT-STEP-1: the records a press made, by its own receipt. */
@@ -4430,6 +4433,13 @@ async function renderSurfaceRuntimeWithDataInContext(
     legalEntitySelection,
     url,
   );
+  if (selection.selected.surfaceRole === 'form')
+    await loadFormAsks(
+      view,
+      gateways,
+      binding.operations,
+      legalEntitySelection[0] ?? null,
+    );
   const formReferences = await loadFormReferences(
     view,
     selection.selected,

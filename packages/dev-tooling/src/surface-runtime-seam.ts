@@ -819,6 +819,9 @@ function scanForBypass(
     // NEW-BESIDE-1: makes the small form out of the compiled form of its type
     // (fewer fields, never more), for SurfaceRuntime alone.
     'apps/web/src/new-beside.ts',
+    // STAR-1: what each box of a compiled form is called and holds, for the
+    // registry alone, which draws the form and its controls; no surface.
+    'apps/web/src/form-boxes.ts',
     // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
     // the composition and the entry form that draw them; no surface of its own.
     'apps/web/src/page-look.ts',

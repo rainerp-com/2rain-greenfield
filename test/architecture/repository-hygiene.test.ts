@@ -387,6 +387,7 @@ const suiteDefinitions = [
       'test/unit/form-fill-proof.test.ts',
       'test/unit/form-fill-sheet.test.ts',
       'test/unit/form-fill.test.ts',
+      'test/unit/form-musts.test.ts',
       'test/unit/formula-before-after.test.ts',
       'test/unit/formula-functions.test.ts',
       'test/unit/formula-rule.test.ts',

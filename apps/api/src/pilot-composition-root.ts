@@ -1,5 +1,6 @@
 import { staffMakesLists } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import { AgentTrail } from '../../../packages/postgres-provider/src/agent-trail.js';
+import { formAsksRead } from '../../../packages/postgres-provider/src/form-asks-read.js';
 import { appUncheckedRead } from '../../../packages/postgres-provider/src/program-app-did.js';
 import { recordOrderedRead } from '../../../packages/postgres-provider/src/record-ordered-read.js';
 import type { StaffDrafting } from './staff-drafting.js';
@@ -372,6 +373,7 @@ export async function createPilotApplication(options: {
         // SMALL-GAPS-271: ordered for a record and not billed yet.
         recordOrdered: recordOrderedRead(queryGateway),
         appUnchecked: appUncheckedRead(pool),
+        formAsks: formAsksRead(pool),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
         madeByPress: madeByPressRead(pool),
         // SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person.

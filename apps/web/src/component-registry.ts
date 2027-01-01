@@ -72,6 +72,12 @@ import {
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
+import {
+  createFormOf,
+  recordFormAsks,
+  type RecordFormAsks,
+} from './form-boxes.js';
+import { mustMark, type BoxMarks } from './form-musts.js';
 import { bulkButtons, bulkStandings, type BulkJob } from './bulk-pages.js';
 import { tickButtons, type tickBox } from './tick-actions.js';
 import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
@@ -8226,7 +8232,7 @@ function renderSections(context: SurfaceComponentContext): string {
   if (admission.status === 'predicateRefused') {
     return slotPanel(context, admission.freeze, 'sections-slot');
   }
-  const { operation, relationContent } = admission;
+  const { asks, operation, relationContent } = admission;
   const { tickPress, beside } = context.surface;
   if (tickPress?.stop)
     return slotPanel(
@@ -8252,7 +8258,28 @@ function renderSections(context: SurfaceComponentContext): string {
   const compatibilityFeedback = hasSurfaceSlot(context, 'titleStatus')
     ? ''
     : feedbackHtml(context.feedback, context.surface.tickPress);
-  const fields = renderFormFields(context, operation, record);
+  const fields = renderFormFields(context, operation, record, asks);
+  const needs = asks.needs(
+    formFieldLabels(
+      context.view,
+      context.surface,
+      context.surfaces ?? [],
+      record ? 'edit' : 'create',
+    ),
+    (entityId) => {
+      const form = createFormOf(
+        context.surfaces ?? [],
+        (one) => surfaceSourceEntityId(context.view, one),
+        entityId,
+      );
+      return (
+        form && {
+          href: surfaceHref(form, undefined, false, context),
+          label: `Open “${form.label}”`,
+        }
+      );
+    },
+  );
   const moved =
     context.data?.status === 'READY' ? context.data.proposedDates : undefined;
   const fromTimeline = moved
@@ -8263,7 +8290,7 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline + (beside?.address ?? ''))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${beside?.key ?? randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${besideDefault(relationContent.controls + fields.html, '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>') || (beside && sameName ? '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>' : '')}${fields.legend}${beside ? '' : renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, filesAt: formFilesAt(context, record), fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null), !!beside) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${beside ? besideFormPart(beside) : renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}${needs}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline + (beside?.address ?? ''))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${beside?.key ?? randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${besideDefault(relationContent.controls + fields.html, '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>') || (beside && sameName ? '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>' : '')}${fields.legend}${beside ? '' : renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, filesAt: formFilesAt(context, record), fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null), !!beside) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${beside ? besideFormPart(beside) : renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }
@@ -8317,6 +8344,7 @@ function renderFormFilesFields(
 
 type FormAdmissionDecision =
   | {
+      readonly asks: RecordFormAsks;
       readonly operation: CompiledSurfaceOperationBinding;
       readonly relationContent: ReturnType<typeof renderRelationContent>;
       readonly status: 'admitted';
@@ -8350,7 +8378,8 @@ function resolveFormAdmission(
   if (!operation) return { status: 'operationUnsupported' };
   if (context.data?.status === 'READY' && context.data.mayNotSave)
     return { status: 'notAllowed' };
-  const relationContent = renderRelationContent(context, record);
+  const asks = recordFormAsks(context, operation, record);
+  const relationContent = renderRelationContent(context, record, asks);
   if (relationContent.refusal !== '') {
     return {
       refusal: relationContent.refusal,
@@ -8363,12 +8392,13 @@ function resolveFormAdmission(
       status: 'predicateRefused',
     };
   }
-  return { operation, relationContent, status: 'admitted' };
+  return { asks, operation, relationContent, status: 'admitted' };
 }
 
 function renderRelationContent(
   context: SurfaceComponentContext,
   record: SemanticRecordDto | null,
+  asks: RecordFormAsks,
 ): {
   readonly controls: string;
   readonly freeze: string;
@@ -8412,7 +8442,14 @@ function renderRelationContent(
   }
   return {
     controls: pickersAsked(context, pickerState.pickers)
-      .map((picker) => renderRelationPicker(context, picker))
+      .map((picker) =>
+        renderRelationPicker(
+          context,
+          picker,
+          undefined,
+          asks.marks(picker.relationId),
+        ),
+      )
       .join(''),
     freeze: '',
     refusal: '',
@@ -8470,6 +8507,7 @@ function renderRelationPicker(
   context: SurfaceComponentContext,
   picker: SurfaceRelationPicker,
   overrideLabel?: string,
+  marks?: BoxMarks,
 ): string {
   const label =
     overrideLabel ?? fieldLabel(picker.relationId, surfaceEntityId(context));
@@ -8521,7 +8559,7 @@ function renderRelationPicker(
             })
       }${seen}`
     : '';
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${described ? ` aria-describedby="${described}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${besideSelect(besideOffer(context.view, picker.takes, picker.relationId), `relation:${picker.relationId}`, {})}${starts}${picker.leftEmpty ? `<p class="form-field__hint" role="status" data-link-left-empty>${escapeHtml(leftEmpty(label))}</p>` : ''}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"${marks?.holder ?? ''}><label><span>${escapeHtml(label)}${picker.required ? mustMark() : (marks?.mark ?? '')}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${described ? ` aria-describedby="${described}"` : ''}${picker.required ? ' required' : (marks?.box ?? '')}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${besideSelect(besideOffer(context.view, picker.takes, picker.relationId), `relation:${picker.relationId}`, {})}${starts}${picker.leftEmpty ? `<p class="form-field__hint" role="status" data-link-left-empty>${escapeHtml(leftEmpty(label))}</p>` : ''}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}${marks?.why(note) ?? ''}</div>`;
 }
 
 /** "Leave this empty": blank is filled in, ticked is not. */
@@ -9404,6 +9442,7 @@ function renderFormFields(
   context: SurfaceComponentContext,
   operation: CompiledSurfaceOperationBinding,
   record: SemanticRecordDto | null,
+  asks: RecordFormAsks,
 ): RenderedFormFields {
   const { surface } = context;
   const labelOf = formFieldLabels(
@@ -9442,7 +9481,13 @@ function renderFormFields(
   const invalid = new Set(validation?.fieldIds ?? []);
   const more: string[] = [];
   const moreLabels: string[] = [];
-  let anyRequired = false;
+  // A link that is a must is marked as a field that is one.
+  let anyRequired =
+    !record &&
+    context.relationPickers?.status === 'ready' &&
+    pickersAsked(context, context.relationPickers.pickers).some(
+      ({ required }) => required,
+    );
   const problems: { readonly domId: string; readonly message: string }[] = [];
   const layout = surface.layouts?.find(
     (l) => l.body.mode === (record ? 'edit' : 'create'),
@@ -9462,6 +9507,7 @@ function renderFormFields(
                 context,
                 picker,
                 labels.get(picker.relationId),
+                asks.marks(picker.relationId),
               ).replace(
                 '<div class="form-field',
                 `<div${formLook(context, record)?.fieldMarks(picker.relationId) ?? ''} class="form-field`,
@@ -9555,13 +9601,14 @@ function renderFormFields(
             }),
           )
         : null;
+      const marks = inputField?.required ? null : asks.marks(fieldId);
       const control = dateTime
         ? {
             html: renderDateTimeEntry(
               dateTime,
               `value:${escapeHtml(fieldId)}`,
               value,
-              `${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}`,
+              `${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}${inputField?.required ? ' aria-required="true"' : (marks?.box ?? '')}`,
               context.workingCompany?.recordId,
             ),
             storedValueUnavailable: value === stored && meaning === 'choose',
@@ -9573,12 +9620,12 @@ function renderFormFields(
               value,
               describedBy,
               refused,
-              takesMark(choices.takes, label),
+              takesMark(choices.takes, label) + (marks?.box ?? ''),
             )
           : renderFormControl(field, inputField, fieldId, index, shown, {
               // Required means not blank (UX-FORM-QUIET); a record that never
               // held one, or whose value cannot be shown, still saves.
-              attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${(!record || meaning === 'emptyText') && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
+              attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${(!record || meaning === 'emptyText') && nativeRequiredAdmissible(field, inputField) ? ' required' : inputField?.required && SAYS_REQUIRED.has(field?.kind ?? inputField.kind) ? ' aria-required="true"' : (marks?.box ?? '')}`,
               ...(describedBy ? { describedBy } : {}),
               picks: formPicks(context.view, fieldId),
             });
@@ -9595,9 +9642,7 @@ function renderFormFields(
       // empty alternative text: the native attribute names it to assistive
       // technology, and the label's text stays the field's name.
       if (inputField?.required) anyRequired = true;
-      const marker = inputField?.required
-        ? '<span class="form-field__required" aria-hidden="true"></span>'
-        : '';
+      const marker = inputField?.required ? mustMark() : (marks?.mark ?? '');
       const hintHtml = hint
         ? `<p class="form-field__hint" id="${hintId}" data-field-hint>${escapeHtml(hint)}</p>`
         : '';
@@ -9624,7 +9669,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${choices?.status === 'ready' && off === undefined ? besideSelect(besideOffer(context.view, choices.takes, fieldId), `value:${fieldId}`, {}) : ''}${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${record ? '' : seenMarks(context, fieldId)}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${marks?.holder ?? ''}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${choices?.status === 'ready' && off === undefined ? besideSelect(besideOffer(context.view, choices.takes, fieldId), `value:${fieldId}`, {}) : ''}${offHtml}${hintHtml}${marks?.why(hint) ?? ''}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${record ? '' : seenMarks(context, fieldId)}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -9637,7 +9682,7 @@ function renderFormFields(
     .join('');
   const legend = anyRequired
     ? '<p class="form-legend" data-form-required-legend>* Required</p>'
-    : '';
+    : asks.legend(false);
   const summary =
     problems.length === 0
       ? ''
@@ -9804,6 +9849,11 @@ function nativeRequiredAdmissible(
   return NATIVE_REQUIRED_KINDS.has(field?.kind ?? inputField.kind);
 }
 
+/** One control that says that it is a must without the browser's own stop. */
+const SAYS_REQUIRED: ReadonlySet<string> = new Set([
+  'enumFieldType',
+  'booleanFieldType',
+]);
 const NATIVE_REQUIRED_KINDS: ReadonlySet<string> = new Set([
   'textFieldType',
   'integerFieldType',

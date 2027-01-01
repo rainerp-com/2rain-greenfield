@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { FORM_MUSTS_CLIENT_SCRIPT } from './form-musts-client.js';
 import { NO_FILE_READ } from '../../../packages/runtime/src/file-text-missed.js';
 import { NEW_BESIDE_CLIENT_SCRIPT } from './new-beside-client.js';
 import { SCAN_CLIENT_SCRIPT } from './scan-client.js';
@@ -1947,7 +1948,8 @@ const smallerPhoto = async (file, large, drawings) => {
   // refusal and the buttons; this adds own-worded messages, focus, "Saving…",
   // Ctrl/Cmd+Enter and the unsaved-changes prompt.
   const form = document.getElementById('surface-record-form');
-  if (!form) return;
+  const draft = document.querySelector('form[data-document-editor]');
+  if (!form && !draft) return;
   const save = document.querySelector('[data-record-form-save]');
   const status = document.querySelector('[data-form-status]');
   let dirty = false;
@@ -1975,8 +1977,7 @@ const smallerPhoto = async (file, large, drawings) => {
     form.closest('section')?.prepend(summary);
     return summary;
   };
-  const clearProblem = (field) => {
-    const control = controlOf(field);
+  const clearProblem = (field, control = controlOf(field)) => {
     field.querySelector('[data-field-error][data-client-error]')?.remove();
     document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]')?.closest('li')?.remove();
     if (control && field.hasAttribute('data-client-invalid')) {
@@ -1988,16 +1989,16 @@ const smallerPhoto = async (file, large, drawings) => {
     const summary = document.querySelector('[data-form-error-summary]');
     if (summary && !summary.querySelector('li')) summary.remove();
   };
-  const report = () => {
+  const report = (draftControls) => {
     scheduled = false;
-    const bad = [...form.querySelectorAll('.form-field')].filter((field) => controlOf(field)?.matches(':invalid'));
+    const bad = draftControls ?? [...form.querySelectorAll('.form-field')].map(controlOf).filter((control) => control?.matches(':invalid'));
     if (!bad.length) return;
-    const summary = summaryOf();
-    const list = summary.querySelector('ul');
-    for (const field of bad) {
-      const control = controlOf(field);
+    const summary = draftControls ? null : summaryOf();
+    const list = summary?.querySelector('ul');
+    for (const control of bad) {
+      const field = control.closest(draftControls ? '[data-box-asks]' : '.form-field');
       const label = labelOf(field);
-      const message = control.validity.valueMissing ? 'Enter a value for ' + label + '.' : 'Check ' + label + '. ' + control.validationMessage;
+      const message = control.validity.customError ? control.validationMessage : control.validity.valueMissing ? 'Enter a value for ' + label + '.' : 'Check ' + label + '. ' + control.validationMessage;
       field.querySelector('[data-field-error]')?.remove();
       document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]')?.closest('li')?.remove();
       const error = document.createElement('p');
@@ -2009,10 +2010,12 @@ const smallerPhoto = async (file, large, drawings) => {
       hidden.className = 'sr-only';
       hidden.textContent = 'Error: ';
       error.append(hidden, message);
-      field.querySelector('label').after(error);
+      if (draftControls) control.after(error);
+      else field.querySelector('label').after(error);
       control.setAttribute('aria-invalid', 'true');
       control.setAttribute('aria-describedby', [error.id, ...(control.getAttribute('aria-describedby') ?? '').split(' ')].filter((token, index, all) => token && all.indexOf(token) === index).join(' '));
       field.setAttribute('data-client-invalid', '');
+      if (!list) continue;
       const item = document.createElement('li');
       const link = document.createElement('a');
       link.href = '#' + field.id;
@@ -2020,8 +2023,31 @@ const smallerPhoto = async (file, large, drawings) => {
       item.append(link);
       list.append(item);
     }
-    summary.focus();
+    (summary ?? bad[0]).focus();
   };
+  // A different answer can change an earlier refusal or remove its box.
+  document.addEventListener('box-refusal-changed', (event) => {
+    const control = event.target;
+    const field = control.closest('[data-client-invalid]');
+    if (!field) return;
+    if (control.validity.valid) return clearProblem(field, control);
+    const error = field.querySelector('[data-client-error]');
+    if (error) error.lastChild.textContent = control.validationMessage;
+    const link = document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]');
+    if (link) link.textContent = control.validationMessage;
+  });
+  // A draft also submits to add a line or choose a reference. Check the
+  // conditional requirements on actual saves, including lines outside the form.
+  draft?.addEventListener('submit', (event) => {
+    const button = event.submitter;
+    if (event.defaultPrevented || button?.name !== 'draftAction' || !/^(?:extra:)?save(?:Then)?$/.test(button.value)) return;
+    const bad = [...draft.elements].filter((control) =>
+      control.willValidate && control.validity.customError && control.closest('[data-box-asks]') && !control.closest('[inert]'));
+    if (!bad.length) return;
+    event.preventDefault();
+    report(bad);
+  });
+  if (!form) return;
   // The browser still validates; only its pop-up is replaced by the page's own
   // words. The server stays the authority on every value.
   form.addEventListener('invalid', (event) => {
@@ -2754,6 +2780,7 @@ const smallerPhoto = async (file, large, drawings) => {
   const form = document.querySelector('form[data-step-go-on]');
   if (form) setTimeout(() => form.requestSubmit(), 400);
 })();` +
+  FORM_MUSTS_CLIENT_SCRIPT +
   NEW_BESIDE_CLIENT_SCRIPT +
   SCAN_CLIENT_SCRIPT;
 
