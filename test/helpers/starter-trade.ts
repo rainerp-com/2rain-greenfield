@@ -428,6 +428,8 @@ export async function invoiceAndCollect(
   await o.press('Edit');
   await o.fill('Document date', today);
   await o.press('Save');
+  assert.match(await o.text(), /Update complete\./u);
+  await o.press('Cancel');
   await act(o, 'Issue');
   await o.press('Show open balances');
   await o.fill(
