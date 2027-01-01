@@ -1,6 +1,6 @@
 # RULE-ACCOUNT-1: a company's own booking rule finds its account
 
-Status: BUILDING (the cure is written; its gates are running)
+Status: STOP (the owner's order, 1 January 2027; the cure is written and read, four reds of its own in lists and controls stand open)
 CI tier: pull request
 **For the owner.** A company could make a rule that books ("when a canal toll is paid, cost against what we owe"), and it could never book. Now it finds its account as a bill does, and never guesses between two.
 - **An example.** One account for costs, 6000: a toll of 40.00 books there. A second one, 6010, comes: rule and bill both stop, book nothing and name both accounts. Somebody presses "Say which account is used", picks 6010, and the toll that waited goes there.
@@ -21,14 +21,24 @@ Branch `packet/RULE-ACCOUNT-1` from b058cad449, with `packet/BATCH-307` at 955b5
 - **Naming an account** (`bookkeeping_account_name` on the act `ledger_map_put`, under the right of "Put account"): refused where a currency of the company would find none that takes it, and where it would split a debt. The act refuses by itself, behind the lock every paper takes.
 
 ## New in the database: migration 0512 (the join makes it 0515; the runner refuses a gap)
-- **The application may call one, and it only reads:** `platform.ledger_account_name_read`, for whoever may set up the books of that company; anybody else gets nothing.
+- **The application may call one, and it only reads:** `platform.ledger_account_name_read`, for whoever may set up the books of that company; anybody else gets nothing. When a name is refused it also tells how much another account still holds and how many of its papers are open.
 - **Called by the database alone:** `ledger_account_for`, `posting_rule_account`, `posting_rule_awake`, `ledger_account_open`, `ledger_account_name_problem`, `ledger_company_currencies`, and `posting_rule_switched`, a trigger when a release goes live.
 - **One table, `posting_rule_switches`:** since when a rule books. No login reads or writes it. No new right, no new login.
 - **Changed where it stands:** `open_item_post_account_plan`, `posting_rule_step` and `ledger_apply_map_put`, each by one place replaced in the text found there (it stops if the text is another). `posting_rule_worth_read` (0451) is stated again, whole.
 - **0498 to 0511 changed none of these four** (searched by name). `posting-rule-step.ts`: the first-day words of BOOKS-WORDS-1 and this change both stand.
 
 ## What ran (Node 22.24.0, PostgreSQL 16 without Docker)
-RESULTS
+- **Second read: ACCEPT at f5607e79a5, no musts** (`reviews/RULE-ACCOUNT-1-2.md`, cbd293dad2). Only tests, helpers, controls and this record changed since.
+- **At f5607e79a5:** `pnpm typecheck` and the PostgreSQL files that name what is touched, here and 20 on GitHub (run 53099073705), green. `pnpm build` passed one commit before; only a test changed in between.
+- **All 13 controls red for what they declare, and restored:** the nine here, three that point into 0512, `b301-row-worth-unsaid`. Three needed their text put right first.
+- **Our application asks for operation reader 24 now** (the act of the account map). 96 files that measure a reader are green with that act left out of their base (`without-capability-moves.ts`).
+- **OPEN, red by this packet, not cured:**
+  1. `merge-points-at`: `posting_rule_switches` has no answer to what a merge does with it.
+  2. `books-readers`: a new function that reads the books has no answer in READERS.
+  3. `expected-red-live-target`: `currency-rule-worth-asks-the-step` has to point into 0512, and be run red there.
+  4. `test-reachability`: postgres-650 and postgres-660 are at 550 s of 480: move `rule-account-takes` and `rule-account-still` to lighter shards.
+- **Red in this sandbox:** `ci-checkout` (2) and `repository-hygiene` (1), the same at the base; `dependency-boundaries` (3), which want `docker ps`.
+- **Not run:** `pnpm build` and `pnpm typecheck` on the last commit; `preflight`, `record-claim-fidelity`, `test-lock-observability`; at least one of the last 86 unit files; the result of the 13 files asked for in `desk/ask-tests-RULE-ACCOUNT-2` is not read.
 
 ## Filed
 - **Switching an account off splits a debt today; pressed on b8caa12979, not cured here.** First day; 6000, 1000, 2000; bill 40.00; add 2010 (payable); switch 2000 off; pay 40.00. Booked 1000 C, 2010 D: 2000 keeps 40.00 owed, 2010 stands 40.00 the other way. With 2010 only added the payment is refused (`ledger.ambiguousRole`) and nothing splits.
@@ -36,6 +46,8 @@ RESULTS
 - Read, not pressed: a post of the same content again, after a second account came, says "two accounts" and not "already booked". Nothing is written either way.
 - The assistant cannot plan "Say which account is used": a person says where money is booked.
 - To open the button in the real sign-in: move its part from `PARTS_AFTER_OWN_REVIEW` to `REVIEWED_PARTS`.
+
+- **Before the button is opened (second read):** when both accounts hold something the review is silent; and a payment taken back after the change, then paid again, leaves the debt on the old account. Lasting cure for these and the first point: a payment goes to the account its paper stands on.
 
 ## Test it yourself
 On a test company: first day, accounts 6000 (costs) and 2300 (other debts), a record type with an amount, a date and a currency, and a posting rule on it. Press its step: read the sentence, say yes, see the entry. Add 6010 (costs) and press the step on a second record: refused, both named. Put the button "Say which account is used" on a page, pick 6010, press the step again.
