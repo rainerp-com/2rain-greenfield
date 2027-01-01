@@ -52,6 +52,7 @@ import {
 } from './older-papers.js';
 import { openingBillSentence } from './opening-bill-words.js';
 import {
+  recordWriterAttempt,
   withRecordRead,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -339,8 +340,9 @@ export function olderPapersEngine(options: {
     if (human !== context.principalId) return refused('notAllowed');
     const grant = randomUUID();
     const said = JSON.stringify(input);
+    const attempt = recordWriterAttempt(pool, context);
     await approvalPool!.query(
-      `SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'UI')`,
+      `SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'UI'${attempt ? ',$12,$13' : ''})`,
       [
         grant,
         CAPABILITY,
@@ -353,6 +355,7 @@ export function olderPapersEngine(options: {
         ACT,
         requestKey,
         said,
+        ...(attempt ? [attempt.mode, attempt.attemptId] : []),
       ],
     );
     await pressed(

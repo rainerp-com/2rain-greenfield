@@ -2045,10 +2045,12 @@ export function createReadySetGateway(options: {
             if (came.kind === 'stopped') throw new Stopped(step.key, came.why);
             ({ left } = came);
           } else if (buttonEntry(step.act)?.inSet?.reviewedList) {
+            // Several transactions can carry out this single agreed step.
+            // Each must present the attempt to which the consent is bound.
             const result = await commitConfirmedSteps(
               pool,
               trustedContextForRequestRuntimeView(view),
-              randomUUID(),
+              step.request,
               async () => {
                 await enter();
                 return withConfirmedStepRequest(

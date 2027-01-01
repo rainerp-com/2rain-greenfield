@@ -48,6 +48,21 @@
       ]
     },
     {
+      "name": "adopt-mismatched-attempt",
+      "claim": "A paper in a set requires the exact writer attempt that obtained its consent.",
+      "file": "db/migrations/0525_older_papers_in_a_set.sql",
+      "original": "approved.grant_mode, approved.attempt_id, approved.attempt_bound",
+      "replacement": "approved.grant_mode, coalesce((SELECT m.attempt_id FROM platform.record_writer_attempts m WHERE m.transaction_id = pg_current_xact_id()), approved.attempt_id), approved.attempt_bound",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "the agreed paper requires the same committed attempt on every press",
+          "expected": "another attempt consumed the paper"
+        }
+      ]
+    },
+    {
       "name": "adopt-same-debt-in-the-set",
       "claim": "The yes must stop when a debt on a paper is included in balances too.",
       "file": "packages/postgres-provider/src/older-papers-step.ts",

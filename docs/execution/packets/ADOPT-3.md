@@ -21,6 +21,8 @@ Rehearsal undoes the first day and accounts together. Reading the list makes no 
 
 After the set is agreed, the list is recomputed. Only the same list can obtain the existing one-day approval. Its receipt, the receipts of intermediate groups and the final receipt have distinct keys. Only the last counts as the completed step. A changed or incomplete list stops the set. Papers already entered stay in the books. A separate right or posting route is never created.
 
+The first hosted press reached the grant check in migration 0105. A ready-made set uses a writer attempt. An approval issued as an ordinary button press cannot be consumed in it. The set now keeps the step's request ID as the same committed attempt through every batch. Its first assent includes that ID and mode. Migration 0525 carries all three original grant fields from the consumed assent into each paper grant. The unchanged consume trigger checks the caller against those fields. The ordinary button's grant stays unbound. There are no new functions, privileges or logins.
+
 ## Checks
 
 - The ready-set unit covers the starter, a renamed set, mandatory order and separate answers.
@@ -28,3 +30,5 @@ After the set is agreed, the list is recomputed. Only the same list can obtain t
 - A stopped set must still have the same papers when the first day is put there. If there were none in the review, the first day is rolled back when a new paper is found. One more example takes 51 papers through two batches.
 - The controls move balances first, accept the same debt twice, accept changed amounts or miss an arrival after an empty review. ADOPT-2's control of the ordinary button now includes that button's own refusal sentence in its target.
 - The eight ready-set units and focused lint passed locally on 76748f9189. The first hosted control run stopped on that older ambiguous target. Fresh results and independent read are pending.
+- All 10,540 control targets validated at b1a8bf8132. Run 53122020371 passed the order control and the corrected ADOPT-2 control. The hosted build, two type checks, older act and ordinary starter all passed at 76748f9189. The diagnostic version at 7ad088465b identified the grant mismatch above.
+- The additional proof pauses after the assent, tries a different attempt, a rehearsal and no attempt, then resumes with the original attempt. Its control substitutes the caller's own attempt for the one that was promised.

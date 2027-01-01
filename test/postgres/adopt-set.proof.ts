@@ -1,8 +1,11 @@
 /** ADOPT-3. The starter renamed at a yard in a local demo. */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { START_WITH_OLDER_PAPERS } from '../../packages/domain/src/starters/start-the-books.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { withOlderPapersAct } from '../helpers/older-papers-act.js';
 import { INVOICE, PAYMENT, START } from '../helpers/older-papers-world.js';
 import {
@@ -185,6 +188,101 @@ test(
                 again.text.slice(0, 1500),
               );
             }
+          },
+        );
+        await t.test(
+          'the agreed paper requires the same committed attempt on every press',
+          async () => {
+            const at = await w.company('TIDE');
+            await w.paper(at, INVOICE, party, '48');
+            const seen = await review(at);
+            assert.equal(seen.status, 200, seen.text.slice(0, 1400));
+            const set = setFor(at);
+            // Stop the first group just before the grant is inserted.
+            // The committed consent survives, ready to be resumed.
+            await w.pool
+              .query(`CREATE FUNCTION public.quay_pause() RETURNS trigger LANGUAGE plpgsql AS $$
+              BEGIN RAISE EXCEPTION 'gone' USING ERRCODE='57P01'; END $$;
+              CREATE TRIGGER quay_pause BEFORE INSERT ON platform.open_item_approval_grants
+              FOR EACH ROW WHEN (NEW.capability_id='northstar.openitem:capability.open_item_adopt')
+              EXECUTE FUNCTION public.quay_pause()`);
+            try {
+              let held = await set.yes(seen);
+              for (let i = 0; i < 8 && /data-step-go-on/u.test(held.html); i++)
+                held = await set.press(held.form('goOn'));
+              assert.match(
+                held.text,
+                /not known yet/u,
+                held.text.slice(0, 1800),
+              );
+            } finally {
+              await w.pool.query('DROP FUNCTION public.quay_pause() CASCADE');
+            }
+            const consent = await w.one<{
+              yes: string;
+              act: string;
+              attempt: string;
+              bound: boolean;
+              mode: string;
+            }>(
+              `SELECT y.yes_id AS yes, y.operation_id AS act, g.attempt_id AS attempt,
+                      g.attempt_bound AS bound, g.grant_mode AS mode
+                 FROM platform.open_item_adopt_yeses y JOIN platform.ledger_approval_grants g
+                   USING (tenant_id,environment_id,grant_id) WHERE y.company_id=$1`,
+              [at],
+            );
+            assert.equal(consent.bound, true);
+            assert.equal(consent.mode, 'commit');
+            for (const attempt of [
+              [randomUUID(), 'commit'],
+              [consent.attempt, 'rehearsal'],
+              null,
+            ]) {
+              const result = await w.as('manager', async (view) => {
+                try {
+                  await withTrustedRequestTransaction(
+                    w.runtimePool,
+                    trustedContextForRequestRuntimeView(view),
+                    async (client) => {
+                      if (attempt)
+                        await client.query(
+                          'SELECT platform.begin_record_writer_attempt($1,$2)',
+                          attempt,
+                        );
+                      await client.query(
+                        `SELECT platform.open_item_adopt_groups($1,ARRAY[1],$2,$3,$4,$5,'UI',$6)`,
+                        [
+                          consent.yes,
+                          view.release.releaseId,
+                          view.pointer.fence,
+                          consent.act,
+                          randomUUID(),
+                          view.entryPolicyVersion,
+                        ],
+                      );
+                      throw new Error('another attempt consumed the paper');
+                    },
+                  );
+                  return 'accepted';
+                } catch (error) {
+                  return error instanceof Error ? error.message : String(error);
+                }
+              });
+              assert.equal(
+                result,
+                'import.grantAttemptMismatch',
+                'another attempt consumed the paper',
+              );
+              assert.equal(await w.entriesOf(at), 0);
+            }
+            const page = await set.press((await set.open()).form('goOn'));
+            assert.match(
+              page.text,
+              /All of it is done/u,
+              page.text.slice(0, 1600),
+            );
+            await w.stands(at, 4800, 'the right attempt could not resume');
+            assert.equal(await yeses(at), 1);
           },
         );
         await t.test(
