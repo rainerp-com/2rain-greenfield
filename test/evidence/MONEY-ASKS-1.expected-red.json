@@ -147,7 +147,7 @@
     {
       "name": "not-billed-again-billed",
       "claim": "Work that a void left as not to be billed is billed by no button until it is taken back.",
-      "file": "db/migrations/0323_void_asks.sql",
+      "file": "db/migrations/0543_credit_freed_company.sql",
       "original": "    IF g.input#>>'{arguments,again}' = 'notBilled' THEN\n",
       "replacement": "    IF false THEN\n",
       "test": {

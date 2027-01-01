@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "packet": "CREDIT-FREED-COMPANY-1",
+  "entries": [
+    {
+      "name": "freed-company-pair",
+      "claim": "A supplied line with the same company, header and line in two paper types cannot be attributed safely.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "IF ambiguous THEN RAISE EXCEPTION 'openItem.lineSourceChanged';",
+      "replacement": "IF false THEN RAISE EXCEPTION 'openItem.lineSourceChanged';",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "an ambiguous paper and line were accepted"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-receipt",
+      "claim": "Voiding a payment without lines leaves an issued invoice of the same ID intact.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "OR note#>>'{lines,entityId}' IS NULL THEN RETURN '{}';",
+      "replacement": "OR note#>>'{lines,entityId}' IS NULL THEN RETURN wanted;",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a payment void released the namesake invoice"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-earlier",
+      "claim": "The other company’s earlier credit of 40 cannot complete this credit of 60 on a bill of 100.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "AND h.legal_entity_id=$6 AND h.%I=$7",
+      "replacement": "AND h.%I=$7",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "another company’s amount freed the bill"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-claimed",
+      "claim": "Only our credit lines count against our billed quantity.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "AND l.legal_entity_id = $4 AND s.item_id = $5",
+      "replacement": "AND s.item_id = $5",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "an issue claimed the other company’s quantity"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-origins",
+      "claim": "A lock request without an unambiguous active source must stop.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "WHEN too_many_rows THEN RAISE EXCEPTION 'openItem.supplyUnbound';",
+      "replacement": "WHEN too_many_rows THEN RETURN;",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a lock operation guessed between two live source owners"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-drafts",
+      "claim": "Each company sees its own replacement lines even when both credits have the same ID.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "WHERE (f.tenant_id,f.environment_id)=(t,e) AND f.company_id=held AND n.legal_entity_id=held\n        AND f.taken_back_at IS NULL AND f.credits @> ARRAY[credit] AND f.line_id=ANY(freed)",
+      "replacement": "WHERE (f.tenant_id,f.environment_id)=(t,e) AND f.taken_back_at IS NULL AND f.credits @> ARRAY[credit]",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a twin draft changed the owner’s answer"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-gone",
+      "claim": "An archived line on the other company’s paper cannot make this draft disappear.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "AND h.legal_entity_id=$4 AND h.record_id=$5",
+      "replacement": "AND h.record_id=$5",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a twin draft changed the owner’s answer"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-quantity-back",
+      "claim": "Voiding the credit releases only its own quantity claim.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "UPDATE platform.open_item_credited_claims c SET released_at = clock_timestamp()\n      WHERE note ? 'credits' AND (c.tenant_id, c.environment_id, c.legal_entity_id, c.credit_id) = (tenant, environment, held, item)\n          AND c.credit_line_id = ANY(owned) AND c.released_at IS NULL;",
+      "replacement": "UPDATE platform.open_item_credited_claims c SET released_at = clock_timestamp()\n      WHERE (c.tenant_id, c.environment_id, c.credit_id) = (tenant, environment, item) AND c.released_at IS NULL;",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "void released the other quantity claim"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-back",
+      "claim": "Only the approved company’s exact credit marks can be taken back.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "WHERE (f.tenant_id,f.environment_id)=(t,e) AND f.company_id=held AND f.credits @> ARRAY[record]\n      AND f.taken_back_at IS NULL AND f.line_id=ANY(freed);",
+      "replacement": "WHERE (f.tenant_id,f.environment_id)=(t,e) AND f.credits @> ARRAY[record] AND f.taken_back_at IS NULL;",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a foreign free mark stopped the approved restoration"
+        }
+      ]
+    }
+  ]
+}
