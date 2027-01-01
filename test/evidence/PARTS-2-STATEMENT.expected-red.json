@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "PARTS-2-STATEMENT",
+  "entries": [
+    {
+      "name": "part-statement-finishes",
+      "claim": "Only the registered finish can continue after an ending.",
+      "file": "packages/canonical-model/src/part-statement.ts",
+      "original": "if (canonicalize(entry) !== canonicalize(expected))",
+      "replacement": "if (canonicalize({ ...entry, finishes:expected.finishes }) !== canonicalize(expected))",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "a part for one company keeps its boxes in the release and its exact finishing acts in the design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a part for one company keeps its boxes in the release and its exact finishing acts in the design",
+          "expected": "the design promoted a starting act into a finish"
+        }
+      ]
+    },
+    {
+      "name": "part-statement-shared",
+      "claim": "An automatic reader cannot take a shared value belonging to one company.",
+      "file": "packages/canonical-model/src/part-statement.ts",
+      "original": "if (own?.readByEngine || readsFromAnother(design, id) || needed(id))",
+      "replacement": "if (readsFromAnother(design, id) || needed(id))",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "only a registered item answer is approved, and shared values need a company-aware reader"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "only a registered item answer is approved, and shared values need a company-aware reader",
+          "expected": "a shared automatic reader escaped the company check"
+        }
+      ]
+    },
+    {
+      "name": "part-statement-writer",
+      "claim": "An outside writer cannot be offered a company-specific field without a scope check.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "if (byCompany.has(id)) return false;",
+      "replacement": "if (false) return false;",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "a part for one company keeps its boxes in the release and its exact finishing acts in the design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a part for one company keeps its boxes in the release and its exact finishing acts in the design",
+          "expected": "an outside writer was offered a company field"
+        }
+      ]
+    },
+    {
+      "name": "part-statement-both",
+      "claim": "A field requiring both parts needs them in the same company.",
+      "file": "packages/runtime/src/part-reads.ts",
+      "original": "return needsBoth ? parts.every(held) : parts.some(held);",
+      "replacement": "return parts.some(held);",
+      "test": {
+        "files": ["test/unit/part-reads.test.ts"],
+        "namePattern": "both parts must be in the same company, either part can stand alone"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-reads.test.ts",
+          "name": "both parts must be in the same company, either part can stand alone",
+          "expected": "a field needs its parts in one company"
+        }
+      ]
+    },
+    {
+      "name": "part-statement-stored",
+      "claim": "A release reader cannot discard the terms on a stored shared field.",
+      "file": "packages/postgres-provider/src/part-read-states.ts",
+      "original": "(p.box ? 'and' OR p.box ? 'or')",
+      "replacement": "(p.box ? 'or')",
+      "test": {
+        "files": ["test/postgres/part-reads.test.ts"],
+        "namePattern": "a part of one own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-reads.test.ts",
+          "name": "two parts needed by one field must meet in one company",
+          "expected": "the first company has only one part"
+        }
+      ]
+    }
+  ]
+}
