@@ -37,7 +37,7 @@ Branch `packet/ROLE-OUTLIVES-1` from `packet/BATCH-307` at 67912e75b1. Critical:
 - **Not run:** the whole suites; `check-records.sh` (this clone has no old history).
 
 ## For the joiner
-- **The migration is 0512 here, because numbers have to follow each other; 0512 to 0514 are kept for STANDING-YES-1, so it becomes 0515 or later.** It goes after 0510. It changes `workflow_roles_fixed`, `workflow_role_put` and `workflow_role_terms` in place and states `workflow_role_gone` and `workflow_role_standing` whole, all five of 0510 and of nobody else.
+- **The migration is 0513 in batch 309 (it was 0512 in the lane), because numbers have to follow each other; 0512 to 0514 are kept for STANDING-YES-1, so it becomes 0515 or later.** It goes after 0510. It changes `workflow_roles_fixed`, `workflow_role_put` and `workflow_role_terms` in place and states `workflow_role_gone` and `workflow_role_standing` whole, all five of 0510 and of nobody else.
 - The second trigger on `active_release_pointers` after `program_fields_kept` (0469); they share no row.
 - `test/helpers/programs-walk.ts`: `sent` takes the newest preparation of a change. The same change sent again after a step back has two, and it took any.
 

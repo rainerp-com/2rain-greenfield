@@ -1,4 +1,4 @@
-# BATCH-309 — the next step of a record is marked
+# BATCH-309 — the next step of a record is marked, and a role that a workflow left behind is taken away
 
 Status: IN PROGRESS (open; takes each accepted piece as it comes)
 CI tier: pull request
@@ -8,8 +8,9 @@ Branch `packet/BATCH-309`, on batch 308 at f9fe040764. Integrator: no new featur
 | Piece | Accepted | Migration | Reader |
 |---|---|---|---|
 | NEXT-STEP-1 `5dcf36ac16` | `read-NEXT-STEP-1-2` | none | surface reader 426 |
+| ROLE-OUTLIVES-1 `908cc4063a` | `read-ROLE-OUTLIVES-1-1` | 0513 (was 0512) | none |
 
-**Waiting:** BILL-TWICE-1 (0513) and RULE-ACCOUNT-1 (0514), both read ACCEPT, until their members name a final commit with its controls run; OPEN-MORE-1, until its database files have answered; STANDING-YES-1 slices 4 and 5, WORDS-PLAIN, STOCK-REASON-1.
+**Waiting:** BILL-TWICE-1 and RULE-ACCOUNT-1, both read ACCEPT, until their members name a final commit with its controls run; OPEN-MORE-1, until its database files have answered; STANDING-YES-1 slices 4 and 5, WORDS-PLAIN, STOCK-REASON-1.
 
 ## The join
 - Conflicts in three derived lists alone; written anew by `pack-postgres-shards` and `regen-shared`.

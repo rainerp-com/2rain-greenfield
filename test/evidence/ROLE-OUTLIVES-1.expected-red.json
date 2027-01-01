@@ -5,7 +5,7 @@
     {
       "name": "role-outlives-counts-for-no-other",
       "claim": "A role that was given to a workflow taken off since counts for nothing that has its ID later.",
-      "file": "db/migrations/0512_role_outlives.sql",
+      "file": "db/migrations/0513_role_outlives.sql",
       "original": "THEN NOT own.held ELSE own.held END",
       "replacement": "THEN NOT own.held ELSE false END",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "role-outlives-is-listed",
       "claim": "The list shows an owner the role of a workflow that is not there any more.",
-      "file": "db/migrations/0512_role_outlives.sql",
+      "file": "db/migrations/0513_role_outlives.sql",
       "original": "AND (live.event_type IS NULL OR NOT north_star_internal",
       "replacement": "AND (live.event_type IS NULL AND signed.left_at IS NULL OR NOT north_star_internal",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "role-outlives-says-it-runs-on",
       "claim": "Who takes away a role that nothing works with is not told that the workflow stops.",
-      "file": "db/migrations/0512_role_outlives.sql",
+      "file": "db/migrations/0513_role_outlives.sql",
       "original": "AND NOT north_star_internal.workflow_takes_role(d.event_type))\n          THEN 'What starts",
       "replacement": "AND false)\n          THEN 'What starts",
       "test": {

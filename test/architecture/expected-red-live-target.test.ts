@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3349;
+const CLASSIFIED = 3351;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -912,7 +912,7 @@ const PINNED_UNCLASSIFIED = [
   'ps1-no-waiting-start-begins', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-program-is-read-before-it-is-signed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-word-is-off', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
-  'role-outlives-says-it-runs-on', // DO block (0512 changes workflow_role_terms in place; run red, nothing later restates it)
+  'role-outlives-says-it-runs-on', // DO block (0513 changes workflow_role_terms in place; run red, nothing later restates it)
   'role-tree-open-in-the-database', // DO block (0495, the row it puts into staff_member_closed_part; nothing later restates it)
   'rt-closed-in-sign-in', // DO block (0477, the row it puts into staff_member_closed_part; nothing later restates it)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
