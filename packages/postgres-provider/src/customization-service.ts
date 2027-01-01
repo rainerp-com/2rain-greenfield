@@ -44,6 +44,7 @@ import {
   touchesCompanyRule,
   changesStandingRule,
 } from '../../customization/src/live-company-rules.js';
+import { reproducesLiveChange } from '../../customization/src/live-review.js';
 import {
   FILE_HANDED_IN_EVENT_TYPE,
   MAIL_RECEIVED_EVENT_TYPE,
@@ -10459,6 +10460,26 @@ export class PostgresCustomizationService {
   }> {
     const parent = await this.#live(context, state);
     const [change] = await this.#readPatches(context, [record]);
+    if (
+      change?.kind === 'declareLiveChange' &&
+      !(await reproducesLiveChange(
+        change,
+        parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+        async (sent) => {
+          const result = await this.#workOutEnding(
+            context,
+            state,
+            sent,
+            record.channel === 'conversationalAi' || isStaffRequest(context),
+          );
+          return result.status === 'worked' ? result.patch : null;
+        },
+      ))
+    )
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'The change to end no longer has the same effect as when it was saved. Draft it again.',
+      );
     const made = await this.#compileNext(context, state, parent, change!, {
       changeSetPreview,
       recorded: {
@@ -11345,14 +11366,37 @@ export class PostgresCustomizationService {
         ) as unknown as Record<string, unknown>,
       };
     }
+    return this.#workOutEnding(context, state, sent, noCompanyRule);
+  }
+
+  /** The same replay for the draft and for the worker reading the stored draft. */
+  async #workOutEnding(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+    sent: LiveChange,
+    noCompanyRule: boolean,
+  ) {
+    const refuse = (message: string) => ({
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
+      message,
+    });
     const chain = await this.#readPatches(context, state.chain);
     const patchIds: readonly string[] = state.chain.map(
       ({ patchId }) => patchId,
     );
-    // An ending of an ending is about what that one is about.
-    let about = chain[patchIds.indexOf(sent.of)];
-    while (about?.kind === 'declareLiveChange')
-      about = chain[patchIds.indexOf(about.of)];
+    // An earlier ending can only point further back in this company's chain.
+    let index = patchIds.indexOf(sent.of);
+    let about = chain[index];
+    while (about?.kind === 'declareLiveChange') {
+      const previous = patchIds.indexOf(about.of);
+      if (previous < 0 || previous >= index)
+        return refuse(
+          'The earlier change could not be found. Draft this change again.',
+        );
+      index = previous;
+      about = chain[index];
+    }
     if (
       noCompanyRule &&
       [about, sent.instead].some(
@@ -11420,7 +11464,7 @@ export class PostgresCustomizationService {
       return refuse(
         'A company rule cannot be written or taken off here yet. Ask whoever runs your application.',
       );
-    return { status: 'worked', patch: made.patch };
+    return { status: 'worked' as const, patch: made.patch };
   }
 
   /** The live design's changes on a new first-party base, in one compile. */

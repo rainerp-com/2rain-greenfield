@@ -7,11 +7,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { normalizeApplicationPackage } from '@north-star/canonical-model';
+import {
+  normalizeApplicationPackage,
+  parseNormalizedApplicationPackageJson,
+} from '@north-star/canonical-model';
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
 } from '../../packages/customization/src/index.js';
+import { reproducesLiveChange } from '../../packages/customization/src/live-review.js';
+import type { LiveChange } from '../../packages/customization/src/what-stands.js';
 import { opensRights } from '../../packages/customization/src/live-rights.js';
 import { holdsOnLive } from '../../packages/customization/src/live-change.js';
 import { DESIGN, same } from '../helpers/live-chance.js';
@@ -136,4 +141,46 @@ test('after a number series ended, a change that a later one wrote over still en
   one.ship(late('41'));
   assert.equal(one.ends(first), 'live');
   same('our next version', text(one.upgraded()), text(one.stored()));
+});
+
+test('review works out the ending again, including what does not change the release', async () => {
+  const a = company(DESIGN);
+  const look = (accent: string) => ({
+    kind: 'declareCompanyLook',
+    accent,
+    ground: 'white',
+    corners: 'soft',
+    rows: 'comfortable',
+    mode: 'device',
+  });
+  const of = a.ship(look('teal'));
+  const parent = parseNormalizedApplicationPackageJson(a.stored());
+  const request = { kind: 'declareLiveChange', of, instead: look('plum') };
+  const stored = a.drafted(request);
+  assert.ok(typeof stored !== 'string' && stored.kind === 'declareLiveChange');
+  assert.ok(stored.names && stored.difference);
+  const verify = (change: LiveChange) =>
+    reproducesLiveChange(change, parent, async (sent) => {
+      assert.deepEqual(sent, request, 'a stored answer became an input');
+      const made = a.drafted(sent);
+      return typeof made !== 'string' && made.kind === 'declareLiveChange'
+        ? made
+        : null;
+    });
+  assert.equal(await verify(stored), true);
+  assert.equal(
+    await verify({ ...stored, names: { ...stored.names, of: 'Other change' } }),
+    false,
+    'review trusted an unverified description',
+  );
+  assert.equal(await verify({ ...stored, with: [{ of, member: 0 }] }), false);
+  assert.equal(
+    await verify({ ...stored, leaves: [{ member: 0, change: look('plum') }] }),
+    false,
+  );
+  assert.equal(await verify({ ...stored, difference: [] }), false);
+  assert.equal(
+    await reproducesLiveChange(stored, parent, async () => null),
+    false,
+  );
 });

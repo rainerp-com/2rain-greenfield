@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "CHANGE-RIGHTS-1",
+  "entries": [
+    {
+      "name": "change-rights-stored-replay",
+      "claim": "Review replays an ending from the request. A changed description is refused even when the compiled release has the same bytes (permissions).",
+      "file": "packages/customization/src/live-review.ts",
+      "original": "made !== null && canonicalize(made) === canonicalize(stored)",
+      "replacement": "made !== null && canonicalize(made) === canonicalize(made)",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "review works out the ending again, including what does not change the release",
+          "expected": "review trusted an unverified description"
+        }
+      ]
+    }
+  ]
+}
