@@ -1,6 +1,6 @@
 # ROLE-OUTLIVES-2: what the read of ROLE-OUTLIVES-1 asked beside it
 
-Status: DRAFT
+Status: BUILT (not read yet)
 CI tier: pull request
 Branch `packet/ROLE-OUTLIVES-2` from ROLE-OUTLIVES-1 at 908cc4063a (read ACCEPT). Critical: who may do what, one migration. From the six shoulds of `reviews/ROLE-OUTLIVES-1-1.md`.
 
@@ -19,7 +19,10 @@ Branch `packet/ROLE-OUTLIVES-2` from ROLE-OUTLIVES-1 at 908cc4063a (read ACCEPT)
 - **Roles that a workflow left behind before 0512 are not marked by a migration.** Only a store on the demo that ran 0510 without 0512 can have one; there is no tenant (ADR-0066).
 
 ## Checked (Node 22.24.0, PostgreSQL 16 in the sandbox)
-CHECKED
+- `role-outlives` (7 steps): new are the two owners at one moment, on two connections and as the login of the application (the page alone refuses by itself when something changed), a second company whose role a go-live marks too and a yes elsewhere does not free, and the new sentences.
+- One control, by `expected-red.mjs`: red in that one step with the older order ("nothing" for "needsPasskey"), green again.
+- `programs-role`, `workflow-clock` (unit, with the button while the list is there), `design-writes`, `step-catalog`, `clock-asks`, `engine-buttons-stored`, `placed-things`; four architecture files, red in them only what needs the real Docker; build, both type checks, eslint, naming check, `regen-shared --check`; the schema snapshot written again.
+- **Not run:** the whole suites; an old run that somebody lets go on after a step back (read in the code, by the reader too); `check-records.sh` (no old history here).
 
 ## For the joiner
 The migration is 0513 here and goes after that of ROLE-OUTLIVES-1, whose texts of `workflow_role_put` and `workflow_role_terms` it changes in place.
