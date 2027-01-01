@@ -82,8 +82,11 @@ test(
                 "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
                 [tenant, environment],
               );
-              await db.query(sql, [...params]);
+              const result = await db.query<Record<string, unknown>>(sql, [
+                ...params,
+              ]);
               await db.query('COMMIT');
+              return result.rows;
             } catch (error) {
               await db.query('ROLLBACK');
               throw error;
@@ -346,6 +349,106 @@ test(
                   )
                 ).rows,
                 [{ company_id: COMPANY, reason_code: 'postingRule.post' }],
+              );
+
+              // The two amounts happen to agree. If the edit is checked
+              // against the replacement it can silently rewrite Kept, even
+              // though that is what this entry actually booked.
+              const replacement = await service.draft(
+                {
+                  ...forfeitMember,
+                  legs: forfeitMember.legs.map((leg) => ({
+                    ...leg,
+                    amount: { kind: 'field', fieldId: deposit('amount') },
+                  })),
+                } as never,
+                'declarativeEditor',
+              );
+              assert.ok(
+                replacement.status === 'drafted',
+                JSON.stringify(replacement),
+              );
+              await service.approve(replacement.patchId);
+              assert.equal(
+                (await service.activate(replacement.patchId)).status,
+                'activated',
+              );
+              assert.match(
+                await edit(COMPANY),
+                /This record is posted\. Take its reverse step before changing it\./u,
+                'a replacement let its equal amount cover a change to the old source',
+              );
+              assert.equal(
+                await run(COMPANY, 'update', {
+                  expectedRevision: 2,
+                  patch: { [deposit('name')]: 'Renamed' },
+                }),
+                'succeeded',
+                'a different transaction with the same record and revision stopped an unrelated edit',
+              );
+              // Ask as the test owner with deliberately incomplete evidence.
+              // No entry or receipt is changed and neither login can ask.
+              const proof = await trusted(
+                `WITH proof AS (
+                   SELECT x AS entry, jsonb_build_object('sourceTypeId',x.source_type_id,
+                           'ruleId',x.rule_id,'version',x.rule_version+2) AS candidate
+                     FROM platform.ledger_entries x
+                    WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id)=($1,$2,$3,$4)
+                 ) SELECT
+                    north_star_internal.posting_rule_source(
+                      jsonb_populate_record(entry,'{"written_xact":"0"}'), candidate) IS NULL AS missing,
+                    north_star_internal.posting_rule_source(
+                      jsonb_populate_record(entry,jsonb_build_object('rule_version',(entry).rule_version+1)), candidate) IS NULL AS crossed,
+                    has_function_privilege('north_star_module_runtime',
+                      'north_star_internal.posting_rule_source(platform.ledger_entries,jsonb)','EXECUTE') AS module,
+                    has_function_privilege('north_star_runtime',
+                      'north_star_internal.posting_rule_source(platform.ledger_entries,jsonb)','EXECUTE') AS app
+                   FROM proof`,
+                [tenant, environment, COMPANY, recordId],
+              );
+              assert.deepEqual(
+                proof,
+                [{ missing: true, crossed: true, module: false, app: false }],
+                'the old declaration was available without the transaction and version of its entry',
+              );
+
+              // The original reversal is still usable. The replacement's
+              // own next post now reads Amount and leaves Kept free.
+              assert.equal(
+                await run(COMPANY, 'action_restore', { expectedRevision: 3 }),
+                'succeeded',
+              );
+              assert.equal(
+                await run(COMPANY, 'action_forfeit', { expectedRevision: 4 }),
+                'succeeded',
+              );
+              assert.equal(
+                await run(COMPANY, 'update', {
+                  expectedRevision: 5,
+                  patch: { [deposit('kept')]: '31' },
+                }),
+                'succeeded',
+                'the previous rule still guarded a reversed entry',
+              );
+              assert.match(
+                await run(COMPANY, 'update', {
+                  expectedRevision: 6,
+                  patch: { [deposit('amount')]: '31' },
+                }),
+                /Amount.*is read by its posting rule/u,
+              );
+              assert.deepEqual(
+                (
+                  await pool.query(
+                    'SELECT reason_code FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 AND record_id=$4 ORDER BY source_line_set_version',
+                    [tenant, environment, COMPANY, recordId],
+                  )
+                ).rows,
+                [
+                  { reason_code: 'postingRule.post' },
+                  { reason_code: 'postingRule.reverse' },
+                  { reason_code: 'postingRule.post' },
+                ],
               );
             },
           );

@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "CHANGE-RULE-SOURCE-1",
+  "entries": [
+    {
+      "name": "change-rule-old-source",
+      "claim": "The earlier posting is held against its own amount even if the replacement reads another field with the same value.",
+      "file": "db/migrations/0552_posting_rule_source.sql",
+      "original": "  RETURN original;",
+      "replacement": "  RETURN current_rule;",
+      "test": {
+        "files": ["test/postgres/live-change-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-posting.test.ts",
+          "name": "the ended rule holds only the company that actually posted",
+          "expected": "a replacement let its equal amount cover a change to the old source"
+        }
+      ]
+    },
+    {
+      "name": "change-rule-source-writer",
+      "claim": "An unrelated receipt for the same record and revision cannot supply the issuing release.",
+      "file": "db/migrations/0552_posting_rule_source.sql",
+      "original": "   WHERE (d.tenant_id,d.environment_id,d.writer_xid)=(held.tenant_id,held.environment_id,held.written_xact)",
+      "replacement": "   WHERE (d.tenant_id,d.environment_id)=(held.tenant_id,held.environment_id)",
+      "test": {
+        "files": ["test/postgres/live-change-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-posting.test.ts",
+          "name": "the ended rule holds only the company that actually posted",
+          "expected": "a different transaction with the same record and revision stopped an unrelated edit"
+        }
+      ]
+    },
+    {
+      "name": "change-rule-source-version",
+      "claim": "A receipt whose release has the wrong version cannot supply today’s guard.",
+      "file": "db/migrations/0552_posting_rule_source.sql",
+      "original": "   WHERE (r->>'sourceTypeId',r->>'ruleId',r->>'version')=(held.source_type_id,held.rule_id,held.rule_version::text)",
+      "replacement": "   WHERE (r->>'sourceTypeId',r->>'ruleId')=(held.source_type_id,held.rule_id)",
+      "test": {
+        "files": ["test/postgres/live-change-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-posting.test.ts",
+          "name": "the ended rule holds only the company that actually posted",
+          "expected": "the old declaration was available without the transaction and version of its entry"
+        }
+      ]
+    }
+  ]
+}
