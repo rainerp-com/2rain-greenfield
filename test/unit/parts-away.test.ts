@@ -520,6 +520,25 @@ test('a part for one company keeps its boxes in the release and its exact finish
     ordinary.get(update)?.fields.includes(box('care')),
     JSON.stringify([ordinary.get(create), ordinary.get(update)]),
   );
+  // In a first stage a program may fill ordinary fields on create without
+  // asking whether work later depends on them. Exercise that route too.
+  const staged = {
+    ...placed,
+    stateMachines: [
+      {
+        entity: { targetId: STAND },
+        stateField: { fieldId: box('wind') },
+        initialState: { targetId: answer('wind_calm') },
+      },
+    ],
+  };
+  const draft = aloneActs(staged).get(create);
+  assert.ok(draft, JSON.stringify(ordinary.get(create)));
+  assert.ok(draft.fields.includes(box('name')));
+  assert.ok(
+    !draft.fields.includes(box('care')),
+    'an outside writer was offered a company field',
+  );
   const alone = aloneActs(placed);
   for (const id of [create, update]) {
     assert.ok(
