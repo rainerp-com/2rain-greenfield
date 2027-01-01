@@ -17,7 +17,6 @@ import {
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
-import { liveChangeWords } from '../../packages/customization/src/live-change-words.js';
 import {
   onLive,
   type LiveEdit,
@@ -625,6 +624,10 @@ test('ending a posting rule offers only the reverse step that it has', () => {
           { transitionId: 'undo', label: 'Undo' },
         ],
       },
+      {
+        entity: { targetId: entity('parcel') },
+        transitions: [{ transitionId: 'recall', label: 'Recall' }],
+      },
     ],
   };
   const review = (reverseStepId?: string) => {
@@ -655,6 +658,11 @@ test('ending a posting rule offers only the reverse step that it has', () => {
     review('undo'),
     words + 'You can still use “Undo” to reverse an individual entry.',
     'the review lost the actual way back',
+  );
+  assert.equal(
+    review('recall'),
+    words + 'This rule has no reverse step.',
+    'an action on another record type was offered as a reversal',
   );
 });
 
