@@ -9,7 +9,7 @@
  * One install, self-contained subtests: each creates its own records.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
 
 import { escapeIdentifier, type Pool } from 'pg';
@@ -1381,6 +1381,48 @@ async function run(
           ]),
           'succeeded',
         );
+      // Clock-in asks for the signed-in person's current worker link.
+      const principal = await runtime.entry.run(
+        MANAGER,
+        async (view) => view.principalId,
+      );
+      const worker = randomUUID();
+      assert.equal(
+        await outcome(
+          world.invoke('party_create', {
+            recordId: worker,
+            values: {
+              [`${NS}field.party_name`]: 'Payment clerk',
+              [`${NS}field.party_number`]: `W-${worker.slice(0, 8)}`,
+            },
+            relations: {},
+          }),
+        ),
+        'succeeded',
+      );
+      assert.equal(
+        await outcome(
+          world.invoke('party_role_create', {
+            recordId: randomUUID(),
+            values: {
+              [`${NS}field.party_role_kind`]: `${NS}option.worker`,
+              [`${NS}field.party_role_status`]: `${NS}option.active`,
+            },
+            relations: { [`${NS}relation.party_role_party`]: worker },
+          }),
+        ),
+        'succeeded',
+      );
+      await pool.query(
+        `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+         VALUES($1,$2,$3,$4,'Payment clerk','attended','active') ON CONFLICT DO NOTHING`,
+        [tenant, environment, principal, randomBytes(32)],
+      );
+      await pool.query(
+        `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
+         VALUES($1,$2,$3,$4,$5,$3)`,
+        [tenant, environment, principal, `${NS}entity.party`, worker],
+      );
       const clock = await world.invoke('custom_receipt_application_clock_in', {
         recordId: busy,
       });
