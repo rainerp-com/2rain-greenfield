@@ -26,10 +26,12 @@ Before a record is made, edited, moved on, put away or brought back, before one 
 its links is set and before a line goes to another record, the release that made
 its entry is asked what it had frozen, by the same two lists as the release in
 force. A link that follows another one is asked too. It works on every record type
-with a posting rule, and the code names none. While a document stands in the stage
-it was posted in, its stored amounts are not worked out again. This record also
-covers CHANGE-RULE-SOURCE-1, CHANGE-RULE-LINES-1 (a replaced rule keeps its line
-table) and CHANGE-RULE-HOLD-1 (an ended rule asks for the company of the write).
+with a posting rule, and the code names none. While an entry stands, stored
+amounts are not worked out again, but for what the reverse step itself works out:
+the kernel reverses the entry right after it and reads no line for that. This
+record also covers CHANGE-RULE-SOURCE-1, CHANGE-RULE-LINES-1 (a replaced rule
+keeps its line table) and CHANGE-RULE-HOLD-1 (an ended rule asks for the company
+of the write).
 
 - `posting_rule_source` (0558): the rule that made an entry, found by the one
   receipt of its own write. Only the posting step asks it. No login may run it.
@@ -54,10 +56,10 @@ proved, the record and its lines are held whole.
 ## Checks
 
 posting-rule-then goes the four roads on made-up record types, each up to the
-reversal, with a changed link, a followed link and a moved line among them.
-live-change-posting has the namesake in another company and the kernel's own
-check, program-app-do the app's login, live-read-s1 the papers that keep their
-calculation. Ten controls, one for each way it could fail without a word.
+reversal, with a changed link, a followed link, a moved line and a changed rate
+among them. live-change-posting has the namesake in another company and the
+kernel's own check, program-app-do the app's login, live-read-s1 the papers that
+keep their calculation. Ten controls, one for each way it could fail.
 
 ## Known and left open
 
@@ -67,9 +69,8 @@ calculation. Ten controls, one for each way it could fail without a word.
 - A customer's answer on a link (`contact_decide`) moves a record in the database
   and does not meet this guard once no rule is left on its type.
 - No test sends a connected app to a line of a posted record. Its login may not
-  run `posting_rule_holds`, which is older than this.
-- A stored amount that nobody posted stays as it was on a posted record, even if
-  the lines under it may change.
+  run `posting_rule_holds`, which is older.
+- An amount that nobody posted stays on a posted record though its lines change.
 
 ## Test it yourself
 

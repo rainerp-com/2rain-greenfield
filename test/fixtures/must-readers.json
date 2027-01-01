@@ -195,7 +195,7 @@
     "every": 2
   },
   "packages/canonical-model/src/config-blocks-flow.ts": {
-    "every": 4
+    "every": 2
   },
   "packages/canonical-model/src/config-blocks-found.ts": {
     "every": 1

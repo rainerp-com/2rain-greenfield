@@ -31,6 +31,11 @@
           "file": "test/postgres/posting-rule-then.test.ts",
           "name": "a calculation that ended",
           "expected": "the hours behind a posted cost changed after their calculation ended"
+        },
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a link that follows another one",
+          "expected": "the worker behind a posted cost followed the crew"
         }
       ]
     },
@@ -95,6 +100,11 @@
           "file": "test/postgres/posting-rule-then.test.ts",
           "name": "a calculation that ended",
           "expected": "the hours behind a posted cost changed after their calculation ended"
+        },
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a link that follows another one",
+          "expected": "the worker behind a posted cost followed the crew"
         }
       ]
     },
@@ -202,10 +212,10 @@
     },
     {
       "name": "posted-then-reverses",
-      "claim": "The reverse step is not held by the entry that it takes back.",
+      "claim": "The reverse step is not held by the entry that it takes back, whatever it works out again.",
       "file": "packages/postgres-provider/src/posting-rule-then.ts",
-      "original": "      if (rows.some(({ posted }) => posted)) return true;",
-      "replacement": "      if (rows.length) return true;",
+      "original": "    (write.reversing?.type === type &&",
+      "replacement": "    (write.reversing?.type !== write.reversing?.type &&",
       "test": {
         "files": ["test/postgres/posting-rule-then.test.ts"]
       },
@@ -214,6 +224,11 @@
           "file": "test/postgres/posting-rule-then.test.ts",
           "name": "a rule that is replaced",
           "expected": "the reverse step was held by the entry it takes back"
+        },
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a rate that changed before the reverse step",
+          "expected": "the reverse step was held by what it works out again"
         }
       ]
     }

@@ -744,14 +744,10 @@ function takenOver(design: unknown, source: string, goal: Json): Makes {
       readOver(expression),
     ),
     ...live(design, 'fields')
-      .filter(
-        (one) => target(one.entity) === source && one.presence === 'required',
-      )
+      .filter((one) => target(one.entity) === source && mustBeGiven(one))
       .map(({ fieldId }) => String(fieldId)),
     ...live(design, 'relations')
-      .filter(
-        (one) => target(one.sourceEntity) === source && one.required === true,
-      )
+      .filter((one) => target(one.sourceEntity) === source && mustBeGiven(one))
       .map(({ relationId }) => String(relationId)),
   ]);
   return {
@@ -1488,7 +1484,7 @@ function statedWorkflow(
     // `workflow-answers.ts`, `yes`: whoever gives it fills in what the act asks
     // for. A program may not (`workflow-compile.ts`).
     for (const { targetId } of rows(move, 'argumentFields'))
-      if (isMust(design, targetId))
+      if (isAsked(design, targetId))
         more.push({
           ...{ block: 'workflow run', where: OWN, otherwise: 'refuse' },
           says: `${nameOf(design, targetId)} has to be filled in beside “Say yes”, because ${name} asks for it`,

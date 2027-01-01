@@ -40,6 +40,13 @@ export interface WriteOfPosted {
   readonly prior: Readonly<Record<string, unknown>> | null;
   /** The company this write was let into, where it says one. */
   readonly company: string | null;
+  /** The document whose reverse step works this record out again. */
+  readonly reversing?: Document | undefined;
+}
+
+export interface Document {
+  readonly type: string;
+  readonly id: string;
 }
 
 interface Scope {
@@ -78,8 +85,6 @@ interface Over {
   /** The link by which the record belongs to what was posted; null: itself. */
   readonly link: StorageTargetPayloadV1['relations'][number] | null;
   readonly type: string;
-  readonly id: string;
-  readonly company: string | null;
   readonly then: Then | null;
 }
 
@@ -126,74 +131,50 @@ export async function changesWhatWasPosted(
   return null;
 }
 
-/**
- * Whether an entry stands over the record, so that what the platform works out
- * on it stays as it was posted. Only while the document is in the stage it was
- * posted in: its own reverse step has left that one before the kernel books the
- * reversal, and works its lines out again on the way.
- */
-export async function standsPosted(
-  client: Client,
-  scope: Scope,
-  storage: StorageTargetPayloadV1,
-  entity: StorageEntity,
-  write: WriteOfPosted,
-): Promise<boolean> {
-  for (const { type, id, company, then } of await standingOver(
-    client,
-    scope,
-    storage,
-    entity,
-    write,
-  )) {
-    const document = storage.entities.find(({ entityId }) => entityId === type);
-    for (const rule of (then?.rules ?? []) as readonly PostsInto[]) {
-      const stage = document?.columns.find(
-        ({ canonicalFieldId }) => canonicalFieldId === rule.stateFieldId,
-      )?.physicalName;
-      if (!document || stage === undefined) continue;
-      const owner = document.legalEntity?.column;
-      const { rows } = await client.query<{ posted: boolean }>(
-        `SELECT ${quote(stage)}::text = $2 AS posted
-           FROM north_star_module.${quote(document.physicalTableName)}
-          WHERE tenant_id = north_star_internal.trusted_tenant_id()
-            AND environment_id = north_star_internal.trusted_environment_id()
-            AND ${quote(document.recordIdentity.column)} = $1${
-              owner ? ` AND ($3::uuid IS NULL OR ${quote(owner)} = $3)` : ''
-            }`,
-        owner
-          ? [id, rule.post?.toStateId, company]
-          : [id, rule.post?.toStateId],
-      );
-      if (rows.some(({ posted }) => posted)) return true;
-    }
-  }
-  return false;
+/** Whether an entry stands over the record, so that what the platform works
+ * out on it stays as it was posted. */
+export const standsPosted = async (
+  ...asked: Parameters<typeof standingOver>
+): Promise<boolean> => (await standingOver(...asked)).length > 0;
+
+interface Move {
+  readonly stateFieldId?: string | undefined;
+  readonly fromStateId?: string | undefined;
 }
 
-interface PostsInto {
-  readonly sourceTypeId?: unknown;
-  readonly stateFieldId?: unknown;
-  readonly post?: { readonly toStateId?: unknown };
-}
-
-/** The kernel reverses, or refuses, a step out of the posted stage only under
- * a rule of this type that posts into the same stage. */
-function leavesUnbooked(
+/** Whether a rule posts into the stage this step leaves: then the kernel
+ * reverses what was posted right after it, or refuses the step. */
+export const reversedByKernel = (
   rules: readonly unknown[],
-  { type, then }: Over,
-  { stateFieldId, fromStateId }: WriteOfPosted,
-): boolean {
-  const posts = (rule: unknown) => {
-    const { sourceTypeId, stateFieldId: field, post } = rule as PostsInto;
+  type: string,
+  { stateFieldId, fromStateId }: Move,
+): boolean =>
+  rules.some((rule) => {
+    const {
+      sourceTypeId,
+      stateFieldId: field,
+      post,
+    } = rule as {
+      readonly sourceTypeId?: unknown;
+      readonly stateFieldId?: unknown;
+      readonly post?: { readonly toStateId?: unknown };
+    };
     return (
       sourceTypeId === type &&
       field === stateFieldId &&
       post?.toStateId === fromStateId
     );
-  };
-  return (!then || then.rules.some(posts)) && !rules.some(posts);
-}
+  });
+
+/** A step out of the posted stage that books nothing: the rule that posted
+ * is there no more, and no other one of this type posts into that stage. */
+const leavesUnbooked = (
+  rules: readonly unknown[],
+  { type, then }: Over,
+  move: Move,
+): boolean =>
+  (!then || reversedByKernel(then.rules, type, move)) &&
+  !reversedByKernel(rules, type, move);
 
 async function standingOver(
   client: Client,
@@ -259,6 +240,22 @@ async function standingOver(
       [...new Set(documents.map(({ id }) => id))],
     ],
   );
+  /** CHANGE-RULE-THEN-1: the kernel reverses the entry after this write, and
+   * reads no line for it. What the reverse step works out again is as free as
+   * that of a draft. The step itself holds what was posted, as under a rule in
+   * force, but for an entry that nobody can read: it could never be taken. */
+  const goesBack = (
+    type: string,
+    id: string,
+    link: Over['link'],
+    then: Then | null,
+  ): boolean =>
+    (write.reversing?.type === type &&
+      lower(write.reversing.id) === lower(id)) ||
+    (link === null &&
+      then === null &&
+      write.kind === 'transitionStateEffect' &&
+      reversedByKernel(scope.rules, type, write));
   const over: Over[] = [];
   for (const { type, id, link } of documents)
     for (const entry of standing) {
@@ -273,7 +270,8 @@ async function standingOver(
         (then
           ? linksHeld(then, entity.entityId).has(link.relationId)
           : link.ownership === 'parentScopedChild');
-      if (belongs) over.push({ link, type, id, company: stored.company, then });
+      if (belongs && !goesBack(type, id, link, then))
+        over.push({ link, type, then });
     }
   return over;
 }

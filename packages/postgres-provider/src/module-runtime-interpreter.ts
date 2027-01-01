@@ -202,7 +202,12 @@ import {
   requirePostingRuleUnlocked,
   ruleWorthWords,
 } from './posting-rule-step.js';
-import { changesWhatWasPosted, standsPosted } from './posting-rule-then.js';
+import {
+  changesWhatWasPosted,
+  reversedByKernel,
+  standsPosted,
+  type Document,
+} from './posting-rule-then.js';
 import { mergeFieldChanges, recordMoveAfter } from './record-move-after.js';
 import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import {
@@ -1258,6 +1263,9 @@ interface MutationInput {
   /** JOB-RIGHT-1: a line that reads its header, written again after the
    * header's own write was judged. Set only by `rederiveLine`. */
   rederived?: true;
+  /** CHANGE-RULE-THEN-1: the document whose reverse step works this line, or
+   * its own totals, out again. Set by the platform alone (`reversingBy`). */
+  reversing?: Document;
   /** SETS-1: the platform writes this line as a part of a set. Set only by
    * `#keepSetParts`; never parsed from a caller. */
   ofSet?: true;
@@ -14723,6 +14731,7 @@ async function refreshOwnTotals(
     input.editCompany ?? writerCompany(header, input),
     verifying,
     writeInvariants,
+    reversingBy(request, header, input.recordId),
   );
 }
 
@@ -14744,6 +14753,7 @@ async function refreshStoredTotals(
   company: string | null,
   verifying: boolean,
   writeInvariants: BoundWriteInvariants,
+  reversing: Pick<MutationInput, 'reversing'> = {},
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
     client,
@@ -14767,6 +14777,7 @@ async function refreshStoredTotals(
       patch: {},
       relations: {},
       systemInput: null,
+      ...reversing,
       ...(company ? { editCompany: company } : {}),
     },
     prior,
@@ -15065,8 +15076,24 @@ function askedOfEntries(
       ...(linkSet && { linkSet }),
       prior: prior?.values ?? null,
       company: input.editCompany ?? writerCompany(entity, input),
+      reversing: input.reversing,
     },
   ] as const;
+}
+
+/** CHANGE-RULE-THEN-1: this record, while a step takes it out of the stage it
+ * was posted in and the kernel reverses that right after. */
+function reversingBy(
+  { view, definition }: SemanticOperationExecutionRequest,
+  header: StorageEntity,
+  id: string,
+): { readonly reversing?: Document } {
+  const { effect } = definition;
+  return effect.kind === 'transitionStateEffect' &&
+    effect.entity.targetId === header.entityId &&
+    reversedByKernel(pinnedPostingRules(view).rules, header.entityId, effect)
+    ? { reversing: { type: header.entityId, id } }
+    : {};
 }
 
 /** CHANGE-RULE-THEN-1: by what the release that posted had frozen. */
@@ -16200,6 +16227,7 @@ async function rederiveHeaderLines(
           writeInvariants,
           true,
           written,
+          reversingBy(request, header, headerRecordId),
         )),
       );
     await settleHeldLines(client, storage, line, request, written);
@@ -16309,6 +16337,7 @@ async function rederiveLine(
   onHeader = true,
   /** Takes the written line; its caller settles its stock with the others'. */
   written?: MutationInput[],
+  reversing: Pick<MutationInput, 'reversing'> = {},
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
     client,
@@ -16327,6 +16356,7 @@ async function rederiveLine(
     relations: {},
     systemInput: null,
     rederived: true,
+    ...reversing,
     ...(company ? { editCompany: company } : {}),
   };
   const derived = await deriveStoredDecimals(

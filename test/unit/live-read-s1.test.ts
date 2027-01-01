@@ -807,6 +807,7 @@ test('a calculation that an issued or posted paper takes an amount from stays', 
     documentsReadIt(kept, {
       documentTaxes: [{ taxPointFieldId: field('amount') }],
     }),
+    'the day of the tax was let go',
   );
   // Through another formula, and through a saved calculation.
   assert.ok(

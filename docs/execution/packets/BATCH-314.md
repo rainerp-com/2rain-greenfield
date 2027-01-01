@@ -34,8 +34,9 @@ Where older records may lack a box that new ones must fill, the setup check asks
 it of each new record, and never takes it for certain of an older one.
 
 Two reads of the joined work at 4613e321e8 found four musts. Reads of the cures
-found four more at 3bb90a6b63 and three at dc2a5c98aa. Each is answered in
-CHANGE-RULE-THEN-1 or CHANGE-COUNT-5, and the last answers are read once more.
+found four more at 3bb90a6b63, three at dc2a5c98aa and two at 4d440489f8. Each is
+answered in CHANGE-RULE-THEN-1 or CHANGE-COUNT-5, and the last answers are read once
+more.
 
 ## Database and access
 

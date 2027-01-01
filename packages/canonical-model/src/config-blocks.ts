@@ -485,7 +485,9 @@ registerConfigBlock({
                   value: String(f.fieldId),
                   // RING-1: or a program says so, and then the form marks it.
                   must:
-                    (making ? mustBeGiven(f) : f.presence === 'required') ||
+                    (making || f.olderMayLack === 'whenEdited'
+                      ? mustBeGiven(f)
+                      : f.presence === 'required') ||
                     needed.has(String(f.fieldId)),
                 })),
               ...(links.get(entityId) ?? [])

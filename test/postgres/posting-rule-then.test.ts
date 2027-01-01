@@ -35,6 +35,7 @@ const CREW = entity('crew');
 const crewOf = id('relation', 'shift_crew');
 const LINES = entity('job_ticket_lines');
 const LINES_PARENT = id('relation', 'job_ticket_lines_parent');
+const DOER = id('relation', 'job_ticket_lines_doer');
 /** The sentence of this guard, not that of the one for the design in force. */
 const HELD =
   /This record is posted\. Take its reverse step before changing it\. \(“[^”]+” was read when it was posted\.\)/u;
@@ -94,6 +95,36 @@ const fromCrew: Json = {
 /** What the lines are worth to nobody's books: the ticket's "Undo" asks for
  * the surcharge that it is worked out from. */
 const estimatePatches: Json[] = [
+  // What the lines pay whoever did them, twice the rate.
+  { kind: 'addLink', entity: LINES, label: 'Doer', target: WORKER },
+  {
+    kind: 'addField',
+    entity: LINES,
+    field: { label: 'Pay', type: 'decimal', scale: 2 },
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: LINES,
+    value: {
+      kind: 'derived',
+      fieldId: jobTicketLine('pay'),
+      expression: {
+        kind: 'arithmetic',
+        operator: 'add',
+        left: {
+          kind: 'path',
+          relationIds: [DOER],
+          fieldId: id('field', 'worker_rate'),
+        },
+        right: {
+          kind: 'path',
+          relationIds: [DOER],
+          fieldId: id('field', 'worker_rate'),
+        },
+      },
+    },
+  },
   {
     kind: 'addField',
     entity: JOB_TICKET,
@@ -181,8 +212,8 @@ test('what a record was posted from is kept while its entry stands', (t) =>
             entity: JOB_TICKET,
             field: { label: 'Fee', type: 'decimal', scale: 2 },
           },
-          ...estimatePatches,
           ...shiftPatches,
+          ...estimatePatches,
           fromCrew,
           {
             kind: 'declareLinkLater',
@@ -240,8 +271,12 @@ test('what a record was posted from is kept while its entry stands', (t) =>
           [tenantId, environmentId, COMPANY, recordId],
         )
       ).rows.map(({ reason, amount }) => `${reason} ${amount}`);
+    const [ann, bea] = [
+      await a.add({ name: 'Ann', rate: '8' }, 'worker'),
+      await a.add({ name: 'Bea', rate: '9' }, 'worker'),
+    ];
     /** A ticket with lines of 10 and 20, and a fee of 7. */
-    const ticketed = async () => {
+    const ticketed = async (doer = ann) => {
       const ticket = randomUUID();
       assert.equal(
         await a.invoke('custom_job_ticket_create', {
@@ -269,18 +304,18 @@ test('what a record was posted from is kept while its entry stands', (t) =>
               [jobTicketLine('line_number')]: String(index + 1),
               [jobTicketLine('amount')]: amount,
             },
-            relations: { [LINES_PARENT]: ticket },
+            relations: { [LINES_PARENT]: ticket, [DOER]: doer },
           }),
           'saved',
         );
       }
-      const act = async (action: 'post' | 'undo') =>
+      /** With a new surcharge the step works its lines out again. */
+      const act = async (action: 'post' | 'undo', surcharge = '1') =>
         a.invoke(`custom_job_ticket_action_${action}`, {
           recordId: ticket,
           expectedRevision: (await a.read(ticket, 'job_ticket')).revision,
-          // A new surcharge, so that the step works its lines out again.
           ...(action === 'undo' && {
-            arguments: { [jobTicket('surcharge')]: '3' },
+            arguments: { [jobTicket('surcharge')]: surcharge },
           }),
         });
       const adjust = async (at = 0) =>
@@ -294,6 +329,28 @@ test('what a record was posted from is kept while its entry stands', (t) =>
     };
     const ofFee = endedTotalRule(jobTicket('fee'))[0] as Json;
     const ofTotal = endedTotalRule()[0] as Json;
+    /** One that posts each line by itself, and their sum against them. */
+    const ofEachLine = (local: string): Json => ({
+      ...ofTotal,
+      replace: true,
+      lineRelation: LINES_PARENT,
+      legs: [
+        {
+          legId: 'cost',
+          side: 'debit',
+          roleId: role('expense'),
+          scope: 'line',
+          amount: { kind: 'field', fieldId: jobTicketLine(local) },
+        },
+        {
+          legId: 'owed',
+          side: 'credit',
+          roleId: role('accrued_liability'),
+          scope: 'header',
+          amount: { kind: 'lineSum', fieldId: jobTicketLine(local) },
+        },
+      ],
+    });
 
     await t.test('a release without the rule', async () => {
       await a.ship(ofTotal, 'the first rule of the type');
@@ -416,7 +473,7 @@ test('what a record was posted from is kept while its entry stands', (t) =>
       );
       // Reversed and posted again, it is the new rule's as well.
       assert.equal(
-        await before.act('undo'),
+        await before.act('undo', '3'),
         'saved',
         'the reverse step was held by the entry it takes back',
       );
@@ -427,6 +484,35 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         'postingRule.post 700',
       ]);
       assert.equal(await before.adjust(), 'saved');
+    });
+
+    await t.test('a rate that changed before the reverse step', async () => {
+      const cy = await a.add({ name: 'Cy', rate: '8' }, 'worker');
+      await a.ship(ofEachLine('pay'), 'what each line pays');
+      const paid = await ticketed(cy);
+      assert.equal(await paid.act('post'), 'saved');
+      assert.deepEqual(await booked(paid.ticket), ['postingRule.post 3200']);
+      await a.ship(ofEachLine('amount'), 'the amount of each line instead');
+      // The worker is no part of the ticket, and what it was posted for stays.
+      assert.equal(await a.edit(cy, { rate: '9' }, 'worker'), 'saved');
+      const pay = async () =>
+        Number(
+          (await a.read(paid.lines[0]!, 'job_ticket_lines')).values[
+            jobTicketLine('pay')
+          ],
+        );
+      assert.equal(await pay(), 16);
+      assert.equal(
+        await paid.act('undo', '3'),
+        'saved',
+        'the reverse step was held by what it works out again',
+      );
+      assert.deepEqual(await booked(paid.ticket), [
+        'postingRule.post 3200',
+        'postingRule.reverse 3200',
+      ]);
+      // It is a draft again, with the amounts of today.
+      assert.equal(await pay(), 18);
     });
 
     const pressed = async (recordId: string, action: 'post' | 'undo') =>
@@ -474,10 +560,6 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         },
       );
     };
-    const [ann, bea] = [
-      await a.add({ name: 'Ann', rate: '8' }, 'worker'),
-      await a.add({ name: 'Bea', rate: '9' }, 'worker'),
-    ];
 
     await t.test('a link that follows another one', async () => {
       const led = async (lead: string) => {
