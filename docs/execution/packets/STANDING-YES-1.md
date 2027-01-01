@@ -1,6 +1,6 @@
 # STANDING-YES-1: a company's code acts by itself, where the owner said yes beforehand, up to a limit
 
-Status: BUILDING
+Status: BUILDING. STOPPED on the owner's word, 1 January 2027, 04:43Z, handed over. Nothing is half written. **Done:** slices 4 and 5 cured (332747ba24, d6c2a5667a, 0033889220), slice 3 as on `packet/STANDING-YES-1-SLICE-3` taken in. **Tested here, green:** `standing-yes-books`, `-costs`, `-wishes`, `-update` on this base; `-pays`, `-judge`, `standing-wish`, `standing-yes-reads` before BATCH-307-cure was merged (`-pays` was red once, a statement timeout on an overloaded machine, green when run again). **Not tested:** `-walls`, `-kept`, `bill-price`, `supplier-tax-cost`, `program-apps-signed`, `programs-signed`, `program-door`, `migrations`; build, type checks, lint, unit and architecture suites on this commit; `step-buttons` was ended by hand after 14 minutes, not known why; the controls `sy1-a-refund-is-no-bill`, `sy1-what-starts-when-it-is-paid`, `sy1-what-was-taken-is-what-is-done` were not seen red in this session. **Not read:** the cures of slices 4 and 5; they need a second read each, slice 4 for the money and for the rights.
 CI tier: pull request
 Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: money, stock, rights, once only, company separation. **RULE ZERO. Which blocks make this, and can a company build the same without us?** The list where workflows and apps ask, its two buttons, and one source more; a company places them itself.
 
