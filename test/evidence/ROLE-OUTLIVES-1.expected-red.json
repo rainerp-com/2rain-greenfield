@@ -11,18 +11,40 @@
       "test": {
         "files": ["test/postgres/role-outlives.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "the same program is back by a step back, and needs a new yes",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "another program under the same ID works with nothing of it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     },
     {
       "name": "role-outlives-is-listed",
       "claim": "The list shows an owner the role of a workflow that is not there any more.",
       "file": "db/migrations/0512_role_outlives.sql",
       "original": "AND (live.event_type IS NULL OR NOT north_star_internal",
-      "replacement": "AND (false OR NOT north_star_internal",
+      "replacement": "AND (live.event_type IS NULL AND signed.left_at IS NULL OR NOT north_star_internal",
       "test": {
         "files": ["test/postgres/role-outlives.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "taken off, the list shows its role",
+          "expected": "This workflow is not there any more"
+        },
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "taken off, and its role taken away by clicking",
+          "expected": "its role is: “Narrow robot”"
+        }
+      ]
     },
     {
       "name": "programs-role-nothing-beyond-the-approver",
@@ -47,7 +69,18 @@
       "test": {
         "files": ["test/postgres/programs-role-shared.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "without the mark it finds nothing",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "the mark in one role and the read in another do not add up",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     },
     {
       "name": "programs-role-shared-no-act",
