@@ -3172,24 +3172,39 @@ function rounds(
           'Let the workflow start when the record gets there.',
         );
       if (!act.makes) continue;
-      const asks = act.needs.flatMap(({ want, where, otherwise }) =>
-        want.kind === 'filled' &&
-        want.asked !== false &&
-        where.at === 'own' &&
-        otherwise === 'refuse' &&
-        !fillsIn(act, want.value)
-          ? [want.value]
-          : [],
-      );
       const said = run.fills?.find((one) => one.act === id);
-      // What it states is held at every run: a must that it does not state is
-      // never filled in there, and what it makes is refused every time.
-      const never = run.fills
-        ? asks.filter(
-            (one) =>
-              !said?.always.includes(one) && !said?.perhaps.includes(one),
-          )
-        : [];
+      const always = (value: string) => said?.always.includes(value);
+      const omitted = (value: string) =>
+        run.fills !== undefined &&
+        !always(value) &&
+        !said?.perhaps.includes(value);
+      const never: string[] = [];
+      const left: string[] = [];
+      const possible: string[] = [];
+      for (const {
+        want,
+        where,
+        otherwise,
+        sometimes,
+        whenAnyBlank,
+      } of act.needs) {
+        if (
+          want.kind !== 'filled' ||
+          want.asked === false ||
+          where.at !== 'own' ||
+          otherwise !== 'refuse' ||
+          fillsIn(act, want.value) ||
+          always(want.value)
+        )
+          continue;
+        // A default with every destination supplied never runs. One with an
+        // omitted destination always runs. Anything in between is uncertain.
+        if (whenAnyBlank?.every(always)) continue;
+        const required = !sometimes || whenAnyBlank?.some(omitted);
+        if (!required) possible.push(want.value);
+        else if (omitted(want.value)) never.push(want.value);
+        else left.push(want.value);
+      }
       if (never.length) {
         tell(
           'doesNotHold',
@@ -3199,16 +3214,17 @@ function rounds(
         );
         continue;
       }
-      const left = run.fills
-        ? asks.filter((one) => !said?.always.includes(one))
-        : asks;
-      if (left.length || act.needs.some(({ want }) => want.kind === 'holds'))
+      const missing = [
+        ...(left.length ? [`needs ${quoted(left)}`] : []),
+        ...(possible.length ? [`may need ${quoted(possible)}`] : []),
+      ];
+      if (missing.length || act.needs.some(({ want }) => want.kind === 'holds'))
         tell(
           'notKnown',
           'open',
-          `does “${act.label}”${left.length ? `, which needs ${quoted(left)}` : ''}. ${run.fills ? 'It states that it fills in the boxes, and not with what; whether the checks of the record take it is not followed.' : 'What it puts in stands in its own code.'}`,
+          `does “${act.label}”${missing.length ? `, which ${missing.join(' and ')}` : ''}. ${run.fills ? 'It states which boxes it fills in. The check cannot tell whether the record will accept those values.' : 'What it puts in stands in its own code.'}`,
           run.fills
-            ? 'Let it fill in the boxes every time; a check of the record is asked at every run.'
+            ? 'Have the workflow fill in each box whenever the record needs it.'
             : 'Let the workflow state what it fills in.',
         );
     }
