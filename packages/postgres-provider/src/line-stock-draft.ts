@@ -32,6 +32,7 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   LINE_STOCK_DELIVERED_WITH,
@@ -243,7 +244,7 @@ async function moveState(
 }
 
 /** What is on a shelf is told to who reads the items and what is there of them. */
-const STOCK_READS = ['item', 'posted_stock_balance'] as const;
+const STOCK_READS = [STOCK_PART.thing, STOCK_PART.lies];
 
 interface Drafted {
   readonly slipId: string;
@@ -960,8 +961,8 @@ async function draftTake(
         text: short,
         plain:
           'Something is short here. Nothing of it leaves until all of it is there, or less is taken.',
-        about: STOCK_READS.map((local) =>
-          binding.host.entity.replace(/:entity\..*$/u, `:entity.${local}`),
+        about: STOCK_READS.map((part) =>
+          part.in(binding.host.entity.split(':')[0]!),
         ),
       });
   }
