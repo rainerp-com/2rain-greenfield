@@ -10,14 +10,14 @@
 
 Status: CODE FINAL
 CI tier: pull request
-Lane 2026-12-31, `packet/CHANGE-ACT` from 0f28da3051, slice 3 of `CHANGE-1-design.md`. Migration 0548 and reader rung 427 are provisional: numbers at the join. No table, role, permission or dependency.
+Lane 2026-12-31, `packet/CHANGE-ACT` from 0f28da3051, slice 3 of `CHANGE-1-design.md`. Migration 0549 and reader rung 427 are provisional: numbers at the join. No table, role, permission or dependency.
 
 **RULE ZERO.** Which blocks make this? The lifecycle block and its check “filled in” (`textGiven`), both widened: to every kind of value and to links. Can a company build the same without us? Yes: the form in Customize or the assistant, on its own record types. No page, engine or door names a record type; the tests use invented ones.
 
 ## Built
 1. `extendLifecycle.asking` says all an action asks for from today, and `mustFill` what has to be filled in; empty takes it off. A field stays in `argumentFields`; that it is a must, and a link, stand among the action's checks. The value is stored in the press, then the checks look; the refusal names the box.
 2. A link is set through its own “May be changed later” operation, in one commit with the action or not at all.
-3. 0548: `under_way_kept` also takes back what waits where the action asks for, demands or looks at something else (`asks_otherwise`). What changed is worked out from the two stored designs. A step back does the same and is never refused.
+3. 0549: `under_way_kept` also takes back what waits where the action asks for, demands or looks at something else (`asks_otherwise`). What changed is worked out from the two stored designs. A step back does the same and is never refused.
 4. The page of an action that needs a yes asks for its values before it asks for the yes, and shows what was agreed to when it is pressed after. Before, the request went without them.
 
 ## Each door, pressed on PostgreSQL
@@ -46,7 +46,7 @@ Lane 2026-12-31, `packet/CHANGE-ACT` from 0f28da3051, slice 3 of `CHANGE-1-desig
 
 ## Controls (`test/evidence/CHANGE-ACT.expected-red.json`)
 All red as declared and restored here: `change-act-old-yes-goes`, `change-act-link-only-empty`, `change-act-asking-closed`.
-Repaired, since 0548 states their function again, red and restored: `under-way-kept`, `request-taken-back` of UPGRADE-REPAIR-1.
+Repaired, since 0549 states their function again, red and restored: `under-way-kept`, `request-taken-back` of UPGRADE-REPAIR-1.
 Deleted, outside the five areas and no longer fitting: `fg-reason-nobody-could-write`, `fg-reason-required`, `fg-reason-blank` of FORM-GAPS-1; their tests in `given-text` stand and pass.
 
 ## Gates, in this sandbox, no run on GitHub

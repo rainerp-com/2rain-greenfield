@@ -5,7 +5,7 @@
     {
       "name": "fill-saved-company",
       "claim": "Only the locked reviewed company row can prove a blank changed, even with an otherwise matching receipt.",
-      "file": "db/migrations/0551_older_fill.sql",
+      "file": "db/migrations/0552_older_fill.sql",
       "original": "IF at_row.rev IS DISTINCT FROM s.revision+1 OR at_row.archived OR at_row.same IS NOT TRUE",
       "replacement": "IF false",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "fill-saved-receipt",
       "claim": "A real edit cannot be credited against an unrelated invocation.",
-      "file": "db/migrations/0551_older_fill.sql",
+      "file": "db/migrations/0552_older_fill.sql",
       "original": "s.child_key,s.input_digest,invocation)",
       "replacement": "s.child_key,s.input_digest,r.invocation_id)",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "fill-saved-commit",
       "claim": "A transaction that took a reviewed row cannot commit without resolving it.",
-      "file": "db/migrations/0551_older_fill.sql",
+      "file": "db/migrations/0552_older_fill.sql",
       "original": "IF EXISTS (SELECT FROM platform.older_fill_runs j WHERE",
       "replacement": "IF false AND EXISTS (SELECT FROM platform.older_fill_runs j WHERE",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "fill-saved-order",
       "claim": "Only the approved next turn can be taken.",
-      "file": "db/migrations/0551_older_fill.sql",
+      "file": "db/migrations/0552_older_fill.sql",
       "original": "IF wanted IS DISTINCT FROM j.applied+j.skipped+1 OR j.active_xid IS NOT NULL",
       "replacement": "IF j.active_xid IS NOT NULL",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "fill-saved-blank",
       "claim": "An answer added without changing revision must be left alone.",
-      "file": "db/migrations/0551_older_fill.sql",
+      "file": "db/migrations/0552_older_fill.sql",
       "original": "IF at_row.rev<>s.revision OR at_row.archived OR NOT at_row.blank THEN",
       "replacement": "IF at_row.rev<>s.revision OR at_row.archived THEN",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "fill-saved-expiry",
       "claim": "An expired confirmation cannot be used to resume a run or read progress.",
-      "file": "db/migrations/0551_older_fill.sql",
+      "file": "db/migrations/0552_older_fill.sql",
       "original": "OR NOT EXISTS (SELECT FROM platform.confirmation_grant_read(j.grant_ref,j.tenant_id,j.environment_id,actor,NULL) g",
       "replacement": "OR false AND NOT EXISTS (SELECT FROM platform.confirmation_grant_read(j.grant_ref,j.tenant_id,j.environment_id,actor,NULL) g",
       "test": {

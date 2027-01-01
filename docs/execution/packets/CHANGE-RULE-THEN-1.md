@@ -33,18 +33,18 @@ record also covers CHANGE-RULE-SOURCE-1, CHANGE-RULE-LINES-1 (a replaced rule
 keeps its line table) and CHANGE-RULE-HOLD-1 (an ended rule asks for the company
 of the write).
 
-- `posting_rule_source` (0558): the rule that made an entry, found by the one
+- `posting_rule_source` (0559): the rule that made an entry, found by the one
   receipt of its own write. Only the posting step asks it. No login may run it.
-- `platform.posting_rule_step` (changed in place in 0558): an edit of a posted
+- `platform.posting_rule_step` (changed in place in 0559): an edit of a posted
   record is checked against that rule and no longer against today's. Its
   rights, its posting and its reversal are untouched.
-- `posting_rule_types` (0559): which record types a posting rule ever posted.
-- `posting_rule_standing` (0559): which entries stand for some records of one
+- `posting_rule_types` (0560): which record types a posting rule ever posted.
+- `posting_rule_standing` (0560): which entries stand for some records of one
   company, and under which release each was made.
-- `posting_rule_then` (0559): the rule, formulas and calculations of one
+- `posting_rule_then` (0560): the rule, formulas and calculations of one
   release, as far as they say what it read for one record type.
 
-Two logins may run the three functions of 0559: `north_star_module_runtime`, which
+Two logins may run the three functions of 0560: `north_star_module_runtime`, which
 saves records, and `north_star_program`, which saves what a connected app may do
 by itself. The app's login is refused without a live call, and sees only entries
 of the company of that call. `posting_rule_types` is wider: it tells that login

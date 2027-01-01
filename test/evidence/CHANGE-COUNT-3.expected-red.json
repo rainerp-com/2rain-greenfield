@@ -5,7 +5,7 @@
     {
       "name": "change-stock-half-back",
       "claim": "A partial return keeps the original line out until the whole quantity is back.",
-      "file": "db/migrations/0555_change_stock_work.sql",
+      "file": "db/migrations/0556_change_stock_work.sql",
       "original": "w.slip IS NULL AND coalesce(p.qty,0)<t.qty",
       "replacement": "w.slip IS NULL AND coalesce(p.qty,0)=0",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "change-stock-two-slips",
       "claim": "Two slips taking the same line are still one original line.",
-      "file": "db/migrations/0555_change_stock_work.sql",
+      "file": "db/migrations/0556_change_stock_work.sql",
       "original": "count(DISTINCT t.demand) FILTER",
       "replacement": "count(t.demand) FILTER",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "change-stock-whole",
       "claim": "A whole return after a partial one brings back everything remaining on that slip.",
-      "file": "db/migrations/0555_change_stock_work.sql",
+      "file": "db/migrations/0556_change_stock_work.sql",
       "original": "FILTER (WHERE w.slip IS NULL AND coalesce(p.qty,0)<t.qty)",
       "replacement": "FILTER (WHERE coalesce(p.qty,0)<t.qty)",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "change-stock-company",
       "claim": "A company with no slips still has a proven zero while another has stock out.",
-      "file": "db/migrations/0555_change_stock_work.sql",
+      "file": "db/migrations/0556_change_stock_work.sql",
       "original": "WHERE (s.tenant_id,s.environment_id,s.legal_entity_id)=($1,$2,$3)",
       "replacement": "WHERE (s.tenant_id,s.environment_id)=($1,$2)",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "change-stock-movement",
       "claim": "An altered slip quantity cannot replace the quantity in the posted movement.",
-      "file": "db/migrations/0555_change_stock_work.sql",
+      "file": "db/migrations/0556_change_stock_work.sql",
       "original": "OR i.item_id<>a.item OR i.qty<>a.qty",
       "replacement": "OR i.item_id<>a.item",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "change-stock-original",
       "claim": "A missing original record prevents a count even when its lines survive.",
-      "file": "db/migrations/0555_change_stock_work.sql",
+      "file": "db/migrations/0556_change_stock_work.sql",
       "original": "AND h.record_id IS NOT NULL AND a.record_id IS NOT NULL",
       "replacement": "AND a.record_id IS NOT NULL",
       "test": {

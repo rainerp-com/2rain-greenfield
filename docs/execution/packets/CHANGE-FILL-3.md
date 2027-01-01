@@ -8,7 +8,7 @@ A private demonstration host can confirm one reviewed answer and keep an opaque 
 ## What is kept
 
 - A review stays in memory until an explicit confirmation. The existing approval issuer binds one start to the scoped question, reader list, ordered record IDs, revisions, child request keys and input digests. It uses the existing one-hour expiry. No renewal, shared queue, worker, customer route, sign-in change or new role is enabled.
-- Migration 0551 (0514 on the original branch) adds two tenant-scoped tables. Only the existing runtime login receives execution of `older_fill_start`, `older_fill_take` and `older_fill_mark`. Internal helpers remain private. There is no direct login access to the tables. A digest in the approval reference cannot stand in for the original secret.
+- Migration 0552 (0514 on the original branch) adds two tenant-scoped tables. Only the existing runtime login receives execution of `older_fill_start`, `older_fill_take` and `older_fill_mark`. Internal helpers remain private. There is no direct login access to the tables. A digest in the approval reference cannot stand in for the original secret.
 - Temporary rows hold approved IDs and revisions, digests and the progress of individual edits. They do not hold the answer, labels, prior values or a usable ticket. The existing sweep removes this temporary state with the confirmation after its retention period. Ordinary business history and receipts remain.
 
 ## Proof of each edit

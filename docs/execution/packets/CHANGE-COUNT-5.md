@@ -18,11 +18,11 @@ Two counts of CHANGE-COUNT-4 and CHANGE-COUNT-5. They read the design of the
 release in force and name no record type, page or trade. The order link of a
 held piece may lead to lines of any type.
 
-- `change_prepared_binding` (0556): which price rules and which paper belong
+- `change_prepared_binding` (0557): which price rules and which paper belong
   to one button, in one release. No login may run it.
-- `change_prepared_work` (0556): how many prepared papers stand in one
+- `change_prepared_work` (0557): how many prepared papers stand in one
   company. No login may run it.
-- `change_reserved_work` (0557): how many holds of goods one record type has in
+- `change_reserved_work` (0558): how many holds of goods one record type has in
   one company, each with the move that made it and the balance that is left.
   No login may run it.
 

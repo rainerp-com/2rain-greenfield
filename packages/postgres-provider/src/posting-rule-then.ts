@@ -14,7 +14,7 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
  * ended. Each of them let a line, a quantity or a price change under an entry
  * that still stood, with no refusal and nothing in the books.
  *
- * The release that posted says what was frozen (migration 0559), by the same
+ * The release that posted says what was frozen (migration 0560), by the same
  * two derivations as the release in force (`frozenValueIds`,
  * `postedAmountRules`). It holds a record only while that entry stands: after
  * the reverse step today's design decides, and what today's rule posts again

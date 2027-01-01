@@ -5,7 +5,7 @@
     {
       "name": "join-closed-alone-database",
       "claim": "A part of a change that waits for a review of its own goes through the database of the real sign-in neither in a set nor alone (permissions).",
-      "file": "db/migrations/0549_musts_kept.sql",
+      "file": "db/migrations/0550_musts_kept.sql",
       "original": "      THEN NOT north_star_internal.staff_member_closed_part(change)\n",
       "replacement": "      THEN true\n",
       "test": {

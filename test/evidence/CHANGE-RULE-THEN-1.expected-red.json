@@ -42,7 +42,7 @@
     {
       "name": "posted-then-stands",
       "claim": "Only an entry that still stands holds its record: after the reverse step it is free.",
-      "file": "db/migrations/0559_posting_rule_then.sql",
+      "file": "db/migrations/0560_posting_rule_then.sql",
       "original": "   WHERE held.reason_code='postingRule.post'\n     AND",
       "replacement": "   WHERE",
       "test": {
@@ -111,7 +111,7 @@
     {
       "name": "posted-then-company",
       "claim": "An entry of one company holds nothing of a record with the same ID in another.",
-      "file": "db/migrations/0559_posting_rule_then.sql",
+      "file": "db/migrations/0560_posting_rule_then.sql",
       "original": "         AND (posting_rule_standing.company IS NULL OR c.company_id=posting_rule_standing.company)",
       "replacement": "         AND (posting_rule_standing.company IS NULL OR posting_rule_standing.company IS NOT NULL)",
       "test": {

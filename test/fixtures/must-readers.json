@@ -156,7 +156,7 @@
   "db/migrations/0498_standing_yes.sql": {
     "own": 2
   },
-  "db/migrations/0551_older_fill.sql": {
+  "db/migrations/0552_older_fill.sql": {
     "stored": 2
   },
   "packages/canonical-model/src/approval-lines.ts": {

@@ -859,7 +859,7 @@ const PINNED_UNCLASSIFIED = [
   'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
   // CHANGE-ACT: a row of the live text of `staff_member_closed_part`, put in place by its migration.
   'change-act-asking-closed',
-  // 0552 changes the standing staff_live_needs and staff_live_holds in place.
+  // 0553 changes the standing staff_live_needs and staff_live_holds in place.
   'change-value-actions',
   'change-value-global',
   'change-value-mixed',
@@ -892,7 +892,7 @@ const PINNED_UNCLASSIFIED = [
   'intercompany-binding-storage-own-company', // unnamed FOREIGN KEY (0185 ledger_intercompany_accounts; no later migration drops or replaces it)
   'intercompany-explicit-only', // DO-block UPDATE (0201 intercompany engine grant rows explicit-only; nothing later rewrites them)
   'issued-into-books-that-began', // DO-block clause (0521, put into open_item_post_account_plan; read by hand: nothing later restates it)
-  'join-closed-alone-database', // DO block (0549, the two lines it puts into staff_change_admitted; run red, nothing later restates it)
+  'join-closed-alone-database', // DO block (0550, the two lines it puts into staff_change_admitted; run red, nothing later restates it)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)

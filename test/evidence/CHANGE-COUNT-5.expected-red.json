@@ -5,7 +5,7 @@
     {
       "name": "change-reserved-owner",
       "claim": "A record and line with the same IDs in another type do not inherit the original hold.",
-      "file": "db/migrations/0557_change_reserved_work.sql",
+      "file": "db/migrations/0558_change_reserved_work.sql",
       "original": "count(*) FILTER (WHERE w.record_type=$7)",
       "replacement": "count(*)",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "change-reserved-move",
       "claim": "A live reservation must still name the record which placed it.",
-      "file": "db/migrations/0557_change_reserved_work.sql",
+      "file": "db/migrations/0558_change_reserved_work.sql",
       "original": "AND d.record_id=a.held AND d.invocation_outcome='SUCCEEDED'",
       "replacement": "AND d.invocation_outcome='SUCCEEDED'",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "change-reserved-line",
       "claim": "The line must still belong to the holder even when parts, place and quantity are identical.",
-      "file": "db/migrations/0557_change_reserved_work.sql",
+      "file": "db/migrations/0558_change_reserved_work.sql",
       "original": "AND l.%14$I=h.record_id",
       "replacement": "AND l.%14$I IS NOT NULL",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "change-reserved-remaining",
       "claim": "An active hold and the stored remaining quantity must agree exactly.",
-      "file": "db/migrations/0557_change_reserved_work.sql",
+      "file": "db/migrations/0558_change_reserved_work.sql",
       "original": "AND r.qty>0 AND r.qty=b.remaining AND r.unit=b.unit",
       "replacement": "AND r.qty>0 AND b.remaining>0 AND r.unit=b.unit",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "change-reserved-released",
       "claim": "The company's posted slip closes its released hold.",
-      "file": "db/migrations/0557_change_reserved_work.sql",
+      "file": "db/migrations/0558_change_reserved_work.sql",
       "original": "AND (r.state IS DISTINCT FROM $5 OR b.remaining IS DISTINCT FROM 0)",
       "replacement": "AND true",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "change-reserved-company",
       "claim": "A company with no live holds has its own zero even when a different company holds the same item.",
-      "file": "db/migrations/0557_change_reserved_work.sql",
+      "file": "db/migrations/0558_change_reserved_work.sql",
       "original": "WHERE (r.tenant_id,r.environment_id,r.legal_entity_id)=($1,$2,$3)",
       "replacement": "WHERE (r.tenant_id,r.environment_id)=($1,$2)",
       "test": {

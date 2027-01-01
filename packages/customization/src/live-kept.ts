@@ -110,7 +110,7 @@ export function keptAsPromised(
 
 /** CHANGE-RULE-THEN-1. An issued paper and a posted document keep what their
  * amounts were worked out from, and only the calculation says what that is.
- * (What a posting rule booked is held by the release that booked it, 0559.)
+ * (What a posting rule booked is held by the release that booked it, 0560.)
  * So a calculation behind such an amount stays, also where another
  * calculation stands between the two. */
 export function documentsReadIt(kept: KeptAtEnd, next: Json): boolean {

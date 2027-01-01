@@ -1,5 +1,5 @@
 -- CHANGE-RULE-THEN-1. What a record was posted from stays as it was for as
--- long as its entry stands, whatever the design says since. 0558 checks the
+-- long as its entry stands, whatever the design says since. 0559 checks the
 -- amounts of an edit that reaches the kernel. It cannot see a line, a price
 -- or a quantity that today's rule does not read any more: after a rule was
 -- replaced, after a step back to a release with another rule or none, or
@@ -41,7 +41,7 @@ GRANT EXECUTE ON FUNCTION north_star_internal.posting_rule_types() TO north_star
 
 -- The entries that stand for these records, one row for each rule that holds
 -- one, and the release each was posted under. "Stands" is the rule of
--- posting_rule_last_entry (0210). The release is found as in 0558: by the
+-- posting_rule_last_entry (0210). The release is found as in 0559: by the
 -- one receipt of the writing transaction. NULL: it cannot be proved, and the
 -- caller holds the record whole. An entry of this same transaction was made
 -- under the release in force and has no receipt yet, so it is left to the

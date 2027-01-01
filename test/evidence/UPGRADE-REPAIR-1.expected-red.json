@@ -5,7 +5,7 @@
     {
       "name": "under-way-kept",
       "claim": "No design that a company never had live goes live while somebody is on a clock, or has a booking, that could not be ended in it (bookings, permissions).",
-      "file": "db/migrations/0548_asks_otherwise.sql",
+      "file": "db/migrations/0549_asks_otherwise.sql",
       "original": "  IF stranded IS NOT NULL THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
       "replacement": "  IF false THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "request-taken-back",
       "claim": "A go-live without an approval takes back its open requests, of any generation, so that none stays open that nobody can answer (permissions).",
-      "file": "db/migrations/0548_asks_otherwise.sql",
+      "file": "db/migrations/0549_asks_otherwise.sql",
       "original": "       AND a.operation_id<>ALL(asks);\n",
       "replacement": "       AND false;\n",
       "test": {

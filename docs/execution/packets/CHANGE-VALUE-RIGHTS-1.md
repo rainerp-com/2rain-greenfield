@@ -11,7 +11,7 @@ When a saved calculation ends, people can type into that field again. The person
 
 The database compares the earlier and resulting designs. For a surviving field whose calculation is gone, check all active create and update operations on the same record type. A missing writer, moved field, retired permission or mismatched resource prevents the change. Any rights needed for other changes still apply at the same time.
 
-Migration 0552 in this batch (0516 on the original branch) keeps the two existing private staff checks and their grants. A separate flag requests a grant across all companies. Existing shared-name grants keep their earlier meaning. The worker change and final schema snapshots belong to the joined release. This work enables no login or permission.
+Migration 0553 in this batch (0516 on the original branch) keeps the two existing private staff checks and their grants. A separate flag requests a grant across all companies. Existing shared-name grants keep their earlier meaning. The worker change and final schema snapshots belong to the joined release. This work enables no login or permission.
 
 ## Proof
 
