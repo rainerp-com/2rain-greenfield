@@ -61,6 +61,8 @@ interface LineStockOptions {
   hold?: { on: string[]; releaseOn?: string[] };
   /** APPROVAL-COMPOSES-1: changes shipped after the host, before line stock. */
   before?: readonly unknown[];
+  /** PARTS-1: a release that has all of it from the start: nothing is shipped. */
+  release?: unknown;
   /** SETS-1: false where a test brings a record type of its own. */
   host?: false;
   /** APPROVAL-COMPOSES-1: more keys on the line-stock member. */
@@ -84,6 +86,9 @@ export async function prepareLineStockWorld(
     databaseUrl,
     tenantSlug: slug,
     port: options.port ?? 0,
+    ...(options.release !== undefined && {
+      compiledApplication: options.release,
+    }),
     ...(options.documents && { documentDemoScanner: true }),
   });
   return closingOnFailure(
@@ -92,6 +97,9 @@ export async function prepareLineStockWorld(
       const opened = await openCustomizeService({
         databaseUrl,
         tenantSlug: slug,
+        ...(options.release !== undefined && {
+          compiledApplication: options.release,
+        }),
       });
       return closingOnFailure(
         () => opened.close(),
@@ -131,10 +139,11 @@ async function furnishLineStockWorld(
     assert.equal(activated.status, 'activated', JSON.stringify(activated));
     return drafted;
   };
-  if (options.host ?? true) await ship(hostChange());
+  const made = options.release !== undefined;
+  if (!made && (options.host ?? true)) await ship(hostChange());
   for (const change of options.before ?? []) await ship(change);
   // BOM-5 reads the repair order without taking stock on it.
-  if (options.lineStock ?? true)
+  if (!made && (options.lineStock ?? true))
     await ship(
       lineStockMember(
         { noun: 'parts' },

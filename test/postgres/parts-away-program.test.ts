@@ -1,0 +1,249 @@
+// postgres-suite: postgres-653 (estimate 150 s)
+/**
+ * PARTS-1, slice 2: a program from outside at the real door, on a record type that
+ * no code names, with the parts there and with them away: what it sends, what it is
+ * told, what it reads; and the database itself, which refuses a box that is away when
+ * the program that answers forgets to.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  authoredWith,
+  baseAuthored,
+} from '../helpers/change-history-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { fixed, kitePart, without } from '../helpers/parts-away-world.js';
+import { NS, ZIBBETS } from '../helpers/program-door-world.js';
+import {
+  field,
+  TYPES,
+  withSignedApp,
+  ZIBBET,
+} from '../helpers/signed-app-world.js';
+
+const GALE = `${NS}option.custom_zibbet_wind_gale`;
+const act = (name: string) => `${NS}operation.custom_zibbet_${name}`;
+const right = (name: string) => `${NS}permission.custom_zibbet_${name}`;
+/** A box with a filler, one without, an answer. */
+const PARTS = [
+  kitePart('Weights', {
+    boxes: () => [
+      { fieldId: field('weight'), fill: fixed('1') },
+      { fieldId: field('rate') },
+    ],
+  }),
+  kitePart('Gales', {
+    choices: () => [{ fieldId: field('wind'), optionId: GALE }],
+  }),
+];
+const design = {
+  ...authoredWith([
+    ...TYPES.patches,
+    {
+      kind: 'addField',
+      entity: ZIBBET,
+      field: { label: 'Wind', type: 'choice', options: ['Calm', 'Gale'] },
+    },
+    // An app makes alone only what is still a draft.
+    {
+      kind: 'declareLifecycle',
+      entity: ZIBBET,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Done' }],
+      transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+    },
+  ]),
+  package: baseAuthored().package,
+};
+const releaseOf = (away: boolean) =>
+  rentalApplication(
+    (away ? without(design, ...PARTS) : design) as never,
+    customPermissionBindings(design),
+  );
+
+for (const away of [false, true])
+  test(
+    `an app, with the parts ${away ? 'away' : 'there'}`,
+    { timeout: 600_000 },
+    async () => {
+      await withSignedApp(
+        [
+          {
+            kind: 'saveStaffRole',
+            role: {
+              roleKey: 'yard-app',
+              label: 'Yard app',
+              applicationPermissions: ['create', 'read', 'update'].map(right),
+              choices: ['app', 'appAlone'],
+            },
+          },
+        ],
+        async (app) => {
+          if ((await app.choose()) === 'needsPasskey') await app.sign();
+          const table = await app.tableOf('custom_zibbet');
+          const column = (name: string) =>
+            physicalNameFor('column', field(name));
+          const stored = async (id: string) => {
+            const { rows } = await app.pool.query<Record<string, unknown>>(
+              `SELECT ${column('weight')}::float AS weight, ${column('rate')}::float AS rate, ${column('wind')} AS wind FROM ${table} WHERE record_id=$1`,
+              [id],
+            );
+            const { weight, rate, wind } = rows[0]!;
+            return [weight, rate, wind];
+          };
+          const count = async () =>
+            (
+              await app.pool.query<{ n: number }>(
+                `SELECT count(*)::int AS n FROM ${table}`,
+              )
+            ).rows[0]!.n;
+          const send = async (
+            values: Record<string, unknown>,
+            asked: object = { act: act('create') },
+            path = 'do',
+          ) => {
+            await app.forgetCalls();
+            return app.call(
+              app.connection,
+              app.key,
+              { ...asked, key: randomUUID(), values },
+              { path },
+            );
+          };
+          const named = (name: string, more: Record<string, unknown> = {}) => ({
+            [field('name')]: name,
+            ...more,
+          });
+          const read = async () => {
+            await app.forgetCalls();
+            return JSON.stringify(
+              (await app.call(app.connection, app.key, { list: ZIBBETS })).body,
+            );
+          };
+          const everything = {
+            [field('weight')]: '7',
+            [field('rate')]: '3',
+            [field('wind')]: GALE,
+          };
+          if (!away) {
+            const made = await send(named('Alder', everything));
+            assert.equal(made.status, 200, JSON.stringify(made.body));
+            assert.deepEqual(await stored(made.body.record!), [7, 3, GALE]);
+            assert.ok((await read()).includes(field('weight')));
+            return;
+          }
+
+          const quiet = await send(named('Birch'));
+          assert.equal(quiet.status, 200, JSON.stringify(quiet.body));
+          const old = quiet.body.record!;
+          assert.deepEqual(await stored(old), [1, null, null]);
+          // The filler itself is taken without a word.
+          const same = await send(
+            named('Cedar', { [field('weight')]: '1.00' }),
+          );
+          assert.equal(same.status, 200, JSON.stringify(same.body));
+          assert.deepEqual(await stored(same.body.record!), [1, null, null]);
+
+          // As it lay there from before; what an edit would write over.
+          await app.pool.query(
+            `UPDATE ${table} SET ${column('weight')}=12.5, ${column('wind')}=$2 WHERE record_id=$1`,
+            [old, GALE],
+          );
+          const before = await count();
+          const edits = { act: act('update'), record: old, revision: 1 };
+          for (const [values, asked, name, part, sent] of [
+            [{ [field('weight')]: '7' }, null, 'Weight', 'Weights', 'weight'],
+            [{ [field('rate')]: '3' }, null, 'Rate', 'Weights', 'rate'],
+            [{ [field('wind')]: GALE }, null, 'Gale', 'Gales', 'wind'],
+            [{ [field('weight')]: '1' }, edits, 'Weight', 'Weights', 'weight'],
+            [{ [field('wind')]: GALE }, edits, 'Gale', 'Gales', 'wind'],
+          ] as const)
+            for (const path of ['do', 'ask']) {
+              const told = await send(
+                asked ? values : named('Dogwood', values),
+                asked ?? undefined,
+                path,
+              );
+              assert.equal(told.status, 422, JSON.stringify(told.body));
+              assert.deepEqual(told.body, {
+                error: `“${name}” belongs to “${part}”, which this company does not have.`,
+                field: field(sent),
+              });
+            }
+          assert.equal(await count(), before);
+          assert.deepEqual(await stored(old), [12.5, null, GALE]);
+          const renamed = await send(named('Birch again'), edits);
+          assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+          assert.deepEqual(await stored(old), [12.5, null, GALE]);
+
+          const told = await read();
+          assert.ok(told.includes('Birch again'), told);
+          for (const gone of [field('weight'), field('rate'), '12.5'])
+            assert.ok(!told.includes(gone), `${gone}: ${told}`);
+
+          // The login that writes for an app asks the database, which has a list of
+          // its own: nothing of a part that is away is on it, but a filler on what
+          // is new. So it refuses too, should the program that answers forget.
+          const past = async (
+            name: 'create' | 'update',
+            record: string,
+            revision: number | null,
+            given: Record<string, unknown>,
+          ) => {
+            await app.forgetCalls();
+            const held = await app.taken({
+              connection: app.connection,
+              company: app.company,
+              key: app.key,
+              principal: app.principal,
+            });
+            const live = (
+              await app.pool.query<{ p: string; r: string; f: string }>(
+                'SELECT pointer_id AS p, release_id AS r, fence::text AS f FROM platform.active_release_pointers',
+              )
+            ).rows[0]!;
+            try {
+              return await withTrustedRequestTransaction(
+                app.pools.program,
+                await app.contextOf(held),
+                async (client) => {
+                  await client.query(
+                    'SELECT platform.program_act_open($1,$2,$3,$4,$5)',
+                    [act(name), randomUUID(), live.p, live.r, live.f],
+                  );
+                  await client.query(
+                    'SELECT platform.program_act_write($1,$2,$3)',
+                    [record, revision, JSON.stringify(given)],
+                  );
+                },
+              );
+            } finally {
+              await app.close(held);
+            }
+          };
+          await assert.rejects(
+            past(
+              'create',
+              randomUUID(),
+              null,
+              named('Elm', { [field('rate')]: '3' }),
+            ),
+            /program\.beyondTheAct/u,
+          );
+          for (const sent of ['weight', 'rate'])
+            await assert.rejects(
+              past('update', old, 2, { [field(sent)]: '1' }),
+              /program\.beyondTheAct/u,
+            );
+          assert.equal(await count(), before);
+          assert.deepEqual(await stored(old), [12.5, null, GALE]);
+        },
+        releaseOf(away),
+      );
+    },
+  );

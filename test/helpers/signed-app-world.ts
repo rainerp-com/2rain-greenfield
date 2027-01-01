@@ -128,8 +128,7 @@ async function open(
   ).rows[0]!.p;
   await world.create('custom_zibbet', {
     name: 'Alder',
-    weight: '12.5',
-    rate: '70',
+    ...(!there && { weight: '12.5', rate: '70' }),
   });
   await world.quillon('Birch');
 

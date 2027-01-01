@@ -334,9 +334,9 @@ test(
           );
           const copied = await copy(older.recordId, 'custom_kite_stand');
           const other = (await row(
-          STAND,
-          /"recordId":"([0-9a-f-]{36})"/u.exec(copied)![1]!,
-        ))!;
+            STAND,
+            /"recordId":"([0-9a-f-]{36})"/u.exec(copied)![1]!,
+          ))!;
           assert.equal(other[column(box('wind'))], gale, copied);
           assert.equal(other[column(box('care'))], 'Keep dry');
           assert.equal(other[maker], osprey);

@@ -157,9 +157,9 @@ export function threeReleases(design: Json) {
   return { whole, away, back };
 }
 /** The company whose parts were away from the start. */
-export const awayFromTheStart = (design: Json) =>
+export const awayFromTheStart = (design: Json, parts = [TIPS, GALES]) =>
   rentalApplication(
-    without(design, ...ALL) as never,
+    without(design, ...parts) as never,
     customPermissionBindings(design),
   );
 
