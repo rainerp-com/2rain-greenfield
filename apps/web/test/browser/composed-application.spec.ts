@@ -1028,8 +1028,9 @@ async function inventoryNavigationJourney(
   // I-M8(a)) and invoices (ruling C) beside its orders, Purchasing its
   // expected receipts (PURCHASING-PARITY), approvals/settings (APPROVALS) and
   // bills (PAYABLES) beside its orders, Inventory Catalog's Buying worklist and
-  // Stock by item (REPLENISHMENT) and Catalog its tax codes (ruling B) and
-  // price lists (SALES-EXTRAS) beside its items.
+  // Stock by item (REPLENISHMENT) and Catalog its price lists (SALES-EXTRAS)
+  // beside its items. The built-in list of tax codes (ruling B) has no record
+  // here, now that trial records stand in a place of their own, so it is left out.
   // LOOK-1 round 2: Today heads the work queues, so Stock does not repeat
   // it; Stock lists its day-to-day destinations and keeps the occasional ones
   // under its own Other; Companies are Contacts and Inventory value is Stock.
@@ -1051,7 +1052,6 @@ async function inventoryNavigationJourney(
     'Contact roles',
     'Items',
     'Price lists',
-    'Tax codes',
     'Locations',
     // DOCUMENT-POSTING: Books' Journal drafts, a one-destination group.
     'Books',

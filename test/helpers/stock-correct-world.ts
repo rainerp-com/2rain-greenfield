@@ -38,6 +38,7 @@ import {
 } from './engine-press.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import type { withOrderEntryFixture } from './order-entry-fixture.js';
+import { withoutElement, withoutTags } from './visible-text.js';
 
 export const WALKS = 'custom_seed_walks';
 export type Way = 'addStock' | 'takeOffStock';
@@ -314,9 +315,7 @@ export async function whileItWaits<T>(
 
 /** A page in words: no marks, and what they stand for. */
 const plain = (html: string) =>
-  html
-    .replace(/<(script|style)\b.*?<\/\1>/gsu, '')
-    .replace(/<[^>]*>/gu, '')
+  withoutTags(withoutElement(withoutElement(html, 'style', ''), 'script', ''))
     .replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'")
     .replaceAll('&lt;', '<')

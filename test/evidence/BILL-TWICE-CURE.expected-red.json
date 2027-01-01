@@ -158,8 +158,48 @@
       "kills": [
         {
           "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "the right bill goes on, is told of the older one first, and the history keeps it",
+          "expected": "for 10 EA has it already"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "a request that names a bill of the books as an older one is refused by that bill",
+          "expected": "for 10 EA has it already"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill that comes in by the act for open bills is refused by name too",
+          "expected": "BILL-TWICE-CURE old: a bill that comes in is not asked"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "the other half, where the older bill says pcs",
+          "expected": "for 5 pcs has it already"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "two people at once: one new bill stands",
+          "expected": "for 10 EA has it already"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill that was in nobody’s way when this one was read is read first",
+          "expected": "The input did not match the regular expression /Look at this bill again, then issue it"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
           "name": "an older bill of a type that was not booked yet is told and passed too",
           "expected": "BILL-TWICE-CURE undeclared: the right bill has no way on"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill that is paid is told and passed too",
+          "expected": "for 10 EA has it already"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "once the older bill can be made void, the new one is refused and the advice works",
+          "expected": "for 10 EA has it already"
         }
       ]
     },

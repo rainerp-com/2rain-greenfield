@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 
 import type { PageAnswer } from './engine-press.js';
-import { visibleText } from './visible-text.js';
+import { visibleText, withoutElement } from './visible-text.js';
 
 export type Visit = (
   path: string,
@@ -22,9 +22,10 @@ const plain = (value: string) =>
 /** What a page says, without its scripts. */
 export const pageSays = (html: string, most = 4000) =>
   visibleText(
-    (/<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html)
-      .replaceAll(/<script[\s\S]*?<\/script>/gu, ' ')
-      .replaceAll('<', ' <'),
+    withoutElement(
+      /<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html,
+      'script',
+    ).replaceAll('<', ' <'),
   )
     .replaceAll(/\s+/gu, ' ')
     .trim()
@@ -77,7 +78,7 @@ export const optionsOf = (html: string, name: string) =>
     [
       ...(
         new RegExp(
-          `<select[^>]* name="${name.replaceAll('.', '\\.')}"[^>]*>([\\s\\S]*?)</select>`,
+          `<select[^>]* name="${name.replaceAll(/[\\^$.*+?()[\]{}|]/gu, '\\$&')}"[^>]*>([\\s\\S]*?)</select>`,
           'u',
         ).exec(html)?.[1] ?? ''
       ).matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</gu),

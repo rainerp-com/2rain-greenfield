@@ -69,3 +69,13 @@ a part put away and brought back ran alongside the staff examples. All 84
 passed. Kept the ledger examples that need a database separate from the
 unit tests. The seven document previews retain their rendered pages and
 pin the reviewed form script.
+
+The first whole run, 53201062355 at e387eb2664, was red in 22 tests. All but
+one of their causes lie in the tests. Since 0523 a version is tried in a place
+of its own, so tests that read any row of a table met the trial's rows, or missed
+what the check used to leave behind. They now name the company's own place. Since
+0521 a bill from before the books can be made void, so the cases of a bill that
+cannot be are set up as a type without a rule. The list of 5,000 older papers
+passed its time once and passed when repeated. Nothing in the product changed.
+Runs 53204708216 and 53210085319 show most of the cured files green; the last three
+passed on a cloud computer and are in the next whole run.

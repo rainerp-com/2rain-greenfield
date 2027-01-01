@@ -20,6 +20,7 @@ import {
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { worldOver } from '../agent/agent-world.js';
+import { ANSWERS_SHUT } from '../helpers/answers-signed-world.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import {
   answersOf,
@@ -231,7 +232,9 @@ test('answers stand through two people, two starts, a change of the company and 
         'Marked',
         'a start wrote over the questions that stand there',
       );
-      // Where nobody can answer, as with staff accounts, nothing is worked out.
+      // Where nobody can answer, as with staff accounts before the answers were
+      // opened to them (0525), nothing is worked out.
+      await pool.query(ANSWERS_SHUT);
       const staff = async (sql: string) => {
         const client = await pool.connect();
         try {
@@ -245,7 +248,7 @@ test('answers stand through two people, two starts, a change of the company and 
       };
       await staff(
         `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
-         SELECT tenant_id,id,gen_random_uuid(),sha256('x'),'A person','attended','active' FROM platform.environments WHERE tenant_id<>$1`,
+         SELECT tenant_id,id,gen_random_uuid(),sha256('x'),'A person','attended','active' FROM platform.environments WHERE tenant_id<>$1 AND trial_of IS NULL`,
       );
       await inBrewery(`diagnostic-'asks'`);
       await boot(at('brewery', next));
@@ -254,6 +257,13 @@ test('answers stand through two people, two starts, a change of the company and 
         null,
         'questions were worked out that nobody can answer',
       );
+      for (const table of ['customization_upgrades', 'release_approvals'])
+        await pool.query(
+          `DROP TRIGGER upgrade_answers_closed ON platform.${table}`,
+        );
+      // Opened, a person with a staff account is asked like anybody.
+      await boot(at('brewery', next));
+      assert.ok(await inBrewery('diagnostic'), 'nobody was asked');
       await staff('DELETE FROM platform.staff_accounts WHERE tenant_id<>$1');
       // An application that closes at once does not wait for them either.
       await boot(at('brewery', next), false);

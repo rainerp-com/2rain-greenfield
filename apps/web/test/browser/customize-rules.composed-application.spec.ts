@@ -65,6 +65,12 @@ test('a rule drafted in Customize refuses an empty field on the live form until 
           await page.getByRole('button', { name: 'Save', exact: true }).click();
         };
         await makeItem('GUARD-WEB');
+        // STAR-1: the form says it at the box before anything is sent.
+        await expect(page.locator('[data-field-error]')).toContainText(message);
+        // The server refuses it as well, whatever the page checked.
+        await page
+          .locator('#surface-record-form')
+          .evaluate((form) => (form as HTMLFormElement).submit());
         await expect(page.locator('[data-form-validation-refusal]')).toHaveText(
           message,
         );

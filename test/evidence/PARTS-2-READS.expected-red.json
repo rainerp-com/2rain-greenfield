@@ -58,6 +58,11 @@
           "file": "test/postgres/part-reads.test.ts",
           "name": "a box on a type both have",
           "expected": "RATE in away.values"
+        },
+        {
+          "file": "test/postgres/part-reads.test.ts",
+          "name": "two parts needed by one field must meet in one company",
+          "expected": "the first company has only one part"
         }
       ]
     },
@@ -94,6 +99,11 @@
           "file": "test/postgres/part-reads.test.ts",
           "name": "a read of the states that fails lets nobody in",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/part-reads.test.ts",
+          "name": "two parts needed by one field must meet in one company",
+          "expected": "the first company has only one part"
         }
       ]
     }

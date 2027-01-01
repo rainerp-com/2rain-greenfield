@@ -23,6 +23,7 @@ import {
   answerOf,
   doorsDesign,
   goLiveOn,
+  goLiveOverOlder,
   item,
   ITEM,
   threeReleases,
@@ -357,7 +358,7 @@ test(
         },
       );
 
-      await goLive(away);
+      await goLiveOverOlder(pool)(away);
 
       await t.test(
         'away: no page, catalogue or word of the assistant has them',

@@ -7,6 +7,7 @@ import {
   pageText,
   scriptElements,
   visibleText,
+  withoutElement,
   withoutTags,
 } from '../helpers/visible-text.js';
 
@@ -134,4 +135,20 @@ test('a row of cells that never ends is read at once', () => {
   const started = performance.now();
   assert.deepEqual(bodyRows(row + '<td</td>'.repeat(100_000)), []);
   assert.ok(performance.now() - started < 500);
+});
+
+test('a script goes whole, whatever the case of its tag and the spaces in it', () => {
+  for (const script of [
+    '<script>one</script>',
+    '<SCRIPT src="x">one</SCRIPT >',
+    '<script>a < b</script\n>',
+  ]) {
+    assert.equal(withoutElement(`a${script}b`, 'script'), 'a b');
+    assert.equal(withoutElement(`a${script}b`, 'script', ''), 'ab');
+  }
+  assert.equal(
+    withoutElement('<scr<script>one</script>ipt>two', 'script', ''),
+    '<script>two',
+  );
+  assert.equal(withoutElement('<scripted>one', 'script', ''), '<scripted>one');
 });
