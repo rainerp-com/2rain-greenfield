@@ -6854,7 +6854,13 @@ export async function writeSuppliedDraft(
   return withModuleRuntimeRole(client, async () => {
     if (!supply.lines.length) {
       // Only withdrawn lines: no draft is created or locked.
-      await withdrawLines(client, lines.table, scope, supply.withdraw);
+      await withdrawLines(
+        client,
+        lines.table,
+        scope,
+        supply.company,
+        supply.withdraw,
+      );
       return {
         documentId: null,
         created: false,
@@ -6901,7 +6907,13 @@ export async function writeSuppliedDraft(
       )
         return refused('openItem.supplyTargetChanged');
     }
-    await withdrawLines(client, lines.table, scope, supply.withdraw);
+    await withdrawLines(
+      client,
+      lines.table,
+      scope,
+      supply.company,
+      supply.withdraw,
+    );
     const factor = 10n ** BigInt(binding.scale - 2);
     for (const [index, line] of supply.lines.entries())
       await client.query(
@@ -6978,14 +6990,15 @@ async function withdrawLines(
   client: PoolClient,
   table: string,
   scope: readonly string[],
+  company: string,
   withdraw: readonly string[],
 ) {
   if (withdraw.length)
     await client.query(
       `UPDATE ${table} SET archived_at=clock_timestamp(), revision=revision+1
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+        WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id = ANY($4::uuid[])
           AND archived_at IS NULL`,
-      [...scope, [...withdraw]],
+      [...scope, company, [...withdraw]],
     );
 }
 

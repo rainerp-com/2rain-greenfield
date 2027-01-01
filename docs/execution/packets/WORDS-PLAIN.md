@@ -30,9 +30,9 @@ Branch `packet/WORDS-PLAIN` from `packet/BATCH-304` at cdc865f746. **RULE ZERO. 
 | 2 | Archive while a clock runs | "It went." | "Ben Okafor is still clocked in on this record. That person clocks out first. If they no longer can, whoever may change the application adds “Correct time” for these records in Customize, and whoever is then named for it ends that clock. Then it can be archived. Nothing was changed." or "Somebody is …" |
 
 ## 2: every way a record leaves
-Migration **0512**, provisional, on BATCH-307 at 4d2119149. One new function inside the database, `require_clocks_stopped`: "go on" or "somebody is clocked in"; no login may call it. Four functions are changed in place, one phrase each: `require_record_archivable`, `open_item_supply_lines`, and for 1a and 1i `stock_ship_relief_average` and `bank_resolve`.
+Migration **0512** on BATCH-307 adds two private functions. The first checks clocks by company, type and ID. The second finds a supplied line by its draft and company under the declared line type. No login can call either. The archive guard takes the locked company. Its caller role stays the same.
 - **Through the archive's own question (READ), so asked now:** the button, a list, the assistant, a workflow, an import that is taken back, own code (it proposes the same act), a count's lines that are taken out, a finished piece that goes back. A merge asked before and still does. Calling off and finishing asked before (`record-finish.ts`).
-- **Without an archive:** lines that a bill lets go; asked in `open_item_supply_lines` now (unit test on the text). **Left:** the lines of a payment that is taken off its papers (`open-item-capability-executor.ts:6137`, not mine).
+- **Without an archive:** lines that a bill lets go; asked in `open_item_supply_lines` now. **Left:** the lines of a payment that is taken off its papers (`open-item-capability-executor.ts:6137`, not mine).
 - A clock that its person forgot holds the record too, as at a merge. The sentence then says that somebody who may correct time ends it, where the company has that.
 - Nothing deletes a record. Clocking out is never refused, also on a record archived earlier.
 
@@ -58,3 +58,12 @@ A person notices: the sentences above, and that Archive waits for a running cloc
 - **Left as it is (READ):** "or at costs in two currencies". No case was built: books and shelf read the same movements. **An older test relied on the hole of point 2 and is changed:** `has-now.test.ts` archived a hire while somebody was clocked in. It is refused first now, and goes once the clock has ended.
 - **Ran:** on 768be4137 `has-now`, 14 PostgreSQL files, both controls (red and restored) and 34 unit and integration files. 27 more PostgreSQL files ran on e7cfa5d5a, before the cures of 307 were merged, and not again. All green. Both type checks and the build pass on 3888b40669, which adds to that the six test files that 307 changed last; they were not run here.
 - **Red here and on 955b5576ec alike:** 8 tests of `test/architecture` (`ci-checkout`, `dependency-boundaries`, `repository-hygiene`, `test-lock-observability`: older history, a real Docker); its other 591 are green. **Not run:** the whole unit suite, a browser.
+
+## Checking the record a clock belongs to
+
+A clock in one company leaves the same ID in another company alone. A shared
+record matches only a clock with no company. The same holds for the type of
+a line that comes off a draft. Two possible targets stop the removal. A bill
+whose lines were supplied under a previous rule still uses the original draft.
+When the cause of a stock cost difference is unknown, the message now asks
+for a check of the movements and costs. Earlier results above predate this repair.

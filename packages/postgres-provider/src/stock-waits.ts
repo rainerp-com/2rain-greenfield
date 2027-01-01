@@ -28,7 +28,7 @@ const HELPS =
 const waitsSentence = (named: string | null) =>
   `${named ?? 'An earlier movement of these goods'} still waits for the books, so what these goods cost is not booked yet and they cannot leave. ${HELPS}`;
 const UNTOLD =
-  'What these goods cost cannot be told from the books, so they cannot leave: some of them came in without a known cost, or at costs in two currencies. Nothing was changed. Ask your bookkeeper. Typing a cost here does not help.';
+  'The books do not show a reliable cost for these goods, so they cannot leave. Nothing was changed. Ask your bookkeeper to check the stock movements and their costs. Typing a cost here does not help.';
 
 const waitingOf = (detail: unknown): readonly Waits[] | null => {
   const [, told] =

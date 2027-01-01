@@ -408,7 +408,40 @@ test('approval withdrawn after drafting: the invoice waits, the next press takes
     'succeeded',
     'time whose approval was withdrawn was invoiced',
   );
-  const removed = await s.press(JOB, job);
+  // Move the head of a real clock onto the line, then to another type with
+  // the same ID. This fixture has clocks on visits and none on invoice lines.
+  const [line] = await s.lineRecords(documentId!);
+  assert.ok(line);
+  const other = await s.visit('Another kind of work', '80');
+  const clock = await w.clockIn(w.ana, VISIT, other);
+  const point = (local: string, record: string) =>
+    w.admin.query(
+      `UPDATE platform.time_entry_heads SET entity_id=$1,record_id=$2
+      WHERE (tenant_id,environment_id,entry_id)=($3,$4,$5)`,
+      [`${NS}:entity.${local}`, record, w.tenant, w.environment, clock.entryId],
+    );
+  const withdraw = async () => {
+    try {
+      await point(`${BILL}_lines`, line.recordId);
+      assert.match(
+        await s.refusedPress(JOB, job),
+        /merge\.runningClock|[Cc]locked in/u,
+        'an open clock did not protect the withdrawn line',
+      );
+      assert.deepEqual(
+        await s.lineRecords(documentId!),
+        [line],
+        'a refused withdrawal changed the draft',
+      );
+      await point(VISIT, line.recordId);
+      return await s.press(JOB, job);
+    } finally {
+      await point(VISIT, other);
+      await w.clock('2025-06-16T17:10:00Z');
+      await w.clockOut(w.ana, VISIT, other, String(clock.entryId), 1);
+    }
+  };
+  const removed = await withdraw();
   assert.deepEqual(
     [removed.drafted, removed.withdrawn, removed.notes],
     [

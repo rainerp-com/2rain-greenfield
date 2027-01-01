@@ -4301,6 +4301,7 @@ export class PostgresModuleRuntimeInterpreter
                 context,
                 own.entityId,
                 own.recordId,
+                company,
               )
             : none;
           await client.query('SELECT platform.lock_record_allocations($1,$2)', [
@@ -4523,8 +4524,8 @@ export class PostgresModuleRuntimeInterpreter
         try {
           await withModuleRuntimeRole(client, () =>
             client.query(
-              'SELECT north_star_internal.require_record_archivable($1,$2)',
-              [piece.entityId, piece.recordId],
+              'SELECT north_star_internal.require_record_archivable($1,$2,$3)',
+              [piece.entityId, piece.recordId, company ?? null],
             ),
           );
           await client.query('RELEASE SAVEPOINT piece_bookings');
@@ -7390,6 +7391,7 @@ export class PostgresModuleRuntimeInterpreter
                     request.context,
                     currentEntity.entityId,
                     parsedInput.recordId,
+                    parsedInput.editCompany,
                     {
                       operationId: request.definition.operationId,
                       requestKey: request.idempotencyKey,
@@ -7479,6 +7481,7 @@ export class PostgresModuleRuntimeInterpreter
                     request.context,
                     request.definition.effect.entity.targetId,
                     parsedInput.recordId,
+                    request.recordCompanyId,
                   );
                 await client.query(
                   'SELECT platform.lock_record_allocations($1,$2)',
@@ -17458,9 +17461,10 @@ async function prepareMutationBody(
       !verifying && timeRight(request.view, entity.entityId) !== undefined;
     if (clocked) await client.query('SAVEPOINT archive_asked');
     await client
-      .query('SELECT north_star_internal.require_record_archivable($1,$2)', [
+      .query('SELECT north_star_internal.require_record_archivable($1,$2,$3)', [
         entity.entityId,
         input.recordId,
+        input.editCompany ?? null,
       ])
       .catch(async (error: unknown) => {
         if (error instanceof Error && error.message === CLOCK_RUNS) {

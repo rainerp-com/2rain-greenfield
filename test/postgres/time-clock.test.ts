@@ -1057,6 +1057,55 @@ test('WORDS-PLAIN: a record is not archived while somebody is clocked in on it, 
   assert.equal((await archive(ana)).outcome, 'succeeded');
 });
 
+test('an archive checks the exact company, type and ID of the running clock', async () => {
+  const { w, ana, tick } = await world();
+  await w.settle();
+  const record = await w.record(REPAIR, 'One ID A');
+  await w.record(DELIVERY, 'One ID on a delivery', COMPANY, record);
+  await tick();
+  const opened = await w.clockIn(ana, REPAIR, record);
+  const guard = (local: string, company: string | null) =>
+    w.asRuntimeWrite(ana.actor, async (client) => {
+      await client.query('SET LOCAL ROLE north_star_module_runtime');
+      await client.query(
+        'SELECT north_star_internal.require_record_archivable($1,$2,$3)',
+        [`${NS}:entity.${local}`, record, company],
+      );
+    });
+  const head = (company: string | null) =>
+    w.admin.query(
+      `UPDATE platform.time_entry_heads SET company_id=$1
+      WHERE (tenant_id,environment_id,entry_id)=($2,$3,$4)`,
+      [company, w.tenant, w.environment, opened.entryId],
+    );
+  try {
+    await w.record(REPAIR, 'One ID B', w.companyB, record);
+    assert.equal(await outcome(guard(REPAIR, COMPANY)), 'merge.runningClock');
+    assert.equal(
+      await outcome(guard(REPAIR, w.companyB)),
+      'succeeded',
+      'another company blocked this archive',
+    );
+    assert.equal(
+      await outcome(guard(DELIVERY, COMPANY)),
+      'succeeded',
+      'another type blocked this archive',
+    );
+    // Simulate a shared record with this same ID. Null means only shared.
+    await head(null);
+    assert.equal(await outcome(guard(REPAIR, null)), 'merge.runningClock');
+    assert.equal(
+      await outcome(guard(REPAIR, COMPANY)),
+      'succeeded',
+      'the clock on a shared record blocked this archive',
+    );
+  } finally {
+    await head(COMPANY);
+    await tick();
+    await w.clockOut(ana, REPAIR, record, String(opened.entryId), 1);
+  }
+});
+
 test('C13: an archived record refuses clock in; clock out still works', async () => {
   const { w, ana, tick } = await world();
   await w.settle();
