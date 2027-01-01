@@ -1,6 +1,6 @@
 # NEXT-STEP-1: a page says what comes next, and leads on to what a button made
 
-Status: in work, not read to the end
+Status: CODE FINAL, the difference since 4c4437b44a waits for its read
 CI tier: pull request
 Branch `packet/NEXT-STEP-1` from `packet/BATCH-307` 67912e75b1. No migration, table, login, right, package or new kind of change.
 
@@ -18,7 +18,7 @@ In Customize, "Looks and rules", each page of a record has a form "What comes ne
 ## After the read (4c4437b44a), to be read as a difference
 - Its shoulds 2 to 5. The starter's step finds the button that takes lines from stock by what it does (`starter-parts.ts`): with another word for its lines a company was led past it to "Bill lines".
 - A record made and set ready in one press (a slip) counts as made, by the list of what each engine act inserts (`insertsWhatItReadsBack`).
-- "Take payment" ended in "could not be completed safely": the press looked for the stage field among ordinary moves alone, and an open item has none. `sourceStateFieldId` (`docgen-bill.ts`) reads the engines' own moves too, for every type.
+- "Take payment" ended in "could not be completed safely": the press looked for the stage field among ordinary moves alone, and an open item has none. `sourceStateFieldId` (`docgen-bill.ts`) reads the engines' own moves too, for every type. Taking back a press and "one for each linked record" ask the same function, so they now see the stage of an invoice or a payment too.
 - packet/BATCH-307 at 955b5576e8 is merged. A PostgreSQL file run alone needs `--import ./test/helpers/use-books-design.ts`.
 
 ## How it works
@@ -29,9 +29,9 @@ In Customize, "Looks and rules", each page of a record has a form "What comes ne
 - In a set a page may say only its next steps, and only without a look of its own (`NextStepMember`).
 
 ## Tests
-- Read: ACCEPT at 4c4437b44a, no musts. Shoulds 2 to 5 are cured after it, 7 in part (the choice has a control; a person without the right to a list's button has none); 1 and 6 stay.
-- Unit: `next-step` 7; the guess in `surface-runtime-contract`; `page-look`, `starter-install`, `starter-complete`, `starter-complete-orders`.
-- PostgreSQL, clicked in Chromium: `next-step-clicks` 5 (said, pressed from the list's button, stays, leads on, taken back), `staff-next-step` 1 (the real sign-in).
+- Read: ACCEPT at 4c4437b44a, no musts. Shoulds 2 to 5 are cured after it, 7 in part (the choice has a control; a person without the right to a list's button has none); 6 for "Take payment" (both trades collect with it); 1 stays.
+- Unit: `next-step` 9; `open-item-issue-apply` (the stage of a type that an engine alone moves); the guess in `surface-runtime-contract`; `page-look`, `starter-install`, `starter-complete`, `starter-complete-orders`.
+- PostgreSQL, clicked in Chromium: `next-step-clicks` 5 (said, pressed from the list's button, stays, leads on, taken back), `staff-next-step` 1 (the real sign-in), `starter-complete-trading` 1 and `starter-complete-trades` 10 (taken, billed and paid by the marked steps, under two trades' names). On GitHub 19 files that reach what changed, all green (run 53099142711).
 - Controls: `next-step-ending-marked`, `next-step-none-guessed`, `next-step-older-reader`, `next-step-choice-ignored`, `next-step-engine-stage-not-found` (all five red and restored); `bs1-lock-page-only` points at its line again.
 - NOT run here: the whole suites. Nobody clicked the starter's own "Pay" through to a booked payment; its design is drafted and compiled.
 
@@ -41,7 +41,6 @@ In Customize, "Looks and rules", each page of a record has a form "What comes ne
 - An open purchase order of the starter says that nothing comes next, unless "Make the arrival" is there: no button of it receives goods.
 - "Take order lines from stock" stays the next step after all is taken, since the button stays. A rule that greys it out lets the next one count.
 - A page without a stepper has no next step. A list of several steps that makes records shows no way to them.
-- `staff-review-kinds` has one red of the base: `addRecordType` and the field `one` (on the board).
 
 ## Test it yourself
 1. Customize, "Looks and rules", choose a record page. 2. Under "What comes next" choose a button for a stage; draft, approve, activate. 3. Open such a record and press it. 4. Tick "Go to what it made" beside a button that makes a record, and press that. 5. Set the stage to "As the page works it out".
