@@ -1,4 +1,4 @@
-// postgres-suite: postgres-841 (estimate 150 s)
+// postgres-suite: postgres-410 (estimate 150 s)
 /**
  * LAST-RULES-1 on PostgreSQL, the edges its code review named: a bill split
  * between two trips, one in another unit, a part that is still to come, a line

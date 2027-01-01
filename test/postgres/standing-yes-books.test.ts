@@ -1,4 +1,4 @@
-// postgres-suite: postgres-913 (estimate 280 s)
+// postgres-suite: postgres-75 (estimate 280 s)
 /**
  * STANDING-YES-1, slice 4, on PostgreSQL: a bill to a customer, on types that no code
  * names, issued by a company's own program under a standing yes. It is counted by its

@@ -3,7 +3,6 @@
  * line, where what the line has is worked out from the records that link to
  * it. On made-up types that no code names.
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

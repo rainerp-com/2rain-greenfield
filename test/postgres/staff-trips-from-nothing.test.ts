@@ -1,4 +1,4 @@
-// postgres-suite: postgres-917 (estimate 240 s)
+// postgres-suite: postgres-90 (estimate 240 s)
 /**
  * OPEN-MORE-1: a signed-in owner sets up trips from nothing, in an application
  * that has none: two record types the program has never heard of, their times

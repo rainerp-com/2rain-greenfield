@@ -1,4 +1,4 @@
-// postgres-suite: postgres-919 (estimate 200 s)
+// postgres-suite: postgres-841 (estimate 200 s)
 /**
  * PUBLISH-CLEAN-1 slice 2 on PostgreSQL: a version is tried in a place of its
  * own. A second person opens every page of the menu (lists and reports), the

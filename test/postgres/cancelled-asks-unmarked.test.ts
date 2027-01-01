@@ -1,4 +1,4 @@
-// postgres-suite: postgres-797 (estimate 80 s)
+// postgres-suite: postgres-805 (estimate 80 s)
 /**
  * CANCELLED-ASKS-1: a stage is cancelled only where the owner marked it. The
  * same design without the mark asks for everything, as before.

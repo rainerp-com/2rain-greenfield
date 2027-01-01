@@ -1,4 +1,4 @@
-// postgres-suite: postgres-897 (estimate 55 s)
+// postgres-suite: postgres-710 (estimate 55 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-4:
  * the act of slice 2 on the papers of slice 4. */
 import assert from 'node:assert/strict';
