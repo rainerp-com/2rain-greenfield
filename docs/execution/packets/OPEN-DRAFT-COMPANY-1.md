@@ -16,11 +16,27 @@ The stored link must start at the expected child type and end at the expected pa
 
 No permission, posting, tax treatment or stored claim changes. The wording checks still apply to the person reading the paper. Matching a credit ID against a hidden type checks identity alone.
 
+This corrects sums inside the existing engines. It adds no block, page or record type, so there is nothing a company could not build itself.
+
+One thing shows less than before: a person who may read the new type of bill, but not an earlier one on the same line, no longer sees the quantities of that line as billed. They see no figure (832bd5f687).
+
+## Pieces joined here
+
+- CREDIT-REVIEW-COMPANY-1 (ad645a5477): the review of a credit counts only credits of the same company and invoice type, each one once.
+- PAID-AMOUNT-COMPANY-1 (5cace49d32): a payment counts for a record only through its own company's line, bill, application and source.
+- RECORD-INVOICED-COMPANY-1 (90d46f7107, 918e9f4d90): the margin and the links back match company, invoice type and line.
+- PAYMENT-SOURCE-STATE-1 (e11f150c14): only an issued payment counts. A draft, void or removed one does not.
+- OPEN-DRAFT-OLDER-1 (832bd5f687): earlier bills of a moved button still count, for people who may read them.
+
 ## Checks
 
 The targeted PostgreSQL probe passed before and after 13 deliberate faults. Each fault triggered its own assertion. The earlier control `return-credit-nothing-beside-a-credit` follows the new exact invoice check and still removes the credit mark. All 10,775 control targets matched the joined source on this branch.
 
 The 36 tests in `line-account`, `record-invoiced-words` and `record-names` passed, as did formatting, lint and the ten targeted TypeScript checks. The hosted end-to-end files and controls are separate evidence.
+
+An independent read of 0efb5a028f..918e9f4d90 says ACCEPT, with no must (1 January 2027). Left for later, none of it a wrong amount: where a stored bill's type is gone from the release, the payment check stops instead of answering, and the stock account leaves out the whole record and not the one line. No test covers a type that is gone. The let-go read hides every kind of error, and looking up bills asks one query for each document type.
+
+The control `payment-state-paid` now names all eleven cases that lose a fully used payment. `margin-company-credit` broke a second case only because that case needed a bill noted at the end of the first. The bill is now noted when it is issued.
 
 ## Test it yourself
 
