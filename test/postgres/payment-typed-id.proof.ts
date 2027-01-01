@@ -1,0 +1,154 @@
+/** PAYMENT-TYPED-ID-1. All three documents are made with Customize. The
+ * ordinary create operation chooses its ID. No row is changed for the test. */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { BILL, HELD, JOB, PAYMENT } from '../helpers/money-asks-design.js';
+import { withMoneyWorld } from '../helpers/money-asks-world.js';
+import { field } from '../helpers/proof-names.js';
+
+test(
+  'a payment and a different kind of document may have the same ID',
+  { timeout: 900_000 },
+  (t) =>
+    withMoneyWorld('payment-typed-id', async (w) => {
+      const figures = async (type: string, id: string) => {
+        const { values, revision } = await w.read(type, id);
+        return {
+          revision,
+          applied: Number(values[field(`${type}_applied`)]),
+          balance: Number(values[field(`${type}_balance`)]),
+        };
+      };
+      const takeOff = async (
+        payment: string,
+        applications: string[],
+        type = 'custom_payment_uses',
+      ) =>
+        w.press(
+          `${type}_archive`,
+          await w.onRecord(PAYMENT, payment, { applicationIds: applications }),
+        );
+
+      await t.test(
+        'a payment on two bills and its removal use the right ends',
+        async () => {
+          const onTwo = async (same: boolean) => {
+            const bill = async (amount: string) => {
+              const job = await w.priced(JOB, 'Work', [['Labour', amount]]);
+              return w.billAndIssue(JOB, job.id);
+            };
+            const first = await bill('8');
+            const other = await bill('7');
+            const payment = await w.receive(
+              '20',
+              w.customer,
+              same ? first : undefined,
+            );
+            assert.equal(payment === first, same);
+            const now = () =>
+              Promise.all([
+                figures(PAYMENT, payment),
+                figures(BILL, first),
+                figures(BILL, other),
+              ]);
+            const before = await now();
+            const lines = [
+              { applicationId: randomUUID(), target: first, amount: '3' },
+              { applicationId: randomUUID(), target: other, amount: '2' },
+            ];
+            const apply = async () =>
+              w.press(
+                'custom_payment_uses_create',
+                await w.onRecord(PAYMENT, payment, { lines }),
+              );
+            await assert.doesNotReject(
+              apply,
+              'the payment and its bill did not keep their own amounts',
+            );
+            const after = await now();
+            await assert.doesNotReject(
+              () =>
+                takeOff(
+                  payment,
+                  lines.map((one) => one.applicationId),
+                ),
+              'the two applications did not come off their own bills',
+            );
+            const undone = await now();
+            assert.deepEqual(
+              undone,
+              before.map((row) => ({ ...row, revision: row.revision + 2 })),
+            );
+            return { before, after, undone };
+          };
+          const normal = await onTwo(false);
+          assert.deepEqual(
+            normal.after.map(({ applied, balance }) => [applied, balance]),
+            [
+              [5, 15],
+              [3, 5],
+              [2, 5],
+            ],
+          );
+          assert.deepEqual(await onTwo(true), normal);
+        },
+      );
+
+      await t.test(
+        'a reviewed deposit uses a payment with its own type',
+        async () => {
+          const held = async (same: boolean) => {
+            const job = await w.priced(JOB, 'Order', [['Work', '25']]);
+            const deposit = await w.draftHold(HELD, job.id, '6');
+            const payment = await w.receive(
+              '13',
+              w.customer,
+              same ? deposit : undefined,
+            );
+            assert.equal(payment === deposit, same);
+            const operation = `${HELD}_action_issue`;
+            const applicationId = randomUUID();
+            const before = await w.booked('other_current_liability');
+            await assert.doesNotReject(async () => {
+              const reviewed = await w.review(operation, deposit, {
+                source: payment,
+                applicationId,
+              });
+              await w.confirm(operation, reviewed);
+            }, 'a confirmed deposit could not use its own payment');
+            const after = await Promise.all([
+              figures(PAYMENT, payment),
+              figures(HELD, deposit),
+            ]);
+            const movement =
+              (await w.booked('other_current_liability')) - before;
+            await takeOff(payment, [applicationId], `${HELD}_uses`);
+            const undone = await Promise.all([
+              figures(PAYMENT, payment),
+              figures(HELD, deposit),
+            ]);
+            return { after, movement, undone };
+          };
+          const normal = await held(false);
+          assert.equal(normal.movement, -6);
+          assert.deepEqual(
+            normal.after.map(({ applied, balance }) => [applied, balance]),
+            [
+              [6, 7],
+              [6, 0],
+            ],
+          );
+          assert.deepEqual(
+            normal.undone.map(({ applied, balance }) => [applied, balance]),
+            [
+              [0, 13],
+              [0, 6],
+            ],
+          );
+          assert.deepEqual(await held(true), normal);
+        },
+      );
+    }),
+);
