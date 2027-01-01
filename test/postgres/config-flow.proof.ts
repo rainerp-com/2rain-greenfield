@@ -126,7 +126,19 @@ function deskOf(
         );
       assert.ok(own.length, 'no way');
       for (const way of own) {
-        const said = await pressWay(world, driver, way);
+        // An undo is read first, and then said yes to, with a reason.
+        const said = await pressWay(world, driver, way, (step, recordId) =>
+          step.act.label.startsWith('Undo')
+            ? readFirst(
+                { world, driver },
+                step.by,
+                step.entityId.split('custom_')[1]!,
+                step.act.actId.split('custom_')[1]!,
+                recordId,
+                { reason: 'By mistake' },
+              )
+            : Promise.resolve(undefined),
+        );
         if (said) no.push(`${sayWay(way)}: ${said}`);
       }
       t.diagnostic(`${String(own.length)} ways`);
@@ -308,7 +320,7 @@ const somethingEmpty = async (desk: Desk) => {
 };
 /** Read first, then a yes to exactly that; a refusal is its code and words. */
 const readFirst = async (
-  { world, driver }: Desk,
+  { world, driver }: Pick<Desk, 'world' | 'driver'>,
   who: string,
   type: string,
   button: string,
