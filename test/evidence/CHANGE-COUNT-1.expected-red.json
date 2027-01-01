@@ -69,6 +69,76 @@
           "expected": "unbilled returns disappeared from the review"
         }
       ]
+    },
+    {
+      "name": "change-count-company",
+      "claim": "A posting in one company leaves an empty set in a second company with books.",
+      "file": "db/migrations/0515_change_under_way.sql",
+      "original": "(x.tenant_id,x.environment_id,x.company_id)=(t,e,co)",
+      "replacement": "(x.tenant_id,x.environment_id)=(t,e)",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a post crossed into the other company"
+        }
+      ]
+    },
+    {
+      "name": "change-count-reverse",
+      "claim": "The most recent posting-rule entry decides whether a record is still posted.",
+      "file": "db/migrations/0515_change_under_way.sql",
+      "original": "ORDER BY x.record_id,x.source_line_set_version DESC",
+      "replacement": "ORDER BY x.record_id,x.source_line_set_version ASC",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a reversed post was still under way"
+        }
+      ]
+    },
+    {
+      "name": "change-count-field",
+      "claim": "A field that belongs to another type cannot establish a proven zero.",
+      "file": "db/migrations/0515_change_under_way.sql",
+      "original": "AND f->>'fieldId'=part",
+      "replacement": "AND f->>'fieldId' IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "a named contact signs and the receipt binds the exact version",
+          "expected": "the wrong field returned a signature count"
+        }
+      ]
+    },
+    {
+      "name": "change-count-complete",
+      "claim": "An open signature obligation leaves the count as soon as the person signs.",
+      "file": "db/migrations/0515_change_under_way.sql",
+      "original": "AND o.status='open'",
+      "replacement": "AND o.status IN ('open','complete')",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "a named contact signs and the receipt binds the exact version",
+          "expected": "a complete signature was counted as open"
+        }
+      ]
     }
   ]
 }

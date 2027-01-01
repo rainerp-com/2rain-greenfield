@@ -36,6 +36,7 @@ import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/po
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { privateCount } from '../helpers/change-count.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { installableOpenItems } from '../helpers/open-item-fixture.js';
@@ -468,6 +469,42 @@ test(
           ['4900', 'C', '15000'],
         ]);
 
+        const {
+          rows: [source],
+        } = await pool.query<{ rule: string }>(
+          'SELECT rule_id AS rule FROM platform.ledger_entries WHERE entry_id=$1',
+          [posted[0]!.entryId],
+        );
+        const activePosts = await privateCount(pool, {
+          tenant: pointer.tenant,
+          environment: pointer.environment,
+          company: COMPANY,
+          what: 'posted',
+          entity: DEPOSIT,
+          part: source!.rule,
+        });
+        assert.equal(await activePosts(), '1', 'a post was missed');
+        assert.equal(
+          await activePosts({ company: second }),
+          '0',
+          'a post crossed into the other company',
+        );
+        assert.equal(
+          await activePosts({ company: randomUUID() }),
+          null,
+          'no books was treated as empty books',
+        );
+        assert.equal(
+          await activePosts({ entity: TRANSFER_LINES }),
+          null,
+          'the wrong type returned zero',
+        );
+        assert.equal(
+          await activePosts({ part: source!.rule + '.other' }),
+          null,
+          'an unknown rule returned zero',
+        );
+
         // 2. Orchestrator ruling 2, on the first press: while posted, an
         // edit to what the rule reads and a step out of the posted state
         // other than the reverse step are refused; an edit to a field the
@@ -643,6 +680,11 @@ test(
           ]),
           'reversal does not mirror exactly',
         );
+        assert.equal(
+          await activePosts(),
+          '0',
+          'a reversed post was still under way',
+        );
         // Posting again after the reversal writes a fresh entry.
         assert.equal(await stepOf('deposit_action_forfeit', kept), 'succeeded');
         assert.equal((await entries(pool, kept)).length, 3);
@@ -666,6 +708,11 @@ test(
             ['postingRule.post', '5'],
           ],
           'a changed posting was dropped as a replay',
+        );
+        assert.equal(
+          await activePosts(),
+          '1',
+          'successive postings counted the record more than once',
         );
         assert.deepEqual(lines(posted[4]), [
           ['2300', 'D', '16000'],

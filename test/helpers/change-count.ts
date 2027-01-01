@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
+
+interface Question {
+  readonly tenant: string;
+  readonly environment: string;
+  readonly company: string;
+  readonly entity: string;
+  readonly part: string;
+  readonly what: string;
+}
+
+/** CHANGE-COUNT-1. Only the fixture owner calls this function. It cannot
+ * confer rights, and nobody signing in has an execute grant. */
+export async function privateCount(pool: Pool, question: Question) {
+  const {
+    rows: [routine],
+  } = await pool.query<{ definer: boolean; others: boolean }>(`
+   SELECT p.prosecdef AS definer, EXISTS(
+     SELECT FROM pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) x
+      WHERE x.grantee<>p.proowner AND x.privilege_type='EXECUTE'
+   ) AS others FROM pg_catalog.pg_proc p
+   WHERE p.oid='north_star_internal.change_under_way(uuid,uuid,uuid,uuid,bigint,text,text,text)'::regprocedure`);
+  assert.deepEqual(
+    routine,
+    { definer: false, others: false },
+    'the count must stay private',
+  );
+  const {
+    rows: [current],
+  } = await pool.query<{ release: string; fence: string }>(
+    `
+   SELECT release_id AS release, fence::text FROM platform.active_release_pointers
+    WHERE (tenant_id,environment_id)=($1,$2)`,
+    [question.tenant, question.environment],
+  );
+  assert.ok(current?.release);
+  const count = async (
+    overrides: Partial<Question & { release: string; fence: string }> = {},
+  ) => {
+    const q = { ...question, ...current, ...overrides };
+    return (
+      await pool.query<{ many: string | null }>(
+        'SELECT north_star_internal.change_under_way($1,$2,$3,$4,$5,$6,$7,$8)::text AS many',
+        [
+          q.tenant,
+          q.environment,
+          q.company,
+          q.release,
+          q.fence,
+          q.what,
+          q.entity,
+          q.part,
+        ],
+      )
+    ).rows[0]!.many;
+  };
+  for (const wrong of [
+    { tenant: randomUUID() },
+    { environment: randomUUID() },
+    { release: randomUUID() },
+    { fence: String(BigInt(current.fence) + 1n) },
+    { what: 'unsupported' },
+    { part: '' },
+  ])
+    assert.equal(await count(wrong), null, 'an unknown scope became a count');
+  return count;
+}
