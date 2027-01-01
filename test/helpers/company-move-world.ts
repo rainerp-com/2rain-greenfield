@@ -70,9 +70,15 @@ export async function companyMoves(
     id: string,
     code: string,
     books: boolean,
-    /** A calendar of its own, which has to be there before its books. */
+    /** A calendar of its own, there before the company is: it is made with its
+     * stock, and from then on a calendar begins on a coming day only. */
     zone?: string,
   ) => {
+    if (zone)
+      await pool.query(
+        "SELECT north_star_internal.business_calendar_put($1,$2,$3,'-infinity',$4,'00:00',1::smallint,1::smallint)",
+        [scope.t, scope.e, id, zone],
+      );
     const made = await world.invoke('legal_entity_create', {
       recordId: id,
       relations: {},
@@ -85,11 +91,6 @@ export async function companyMoves(
       },
     });
     assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-    if (zone)
-      await pool.query(
-        "SELECT north_star_internal.business_calendar_put($1,$2,$3,'-infinity',$4,'00:00',1::smallint,1::smallint)",
-        [scope.t, scope.e, id, zone],
-      );
     const s = COMPOSED_APPLICATION_INVENTORY_SCOPE;
     await pool.query(
       `SELECT platform.provision_inventory_scope($1,$2,$3,$4,$5,$6,$7,

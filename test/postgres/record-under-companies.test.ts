@@ -1,4 +1,4 @@
-// postgres-suite: postgres-915 (estimate 150 s)
+// postgres-suite: postgres-874 (estimate 150 s)
 /**
  * RECORD-TREE-5 on PostgreSQL: sums from below over companies, currencies and
  * many records. Every company shares the sites; a crate stands on one, or in a

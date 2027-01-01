@@ -1,4 +1,4 @@
-// postgres-suite: postgres-642 (estimate 150 s)
+// postgres-suite: postgres-642 (estimate 38 s)
 /**
  * SELL-HOME-1: a van that two companies share. What one company's trip has is
  * never named to the other, before the yes and at the press; it is refused all

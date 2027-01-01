@@ -1,4 +1,4 @@
-// postgres-suite: postgres-440 (estimate 299 s)
+// postgres-suite: postgres-440 (estimate 93 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +16,7 @@ import {
   assistantSpending,
   AssistantSpendingStop,
 } from '../../packages/postgres-provider/src/assistant-spending.js';
-import { ASSISTANT_HELPED_SENTENCE } from '../../packages/postgres-provider/src/release-diff-binding.js';
+import { ASSISTANT_HELPED_SENTENCE } from '../../packages/postgres-provider/src/reviewed-text.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import {
   asSelection,

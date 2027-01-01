@@ -156,13 +156,15 @@ export async function recordVerifiedWorkflow(
     readonly grants: WorkflowGrants;
   },
   resultBytes: Uint8Array,
+  /** What whoever approves reads of it. */
+  review: string | null = null,
 ): Promise<void> {
   const pin = release.release;
   await client.query(
     `INSERT INTO platform.workflow_verification_evidence (
        tenant_id, environment_id, verification_evidence_id, workflow_id,
-       binding_digest, result_bytes, unattended_operations, verified_release_id, verified_release_root
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       binding_digest, result_bytes, unattended_operations, verified_release_id, verified_release_root, review_words
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       pin.tenantId,
       pin.environmentId,
@@ -175,6 +177,7 @@ export async function recordVerifiedWorkflow(
       ),
       pin.releaseId,
       pin.contentHash,
+      review,
     ],
   );
 }

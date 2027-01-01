@@ -1,4 +1,4 @@
-// postgres-suite: postgres-904 (estimate 260 s)
+// postgres-suite: postgres-566 (estimate 92 s)
 /**
  * LOOK-ONLY-1, by clicking, in the deployed processes: the owner of a new company
  * finds the role "Looks at the books" ready on Customize, reads what it opens,

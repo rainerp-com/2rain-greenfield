@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 60 s)
+// postgres-suite: postgres-348 (estimate 47 s)
 /**
  * OUTSIDE-1-A1 on PostgreSQL: a thing an action asks only of some records, by
  * an amount, a day, the lines, the record a line names and the record a link

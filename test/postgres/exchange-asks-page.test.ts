@@ -1,4 +1,4 @@
-// postgres-suite: postgres-649 (estimate 220 s)
+// postgres-suite: postgres-649 (estimate 137 s)
 /**
  * EXCHANGE-ASKS-1, the pages: what a person reads before the yes of a Hand
  * over that nobody signed for and of an exchange, and one yes for all of it.

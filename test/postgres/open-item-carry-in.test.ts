@@ -25,6 +25,7 @@ import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/po
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { adoptByHand } from '../helpers/adopt-by-hand.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import {
@@ -750,12 +751,10 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             await carry({ legacy: 'FN-01', amount: '5.00' });
             // An issued, posted item is neither created again nor adopted.
             assert.match(
-              await refused({
-                recordId: issued,
-                mode: 'adopt',
-                amount: '5.00',
-              }),
-              /openItemCarryIn\.alreadyPosted/u,
+              await resultOf(
+                adoptByHand(pool, ctx, COMPANY, [[[NOTE, issued]]]),
+              ),
+              /openItemAdopt\.alreadyIn/u,
             );
             assert.match(
               await refused({
@@ -891,14 +890,20 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               );
             const invoice = await issue('fee_note', '2025-12-01', '100');
             const early = await issue('receipt', '2025-12-10', '40');
-            // Amendment 8: a stranded invoice with a live tax assessment.
-            const taxed = await issue('fee_note', '2025-12-05', '10');
-            await pool.query(
-              `INSERT INTO platform.document_tax_assessments(tenant_id,environment_id,assessment_id,company_id,document_entity_id,
+            // Amendment 8: a stranded invoice with a live assessment that found no
+            // tax, and one with 0.50 of tax inside.
+            const assessed = await issue('fee_note', '2025-12-05', '10');
+            const taxed = await issue('fee_note', '2025-12-06', '10');
+            for (const [record, tax] of [
+              [assessed, '0'],
+              [taxed, '0.50'],
+            ])
+              await pool.query(
+                `INSERT INTO platform.document_tax_assessments(tenant_id,environment_id,assessment_id,company_id,document_entity_id,
                  record_id,invocation_id,direction,effect,currency_code,tax_point,tax_point_source,scale,subtotal,tax_total,grand_total)
-               VALUES ($1,$2,gen_random_uuid(),$3,$4,$5,gen_random_uuid(),'output','charge','CAD','2025-12-05','documentDate',2,10,0,10)`,
-              [...scope, second, NOTE, taxed],
-            );
+               VALUES ($1,$2,gen_random_uuid(),$3,$4,$5,gen_random_uuid(),'output','charge','CAD','2025-12-05','documentDate',2,10-$6::numeric,$6::numeric,10)`,
+                [...scope, second, NOTE, record, tax],
+              );
             await pool.query(
               "UPDATE platform.ledger_companies SET books_start='2026-01-15' WHERE company_id=$1",
               [second],
@@ -916,15 +921,15 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               'succeeded',
               'two ends that never posted stopped applying',
             );
-            // Adopt: the balance is 60.00; the full 100.00 refuses (red 7's kernel half).
+            // ADOPT-1: what is left on it, 60.00, is no way in any more.
             assert.match(
               await refused({
                 mode: 'adopt',
                 recordId: invoice,
-                amount: '100.00',
+                amount: '60.00',
               }),
-              /openItemCarryIn\.adoptMismatch/u,
-              'an adopt carried an amount other than the balance the person confirmed',
+              /openItemCarryIn\.modeInvalid/u,
+              'a paper still enters with what is left on it',
             );
             // BOOKS-START-1: the list of what is in no books, for who may set
             // up the books of this company.
@@ -965,13 +970,18 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             };
             assert.deepEqual(
               await inNoBooks(),
-              [invoice, early, taxed].sort(),
+              [invoice, early, assessed, taxed].sort(),
               'a paper issued before the books is not listed',
             );
-            await carry({ mode: 'adopt', recordId: invoice, amount: '60.00' });
+            await adoptByHand(pool, ctx, second, [
+              [
+                [NOTE, invoice],
+                [RECEIPT, early],
+              ],
+            ]);
             assert.deepEqual(
               await inNoBooks(),
-              [early, taxed].sort(),
+              [assessed, taxed].sort(),
               'a paper that was brought in is still listed as in no books',
             );
             assert.deepEqual(
@@ -982,30 +992,37 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 l.day,
               ]),
               [
-                [role('opening_balance'), 'C', '6000', C],
-                [role('receivable'), 'D', '6000', C],
+                [role('opening_balance'), 'C', '10000', C],
+                [role('receivable'), 'D', '10000', C],
               ].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)),
             );
             assert.equal(await apply(later, invoice, '30.00'), 'succeeded');
-            // AR = aging: 60.00 carried, 30.00 paid since.
+            // AR = aging: 100.00 and 40.00 entered whole, 30.00 paid since.
             assert.equal(await balance(second, 'receivable'), '3000');
             // Finding 2: a second carry-in of one record refuses by name, before the writer.
+            const bill = {
+              company: second,
+              legacy: 'INV-TWICE',
+              amount: '30.00',
+            };
+            const twice = await carry(bill);
             const before = await entryCount();
             assert.match(
-              await refused({
-                mode: 'adopt',
-                recordId: invoice,
-                amount: '30.00',
-              }),
+              await refused({ ...bill, recordId: twice }),
               /openItemCarryIn\.alreadyCarried/u,
               'a second carry-in of one record was not refused by name',
             );
             assert.equal(await entryCount(), before);
-            // Amendment 8: the adopted taxed invoice's void withdraws its assessment, posts no tax leg.
-            await carry({ mode: 'adopt', recordId: taxed, amount: '10.00' });
-            await ok(voidOf('fee_note', taxed));
+            assert.match(
+              await resultOf(adoptByHand(pool, ctx, second, [[[NOTE, taxed]]])),
+              /openItemAdopt\.taxInside/u,
+              'a paper with sales tax inside entered the books',
+            );
+            // Amendment 8: the adopted invoice's void withdraws its assessment, posts no tax leg.
+            await adoptByHand(pool, ctx, second, [[[NOTE, assessed]]]);
+            await ok(voidOf('fee_note', assessed));
             assert.deepEqual(
-              (await lines(taxed, 'openItem.carryInVoid')).map((l) => [
+              (await lines(assessed, 'openItem.carryInVoid')).map((l) => [
                 l.role,
                 l.side,
                 l.amount,
@@ -1021,7 +1038,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 await pool.query(
                   `SELECT 1 FROM platform.document_tax_assessments a WHERE a.record_id=$1 AND NOT EXISTS
                      (SELECT FROM platform.document_tax_withdrawals w WHERE w.assessment_id=a.assessment_id)`,
-                  [taxed],
+                  [assessed],
                 )
               ).rowCount,
               0,

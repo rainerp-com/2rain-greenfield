@@ -1,4 +1,4 @@
-// postgres-suite: postgres-141 (estimate 481 s)
+// postgres-suite: postgres-141 (estimate 221 s)
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
@@ -152,7 +152,12 @@ test(
             compiledApplication: conflict.envelope,
           });
           try {
-            assert.deepEqual(again.customizationUpgrade, diagnostic);
+            // What the company is asked is worked out behind the first start
+            // (UPGRADE-REPAIR-1), so the second may know it already.
+            assert.deepEqual(
+              { ...again.customizationUpgrade, asks: undefined },
+              { ...diagnostic, asks: undefined },
+            );
           } finally {
             await again.close();
           }

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-888 (estimate 420 s)
+// postgres-suite: postgres-861 (estimate 420 s)
 /**
  * CHAT-BLOCK-1, slice 5, in Chromium: a company arranges the panel at the
  * right, on a type and with an engine that no line of the program names

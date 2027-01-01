@@ -21,6 +21,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { inSignedStore, openPrograms } from '../helpers/programs-word.js';
 import { clockDesk, COMPANY, J } from '../helpers/workflow-clock-desk.js';
 import {
   field,
@@ -265,6 +266,40 @@ test(
               await starts().catch(() => undefined);
               assert.equal((await runs('Order 7')).length, 1, 'a second run');
               await marked('started');
+            },
+          );
+
+          await t.test(
+            'PROGRAMS-SIGNED-1: with the real sign-in an email starts nothing until the word is on',
+            async () => {
+              await comes('Order signed', { words: 'Two crates' });
+              // Instead of the one that stands, so nothing else is in its way; and were
+              // it taken, the statement fails after it and leaves nothing behind.
+              const { rows: standing } = await pool.query<{ id: string }>(
+                "SELECT schedule_id AS id FROM platform.schedules WHERE state='active' AND payload #>> '{starts,id}'='orders'",
+              );
+              assert.equal(standing.length, 1);
+              await inSignedStore(pool, async () => {
+                await assert.rejects(
+                  m.as(
+                    ada.principalId,
+                    'SELECT platform.mail_start_put($1,$2,$3,$4,$5), 1/(random()*0)::integer',
+                    [COMPANY, 'orders', randomUUID(), box, standing[0]!.id],
+                  ),
+                  /schedule\.unavailable/u,
+                );
+                await starts();
+                assert.deepEqual(await became('Order signed'), [
+                  'orders: waits',
+                ]);
+                await openPrograms(pool);
+                await starts();
+                await desk.work();
+                assert.deepEqual(
+                  (await runs('Order signed')).map(({ status }) => status),
+                  ['COMPLETED'],
+                );
+              });
             },
           );
 

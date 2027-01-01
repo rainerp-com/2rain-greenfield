@@ -233,6 +233,9 @@ export interface BrowserStaffFixture {
         : never;
       /** OWNER-ACTIVATION-3: a worker opened with these derived logins. */
       logins?: { materializer?: string };
+      /** ROAD-SIGNED-2: one worker with this release for all passes of this name,
+       * as one that goes on running. */
+      keep?: string;
       /** OWNER-ACTIVATION-3: waiting passes and the notice threshold. */
       waits?: ActivationWorker['waits'];
       noticeAfter?: number;
@@ -250,6 +253,10 @@ export interface BrowserStaffFixture {
       /** STAFF-APPROVAL-MERGE-1: the staging back-off's clock. */
       stagingClock?: () => number;
     }) => ReturnType<typeof runApprovedActivations>;
+    /** ROAD-SIGNED-2: from now on the pages run this later version of ours. */
+    serves: (
+      release: Parameters<typeof openStaffDraftingService>[2],
+    ) => Promise<void>;
     /** A connection string for one login of the fixture database. */
     databaseUrl: (user: string) => string;
     /** Test the existing storage worker on a separate materializer login. */
@@ -745,11 +752,27 @@ export async function withStaffBrowser<T>(
               return requested;
             });
           };
-          customizing = options.deployed ? undefined : drafts.customize;
+          // ROAD-SIGNED-2: the pages run a version of ours, and a later one once
+          // the test says that they were updated (`serves`).
+          let serving = drafts;
+          const served = <K extends 'customize' | 'drafting'>(part: K) =>
+            Object.fromEntries(
+              Object.keys(drafts[part]).map((name) => [
+                name,
+                (...args: unknown[]) =>
+                  (
+                    serving[part] as unknown as Record<
+                      string,
+                      (...all: unknown[]) => unknown
+                    >
+                  )[name]!(...args),
+              ]),
+            ) as unknown as (typeof drafts)[K];
+          customizing = options.deployed ? undefined : served('customize');
           drafting = options.deployed
             ? undefined
             : {
-                ...drafts.drafting,
+                ...served('drafting'),
                 draftStaffPreview,
                 requestStaffReview: requestAndPrepare,
                 staffReviewWithheld: async (...args) =>
@@ -764,7 +787,9 @@ export async function withStaffBrowser<T>(
             activations: (options) =>
               serviceAppliesReviewerDecision(debts, () =>
                 serviceActivatesApprovedRelease(debts, async () => {
-                  const key = options?.logins && JSON.stringify(options.logins);
+                  const key =
+                    options?.keep ??
+                    (options?.logins && JSON.stringify(options.logins));
                   const reused =
                     key && !options?.seams ? kept.get(key) : undefined;
                   const cut =
@@ -828,6 +853,17 @@ export async function withStaffBrowser<T>(
             onClose: (close, closing = 'what the test opened') => {
               cleanup.push({ closing, close });
             },
+            serves: async (release) => {
+              serving = await openStaffDraftingService(
+                db('north_star_runtime'),
+                r,
+                release,
+              );
+              cleanup.push({
+                closing: 'the drafting service of a later version',
+                close: serving.close,
+              });
+            },
             verifier,
             runtime,
             approvals,
@@ -837,7 +873,7 @@ export async function withStaffBrowser<T>(
             draftByAi: (...args) =>
               hosted(() => drafts.drafting.draftByAi(...args)),
             get drafting() {
-              return drafts.drafting;
+              return serving.drafting;
             },
             prepareRequested,
             prepare: async (...args) => {

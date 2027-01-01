@@ -1,4 +1,4 @@
-// postgres-suite: postgres-906 (estimate 180 s)
+// postgres-suite: postgres-99 (estimate 126 s)
 /**
  * BOOKS-EXAM-1 on PostgreSQL: the answers of the exam were worked out without
  * the program. Here they are posted by hand, once, and the program must come to

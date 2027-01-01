@@ -7,6 +7,7 @@ import {
   askableActs,
   gateIds,
 } from '../../packages/canonical-model/src/app-alone.js';
+import { isPinnedLegalEntityMaster } from '../../packages/compiler/src/conformance.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
@@ -911,4 +912,27 @@ test('of the application as we ship it: drafts, and nothing that counts at once'
         'the platform writes it',
       );
   }
+});
+
+// Its writer leaves the interpreter's early, before a company is set up.
+test('COMPANY-2: an app never makes a company by itself; it may ask a person', () => {
+  const design = designOf(type('Zibbet'));
+  const { packageId } = design.package as { packageId: string };
+  const [company, ...more] = (design.entities as Row[])
+    .map(({ entityId }) => String(entityId))
+    .filter((entityId) => isPinnedLegalEntityMaster(packageId, entityId));
+  assert.ok(company);
+  assert.equal(more.length, 0);
+  const alone = [...aloneActs(design).values()].map(({ entityId }) => entityId);
+  assert.ok(alone.includes(ZIBBET));
+  assert.ok(!alone.includes(company));
+  const create = (design.operations as Row[]).find(({ effect }) => {
+    const { kind, entity } = effect as Row;
+    return (
+      kind === 'createRecordEffect' && (entity as Row).targetId === company
+    );
+  })!;
+  assert.ok(
+    askableActs(design).has(String((create.permission as Row).targetId)),
+  );
 });

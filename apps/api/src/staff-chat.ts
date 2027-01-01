@@ -21,9 +21,11 @@ import { sessionCookie } from './staff-erp-transport.js';
 /** How often a conversation's sign-in is asked about while nobody types. */
 const SIGN_IN_CHECK_MILLISECONDS = 60_000;
 
-/** What the panel says before anybody types. */
+/** What the panel says before anybody types. It names files whether or not they
+ * are read here now: words that were read once are still found when the reader
+ * is off again. */
 const NOTICE =
-  'What you write here, and the records the assistant reads for you, are sent to the AI provider this company uses. It asks you before every change.';
+  'What you write here, and the records the assistant reads for you, with the words it finds in their files, are sent to the AI provider this company uses. It asks you before every change.';
 
 /**
  * What the assistant does behind the real sign-in, from the first day: the

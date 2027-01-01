@@ -1,4 +1,4 @@
-// postgres-suite: postgres-917 (estimate 240 s)
+// postgres-suite: postgres-294 (estimate 185 s)
 /**
  * BLOCKS-PROOF-1 (i), (j), (k): the cooper's workshop of `blocks-proof-shop.ts`
  * on PostgreSQL, set up through Customize alone. Every figure is worked out by

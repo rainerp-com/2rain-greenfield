@@ -1,4 +1,4 @@
-// postgres-suite: postgres-908 (estimate 110 s)
+// postgres-suite: postgres-447 (estimate 101 s)
 /**
  * LOOK-ONLY-1 on PostgreSQL: Bea holds the ready role "Looks at the books" in one
  * of two companies, in a design with record types made for this test. The walk is

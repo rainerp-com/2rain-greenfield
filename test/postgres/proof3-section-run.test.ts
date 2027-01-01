@@ -1,4 +1,4 @@
-// postgres-suite: postgres-887 (estimate 700 s)
+// postgres-suite: postgres-225 (estimate 196 s)
 /**
  * PROOF-3: the same shop builds: sections from ready-made ones with their kit
  * and their job, the plan of the shop, and a section billed to its own income

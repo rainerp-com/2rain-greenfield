@@ -1,4 +1,4 @@
-// postgres-suite: postgres-899 (estimate 90 s)
+// postgres-suite: postgres-167 (estimate 42 s)
 /**
  * EXPLAIN-1 on PostgreSQL, on record types made up for it and without money: a
  * cider house, litres by cellar in June beside May. Made on the form of

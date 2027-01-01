@@ -1,4 +1,4 @@
-// postgres-suite: postgres-869 (estimate 120 s)
+// postgres-suite: postgres-259 (estimate 76 s)
 /**
  * MAIL-2, slice A, on PostgreSQL: a mailbox of the company is read from a mail
  * server of ours inside the test, each message once, whatever dies; and nobody

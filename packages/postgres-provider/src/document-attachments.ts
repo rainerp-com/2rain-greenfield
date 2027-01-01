@@ -44,6 +44,10 @@ import {
   type LabelRequest,
   type LinkSetDisclosure,
 } from '../../runtime/src/document-gateway.js';
+import {
+  fileMissedWords,
+  type FileMissed,
+} from '../../runtime/src/file-text-missed.js';
 import { isLabel, MAX_LABELS } from '../../canonical-model/src/label-paper.js';
 import {
   isRowPaper,
@@ -798,7 +802,13 @@ export class PostgresDocumentGateway implements DocumentGateway {
   async list(
     view: RequestRuntimeView,
     target: DocumentTarget,
-    page: { after: string | null; limit: number; files?: true } = {
+    page: {
+      after: string | null;
+      limit: number;
+      files?: true;
+      /** FILE-SEARCH-3: say of each file why a search does not look into it. */
+      searched?: true;
+    } = {
       after: null,
       limit: DOCUMENT_PAGE_SIZE,
     },
@@ -841,7 +851,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
             page.limit,
           ],
         );
-        return { files: result.rows.map((row) => row.metadata), papers };
+        const files = result.rows.map((row) => row.metadata);
+        return {
+          files:
+            page.searched && files.length
+              ? await this.#withMissed(client, record, files)
+              : files,
+          papers,
+        };
       },
       { noTotals: page.files === true },
     );
@@ -872,6 +889,32 @@ export class PostgresDocumentGateway implements DocumentGateway {
     return [...files, ...opened]
       .sort((a, b) => (a.linkId < b.linkId ? -1 : a.linkId > b.linkId ? 1 : 0))
       .slice(0, page.limit);
+  }
+
+  /** FILE-SEARCH-3: beside a file that a search does not look into, why; only
+   * where this person may open it (0501). */
+  async #withMissed(
+    client: PoolClient,
+    record: GoverningRecord,
+    files: readonly DocumentMetadata[],
+  ): Promise<DocumentMetadata[]> {
+    const { rows } = await client.query<
+      FileMissed & { link_id: string; nothing_read: boolean }
+    >('SELECT * FROM platform.file_missed_on($1,$2,$3)', [
+      record.scope,
+      record.entity.entityId,
+      record.recordId,
+    ]);
+    const missed = new Map(rows.map((row) => [row.link_id, row]));
+    return files.map((file) => {
+      const row = missed.get(file.linkId);
+      return row
+        ? {
+            ...file,
+            notSearched: row.nothing_read ? null : fileMissedWords(row),
+          }
+        : file;
+    });
   }
 
   /** The papers that open for this person by the tick alone; null: no tick. */

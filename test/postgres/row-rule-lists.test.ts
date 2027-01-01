@@ -1,4 +1,4 @@
-// postgres-suite: postgres-874 (estimate 110 s)
+// postgres-suite: postgres-220 (estimate 69 s)
 /**
  * BANK-RULES-1: what the rules of a company say where bookings did not all go one way,
  * where one row stands in two lists, and where a list holds too much. Lines of a bank,

@@ -212,6 +212,10 @@ interface Run extends Omit<WorkflowRunPin, keyof TriggerScope> {
   readonly executable: Buffer;
   readonly verified_digest: string | null;
   readonly sdk_digest: string;
+  /** PROGRAMS-ROLE-1: the role that an owner signed for it is gone. */
+  readonly role_gone: boolean;
+  /** The words behind that digest, as the release was made with them. */
+  readonly sdk_words: string | null;
   readonly engine_build: string;
   readonly host_version: string;
   readonly sdk_version: string;
@@ -469,6 +473,7 @@ export class PostgresWorkflowExecution {
       recovered ||
       !scopedRun ||
       personGone ||
+      run.role_gone ||
       mailGone !== null ||
       !matchesPin(run, snapshot.pointer)
         ? null
@@ -510,6 +515,16 @@ export class PostgresWorkflowExecution {
         }
         if (personGone) {
           await setStatus(client, current, 'SUSPENDED', CLOCK_NO_RIGHT);
+          return null;
+        }
+        // PROGRAMS-ROLE-1: asked before every step, also one that asks no right.
+        if (run.role_gone) {
+          await setStatus(
+            client,
+            current,
+            'SUSPENDED',
+            'current-policy-refused',
+          );
           return null;
         }
         if (mailGone !== null) {
@@ -1117,8 +1132,14 @@ export class PostgresWorkflowExecution {
       } catch (cause) {
         throw new WorkflowEffectRefusal('unavailable-sdk-artifact', { cause });
       }
-      if (sha256(sdk.declarations) !== run.sdk_digest)
-        throw new WorkflowEffectRefusal('unavailable-sdk-artifact');
+      // PROGRAMS-SIGNED-1: a line of ours that changed since is no reason to
+      // stand still. The program goes on with the words it was made with, which
+      // the approved digest names; a call is still judged as it is made.
+      if (sha256(sdk.declarations) !== run.sdk_digest) {
+        if (run.sdk_words === null || sha256(run.sdk_words) !== run.sdk_digest)
+          throw new WorkflowEffectRefusal('unavailable-sdk-artifact');
+        sdk = Object.freeze({ ...sdk, declarations: run.sdk_words });
+      }
       const recordId = run.trigger_record_id ?? '';
       const event: WorkflowEvent =
         run.kind === 'clock'
@@ -1483,8 +1504,8 @@ async function loadRun(
              d.field_id AS definition_field_id, d.schedule AS definition_schedule,
              d.condition AS definition_condition, d.clock AS definition_clock, d.mail AS definition_mail,
              CASE WHEN i.mail_id IS NOT NULL THEN platform.mail_of_run(r.run_id) END AS mail,
-             CASE WHEN i.file_id IS NOT NULL THEN platform.file_of_run(r.run_id) END AS file, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
-             d.automation_principal_id,
+             CASE WHEN i.file_id IS NOT NULL THEN platform.file_of_run(r.run_id) END AS file, d.executable, d.sdk_digest, d.sdk_words, d.grants, d.engine_build, d.host_version, d.sdk_version,
+             d.automation_principal_id, platform.workflow_role_gone(r.run_id) AS role_gone,
              (r.execution_fence = r.initial_fence OR retry.fence IS NOT NULL) AS retry_authorized,
              CASE WHEN change.record_id IS NOT NULL THEN jsonb_build_object(
                'legal_entity_id', event.payload #>> '{legalEntityId,value}',

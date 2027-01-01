@@ -2,7 +2,10 @@ import {
   workflowTrace,
   type WorkflowTrace,
 } from '../../canonical-model/src/workflow-picture.js';
-import { canonicalize } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  parseNormalizedApplicationPackageJson,
+} from '@north-star/canonical-model';
 import type { CompileSuccess } from '@north-star/compiler';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import {
@@ -23,7 +26,12 @@ import {
   WORKFLOW_HOST_VERSION,
   WORKFLOW_SDK_VERSION,
 } from './workflow-execution.js';
-import { recordVerifiedWorkflow } from './workflow-verification.js';
+import { workflowLabels } from './workflow-labels.js';
+import { renderWorkflowReview } from './workflow-review.js';
+import {
+  compileWorkflowUnattendedOperations,
+  recordVerifiedWorkflow,
+} from './workflow-verification.js';
 
 /**
  * Verification alone may assume the evidence writer. Ordinary request
@@ -104,12 +112,46 @@ export function workflowAutomationPrincipal(
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 }
 
+/** PROGRAMS-SIGNED-1: the review of a program, as Customize shows it to its author,
+ * made again from the candidate itself: whoever signs reads this text. */
+function programWords(release: CompileSuccess) {
+  if (!release.normalizedDefinitionBytes) return undefined;
+  const definition = parseNormalizedApplicationPackageJson(
+    release.normalizedDefinitionBytes,
+  );
+  return (
+    binding: WorkflowBinding,
+    body: string,
+    verified: Awaited<ReturnType<typeof verifyWorkflowBundle>>,
+  ): string =>
+    renderWorkflowReview(
+      binding,
+      body,
+      verified,
+      workflowLabels(definition, [binding]),
+      new Set(
+        Object.keys(
+          compileWorkflowUnattendedOperations(
+            {
+              release: { contentHash: release.releaseRoot },
+              artifacts: release.bundle.artifacts,
+            },
+            binding.grants,
+          ),
+        ),
+      ),
+    ).text;
+}
+
 export async function verifyWorkflowDefinitions(
   client: PoolClient,
   context: TrustedRequestContext,
   view: RequestRuntimeView,
   bindings: readonly WorkflowBinding[],
+  /** The candidate: what it calls things, for the words a person signs. */
+  release?: CompileSuccess,
 ) {
+  const words = release && programWords(release);
   const verified: VerifiedDefinition[] = [];
   for (const binding of bindings) {
     const bundle = await readWorkflowBundle(
@@ -146,8 +188,9 @@ export async function verifyWorkflowDefinitions(
       binding,
       author: bundle.authoredBy,
       executable: Buffer.from(compiled.executable),
-      sdkDeclarationDigest: sha256(compiled.sdk.declarations),
+      sdkWords: compiled.sdk.declarations,
       drawn: workflowTrace(compiled),
+      review: words?.(binding, bundle.body, compiled) ?? null,
     });
   }
   return verified;
@@ -182,9 +225,11 @@ type VerifiedDefinition =
       readonly binding: WorkflowBinding;
       readonly author: string;
       readonly executable: Buffer;
-      readonly sdkDeclarationDigest: string;
+      readonly sdkWords: string;
       /** For its picture; null: too large for one. */
       readonly drawn: WorkflowTrace | null;
+      /** What it does and its whole text, as whoever approves reads it. */
+      readonly review: string | null;
     };
 
 export async function persistWorkflowDefinitions(
@@ -201,6 +246,7 @@ export async function persistWorkflowDefinitions(
   const record = async (
     workflow: { id: string; digest: string; grants: WorkflowBinding['grants'] },
     result: Buffer,
+    review: string | null = null,
   ) => {
     await client.query('SET LOCAL ROLE north_star_workflow_verifier');
     await recordVerifiedWorkflow(
@@ -217,6 +263,7 @@ export async function persistWorkflowDefinitions(
       },
       workflow,
       result,
+      review,
     );
     await client.query('SET LOCAL ROLE north_star_runtime');
   };
@@ -235,7 +282,8 @@ export async function persistWorkflowDefinitions(
       );
       continue;
     }
-    const { author, executable, sdkDeclarationDigest } = one;
+    const { author, executable, sdkWords } = one;
+    const sdkDeclarationDigest = sha256(sdkWords);
     const executableDigest = sha256(executable);
     const source = workflowTriggerSource(binding.trigger);
     const principal = workflowAutomationPrincipal(
@@ -248,11 +296,11 @@ export async function persistWorkflowDefinitions(
         tenant_id, environment_id, release_id, workflow_id, event_type,
         body_digest, executable, executable_digest, sdk_digest, engine_build,
         host_version, sdk_version, automation_principal_id, authored_by, grants,
-        record_type, to_state, from_state, fact_id, field_id, schedule, condition, clock, drawn, mail
+        record_type, to_state, from_state, fact_id, field_id, schedule, condition, clock, drawn, mail, sdk_words
       ) SELECT $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::text,
                $7::bytea, $8::text, $9::text, $10::text, $11::text, $12::text,
                $13::uuid, $14::uuid, $15::jsonb, $16::text, $17::text, $18::text, $19::text,
-               $20::text, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb, $25::jsonb
+               $20::text, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb, $25::jsonb, $26::text
         WHERE NOT EXISTS (
           SELECT 1 FROM platform.workflow_definitions
            WHERE (tenant_id, environment_id, release_id, workflow_id) = ($1, $2, $3, $4)
@@ -281,6 +329,7 @@ export async function persistWorkflowDefinitions(
         source.clock ? JSON.stringify(source.clock) : null,
         one.drawn && JSON.stringify(one.drawn),
         source.mail ? JSON.stringify(source.mail) : null,
+        sdkWords,
       ],
     );
     // Only the verifier's connection can read the authoritative digest.
@@ -332,6 +381,7 @@ export async function persistWorkflowDefinitions(
     await record(
       { id: binding.workflowId, digest: bindingDigest, grants: binding.grants },
       workflowEvidenceBytes(binding, executableDigest, sdkDeclarationDigest),
+      one.review,
     );
   }
 }

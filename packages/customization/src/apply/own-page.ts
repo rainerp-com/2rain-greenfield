@@ -8,6 +8,10 @@ import {
   tooWideForSide,
   type OwnPage,
 } from '../../../canonical-model/src/own-page.js';
+import {
+  arrangedMenu,
+  ownMenuOf,
+} from '../../../canonical-model/src/own-menu.js';
 import { pageFormWords, partsOfPageForm } from '../page-form.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
@@ -26,12 +30,72 @@ export const TOP_OF_MENU = 'top';
 export const AT_THE_SIDE = 'side';
 /** A panel that holds nothing, as the form and the assistant say it. */
 export const HOLDS_NOTHING = 'nothing';
-export const menuWord = (page: OwnPage): string =>
-  page.side
-    ? AT_THE_SIDE
-    : page.menu
-      ? (page.menu.module ?? TOP_OF_MENU)
-      : NOT_IN_MENU;
+/** ARRANGE-MENU-1: in a menu the company arranged it stands where that says. */
+export const menuWord = (page: OwnPage, design: unknown): string => {
+  if (page.side) return AT_THE_SIDE;
+  if (ownMenuOf(design)) {
+    const { top, groups, noLink } = arrangedMenu(design);
+    if (noLink.includes(page.pageId)) return NOT_IN_MENU;
+    if (top.includes(page.pageId)) return TOP_OF_MENU;
+    const group = groups.find(({ entries }) => entries.includes(page.pageId));
+    if (group) return group.groupId;
+  }
+  return page.menu ? (page.menu.module ?? TOP_OF_MENU) : NOT_IN_MENU;
+};
+/** The places its form offers: the groups the menu has. */
+export const menuGroups = (
+  design: unknown,
+): readonly { readonly value: string; readonly label: string }[] =>
+  ownMenuOf(design)
+    ? arrangedMenu(design).groups.map(({ groupId, label }) => ({
+        value: groupId,
+        label,
+      }))
+    : (
+        ((design as Json).modules ?? []) as readonly {
+          readonly moduleId: string;
+          readonly label: string;
+        }[]
+      ).map(({ moduleId, label }) => ({ value: moduleId, label }));
+/** What is asked while it is drafted: a group of the menu is one it has. */
+export function pagePlaceAsks(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareFirstPage' }>,
+): Outcome | null {
+  const { menu } = patch;
+  return menu?.includes(':menu.') &&
+    !menuGroups(authored).some(({ value }) => value === menu)
+    ? refusal(
+        'CUSTOMIZE_FIRST_PAGE_INVALID',
+        `Choose a listed place in the menu (${menu}).`,
+      )
+    : null;
+}
+/** A place in the arranged menu changes with the page's own; one that was not
+ * named there stands where its page says. */
+function standsNow(authored: Json, pageId: string, place: string | null): void {
+  const own = ownMenuOf(authored);
+  if (!own) return;
+  const without = (ids: readonly string[]) => ids.filter((id) => id !== pageId);
+  const groups = own.groups
+    .map((one) => ({
+      ...one,
+      entries: [
+        ...without(one.entries),
+        ...(one.groupId === place ? [pageId] : []),
+      ],
+    }))
+    .filter(({ entries }) => entries.length > 0);
+  authored.ownMenu = {
+    ...own,
+    top: [...without(own.top), ...(place === TOP_OF_MENU ? [pageId] : [])],
+    groups,
+    noLink: [
+      ...without(own.noLink),
+      ...(place === NOT_IN_MENU ? [pageId] : []),
+    ],
+  };
+}
 
 const PAGE_SPACE = ':page.custom_';
 
@@ -72,7 +136,9 @@ export function applyOwnPage(
       return refuse(
         `State everything “${before.title}” should show, also what stays. To take the page off, leave its texts empty too.`,
       );
-    return keep(others);
+    const kept = keep(others);
+    if (!kept) standsNow(authored, before.pageId, null);
+    return kept;
   }
   const title = patch.title ?? before?.title;
   if (!title) return refuse('Give the page a name.');
@@ -90,8 +156,12 @@ export function applyOwnPage(
   if (stranger !== undefined)
     return refuse(`Choose a listed role (${stranger}).`);
   const place =
-    patch.menu ?? (before ? menuWord(before) : /* a new one */ TOP_OF_MENU);
+    patch.menu ??
+    (before ? menuWord(before, authored) : /* a new one */ TOP_OF_MENU);
   const side = place === AT_THE_SIDE;
+  const stood = before && menuWord(before, authored);
+  // A group of the company's own menu. Gone, its page stands above the groups.
+  const isGroup = (id: string) => id.includes(':menu.');
   if (before && Boolean(before.side) !== side)
     return refuse(
       before.side
@@ -102,6 +172,7 @@ export function applyOwnPage(
     !side &&
     place !== NOT_IN_MENU &&
     place !== TOP_OF_MENU &&
+    !isGroup(place) &&
     !list(authored, 'modules').some((one) => one.moduleId === place)
   )
     return refuse(`Choose a listed place in the menu (${place}).`);
@@ -171,10 +242,15 @@ export function applyOwnPage(
     roles: [...new Set(roles)],
     ...(first.length && { opensFirstFor: [...new Set(first)] }),
     ...(side && { side }),
-    ...(!side &&
-      place !== NOT_IN_MENU && {
-        menu: place === TOP_OF_MENU ? {} : { module: place },
-      }),
+    // Where it did not move, its place in the design stays as well: the arranged
+    // menu may say another one, or none.
+    ...(place === stood
+      ? before?.menu && { menu: before.menu }
+      : !side &&
+        place !== NOT_IN_MENU && {
+          menu:
+            place === TOP_OF_MENU || isGroup(place) ? {} : { module: place },
+        }),
     parts,
   };
   const said = (one: OwnPage) =>
@@ -182,11 +258,13 @@ export function applyOwnPage(
       one.title,
       [...one.roles].sort(),
       [...(one.opensFirstFor ?? [])].sort(),
-      menuWord(one),
+      one === before ? stood : place,
       pageFormWords(one.parts),
       one.side,
     ]);
   if (before && said(before) === said(next))
     return refuse(`“${title}” is exactly this already.`);
-  return keep([...others, next]);
+  const kept = keep([...others, next]);
+  if (!kept && place !== stood) standsNow(authored, pageId, place);
+  return kept;
 }

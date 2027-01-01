@@ -1,4 +1,4 @@
-// postgres-suite: postgres-911 (estimate 150 s)
+// postgres-suite: postgres-870 (estimate 150 s)
 /**
  * GOODS-ODD-1, more than the list says. A shop has 3 tubes at 4.00 on the list
  * and uses 5 on a job: 3 come from stock for 12.00, and 2 stand on the job at an

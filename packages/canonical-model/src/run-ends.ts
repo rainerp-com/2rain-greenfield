@@ -48,7 +48,7 @@ export const RUN_ENDS: Readonly<Record<string, RunEnd>> = Object.freeze({
   ),
   'host-watchdog-expired': again('Its program did not answer in time.'),
   'current-policy-refused': again(
-    'The workflow, or who approved it, no longer has a right it needs.',
+    'The role of the workflow does not let it do this, or it has none, or who approved it may not. The list of clocks says which.',
   ),
   'clock-person-no-right': again(
     'Whose clock or start began it does not have a right it needs, may not read the mailbox or open the file it began at, or is no longer in this company.',

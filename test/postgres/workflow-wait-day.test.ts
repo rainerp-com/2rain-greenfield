@@ -1,4 +1,4 @@
-// postgres-suite: postgres-953 (estimate 150 s)
+// postgres-suite: postgres-209 (estimate 135 s)
 /**
  * WAIT-DAY-1 on PostgreSQL: a run that waits for a day, in a company that has no
  * calendar. Nobody can say which day it is there, so it stops, says so, and goes
@@ -194,6 +194,9 @@ test(
               [desk.tenantId, company && desk.environmentId, company],
             );
           const other = randomUUID();
+          // Before the company is made with its stock: from then on a calendar
+          // of its own begins on a coming day only.
+          await declare(other);
           const made = await desk.world.invoke('legal_entity_create', {
             recordId: other,
             relations: {},
@@ -206,7 +209,6 @@ test(
             },
           });
           assert.equal(made.outcome, 'succeeded', J(made));
-          await declare(other);
           const client = await pool.connect();
           try {
             // As a company stands that never declared one: only an installer does.
@@ -473,8 +475,11 @@ test(
               const { rows } = await pool.query<{
                 reason: string;
                 on: boolean;
+                signed: string | null;
               }>(
-                `SELECT reason, north_star_internal.workflow_may_go_on('SUSPENDED',reason) AS on
+                `SELECT reason, north_star_internal.workflow_may_go_on('SUSPENDED',reason) AS on,
+                        CASE WHEN north_star_internal.workflow_may_go_on('SUSPENDED',reason)
+                          THEN north_star_internal.workflow_stood_for(reason) END AS signed
                    FROM unnest($1::text[]) WITH ORDINALITY AS u(reason,n) ORDER BY n`,
                 [reasons],
               );
@@ -483,6 +488,8 @@ test(
                 reasons.map((reason) => ({
                   reason,
                   on: runEnd(reason).goesOn,
+                  // What whoever signs that it goes on reads (PROGRAMS-SIGNED-1).
+                  signed: runEnd(reason).goesOn ? runEnd(reason).words : null,
                 })),
               );
             },

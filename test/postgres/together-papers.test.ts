@@ -1,4 +1,4 @@
-// postgres-suite: postgres-898 (estimate 110 s)
+// postgres-suite: postgres-379 (estimate 203 s)
 /**
  * TOGETHER-1 on PostgreSQL: papers between own companies in the statements of
  * several companies as one. An invoice and the bill made from it are taken out

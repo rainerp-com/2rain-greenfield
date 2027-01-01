@@ -1,4 +1,4 @@
-// postgres-suite: postgres-619 (estimate 120 s)
+// postgres-suite: postgres-619 (estimate 71 s)
 /**
  * JOB-GAPS-276 on PostgreSQL. A ready-made list brings its prices into a
  * record of the same currency, to the cent; in another currency, or for a

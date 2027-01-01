@@ -1,4 +1,4 @@
-// postgres-suite: postgres-869 (estimate 110 s)
+// postgres-suite: postgres-566 (estimate 89 s)
 /**
  * BATCH-301: a rule for rows (BANK-RULES-1) on a line in another currency than that of the books
  * (CURRENCY-1). At the row the rate and the worth stand before the yes, and the yes is to them;

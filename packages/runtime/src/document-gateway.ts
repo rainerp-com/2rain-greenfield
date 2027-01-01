@@ -16,6 +16,9 @@ export interface DocumentMetadata {
   readonly fileName: string;
   readonly contentType: string;
   readonly byteLength: number;
+  /** FILE-SEARCH-3: why a search does not look into it, where that was asked
+   * for; null: nothing was ever read on this server. */
+  readonly notSearched?: string | null;
 }
 
 export interface DocumentUpload {
@@ -369,7 +372,13 @@ export interface DocumentGateway {
     target: DocumentTarget,
     /** `files`: only what is kept in fields, refused to whoever may not open
      * files, also when a tick opens the papers of the record to them. */
-    page?: { after: string | null; limit: number; files?: true },
+    page?: {
+      after: string | null;
+      limit: number;
+      files?: true;
+      /** FILE-SEARCH-3: say of each file why a search does not look into it. */
+      searched?: true;
+    },
     deadline?: DocumentDeadline,
   ): Promise<readonly DocumentMetadata[]>;
   read(

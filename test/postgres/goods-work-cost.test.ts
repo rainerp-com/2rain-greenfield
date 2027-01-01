@@ -1,4 +1,4 @@
-// postgres-suite: postgres-912 (estimate 150 s)
+// postgres-suite: postgres-871 (estimate 150 s)
 /**
  * GOODS-ODD-1, another cost for one work. A lens leaves stock at 80.00 and counts
  * 60.00 on this repair. The stock, its value and the books keep 80.00, and both

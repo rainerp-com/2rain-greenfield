@@ -1,4 +1,4 @@
-// postgres-suite: postgres-974 (estimate 120 s)
+// postgres-suite: postgres-896 (estimate 120 s)
 /**
  * SHOP-PLAN-3 on PostgreSQL: a workshop and a bakery, both built of Customize
  * members in one release. The workshop's plan counts in days and its work

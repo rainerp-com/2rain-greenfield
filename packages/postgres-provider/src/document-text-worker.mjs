@@ -12,12 +12,15 @@ import {
   readWordText,
 } from '@north-star/runtime/file-text';
 import { readPdfText } from './document-text-pdf.mjs';
+import { readPdfPictures } from './document-text-pictures.mjs';
 
 const READERS = {
   pdf: readPdfText,
   word: readWordText,
   excel: readExcelText,
   text: readPlainText,
+  // FILE-SEARCH-2: not its words but the pictures of these pages.
+  pictures: (bytes) => readPdfPictures(bytes, JSON.parse(process.argv[3])),
 };
 
 try {

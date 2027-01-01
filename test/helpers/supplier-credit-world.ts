@@ -26,21 +26,12 @@ import {
   seatStaffAccount,
   switchStockTracking,
 } from './stock-tracking-owner.js';
-import { supplierCreditApplication } from './supplier-credit-design.js';
+import { supplierCreditApplication, T } from './supplier-credit-design.js';
+
+export { T };
 
 const NS = 'northstar.app:';
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
-export const T = {
-  order: 'custom_purchase_orders',
-  receipt: 'custom_goods_receipts',
-  bill: 'custom_supplier_bills',
-  payment: 'custom_supplier_payments',
-  sent: 'custom_sent_back_to_supplier',
-  again: 'custom_taken_in_again',
-  credit: 'custom_supplier_credit',
-  plain: 'custom_agreed_credit',
-  sale: 'custom_sales_orders',
-} as const;
 type Values = Record<string, ImmutableJsonValue>;
 
 export const instantOf = (value: Date): ImmutableJsonValue => ({

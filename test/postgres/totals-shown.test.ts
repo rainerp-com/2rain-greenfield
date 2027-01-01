@@ -199,7 +199,7 @@ test(
               await page.getByLabel(`Line ${String(row)} ${label}`).fill(value);
           };
           await page.goto(orders);
-          await page.getByRole('link', { name: 'New order' }).click();
+          await page.getByRole('link', { name: 'New: Order' }).click();
           await page.getByLabel('Name').fill('Order 1');
           await page.getByLabel('Currency').selectOption('CAD');
           await type(1, {

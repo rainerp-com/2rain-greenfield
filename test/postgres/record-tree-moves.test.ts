@@ -1,4 +1,4 @@
-// postgres-suite: postgres-911 (estimate 180 s)
+// postgres-suite: postgres-782 (estimate 160 s)
 /**
  * RECORD-TREE-1 on PostgreSQL: moves in a tree that meet, and moves nobody
  * chose. The types are a made-up shore's (`record-tree-types.ts`).
