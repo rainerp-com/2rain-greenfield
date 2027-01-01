@@ -184,6 +184,20 @@ test('the owner approves the answers they gave, where everybody else who can app
         assert.ok(made[0]!.by !== owner);
         const identity = new StaffIdentity(signIn, realm, randomBytes(32));
         const her = await decidingPerson(pool, realm, identity, owner);
+        // ROAD-SIGNED-2: new answers are decided only while the request that sent
+        // them stands. These were given before the sign-in, so theirs is written
+        // here, as the staff worker leaves it.
+        await pool.query(
+          `INSERT INTO platform.staff_customize_review_requests(tenant_id,environment_id,kind,status,principal_id,session_family_id,
+             expected_pointer_id,expected_release_id,expected_fence,answers,upgrade_id,candidate_release_id,preparation_id)
+           SELECT u.tenant_id,u.environment_id,'answers','PREPARED',s.principal_id,s.family_id,
+             p.pointer_id,p.release_id,p.fence,convert_from(u.payload,'UTF8')::jsonb,u.upgrade_id,u.candidate_release_id,$3
+             FROM platform.customization_upgrades u
+             JOIN platform.staff_sessions s USING (tenant_id,environment_id)
+             JOIN platform.active_release_pointers p USING (tenant_id,environment_id)
+            WHERE u.upgrade_id=$1 AND s.principal_id=$2`,
+          [upgradeId, owner, preparation],
+        );
         assert.equal(
           await her.offered(preparation),
           'decision requires a separate approver (another approver can now decide)',
