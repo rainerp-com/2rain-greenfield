@@ -11,13 +11,21 @@ import {
   REPAIR,
 } from './billed-stands-fixture.js';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
 import pg from 'pg';
 
-import { refuseBilledMove } from '../../packages/postgres-provider/src/billed-stands.js';
+import {
+  billedLines,
+  refuseBilledMove,
+  whatStandsOf,
+} from '../../packages/postgres-provider/src/billed-stands.js';
 import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
 import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
-import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  setTrustedIdentity,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
 import { COMPANY } from '../agent/agent-world.js';
@@ -308,6 +316,80 @@ export async function standsWorld(w: MakeWorld) {
     await o.posted(`${CREDIT}_action_issue`, id);
     return id;
   };
+  /** Make the same six IDs exist in another company, without a second
+   * supplied claim. Only this transaction sees the copies. Both reads use
+   * the ordinary runtime and module login roles, then the copies roll back. */
+  const sameIds = async (job: string, bill: string, note: string) => {
+    const lineOf = async (type: string, parent: string) =>
+      (await w.linesOf(type, parent))[0]!.recordId;
+    const billLine = await lineOf(`${BILL}_lines`, bill);
+    const records = [
+      [REPAIR, job],
+      [COSTS, await lineOf(COSTS, job)],
+      [BILL, bill],
+      [`${BILL}_lines`, billLine],
+      [CREDIT, note],
+      [`${CREDIT}_lines`, await lineOf(`${CREDIT}_lines`, note)],
+    ] as const;
+    const away = randomUUID();
+    return w.app.runtime.entry.run(manager, async (view) => {
+      const { host, port, database } = w.pool.options;
+      const runtime = new Pool({
+        host,
+        port,
+        database,
+        user: 'north_star_runtime',
+      });
+      const client = await w.pool.connect();
+      try {
+        const storage = await storageOf(runtime, view);
+        await client.query('BEGIN');
+        await client.query("SET LOCAL session_replication_role='replica'");
+        for (const [type, id] of records) {
+          const table = await tableOf(type);
+          const { rows } = await client.query<{ name: string }>(
+            `SELECT attname AS name FROM pg_catalog.pg_attribute
+              WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''
+              ORDER BY attnum`,
+            [table],
+          );
+          const names = rows.map(({ name }) => escapeIdentifier(name));
+          const values = rows.map(({ name }) =>
+            name === 'legal_entity_id' ? '$1::uuid' : escapeIdentifier(name),
+          );
+          const copied = await client.query(
+            `INSERT INTO ${table} (${names.join(',')})
+              SELECT ${values.join(',')} FROM ${table}
+              WHERE tenant_id=$2 AND environment_id=$3 AND legal_entity_id=$4 AND record_id=$5`,
+            [away, view.tenantId, view.environmentId, COMPANY, id],
+          );
+          assert.equal(copied.rowCount, 1, type);
+        }
+        await client.query("SET LOCAL session_replication_role='origin'");
+        await client.query(
+          'SET LOCAL SESSION AUTHORIZATION north_star_runtime',
+        );
+        await setTrustedIdentity(
+          client,
+          trustedContextForRequestRuntimeView(view),
+        );
+        return await withModuleRuntimeRole(client, async () => {
+          const here = { client, storage, view, company: COMPANY };
+          const source = [{ entityId: entity(REPAIR), ids: [job] }];
+          const standing = await whatStandsOf(here, [billLine]);
+          return {
+            amount: standing.left(billLine),
+            here: (await billedLines(here, source)).map(({ stands }) => stands),
+            away: await billedLines({ ...here, company: away }, source),
+          };
+        });
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+        await runtime.end();
+      }
+    });
+  };
   return {
     ...o,
     customer,
@@ -319,6 +401,7 @@ export async function standsWorld(w: MakeWorld) {
     clocked,
     number,
     credit,
+    sameIds,
     voidSaid,
     tableOf,
     relinkSaid,

@@ -607,7 +607,11 @@ async function bookedNow(
 
 export const revisionOf = async (
   { client, storage, scope, under }: PressStepRead,
-  of: { readonly entityId: string; readonly recordId: string },
+  of: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly company?: string;
+  },
   /** Read first and locked with the rest, in the one order of locks. */
   lock: 'locked' | 'asItIs' = 'locked',
 ): Promise<number | null> => {
@@ -616,8 +620,14 @@ export const revisionOf = async (
     client.query<{ revision: string }>(
       `SELECT ${identifier(entity.optimisticRevision.column)}::text AS revision FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.recordIdentity.column)}=$3
+          ${entity.legalEntity && of.company ? 'AND legal_entity_id=$4' : ''}
           AND ${identifier(entity.archive.archivedAtColumn)} IS NULL${lock === 'locked' ? ' FOR UPDATE' : ''}`,
-      [scope.tenantId, scope.environmentId, of.recordId],
+      [
+        scope.tenantId,
+        scope.environmentId,
+        of.recordId,
+        ...(entity.legalEntity && of.company ? [of.company] : []),
+      ],
     ),
   );
   return rows[0] ? Number(rows[0].revision) : null;
@@ -1453,7 +1463,7 @@ export async function keysOfTakeBack(
     if (!undoes) continue;
     const { press, steps: done } = await lastPress(read, undoes, record);
     if (!press) continue;
-    const drafted = await draftedBy(read, press, done);
+    const drafted = await draftedBy(read, press, done, company);
     drafts.push(...drafted.bills);
     records.push(...drafted.lines);
     for (const step of done) {
@@ -1852,9 +1862,11 @@ const suppliedBy = async (
       item_id: string;
       issued: boolean;
       released: boolean;
+      company: string;
     }>(
-      `SELECT line_id::text, item_id::text, issued, released
-         FROM platform.open_item_supplied_by_receipt($1,$2,$3)`,
+      `SELECT s.line_id::text, s.item_id::text, s.issued, s.released, origin.legal_entity_id::text AS company
+         FROM platform.open_item_supplied_by_receipt($1,$2,$3) s
+         JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.item_id=s.item_id`,
       [
         press.principal,
         step.operationId,
@@ -1869,6 +1881,7 @@ async function draftedBy(
   { client, storage, view, scope, under }: PressStepRead,
   press: Pick<EarlierPress, 'key' | 'principal'>,
   steps: readonly CompiledLinkedStep[],
+  company: string,
 ): Promise<{
   readonly bills: readonly PressedRecord[];
   readonly lines: readonly PressedRecord[];
@@ -1877,7 +1890,7 @@ async function draftedBy(
   for (const step of steps)
     if (step.operationKind === 'action' && !step.madeBy)
       for (const row of await suppliedBy(client, press, step))
-        if (!row.issued && !row.released)
+        if (row.company === company && !row.issued && !row.released)
           open.set(row.item_id, [
             ...(open.get(row.item_id) ?? []),
             row.line_id,
@@ -1893,8 +1906,8 @@ async function draftedBy(
         client.query<{ id: string }>(
           `SELECT record_id::text AS id FROM ${fulfillmentTable(entityOf(storage, item.entityId))}
             WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
-              AND archived_at IS NULL`,
-          [scope.tenantId, scope.environmentId, [...open.keys()]],
+              AND legal_entity_id=$4 AND archived_at IS NULL`,
+          [scope.tenantId, scope.environmentId, [...open.keys()], company],
         ),
       );
       for (const { id } of rows) {
@@ -1934,6 +1947,10 @@ async function draftsOf(
     const rows = await suppliedBy(client, press, step);
     bills ||= rows.length > 0;
     for (const row of rows) {
+      if (row.company !== company)
+        return stop(
+          'What it drafted cannot be taken off its bill here. Remove it from the draft by hand first.',
+        );
       if (row.released || voided.has(row.item_id)) continue;
       const of = made.get(row.item_id) ?? new Set<string>();
       of.add(row.line_id);
@@ -1951,7 +1968,7 @@ async function draftsOf(
     );
     const expectedRevision = await revisionOf(
       read,
-      { entityId, recordId },
+      { entityId, recordId, company },
       'asItIs',
     );
     if (!archive || !expectedRevision)
@@ -1990,6 +2007,7 @@ async function draftsOf(
                ON (l.tenant_id, l.environment_id, l.${column(item.lines!.entityId, item.lines!.relationId)})
                 = (h.tenant_id, h.environment_id, h.record_id)
             WHERE h.tenant_id=$3 AND h.environment_id=$4 AND h.record_id=$1
+              AND h.legal_entity_id=$5 AND l.legal_entity_id=$5
               AND h.archived_at IS NULL AND l.archived_at IS NULL
             ORDER BY l.record_id`,
           [
@@ -1997,6 +2015,7 @@ async function draftsOf(
             item.states.draft,
             read.scope.tenantId,
             read.scope.environmentId,
+            company,
           ],
         ),
       );
@@ -2006,7 +2025,7 @@ async function draftsOf(
         // not it may be billed again, so nothing is in the way.
         // Asked of the lines themselves: a step may bill a linked record.
         const { stands } = await under(() =>
-          whatStandsOf({ client, storage, view }, [...lines]),
+          whatStandsOf({ client, storage, view, company }, [...lines]),
         );
         if ([...lines].some(stands))
           await stopNamed(
@@ -2031,7 +2050,11 @@ async function draftsOf(
   // Drafted anew by a button, corrected or moved since: never left in silence.
   if (bills) {
     const gone = new Set([...made.values()].flatMap((lines) => [...lines]));
-    if ((await draftLinesOf(read, record)).some(({ line }) => !gone.has(line)))
+    if (
+      (await draftLinesOf({ ...read, company }, record)).some(
+        ({ line }) => !gone.has(line),
+      )
+    )
       says.push(
         'Something of this record stays on a draft bill: it was put there by another press. Look at that draft, and remove it there if it is not to be billed.',
       );

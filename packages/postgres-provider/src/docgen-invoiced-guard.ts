@@ -426,13 +426,15 @@ export async function invoiceNamed(
     const number = header?.columns.find(
       (c) => c.canonicalFieldId === item.numberFieldId,
     )?.physicalName;
-    if (!header?.legalEntity || !lines || !parent || !number) continue;
+    if (!header?.legalEntity || !lines?.legalEntity || !parent || !number)
+      continue;
     const { rows } = await client.query<{ number: string | null }>(
       `SELECT DISTINCT h.${identifier(number)}::text AS number
          FROM ${fulfillmentTable(lines)} l
          JOIN ${fulfillmentTable(header)} h
            ON (h.tenant_id, h.environment_id, h.record_id) = (l.tenant_id, l.environment_id, l.${identifier(parent)})
         WHERE l.record_id = ANY($1::uuid[]) AND h.${identifier(header.legalEntity.column)} = $2
+          AND l.${identifier(lines.legalEntity.column)} = $2
         ORDER BY 1`,
       [[...lineIds], company],
     );

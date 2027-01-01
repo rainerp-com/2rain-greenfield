@@ -100,6 +100,21 @@ export interface BilledLine {
 export const HERE = `tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()`;
 
+/** Bind an owned record to the company of the move. A shared record has
+ * no such column. Leave the parameters the query already has in order. */
+export function billedRowsIn(
+  entity: Entity,
+  company: string,
+  ...values: unknown[]
+) {
+  if (!entity.legalEntity) return { where: HERE, values };
+  const owner = identifier(entity.legalEntity.column);
+  return {
+    where: `${HERE} AND ${owner}=$${String(values.length + 1)}`,
+    values: [...values, company],
+  };
+}
+
 export const entityOf = (
   storage: StorageTargetPayloadV1,
   id: string,
@@ -300,7 +315,7 @@ const DEEPEST = 3;
  * at this moment is either seen or this says "Try again".
  */
 async function withWhatBelongs(
-  { client, storage, view }: StandsScope,
+  { client, storage, view, company }: StandsScope,
   record: { readonly entityId: string; readonly recordId: string },
   hold = true,
 ): Promise<readonly Records[]> {
@@ -317,11 +332,12 @@ async function withWhatBelongs(
         if (link.aboveEntityId !== parent.entityId || seen.has(link.entityId))
           continue;
         const child = entityOf(storage, link.entityId);
+        const here = billedRowsIn(child, company, parent.ids);
         const { rows } = await client.query<{ id: string }>(
           `SELECT record_id::text AS id FROM ${fulfillmentTable(child)}
-            WHERE ${HERE} AND ${columnOf(storage, child, link.relationId)} = ANY($1::uuid[])
+            WHERE ${here.where} AND ${columnOf(storage, child, link.relationId)} = ANY($1::uuid[])
             ORDER BY record_id${hold ? ' FOR NO KEY UPDATE NOWAIT' : ''}`,
-          [[...parent.ids]],
+          here.values,
         );
         if (rows.length)
           next.push({
@@ -340,7 +356,7 @@ async function withWhatBelongs(
  * each stands on, those that bill nobody, and whether anything of a line
  * stands. One that is not found stands. */
 export async function whatStandsOf(
-  { client, storage, view }: Pick<StandsScope, 'client' | 'storage' | 'view'>,
+  { client, storage, view, company }: StandsScope,
   lineIds: readonly string[],
 ) {
   const catalog = view.projections.operation.payload;
@@ -365,8 +381,9 @@ export async function whatStandsOf(
             = (l.tenant_id, l.environment_id, l.${columnOf(storage, lines, item.lines!.relationId)})
         WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
           AND l.environment_id = north_star_internal.trusted_environment_id()
+          AND l.legal_entity_id=$3 AND h.legal_entity_id=$3
           AND l.record_id = ANY($1::uuid[])`,
-      [lineIds, item.states.void],
+      [lineIds, item.states.void, company],
     );
     for (const { id } of found) typeOf.set(id, item.entityId);
     for (const { id, amount, void: isVoid } of found)
@@ -389,10 +406,11 @@ export async function whatStandsOf(
         WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
           AND l.environment_id = north_star_internal.trusted_environment_id()
           AND l.archived_at IS NULL AND h.archived_at IS NULL
+          AND h.legal_entity_id=$3 AND l.legal_entity_id=$3
           AND l.${names} = ANY($1::uuid[])
           AND h.${columnOf(storage, header, item.stateFieldId)}::text <> ALL($2::text[])
         GROUP BY 1`,
-      [lineIds, [item.states.draft, item.states.void]],
+      [lineIds, [item.states.draft, item.states.void], company],
     );
     for (const { id, amount } of found)
       if (left.has(id)) left.set(id, left.get(id)! - decimalUnits(amount));
@@ -443,10 +461,11 @@ export async function billedLines(
       )
         continue;
       const lines = entityOf(storage, link.sourceEntityId);
+      const here = billedRowsIn(lines, company, ids);
       const { rows: own } = await client.query<{ id: string }>(
         `SELECT record_id::text AS id FROM ${fulfillmentTable(lines)}
-          WHERE ${HERE} AND ${identifier(link.relationColumn.physicalName)} = ANY($1::uuid[])`,
-        [ids],
+          WHERE ${here.where} AND ${identifier(link.relationColumn.physicalName)} = ANY($1::uuid[])`,
+        here.values,
       );
       for (const { id } of own)
         sources.push({ entity: link.sourceEntityId, id });
@@ -469,6 +488,7 @@ export async function billedLines(
                 'agreed', h.share_agreed_minor::text, 'currency', h.currency) END AS share
          FROM asked a
         CROSS JOIN LATERAL platform.open_item_supplied_by_source(a.entity, a.id) s
+        JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.legal_entity_id=$1
          LEFT JOIN shares h ON h.line_id = s.line_id
         WHERE s.issued`,
       [
@@ -482,7 +502,7 @@ export async function billedLines(
   if (!rows.size) return [];
   const lineIds = [...rows.keys()];
   const { others, typeOf, stands } = await whatStandsOf(
-    { client, storage, view },
+    { client, storage, view, company },
     lineIds,
   );
   return lineIds.flatMap((lineId) => {
@@ -575,10 +595,11 @@ async function restOf(
     if (billed >= agreed || !bills.some((one) => one.stands)) continue;
     const entity = entityOf(storage, entityId);
     const text = nameColumnOf(entity);
+    const here = billedRowsIn(entity, company, of);
     const { rows } = await client.query<{ name: string | null }>(
       `SELECT ${text ? `${text}::text` : 'NULL::text'} AS name
-         FROM ${fulfillmentTable(entity)} WHERE ${HERE} AND record_id = $1`,
-      [of],
+         FROM ${fulfillmentTable(entity)} WHERE ${here.where} AND record_id = $1`,
+      here.values,
     );
     found.push({
       lineId: of,
@@ -626,8 +647,9 @@ async function restOf(
             AND l.environment_id = north_star_internal.trusted_environment_id()
             AND l.archived_at IS NULL AND h.archived_at IS NULL
             AND h.record_id = ANY($1::uuid[])
+            AND l.legal_entity_id=$2 AND h.legal_entity_id=$2
             AND l.${columnOf(storage, one.lines, one.amountFieldId)} > 0`,
-        [ids],
+        [ids, company],
       );
       const open = rows.filter(
         ({ id, parent, state }) =>
@@ -785,10 +807,11 @@ export async function toldBefore(
     const linked: Records[] = [];
     for (const link of looseLinks(view, storage, record.entityId)) {
       const child = entityOf(storage, link.entityId);
+      const here = billedRowsIn(child, company, record.recordId);
       const { rows } = await client.query<{ id: string }>(
         `SELECT record_id::text AS id FROM ${fulfillmentTable(child)}
-          WHERE ${HERE} AND ${columnOf(storage, child, link.relationId)} = $1`,
-        [record.recordId],
+          WHERE ${here.where} AND ${columnOf(storage, child, link.relationId)} = $1`,
+        here.values,
       );
       linked.push({ entityId: link.entityId, ids: rows.map(({ id }) => id) });
     }
@@ -841,12 +864,13 @@ const typeWords = (entityId: string) =>
 /** A record that still stands behind another one: not called off by its own
  * design, and not put away unfinished. */
 async function standing(
-  { client, storage, view }: StandsScope,
+  { client, storage, view, company }: StandsScope,
   waits: WaitsFor,
   parentId: string,
   but: string | null,
 ): Promise<{ readonly any: boolean; readonly cancelled: boolean }> {
   const linked = entityOf(storage, waits.entityId);
+  const here = billedRowsIn(linked, company, parentId, but);
   const book = stageBook(view, storage, waits.entityId);
   const { rows } = await client.query<{
     state: string | null;
@@ -855,9 +879,9 @@ async function standing(
     `SELECT DISTINCT ${columnOf(storage, linked, waits.stateFieldId)}::text AS state,
             archived_at IS NOT NULL AS archived
        FROM ${fulfillmentTable(linked)}
-      WHERE ${HERE} AND ${columnOf(storage, linked, waits.relationId)} = $1
+      WHERE ${here.where} AND ${columnOf(storage, linked, waits.relationId)} = $1
         AND ($2::uuid IS NULL OR record_id <> $2)`,
-    [parentId, but],
+    here.values,
   );
   return {
     any: rows.some(
@@ -942,10 +966,12 @@ export async function refuseBilledMove(
     if (kind) {
       // Issue holds the record it bills until it commits: it is seen here, or
       // waits for this move.
+      const subject = entityOf(storage, write.entityId);
+      const here = billedRowsIn(subject, company, write.recordId);
       await client.query(
-        `SELECT 1 FROM ${fulfillmentTable(entityOf(storage, write.entityId))}
-          WHERE ${HERE} AND record_id = $1 FOR NO KEY UPDATE`,
-        [write.recordId],
+        `SELECT 1 FROM ${fulfillmentTable(subject)}
+          WHERE ${here.where} AND record_id = $1 FOR NO KEY UPDATE`,
+        here.values,
       );
       const records = await withWhatBelongs(scope, write);
       const lines = await billedLines(scope, records);
@@ -988,14 +1014,15 @@ export async function refuseBilledMove(
         const relinked = Object.hasOwn(write.links, one.relationId);
         if (!move && !archives && !relinked) continue;
         const link = columnOf(storage, type, one.relationId);
+        const here = billedRowsIn(type, company, write.recordId);
         const { rows } = await client.query<{
           state: string | null;
           parent: string | null;
         }>(
           `SELECT ${columnOf(storage, type, one.stateFieldId)}::text AS state, ${link}::text AS parent
-             FROM ${fulfillmentTable(type)} WHERE ${HERE} AND record_id = $1
+             FROM ${fulfillmentTable(type)} WHERE ${here.where} AND record_id = $1
               FOR NO KEY UPDATE`,
-          [write.recordId],
+          here.values,
         );
         const { state, parent } = rows[0] ?? {};
         // One that was called off stands behind nothing.
@@ -1004,11 +1031,12 @@ export async function refuseBilledMove(
         if (archives && isFinished(own, state)) continue;
         if (!move && !archives && write.links[one.relationId] === parent)
           continue;
+        const above = billedRowsIn(target, company, parent);
         const held = await client.query<{ state: string | null }>(
           `SELECT ${columnOf(storage, target, book.stateFieldId)}::text AS state
-             FROM ${fulfillmentTable(target)} WHERE ${HERE} AND record_id = $1
+             FROM ${fulfillmentTable(target)} WHERE ${above.where} AND record_id = $1
               FOR NO KEY UPDATE NOWAIT`,
-          [parent],
+          above.values,
         );
         const at = held.rows[0]?.state;
         const waits = at
@@ -1065,16 +1093,17 @@ export async function workGone(
 
 /** What a record is called, by its first text. */
 export async function recordName(
-  { client, storage }: StandsScope,
+  { client, storage, company }: StandsScope,
   record: { readonly entityId: string; readonly recordId: string },
 ): Promise<string | null> {
   const entity = entityOf(storage, record.entityId);
   const text = nameColumnOf(entity);
   if (!text) return null;
+  const here = billedRowsIn(entity, company, record.recordId);
   const { rows } = await client.query<{ name: string | null }>(
     `SELECT ${text}::text AS name FROM ${fulfillmentTable(entity)}
-      WHERE ${HERE} AND record_id = $1`,
-    [record.recordId],
+      WHERE ${here.where} AND record_id = $1`,
+    here.values,
   );
   return rows[0]?.name?.trim() || null;
 }
@@ -1155,6 +1184,12 @@ export async function agreedPriceOf(
   for (const agreed of agreedLines(view, storage, record.entityId)) {
     const { relationId, amountFieldId, lines, marked } = agreed;
     if (relationId === except || (onlyMarked && !marked)) continue;
+    const here = billedRowsIn(
+      lines,
+      company,
+      record.recordId,
+      ...(marked ? [marked.options] : []),
+    );
     const text = nameColumnOf(lines);
     const { rows } = await client.query<{
       id: string;
@@ -1164,7 +1199,7 @@ export async function agreedPriceOf(
       `SELECT record_id::text AS id, ${text ? `${text}::text` : 'NULL::text'} AS name,
               coalesce(${columnOf(storage, lines, amountFieldId)} = 0, false) AS nothing
          FROM ${fulfillmentTable(lines)}
-        WHERE ${HERE} AND ${columnOf(storage, lines, relationId)} = $1
+        WHERE ${here.where} AND ${columnOf(storage, lines, relationId)} = $1
           AND archived_at IS NULL
           AND ${
             // A total of 0.00, or one not filled in, stands for the work too.
@@ -1173,7 +1208,7 @@ export async function agreedPriceOf(
               : `${columnOf(storage, lines, amountFieldId)} > 0`
           }
         ORDER BY record_id`,
-      marked ? [record.recordId, marked.options] : [record.recordId],
+      here.values,
     );
     if (rows[0])
       return {
@@ -1188,9 +1223,14 @@ export async function agreedPriceOf(
             client.query<{ issued: boolean }>(
               marked
                 ? `SELECT s.issued FROM unnest($2::uuid[]) l(id)
-                    CROSS JOIN LATERAL platform.open_item_supplied_by_source($1, l.id) s`
+                    CROSS JOIN LATERAL platform.open_item_supplied_by_source($1, l.id) s
+                    JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.legal_entity_id=$3`
                 : 'SELECT issued FROM platform.open_item_shares_of($1,$2::uuid[])',
-              [marked ? lines.entityId : company, rows.map(({ id }) => id)],
+              [
+                marked ? lines.entityId : company,
+                rows.map(({ id }) => id),
+                ...(marked ? [company] : []),
+              ],
             ),
           )
         ).rows.some(({ issued }) => issued),
@@ -1338,8 +1378,8 @@ export async function laterSharesStand(
     client.query<{ line: string; entity: string }>(
       `SELECT DISTINCT s.sources#>>'{0,recordId}' AS line, s.sources#>>'{0,entityId}' AS entity
          FROM platform.open_item_supplied_of($1) s
-        WHERE NOT s.released AND ($2::uuid[] IS NULL OR s.line_id = ANY($2))`,
-      [itemId, only],
+        WHERE NOT s.released AND s.legal_entity_id=$3 AND ($2::uuid[] IS NULL OR s.line_id = ANY($2))`,
+      [itemId, only, company],
     ),
   );
   if (!mine.length) return null;
@@ -1410,8 +1450,8 @@ export async function laterSharesStand(
           AND l.${columnOf(storage, entityOf(storage, lineType), parent.relationId)} = h.record_id
         WHERE h.tenant_id = north_star_internal.trusted_tenant_id()
           AND h.environment_id = north_star_internal.trusted_environment_id()
-          AND l.record_id = $1`,
-      [of],
+          AND h.legal_entity_id=$2 AND l.legal_entity_id=$2 AND l.record_id = $1`,
+      [of, company],
     );
     const name = rows[0]?.name?.trim();
     if (name) names.add(name);

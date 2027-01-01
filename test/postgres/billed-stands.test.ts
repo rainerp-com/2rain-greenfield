@@ -111,10 +111,22 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
         const { id } = await o.repair('Winch', ['50']);
         await o.move(REPAIR, id, 'open');
         const bill = await o.issue((await o.billCosts(id)).documentId);
-        await o.credit(bill, '20');
+        const credit = await o.credit(bill, '20');
         const said = await o.go(id, 'cancel');
         assert.notEqual(said, 'done', '30.00 of the bill still stands');
         await names(said, bill);
+        const both = await o.sameIds(id, bill, credit);
+        assert.equal(
+          both.amount,
+          30_000_000_000n,
+          'a credit in the other company changed the outstanding amount',
+        );
+        assert.deepEqual(both.here, [true], 'the original bill still stands');
+        assert.deepEqual(
+          both.away,
+          [],
+          'a job in the other company acquired this bill',
+        );
         await o.credit(bill, '30');
         assert.equal(await o.go(id, 'cancel'), 'done');
       },

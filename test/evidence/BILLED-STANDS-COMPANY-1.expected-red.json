@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "BILLED-STANDS-COMPANY-1",
+  "entries": [
+    {
+      "name": "bst-company-credit-header",
+      "claim": "A same-ID credit header elsewhere cannot double what a job was credited.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "AND h.legal_entity_id=$3 AND l.legal_entity_id=$3",
+      "replacement": "AND l.legal_entity_id=$3",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "a credit in the other company changed the outstanding amount"
+        }
+      ]
+    },
+    {
+      "name": "bst-company-credit-line",
+      "claim": "A same-ID credit line elsewhere cannot reduce a job's outstanding amount.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "AND h.legal_entity_id=$3 AND l.legal_entity_id=$3",
+      "replacement": "AND h.legal_entity_id=$3",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "a credit in the other company changed the outstanding amount"
+        }
+      ]
+    },
+    {
+      "name": "bst-company-claim",
+      "claim": "An issued bill does not hold a same-ID job in another company.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.legal_entity_id=$1",
+      "replacement": "JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON true",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "a job in the other company acquired this bill"
+        }
+      ]
+    }
+  ]
+}
