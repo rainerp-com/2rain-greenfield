@@ -899,6 +899,7 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
+  'parts1-program-written-company', // DO block (0512 binds program_act_write's read of its result to the company; no later restatement)
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
   'pas1-word-lapses-questions', // the same (0508), in program_asks_off

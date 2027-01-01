@@ -273,6 +273,34 @@ for (const away of [false, true])
             );
           assert.equal(await count(), before);
           assert.deepEqual(await stored(old), [12.5, null, GALE]);
+
+          // A completed record with the same ID in another company is no
+          // evidence of the state of the row that was just changed.
+          const other = await send(named('Cedar across town'));
+          assert.equal(other.status, 200, JSON.stringify(other.body));
+          const finished = await app.invoke('custom_zibbet_action_finish', {
+            recordId: other.body.record!,
+            expectedRevision: 1,
+          });
+          assert.equal(finished.outcome, 'succeeded');
+          const shadow = await app.pool.query(
+            `UPDATE ${table} SET record_id = $1, legal_entity_id = $2 WHERE legal_entity_id = $3 AND record_id = $4`,
+            [old, app.secondCompany, app.company, other.body.record!],
+          );
+          assert.equal(shadow.rowCount, 1);
+          await assert.rejects(
+            past('update', old, 2, named('Birch once more')),
+            /direct write reached the row/u,
+            'the writer used the other company’s state',
+          );
+          const after = await app.pool.query(
+            `SELECT ${column('name')} AS name FROM ${table} WHERE record_id=$1 ORDER BY 1`,
+            [old],
+          );
+          assert.deepEqual(after.rows, [
+            { name: 'Birch again' },
+            { name: 'Cedar across town' },
+          ]);
         },
         releaseOf(away),
       );

@@ -233,6 +233,24 @@
           "expected": "the document revealed the filler"
         }
       ]
+    },
+    {
+      "name": "parts1-program-written-company",
+      "claim": "A program checks the state of the record in the very company it wrote.",
+      "file": "db/migrations/0512_program_parts.sql",
+      "original": "($1, $2, $3) AND r.%I = $4',",
+      "replacement": "($1, $2, $3) ORDER BY (r.%I = $4)',",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "^an app, with the parts away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts away",
+          "expected": "the writer used the other company’s state"
+        }
+      ]
     }
   ]
 }

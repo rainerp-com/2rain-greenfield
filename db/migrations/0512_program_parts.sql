@@ -28,15 +28,21 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.program_keeps_parts(platform.connection_acts, jsonb) FROM PUBLIC;
 
--- Keep the original checks and grants of 0469. This insert is applied once
--- to exactly one position in the live writer or the migration refuses.
+-- Keep the original checks and grants of 0469. Also bind the read of the
+-- written state and history to the very company whose record was changed.
+-- Each edit must match the live writer in exactly one position.
 DO $$
 DECLARE
   body text := pg_catalog.pg_get_functiondef('platform.program_act_write(uuid,bigint,jsonb)'::regprocedure);
   at_write text := 'FOR id, v IN SELECT * FROM jsonb_each_text(given) LOOP';
+  read_was text := $was$EXECUTE format('SELECT to_jsonb(r) FROM %s r WHERE (r.tenant_id, r.environment_id, r.%I) = ($1, $2, $3)', tab, target #>> '{recordIdentity,column}') INTO up USING a.tenant_id, a.environment_id, record;$was$;
+  read_own text := $own$EXECUTE format('SELECT to_jsonb(r) FROM %s r WHERE (r.tenant_id, r.environment_id, r.%I) = ($1, $2, $3) AND r.%I = $4',
+    tab, target #>> '{recordIdentity,column}', co) INTO up USING a.tenant_id, a.environment_id, record, a.company_id;$own$;
   guard text := $guard$IF north_star_internal.program_keeps_parts(a, given) IS NOT TRUE THEN
     RAISE EXCEPTION 'program.beyondTheAct' USING ERRCODE = '42501'; END IF;
   $guard$; BEGIN
   IF length(body) - length(replace(body, at_write, '')) IS DISTINCT FROM length(at_write) THEN
     RAISE EXCEPTION 'program_act_write changed before the check for parts'; END IF;
-  EXECUTE replace(body, at_write, guard || at_write); END $$;
+  IF length(body) - length(replace(body, read_was, '')) IS DISTINCT FROM length(read_was) THEN
+    RAISE EXCEPTION 'program_act_write changed before the written record was read'; END IF;
+  EXECUTE replace(replace(body, at_write, guard || at_write), read_was, read_own); END $$;
