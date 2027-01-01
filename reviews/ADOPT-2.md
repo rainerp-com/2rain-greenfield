@@ -1,4 +1,36 @@
 Verdict: REVISE
 f74737314c530f46ce27caa2daa71ccc118c7297
+**For the owner.** I made up a harbour with seventeen older papers, wrote down first what every figure must be, and pressed the button. Every figure was right to the cent, before, after, and after each later act.
+Nobody learned anything of a paper they may not see but how many there are. Whatever happened between two presses, nothing was lost, halved or doubled, and the person could go on.
+**One thing has to be cured first, and it is beside the button:** a person who may not read one kind of paper, say supplier bills, can no longer use "Start the books", also in a company that has no papers at all. They read "Look again in a moment", and it never changes. It is a few lines; the button itself stays as it is.
 
-IN PROGRESS. Part 1 to the cent: right. Must 1 found and pressed (part 5). The rest follows.
+RAN = pressed here on PostgreSQL 16, Node 22.22.2. READ = in the code. Expected figures: `ADOPT-2-expected.md`, pushed before the first press. Tests: `reviews/ADOPT-2/`. RULE ZERO (READ): no type, trade or page is named; the act is one entry of the catalogue; no breach.
+
+## Must
+**1. "Start the books" is shut for whoever may not read one kind of paper. RAN:** green at bdef2f2612, red here (`read-adopt-2-start`). The list now has a part for each kind. A person without one part has `leftOut` (`engine-source-list.ts:557`), and `heldBack` (`ready-set-run.ts:2137`) then says "It cannot be told just now ... Look again in a moment", though the plan knows that nothing is unseen. With an unseen paper they read the same, where the base said "has issued papers already". The record does not say it. The sets are in the demo sign-in alone today (READ), so nobody in the real one meets it yet.
+- **Smallest cure, RAN green:** `cure-must-1.patch`, four files. The reader says `partly: false` where it knows that nothing was left out, and that counts before the number of parts; with unseen papers the set says its own sentence. With it `pnpm build`, `books-start-clicks` (12) and `adopt-seen` are green. The test above is the one that is red today.
+
+## Shoulds
+1. (at the join with ADOPT-4) That branch takes the sentence for `ledger.booksNotStarted` away. In a company without books **every row of the list**, and the button, then say "The books refused it: ledger.booksNotStarted". RAN. The list is open in the real sign-in (READ), so the join has to give it words.
+2. A yes given before balances were typed goes on without the question whether they are the same debt: 92.00 on the papers and 92.00 on 1300, nobody asked. RAN. Typing them after the papers is not asked either, and the design says so; but here the page could ask, when balances stand that did not stand at the yes.
+3. The right to set up the books goes between two presses: it says "Something changed since you read the list. Read it again". It should say that the right is missing. RAN; nothing enters.
+4. The plan of 5,000 papers takes 3 s. Today asks the whole of it on every look in a company whose books have not begun and which took the set (READ). One question, "is there any", would do.
+
+## The parts
+**1. To the cent. RAN,** `read-adopt-2-money`: all as expected. 11 in, 4 out, each with its reason; 2 that are all paid only as a number. Customers 1,669.99 CAD and 111.11 USD (150.00 at home), suppliers 150.00, Opening balances 1,919.99. Statements and ageing on a day before, on the eve, on the first day and today: not one cent changed by the press; the difference to the account is 173.00, the two that stayed out. Seven later acts, each right. The way the plan names for the two in USD works. "Yes" to typed tax or to the same debt stops all. Twelve months of income: in whole, and said.
+- **Through the pages, RAN,** `read-adopt-2-page`: list, button, answers, yes, as a browser sends them: 200 papers, 5,050.00. The tax inside was put on by a stored row, not by a real issue. No real browser.
+
+**2. Who sees a part. RAN,** `read-adopt-2-rights`: bills somebody may not read stay a number ("2 more that you may not see") in the list, the plan, every refusal and what was done: no number, name, amount or kind of them, also where something is in their way. A right taken away: nothing of that kind enters, and without the right to read no number is said. Given back, the same yes goes on; the two papers that changed while it slept stay out by name.
+
+**3. In the middle. RAN,** `read-adopt-2-middle`, 9 cases: a use put on, new money, a closed month, another first day, a second account for customers, a paper held for 6 s, two yeses at once, a yes of yesterday. Only the group that changed stays out, by name. The others stop the press with the right words, and the same yes goes on once it is put back. With the paper held, the page says it is not known, nothing is in, and the next press brings all in. Each paper once. A void between two presses is refused, as before (slice 4 allows it). A cut connection: READ, the lane's `adopt-at-once`; each press is one transaction.
+
+**4. The count, and time. RAN.** Only whoever has a living yes. 3 ms here; thirty at once, and one beside a count that was held open, wait for nobody; papers are booked beside it. While it runs the tables cannot be cleaned (`VACUUM` waits), for the length of one short transaction. It gives no right over a table and tells no figure. How long on tables of many millions: NOT CHECKED.
+- 250 papers in one group: 3.8 s in one press; somebody else who issued an invoice meanwhile waited 2.9 s. **5,000 whole: 108 s in 10 presses**, with somebody issuing beside it all the time (102 invoices, typical 0.28 s, worst 2.7 s); the longest press 14.8 s; list and plan 3 s each; 113 MB. Right to the cent. The record's 55.6 s was without that other person.
+
+**5. Closed? READ:** the act is there only with the demo sign-in, and the server of the real one refuses to start with that. Without the act the button is not drawn. **Live from the landing on:** the longer list, and must 1 where the sets are. Without books the list is right in what it shows, all that is open, and each row says that the books have not started.
+
+**6. With ADOPT-4 at 608b094260, in a throw-away tree. RAN,** `read-adopt-2-with-4`: conflicts only in the schema snapshot, the guarantees (take this branch's row and add that one's) and a counted number. Both have a 0499: this one became 0501 and went in. Four functions are changed by both (`open_item_carry_in`, `opening_bills_read`, `ledger_posting_coverage`, `pay_stand`), at other words; all held. Old bills without books, paid, credited, one void, one taxed: by the button 35.25 and 80.10, as worked out by hand. The page of old bills names each once, an old number twice is refused and free after a void. A first day still to come: nothing enters, and it says until when. `old-bills-without-books`, `first-day-to-come` and `adopt-savepoint` are green there; `adopt-act` is red for should 1 alone.
+
+**Controls** on money and rights, all eight, each red for its own reason and green again: RUN. `pnpm build` passes; `adopt-act`, `-seen`, `-beside` green.
+
+**NOT CHECKED:** the real sign-in and a real browser; typecheck of the whole with tests (out of memory here); tax by a real issue; a merge of two customers between two presses; the lane's other suites; the architecture suite.
