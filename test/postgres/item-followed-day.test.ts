@@ -16,6 +16,7 @@ import {
   adjusted,
   BATCHES,
   drafted,
+  followedStorage,
   followedWorld,
   HUT,
   onHandIn,
@@ -32,7 +33,6 @@ import {
 } from '../../packages/canonical-model/src/record-sources.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
-import { storageOf } from '../../packages/postgres-provider/src/release-payload.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import {
@@ -418,12 +418,13 @@ async function each(
               schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
               queryId: `${ns}query.item_list`,
               arguments: {
-                includeArchived: false,
+                includeArchived: true,
                 list: {
                   cursor: null,
                   matchMode: 'substring',
                   pageSize: 100,
                   relationLabels: [],
+                  recordIds: [rope],
                   schemaVersion: SHARED_LIST_QUERY_VERSION,
                   search: '',
                   sort: [{ fieldId: tracking, direction: 'ascending' }],
@@ -436,6 +437,11 @@ async function each(
               },
             },
             company ? { sharedCompany: company } : {},
+          );
+          assert.equal(
+            result.listCoverage?.totalCount,
+            result.records.length,
+            'the count used another company’s mode',
           );
           return result.records.find((row) => row.recordId === rope)?.values[
             tracking
@@ -472,7 +478,7 @@ async function each(
       // Ask the record source itself so a report's comparisons and groups see
       // the same value, before any result could be changed for presentation.
       const principal = await w.app.runtime.entry.run(MANAGER, async (view) => {
-        const storage = await storageOf(pool, view);
+        const storage = await followedStorage(pool, view);
         const source = recordSourceId(`${ns}surface.item_list`);
         await follow.as('north_star_module_runtime', async (client) => {
           for (const [company, mode] of [

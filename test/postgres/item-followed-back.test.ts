@@ -21,7 +21,6 @@ import {
   readDocumentStock,
 } from '../../packages/postgres-provider/src/document-stock.js';
 import { linesMoved } from '../../packages/postgres-provider/src/item-followed.js';
-import { storageOf } from '../../packages/postgres-provider/src/release-payload.js';
 import {
   trustedContextForRequestRuntimeView,
   type ImmutableJsonValue,
@@ -32,6 +31,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import {
   adjusted,
   BATCHES,
+  followedStorage,
   followedWorld,
   PIECES,
   said,
@@ -299,7 +299,7 @@ async function sameIds(
   wax: string,
 ) {
   const ctx = trustedContextForRequestRuntimeView(view);
-  const storage = await storageOf(pool, view);
+  const storage = await followedStorage(pool, view);
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).find(

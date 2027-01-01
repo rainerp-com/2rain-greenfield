@@ -24,6 +24,19 @@ export const BATCHES = 'made.up:part.batches';
 export const PIECES = 'made.up:part.pieces';
 type Scope = Readonly<{ tenantId: string; environmentId: string }>;
 
+/** Read the fixture's active storage through its setup connection. It cannot
+ * enter the trusted request pool, even on a cache hit. */
+export async function followedStorage(
+  pool: pg.Pool,
+  { tenantId, environmentId }: Scope,
+): Promise<StorageTargetPayloadV1> {
+  const { rows } = await pool.query<{ s: StorageTargetPayloadV1 }>(
+    'SELECT platform.document_storage($1,$2) AS s',
+    [tenantId, environmentId],
+  );
+  return rows[0]!.s;
+}
+
 export const followedWorld = (
   pool: pg.Pool,
   { tenantId, environmentId }: Scope,
@@ -133,12 +146,9 @@ export const followedWorld = (
       }),
     /** The one answer, as every engine asks it. */
     of: async (company: string, item: string): Promise<ItemFollowed> => {
-      const { rows } = await pool.query<{ s: StorageTargetPayloadV1 }>(
-        'SELECT platform.document_storage($1,$2) AS s',
-        [tenantId, environmentId],
-      );
+      const storage = await followedStorage(pool, { tenantId, environmentId });
       return as('north_star_module_runtime', async (client) =>
-        (await itemFollowed(client, rows[0]!.s, company, [item]))(item),
+        (await itemFollowed(client, storage, company, [item]))(item),
       );
     },
   };
