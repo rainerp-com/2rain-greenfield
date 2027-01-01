@@ -731,20 +731,26 @@ export class PostgresReleaseVerificationService {
     // activation never consumes a tenant's real `SO-000123` sequence.
     // WRITE-FENCE-1 ruling A6: the only interpreter whose writes are not
     // fenced to the live generation (the candidate is not live by design).
-    const interpreter = PostgresModuleRuntimeInterpreter.forReleaseVerification(
+    return this.#executeSemanticCandidateWithExecutorAndPersist(
+      context,
+      snapshot,
+      this.#interpreter(snapshot.compiledRelease, actorIssuer),
+      actorIssuer,
+      beforePersist,
+    );
+  }
+
+  #interpreter(
+    compiled: CompileSuccess,
+    actorIssuer: TrustedActorEnvelopeIssuer,
+  ) {
+    return PostgresModuleRuntimeInterpreter.forReleaseVerification(
       this.pool,
       actorIssuer,
       this.providerErrorMappings,
       this.writeInvariants,
-      () => this.#candidatePolicy(snapshot.compiledRelease),
+      () => this.#candidatePolicy(compiled),
       this.capabilityOperationExecutorFactories,
-    );
-    return this.#executeSemanticCandidateWithExecutorAndPersist(
-      context,
-      snapshot,
-      interpreter,
-      actorIssuer,
-      beforePersist,
     );
   }
 
@@ -816,6 +822,38 @@ export class PostgresReleaseVerificationService {
     return persist();
   }
 
+  /**
+   * PUBLISH-CLEAN-1: archives what an unfinished check left live, with nothing
+   * to check: `records` of one release, from `findings`, through `release` (the
+   * one they were written under, or the live one). The same order, proof and
+   * audited writes as the next check's own clean-up. The caller holds the
+   * release scope lock. Returns those whose type `release` does not have.
+   */
+  async archiveUnfinishedCheck(
+    context: TrustedRequestContext,
+    release: Pick<
+      ExecuteReleaseVerificationCommand,
+      'compiledRelease' | 'releaseId'
+    >,
+    findings: LeftoverFindings,
+    records: readonly LeftoverRecord[],
+  ): Promise<readonly LeftoverRecord[]> {
+    const actorIssuer = verificationActorIssuer();
+    return this.#withCandidateExecutor(
+      context,
+      release,
+      releaseVerificationBinding(release.compiledRelease),
+      this.#interpreter(release.compiledRelease, actorIssuer),
+      actorIssuer,
+      (executor) => {
+        // Keys of its own: those of the check that was cut, and of a clean-up
+        // that was cut, stand with other records as input.
+        executor.beginRetryAttempt();
+        return executor.archiveLeftoverProbeRecords(findings, records);
+      },
+    );
+  }
+
   async #executeSemanticCandidateWithExecutor<TResult>(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
@@ -823,6 +861,37 @@ export class PostgresReleaseVerificationService {
     executorProvider: SemanticOperationExecutor & SemanticQueryExecutor,
     actorIssuer: TrustedActorEnvelopeIssuer,
     execute: (
+      executor: SemanticVerificationExecutor,
+      view: IssuedRequestRuntimeView,
+    ) => Promise<TResult>,
+  ): Promise<TResult> {
+    return this.#withCandidateExecutor(
+      context,
+      command,
+      binding,
+      executorProvider,
+      actorIssuer,
+      (executor, view) =>
+        runThenCleanup(
+          async () => {
+            await executor.verifyLegalEntityScopeOmissions();
+            return execute(executor, view);
+          },
+          () => executor.archiveProbeRecords(),
+        ),
+    );
+  }
+
+  async #withCandidateExecutor<TResult>(
+    context: TrustedRequestContext,
+    command: Pick<
+      ExecuteReleaseVerificationCommand,
+      'compiledRelease' | 'releaseId'
+    >,
+    binding: ReleaseVerificationBinding,
+    executorProvider: SemanticOperationExecutor & SemanticQueryExecutor,
+    actorIssuer: TrustedActorEnvelopeIssuer,
+    run: (
       executor: SemanticVerificationExecutor,
       view: IssuedRequestRuntimeView,
     ) => Promise<TResult>,
@@ -882,15 +951,7 @@ export class PostgresReleaseVerificationService {
         ),
         this.workflowVerifierPool,
       );
-      return (async () => {
-        return runThenCleanup(
-          async () => {
-            await executor.verifyLegalEntityScopeOmissions();
-            return execute(executor, view);
-          },
-          () => executor.archiveProbeRecords(),
-        );
-      })();
+      return run(executor, view);
     });
   }
 
