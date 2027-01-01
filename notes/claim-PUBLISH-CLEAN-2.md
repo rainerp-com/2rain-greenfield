@@ -1,4 +1,5 @@
-by PUBLISH-CLEAN-2, 2027-01-01T06:50Z
+by PUBLISH-CLEAN-2, 2027-01-01T07:23Z
 
-Slice 2 of PUBLISH-CLEAN-1 (a trial record seen by nobody), taken over from PUBLISH-CLEAN-1, on packet/PUBLISH-CLEAN-1 from 61b08f0597.
-Files: release-verification-service.ts, trial-environment.ts, verification-leftovers.ts; in composed-application-runtime.ts the admission road; customization-service.ts clearUnfinishedChecks; db/migrations/0513_trial_places.sql (provisional number); the g2 harnesses; test/postgres/trial-place, own-numbering-automation, staff-review-recovery.
+Slice 2 of PUBLISH-CLEAN-1 (a trial record seen by nobody) on packet/PUBLISH-CLEAN-1: written at 8633e3597c, with its second read (the difference alone); controls run here, 40 named tests wait for GitHub's room.
+Files: release-verification-service.ts, trial-environment.ts, verification-leftovers.ts; in composed-application-runtime.ts the admission road; customization-service.ts clearUnfinishedChecks; db/migrations/0513_trial_places.sql (provisional number); the g2 harnesses; test/postgres/trial-place, trial-place-refusals, own-numbering-automation, staff-review-recovery, company-set-up-check.
+FOR EVERYBODY: each company environment gets a second row in platform.environments, with trial_of set and no live pointer. Code that lists environments leaves those out; a migration that states workflow_environment_ids, business_calendar_standing or staff_realm_configured whole again keeps the words "trial_of IS NULL". A killed check leaves its records in the trial place; a test that needs them in the company's passes beforeTrialPlaces to killChild.
