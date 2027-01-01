@@ -55,11 +55,11 @@ No new table, login, role or business permission.
 - 0545 changes the inner `open_item_post`: an earned date counts only for the paper's own lines.
 - 0546 writes `open_item_verify_credits` again: the bill is looked up in the company that pays.
 - 0547 adds the private `open_item_invoice_credits_typed` and writes `open_item_invoice_credits` and `open_item_post_base_facts` again.
-- 0548 writes `open_item_bill_again` and the private `open_item_lines_let_go` again: "Bill it again" frees only its own bill's lines, and a void counts only in its own company.
+- 0548 writes `open_item_note_void`, `open_item_bill_again` and the private `open_item_lines_let_go` again: a void is kept for the company of the bill it voided, "Bill it again" frees only its own bill's lines, and a void counts only in its own company.
 
 ## Known and left open
 
-- Two types of bill with one ID in one company: a void of one also marks the other's work as not to be billed again. That holds work back. It bills nothing twice.
+- Two types of bill with one ID in one company: a void of one also marks the other's work as not to be billed again. It bills nothing twice, but a credit on the other bill could be refused or come out too low.
 - Before the books start, the review of a credit shows earlier credits without their tax. The database counts the tax and sets the limit.
 - A bill whose type is gone from the release stops a payment check or a deposit. It could name that bill.
 
