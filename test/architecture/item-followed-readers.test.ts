@@ -60,8 +60,6 @@ test('PARTS-2-FOLLOWED: no function of the database reads it but for the carry-o
       'staff_choice_grants',
       // What stands in the box becomes the rows, once.
       'stock_followed_rows',
-      // The box tells what a company began or ended.
-      'stock_followed_told',
       // Asks item_followed; the box answers until it is carried over.
       'unit_place_now',
     ],

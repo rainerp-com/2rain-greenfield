@@ -83,10 +83,6 @@ const IN_DATABASE: Readonly<Record<string, readonly [number, string]>> = {
     1,
     'the companion of a stock movement, a row of the stock engine',
   ],
-  'north_star_internal.stock_followed_told': [
-    1,
-    'OPEN, not closed: the box "Tracking" of an item, written when a company begins or ends to follow it. A limit that counts items by that box is not asked there. Nothing offers a beginning yet; the packet that offers one asks the limit or refuses it (PARTS-2-FOLLOWED, "Left for others")',
-  ],
   'platform.contact_decide': [
     1,
     'a customer answers and the stage moves: `keptByPeople` refuses a limit that counts by it',

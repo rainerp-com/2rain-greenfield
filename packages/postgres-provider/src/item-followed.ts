@@ -4,7 +4,7 @@
  * or list reads the box "Tracking" of the item by itself.
  */
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
-import { escapeIdentifier as q, type PoolClient } from 'pg';
+import { escapeIdentifier as q, escapeLiteral, type PoolClient } from 'pg';
 
 /** By quantity alone, by batch, or each piece by its own number. */
 export type FollowedMode = 'none' | 'batch' | 'unit';
@@ -230,4 +230,95 @@ export async function linesMoved(
     [company, slip.entityId, slip.recordId, lines],
   );
   return new Map(rows.map(({ line, ...moved }) => [line, moved]));
+}
+
+type ItemBox = NonNullable<ReturnType<typeof trackingBox>>;
+type Entity = StorageTargetPayloadV1['entities'][number];
+
+/** Tracking is a choice of the company, although the item is shared. Until the
+ * carry, the stored choice still answers. A list with no company names the mode
+ * only when all of this person's companies agree. No company gives no answer. */
+function trackingAnswer(
+  box: ItemBox,
+  alias: string,
+  companies: string,
+): string {
+  const option = escapeLiteral(
+    box.fieldId.replace(':field.', ':option.') + '_',
+  );
+  const item = `${alias}.${q(box.item.recordIdentity.column)}`;
+  const stored = `${alias}.${q(box.column)}`;
+  return `(SELECT CASE WHEN count(DISTINCT answer)=1 THEN min(answer) END FROM (
+      SELECT CASE WHEN f.answer IS NULL AND NOT f.carried THEN ${stored}::text
+                  ELSE ${option} || CASE coalesce(f.answer,'none')
+                    WHEN 'batch' THEN 'batch' WHEN 'number' THEN 'unit' WHEN 'none' THEN 'none' END
+             END AS answer
+        FROM unnest(${companies}) c(id)
+        CROSS JOIN LATERAL north_star_internal.item_followed(c.id,ARRAY[${item}],'infinity') f
+    ) stated)`;
+}
+
+/** A declared report source has already authorized its company. It reads this
+ * value before grouping, comparing or adding up, including across a link. */
+export function trackingInSource(
+  storage: StorageTargetPayloadV1,
+  fieldId: string,
+  alias: string,
+): string | undefined {
+  const box = trackingBox(storage);
+  return box?.fieldId === fieldId
+    ? trackingAnswer(box, alias, 'ARRAY[$1::uuid]')
+    : undefined;
+}
+
+/** Only a storage copy for a read is marked. No writer can inherit this table
+ * or alter the storage target pinned to the release. */
+const readFrom = new WeakMap<Entity, string>();
+export const itemReadTable = (entity: Entity): string | undefined =>
+  readFrom.get(entity);
+
+/** Every list operand and every selected value must refer to the same column.
+ * A program or a delegated act brings its one company from the issued context.
+ * A person's selection can narrow their own companies, never add to them. */
+export function withItemReads(
+  storage: StorageTargetPayloadV1,
+  actorCompany: string | null,
+  selected?: string,
+): StorageTargetPayloadV1 {
+  const box = trackingBox(storage);
+  if (!box) return storage;
+  const master = storage.entities.find((one) => one.legalEntityMaster);
+  if (!master) return storage;
+  const asked =
+    selected === undefined
+      ? `ARRAY(SELECT h.${q(master.recordIdentity.column)} FROM north_star_module.${q(master.physicalTableName)} h
+      WHERE h.tenant_id=north_star_internal.trusted_tenant_id()
+        AND h.environment_id=north_star_internal.trusted_environment_id())`
+      : `ARRAY[${escapeLiteral(selected)}::uuid]`;
+  const companies =
+    actorCompany === null
+      ? `ARRAY(SELECT north_star_internal.stock_companies_mine(${asked}))`
+      : `ARRAY[${escapeLiteral(actorCompany)}::uuid]`;
+  const answer = trackingAnswer(box, 'i', companies);
+  const read =
+    actorCompany === null
+      ? `CASE WHEN (SELECT north_star_internal.stock_followed_by_company()) THEN ${answer} ELSE i.${q(box.column)}::text END`
+      : answer;
+  const visible = 'tracking_as_read';
+  const item = {
+    ...box.item,
+    columns: box.item.columns.map((column) =>
+      column.physicalName === box.column
+        ? { ...column, physicalName: visible }
+        : column,
+    ),
+  };
+  readFrom.set(
+    item,
+    `(SELECT i.*, ${read} AS ${q(visible)} FROM north_star_module.${q(item.physicalTableName)} i)`,
+  );
+  return {
+    ...storage,
+    entities: storage.entities.map((one) => (one === box.item ? item : one)),
+  };
 }

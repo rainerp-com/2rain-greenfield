@@ -3,6 +3,23 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-item-company",
+      "claim": "A company-scoped reader gets a shared item only as their own company follows it. The mutant also asks the companies of other readers.",
+      "file": "packages/postgres-provider/src/item-followed.ts",
+      "original": "ARRAY(SELECT north_star_internal.stock_companies_mine(${asked}))",
+      "replacement": "${asked}",
+      "test": {
+        "files": ["test/postgres/item-followed-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "a shared item gives the tracking mode of the company that reads it",
+          "expected": "the list told the mode of a different company"
+        }
+      ]
+    },
+    {
       "name": "p2j-return-unknown-serial",
       "claim": "A return that needs a serial needs the actual number of the piece. The answer for an unknown batch cannot identify it.",
       "file": "packages/postgres-provider/src/line-stock-draft.ts",

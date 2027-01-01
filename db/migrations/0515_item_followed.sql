@@ -181,32 +181,15 @@ DO $$ DECLARE said text; was text; becomes text; BEGIN
   IF length(said)-length(replace(said,was,''))<>length(was) THEN RAISE EXCEPTION 'PARTS-2: unit_place_now is not the text this change was written for'; END IF;
   EXECUTE replace(said,was,becomes); END $$;
 
--- THE BOX TELLS IT. Lists, filters, reports, a company's own code and the assistant read "Tracking" as a box of the
--- item, which all companies share. Whoever begins or ends says it there too, in the same transaction and behind the
--- lock of the item's row: the strictest way in which a company follows it now, each piece before a batch. It is told
--- and nothing asks it: every engine asks its own company (item_followed). The other doors leave the box as it was typed.
-CREATE FUNCTION north_star_internal.stock_followed_told() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
-DECLARE item jsonb; box jsonb; word text; BEGIN
-  SELECT v,k INTO item,box FROM jsonb_array_elements(platform.document_storage(NEW.tenant_id,NEW.environment_id)->'entities') v,jsonb_array_elements(v->'columns') k
-    WHERE v->>'entityId' LIKE '%:entity.item' AND k->>'canonicalFieldId' LIKE '%:field.item\_tracking' LIMIT 1;
-  IF box IS NULL THEN RETURN NULL; END IF;
-  SELECT CASE WHEN bool_or(n.answer='number') THEN 'unit' WHEN bool_or(n.answer='batch') THEN 'batch' ELSE 'none' END INTO word
-    FROM (SELECT DISTINCT ON (r.company_id) r.company_id,r.state,r.answer FROM platform.part_rows r
-      WHERE (r.tenant_id,r.environment_id,r.question,r.thing_id)=(NEW.tenant_id,NEW.environment_id,NEW.question,NEW.thing_id) ORDER BY r.company_id,r.change_no DESC) n WHERE n.state='begun';
-  EXECUTE format('UPDATE north_star_module.%1$I SET %2$I=$4 WHERE (tenant_id,environment_id,%3$I)=($1,$2,$3) AND %2$I IS DISTINCT FROM $4',
-    item->>'physicalTableName',box->>'physicalName',item#>>'{recordIdentity,column}')
-    USING NEW.tenant_id,NEW.environment_id,NEW.thing_id,replace(box->>'canonicalFieldId',':field.',':option.')||'_'||word;
-  RETURN NULL; END $$;
-CREATE TRIGGER followed_told AFTER INSERT ON platform.part_rows
-  FOR EACH ROW WHEN (NEW.question='stock.followed' AND NEW.door='owner') EXECUTE FUNCTION north_star_internal.stock_followed_told();
+-- A company changing how it follows an item cannot rewrite the shared field:
+-- the common readers ask item_followed for the companies of the read.
 -- Of these companies, those in which the person who asks has a role: what a page says of an item is said of them alone.
 CREATE FUNCTION north_star_internal.stock_companies_mine(companies uuid[]) RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT c FROM unnest(companies) c WHERE north_star_internal.stock_part_person(c) IS NOT NULL
 $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.stock_followed_told(),north_star_internal.stock_companies_mine(uuid[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.stock_companies_mine(uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_companies_mine(uuid[]) TO north_star_module_runtime;
 REVOKE ALL ON FUNCTION north_star_internal.stock_followed_parts(),north_star_internal.stock_followed_rows(uuid),north_star_internal.stock_followed_carried(),
   north_star_internal.stock_followed_carry() FROM PUBLIC;

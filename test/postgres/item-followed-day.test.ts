@@ -25,7 +25,16 @@ import {
   VAN,
   whilePaperIsHeld,
 } from '../helpers/followed-world.js';
-import { prepareLineStockWorld } from '../helpers/line-stock-world.js';
+import { MANAGER, prepareLineStockWorld } from '../helpers/line-stock-world.js';
+import {
+  recordSourceId,
+  RECORDS_PROVIDER,
+} from '../../packages/canonical-model/src/record-sources.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
+import { storageOf } from '../../packages/postgres-provider/src/release-payload.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -110,6 +119,24 @@ async function each(
     at?: string,
   ) => said(adjusted(world, company, one, place, [[number, quantity]], at));
   const yesterday = new Date(Date.now() - DAY).toISOString();
+  const tracking = `${ns}field.item_tracking`;
+  const option = (mode: string) => `${ns}option.item_tracking_${mode}`;
+  const get = (recordId: string, company?: string) =>
+    w.app.runtime.entry.run(
+      MANAGER,
+      async (view) =>
+        (
+          await w.app.runtime.queryGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: `${ns}query.item_get`,
+              arguments: { recordId },
+            },
+            company ? { sharedCompany: company } : {},
+          )
+        ).records[0]!.values[tracking],
+    );
 
   const wax = await item('batch');
   const saw = await item('unit');
@@ -324,9 +351,9 @@ async function each(
       assert.equal(there, 'posted');
       assert.equal(await onHand(VAN, nail), 1);
       assert.equal(
-        (await world.read('item', nail)).values[`${ns}field.item_tracking`],
-        `${ns}option.item_tracking_batch`,
-        'the box tells what began',
+        await get(nail, VAN),
+        option('batch'),
+        'the box tells what began in this company',
       );
       // One that took its moment before a start, and its item after it.
       const bolt = await item();
@@ -372,6 +399,132 @@ async function each(
       assert.deepEqual(rows, [
         { answer: null, first_day: null, since: null, carried: false },
       ]);
+    },
+  );
+  await t.test(
+    'a shared item gives the tracking mode of the company that reads it',
+    async () => {
+      // Rope has a serial in Van. Hut counts pieces. A shared page with no
+      // company selected cannot settle on either word.
+      assert.deepEqual(await modes(rope), [['unit'], ['none']]);
+      assert.equal(await get(rope, VAN), option('unit'));
+      assert.equal(await get(rope, HUT), option('none'));
+      assert.equal(await get(rope), null);
+      const list = (company?: string, filter?: string) =>
+        w.app.runtime.entry.run(MANAGER, async (view) => {
+          const result = await w.app.runtime.queryGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: `${ns}query.item_list`,
+              arguments: {
+                includeArchived: false,
+                list: {
+                  cursor: null,
+                  matchMode: 'substring',
+                  pageSize: 100,
+                  relationLabels: [],
+                  schemaVersion: SHARED_LIST_QUERY_VERSION,
+                  search: '',
+                  sort: [{ fieldId: tracking, direction: 'ascending' }],
+                  ...(filter && {
+                    fieldFilters: [
+                      { fieldId: tracking, value: option(filter) },
+                    ],
+                  }),
+                },
+              },
+            },
+            company ? { sharedCompany: company } : {},
+          );
+          return result.records.find((row) => row.recordId === rope)?.values[
+            tracking
+          ];
+        });
+      assert.equal(await list(VAN, 'unit'), option('unit'));
+      assert.equal(await list(HUT, 'unit'), undefined);
+      assert.equal(await list(HUT, 'none'), option('none'));
+
+      const ask = async (companyId: string) => {
+        const session = new OperationsAgentSession({
+          immediateEdits: [],
+          runtime: w.app.runtime,
+          personHeaders: MANAGER.headers,
+          companyId,
+          approve: () => Promise.resolve(false),
+        });
+        return JSON.stringify(
+          await session.call('erp_query', {
+            queryId: `${ns}query.item_get`,
+            arguments: { recordId: rope },
+          }),
+        );
+      };
+      assert.ok(
+        (await ask(VAN)).includes(option('unit')),
+        'the assistant missed the serial',
+      );
+      assert.ok(
+        (await ask(HUT)).includes(option('none')),
+        'the assistant reported a serial where pieces are counted',
+      );
+
+      // Ask the record source itself so a report's comparisons and groups see
+      // the same value, before any result could be changed for presentation.
+      const principal = await w.app.runtime.entry.run(MANAGER, async (view) => {
+        const storage = await storageOf(pool, view);
+        const source = recordSourceId(`${ns}surface.item_list`);
+        await follow.as('north_star_module_runtime', async (client) => {
+          for (const [company, mode] of [
+            [VAN, 'unit'],
+            [HUT, 'none'],
+          ] as const) {
+            const rows = await engineSourceReader(RECORDS_PROVIDER).source!(
+              {
+                client,
+                view,
+                storage,
+                companies: [{ company }],
+                declared: {
+                  detail: { entityId: `${ns}entity.item`, civilDays: [] },
+                  columns: [{ columnId: tracking, value: { kind: 'choice' } }],
+                },
+              } as never,
+              source,
+              [],
+            );
+            assert.equal(rows.kind, 'statement');
+            if (rows.kind !== 'statement')
+              throw new Error('the report has no rows');
+            const result = await client.query<{ mode: string }>(
+              `SELECT c0 AS mode FROM (${rows.text}) report WHERE row_id=$2`,
+              [...rows.values, rope],
+            );
+            assert.equal(
+              result.rows[0]?.mode,
+              option(mode),
+              'the report used the stored field',
+            );
+          }
+        });
+        return view.principalId;
+      });
+
+      // Narrow this reader to Hut, including unscoped gets and lists and a
+      // request trying to name the other company.
+      const restricted = await pool.query(
+        'UPDATE platform.current_policy_memberships SET legal_entity_id=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL AND legal_entity_id IS NULL',
+        [tenantId, environmentId, principal, HUT],
+      );
+      assert.ok(restricted.rowCount);
+      assert.equal(
+        await list(),
+        option('none'),
+        'the list told the mode of a different company',
+      );
+      assert.equal(await get(rope), option('none'));
+      assert.equal(await list(undefined, 'unit'), undefined);
+      assert.equal(await get(rope, VAN), null);
     },
   );
 }

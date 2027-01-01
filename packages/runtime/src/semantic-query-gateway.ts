@@ -593,6 +593,9 @@ export type RegisteredSemanticQueryDefinition =
   RegisteredAggregateQueryDefinition | RegisteredQueryDefinition;
 
 export interface SemanticQueryExecutionContext {
+  /** The company of a server-side reader of a shared record. The provider
+   * still checks its membership. This can only narrow what the reader sees. */
+  readonly sharedCompany?: string;
   readonly legalEntityReadScope?: LegalEntityReadScope;
   /**
    * SHARED-NAMES-1: the caller shows records and can show one whose name is
@@ -661,6 +664,7 @@ export interface DiaryAnswer {
 export type AppliedFilterPlan = QueryFilterLoweringPlan | OwnRecordsPlan;
 
 export interface SemanticQueryExecutionRequest {
+  readonly sharedCompany?: string;
   /** SHOP-PLAN-1: reads one page of a released booking diary as this very
    * request, with every check that read has. Only for a `plannedWork` view. */
   readonly readDiary?: (ask: DiaryAsk) => Promise<DiaryAnswer | null>;
@@ -3373,6 +3377,9 @@ export class SemanticQueryGateway {
     } else {
       result = await this.executor.execute(
         Object.freeze({
+          ...(executionContext.sharedCompany !== undefined && {
+            sharedCompany: executionContext.sharedCompany,
+          }),
           arguments: request.arguments,
           ...(queryDecision.companyListLegalEntityIds === undefined
             ? {}

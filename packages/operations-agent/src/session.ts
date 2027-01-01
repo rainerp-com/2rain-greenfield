@@ -3489,11 +3489,15 @@ export class OperationsAgentSession {
             reason: `no resolver for ${entity} that you may use`,
           };
         if (query) {
-          const result = await this.#options.runtime.queryGateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: query.queryId,
-            arguments: withScope(query, { text }, this.#options.companyId),
-          });
+          const result = await this.#options.runtime.queryGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: query.queryId,
+              arguments: withScope(query, { text }, this.#options.companyId),
+            },
+            { sharedCompany: this.#options.companyId },
+          );
           if (result.records.length > 0 || !list) {
             const { content, records } = this.#found(
               query,
@@ -4263,11 +4267,15 @@ export class OperationsAgentSession {
         : query.queryType === 'search' || query.queryType === 'resolve'
           ? { text: requiredText(args.text, 'arguments.text') }
           : declaredOnly(query, args);
-    const result = await this.#options.runtime.queryGateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId,
-      arguments: withScope(query, argumentsForType, this.#options.companyId),
-    });
+    const result = await this.#options.runtime.queryGateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId,
+        arguments: withScope(query, argumentsForType, this.#options.companyId),
+      },
+      { sharedCompany: this.#options.companyId },
+    );
     const [only] = result.records;
     const entryNumber =
       query.queryType === 'get' && only && !selection
@@ -4648,7 +4656,10 @@ export class OperationsAgentSession {
             this.#options.companyId,
           ),
         },
-        ...(request.portion ? [{ listPortions: true } as const] : []),
+        {
+          sharedCompany: this.#options.companyId,
+          ...(request.portion && { listPortions: true as const }),
+        },
       );
     };
     let includeProgress = progress !== null;
@@ -10006,19 +10017,23 @@ async function recordRead(
 ) {
   const query = catalog.query(queryId);
   if (!query || query.queryType !== 'get') return null;
-  return runtime.queryGateway.invoke(view, {
-    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    queryId,
-    arguments: withScope(
-      query,
-      {
-        recordId,
-        ...(includeArchived ? { includeArchived: true } : {}),
-        ...(relationTarget ? { relationTargets: [relationTarget] } : {}),
-      },
-      companyId,
-    ),
-  });
+  return runtime.queryGateway.invoke(
+    view,
+    {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: withScope(
+        query,
+        {
+          recordId,
+          ...(includeArchived ? { includeArchived: true } : {}),
+          ...(relationTarget ? { relationTargets: [relationTarget] } : {}),
+        },
+        companyId,
+      ),
+    },
+    { sharedCompany: companyId },
+  );
 }
 
 function withScope(

@@ -136,6 +136,7 @@ import {
   type WorkWaitRow,
 } from './work-plan-read.js';
 import { whoActs } from '@north-star/runtime';
+import { itemReadTable, withItemReads } from './item-followed.js';
 import { uncheckedWords } from '../../canonical-model/src/program-source-ids.js';
 import {
   appActAsks,
@@ -1333,6 +1334,28 @@ interface RawRecord {
 }
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
+
+function forRecordRead(
+  storage: StorageTargetPayloadV1,
+  request:
+    SemanticQueryExecutionRequest | SemanticAggregateQueryExecutionRequest,
+) {
+  const actor = whoActs(request.context);
+  const scoped = request.legalEntityReadScope?.legalEntityIds;
+  return withItemReads(
+    storage,
+    actor.kind === 'person' ? null : actor.claim.companyId,
+    scoped?.length === 1
+      ? scoped[0]
+      : 'sharedCompany' in request
+        ? request.sharedCompany
+        : undefined,
+  );
+}
+
+const tableForRead = (entity: StorageEntity) =>
+  itemReadTable(entity) ??
+  `north_star_module.${quoted(entity.physicalTableName)}`;
 type StorageRelation = StorageTargetPayloadV1['relations'][number];
 
 export interface StorageLegalEntityReadScopeRequirement {
@@ -23378,6 +23401,7 @@ export function identicalReadKey(
       request.filterPlans,
       request.list,
       request.legalEntityReadScope?.legalEntityIds ?? null,
+      'sharedCompany' in request ? request.sharedCompany : null,
       'companyListScope' in request ? (request.companyListScope ?? null) : null,
       // TOTALS-LINE-1: which totals were asked, of which records, and which of
       // them is opened: a read that asks for less never answers one for more.
@@ -23407,6 +23431,7 @@ async function executeQueryOnClient(
   /** `rowOnPage`: the row of this get, when a page read it with others. */
   pageRow?: QueryResultRow | null,
 ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
+  storage = forRecordRead(storage, request);
   // READ-SCOPE-1: an own-records condition is put to this release's columns
   // once, before any statement is made of it.
   if (request.filterPlans.some(({ kind }) => kind === 'ownRecordsPlan'))
@@ -23967,7 +23992,7 @@ async function executeAggregateLedgerQuery(
   try {
     result = await client.query<{ aggregate_value: string }>(
       `SELECT COALESCE(SUM(${quoted(column.physicalName)}), 0)::numeric(38,${String(scale)})::text AS aggregate_value
-         FROM north_star_module.${quoted(entity.physicalTableName)}
+         FROM ${tableForRead(entity)}
         WHERE ${predicates.join(' AND ')}`,
       values,
     );
@@ -29130,7 +29155,7 @@ async function searchedAlso(
     );
     const { rows } = await client.query<{ words: string }>(
       `SELECT ${text} AS words
-         FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}
+         FROM ${tableForRead(entity)} AS ${quoted(alias)}
         WHERE ${qualified(alias, entity.archive.archivedAtColumn)} IS NULL${scope}${stored ? `\n          AND ${stored}` : ''}
           AND EXISTS (SELECT 1 FROM regexp_split_to_table(${text}, '[=;,\n]+') AS entry(word)
                 WHERE ${fold('entry.word')} = ANY(${wanted}::text[]))
@@ -29322,7 +29347,7 @@ export async function recordsInTree(
         id: string;
         company: string | null;
       }>(
-        `SELECT ${id}::text AS id, ${company} AS company FROM north_star_module.${quoted(target.physicalTableName)} c
+        `SELECT ${id}::text AS id, ${company} AS company FROM ${tableForRead(target)} c
           WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
             AND c.environment_id = north_star_internal.trusted_environment_id()
             AND ${id} = ANY($1::uuid[])
@@ -29614,7 +29639,7 @@ function searchPredicate(
         ]),
       );
     }
-    terms.push(`EXISTS (SELECT 1 FROM north_star_module.${quoted(plan.child.physicalTableName)} AS ${quoted(alias)}
+    terms.push(`EXISTS (SELECT 1 FROM ${tableForRead(plan.child)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${qualified(alias, plan.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
@@ -29656,7 +29681,7 @@ function mergedSearchPredicate(
   );
   return `${qualified(sourceAlias, entity.recordIdentity.column)} IN (
         SELECT merge_pair.target FROM unnest(${sources}::uuid[], ${targets}::uuid[]) AS merge_pair(source, target)
-          JOIN north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}
+          JOIN ${tableForRead(entity)} AS ${quoted(alias)}
             ON ${qualified(alias, entity.recordIdentity.column)} = merge_pair.source
          WHERE ${searchPredicate(
            entity,
@@ -29711,7 +29736,7 @@ async function fewHold(
   const held = `${qualified('held', scope.column)} = ${parameter(values, scope.recordId)}::uuid`;
   const { rows } = await client.query<{ few: boolean }>(
     `SELECT count(*) <= ${String(FEW_RECORDS)} AS few FROM (
-       SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)} AS "held"
+       SELECT 1 FROM ${tableForRead(entity)} AS "held"
         WHERE ${held}${legalEntityReadScopeJoinConjunction(entity, readScope, values, 'held')}
         LIMIT ${String(FEW_RECORDS + 1)}) AS "some"`,
     values,
@@ -29906,7 +29931,7 @@ async function listSharedRecords(
     // customers is a page of the eligible set, never a filtered broader page.
     const alias = 'table_related_filter';
     predicates.push(
-      `EXISTS (SELECT 1 FROM north_star_module.${quoted(relatedFilter.related.physicalTableName)} AS ${quoted(alias)}
+      `EXISTS (SELECT 1 FROM ${tableForRead(relatedFilter.related)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${qualified(alias, relatedFilter.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
@@ -30486,10 +30511,10 @@ function listFromSql(
   values: unknown[],
 ): string {
   return [
-    `FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(sourceAlias)}`,
+    `FROM ${tableForRead(entity)} AS ${quoted(sourceAlias)}`,
     ...relations.map(
       (plan) =>
-        `LEFT JOIN north_star_module.${quoted(plan.target.physicalTableName)} AS ${quoted(plan.tableAlias)}
+        `LEFT JOIN ${tableForRead(plan.target)} AS ${quoted(plan.tableAlias)}
            ON ${qualified(plan.tableAlias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(plan.tableAlias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${qualified(plan.tableAlias, plan.target.recordIdentity.column)}${plan.sourceIsText ? '::text' : ''} = ${qualified(sourceAlias, plan.sourceColumn)}${legalEntityReadScopeJoinConjunction(
@@ -30575,7 +30600,7 @@ function linkedRecordSql(
     alias,
     target,
     column,
-    from: `FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
+    from: `FROM ${tableForRead(target)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}`,
@@ -30744,7 +30769,7 @@ function listPageByRowSql(
       alias: plan.tableAlias,
     })),
   ].map(({ entity, alias }, at) => ({
-    table: `north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}`,
+    table: `${tableForRead(entity)} AS ${quoted(alias)}`,
     alias,
     recordId: entity.recordIdentity.column,
     company: legalEntityReadScopeRequirement(entity)?.column,
@@ -32192,6 +32217,7 @@ async function rowOnPage(
     parameterValues: {},
   });
   if (scope === null) return undefined;
+  storage = forRecordRead(storage, request);
   const entity = requiredEntity(storage, definition.sourceEntityId);
   const targets = relationTargetPlans(storage, entity, relationTargets);
   const id = recordId.toLowerCase();
@@ -32326,7 +32352,7 @@ function selectSql(
   // record through ROLLUP_RECORD_ALIAS; without them the statement is
   // unchanged.
   extraExpressions: readonly string[] = [],
-  from = `north_star_module.${quoted(entity.physicalTableName)}`,
+  from = tableForRead(entity),
 ): string {
   const names = new Set([
     entity.recordIdentity.column,

@@ -13,6 +13,7 @@ import {
   type RecordSourceDetail,
 } from '../../canonical-model/src/record-sources.js';
 import { calendarOfMoment } from './day-spans.js';
+import { trackingInSource } from './item-followed.js';
 import {
   registerEngineSourceReader,
   type EngineRelation,
@@ -101,7 +102,8 @@ registerEngineSourceReader({
       const physical = columnIn(owner, fieldId);
       if (physical === undefined)
         throw new Error(`${columnId} is stored nowhere`);
-      const raw = `${alias}.${q(physical)}`;
+      const raw =
+        trackingInSource(storage, fieldId, alias) ?? `${alias}.${q(physical)}`;
       const stored = owner.columns.find((c) => c.physicalName === physical);
       const name = `c${String(i)}`;
       columns[name] = columnId;
