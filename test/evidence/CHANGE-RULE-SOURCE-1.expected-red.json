@@ -49,7 +49,24 @@
         {
           "file": "test/postgres/live-change-posting.test.ts",
           "name": "the ended rule holds only the company that actually posted",
-          "expected": "the old declaration was available without the transaction and version of its entry"
+          "expected": "the old declaration was available without the transaction, version and stages of its entry"
+        }
+      ]
+    },
+    {
+      "name": "change-rule-source-state",
+      "claim": "The edit guard refuses a post step with the same name but a different destination.",
+      "file": "db/migrations/0552_posting_rule_source.sql",
+      "original": "  IF (original->>'stateFieldId',original->'post',original->'reverse') IS DISTINCT FROM",
+      "replacement": "  IF false AND (original->>'stateFieldId',original->'post',original->'reverse') IS DISTINCT FROM",
+      "test": {
+        "files": ["test/postgres/live-change-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-posting.test.ts",
+          "name": "the ended rule holds only the company that actually posted",
+          "expected": "the old declaration was available without the transaction, version and stages of its entry"
         }
       ]
     }

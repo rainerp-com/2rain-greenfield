@@ -32,6 +32,10 @@ DECLARE original jsonb; issued uuid; BEGIN
       #>'{postingRules,rules}') r
    WHERE (r->>'sourceTypeId',r->>'ruleId',r->>'version')=(held.source_type_id,held.rule_id,held.rule_version::text)
      AND NOT coalesce((r->>'retired')::boolean,false);
+  -- Step IDs follow the names of actions. Keep their actual stages too.
+  -- A new destination cannot free a record already posted at the old one.
+  IF (original->>'stateFieldId',original->'post',original->'reverse') IS DISTINCT FROM
+     (current_rule->>'stateFieldId',current_rule->'post',current_rule->'reverse') THEN RETURN NULL; END IF;
   RETURN original;
   EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.posting_rule_source(platform.ledger_entries,jsonb) FROM PUBLIC;
@@ -47,7 +51,8 @@ DO $repair$ DECLARE
   with_source constant text := $new$  <<plan>> BEGIN
   IF step = 'edit' THEN
     rule := north_star_internal.posting_rule_source(held,rule);
-    IF rule IS NULL THEN RAISE EXCEPTION 'postingRule.recordPosted'; END IF;
+    IF rule IS NULL OR doc.state IS DISTINCT FROM rule#>>'{post,toStateId}' THEN
+      RAISE EXCEPTION 'postingRule.recordPosted'; END IF;
     EXECUTE format('SELECT h.legal_entity_id AS company, h.%I AS day, h.%I::text AS currency FROM north_star_module.%I h'
       ' WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3 AND h.legal_entity_id=$4 AND h.archived_at IS NULL',
       north_star_internal.ledger_bound_column(header, rule->>'dateFieldId'),
