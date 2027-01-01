@@ -203,7 +203,10 @@ test(
               await take(sold.recordId);
               assert.deepEqual(await held(k, l), [4, 4]);
               // A return is dated to the minute, and after the sale.
-              await sleep(60_000 - (Date.now() % 60_000));
+              // A timer may end a moment early, in the minute of the sale itself.
+              const minute = Math.floor(Date.now() / 60_000);
+              while (Math.floor(Date.now() / 60_000) === minute)
+                await sleep(60_000 - (Date.now() % 60_000));
               const back = await w.sendBack(
                 truck,
                 o.lines,

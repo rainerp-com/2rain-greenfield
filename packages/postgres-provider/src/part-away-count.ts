@@ -226,13 +226,23 @@ async function valueOf(
 
 /** Whether this person reads every record of a type, in every company, and all of
  * it. Anybody else is told of no record and no number: a count tells it too. */
-async function readsAll(
+const readsAll = async (
   client: Query,
   scope: TrustedRequestContext,
   live: unknown,
   entityId: string,
+): Promise<boolean> =>
+  !isStaffRequest(scope) || (await readsEvery(client, scope, live, entityId));
+/** The same of whoever a request is by, signed in or not. */
+export async function readsEvery(
+  client: Query,
+  scope: Pick<
+    TrustedRequestContext,
+    'tenantId' | 'environmentId' | 'principalId'
+  >,
+  live: unknown,
+  entityId: string,
 ): Promise<boolean> {
-  if (!isStaffRequest(scope)) return true;
   const read = rows(live, 'queries').find(
     (one) =>
       active(one) &&

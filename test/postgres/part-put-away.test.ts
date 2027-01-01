@@ -1,4 +1,4 @@
-// postgres-suite: postgres-978 (estimate 300 s)
+// postgres-suite: postgres-910 (estimate 300 s)
 /**
  * PARTS-1, slice 3, on PostgreSQL: a company puts parts away and adds them again
  * through Customize, on a made-up "Kite stand". What the records hold decides

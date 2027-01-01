@@ -1,4 +1,4 @@
-// postgres-suite: postgres-638 (estimate 60 s)
+// postgres-suite: postgres-908 (estimate 60 s)
 /**
  * PARTS-1, the read of slice 1, on PostgreSQL and made-up types: a stand may be
  * sold only after somebody inspected it. "Inspections" cannot be put away while
