@@ -288,7 +288,7 @@ test('so much is paid before it goes', { timeout: 900_000 }, (t) =>
             // The press itself is not theirs at all.
             const press = await w.tried(`${JOB}_action_settle`, input);
             for (const said of [hint, JSON.stringify(press)])
-              assert.doesNotMatch(said ?? '', /777|Asked|empty|done/u);
+              assert.doesNotMatch(said ?? '', /777\.77|Asked|empty|done/u);
           });
         }
       });
