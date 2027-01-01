@@ -158,7 +158,7 @@ test(
             await assert.rejects(gradeOf('stray'), held);
             // Two steps back: the release in which the program stated nothing.
             for (const expected of [held, null]) {
-              assert.equal((await service.rollback()).status, 'activated');
+              assert.equal((await service.rollback()).status, 'rolledBack');
               if (expected) await assert.rejects(gradeOf('stray'), expected);
               else assert.equal(await gradeOf('stray'), 'enormous');
             }
