@@ -1149,7 +1149,7 @@ test(
               applyOperationId: other,
             });
             assert.equal(
-              await one<boolean>('$1 COLLATE "en_US.utf8" > $2', [
+              await one<boolean>('$1 COLLATE "und-x-icu" > $2', [
                 other,
                 way!.applyOperationId,
               ]),
