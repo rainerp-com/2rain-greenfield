@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "CHANGE-COUNT-2",
+  "entries": [
+    {
+      "name": "change-paper-partial",
+      "claim": "An issued paper with a balance after payment is still open.",
+      "file": "db/migrations/0516_change_open_work.sql",
+      "original": "count(*) FILTER (WHERE p.state IN ($4->>'open',$4->>'partiallySettled'))",
+      "replacement": "count(*) FILTER (WHERE p.state=$4->>'open')",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "counts distinguish open papers from live applications in each company",
+          "expected": "part payment hid the balance"
+        }
+      ]
+    },
+    {
+      "name": "change-paper-payment-scope",
+      "claim": "A payment in one company leaves another company’s count unchanged.",
+      "file": "db/migrations/0516_change_open_work.sql",
+      "original": "WHERE (a.tenant_id,a.environment_id,a.legal_entity_id)=($1,$2,$3)",
+      "replacement": "WHERE (a.tenant_id,a.environment_id)=($1,$2)",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "counts distinguish open papers from live applications in each company",
+          "expected": "a payment reached another company"
+        }
+      ]
+    },
+    {
+      "name": "change-paper-target",
+      "claim": "The target of a payment must have the same company as the payment even if both companies use the same ID.",
+      "file": "db/migrations/0516_change_open_work.sql",
+      "original": "ON (d.tenant_id,d.environment_id,d.legal_entity_id,d.record_id)\n          =(a.tenant_id,a.environment_id,a.legal_entity_id,a.%14$I)",
+      "replacement": "ON (d.tenant_id,d.environment_id,d.record_id)\n          =(a.tenant_id,a.environment_id,a.%14$I)",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "counts distinguish open papers from live applications in each company",
+          "expected": "a same-ID draft was used as a payment endpoint"
+        }
+      ]
+    },
+    {
+      "name": "change-paper-generation",
+      "claim": "Even the right release ID no longer proves a count when the generation differs.",
+      "file": "db/migrations/0516_change_open_work.sql",
+      "original": "(p.tenant_id,p.environment_id,p.release_id,p.fence)=(t,e,released,generation)",
+      "replacement": "(p.tenant_id,p.environment_id,p.release_id)=(t,e,released)",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "counts distinguish open papers from live applications in each company",
+          "expected": "an unknown scope or endpoint was counted"
+        }
+      ]
+    }
+  ]
+}

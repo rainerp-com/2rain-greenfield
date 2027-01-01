@@ -13,20 +13,28 @@ interface Question {
 
 /** CHANGE-COUNT-1. Only the fixture owner calls this function. It cannot
  * confer rights, and nobody signing in has an execute grant. */
-export async function privateCount(pool: Pool, question: Question) {
+async function withoutGrants(pool: Pool, signature: string) {
   const {
     rows: [routine],
-  } = await pool.query<{ definer: boolean; others: boolean }>(`
+  } = await pool.query<{ definer: boolean; others: boolean }>(
+    `
    SELECT p.prosecdef AS definer, EXISTS(
      SELECT FROM pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) x
       WHERE x.grantee<>p.proowner AND x.privilege_type='EXECUTE'
    ) AS others FROM pg_catalog.pg_proc p
-   WHERE p.oid='north_star_internal.change_under_way(uuid,uuid,uuid,uuid,bigint,text,text,text)'::regprocedure`);
+   WHERE p.oid=$1::regprocedure`,
+    [signature],
+  );
   assert.deepEqual(
     routine,
     { definer: false, others: false },
     'the count must stay private',
   );
+}
+async function livePointer(
+  pool: Pool,
+  question: Pick<Question, 'tenant' | 'environment'>,
+) {
   const {
     rows: [current],
   } = await pool.query<{ release: string; fence: string }>(
@@ -36,6 +44,15 @@ export async function privateCount(pool: Pool, question: Question) {
     [question.tenant, question.environment],
   );
   assert.ok(current?.release);
+  return current;
+}
+
+export async function privateCount(pool: Pool, question: Question) {
+  await withoutGrants(
+    pool,
+    'north_star_internal.change_under_way(uuid,uuid,uuid,uuid,bigint,text,text,text)',
+  );
+  const current = await livePointer(pool, question);
   const count = async (
     overrides: Partial<Question & { release: string; fence: string }> = {},
   ) => {
@@ -66,4 +83,46 @@ export async function privateCount(pool: Pool, question: Question) {
   ])
     assert.equal(await count(wrong), null, 'an unknown scope became a count');
   return count;
+}
+
+export async function paperCounts(
+  pool: Pool,
+  scope: Pick<Question, 'tenant' | 'environment' | 'company'>,
+) {
+  await withoutGrants(
+    pool,
+    'north_star_internal.change_count_place(jsonb,text,boolean)',
+  );
+  await withoutGrants(
+    pool,
+    'north_star_internal.change_open_work(uuid,uuid,uuid,uuid,bigint,text,text,text,text)',
+  );
+  const current = await livePointer(pool, scope);
+  return async (
+    input: {
+      what: string;
+      entity: string;
+      giving?: string;
+      receiving?: string;
+    } & Partial<typeof scope & typeof current>,
+  ) => {
+    const q = { ...scope, ...current, ...input };
+    const {
+      rows: [result],
+    } = await pool.query<{ many: string | null }>(
+      'SELECT north_star_internal.change_open_work($1,$2,$3,$4,$5,$6,$7,$8,$9)::text AS many',
+      [
+        q.tenant,
+        q.environment,
+        q.company,
+        q.release,
+        q.fence,
+        q.what,
+        q.entity,
+        q.giving ?? null,
+        q.receiving ?? null,
+      ],
+    );
+    return result!.many === null ? null : BigInt(result!.many);
+  };
 }
