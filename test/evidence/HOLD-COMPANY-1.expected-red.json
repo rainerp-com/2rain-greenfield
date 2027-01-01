@@ -37,6 +37,24 @@
           "expected": "an open hold from another company blocked a review"
         }
       ]
+    },
+    {
+      "name": "hold-company-invoice",
+      "claim": "A live credit in a different company cannot block voiding this invoice after its own credits were voided.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "              AND ${this.#storage.company(credit)}=$5",
+      "replacement": "              AND $5::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/credit-invoice-after.test.ts"],
+        "namePattern": "a credit follows what became of its invoice: paid, part paid, voided, closed or booked elsewhere"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-after.test.ts",
+          "name": "a credit follows what became of its invoice: paid, part paid, voided, closed or booked elsewhere",
+          "expected": "a credit in another company held the invoice open"
+        }
+      ]
     }
   ]
 }

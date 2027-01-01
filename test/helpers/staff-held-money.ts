@@ -405,61 +405,63 @@ export async function heldMoneyBench(
         arguments: { lines: [{ applicationId: randomUUID(), target, amount }] },
       }),
     );
-  /** Copy the open hold and its archived funding line into a second company.
-   * There the line names a receipt whose ID is also used by another customer
-   * here. Only this fixture writes chosen IDs. The signed-in calls below use
-   * their own connections after the fixture transaction has ended. */
-  const withOtherHold = async (
-    held: string,
-    line: string,
-    from: string,
-    to: string,
-    run: () => Promise<void>,
+  /** Capture synthetic rows now and show their IDs under another company
+   * only while the test asks. No book entry or right is copied. Fixture
+   * transactions end before signed-in operations use their own connections. */
+  const copiesElsewhere = async (
+    selected: readonly {
+      type: string;
+      id: string;
+      released?: { from: string; to: string };
+    }[],
   ) => {
     const elsewhere = randomUUID();
     const credit = link(HOLD_LINE + '_credit');
-    const records = [
-      [HOLD, held],
-      [HOLD_LINE, line],
-    ] as const;
+    const records = await Promise.all(
+      selected.map(async ({ type, id, released }) => {
+        const name = table(type);
+
+        const { rows } = await f.pool.query<{ columns: string; copy: string }>(
+          `SELECT (SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) FROM pg_attribute
+                    WHERE attrelid=$5::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='') AS columns,
+                  (to_jsonb(r) || $6::jsonb)::text AS copy
+             FROM ${name} r
+            WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4
+              AND ${released ? `archived_at IS NOT NULL AND ${credit}=$7` : 'archived_at IS NULL'}`,
+          [
+            ...scope,
+            id,
+            name,
+            {
+              legal_entity_id: elsewhere,
+              ...(released && { [credit]: released.to }),
+            },
+            ...(released ? [released.from] : []),
+          ],
+        );
+        assert.equal(rows.length, 1);
+        return { name, id, ...rows[0]! };
+      }),
+    );
     const change = async (add: boolean) => {
       const client = await f.pool.connect();
       try {
         await client.query('BEGIN');
         await client.query("SET LOCAL session_replication_role='replica'");
-        for (const [type, id] of add ? records : [...records].reverse()) {
-          const name = table(type);
-          if (!add) {
-            const gone = await client.query(
-              `DELETE FROM ${name} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4`,
-              [scope[0], scope[1], elsewhere, id],
-            );
-            assert.equal(gone.rowCount, 1);
-            continue;
-          }
-          const { rows } = await client.query<{ names: string }>(
-            `SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS names FROM pg_attribute
-              WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
-            [name],
-          );
-          const columns = rows[0]!.names;
-          const archived = type === HOLD_LINE;
-          const copied = await client.query(
-            `INSERT INTO ${name} (${columns})
-             SELECT ${columns} FROM (
-               SELECT (jsonb_populate_record(r, $5::jsonb)).*
-                 FROM ${name} r
-                WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4
-                  AND ${archived ? `archived_at IS NOT NULL AND ${credit}=$6` : 'archived_at IS NULL'}
-             ) twin`,
-            [
-              ...scope,
-              id,
-              { legal_entity_id: elsewhere, ...(archived && { [credit]: to }) },
-              ...(archived ? [from] : []),
-            ],
-          );
-          assert.equal(copied.rowCount, 1);
+        for (const { name, id, columns, copy } of add
+          ? records
+          : [...records].reverse()) {
+          const result = add
+            ? await client.query(
+                `INSERT INTO ${name} (${columns})
+             SELECT ${columns} FROM jsonb_populate_record(NULL::${name},$1::jsonb)`,
+                [copy],
+              )
+            : await client.query(
+                `DELETE FROM ${name} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4`,
+                [scope[0], scope[1], elsewhere, id],
+              );
+          assert.equal(result.rowCount, 1);
         }
         await client.query('COMMIT');
       } catch (error) {
@@ -469,12 +471,14 @@ export async function heldMoneyBench(
         client.release();
       }
     };
-    await change(true);
-    try {
-      await run();
-    } finally {
-      await change(false);
-    }
+    return async (run: () => Promise<void>) => {
+      await change(true);
+      try {
+        await run();
+      } finally {
+        await change(false);
+      }
+    };
   };
   /** Fixture state: an account set aside as due to a second company (0185),
    * and then chosen for its kind in this company's account map. */
@@ -544,7 +548,7 @@ export async function heldMoneyBench(
     invoke,
     header,
     applied,
-    withOtherHold,
+    copiesElsewhere,
     net,
     agree,
     ledger,

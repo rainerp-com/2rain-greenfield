@@ -203,30 +203,36 @@ test('money held for a record is owed back, used in parts, and never lost or dou
       );
       assert.doesNotMatch(between, /still held for this record/u);
       const otherRefund = await b.draftUse(REFUND, other, '0.01');
-      await b.withOtherHold(
-        held.id,
-        line!.id,
-        receipt.id,
-        theirs.id,
-        async () => {
-          // Here this hold is still open. Only the other company's archived
-          // line connects it to a receipt with the second customer's ID.
-          await assert.doesNotReject(
-            b.review(REFUND, otherRefund, theirs.id),
-            'an archived line from another company blocked a review',
-          );
-          assert.equal(await b.agree(), 30000);
-          await b.voidHold(held.id);
-          // Here the receipt's own archived line leads to a voided hold.
-          // An open hold with that ID in the other company cannot keep it tied.
-          await assert.doesNotReject(
-            b.review(REFUND, unowed, receipt.id),
-            'an open hold from another company blocked a review',
-          );
-          assert.equal((await b.header(RECEIPT, receipt.id)).balance, '300');
-          assert.equal((await b.header(RECEIPT, theirs.id)).balance, '500');
+      const elsewhere = await b.copiesElsewhere([
+        { type: HOLD, id: held.id },
+        {
+          type: HOLD_LINE,
+          id: line!.id,
+          released: { from: receipt.id, to: theirs.id },
         },
-      );
+      ]);
+      await elsewhere(async () => {
+        // Here this hold is still open. Only the other company's archived
+        // line connects it to a receipt with the second customer's ID.
+        await assert.doesNotReject(
+          async () =>
+            assert.ok((await b.review(REFUND, otherRefund, theirs.id)).grant),
+          'an archived line from another company blocked a review',
+        );
+        assert.equal(await b.agree(), 30000);
+      });
+      // A void identifies the company from a unique source. Restore the open
+      // copy afterwards to test the receipt here without changing that rule.
+      await b.voidHold(held.id);
+      await elsewhere(async () => {
+        await assert.doesNotReject(
+          async () =>
+            assert.ok((await b.review(REFUND, unowed, receipt.id)).grant),
+          'an open hold from another company blocked a review',
+        );
+        assert.equal((await b.header(RECEIPT, receipt.id)).balance, '300');
+        assert.equal((await b.header(RECEIPT, theirs.id)).balance, '500');
+      });
       assert.equal(await b.agree(), 0);
       assert.equal(
         (await b.header(HOLD, held.id)).state,
