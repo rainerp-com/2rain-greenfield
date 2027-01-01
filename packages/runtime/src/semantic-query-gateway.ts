@@ -4838,10 +4838,12 @@ async function authorizeSharedListProjection(
   /** SMART-LIST-1: the figures the reader may have, asked by their own rights. */
   engine: AuthorizedEngineFigures | null = null,
 ): Promise<AuthorizedSharedListRequest | null> {
+  const shownToReader = (from: IssuedRequestRuntimeView, queryId: string) =>
+    dependentQueryWithoutFields(from, queryId, hidden);
   const listed = (from: IssuedRequestRuntimeView, queryId: string) =>
     missingFromSelection(from, 'reads', queryId, scope?.members ?? [])
       ? undefined
-      : dependentQueryWithoutFields(from, queryId, hidden);
+      : shownToReader(from, queryId);
   /** A link's name is joined under the same condition as the list's rows. */
   const ownOf = (entityId: string) => {
     const plans = own.get(entityId);
