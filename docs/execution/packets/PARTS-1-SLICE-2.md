@@ -7,7 +7,7 @@ What was typed before is never written over, not even with "piece".
 
 # PARTS-1, slice 2: the wall
 
-Status: BUILDING
+Status: STOP (by the owner's order, in the middle of the gates)
 CI tier: pull request
 Branch `packet/PARTS-1-WALL`. Design: `PARTS-1-design.md`, sections 3 and 7. In it: slice 1 as joined (b7c9cc41d6) and batch 307 (955b5576ec). RUN = I ran it. **New rights, logins, functions of the database, migrations, change kinds: none.** Critical: stock, money, rights.
 **RULE ZERO.** Which blocks make this? None is added. One rule stands at one place, and every door asks it. Nothing names a part, a box, a record type or a trade. The proof stands on a made-up "Kite stand", "Zibbet" and repair order.
@@ -23,10 +23,10 @@ Branch `packet/PARTS-1-WALL`. Design: `PARTS-1-design.md`, sections 3 and 7. In 
 | `surface-runtime.ts`, `document-editor.ts`, `plan.ts`, `record-with-lines.ts`, `workflow-execution.ts`, `program-answer.ts` | each door hands such a value on, or says the sentence; none passes over it |
 
 - An app that is not shown a field learns nothing of it: it gets the general answer. The database has a list of its own and refuses too.
-- The place for `width` (PARTS-2) is `absentIn` in `absent-values.ts`; nothing else reads `absentInputs`.
+- The place for `width` (PARTS-2) is `absentIn` in `absent-values.ts`; only the two forms read a copy of `absentInputs` beside it (`surface-runtime.ts`, `document-editor.ts`), to hand on what an old page sends.
 - **Found here:** a read that found a record by a box that went is retired without a key, and such a release could not go live. Cured in `semantic-query-gateway.ts`.
 
-## Claims and controls (each run red and restored)
+## Claims and controls (the first three run red and restored)
 | Control | Claim |
 |---|---|
 | `parts1-edit-keeps-what-was-typed` | an edit never writes over a stored unit |
@@ -34,13 +34,21 @@ Branch `packet/PARTS-1-WALL`. Design: `PARTS-1-design.md`, sections 3 and 7. In 
 | `parts1-no-invoice-in-another-currency` | such an invoice is refused, never posted with the currency left out |
 | `parts1-app-writes-nothing-of-it` | the database takes nothing from an app for a box that is away |
 
+The fourth is NOT shown: its mutation went red, for the audit of the test and not for the reason then declared. The declared reason was changed and not run again.
 `repair-takes-the-line-quantity` names its line anew; run red and restored.
 
 ## Gates
-GATES
+**Not finished.** What ran, on dcb2ddcc81 where nothing else is said:
+- `types-rest`, eslint and prettier green at 763a8fddf8; small edits came after. `types-postgres` had one error there, in `parts-away-program.test.ts`; cured, not checked again.
+- The naming check and the 109 units of the parts are green. `check-expected-red.sh` (10,415 texts) green at 763a8fddf8, `regen-shared --check` green just before it.
+- PostgreSQL: of 74 files that name what changed, 31 are green, with `parts-away-doors`, `parts-away-program`, `payables` and all of `receivables`. `parts-away-stock` and `-bills` were green on commits before; `parts-away-flow` only before the merges.
+- Four files were red, none judged to the end: `workflow-condition` and `workflow-consumer` ran out of their own time, `workflow-record-created-approval` was told that a check took too long (the machine was overloaded), `workflow-record-created-occurrences` lacks an old commit here. The first three have to be run again alone.
+- Architecture: 102 steps green; `ci-checkout` 39 and 40 red for want of the history; stuck at `dependency-boundaries`, the files after it not seen.
+- NOT RUN: `pnpm build`, the other 39 PostgreSQL files, the other unit files, the compiler and integration suites.
 
 ## What meets what (merged in a throw-away tree)
-MEETS
+- `packet/PARTS-1-AWAY` (ad722f0663): lists of tests alone.
+- `packet/PARTS-2-JOIN-1` (798fc3c1be), which holds READS and PRESS: imports side by side in `surface-contract.ts`, `surface-runtime.ts` and `engine-parts.ts`; in `engine-parts.ts` also "has nothing in it", where boxes and choices join the condition of PARTS-2. No new statement that stores a row. Settled there; no type check or test of that tree came to an end.
 
 ## Limits
 - The currency of an invoice that a company made in Customize stays: its open amount names it. So the money test stands on the frozen design of our older invoices, without the sums of its reports.
