@@ -1,6 +1,6 @@
 # COPY-LEFT-1: a button copies what is left; totals over records; a stage and a button in one change
 
-Status: IN WORK, 1 January 2027 (checks still running, not read yet)
+Status: BUILT, 1 January 2027 (not read yet)
 CI tier: pull request
 Branch `packet/COPY-LEFT-1`, on `packet/BATCH-307-cure` a34ccc2432. No migration, table, right, login, function of the database, kind of change or package.
 
@@ -33,7 +33,8 @@ Quantities into stock papers (1); which changes may go live over records (`deriv
 - Neighbours, green: PostgreSQL `docgen-raise`, `document-from-source`, `derived-chains-customize`, `line-pricing-posting`, `totals-rule-size`; unit `docgen-customize`, `customize-forms`, `customization`, `design-writes`, `closed-parts-kept`, `made-totals`, `role-reads`, `line-prices`, `derived-chains`, all five `starter-*`, and others that name what changed.
 - Controls, seen red and restored: `cl-rest-taken-twice`, `cl-figure-told`, `cl-no-value-is-nothing`, `cl-stored-reader-forgotten`. All older ones still find their lines.
 - Types (both projects), eslint and prettier on what changed, `regen-shared --check`: clean.
-- Red on the base as well, not from here: `staff-review-kinds` 2 (the word `one`, board `finding-kind-fields-one-is-red-on-307`).
+- Red on the base as well, not from here: `taken-off-options` 1 (the word `one`, board `finding-kind-fields-one-is-red-on-307`). `staff-review-kinds` is cured by the base.
+- Run again on the merged tree: build, both type checks, the naming check, the three PostgreSQL files, both unit files, `general-blocks`, `repository-hygiene`, `record-names`, `role-reads`, `design-writes`, `closed-parts-kept`, `docgen-customize`, `customize-forms`, and `cl-figure-told`. The other neighbours and controls ran before the merge.
 - NOT run: the whole suites; a browser.
 
 ## Left
