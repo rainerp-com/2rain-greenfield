@@ -4,6 +4,10 @@ import {
   type NavigationIcon,
 } from '@north-star/canonical-model';
 import {
+  engineCatalogue,
+  type EngineCatalogue,
+} from '../../../canonical-model/src/engine-sources.js';
+import {
   arrangedMenu,
   MAX_GROUP_NAME,
   MAX_MENU_GROUPS,
@@ -11,6 +15,7 @@ import {
   type MenuPlaces,
   type StaysFor,
 } from '../../../canonical-model/src/own-menu.js';
+import { unplacedThings } from '../../../canonical-model/src/placed-things.js';
 import { applyMenu, menuAsks } from '../apply/declare-menu.js';
 import { suggestedMenu } from '../menu-suggestion.js';
 import {
@@ -73,17 +78,21 @@ export const MenuPatch = z.strictObject({
 
 export function menuOffers(
   definition: Readonly<Record<string, unknown>>,
+  _past?: unknown,
+  catalogue: EngineCatalogue = engineCatalogue(definition),
 ): MenuOffer[] {
+  // Read once: no list of the design depends on how its menu is arranged.
+  const unplaced = unplacedThings(definition, catalogue);
   const {
     entries: known,
     fresh,
     stays,
     head,
     ...now
-  } = arrangedMenu(definition);
+  } = arrangedMenu(definition, unplaced);
   if (known.size === 0) return [];
   const stand = new Set(now.groups.map(({ groupId }) => groupId));
-  const suggested = suggestedMenu(definition);
+  const suggested = suggestedMenu(definition, unplaced);
   const headed = head
     ? ((definition.surfaces ?? []) as readonly Record<string, unknown>[]).find(
         ({ surfaceId }) => surfaceId === head,
