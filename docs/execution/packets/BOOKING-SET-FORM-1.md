@@ -21,6 +21,7 @@ Behind the real sign-in it needs two words of the installer: one of the words fo
 - **On the signed-in page** the calendar and the set may go in one change, where each is open. That its times may be changed is still said alone. The database said so already; the program said otherwise for a change made by hand, and now says the same (`everyKindOpened`).
 
 ## Limits
+- "Book the new times" moves what the work plan names by a link, as before. Another booking of the set keeps its hours unless it follows the same dates of the record; the review says so before the yes.
 - What a set books is added to, and a set is ended, by the assistant alone, as before.
 - The form for a booking can be used only by whoever may read both types, as before.
 

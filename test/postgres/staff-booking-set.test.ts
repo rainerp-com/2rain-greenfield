@@ -297,22 +297,29 @@ test(
           patch: { [n.stop('Takes')]: '45' },
         });
 
-        // 6. Pressed by a person who reads it first: both are booked anew.
+        // 6. Pressed by a person who reads it first: an hour there, 45 minutes
+        // and an hour back. Who goes along is named by no link of the plan, so
+        // that booking keeps its hours, and the person is told before the yes.
         const page = pageOf(TRIP, company, { record: flim });
         const button =
           /data-action-id="([^"]+)"[^>]*>Book the new times</u.exec(
             (await who.visit(page)).html,
           )?.[1];
         assert.ok(button, pageSays((await who.visit(page)).html));
-        const { done } = await pressOnPage(
+        const { asked, done } = await pressOnPage(
           (sent) => who.visit(page, sent as Record<string, string>),
           button,
           {},
         );
-        const after = await hours();
-        assert.equal(after.length, 2, pageSays(done.html));
-        assert.equal(after[0], after[1], 'one was moved without the other');
-        assert.notEqual(after[0], '07:00-09:30', pageSays(done.html));
+        assert.match(
+          pageSays(asked.html),
+          /“Norp” is not named by the plan and stays booked/u,
+        );
+        assert.deepEqual(
+          await hours(),
+          ['07:00-09:30', '07:00-09:45'],
+          pageSays(done.html),
+        );
       },
       { drafts: true, customize: {}, sticky: () => true, initial: initial() },
     );
