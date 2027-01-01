@@ -91,12 +91,7 @@
         {
           "file": "test/postgres/stock-add.test.ts",
           "name": "a value for a box that is not drawn is not read",
-          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
-        },
-        {
-          "file": "test/postgres/stock-add.test.ts",
-          "name": "two places: it is asked, and never guessed",
-          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
+          "expected": "STOCK-ADD-CURE a reason nobody was asked for was read"
         }
       ]
     },

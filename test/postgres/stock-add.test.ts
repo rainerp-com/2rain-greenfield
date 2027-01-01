@@ -361,6 +361,7 @@ test(
               assert.equal(
                 facts.get('Reason'),
                 way === 'addStock' ? 'Added' : 'Taken off',
+                'STOCK-ADD-CURE a reason nobody was asked for was read',
               );
               for (const value of Object.values(unasked))
                 assert.ok(![...facts.values()].includes(value), value);
