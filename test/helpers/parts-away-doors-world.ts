@@ -100,14 +100,6 @@ export const doorsDesign = (): Json => {
       companyOwnership: 'entityOwned',
       fields: [{ label: 'Name', type: 'text', required: true }],
     },
-    {
-      kind: 'addAddressField',
-      schemaVersion: 'v6',
-      entity: NUDGE,
-      fieldId: `${N}field.custom_nudge_address`,
-      label: 'Site address',
-      required: false,
-    },
     takesFile(ITEM),
     takesFile(STAND),
   ]);
@@ -150,12 +142,9 @@ export const GALES = kitePart('Gales', {
     },
   ],
 });
-const PLACES = kitePart('Places', {
-  boxes: () => [{ fieldId: `${N}field.custom_nudge_address` }],
-});
-export const ALL = [UNITS, BATCHES, TIPS, GALES, PLACES] as const;
+export const ALL = [UNITS, BATCHES, TIPS, GALES] as const;
 
-/** Whole, then with the five parts away, then whole again as our next version. */
+/** Whole, then with the four parts away, then whole again as our next version. */
 export function threeReleases(design: Json) {
   const bindings = customPermissionBindings(design);
   const whole = rentalApplication(design as never, bindings);

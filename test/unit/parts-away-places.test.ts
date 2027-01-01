@@ -373,6 +373,25 @@ test('a must, a value that stands once and a number of the program are said by n
   );
 });
 
+test('a live map lookup still needs its address', () => {
+  const fieldId = box('address');
+  const withAddress = kiteDesign([
+    {
+      kind: 'addAddressField',
+      schemaVersion: 'v6',
+      entity: STAND,
+      fieldId,
+      label: 'Site address',
+      required: false,
+    },
+  ]);
+  const places = kitePart('Places', { boxes: () => [{ fieldId }] });
+  assert.match(
+    problem(without(withAddress, places))!,
+    /“an address looked up on a map” still needs something of it .*connectorBindings\[\]\.fieldId/u,
+  );
+});
+
 test('answers: one that is away is written nowhere, and a must keeps one', () => {
   const calm = kitePart('Winds', {
     boxes: () => [{ fieldId: box('wind'), fill: fixed(answer('wind_gale')) }],

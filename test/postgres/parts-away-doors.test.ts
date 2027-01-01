@@ -23,7 +23,6 @@ import {
   goLiveOn,
   item,
   ITEM,
-  NUDGE,
   threeReleases,
 } from '../helpers/parts-away-doors-world.js';
 import { answer, box, LINK, N, STAND } from '../helpers/parts-away-world.js';
@@ -399,29 +398,6 @@ test(
         },
       );
 
-      await t.test(
-        'away: an old form with just an address component refuses by name',
-        async () => {
-          const address = `value:${N}field.custom_nudge_address`;
-          const name = `value:${N}field.custom_nudge_name`;
-          const before = (await rows(NUDGE)).length;
-          const post = (city: string) =>
-            byForm(
-              'custom_nudge_form',
-              { [name]: 'By the sea' },
-              { [address]: '', [`${address}.city`]: city },
-            );
-          const refused = await post('Bath');
-          assert.ok(
-            refused.includes(without('Site address', 'Places')),
-            'an old form lost a town',
-          );
-          assert.equal((await rows(NUDGE)).length, before);
-          const saved = await post('');
-          assert.equal((await rows(NUDGE)).length, before + 1, saved);
-        },
-      );
-
       await t.test('away: the form, and one that was open before', async () => {
         const done = await byForm('item_form', {
           [`value:${item('sku')}`]: 'FORM',
@@ -448,6 +424,16 @@ test(
           };
           for (const [sent, name, part] of [
             [{ [`value:${box('care')}`]: 'Oil it' }, 'Care', 'Tips'],
+            // A component on an old or malformed page is input too, even if
+            // the box has no connector in the design that is live now.
+            [
+              {
+                [`value:${box('care')}`]: '',
+                [`value:${box('care')}.city`]: 'Bath',
+              },
+              'Care',
+              'Tips',
+            ],
             [{ [`value:${box('dry')}`]: 'false' }, 'Dry', 'Tips'],
             [{ [`relation:${LINK}`]: osprey }, 'Maker', 'Tips'],
           ] as const) {
@@ -462,7 +448,11 @@ test(
             [`value:${box('name')}`]: 'Ticked',
             [`value:${box('ground')}`]: answer('ground_sand'),
           },
-          { [`value:${box('dry')}`]: 'true' },
+          {
+            [`value:${box('dry')}`]: 'true',
+            [`value:${box('care')}`]: '',
+            [`value:${box('care')}.city`]: '',
+          },
         );
         assert.equal((await named(STAND, 'Ticked'))[column(box('dry'))], true);
       });
