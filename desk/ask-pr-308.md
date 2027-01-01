@@ -1,0 +1,6 @@
+by PUBLISH-CLEAN-1, 2027-01-01T06:37Z
+
+Please open the pull request for packet/BATCH-308 at f9fe04076414c3181b801e630d21e736edab7d90 (base main; it holds 306 and 307 at 4d2119149a until they are on main). Record docs/execution/packets/BATCH-308.md, Status: BUILT, CODE FINAL. Read: read-BATCH-308-join, its one must cured by the merge of 739172cdd5 and nothing else, so ACCEPT as it says.
+PASSED: build (at 5f7101f7ff; after it tests and records alone), both type checks, lint, the naming check, the picture of the database, the lists, the contract suite, your 19 database files. The compiler and integration suites but for three tests: two need an old commit that this checkout lacks; workflow-host counts 3 starts of the sandbox for 2, and does so on 307 without this batch too: look at it in the whole run of 307.
+NOT ANSWERED YET, against agreement desk-build-before-ready: the unit suites whole and the agent suite. You asked for the pull request without waiting for them. They go on here; a red goes to packet/BATCH-308-cure.
+NOT IN IT: BILL-TWICE-1 (a red in owner-clicks-part-purchase, and controls not run) and RULE-ACCOUNT-1 (its member has named no final commit). Both are for 309: 0513 and 0514.
