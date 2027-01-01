@@ -113,6 +113,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
       // Everything here is issued while the company keeps no books.
       const lots = {
         wrong: await came(),
+        named: await came(),
         pieces: await came(),
         both: await came(),
         later: await came(),
@@ -126,6 +127,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
       };
       const older = {
         wrong: await before(w.draftBill(lots.wrong, [of('10')])),
+        named: await before(w.draftBill(lots.named, [of('10')])),
         pieces: await before(inPieces(lots.pieces, '5')),
         both: await before(w.draftBill(lots.both, [of('10')])),
         later: await before(w.draftBill(lots.later, [of('4')])),
@@ -179,6 +181,64 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
           );
           await w.voidIt(T.bill, right);
           assert.match((await issue(second)).summary, new RegExp(number, 'u'));
+        },
+      );
+
+      await t.test(
+        'a request that names a bill of the books as an older one is refused by that bill',
+        async () => {
+          const second = await w.draftBill(lots.named, [of('10')]);
+          const { input } = (await w.review(second, op.issueBill)).review;
+          const right = await w.draftBill(lots.named, [of('10')]);
+          await issue(right);
+          const number = await numberOf(right);
+          const asked = input as unknown as {
+            arguments: { olderBills: string[] };
+          };
+          assert.deepEqual(asked.arguments.olderBills, [older.named]);
+          const said = await w.world
+            .invoke(`${T.bill}_action_issue`, {
+              ...asked,
+              arguments: {
+                ...asked.arguments,
+                olderBills: [older.named, right],
+              },
+            } as never)
+            .then(
+              ({ outcome }) => String(outcome),
+              (error: unknown) => String((error as Error).message),
+            );
+          assert.match(
+            said,
+            new RegExp(`${number} \\(Bill\\) for 10 EA has it already`, 'u'),
+            'BILL-TWICE-CURE older: a bill of the books was passed by',
+          );
+        },
+      );
+
+      await t.test(
+        'an older bill that comes in by the act for open bills is refused by name too',
+        async () => {
+          const late = await w.draftBill(lots.named, [of('10')]);
+          const said = await w.world
+            .invoke(`${T.bill}_action_carry_in`, {
+              recordId: late,
+              expectedRevision: await w.revision(T.bill, late),
+              arguments: {
+                mode: 'create',
+                number: 'X-1',
+                outstanding: '50.00',
+              },
+            })
+            .then(
+              ({ outcome }) => String(outcome),
+              (error: unknown) => String((error as Error).message),
+            );
+          assert.match(
+            said,
+            /for 10 EA have it already/u,
+            'BILL-TWICE-CURE old: a bill that comes in is not asked',
+          );
         },
       );
 
@@ -300,11 +360,10 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
     // The page of a bill lists its changes, as a company switches it on.
     (() => {
       const { authored } = supplierCreditDesign();
-      const design = changed(authored, {
-        kind: 'declareChangeHistory',
-        entity: ENTITY,
-        show: true,
-      });
+      const design = [
+        { kind: 'declareChangeHistory', entity: ENTITY, show: true },
+        { kind: 'declareOpenItemCarryIn', entity: ENTITY },
+      ].reduce((all, one) => changed(all, one), authored);
       return {
         compiled: rentalApplication(
           design as never,
