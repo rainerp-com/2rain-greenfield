@@ -344,7 +344,7 @@ test('nobody waits longer than they said; the answer is there the next time', as
   let runs = 0;
   let finish: (value: unknown) => void = () => undefined;
   const check = setUpChecker({
-    broke: assert.fail,
+    broke: (error) => assert.fail(String(error)),
     run: () => {
       runs += 1;
       return new Promise((resolve) => (finish = resolve));
@@ -398,7 +398,7 @@ test('a thread that does not end is ended, and is not started again', async () =
 test('two run at once, a few wait, and one more is told so at once', async () => {
   const ends: ((value: unknown) => void)[] = [];
   const check = setUpChecker({
-    broke: assert.fail,
+    broke: (error) => assert.fail(String(error)),
     run: () => new Promise((resolve) => ends.push(resolve)),
   });
   const all = Array.from({ length: 9 }, (_, at) =>
@@ -443,7 +443,7 @@ test('the assistant hands on the same findings, in words and as data', async () 
               }),
           }),
       },
-      { meter: new SpendMeter({}, 1), cookie: '' },
+      { meter: new SpendMeter(null, 1), cookie: '' },
       1,
       'Light the lamp with it',
       new AbortController().signal,
