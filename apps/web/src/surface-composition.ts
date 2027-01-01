@@ -19,6 +19,7 @@ import {
   pageRowsShown,
   type PageRows,
 } from '../../../packages/canonical-model/src/page-entries.js';
+import { insertsWhatItReadsBack } from '../../../packages/canonical-model/src/capability-inserts.js';
 import type {
   MadeByPressGateway,
   MadeRecord,
@@ -11050,12 +11051,17 @@ async function madePage(
     return null;
   const { record } = session.data;
   const found = new Map<string, MadeRecord>();
+  const drafts = new Set(
+    parsePinnedOperationCatalog(view.projections.operation.payload)
+      .filter(insertsWhatItReadsBack)
+      .map((one) => one.operationId),
+  );
   try {
     for (const { operationId, key, result, readBack } of presses) {
       const made =
         readBack.entityId !== record.entityId
           ? // One that was there before was only moved on.
-            readBack.revision === 1
+            readBack.revision === 1 || drafts.has(operationId)
             ? [readBack]
             : []
           : ((await gateways.madeByPress?.(view, operationId, key, result)) ??

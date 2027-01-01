@@ -421,15 +421,16 @@ export async function invoiceAndCollect(
     new RegExp(`Number ${w.invoicePrefix}-000001`, 'u'),
   );
   assert.match(await o.text(), new RegExp(`Total ${amount} CAD`, 'u'));
-  await list(o, w.payments);
-  await o.press('New');
-  await o.fill('Customer', customer);
-  await o.fill('Name', 'Transfer');
-  await o.fill('Currency', 'CAD');
+  // The invoice's own next step drafts the payment of what is open.
+  await marked(o, 'Draft invoice .*', 'Take payment');
+  await makes(o, 'Take payment', /is Draft\. Issue /u);
+  assert.match(
+    await o.text(),
+    new RegExp(`Customer ${customer} .*Amount ${amount} CAD`, 'u'),
+  );
+  await o.press('Edit');
   await o.fill('Document date', today);
-  await o.fill('Amount', amount);
-  await o.press('Save');
-  await o.open('Transfer');
+  await o.press('Save draft');
   await act(o, 'Issue');
   await o.press('Show open balances');
   await o.fill(

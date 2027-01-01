@@ -13,6 +13,7 @@ import {
   lookSubmission,
 } from '../../apps/web/src/customize-page-look.js';
 import { chosenNextButtons, pageLook } from '../../apps/web/src/page-look.js';
+import { insertsWhatItReadsBack } from '../../packages/canonical-model/src/capability-inserts.js';
 import {
   canonicalizeAndHash,
   normalizeApplicationPackage,
@@ -271,6 +272,27 @@ test('the form says what stands, drafts what the assistant would, and the approv
     /the next step at Loading is Send off, else Leave, whichever a person may press first\./u,
   );
   assert.match(said, /the next step at Back is none/u);
+});
+
+test('a slip that was made and set ready in one press counts as made; a move of a linked record does not', () => {
+  const made = company(REPAIR_SHOP);
+  takeAll(made);
+  const { operations } = made.design() as unknown as {
+    operations: {
+      label: string;
+      operationId: string;
+      effect: { kind: string; capability?: { targetId: string } };
+    }[];
+  };
+  const inserts = (label: string) =>
+    operations
+      .filter(
+        (one) => one.label === label && /custom_repairs/u.test(one.operationId),
+      )
+      .map(insertsWhatItReadsBack);
+  assert.deepEqual(inserts('Take parts and work from stock'), [true]);
+  assert.deepEqual(inserts('Take from stock'), [false]);
+  assert.deepEqual(inserts('Cancel'), [false]);
 });
 
 test('a ready-made step finds the button whatever the company calls its lines', () => {

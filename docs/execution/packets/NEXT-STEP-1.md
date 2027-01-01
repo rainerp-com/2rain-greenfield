@@ -20,6 +20,7 @@ In Customize, "Looks and rules", each page of a record has a form "What comes ne
 - `pageParts` names the stages, the buttons of its lists and which buttons can make a record; `madeTypeOf` says what a button that makes documents makes.
 - What a press made is told by its own answer or its receipt (`made-by-press.ts`), for the person who pressed, and read under their own right before a way is shown. Several made, only changed, or not certain: no way is shown. An engine that says more than one sentence is stayed for.
 - The guess (`likelyNext`): an engine's move out of this stage, then the nearest stage that can be left again. A move that only ends is marked only when it is alone.
+- A ready-made step names a button by its label, or the one that takes lines from stock by what it does: its label carries the company's own word for its lines. Before, a company with another word was led past it to "Bill lines".
 - In a set a page may say only its next steps, and only without a look of its own (`NextStepMember`).
 
 ## Tests
