@@ -116,6 +116,91 @@
           "expected": "STOCK-ADD-CURE it wrote a day nobody read"
         }
       ]
+    },
+    {
+      "name": "stock-add-agreed-reasons",
+      "claim": "A field used by another block offers no choice when its forms disagree.",
+      "file": "packages/canonical-model/src/form-words.ts",
+      "original": "      if (agreed.size !== choices.size) return [];\n",
+      "replacement": "      if (agreed.size !== choices.size) continue;\n",
+      "test": {
+        "files": ["test/unit/paper-gaps.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gaps.test.ts",
+          "name": "a choice offered by another block must agree across the forms of a design",
+          "expected": "BATCH-309 an offer depended on the first form"
+        }
+      ]
+    },
+    {
+      "name": "stock-add-no-opening",
+      "claim": "A correction can never choose the code that posts opening stock.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "      ({ id }) => id !== NOT_A_CORRECTION,\n",
+      "replacement": "      ({ id }) => Boolean(id),\n",
+      "test": {
+        "files": ["test/postgres/stock-add.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "a company asked today is asked, by boxes",
+          "expected": "BATCH-309 opening stock was offered as a correction"
+        }
+      ]
+    },
+    {
+      "name": "stock-add-every-company",
+      "claim": "A second eligible company on another page prevents an inferred company even when added while the stock key is held.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "      'all',\n",
+      "replacement": "      50,\n",
+      "test": {
+        "files": ["test/postgres/stock-add.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "two companies: it is asked, starting with the page’s",
+          "expected": "BATCH-309 a second page was mistaken for a single company"
+        }
+      ]
+    },
+    {
+      "name": "stock-add-place-count",
+      "claim": "Someone without the right to read places cannot distinguish an empty list from a hidden place.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "    if (\n      company &&\n      !(await mayReadWholeList(\n        queryGateway,\n        view,\n        typeReadQuery(view, placeType),\n        company,\n      ))\n    )\n      return PLACES_NOT_SHOWN;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-add.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "no right to places hides an empty list as well",
+          "expected": "BATCH-309 a hidden place count was revealed"
+        }
+      ]
+    },
+    {
+      "name": "stock-add-tracking-withheld",
+      "claim": "An item name alone cannot disclose tracking through the questions on a form.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "    if (item && (!productName || productName === UNOPENABLE_RECORD))\n      return no('notFound');\n",
+      "replacement": "    if (item && (!productName || productName === UNOPENABLE_RECORD) && !(await nameOf(view, thingType, item, company ?? '')))\n      return no('notFound');\n",
+      "test": {
+        "files": ["test/postgres/stock-add.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "an item name says nothing about its tracking",
+          "expected": "BATCH-309 a name disclosed the tracking of an item"
+        }
+      ]
     }
   ]
 }

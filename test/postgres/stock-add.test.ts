@@ -23,6 +23,7 @@ import {
   sentence,
   WALKS,
   whileItWaits,
+  withJustNames,
   type Way,
 } from '../helpers/stock-correct-world.js';
 import {
@@ -70,7 +71,16 @@ test(
         await t.test('a company asked today is asked, by boxes', async () => {
           const beans = await w.product('Runner beans');
           const why = ['quantity', 'reason', 'happened'];
-          assert.deepEqual(boxes(await c.read('addStock', beans)), why);
+          const start = await c.read('addStock', beans);
+          assert.deepEqual(boxes(start), why);
+          assert.ok(start?.kind === 'ask');
+          const reasonAsk = start.asks.find(({ id }) => id === 'reason');
+          assert.ok(reasonAsk && 'choices' in reasonAsk && reasonAsk.choices);
+          assert.ok(reasonAsk.choices.some(({ id }) => id === 'FOUND'));
+          assert.ok(
+            !reasonAsk.choices.some(({ id }) => id === 'OPENING'),
+            'BATCH-309 opening stock was offered as a correction',
+          );
           // Left out one at a time: asked for beside its box, never refused.
           const whole = {
             quantity: '3',
@@ -90,6 +100,14 @@ test(
             );
           }
           const before = await w.everything();
+          for (const reason of ['OPENING', ' OPENING ', 'NO_SUCH']) {
+            const seen = await c.read('addStock', beans, { ...whole, reason });
+            assert.ok(
+              seen?.kind === 'refused',
+              'BATCH-309 the correction accepted a reason it did not offer',
+            );
+          }
+          assert.deepEqual(await w.everything(), before);
           await c.done('addStock', beans, whole);
           const page = await w.product('Runner beans');
           await w.byThePage({
@@ -312,7 +330,7 @@ test(
             await said('takeOffStock', tool, { number: 'T-1' });
             // Where the words are asked, the review says them again.
             await w.settings('codeAndNarrative');
-            // One that no list offers, sent by hand, is as good as none.
+            // A value sent by hand still has to be on the list.
             assert.match(
               sentence(
                 await c.read('addStock', cress, {
@@ -321,7 +339,7 @@ test(
                   happened: 'Behind the shelf',
                 }),
               ),
-              /wants to know now why stock is corrected/u,
+              /Choose a reason from the list/u,
             );
             for (const way of ['addStock', 'takeOffStock'] as const) {
               const facts = await said(way, cress, {
@@ -453,6 +471,55 @@ test(
             assert.equal((answer as { reason: string }).reason, 'changed');
             await w.state(room, 'usable');
             assert.equal(await w.onHand(leek), 3);
+          },
+        );
+
+        await t.test('a place name says nothing about its state', async () => {
+          const item = await w.product('Spring onion');
+          const read = async () => {
+            let words = '';
+            await withJustNames(fixture, 'location', room, async () => {
+              const seen = await c.read('addStock', item, { quantity: '1' });
+              assert.equal(
+                seen?.kind,
+                'refused',
+                'BATCH-309 a name disclosed the state of a place',
+              );
+              words = sentence(seen);
+            });
+            return words;
+          };
+          const usual = await read();
+          assert.match(usual, /You may not see the places/u);
+          await w.state(room, 'quarantine');
+          try {
+            assert.equal(
+              await read(),
+              usual,
+              'BATCH-309 a name disclosed the state of a place',
+            );
+          } finally {
+            await w.state(room, 'usable');
+          }
+        });
+
+        await t.test(
+          'an item name says nothing about its tracking',
+          async () => {
+            const walk = await fixture.create(WALKS, { name: 'Upland' }, {});
+            const on = { type: WALKS, recordId: walk.recordId };
+            const plain = await w.product('Mustard');
+            const piece = await w.product('Trowel', 'unit');
+            await withJustNames(fixture, 'item', plain, async () => {
+              for (const item of [plain, piece]) {
+                const seen = await c.read('addStock', on, { item });
+                assert.equal(
+                  seen?.kind,
+                  'refused',
+                  'BATCH-309 a name disclosed the tracking of an item',
+                );
+              }
+            });
           },
         );
 
@@ -740,18 +807,39 @@ test(
           'two companies: it is asked, starting with the page’s',
           async () => {
             const before = await w.onHand(peas);
-            const second = await fixture.create(
-              'legal_entity',
-              {
-                code: 'NORTH',
-                name: 'Northern beds',
-                status: `${N}option.legal_entity_status_active`,
-                is_default: false,
+            const { yes } = await c.look('addStock', peas, {
+              quantity: '1',
+              place: room,
+            });
+            let second = '';
+            const waiting = await whileItWaits(
+              pool,
+              { ...at, legalEntityId: company, itemId: peas, locationId: room },
+              yes,
+              async () => {
+                second = (
+                  await fixture.create(
+                    'legal_entity',
+                    {
+                      code: 'ZZNORTH',
+                      name: 'ZZ Northern beds',
+                      status: `${N}option.legal_entity_status_active`,
+                      is_default: false,
+                    },
+                    {},
+                    false,
+                  )
+                ).recordId;
               },
-              {},
-              false,
             );
-            await w.notSetUp(second.recordId);
+            assert.equal(
+              waiting?.kind,
+              'refused',
+              'BATCH-309 a second page was mistaken for a single company',
+            );
+            assert.match(sentence(waiting), /another company/u);
+            assert.equal(await w.onHand(peas), before);
+            await w.notSetUp(second);
             const seen = await c.read('addStock', peas);
             assert.deepEqual(boxes(seen), ['company', 'quantity', 'place']);
             assert.equal(
@@ -761,7 +849,7 @@ test(
             assert.match(
               sentence(
                 await c.read('addStock', peas, {
-                  company: second.recordId,
+                  company: second,
                   quantity: '1',
                   place: room,
                 }),
@@ -782,20 +870,58 @@ test(
             assert.equal(await w.onHand(peas), before);
             // One company follows a product by lot and this one does not: today
             // that is a dead end there, and it is said before anything is typed.
-            await w.setUp(second.recordId);
+            await w.setUp(second);
             const lots = await w.product('Poppy', 'batch');
             assert.match(
-              sentence(
-                await c.read('addStock', lots, { company: second.recordId }),
-              ),
+              sentence(await c.read('addStock', lots, { company: second })),
               /this company does not follow them/u,
             );
+          },
+        );
+
+        await t.test(
+          'no right to places hides an empty list as well',
+          async () => {
+            // The fixture seeds a movement in the first place, so the ordinary
+            // archive must refuse it. Model an empty list only at the end of
+            // this disposable database, without touching the movement.
+            const places = target.entities.find(
+              ({ entityId }) => entityId === `${N}entity.location`,
+            )!;
+            const empty = await pool.query(
+              `UPDATE north_star_module."${places.physicalTableName}" SET archived_at=clock_timestamp()
+                WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL`,
+              [at.tenantId, at.environmentId],
+            );
+            assert.ok(empty.rowCount);
+            const seen = await c.read('addStock', peas);
+            assert.match(sentence(seen), /There is no place yet/u);
+            await fixture.measure(
+              'deny',
+              undefined,
+              undefined,
+              'location_read',
+            );
+            try {
+              assert.match(
+                sentence(await c.read('addStock', peas)),
+                /You may not see the places where goods lie/u,
+                'BATCH-309 a hidden place count was revealed',
+              );
+            } finally {
+              await fixture.measure(
+                'allow',
+                undefined,
+                undefined,
+                'location_read',
+              );
+            }
           },
         );
       },
       'demo',
       0,
       0,
-      correctingApplication(),
+      correctingApplication(1),
     ),
 );

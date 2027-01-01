@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import { addressPaperText } from '../../packages/canonical-model/src/address.js';
 import type { DocumentTemplateRevision } from '../../packages/canonical-model/src/document-template-schema.js';
+import { offeredChoicesOf } from '../../packages/canonical-model/src/form-words.js';
 import {
   canReviseTemplateInForm,
   draftDocumentTemplate,
@@ -291,6 +292,49 @@ test('an empty field: nothing, no line, or no paper', async () => {
     print(sheet(), record, rows, [note]),
     /A required template value or source record is unavailable/u,
   );
+});
+
+test('a choice offered by another block must agree across the forms of a design', () => {
+  const worm = { value: 'w', label: 'Worm' };
+  const fish = { value: 'f', label: 'Fish' };
+  const field = (...options: (typeof worm)[]) => ({
+    fieldId: bait,
+    presentation: { kind: 'choice', options },
+  });
+  const form = { documentEditor: { headerFields: [field(worm, fish)] } };
+  const line = (...options: (typeof worm)[]) => ({
+    documentEditor: { lineFields: [field(...options)] },
+  });
+  const agreed = [
+    { id: 'f', label: 'Fish' },
+    { id: 'w', label: 'Worm' },
+  ];
+  assert.deepEqual(offeredChoicesOf([], bait), []);
+  assert.deepEqual(offeredChoicesOf([form], grade), []);
+  assert.deepEqual(offeredChoicesOf([line()], bait), []);
+  assert.deepEqual(offeredChoicesOf([line(worm, worm)], bait), []);
+  assert.deepEqual(
+    offeredChoicesOf([line(worm, { ...fish, label: 'Worm' })], bait),
+    [],
+  );
+  assert.deepEqual(offeredChoicesOf([form, line(fish, worm)], bait), agreed);
+  assert.deepEqual(offeredChoicesOf([line(fish, worm), form], bait), agreed);
+  for (const other of [
+    line(),
+    line(fish),
+    line(fish, { ...worm, label: 'Cricket' }),
+  ]) {
+    assert.deepEqual(
+      offeredChoicesOf([form, other], bait),
+      [],
+      'BATCH-309 an offer depended on the first form',
+    );
+    assert.deepEqual(offeredChoicesOf([other, form], bait), []);
+    assert.deepEqual(
+      offeredChoicesOf([{ ...other, lifecycle: 'retired' }, form], bait),
+      agreed,
+    );
+  }
 });
 
 test('a value says what the page calls it, never the ID it is kept by', () => {
