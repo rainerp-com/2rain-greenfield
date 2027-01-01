@@ -20,6 +20,15 @@ import {
 import { rows } from '../../packages/canonical-model/src/record-fact.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import {
+  beaconVoyage,
+  bookingDesign,
+  datedWatch,
+  errands,
+  fullWatch,
+  ratedShifts,
+  shifts,
+} from '../helpers/config-booking.js';
+import {
   designOf,
   entity,
   field,
@@ -31,6 +40,7 @@ import {
   relation,
   V,
 } from '../helpers/config-made-up.js';
+import { readerDesign } from '../helpers/config-booking-reader.js';
 import { oilCredits, oilPapers } from '../helpers/config-papers.js';
 import { ALONE, everyStart } from '../helpers/config-alone.js';
 import { ORDINARY, withButtons } from '../helpers/config-ordinary.js';
@@ -579,6 +589,13 @@ test('what is read is named, and what is named as read is read', () => {
     everyStart(),
     // CHECK-JOIN-1: buttons that look at what is lent, and at a clock.
     ...[outing(), errand()],
+    // What is booked is written by its own changes, all of them together.
+    ...[
+      ...[beaconVoyage({ release: true }), datedWatch()],
+      ...[shifts(), errands(), fullWatch(), ratedShifts()],
+    ].map(bookingDesign),
+    // Records that end while somebody is clocked in, or that move what they have.
+    ...[readerDesign('ending'), readerDesign('moved')],
   ]) {
     const { design: seen, reading } = watched(design, tree);
     // The walk reads too: whatever a block hands on, and what is its own.
