@@ -30,7 +30,7 @@ Branch `packet/WORDS-PLAIN` from `packet/BATCH-304` at cdc865f746. **RULE ZERO. 
 | 2 | Archive while a clock runs | "It went." | "Ben Okafor is still clocked in on this record. That person clocks out first. If they no longer can, whoever may change the application adds “Correct time” for these records in Customize, and whoever is then named for it ends that clock. Then it can be archived. Nothing was changed." or "Somebody is …" |
 
 ## 2: every way a record leaves
-Migration **0512**, provisional, on BATCH-307 at 955b5576ec. One new function inside the database, `require_clocks_stopped`: "go on" or "somebody is clocked in"; no login may call it. Four functions are changed in place, one phrase each: `require_record_archivable`, `open_item_supply_lines`, and for 1a and 1i `stock_ship_relief_average` and `bank_resolve`.
+Migration **0512**, provisional, on BATCH-307 at 4d2119149. One new function inside the database, `require_clocks_stopped`: "go on" or "somebody is clocked in"; no login may call it. Four functions are changed in place, one phrase each: `require_record_archivable`, `open_item_supply_lines`, and for 1a and 1i `stock_ship_relief_average` and `bank_resolve`.
 - **Through the archive's own question (READ), so asked now:** the button, a list, the assistant, a workflow, an import that is taken back, own code (it proposes the same act), a count's lines that are taken out, a finished piece that goes back. A merge asked before and still does. Calling off and finishing asked before (`record-finish.ts`).
 - **Without an archive:** lines that a bill lets go; asked in `open_item_supply_lines` now (unit test on the text). **Left:** the lines of a payment that is taken off its papers (`open-item-capability-executor.ts:6137`, not mine).
 - A clock that its person forgot holds the record too, as at a merge. The sentence then says that somebody who may correct time ends it, where the company has that.
@@ -40,10 +40,9 @@ Migration **0512**, provisional, on BATCH-307 at 955b5576ec. One new function in
 - `test/architecture/refusal-words.test.ts`, widened: every code of the database and the services goes through each layer of a press (posting of stock, writing a record, the door of every press) and must still be said. **The cause was one:** two layers replaced the refusal and dropped its name. They carry the name now (`carriedRefusal`), never the text behind it. The test found two more by itself: closed books, and every sentence about another currency.
 - **Closed list:** 429 codes (411, and 18 that came with BATCH-307) still show their code beside "give this reference to whoever looks after the application" (`refusal-codes-shown.baseline.json`). A new one is red, and one that is worded must come off.
 
-## What ran
+## What ran on 8f7ef28ed, before the review
 - PostgreSQL 16 in the sandbox: 54 files that name what is touched or stand beside it; 53 green. `inventory-backup-restore` is red here and on cdc865f746 alike. An older test of `line-host` relied on the hole of point 2 and is changed, as are one each in `time-clock` and `time-rules`. The ten changed files ran on cdc865f746 too: that is the column "Before".
 - Both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`; both controls red for their reason and restored; 107 unit and integration files that name a touched module. One red, on cdc865f746 as well: `link-set-later`, which misses `workflow-answers.ts` in its list of doors.
-- `test/architecture`: 60 of 64 files green. Red here and on cdc865f746 alike: `ci-checkout` (short history), `dependency-boundaries`, `repository-hygiene`, `test-lock-observability` (they want a real Docker or another user).
 - **Not run:** the whole unit suite (over an hour here, stopped); `check-records.sh` (it needs older history than this clone has). In a browser only the hand-over (h); the others through the gateway and the code that writes the page.
 
 ## From the landing on
@@ -56,8 +55,6 @@ A person notices: the sentences above, and that Archive waits for a running cloc
 - **Must 1, pressed:** the way that the sentence names, to the archived record, for somebody who left (`clock-of-who-left.test.ts`). Where the type has "Correct time": "If they forgot or no longer can, somebody who may correct time ends that clock."
 - **Must 2, pressed:** the undo of a finish names who is clocked in, or says "somebody" without the right to see that time, with the same way out (`made-unit-clocked.test.ts`).
 - **The list of codes** is compared with the one of main at the commit both share, so a new code cannot hide behind one that came off. It compares from the day the list is on main.
-- **Left as it is (READ):** "or at costs in two currencies". No case was built: books and shelf read the same movements.
-- **An older test relied on the hole of point 2 and is changed:** `has-now.test.ts` archived a hire while somebody was clocked in. It is refused first now, and goes once the clock has ended.
-- **Ran:** on 768be4137 `has-now`, 14 PostgreSQL files, both type checks, the build, both controls (red and restored) and 34 unit and integration files. 27 more PostgreSQL files ran on e7cfa5d5a, before the cures of 307 were merged, and not again. All green.
-- **Red here and on 955b5576ec alike:** 8 tests of `test/architecture` (`ci-checkout`, `dependency-boundaries`, `repository-hygiene`, `test-lock-observability`: older history, a real Docker); its other 591 are green.
-- **Not run:** the whole unit suite, a browser.
+- **Left as it is (READ):** "or at costs in two currencies". No case was built: books and shelf read the same movements. **An older test relied on the hole of point 2 and is changed:** `has-now.test.ts` archived a hire while somebody was clocked in. It is refused first now, and goes once the clock has ended.
+- **Ran:** on 768be4137 `has-now`, 14 PostgreSQL files, both controls (red and restored) and 34 unit and integration files. 27 more PostgreSQL files ran on e7cfa5d5a, before the cures of 307 were merged, and not again. All green. Both type checks and the build pass on 3888b40669, which adds to that the six test files that 307 changed last; they were not run here.
+- **Red here and on 955b5576ec alike:** 8 tests of `test/architecture` (`ci-checkout`, `dependency-boundaries`, `repository-hygiene`, `test-lock-observability`: older history, a real Docker); its other 591 are green. **Not run:** the whole unit suite, a browser.
