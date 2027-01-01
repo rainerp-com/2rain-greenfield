@@ -118,6 +118,40 @@ test(
               });
               await w.confirm(operation, reviewed);
             }, 'a confirmed deposit could not use its own payment');
+            if (same) {
+              // The two grants name the same UUID. Only the pinned binding
+              // distinguishes the receipt from the deposit it funds.
+              const { rows } = await w.pool.query<{
+                actual: boolean;
+                untyped: boolean;
+                self: boolean;
+                missing: boolean;
+              }>(
+                `WITH inputs AS (
+                   SELECT i.input AS first, a.input AS second,
+                     north_star_internal.open_item_target_operation(
+                       i.tenant_id, i.environment_id, i.release_id, i.operation_id) AS op
+                     FROM platform.open_item_approval_grants i
+                     JOIN platform.open_item_approval_grants a
+                       USING (tenant_id, environment_id, invocation_id, operation_id)
+                    WHERE i.input#>>'{arguments,application,applicationId}'=$1
+                      AND a.input#>>'{arguments,lines,0,applicationId}'=$1
+                 )
+                 SELECT north_star_internal.open_item_target_shape(first,second,op) AS actual,
+                   north_star_internal.open_item_target_shape(first,second) AS untyped,
+                   north_star_internal.open_item_target_shape(first,second,jsonb_set(
+                     op,'{openItem,apply,source,entityId}',op#>'{openItem,apply,target,entityId}')) AS self,
+                   north_star_internal.open_item_target_shape(first,second,
+                     op #- '{openItem,apply,source,entityId}') AS missing
+                   FROM inputs`,
+                [applicationId],
+              );
+              assert.deepEqual(
+                rows,
+                [{ actual: true, untyped: false, self: false, missing: false }],
+                'an untyped or same-type payment could pay itself',
+              );
+            }
             const after = await Promise.all([
               figures(PAYMENT, payment),
               figures(HELD, deposit),

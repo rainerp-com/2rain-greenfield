@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "PAYMENT-TYPED-ID-1",
+  "entries": [
+    {
+      "name": "payment-id-applied",
+      "claim": "Each bill is checked against its own live ledger even if its ID equals the payment ID.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "update.isSource ? binding.sourceLedger : binding.targetLedger",
+      "replacement": "update.id === prepared.recordId ? binding.sourceLedger : binding.targetLedger",
+      "test": {
+        "files": ["test/postgres/payment-typed-id.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-typed-id.proof.ts",
+          "name": "a payment on two bills and its removal use the right ends",
+          "expected": "the payment and its bill did not keep their own amounts"
+        }
+      ]
+    },
+    {
+      "name": "payment-id-unapplied",
+      "claim": "Undoing two allocations restores only its original share to each bill.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "const amount = isSource ? given : moved.get(id)!;",
+      "replacement": "const amount = id === prepared.recordId ? given : moved.get(id)!;",
+      "test": {
+        "files": ["test/postgres/payment-typed-id.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-typed-id.proof.ts",
+          "name": "a payment on two bills and its removal use the right ends",
+          "expected": "the two applications did not come off their own bills"
+        }
+      ]
+    },
+    {
+      "name": "payment-id-reviewed",
+      "claim": "A target with the same UUID as its source can still be reviewed when their types differ.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "(target.apply.source.entityId === binding.item.entityId &&\n          application.source === recordId)",
+      "replacement": "application.source === recordId",
+      "test": {
+        "files": ["test/postgres/payment-typed-id.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-typed-id.proof.ts",
+          "name": "a reviewed deposit uses a payment with its own type",
+          "expected": "a confirmed deposit could not use its own payment"
+        }
+      ]
+    },
+    {
+      "name": "payment-id-self",
+      "claim": "The database refuses a self-payment when the two types are the same.",
+      "file": "db/migrations/0541_payment_typed_id.sql",
+      "original": "AND nullif(op#>>'{openItem,apply,source,entityId}', '') <> nullif(op#>>'{openItem,apply,target,entityId}', '')",
+      "replacement": "AND nullif(op#>>'{openItem,apply,source,entityId}', '') IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/payment-typed-id.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-typed-id.proof.ts",
+          "name": "a reviewed deposit uses a payment with its own type",
+          "expected": "an untyped or same-type payment could pay itself"
+        }
+      ]
+    }
+  ]
+}
