@@ -1900,7 +1900,7 @@ class CandidateDefinitionLoader implements RequestRuntimeDefinitionLoader {
           [context.tenantId, context.environmentId],
         );
         const row = result.rows[0];
-        // Every environment has a pointer but a trial place (0512). The one
+        // Every environment has a pointer but a trial place (0513). The one
         // named here is nowhere, so whatever asks for the live version by it
         // is refused.
         if (!row) return { fence: 0, pointerId: context.environmentId };
