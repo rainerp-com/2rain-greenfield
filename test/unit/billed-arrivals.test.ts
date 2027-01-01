@@ -10,10 +10,14 @@ import {
   beyondOlder,
   billedBeyondWords,
   olderBilledWords,
+  olderBillsOf,
+  billsNamed,
   type ArrivalLine,
   type BilledLine,
 } from '../../packages/postgres-provider/src/billed-arrivals.js';
 import {
+  billKey,
+  olderBillsRead,
   olderBillsKept,
   olderBillsWords,
 } from '../../packages/canonical-model/src/older-bills.js';
@@ -39,9 +43,10 @@ const line = (
   ...{ place: 2, unit: 'EA', arrived: '10', kept, credited: '0', bills },
   ...more,
 });
+const OWN = billKey('made:entity.up', 'OWN');
 const nameOf = (_: string, id: string) => (id === 'h' ? 'Delivery 7' : id);
 const said = (one: ArrivalLine, names = nameOf as never) => {
-  const beyond = beyondArrived([one], 'OWN');
+  const beyond = beyondArrived([one], OWN);
   return beyond && billedBeyondWords(beyond, names);
 };
 
@@ -75,7 +80,7 @@ test('what is left is what came and stayed, less what is billed and not credited
             { credited },
           ),
         ],
-        'OWN',
+        OWN,
       ) !== null,
       refused,
       [kept, own, others, credited].join(' '),
@@ -117,6 +122,14 @@ test('a bill somebody may not open is not named, and every refusal is told whole
   )!;
   assert.doesNotMatch(hidden, /secret/u);
   assert.match(hidden, /line 2 of its delivery, .*another bill for 10 EA/u);
+  const many = said(
+    line(
+      '10',
+      Array.from({ length: 300 }, (_, i) => bill('OWN', '1', 'EA', i + 1)),
+    ),
+  )!;
+  assert.ok(many.length <= 600);
+  assert.match(many, /297 more.*Nothing was issued/u);
   const long = 'A very long name '.repeat(20);
   const beyond = {
     ...beyondArrived(
@@ -137,7 +150,7 @@ test('a bill somebody may not open is not named, and every refusal is told whole
         ),
         line('0', [bill('OWN', '1')]),
       ],
-      'OWN',
+      OWN,
     )!,
     ownPage: true,
   };
@@ -178,8 +191,8 @@ test('a bill somebody may not open is not named, and every refusal is told whole
 });
 
 test('older bills outside the books are told and not counted, and nothing else is', () => {
-  const stuck = new Set(['OLD']);
-  const of = (one: ArrivalLine) => beyondOlder([one], 'OWN', stuck);
+  const stuck = new Set([billKey('made:entity.up', 'OLD')]);
+  const of = (one: ArrivalLine) => beyondOlder([one], OWN, stuck);
   for (const [kept, bills, credited, refused, told] of [
     ['10', [bill('OWN', '10'), bill('OLD', '10')], '0', false, 1],
     // Another unit on the older one alone.
@@ -210,13 +223,54 @@ test('older bills outside the books are told and not counted, and nothing else i
 test('where nobody can be asked, the way on past an older bill is said', () => {
   const beyond = beyondArrived(
     [line('10', [bill('OWN', '10'), bill('OLD', '10')])],
-    'OWN',
+    OWN,
   )!;
   assert.match(
     billedBeyondWords({ ...beyond, ownPage: true }, nameOf),
     /make it void first \(if it cannot be made void, issue this bill from its own page\)\. If not, take the line off this bill\./u,
   );
   assert.doesNotMatch(billedBeyondWords(beyond, nameOf), /own page/u);
+});
+
+test('an older bill never excuses a different type with the same record ID', () => {
+  const old = bill('SAME', '4');
+  const live = { ...bill('SAME', '6'), entityId: 'made:entity.other' };
+  const all = line('10', [bill('OWN', '10'), old, live]);
+  const key = billKey(old.entityId, old.bill);
+  const refused = beyondOlder([all], OWN, new Set([key]));
+  assert.ok(refused.beyond, 'The booked six units were ignored');
+  assert.deepEqual(refused.beyond.others, [live]);
+  assert.deepEqual(beyondArrived([all], key)?.own, [old]);
+  const { told } = beyondOlder(
+    [all],
+    OWN,
+    new Set([key, billKey(live.entityId, live.bill)]),
+  );
+  assert.deepEqual(
+    olderBillsOf(told).map((one) => [one.entityId, one.quantity]),
+    [
+      [old.entityId, '4 EA'],
+      [live.entityId, '6 EA'],
+    ],
+  );
+  assert.equal(
+    billsNamed([old, live], (type) => (type === live.entityId ? 'B' : null)),
+    'another bill for 4 EA and B for 6 EA',
+  );
+});
+
+test('an older bill confirmation always specifies its type and ID', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const typed = billKey('made.here:entity.bill', id);
+  assert.ok(olderBillsRead([typed]));
+  for (const bad of [
+    id,
+    typed + '/more',
+    '/' + id,
+    'made.here:entity.bill/',
+    null,
+  ])
+    assert.equal(olderBillsRead([bad]), false);
 });
 
 test('the history names an older bill only to who may open it', () => {

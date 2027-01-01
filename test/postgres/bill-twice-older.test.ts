@@ -13,6 +13,8 @@ import pg from 'pg';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { recordChangesRead } from '../../packages/postgres-provider/src/record-changes-read.js';
 import { storageOf } from '../../packages/postgres-provider/src/release-payload.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { readByAPerson } from '../../packages/runtime/src/review-warnings.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
@@ -113,6 +115,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
 
       // Everything here is issued while the company keeps no books.
       const lots = {
+        shared: await came(),
         wrong: await came(),
         named: await came(),
         pieces: await came(),
@@ -129,6 +132,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
         return id;
       };
       const older = {
+        shared: await before(w.draftBill(lots.shared, [of('10')])),
         wrong: await before(w.draftBill(lots.wrong, [of('10')])),
         named: await before(w.draftBill(lots.named, [of('10')])),
         pieces: await before(inPieces(lots.pieces, '5')),
@@ -241,13 +245,15 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
           const asked = input as unknown as {
             arguments: { olderBills: string[] };
           };
-          assert.deepEqual(asked.arguments.olderBills, [older.named]);
+          assert.deepEqual(asked.arguments.olderBills, [
+            `${ENTITY}/${older.named}`,
+          ]);
           const said = await w.world
             .invoke(`${T.bill}_action_issue`, {
               ...asked,
               arguments: {
                 ...asked.arguments,
-                olderBills: [older.named, right],
+                olderBills: [`${ENTITY}/${older.named}`, `${ENTITY}/${right}`],
               },
             } as never)
             .then(
@@ -376,6 +382,73 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
             'BILL-TWICE-CURE older: nobody was told of the older bill that is paid',
           );
           assert.equal((await history(right)).length, 1);
+        },
+      );
+
+      await t.test(
+        'the trial refuses a bill ID shared with another company',
+        async () => {
+          const table = `north_star_module.${physicalNameFor('table', ENTITY)}`;
+          const other = randomUUID();
+          const first = await row(older.shared);
+          const copy = await w.pool.connect();
+          try {
+            await copy.query('BEGIN');
+            await copy.query("SET LOCAL session_replication_role='replica'");
+            const added = await copy.query(
+              `INSERT INTO ${table}
+                 SELECT (jsonb_populate_record(NULL::${table}, to_jsonb(b) ||
+                   jsonb_build_object('legal_entity_id', $2::uuid))).*
+                 FROM ${table} b WHERE b.record_id = $1`,
+              [older.shared, other],
+            );
+            assert.equal(added.rowCount, 1);
+            await copy.query('COMMIT');
+          } finally {
+            copy.release();
+          }
+          await w.runtime.entry.run(w.manager, async (view) => {
+            const pages = new pg.Pool({ connectionString: login.href, max: 1 });
+            try {
+              await assert.rejects(
+                withTrustedRequestTransaction(
+                  pages,
+                  trustedContextForRequestRuntimeView(view),
+                  (client) =>
+                    client.query(
+                      'SELECT platform.open_item_void_tried($1,$2,$3,$4,$5)',
+                      [
+                        view.release.releaseId,
+                        view.pointer.fence,
+                        COMPANY,
+                        ENTITY,
+                        older.shared,
+                      ],
+                    ),
+                  'read committed',
+                ),
+                /openItem\.voidNotAsked/u,
+                'BILL-TWICE-CURE older: trial reached a different company',
+              );
+            } finally {
+              await pages.end();
+            }
+          });
+          const right = await w.draftBill(lots.shared, [of('10')]);
+          await refusedWith(
+            w.review(right, op.issueBill),
+            /make it void first/u,
+          );
+          const copies = await w.pool.query(
+            `SELECT * FROM ${table} WHERE record_id=$1`,
+            [older.shared],
+          );
+          assert.equal(copies.rowCount, 2);
+          for (const paper of copies.rows)
+            assert.deepEqual(paper, {
+              ...first,
+              legal_entity_id: paper.legal_entity_id,
+            });
         },
       );
 

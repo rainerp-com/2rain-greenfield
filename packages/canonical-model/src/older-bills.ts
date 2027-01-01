@@ -5,6 +5,13 @@
  * of the new bill says afterwards that they went on and in spite of which bills.
  */
 
+import { CanonicalIdSchema } from './schemas.js';
+
+/** The same record ID can occur in different bill types. Each request is
+ * already bound to one company. A canonical type ID never contains a slash. */
+export const billKey = (entityId: string, recordId: string): string =>
+  `${entityId}/${recordId.toLowerCase()}`;
+
 /** What the confirmed input carries: the older bills the person read of. */
 export const OLDER_BILLS = 'olderBills';
 /** The entry of the record's change document that keeps it. */
@@ -24,7 +31,16 @@ export const olderBillsRead = (value: unknown): value is readonly string[] =>
   Array.isArray(value) &&
   value.length > 0 &&
   value.length <= OLDER_BILLS_MOST &&
-  value.every((one) => typeof one === 'string' && UUID.test(one));
+  value.every((one) => {
+    if (typeof one !== 'string') return false;
+    const [type, id, extra] = one.split('/');
+    return (
+      extra === undefined &&
+      !!id &&
+      UUID.test(id) &&
+      CanonicalIdSchema.safeParse(type).success
+    );
+  });
 
 export const olderBillsKept = (bills: readonly OlderBill[]): string =>
   JSON.stringify(bills);

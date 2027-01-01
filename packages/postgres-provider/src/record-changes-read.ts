@@ -25,10 +25,12 @@ import {
   restKeptWords,
 } from '../../canonical-model/src/billed-moves.js';
 import {
+  billKey,
   OLDER_BILLS_KEPT,
   olderBillsWords,
 } from '../../canonical-model/src/older-bills.js';
 import type { Pool, PoolClient } from 'pg';
+import { goodsBillsOf, readOne as readBill } from './billed-arrivals.js';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
@@ -79,6 +81,7 @@ import {
 import { companyNameFieldId } from './document-company-brand.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
+  mayReadWholeList,
   readRecordLabels,
   recordLabelFields,
   UNOPENABLE_RECORD,
@@ -228,6 +231,7 @@ export function changesFrom(input: {
   readonly workedOut: (releaseId?: string) => ReadonlySet<string>;
   readonly actionLabel: (document: ChangeDocument) => string;
   readonly linkName: (entityId: string, recordId: string) => string;
+  readonly mayNameBill?: (entityId: string, recordId: string) => boolean;
   /** The values are those before the one document: it was not made yet. */
   readonly proposed?: true;
 }): Pick<RecordChanges, 'changes' | 'leftOut' | 'workedOut'> {
@@ -382,8 +386,7 @@ export function changesFrom(input: {
             kind: 'action',
             label: olderBillsWords(
               newState.value,
-              (entityId, id) =>
-                input.linkName(entityId, id) !== UNOPENABLE_RECORD,
+              input.mayNameBill ?? (() => false),
             ),
           },
         });
@@ -1365,6 +1368,8 @@ function recordChangesReads(options: ChangesReadOptions) {
     }
 
     const readable = readableOf(bound, page, await linksShown(view, bound));
+    const older = new Map<string, Set<string>>();
+    const named = new Set<string>();
     const tell = (linkName: (target: string, id: string) => string) =>
       changesFrom({
         record: {
@@ -1380,6 +1385,10 @@ function recordChangesReads(options: ChangesReadOptions) {
           workedOut.get(releaseId) ?? new Set(),
         actionLabel,
         linkName,
+        mayNameBill: (target, id) => {
+          older.set(target, (older.get(target) ?? new Set()).add(id));
+          return named.has(billKey(target, id));
+        },
         ...(proposed && { proposed: true as const }),
       });
     // The records its links name, by the names this person may read: asked
@@ -1389,6 +1398,38 @@ function recordChangesReads(options: ChangesReadOptions) {
       linked.set(target, (linked.get(target) ?? new Set()).add(id));
       return '';
     });
+    // A title is no evidence of permission to see a stored bill number or quantity.
+    if (company && older.size)
+      for (const { item, lines, quantityFieldId } of goodsBillsOf(view)) {
+        const ids = older.get(item.entityId);
+        if (!ids) continue;
+        const query = pinnedRecordReadQuery(view, lines.entityId);
+        if (
+          !query ||
+          !(await mayReadWholeList(queryGateway, view, query, company)) ||
+          (
+            await queryGateway.previewWithheldFields(view, query.queryId, [
+              company,
+            ])
+          ).has(quantityFieldId)
+        )
+          continue;
+        for (const id of ids) {
+          const row = await readBill(
+            queryGateway,
+            view,
+            item.entityId,
+            id,
+            company,
+          );
+          if (
+            row &&
+            !row.withheldFieldIds?.includes(item.numberFieldId) &&
+            typeof row.values[item.numberFieldId] === 'string'
+          )
+            named.add(billKey(item.entityId, id));
+        }
+      }
     const labels = new Map<string, string>();
     for (const [target, ids] of linked)
       for (const [id, label] of await readRecordLabels(

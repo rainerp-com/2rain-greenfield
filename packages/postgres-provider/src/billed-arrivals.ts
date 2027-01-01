@@ -38,7 +38,10 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import type { BilledBeyondPage } from '../../canonical-model/src/billed-beyond.js';
-import type { OlderBill } from '../../canonical-model/src/older-bills.js';
+import {
+  billKey,
+  type OlderBill,
+} from '../../canonical-model/src/older-bills.js';
 import { ruleByActor } from '../../runtime/src/request-context.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
@@ -137,6 +140,8 @@ export interface BilledLine {
   /** A payment or credit is used on it: that comes off before its void. */
   readonly paid?: boolean;
 }
+const lineBillKey = ({ entityId, bill }: BilledLine) => billKey(entityId, bill);
+
 /** All that is known of one arrival line and its bills. */
 export interface ArrivalLine {
   readonly recordId: string;
@@ -254,8 +259,13 @@ class Arrivals {
   async outside(
     release: string,
     bills: readonly BilledLine[],
-  ): Promise<ReadonlyMap<string, { entityId: string; mayVoid: boolean }>> {
-    const found = new Map<string, { entityId: string; mayVoid: boolean }>();
+  ): Promise<
+    ReadonlyMap<string, { entityId: string; id: string; mayVoid: boolean }>
+  > {
+    const found = new Map<
+      string,
+      { entityId: string; id: string; mayVoid: boolean }
+    >();
     const types = new Map<string, Set<string>>();
     for (const { entityId, bill } of bills)
       types.set(entityId, (types.get(entityId) ?? new Set()).add(bill));
@@ -264,7 +274,8 @@ class Arrivals {
         'SELECT record::text AS id, may_void AS may FROM platform.open_item_outside_books($1,$2,$3,$4::uuid[])',
         [release, this.company, entityId, [...ids]],
       );
-      for (const { id, may } of rows) found.set(id, { entityId, mayVoid: may });
+      for (const { id, may } of rows)
+        found.set(billKey(entityId, id), { entityId, id, mayVoid: may });
     }
     return found;
   }
@@ -357,7 +368,7 @@ class Arrivals {
   async read(
     { lineEntityId, block }: NonNullable<ReturnType<typeof arrivalOf>>,
     arrivals: readonly string[],
-    own: string | null,
+    own: Pick<OlderBill, 'entityId' | 'recordId'> | null,
   ): Promise<ArrivalLine[]> {
     if (!arrivals.length) return [];
     const s = this.#storage;
@@ -392,7 +403,13 @@ class Arrivals {
             linkOf(this.target, bill.receiptLink)?.targetEntityId ===
             lineEntityId
           )
-            all.push(...(await this.#billed(bill, { arrivals }, own)));
+            all.push(
+              ...(await this.#billed(
+                bill,
+                { arrivals },
+                own?.entityId === bill.item.entityId ? own.recordId : null,
+              )),
+            );
         return {
           rows: found,
           bills: all,
@@ -442,7 +459,7 @@ export async function cannotBeVoid(
   outside: Outside,
 ): Promise<ReadonlySet<string>> {
   const stuck = new Set<string>();
-  for (const [id, { entityId, mayVoid }] of outside) {
+  for (const [key, { id, entityId, mayVoid }] of outside) {
     const said = mayVoid
       ? await withTrustedRequestTransaction(
           pool,
@@ -469,7 +486,7 @@ export async function cannotBeVoid(
           },
         )
       : null;
-    if (said === null || NO_VOID.test(said)) stuck.add(id);
+    if (said === null || NO_VOID.test(said)) stuck.add(key);
   }
   return stuck;
 }
@@ -502,8 +519,8 @@ export interface BilledBeyond {
 /** The rule itself, over what was read. */
 function allBeyond(lines: readonly ArrivalLine[], bill: string) {
   return lines.flatMap((line) => {
-    const own = line.bills.filter((one) => one.bill === bill);
-    const others = line.bills.filter((one) => one.bill !== bill);
+    const own = line.bills.filter((one) => lineBillKey(one) === bill);
+    const others = line.bills.filter((one) => lineBillKey(one) !== bill);
     if (!own.length) return [];
     if (own.some(({ quantity }) => decimalUnits(quantity) <= 0n))
       return [{ line, own, others, otherUnits: false }];
@@ -544,18 +561,18 @@ export function beyondOlder(
 ): { readonly beyond: BilledBeyond | null; readonly told: OlderBilled[] } {
   const told: OlderBilled[] = [];
   const counted = lines.map((line): ArrivalLine => {
-    const older = line.bills.filter((one) => stuck.has(one.bill));
+    const older = line.bills.filter((one) => stuck.has(lineBillKey(one)));
     if (!older.length || !allBeyond([line], bill).length) return line;
     const left = decimalUnits(line.credited) - sum(older);
     const without = {
       ...line,
-      bills: line.bills.filter((one) => !stuck.has(one.bill)),
+      bills: line.bills.filter((one) => !stuck.has(lineBillKey(one))),
       credited: unitsDecimal(left > 0n ? left : 0n),
     };
     if (!allBeyond([without], bill).length)
       told.push({
         line,
-        own: line.bills.filter((one) => one.bill === bill),
+        own: line.bills.filter((one) => lineBillKey(one) === bill),
         older,
       });
     return without;
@@ -589,9 +606,14 @@ export async function billedLines(
   const read = new Arrivals(client, target, view, company);
   const named = await read.named(bill, recordId);
   if (hold) await read.takeTurns(named);
-  const lines = await read.read(arrival, named, recordId);
+  const lines = await read.read(arrival, named, {
+    entityId: item.entityId,
+    recordId,
+  });
   // Asked only where the bill would be refused: an honest one waits for nothing.
-  const others = allBeyond(lines, recordId).flatMap((one) => one.others);
+  const others = allBeyond(lines, billKey(item.entityId, recordId)).flatMap(
+    (one) => one.others,
+  );
   return {
     lines,
     outside: others.length
@@ -642,6 +664,21 @@ const shortName = (name: string) =>
   name.length > 30 ? `${name.slice(0, 29).trimEnd()}…` : name;
 /** So many bills of one line are told by name. */
 const NAMED = 3;
+function placesTold(lines: readonly BilledLine[]): string[] {
+  const places = lines.slice(0, NAMED).map(({ place }) => String(place));
+  if (lines.length > NAMED) places.push(`${String(lines.length - NAMED)} more`);
+  return places;
+}
+function groupedBills(lines: readonly BilledLine[]): BilledLine[][] {
+  const bills = new Map<string, BilledLine[]>();
+  for (const one of lines) {
+    const key = lineBillKey(one);
+    const of = bills.get(key);
+    if (of) of.push(one);
+    else bills.set(key, [one]);
+  }
+  return [...bills.values()];
+}
 /** A bill's name where the person may read it. */
 export type NameOf = (entityId: string, recordId: string) => string | null;
 
@@ -650,10 +687,7 @@ export function billsNamed(
   lines: readonly BilledLine[],
   nameOf: NameOf,
 ): string {
-  const bills = new Map<string, BilledLine[]>();
-  for (const one of lines)
-    bills.set(one.bill, [...(bills.get(one.bill) ?? []), one]);
-  const all = [...bills.values()].map((of) => {
+  const all = groupedBills(lines).map((of) => {
     const quantities = new Map<string, bigint>();
     for (const one of of)
       quantities.set(
@@ -684,7 +718,7 @@ export function billedBeyondWords(
   { line, own, others, otherUnits, more, ownPage }: BilledBeyond,
   nameOf: NameOf,
 ): string {
-  const places = own.map(({ place }) => String(place));
+  const places = placesTold(own);
   const lines = `${own.length > 1 ? 'Lines' : 'Line'} ${listed(places)}`;
   const arrival = nameOf(line.header.entityId, line.header.recordId);
   const from = `line ${String(line.place)} of ${arrival === null ? 'its delivery' : shortName(arrival)}`;
@@ -700,9 +734,9 @@ export function billedBeyondWords(
     }: they were not received yet, or all went back. Receive the goods first, then issue this bill, or take the line off it. If the supplier is paid before the goods come, enter the payment alone now and use it on this bill once it is issued.${end}`;
   const none = own.filter(({ quantity }) => decimalUnits(quantity) <= 0n);
   if (none.length)
-    return `${none.length > 1 ? 'Lines' : 'Line'} ${listed(none.map(({ place }) => String(place)))} of this bill ${none.length > 1 ? 'name' : 'names'} ${from} and ${none.length > 1 ? 'say' : 'says'} no quantity above 0. Write how much of it is billed, or take the line off this bill.${end}`;
+    return `${none.length > 1 ? 'Lines' : 'Line'} ${listed(placesTold(none))} of this bill ${none.length > 1 ? 'name' : 'names'} ${from} and ${none.length > 1 ? 'say' : 'says'} no quantity above 0. Write how much of it is billed, or take the line off this bill.${end}`;
   const billed = others.length
-    ? `${billsNamed(others, nameOf)} ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'have' : 'has'} it already`
+    ? `${billsNamed(others, nameOf)} ${new Set(others.map(lineBillKey)).size > 1 ? 'have' : 'has'} it already`
     : '';
   if (otherUnits)
     return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${from} in another unit than ${line.unit ?? 'it came in'}, so it cannot be told how much of it is billed${billed ? `: ${billed}` : ''}. Write every line of it in ${line.unit ?? 'the unit it came in'}; an issued bill is made void and written again.${ownPage ? ' If it cannot be made void, issue this bill from its own page.' : ''}${end}`;
@@ -725,7 +759,7 @@ export function billedBeyondWords(
       : 'nothing of it is left to bill'
   }: ${facts.join('; ')}. ${
     others.length
-      ? `If ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'one of them' : 'that bill'} is wrong, ${paid ? 'take the payment or credit off it first, then make it void' : 'make it void first'}${ownPage ? ' (if it cannot be made void, issue this bill from its own page)' : ''}. If not, `
+      ? `If ${new Set(others.map(lineBillKey)).size > 1 ? 'one of them' : 'that bill'} is wrong, ${paid ? 'take the payment or credit off it first, then make it void' : 'make it void first'}${ownPage ? ' (if it cannot be made void, issue this bill from its own page)' : ''}. If not, `
       : ''
   }${left > 0n ? `${others.length ? 'bill' : 'Bill'} at most ${amount(left, line.unit)} here` : `${others.length ? 'take' : 'Take'} the line off this bill`}.`;
   // The way on is always told whole; the rest as far as there is room.
@@ -743,7 +777,7 @@ export function olderBilledWords(
 ): string {
   const lines = told.slice(0, TOLD).map(({ line, own, older }) => {
     const arrival = nameOf(line.header.entityId, line.header.recordId);
-    return `${own.length > 1 ? 'Lines' : 'Line'} ${listed(own.map(({ place }) => String(place)))} of this bill ${own.length > 1 ? 'bill' : 'bills'} goods that an older bill has already: ${cameWords(line)} on line ${String(line.place)} of ${arrival === null ? 'their delivery' : shortName(arrival)}, and ${billsNamed(older, nameOf)}.`;
+    return `${own.length > 1 ? 'Lines' : 'Line'} ${listed(placesTold(own))} of this bill ${own.length > 1 ? 'bill' : 'bills'} goods that an older bill has already: ${cameWords(line)} on line ${String(line.place)} of ${arrival === null ? 'their delivery' : shortName(arrival)}, and ${billsNamed(older, nameOf)}.`;
   });
   const more = told.length - lines.length;
   if (more > 0)
@@ -751,20 +785,16 @@ export function olderBilledWords(
       `The same holds for ${String(more)} more ${more === 1 ? 'delivery line' : 'delivery lines'}.`,
     );
   const many =
-    new Set(told.flatMap(({ older }) => older.map(({ bill }) => bill))).size >
-    1;
+    new Set(told.flatMap(({ older }) => older.map(lineBillKey))).size > 1;
   return `${lines.join(' ')} ${many ? 'Those bills are' : 'That bill is'} in no books, and you cannot make ${many ? 'them' : 'it'} void. Make sure the supplier is not paid twice. The history of this bill will say that you went on.`;
 }
 /** What the history keeps of it: each older bill once, with its number. */
 export const olderBillsOf = (
   told: readonly OlderBilled[],
 ): readonly OlderBill[] => {
-  const bills = new Map<string, BilledLine[]>();
-  for (const one of told.flatMap(({ older }) => older))
-    bills.set(one.bill, [...(bills.get(one.bill) ?? []), one]);
-  return [...bills].map(([recordId, of]) => ({
+  return groupedBills(told.flatMap(({ older }) => older)).map((of) => ({
     entityId: of[0]!.entityId,
-    recordId,
+    recordId: of[0]!.bill,
     number: of[0]!.number ?? null,
     quantity: billsNamed(of, () => '').replace(/^ for /u, ''),
   }));
@@ -840,8 +870,8 @@ export async function namesOfBills(
     wanted.set(entityId, (wanted.get(entityId) ?? new Set()).add(recordId));
   for (const { header, bills } of lines) {
     want(header.entityId, header.recordId);
-    const named = new Map(bills.map((one) => [one.bill, one.entityId]));
-    for (const [bill, entityId] of [...named].slice(0, NAMED))
+    const named = new Map(bills.map((one) => [lineBillKey(one), one]));
+    for (const { bill, entityId } of [...named.values()].slice(0, NAMED))
       want(entityId, bill);
   }
   const numbers = new Map(
@@ -875,10 +905,10 @@ export async function namesOfBills(
             ? `${number} (${title})`
             : (title ?? number)
           : title;
-      if (name) names.set(recordId, name);
+      if (name) names.set(billKey(entityId, recordId), name);
     }
   }
-  return (_, recordId) => names.get(recordId) ?? null;
+  return (entityId, recordId) => names.get(billKey(entityId, recordId)) ?? null;
 }
 
 /**

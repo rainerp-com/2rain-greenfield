@@ -16,8 +16,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.reason_code)
         = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $2, $3, 'openItem.issue')
       AND d.record_id = ANY ($4) AND d.not_posted IN ('booksNotStarted', 'undeclared')
-      AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions x WHERE (x.tenant_id, x.environment_id, x.entity_id, x.record_id)
-        = (d.tenant_id, d.environment_id, d.entity_id, d.record_id) AND x.reason_code <> 'openItem.issue')
+      AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions x WHERE (x.tenant_id, x.environment_id, x.company_id, x.entity_id, x.record_id)
+        = (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.record_id) AND x.reason_code <> 'openItem.issue')
       AND EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (d.tenant_id, d.environment_id, $2)
         AND c.books_start <= north_star_internal.ledger_business_day($2, clock_timestamp()))
       AND EXISTS (SELECT FROM platform.current_policy_memberships m WHERE (m.tenant_id, m.environment_id, m.principal_id)
@@ -44,10 +44,17 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     ORDER BY op->>'operationId' COLLATE "C" LIMIT 1;
   SELECT h INTO STRICT header FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
       'northstar.compiler:projection-family.storage-target')->'entities') h WHERE h->>'entityId' = entity AND h ? 'legalEntity';
-  EXECUTE format('UPDATE north_star_module.%I SET %I = $4, revision = revision + 1 WHERE (tenant_id, environment_id, record_id) = ($1, $2, $3)
-      AND archived_at IS NULL RETURNING revision - 1', header->>'physicalTableName',
-      north_star_internal.ledger_bound_column(header, act#>>'{openItem,item,stateFieldId}'))
-    INTO revision USING t, e, paper, act#>>'{openItem,item,states,void}';
+  -- The posting call finds its company by the record ID and requires a row
+  -- written by this transaction. Never try an ID shared by two companies.
+  EXECUTE format('UPDATE north_star_module.%1$I SET %2$I = $4, revision = revision + 1
+      WHERE (tenant_id, environment_id, record_id, %3$I) = ($1, $2, $3, $5)
+        AND archived_at IS NULL AND NOT EXISTS (SELECT FROM north_star_module.%1$I other
+          WHERE (other.tenant_id, other.environment_id, other.record_id) = ($1, $2, $3)
+            AND other.%3$I <> $5 AND other.archived_at IS NULL)
+      RETURNING revision - 1', header->>'physicalTableName',
+      north_star_internal.ledger_bound_column(header, act#>>'{openItem,item,stateFieldId}'), header#>>'{legalEntity,column}')
+    INTO revision USING t, e, paper, act#>>'{openItem,item,states,void}', of_company;
+  IF revision IS NULL THEN RAISE EXCEPTION 'openItem.voidNotAsked'; END IF;
   input := jsonb_build_object('recordId', paper, 'expectedRevision', revision, 'arguments', '{}'::jsonb);
   PERFORM platform.open_item_attest_approval(yes, 'northstar.openitem:capability.open_item_void', t, e, me, me, released, expected_fence,
     act->>'operationId', request, input, 'SYSTEM');

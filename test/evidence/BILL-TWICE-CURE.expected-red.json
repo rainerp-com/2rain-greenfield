@@ -126,7 +126,7 @@
         },
         {
           "file": "test/postgres/bill-twice-older.test.ts",
-          "name": "an older bill that was in nobody\u2019s way when this one was read is read first",
+          "name": "an older bill that was in nobody’s way when this one was read is read first",
           "expected": "BILL-TWICE-CURE older: nobody was told of the older bill it meets now"
         },
         {
@@ -177,6 +177,40 @@
           "file": "test/postgres/bill-twice-older.test.ts",
           "name": "once the older bill can be made void, the new one is refused and the advice works",
           "expected": "BILL-TWICE-CURE older: a bill that can be made void was passed by"
+        }
+      ]
+    },
+    {
+      "name": "btc-older-right-type",
+      "claim": "An unbooked bill cannot hide a booked bill with the same record ID of another type.",
+      "file": "packages/canonical-model/src/older-bills.ts",
+      "original": "`${entityId}/${recordId.toLowerCase()}`",
+      "replacement": "recordId.toLowerCase()",
+      "test": {
+        "files": ["test/unit/billed-arrivals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-arrivals.test.ts",
+          "name": "an older bill never excuses a different type with the same record ID",
+          "expected": "The booked six units were ignored"
+        }
+      ]
+    },
+    {
+      "name": "btc-void-own-company",
+      "claim": "A trial must decline a record ID shared across companies before calling the posting function.",
+      "file": "db/migrations/0517_void_asked.sql",
+      "original": "AND other.%3$I <> $5 AND other.archived_at IS NULL",
+      "replacement": "AND other.%3$I <> $5 AND FALSE",
+      "test": {
+        "files": ["test/postgres/bill-twice-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "the trial refuses a bill ID shared with another company",
+          "expected": "BILL-TWICE-CURE older: trial reached a different company"
         }
       ]
     }

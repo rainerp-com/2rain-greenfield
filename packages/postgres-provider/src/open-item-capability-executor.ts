@@ -129,6 +129,7 @@ import {
 } from './billed-arrivals.js';
 import { otherPrices, pricedLines } from './billed-price.js';
 import {
+  billKey,
   OLDER_BILLS,
   OLDER_BILLS_KEPT,
   olderBillsKept,
@@ -2973,14 +2974,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       recordId,
       true,
     );
+    const own = billKey(item.entityId, recordId);
     const { beyond, told } = beyondOlder(
       lines,
-      recordId,
+      own,
       new Set(mayGoOn ? read?.filter((one) => outside.has(one)) : []),
     );
     if (!beyond) return told;
-    const olderAlone = !beyondOlder(lines, recordId, new Set(outside.keys()))
-      .beyond;
+    const olderAlone = !beyondOlder(lines, own, new Set(outside.keys())).beyond;
     // Goods went back since, say: an older bill it meets now was not there to read.
     if (read && mayGoOn && olderAlone) return olderBillUnread();
     throw new BilledBeyondError({
@@ -3059,13 +3060,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       outside.size && asks
         ? await cannotBeVoid(this.context.pool, view, company, outside)
         : new Set<string>();
-    const { beyond, told } = beyondOlder(lines, recordId, stuck);
+    const own = billKey(item.entityId, recordId);
+    const { beyond, told } = beyondOlder(lines, own, stuck);
     if (beyond)
       await this.#sayBilled(view, company, {
         ...beyond,
         ownPage:
-          !asks &&
-          !beyondOlder(lines, recordId, new Set(outside.keys())).beyond,
+          !asks && !beyondOlder(lines, own, new Set(outside.keys())).beyond,
       });
     if (!told.length) return null;
     const nameOf = await namesOfBills(
@@ -3076,7 +3077,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
     return {
       says: olderBilledWords(told, nameOf),
-      bills: olderBillsOf(told).map(({ recordId: id }) => id),
+      bills: olderBillsOf(told).map(({ entityId, recordId: id }) =>
+        billKey(entityId, id),
+      ),
     };
   }
 
