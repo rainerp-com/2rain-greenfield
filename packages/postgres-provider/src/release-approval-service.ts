@@ -1,8 +1,12 @@
 import {
   loadPersistedDiffRelease,
   releaseDiffBinding,
-  withAssistantNote,
 } from './release-diff-binding.js';
+import { ReleaseApprovalError } from './release-approval-error.js';
+import { storedAdditions } from './reviewed-additions.js';
+import { reviewedBinding } from './reviewed-text.js';
+import type { CountedAtZero } from './credit-limit-zero.js';
+import type { StepBackCounted } from './step-back-text.js';
 import {
   ACTIVATION_ATTEMPT_CONTRACT_VERSION,
   APPROVAL_CONTRACT_VERSION,
@@ -39,16 +43,7 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const authorityLockNamespace = 'northstar.release-approval-authority:';
 
-export class ReleaseApprovalError extends Error {
-  override readonly name = 'ReleaseApprovalError';
-
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { ReleaseApprovalError };
 
 interface PointerRow {
   fence: string;
@@ -91,6 +86,9 @@ interface PreparationRow {
   release_diff_version: string | null;
   rendered_diff_evidence_digest: Uint8Array;
   reviewed_diff: string | null;
+  reviewed_counted: CountedAtZero | StepBackCounted | null;
+  /** ROAD-SIGNED-1: who asked for this step back, and so its maker. */
+  staff_step_back_by: string | null;
   renderer_version: string;
   source_manifest_root: Uint8Array | null;
   target_manifest_root: Uint8Array;
@@ -254,9 +252,11 @@ export class PostgresReleaseApprovalService {
       command.approvingHumanId,
     );
 
+    // ROAD-SIGNED-1: whoever made the version that comes back decides nothing.
+    const maker = preparation.staff_step_back_by ?? release.created_by;
     assertCurrentApprover(
       authority,
-      release,
+      maker,
       command,
       command.ownApproval === true && command.staffProofId !== undefined,
     );
@@ -275,6 +275,14 @@ export class PostgresReleaseApprovalService {
           'REVIEWED_DIFF_MISMATCH',
           'staff approval requires a reviewed release diff',
         );
+      if (
+        (direction === 'reverse') !==
+        (preparation.staff_step_back_by !== null)
+      )
+        fail(
+          'TRANSITION_PAIR_MISMATCH',
+          'a step back goes to the version before, and nothing else does',
+        );
       const source = await loadPersistedDiffRelease(
         client,
         context,
@@ -285,14 +293,11 @@ export class PostgresReleaseApprovalService {
         context,
         release.release_id,
       );
-      // SIGNIN-KEY-1: the stored mark decides, never the caller.
-      const { rows: marks } = await client.query<{ helped: boolean }>(
-        'SELECT platform.staff_reviewed_change_assisted($1,$2,$3) AS helped',
-        [context.tenantId, context.environmentId, command.preparationId],
-      );
-      const diff = withAssistantNote(
+      // ANSWERS-SIGNED-1: the words are made again from the stored rows; those
+      // of the review are only compared.
+      const diff = reviewedBinding(
         releaseDiffBinding(source, candidate, direction),
-        marks[0]?.helped === true,
+        await storedAdditions(client, context, preparation, source, candidate),
       );
       if (
         diff.renderedText !== preparation.reviewed_diff ||
@@ -438,8 +443,7 @@ export class PostgresReleaseApprovalService {
       'canonical preparation disappeared while approval was being created',
     );
     if (
-      (release.created_by === command.approvingHumanId ||
-        command.ownApproval === true) &&
+      (maker === command.approvingHumanId || command.ownApproval === true) &&
       approvalRow.staff_own_approval == null
     ) {
       fail(
@@ -701,7 +705,7 @@ async function loadCurrentAuthority(
 
 function assertCurrentApprover(
   authority: { eligible: boolean; policyVersion: number },
-  release: ReleaseRow,
+  maker: string,
   command: CreateReleaseApprovalCommand,
   ownApproval: boolean,
 ): void {
@@ -711,7 +715,7 @@ function assertCurrentApprover(
   // SOLE-OWNER-APPROVAL-1: a sole owner's own design, decided by a staff
   // proof, reaches the insert, where the database records it or refuses it;
   // the row is checked below. Nothing else passes the maker check.
-  if (release.created_by === command.approvingHumanId && !ownApproval) {
+  if (maker === command.approvingHumanId && !ownApproval) {
     fail(
       'MAKER_CHECKER_VIOLATION',
       'release maker cannot approve the same release',

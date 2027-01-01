@@ -98,10 +98,10 @@
     },
     {
       "name": "sk1-reviewer-not-told",
-      "file": "packages/postgres-provider/src/release-diff-binding.ts",
+      "file": "packages/postgres-provider/src/reviewed-text.ts",
       "claim": "The text a reviewer signs says that the assistant helped to write the change.",
-      "original": "  if (!helped) return binding;\n",
-      "replacement": "  if (helped || !helped) return binding;\n",
+      "original": "    ...(added.assistantHelped ? [ASSISTANT_HELPED_SENTENCE] : []),\n",
+      "replacement": "    ...(added.assistantHelped ? [] : []),\n",
       "test": {
         "files": ["test/postgres/staff-assistant-spending.test.ts"],
         "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"
@@ -224,10 +224,10 @@
     },
     {
       "name": "sk1-marked-change-never-live",
-      "file": "packages/postgres-provider/src/release-approval-service.ts",
+      "file": "packages/postgres-provider/src/reviewed-additions.ts",
       "claim": "A change the assistant helped to write goes live once signed: the approval builds the signed text with the sentence, from the stored mark.",
-      "original": "        marks[0]?.helped === true,\n",
-      "replacement": "        marks.length > 1,\n",
+      "original": "    assistantHelped: change?.helped === true,\n",
+      "replacement": "    assistantHelped: false,\n",
       "test": {
         "files": ["test/postgres/staff-assistant-spending.test.ts"],
         "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"

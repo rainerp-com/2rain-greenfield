@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "ANSWERS-SIGNED-1",
+  "entries": [
+    {
+      "name": "verifier-without-the-answers",
+      "claim": "What was answered is part of the text that the verifier makes: without it the yes of an owner is never recorded (as before this piece).",
+      "file": "packages/postgres-provider/src/reviewed-additions.ts",
+      "original": "    answers: upgrade\n      ? await answersOf(client, context, upgrade, source, candidate)\n      : null,\n",
+      "replacement": "    answers: upgrade && false ? await answersOf(client, context, upgrade, source, candidate) : null,\n",
+      "test": {
+        "files": ["test/postgres/answers-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/answers-signed.test.ts",
+          "name": "an owner answers a new version, reads the answers and signs them, and what was left out comes back later",
+          "expected": "the yes was not recorded"
+        }
+      ]
+    },
+    {
+      "name": "verifier-without-what-returns",
+      "claim": "What comes back with what was typed before is part of the text that the verifier makes.",
+      "file": "packages/postgres-provider/src/reviewed-additions.ts",
+      "original": "        ? whatReturns(saved.raw, change.wasLive, source, candidate)\n",
+      "replacement": "        ? []\n",
+      "test": {
+        "files": ["test/postgres/answers-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/answers-signed.test.ts",
+          "name": "an owner answers a new version, reads the answers and signs them, and what was left out comes back later",
+          "expected": "the yes was not recorded"
+        }
+      ]
+    },
+    {
+      "name": "verifier-trusts-the-text",
+      "claim": "The verifier makes the words again and trusts none that it is handed: a text with one other word is approved by nobody (release approved that should be refused).",
+      "file": "packages/postgres-provider/src/release-approval-service.ts",
+      "original": "        diff.renderedText !== preparation.reviewed_diff ||\n        !equalBytes(\n          digestBytes(diff.renderedDigest),\n          preparation.rendered_diff_evidence_digest,\n        ) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/answers-signed-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/answers-signed-refused.test.ts",
+          "name": "a second approver signs what was answered; other words or other answers are refused, and they read so",
+          "expected": "a text with another word was approved"
+        }
+      ]
+    },
+    {
+      "name": "refused-and-nobody-told",
+      "claim": "A yes that the verifier refuses for good is kept with its reason, so the person reads that it was not recorded.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "      const why = refusedForGood(error);\n",
+      "replacement": "      const why = refusedForGood(error) && null;\n",
+      "test": {
+        "files": ["test/postgres/answers-signed-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/answers-signed-refused.test.ts",
+          "name": "a second approver signs what was answered; other words or other answers are refused, and they read so",
+          "expected": "it was refused, and nobody is told"
+        }
+      ]
+    },
+    {
+      "name": "plan-that-went-live-waits",
+      "claim": "A storage plan that went live keeps no other change from its review after a step back (stock, storage: one plan at a time stays the rule).",
+      "file": "db/migrations/0505_answers_signed.sql",
+      "original": "AND c.status='SWAPPED_VERIFIED')\n      AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p\n",
+      "replacement": "AND false)\n      AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p\n",
+      "test": {
+        "files": ["test/postgres/answers-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/answers-signed.test.ts",
+          "name": "an owner answers a new version, reads the answers and signs them, and what was left out comes back later",
+          "expected": "the change was not put up for a review"
+        }
+      ]
+    }
+  ]
+}

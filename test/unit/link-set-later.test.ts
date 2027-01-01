@@ -309,6 +309,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'packages/postgres-provider/src/serving-gateways.ts',
     'packages/postgres-provider/src/settle-rows.ts',
     'packages/postgres-provider/src/tick-run.ts',
+    // STANDING-YES-1: an act that a workflow or an app prepared. It is shown by a
+    // run that is undone, and done inside the person's own yes, for the digest
+    // of all they read; the database takes that yes from a person alone.
+    'packages/postgres-provider/src/workflow-answers.ts',
     'packages/postgres-provider/src/write-off-step.ts',
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [

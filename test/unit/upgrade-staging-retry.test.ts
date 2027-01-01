@@ -4,8 +4,11 @@ import {
   comparePackageVersions,
   staffReviewNotReproducible,
   upgradeStagingRetryDelay,
-  withStoredSharingReport,
 } from '../../packages/postgres-provider/src/customization-service.js';
+import {
+  nothingAdded,
+  reviewedText,
+} from '../../packages/postgres-provider/src/reviewed-text.js';
 import { ReleaseVerificationIntegrityError } from '../../packages/postgres-provider/src/release-verification-service.js';
 import {
   reuseReportText,
@@ -44,10 +47,14 @@ test('platform package versions compare numerically by segment', () => {
 });
 
 // BATCH-248A (STAFF-APPROVAL-MERGE-1 r2, BATCH-247A port 4): a change set's
-// stored sharing report is bound into the reviewed text by one helper, which
-// the approval, the review page and the staff worker all call.
+// stored sharing report is bound into the reviewed text by the one function that
+// the approval, the review page, the staff worker and the verifier all call.
 test('a stored sharing report is part of the reviewed text; a change without one is left as it is', () => {
-  const binding = { renderedText: 'Diff', renderedDigest: 'digest' };
+  const said = (change?: CustomizationPatch) =>
+    reviewedText('Diff', {
+      ...nothingAdded,
+      change: change ? { now: change, drafted: change } : null,
+    });
   const report = [
     { incoming: 'Invoice', label: 'Invoice', kind: 'reuse', parts: [] },
   ] as unknown as NonNullable<
@@ -58,15 +65,15 @@ test('a stored sharing report is part of the reviewed text; a change without one
     patches: [],
     reuseReport: report,
   } as unknown as CustomizationPatch;
-  const bound = withStoredSharingReport(binding, sharing);
+  const bound = said(sharing);
   assert.equal(bound.renderedText, 'Diff\n\n' + reuseReportText(report));
-  assert.notEqual(bound.renderedDigest, 'digest');
+  assert.notEqual(bound.renderedDigest, said().renderedDigest);
   const plain = {
     kind: 'changeSet',
     patches: [],
   } as unknown as CustomizationPatch;
-  assert.equal(withStoredSharingReport(binding, plain), binding);
-  assert.equal(withStoredSharingReport(binding, undefined), binding);
+  assert.deepEqual(said(plain), said());
+  assert.equal(said().renderedText, 'Diff');
 });
 
 // BATCH-248A (PUBLISH-RETRY-1 port 4, on PUBLISH-SPEED-3-CLEANUP's codes): a

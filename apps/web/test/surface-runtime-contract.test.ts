@@ -2961,12 +2961,12 @@ test('WAREHOUSE-MODE: a launcher renders large tiles and one scan field that wor
   // a target far above 44px; the scan field and its action are as tall as a
   // thumb, and the action fills the width at phone size.
   for (const rule of [
-    '.launcher-tiles ul{display:flex;flex-wrap:wrap;gap:1px',
-    '.launcher-tiles li{display:flex;flex:1 1 calc(25% - 1px)',
+    '.launcher-tiles>ul{display:flex;flex-wrap:wrap;gap:1px',
+    '.launcher-tiles>ul>li{display:flex;flex:1 1 calc(25% - 1px)',
     '.launcher-tile{position:relative;display:grid;align-content:start;gap:4px;width:100%;min-height:88px',
     '.launcher-scan__field input{min-height:44px',
     '.launcher-action button{min-height:44px}',
-    '.launcher-tiles li{flex-basis:calc(50% - 1px)}',
+    '.launcher-tiles>ul>li{flex-basis:calc(50% - 1px)}',
     '.launcher-action button{width:100%}',
     // The action is a Task's primary action: at phone width it sticks to the
     // bottom of the screen, as every Task's does.
@@ -3650,6 +3650,25 @@ test('an entry picks the only authorized company, else the last one chosen; a re
   );
   assert.deepEqual(choose([first, second]), { selected: null, invalid: false });
   assert.deepEqual(choose([]), { selected: null, invalid: false });
+  // COMPANY-2: a page opened to be read has one to fall back on. What the
+  // person chose last goes before it, and one that is not offered is no choice.
+  const read = (
+    offered: readonly string[],
+    fallback: string,
+    preference?: string,
+    mayDefault = true,
+  ) =>
+    entryCompanyChoice({
+      offered,
+      explicit: [],
+      preference,
+      mayDefault,
+      fallback,
+    }).selected;
+  assert.equal(read([first, second], second), second);
+  assert.equal(read([first, second], second, first), first);
+  assert.equal(read([first, second], 'elsewhere'), null);
+  assert.equal(read([first, second], second, undefined, false), null);
   // A surface that may not default (an existing document) picks nothing.
   assert.deepEqual(choose([first], [], first, false), {
     selected: null,
@@ -5516,7 +5535,7 @@ test('the Builder offers stock only on eligible previews and preserves the expli
       assert.match(html, /Confirm each slip to take from stock/u);
       assert.match(html, /quantities only/u);
       assert.match(html, /never moves stock automatically/u);
-      assert.match(html, /No journal entry is created/u);
+      assert.doesNotMatch(html, /No journal entry is created/u);
       assert.doesNotMatch(html, /enable each issue and return action/u);
     };
     const selection = render('selection', selected);
@@ -5615,7 +5634,7 @@ test('the Builder offers stock only on eligible previews and preserves the expli
           ),
           'review omitted the manual planning step',
         );
-        assert.match(html, /No journal entry is created/u);
+        assert.doesNotMatch(html, /No journal entry is created/u);
         assert.doesNotMatch(html, /enable each issue and return action/u);
         assert.doesNotMatch(html, /does not reserve or move stock/u);
       }
@@ -5792,7 +5811,7 @@ test('the Builder keeps an unpriced receipt distinct from a plan or issue throug
           html.includes('Job &amp; project') &&
           html.includes('adds') &&
           html.includes('without a cost') &&
-          html.includes('No journal entry'),
+          !html.includes('No journal entry'),
         'the receipt hid the stock direction or absent cost',
       );
       assert.doesNotMatch(
@@ -5892,7 +5911,7 @@ test('the Builder carries a receipt against source lines through both signed dec
       assert.ok(
         html.includes('Confirm Receive stock') &&
           html.includes('without a cost') &&
-          html.includes('No journal entry'),
+          !html.includes('No journal entry'),
         'the matched receipt hid the final stock effect',
       );
     };
@@ -5988,7 +6007,7 @@ test('the Builder keeps reducing On order distinct from a quantity hold through 
           html.includes('The hold leaves On order unchanged') &&
           html.includes('Only a confirmed receipt reduces On order') &&
           html.includes('without a cost') &&
-          html.includes('No journal entry'),
+          !html.includes('No journal entry'),
         'the supply receipt omitted when On order changes or how the hold works',
       );
     };

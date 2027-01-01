@@ -184,7 +184,7 @@ test('a scan on the page takes nobody away from what is typed beside it', async 
 test('new-record-from-the-page, and a value typed in a row', async () => {
   const { page } = clicks;
   await on.open(on.yard());
-  await page.locator('a[data-own-open]', { hasText: /^New rounds$/u }).click();
+  await page.locator('a[data-own-open]', { hasText: /^New: Rounds$/u }).click();
   await on.beside().getByRole('heading', { name: /^New/u }).first().waitFor();
   await on
     .beside()

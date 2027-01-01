@@ -77,10 +77,11 @@ async function pickSheetCompany(
     pool,
   }: Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0],
   slug: string,
+  first: readonly unknown[],
 ) {
   const w = await prepareLineStockWorld(connection, pool, slug, {
     lineStock: false,
-    before: [design()],
+    before: [...first, design()],
   });
   /** The server's own login, for the reads asked beside the pages. */
   const runtimePool = new pg.Pool({
@@ -263,11 +264,13 @@ export type PickSheetCompany = Awaited<ReturnType<typeof pickSheetCompany>>;
 export const withPickSheet = (
   slug: string,
   run: (company: PickSheetCompany) => Promise<void>,
+  /** Changes that go live before the ones of this world. */
+  first: readonly unknown[] = [],
 ) =>
   withEphemeralPostgres(
     slug,
     async (database) => {
-      const company = await pickSheetCompany(database, slug);
+      const company = await pickSheetCompany(database, slug, first);
       try {
         await run(company);
       } finally {

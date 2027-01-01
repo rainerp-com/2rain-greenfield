@@ -1,0 +1,419 @@
+/**
+ * STANDING-YES-1 (docs/execution/packets/STANDING-YES-1-design.md; migration
+ * `*_standing_yes.sql`): what a program of the company prepared is done under a yes
+ * that an owner signed beforehand. The worker's login leases one open proposal; the
+ * same process enters with the pages' login as the robot of that yes and does the
+ * act in one transaction: it takes the proposal, does it by the ordinary gateway
+ * under the proposal's own key, and the database reads what it came to and counts
+ * it. Whatever is not a plain yes undoes all of it, and a person is asked.
+ *
+ * Which act, record, field, figure and day are allowed is the database's alone.
+ */
+import { randomUUID } from 'node:crypto';
+
+import {
+  AuthenticatedRequestEntryAdapter,
+  type StandingAuthorityClaim,
+} from '@north-star/runtime';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
+} from '@north-star/runtime/request-runtime-view';
+import type { Pool } from 'pg';
+
+import { endsOrderedFor } from '../../canonical-model/src/line-stock.js';
+import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
+import { standingActLine } from '../../canonical-model/src/standing-act-line.js';
+import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
+import { operationFaultOf } from '../../runtime/src/operation-fault.js';
+import { requestDeadline } from '../../runtime/src/request-deadline.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
+import type { ScheduleScope } from '../../runtime/src/schedule-work.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  takesUpCharged,
+  type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import { dailyRefusalWords } from './daily-items.js';
+import {
+  askWholeAct,
+  checkAllConstraintsBut,
+  commitConfirmedSteps,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
+import type { ScheduledWorker } from './worker-scheduler.js';
+import type { SignableActs } from './standing-yes-terms.js';
+import { inputOfProposal } from './workflow-answers.js';
+import { workerScopes, withWorkflowTransaction } from './workflow-consumer.js';
+
+type Values = Readonly<Record<string, ImmutableJsonValue>>;
+type OwnView = Parameters<SemanticOperationGateway['invoke']>[0];
+
+/** Well inside the lease of a minute. */
+const ONE_ACT_MS = 40_000;
+/** Of one pass: what is left goes on at the next one, and nobody else waits. */
+const ACTS_IN_A_PASS = 50;
+
+export interface StandingYesHost {
+  /** The pages' own pool and gateways. */
+  readonly pool: Pool;
+  readonly operationGateway: Pick<
+    SemanticOperationGateway,
+    'invoke' | 'previewMoveWarnings'
+  >;
+  readonly operationMediation: Pick<
+    SemanticOperationMediationAuthority,
+    'issueInvocation'
+  >;
+  readonly policy: CurrentPolicyGateway;
+  /** What an owner may sign for in this release. */
+  readonly signable: (releaseId: string) => Promise<SignableActs>;
+  /** A fault that says nothing of the act; it is leased again. */
+  readonly reportFault?: (error: unknown) => void;
+}
+export interface LeasedAsk {
+  readonly scope: ScheduleScope;
+  readonly proposalId: string;
+  readonly leaseToken: string;
+}
+/** How one proposal ended: done, a person is asked and why, or nothing of it was
+ * begun or known, and it is leased again. */
+export type AloneEnd =
+  | { readonly kind: 'done' }
+  | {
+      readonly kind: 'waits';
+      readonly why: string;
+      /** The same without a figure of the record; null: `why` names none. */
+      readonly plainly: string | null;
+      readonly dayFull: boolean;
+      /** The yes did not stand at that moment (it was stopped, or ended), so nothing
+       * was found out about this one: it waits, and goes on when the yes does. */
+      readonly notNow?: true;
+    }
+  | { readonly kind: 'again' };
+
+const NOT_NOW = 'The standing yes does not stand any more.';
+class Waits extends Error {
+  override readonly name = 'StandingYesWaits';
+  constructor(
+    readonly why: string,
+    readonly dayFull = false,
+    readonly plainly: string | null = null,
+  ) {
+    super(why);
+  }
+}
+
+interface AskedRow {
+  readonly proposal_id: string;
+  readonly company_id: string;
+  readonly act: string;
+  readonly record_type: string;
+  readonly record_id: string;
+  readonly digest: string;
+  readonly plan: { readonly input: Values } | null;
+  readonly app_input: { readonly values?: Values } | null;
+  readonly fixed: Values;
+}
+
+const asWorker = <R extends object>(
+  workerPool: Pool,
+  scope: ScheduleScope,
+  sql: string,
+  values: readonly unknown[],
+) =>
+  withWorkflowTransaction(
+    workerPool,
+    { tenant_id: scope.tenantId, environment_id: scope.environmentId },
+    async (client) => (await client.query<R>(sql, [...values])).rows[0],
+  );
+
+/**
+ * Whether, by its design, a person may have to read something before this act: a
+ * warning of the owner's own, or a move that takes up again what is charged, sends
+ * out where something later is booked, or ends what is still on order. Where it then
+ * has something to say, the act is a person's. What is billed so far and who made
+ * the record stop no program.
+ */
+export const aPersonReadsFirst = (
+  view: OwnView,
+  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+  definition: ReturnType<typeof parsePinnedOperationCatalog>[number],
+): boolean =>
+  warnsBeforeMove(catalog, definition) ||
+  takesUpCharged(view, catalog, definition) ||
+  sendsWhereLaterIsBooked(catalog, definition.effect) ||
+  endsOrderedFor(view.projections.operation.payload, definition.operationId);
+
+/** The act, under the robot of the yes that has leased it. */
+async function doneAlone(
+  host: StandingYesHost,
+  view: RequestRuntimeView,
+  proposalId: string,
+): Promise<void> {
+  const context = trustedContextForRequestRuntimeView(view);
+  const own = view as OwnView;
+  const row = await withTrustedRequestTransaction(
+    host.pool,
+    context,
+    async (client) =>
+      (
+        await client.query<{ row: AskedRow | null }>(
+          'SELECT platform.standing_yes_row($1) AS row',
+          [proposalId],
+        )
+      ).rows[0]!.row,
+    'read committed',
+  );
+  if (!row) throw new Waits(NOT_NOW);
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const definition = catalog.find(({ operationId }) => operationId === row.act);
+  if (!definition) throw new Waits('The act is not there any more.');
+  await commitConfirmedSteps(host.pool, context, randomUUID(), async () => {
+    const taken = await withRecordWrite(
+      host.pool,
+      context,
+      async (client) =>
+        (
+          await client.query<{
+            answer: string;
+            why: string | null;
+            revision: number | null;
+          }>(
+            'SELECT answer, why, revision::int AS revision FROM platform.standing_yes_take($1,$2,$3)',
+            [row.proposal_id, row.digest, standingActLine(definition.effect)],
+          )
+        ).rows[0]!,
+    );
+    if (taken.answer !== 'taken')
+      throw new Waits(taken.why ?? 'It cannot be answered any more.');
+    if (aPersonReadsFirst(own, catalog, definition)) {
+      const words = readByAPerson({
+        warnings: await host.operationGateway.previewMoveWarnings(
+          own,
+          row.act,
+          row.record_id,
+          row.company_id,
+          [],
+          undefined,
+          true,
+        ),
+      });
+      if (words)
+        throw new Waits('There is a warning that somebody has to read first.');
+    }
+    const result = await host.operationGateway.invoke(
+      own,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId: row.act,
+        input: inputOfProposal(
+          definition,
+          {
+            plan: row.plan ?? {
+              input: {
+                recordId: row.record_id,
+                ...(row.app_input?.values &&
+                  Object.keys(row.app_input.values).length && {
+                    patch: row.app_input.values,
+                  }),
+              },
+            },
+          },
+          taken.revision ?? 0,
+          row.fixed,
+        ),
+        idempotencyKey: row.proposal_id,
+        // Nobody confirmed it: there is no token, and none is made.
+        confirmationGrant: null,
+      },
+      host.operationMediation.issueInvocation(own, 'SYSTEM', row.company_id),
+    );
+    if (result.outcome !== 'succeeded')
+      throw new Waits('The act was refused. Nothing was done.');
+    // Last, after the rules over all of the act and every other check of the commit,
+    // which lock records of their own: what it came to is read there, and the day
+    // takes it or all goes back.
+    await askWholeAct();
+    const counted = await withRecordWrite(
+      host.pool,
+      context,
+      async (client) => {
+        await checkAllConstraintsBut(client, 'standing_yes_kept');
+        return (
+          await client.query<{
+            counted: boolean;
+            why: string | null;
+            plainly: string | null;
+            day_full: boolean;
+          }>('SELECT * FROM platform.standing_yes_count($1)', [row.proposal_id])
+        ).rows[0]!;
+      },
+    );
+    if (!counted.counted)
+      throw new Waits(counted.why!, counted.day_full, counted.plainly);
+  });
+}
+
+/** What the database says of a figure or a record, for whoever is asked now. */
+const SAID: Readonly<Record<string, string>> = {
+  'standingYes.noFigure': 'It has no amount that can be counted.',
+  'standingYes.belowZero': 'Its amount is below nothing.',
+  'standingYes.otherCurrency': 'Its amount is in another currency.',
+  'standingYes.otherFigure': 'Its amount changed while it was done.',
+  'standingYes.notCounted': 'It was not counted, so nothing of it was kept.',
+  'standing.otherStep': 'It would also do something that was not signed.',
+  'standing.otherRequest': 'It would also do something that was not signed.',
+  'standing.otherRecord': 'It would also change another record.',
+  'standing.notListed': 'It would also do something that was not signed.',
+  'standing.afterTheCount':
+    'It would also write something after it was counted.',
+  'standing.otherField': 'It would also fill in another field.',
+  'standingYes.otherWords':
+    'Other words than the signed ones would stand there.',
+};
+
+export async function answerAlone(
+  host: StandingYesHost,
+  workerPool: Pool,
+  ask: LeasedAsk,
+): Promise<AloneEnd> {
+  const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+    new AuthenticatedRequestEntryAdapter(async () => {
+      const row = await asWorker<{
+        authority_id: string;
+        executor_principal_id: string;
+        executor: StandingAuthorityClaim['executor'];
+        holder_principal_id: string;
+        company_id: string;
+        work: string;
+      }>(
+        workerPool,
+        ask.scope,
+        'SELECT * FROM platform.standing_yes_identity($1,$2)',
+        [ask.proposalId, ask.leaseToken],
+      );
+      if (!row) throw new Waits(NOT_NOW);
+      return {
+        ...ask.scope,
+        principalId: row.executor_principal_id,
+        standing: {
+          authorityId: row.authority_id,
+          holderId: row.holder_principal_id,
+          companyId: row.company_id,
+          work: row.work,
+          leaseToken: ask.leaseToken,
+          executor: row.executor,
+        },
+      };
+    }),
+    new PostgresRequestRuntimeViewService(host.pool),
+    host.policy,
+  );
+  const until = performance.now() + ONE_ACT_MS;
+  try {
+    await requestDeadline.run(
+      () => {
+        const left = Math.ceil(until - performance.now());
+        if (left <= 0)
+          throw Object.assign(new Error('standingYes.deadline'), {
+            code: '57014',
+          });
+        return left;
+      },
+      () => entry.run({}, (view) => doneAlone(host, view, ask.proposalId)),
+    );
+    return { kind: 'done' };
+  } catch (error) {
+    if (error instanceof Waits)
+      return {
+        kind: 'waits',
+        why: error.why,
+        plainly: error.plainly,
+        dayFull: error.dayFull,
+        ...(error.why === NOT_NOW && { notNow: true as const }),
+      };
+    // A fault says nothing of the act: the lease ends, and it is looked at again.
+    // If it was done after all, the proposal is not open any more.
+    if (operationFaultOf(error)) {
+      host.reportFault?.(error);
+      return { kind: 'again' };
+    }
+    const known = error instanceof Error ? SAID[error.message] : undefined;
+    // The act's own words may quote the record. Whoever says yes reads them there,
+    // as far as they may; an owner's list of today is no place for them.
+    if (!known) host.reportFault?.(new Error(dailyRefusalWords(error)));
+    return {
+      kind: 'waits',
+      why:
+        known ??
+        'The act itself refused when the program tried it. Say yes here to read why.',
+      plainly: null,
+      dayFull: false,
+    };
+  }
+}
+
+export async function leaseOne(
+  workerPool: Pool,
+  scope: ScheduleScope,
+): Promise<LeasedAsk | null> {
+  const row = await asWorker<{ proposal_id: string; lease_token: string }>(
+    workerPool,
+    scope,
+    'SELECT proposal_id, lease_token FROM platform.standing_yes_claim()',
+    [],
+  );
+  return row
+    ? { scope, proposalId: row.proposal_id, leaseToken: row.lease_token }
+    : null;
+}
+
+/** One proposal after the other, of every company; ends at once where no yes lives. */
+export async function answerWaiting(
+  host: StandingYesHost,
+  workerPool: Pool,
+): Promise<number> {
+  let looked = 0;
+  for (const { tenant_id, environment_id } of await workerScopes(workerPool)) {
+    const scope = { tenantId: tenant_id, environmentId: environment_id };
+    while (looked < ACTS_IN_A_PASS) {
+      const ask = await leaseOne(workerPool, scope);
+      if (!ask) break;
+      looked += 1;
+      const end = await answerAlone(host, workerPool, ask);
+      if (end.kind === 'waits')
+        await asWorker(
+          workerPool,
+          scope,
+          'SELECT platform.standing_yes_waits($1,$2,$3,$4,$5)',
+          [
+            ask.proposalId,
+            ask.leaseToken,
+            end.notNow ? null : end.why,
+            end.plainly,
+            end.dayFull,
+          ],
+        );
+    }
+  }
+  return looked;
+}
+
+/** For `superviseWorkerPolls`, beside the workflows of the same host. */
+export const standingYesWork =
+  (host: StandingYesHost) =>
+  (workerPool: Pool): ScheduledWorker => ({
+    async poll() {
+      await answerWaiting(host, workerPool);
+    },
+  });

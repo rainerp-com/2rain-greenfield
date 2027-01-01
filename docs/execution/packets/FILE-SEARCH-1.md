@@ -2,6 +2,7 @@
 
 Status: BUILT, closed (scans and photos wait for the owner's yes; full CI rides the batch)
 CI tier: pull request
+**Since then:** the process that reads the words of files has the owner's yes of 31 December 2026 and a service of the real sign-in, `staff files`. See [OPEN-FOUR-1](OPEN-FOUR-1.md).
 Branch `packet/FILE-SEARCH-1` from `c110f6b0bc` (BATCH-296), with `27fede530f` of OTHER-NAMES-1 (the place in the search) merged. Critical: rights, companies apart, a migration (0485; 0466 until BATCH-303).
 
 **The test of RULE ZERO.** Which blocks make this? The list "Find anything", which every company can take in Customize, and the files any record can have. A company builds the same without us. No type, trade or kind of paper is named; the proof runs on made-up types.
