@@ -916,6 +916,8 @@ const PINNED_UNCLASSIFIED = [
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
   'pas1-word-lapses-questions', // the same (0508), in program_asks_off
+  'payment-id-earned', // 0544 changes the live supplied-line date check in open_item_post in place.
+  'payment-id-self', // 0542 builds the typed open_item_target_shape from the original predicate in a DO block.
   'payment-line-clock-running', // 0540 inserts this in open_item_settle. The 0541 edits preserve that check.
   'ps1-failed-runs-hide-no-decision', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-answer-is-taken', // DO block (0507 puts the one word into functions that stand; nothing later restates them)

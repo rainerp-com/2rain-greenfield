@@ -210,13 +210,14 @@ export async function office(
     amount: string,
     from = customer,
     recordId?: string,
+    documentDay = day,
   ) => {
     const id = await create(
       PAYMENT,
       {
         name: 'Deposit',
         currency: 'CAD',
-        document_date: day,
+        document_date: documentDay,
         amount: plain(amount),
       },
       { customer: from },
