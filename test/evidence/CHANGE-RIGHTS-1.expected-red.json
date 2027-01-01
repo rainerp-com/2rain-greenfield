@@ -83,7 +83,7 @@
         {
           "file": "test/unit/live-read-s1.test.ts",
           "name": "a returning button is checked from the resulting design",
-          "expected": "the binding that comes back was missed"
+          "expected": "a button came back with its surface"
         }
       ]
     },
