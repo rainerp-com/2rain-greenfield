@@ -179,7 +179,8 @@ class Arrivals {
     this.#storage = new LineStockStorage(target);
   }
 
-  /** A line's place on its record: by its number, then by its own ID. */
+  /** Lines with their place on their record: by its number, then by its own ID.
+   * The lines of a record are counted once, however many of them are asked for. */
   #lines(entityId: string, parentRelationId: string) {
     const s = this.#storage;
     const entity = s.entity(entityId);
@@ -195,11 +196,15 @@ class Arrivals {
     return {
       entity,
       parent,
-      place: (of: string) =>
-        `(SELECT p.at FROM (SELECT l.${s.id(entity)} AS id, row_number() OVER (ORDER BY ${by}l.${s.id(entity)}) AS at
+      /** `found` gives each line's `id` and the record it stands on (`at`), and has
+       * the company as its first value. */
+      placed: (found: string, order: string) =>
+        `WITH found AS MATERIALIZED (${found}), placed AS (
+           SELECT l.${s.id(entity)} AS id, row_number() OVER (PARTITION BY l.${parent} ORDER BY ${by}l.${s.id(entity)})::int AS place
              FROM ${s.table(entity)} l
-            WHERE ${ofTenant('l')} AND l.${parent} = ${of}.${parent} AND l.${s.company(entity)} = ${of}.${s.company(entity)}
-              AND l.${s.archived(entity)} IS NULL) p WHERE p.id = ${of}.${s.id(entity)})::int`,
+            WHERE ${ofTenant('l')} AND l.${s.company(entity)} = $1::uuid AND l.${s.archived(entity)} IS NULL
+              AND l.${parent} IN (SELECT f.at FROM found f))
+         SELECT f.*, p.place FROM found f LEFT JOIN placed p ON p.id = f.id ORDER BY ${order}`,
     };
   }
   #unit(entity: ReturnType<LineStockStorage['entity']>, fieldId: string) {
@@ -215,17 +220,19 @@ class Arrivals {
     own: string | null,
   ): Promise<BilledLine[]> {
     const s = this.#storage;
-    const { entity, parent, place } = this.#lines(
+    const { entity, parent, placed } = this.#lines(
       lines.entityId,
       lines.relationId,
     );
     const head = s.entity(item.entityId);
     const link = `b.${s.relation(entity, receiptLink)}`;
+    const number = `h.${s.column(head, item.numberFieldId)}::text`;
     const { rows } = await this.client.query<Omit<BilledLine, 'entityId'>>(
-      `SELECT ${link}::text AS arrival, h.${s.id(head)}::text AS bill, ${place('b')} AS place,
+      placed(
+        `SELECT b.${s.id(entity)} AS id, b.${parent} AS at, ${link}::text AS arrival, h.${s.id(head)}::text AS bill,
               trim_scale(coalesce(b.${s.column(entity, quantityFieldId)}, 0))::text AS quantity,
               ${this.#unit(entity, `${lines.entityId.replace(':entity.', ':field.')}_unit`)} AS unit,
-              h.${s.column(head, item.numberFieldId)}::text AS number,
+              ${number} AS number,
               coalesce(h.${s.column(head, item.appliedFieldId)}, 0) <> 0 AS paid
          FROM ${s.table(entity)} b JOIN ${s.table(head)} h
            ON h.${s.id(head)} = b.${parent} AND h.${s.company(head)} = b.${s.company(entity)}
@@ -233,8 +240,9 @@ class Arrivals {
           AND b.${s.company(entity)} = $1::uuid AND b.${s.archived(entity)} IS NULL
           AND ${link} IS NOT NULL
           AND (h.${s.column(head, item.stateFieldId)}::text = ANY($2::text[]) OR h.${s.id(head)} = $3::uuid)
-          AND ${'bill' in where ? `h.${s.id(head)} = $4::uuid` : `${link} = ANY($4::uuid[])`}
-        ORDER BY length(h.${s.column(head, item.numberFieldId)}::text), h.${s.column(head, item.numberFieldId)}::text, 2, 3`,
+          AND ${'bill' in where ? `h.${s.id(head)} = $4::uuid` : `${link} = ANY($4::uuid[])`}`,
+        'length(f.number), f.number, f.bill, p.place',
+      ),
       [
         this.company,
         standing(item),
@@ -338,13 +346,14 @@ class Arrivals {
   /** Two bills of one arrival line take turns: the second counts the first. */
   async takeTurns(arrivals: readonly string[]): Promise<void> {
     await withModuleRuntimeRole(this.client, async () => {
-      for (const arrival of [...arrivals].sort())
-        await this.client.query(
-          `SELECT pg_advisory_xact_lock(hashtextextended('north_star.billed_arrival:'
-             || north_star_internal.trusted_tenant_id() || ':'
-             || north_star_internal.trusted_environment_id() || ':' || $1::text, 0))`,
-          [arrival],
-        );
+      // One after another in one order, in one statement.
+      await this.client.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended('north_star.billed_arrival:'
+           || north_star_internal.trusted_tenant_id() || ':'
+           || north_star_internal.trusted_environment_id() || ':' || o.arrival, 0))
+           FROM (SELECT a.arrival FROM unnest($1::text[]) WITH ORDINALITY a(arrival, at) ORDER BY a.at OFFSET 0) o`,
+        [[...arrivals].sort()],
+      );
     });
   }
 
@@ -356,7 +365,7 @@ class Arrivals {
   ): Promise<ArrivalLine[]> {
     if (!arrivals.length) return [];
     const s = this.#storage;
-    const { entity, parent, place } = this.#lines(
+    const { entity, parent, placed } = this.#lines(
       lineEntityId,
       block.lines.relation,
     );
@@ -370,13 +379,15 @@ class Arrivals {
           unit: string | null;
           arrived: string;
         }>(
-          `SELECT b.${s.id(entity)}::text AS id, b.${parent}::text AS header, ${place('b')} AS place,
+          placed(
+            `SELECT b.${s.id(entity)} AS id, b.${parent} AS at, b.${parent}::text AS header,
                   ${block.roles.unit ? this.#unit(entity, block.roles.unit) : 'NULL::text'} AS unit,
                   trim_scale(coalesce(b.${s.column(entity, block.roles.quantity!)}, 0))::text AS arrived
              FROM ${s.table(entity)} b
-            WHERE ${ofTenant('b')} AND b.${s.id(entity)} = ANY($1::uuid[]) AND b.${s.company(entity)} = $2::uuid
-            ORDER BY 2, 3 NULLS LAST, 1`,
-          [arrivals, this.company],
+            WHERE ${ofTenant('b')} AND b.${s.id(entity)} = ANY($2::uuid[]) AND b.${s.company(entity)} = $1::uuid`,
+            'f.header, p.place NULLS LAST, f.id',
+          ),
+          [this.company, arrivals],
         );
         const all: BilledLine[] = [];
         for (const bill of goodsBillsOf(this.view))
