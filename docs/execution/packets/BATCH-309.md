@@ -75,3 +75,12 @@ The shared lists and database snapshot are regenerated on the join. The two
 new assistant fingerprints reflect workflow wishes in its schema and words.
 Targets, prompt and the release comparison are unchanged. The checks for the
 four failures of 308 are unit parts 4, 9 and 10 and the long architecture suite.
+
+## Checks at the selected commit
+
+A manual run builds, tests and takes snapshots at the commit of the selected
+branch or tag. Each mode checks the requested name or full commit ID before
+checkout. A request for another commit stops there. A pull request still uses
+its own head. The merge helper verifies the branch and the exact commit of
+each snapshot run before downloading either file. No login or repository
+setting changes.

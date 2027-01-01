@@ -761,7 +761,7 @@ export function main(argv = process.argv.slice(2)) {
   if (stale.length === 0) console.log('regen-shared: nothing to regenerate');
   if (options.afterMerge)
     console.log(
-      `if a migration changed, regenerate ${SNAPSHOTS.join(' and ')} (AGENTS.md §5): gh workflow run evidence.yml --ref main -f mode=snapshots -f ref=<full sha>`,
+      `if a migration changed, regenerate ${SNAPSHOTS.join(' and ')} (AGENTS.md §5): gh workflow run evidence.yml --ref <your-branch> -f mode=snapshots -f ref=<full sha>`,
     );
   return 0;
 }
