@@ -37,7 +37,7 @@ import {
 } from '../helpers/lines-follow-designs.js';
 import { linesFollowWorld, refusal } from '../helpers/lines-follow-world.js';
 import { changed, JOB } from '../helpers/part-for-record-designs.js';
-import { goLiveOn } from '../helpers/parts-away-doors-world.js';
+import { goLiveOverOlder } from '../helpers/parts-away-doors-world.js';
 import { fixed, kitePart, without } from '../helpers/parts-away-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -240,7 +240,7 @@ test(
             true,
           );
 
-          await goLiveOn(pool)(away);
+          await goLiveOverOlder(pool)(away);
           for (const entity of TYPES) await made(entity, {});
 
           await t.test('a hold', async () => {

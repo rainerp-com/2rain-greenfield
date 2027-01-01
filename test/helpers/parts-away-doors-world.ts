@@ -5,6 +5,8 @@
  */
 import assert from 'node:assert/strict';
 
+import type { Pool } from 'pg';
+
 import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
 import {
@@ -190,4 +192,48 @@ export const goLiveOn =
       // A start that cannot go on serves what was there, and says so.
       assert.equal(why, null, JSON.stringify(why));
     }
+  };
+
+/**
+ * Goes live with parts away though records hold something else under them. The
+ * count of slice 3 refuses that switch, which is asserted first. What each door
+ * does with such a record is a wall of its own, so for this one switch the count
+ * is made to see nothing, and is put back as it was.
+ */
+export const goLiveOverOlder =
+  (pool: Parameters<typeof goLiveOn>[0] & Pick<Pool, 'query'>) =>
+  async (release: unknown): Promise<void> => {
+    const live = async () =>
+      (
+        await pool.query<{ release_id: string }>(
+          'SELECT release_id::text FROM platform.active_release_pointers',
+        )
+      ).rows;
+    const counts = async () =>
+      (
+        await pool.query<{ text: string }>(
+          `SELECT pg_get_functiondef('north_star_internal.part_boxes_held(uuid,jsonb)'::regprocedure) AS text`,
+        )
+      ).rows[0]!.text;
+    const before = await live();
+    await assert.rejects(
+      goLiveOn(pool)(release),
+      /CUSTOMIZE_UPGRADE_FAILED/u,
+      'a part went away over values that differ',
+    );
+    assert.deepEqual(await live(), before);
+    const held = await counts();
+    await pool.query(
+      `CREATE OR REPLACE FUNCTION north_star_internal.part_boxes_held(released uuid, asked jsonb)
+       RETURNS TABLE(box text, many bigint, few uuid[])
+       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+         SELECT one->>'box', 0::bigint, '{}'::uuid[] FROM jsonb_array_elements(asked) one $$`,
+    );
+    try {
+      await goLiveOn(pool)(release);
+    } finally {
+      await pool.query(held);
+    }
+    assert.equal(await counts(), held);
+    assert.notDeepEqual(await live(), before);
   };
