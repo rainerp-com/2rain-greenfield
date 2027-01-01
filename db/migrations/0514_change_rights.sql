@@ -175,7 +175,8 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT needs IS NOT NULL AND EXISTS (
     SELECT FROM (SELECT NULL::uuid AS company UNION SELECT company FROM held) scope
      WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(needs) need
-       WHERE NOT EXISTS (SELECT FROM held h
+       WHERE nullif(btrim(need->>0),'') IS NULL OR nullif(btrim(need->>1),'') IS NULL
+         OR NOT EXISTS (SELECT FROM held h
          WHERE (h.company IS NULL OR h.company=scope.company) AND h.permission_id=need->>0
            AND h.resource_id=need->>1
            AND (need->2 IS DISTINCT FROM 'true'::jsonb OR h.company IS NULL
@@ -188,10 +189,27 @@ $$;
 -- and exceptions to a mask concern reads on the resulting entity.
 CREATE FUNCTION north_star_internal.staff_live_needs(t uuid,e uuid,author uuid,prior jsonb,later jsonb)
 RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  WITH active AS MATERIALIZED (
-    SELECT p->>'permissionId' AS id,p#>>'{resource,targetId}' AS resource,p->>'action' AS action,
-      p->'byNameOnly' IS NOT DISTINCT FROM 'true'::jsonb AS named
-      FROM jsonb_array_elements(later->'permissions') p WHERE p->>'lifecycle' IS DISTINCT FROM 'retired'),
+  -- A retired operation still reserves its permission. Match both
+  -- catalogues to staff_selected_grants before comparing role selections.
+  WITH designs AS (SELECT * FROM (VALUES (1,prior),(2,later)) d(side,definition)),
+  explicit AS MATERIALIZED (
+    SELECT d.side,x.id FROM designs d CROSS JOIN LATERAL (
+      SELECT op#>>'{permission,targetId}' AS id FROM jsonb_array_elements(d.definition->'operations') op
+        JOIN platform.capability_engine_grants g ON g.explicit_only AND g.binding=''
+          AND g.capability_id=op#>>'{effect,capability,targetId}'
+       WHERE op#>>'{effect,kind}'='registeredCapabilityEffect'
+      UNION SELECT north_star_internal.booking_explicit_permissions(d.definition)) x),
+  permissions AS MATERIALIZED (
+    SELECT d.side,p->>'permissionId' AS id,p#>>'{resource,targetId}' AS resource,p->>'action' AS action,
+      p->>'lifecycle' IS DISTINCT FROM 'retired' AS live,
+      p->'byNameOnly' IS NOT DISTINCT FROM 'true'::jsonb AS named,
+      EXISTS (SELECT FROM explicit x WHERE x.side=d.side AND x.id=p->>'permissionId') AS reserved
+      FROM designs d,jsonb_array_elements(d.definition->'permissions') p),
+  active AS MATERIALIZED (SELECT * FROM permissions WHERE side=2 AND live),
+  previous_all AS (
+    SELECT coalesce(jsonb_agg(p.id),'[]') AS included FROM active p
+      JOIN permissions was ON was.side=1 AND was.id=p.id AND was.resource=p.resource
+     WHERE was.live AND NOT was.named AND NOT was.reserved),
   present AS (
     SELECT x->>'entityId' AS id FROM jsonb_array_elements(prior->'entities') x
      WHERE x->>'lifecycle' IS DISTINCT FROM 'retired'),
@@ -199,10 +217,11 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     SELECT jsonb_path_query(m,'$.** ? (@.type() == "string")') AS value
       FROM jsonb_array_elements(later->'stateMachines') m WHERE m->>'lifecycle' IS DISTINCT FROM 'retired'),
   opened AS (
-    SELECT p.id FROM active p LEFT JOIN jsonb_array_elements(prior->'permissions') was
-      ON was->>'permissionId'=p.id
-    WHERE (NOT p.named AND was->'byNameOnly'='true'::jsonb)
-       OR ((was IS NULL OR was->>'lifecycle'='retired') AND (
+    SELECT p.id FROM active p LEFT JOIN permissions was ON was.side=1 AND was.id=p.id
+    WHERE (NOT p.named AND was.named)
+       OR (was.live AND was.resource IS DISTINCT FROM p.resource)
+       OR (was.live AND was.reserved AND NOT p.reserved AND NOT p.named)
+       OR (was.live IS NOT TRUE AND (
          (p.resource IN (SELECT id FROM present) AND NOT EXISTS (SELECT FROM moves WHERE value=to_jsonb(p.id)))
          OR EXISTS (SELECT FROM jsonb_array_elements(later->'staffRoles') role
             WHERE jsonb_typeof(role->'applicationPermissions')='array' AND role->'applicationPermissions' ? p.id)))),
@@ -261,6 +280,8 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       FROM roles WHERE
         was IS NULL OR (was->'applicationPermissions' IS DISTINCT FROM '"all"'::jsonb
           AND (full_role OR NOT now->'applicationPermissions' <@ coalesce(was->'applicationPermissions','[]')))
+        OR (was->'applicationPermissions'='"all"'::jsonb AND NOT full_role
+          AND NOT now->'applicationPermissions' <@ (SELECT included FROM previous_all))
         OR (shared AND was->'sharedNames' IS DISTINCT FROM 'true'::jsonb)
         OR (now->'manageStaff'='true'::jsonb AND was->'manageStaff' IS DISTINCT FROM 'true'::jsonb)
         OR now->'choices' IS DISTINCT FROM was->'choices'
@@ -273,18 +294,11 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
        AND split_part(split_part(op#>>'{effect,entity,targetId}',':',2),'.',2) ^@ 'custom_'
        AND w.now->'applicationPermissions' ? (op#>>'{permission,targetId}')
        AND NOT w.now->'applicationPermissions' ? (q#>>'{permission,targetId}')),
-  explicit AS (
-    SELECT op#>>'{permission,targetId}' AS id FROM jsonb_array_elements(later->'operations') op
-      JOIN platform.capability_engine_grants g ON g.explicit_only AND g.binding=''
-        AND g.capability_id=op#>>'{effect,capability,targetId}'
-     WHERE op#>>'{effect,kind}'='registeredCapabilityEffect'
-    UNION SELECT north_star_internal.booking_explicit_permissions(later)),
   selected AS (
     SELECT id,false AS shared FROM opened
     UNION ALL SELECT id,false FROM acts
     UNION ALL SELECT p.id,false FROM masks LEFT JOIN active p ON p.resource=masks.entity AND p.action='read'
-    UNION ALL SELECT p.id,w.shared FROM wider w CROSS JOIN active p WHERE w.full_role AND NOT p.named
-      AND NOT EXISTS (SELECT FROM explicit x WHERE x.id=p.id)
+    UNION ALL SELECT p.id,w.shared FROM wider w CROSS JOIN active p WHERE w.full_role AND NOT p.named AND NOT p.reserved
     UNION ALL SELECT id,w.shared FROM wider w CROSS JOIN LATERAL jsonb_array_elements_text(
       CASE WHEN w.full_role THEN '[]'::jsonb ELSE w.now->'applicationPermissions' END) id),
   needs AS (
@@ -296,7 +310,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     WHEN (EXISTS (SELECT FROM approvals) OR EXISTS (SELECT FROM masks)
        OR EXISTS (SELECT FROM outside) OR EXISTS (SELECT FROM wider WHERE owners))
       AND platform.staff_has_role(t,e,author,'staff-owner') IS NOT TRUE THEN 'OWNER_SEAT_REQUIRED'
-    WHEN EXISTS (SELECT FROM unread) OR EXISTS (SELECT FROM wider w,jsonb_array_elements(w.ticks) tick WHERE tick->>1 IS NULL)
+    WHEN EXISTS (SELECT FROM unread)
       OR NOT north_star_internal.staff_live_holds(t,e,author,coalesce((SELECT jsonb_agg(pair) FROM needs),'[]'))
       THEN 'RIGHT_COMES_BACK' END
 $$;

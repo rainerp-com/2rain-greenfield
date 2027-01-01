@@ -74,8 +74,8 @@
       "name": "change-db-full-role",
       "claim": "An all-permissions role gains no booking right reserved for a named selection.",
       "file": "db/migrations/0514_change_rights.sql",
-      "original": "UNION SELECT north_star_internal.booking_explicit_permissions(later))",
-      "replacement": "UNION SELECT north_star_internal.booking_explicit_permissions(later) WHERE false)",
+      "original": "UNION SELECT north_star_internal.booking_explicit_permissions(d.definition))",
+      "replacement": "UNION SELECT north_star_internal.booking_explicit_permissions(d.definition) WHERE false)",
       "test": {
         "files": ["test/postgres/change-rights-designs.test.ts"]
       },
@@ -84,6 +84,57 @@
           "file": "test/postgres/change-rights-designs.test.ts",
           "name": "a live change follows the standing members and asks what the author holds together",
           "expected": "a full role was asked for a separately named booking right"
+        }
+      ]
+    },
+    {
+      "name": "change-db-named-role",
+      "claim": "A shorter list can include a right never granted by all.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "AND NOT now->'applicationPermissions' <@ (SELECT included FROM previous_all)",
+      "replacement": "AND false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "changing all to a list silently gave a named booking right"
+        }
+      ]
+    },
+    {
+      "name": "change-db-last-binding",
+      "claim": "Removing the last explicit binding can give an unchanged role a permission.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "OR (was.live AND was.reserved AND NOT p.reserved AND NOT p.named)",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "losing the last separate booking choice made a right general"
+        }
+      ]
+    },
+    {
+      "name": "change-db-new-resource",
+      "claim": "A surviving permission can move to a new resource.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "OR (was.live AND was.resource IS DISTINCT FROM p.resource)",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a surviving permission changed its resource without a grant"
         }
       ]
     },

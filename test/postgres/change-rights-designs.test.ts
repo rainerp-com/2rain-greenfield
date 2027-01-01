@@ -554,6 +554,73 @@ test('a live change follows the standing members and asks what the author holds 
         missing,
         'a role naming a booking right was given it without a grant',
       );
+      const fullPlan = { ...grant('all'), ...overbooking };
+      const namedPlan = { ...grant([read, extra]), ...overbooking };
+      assert.equal(
+        await needs(fullPlan, namedPlan),
+        missing,
+        'changing all to a list silently gave a named booking right',
+      );
+      const sameRight = {
+        permissions: overbooking.permissions,
+        operations: view().operations,
+      };
+      const marked = {
+        ...sameRight,
+        permissions: sameRight.permissions.map((p) =>
+          p.permissionId === extra ? { ...p, byNameOnly: true } : p,
+        ),
+      };
+      assert.equal(
+        await needs({ ...fullPlan, ...marked }, { ...namedPlan, ...marked }),
+        missing,
+        'changing all to a list silently gave a right held only by name',
+      );
+      // Keeping an ordinary right on the shorter list gives nobody more.
+      const general = { ...fullPlan, ...sameRight };
+      assert.equal(await needs(general, { ...namedPlan, ...sameRight }), null);
+      const retired = {
+        ...fullPlan,
+        operations: fullPlan.operations.map((op) =>
+          op.operationId === 'overbook' ? { ...op, lifecycle: 'retired' } : op,
+        ),
+      };
+      assert.equal(await needs(fullPlan, retired), null);
+      assert.equal(
+        await needs(retired, general),
+        missing,
+        'losing the last separate booking choice made a right general',
+      );
+      const tail = 'test.gliders:entity.tail';
+      const moved = view({
+        permissions: view().permissions.map((p) =>
+          p.permissionId === act ? { ...p, resource: { targetId: tail } } : p,
+        ),
+      });
+      assert.equal(
+        await needs(view(), moved),
+        missing,
+        'a surviving permission changed its resource without a grant',
+      );
+      await add(earlier, act, tail);
+      assert.equal(await needs(view(), moved), null);
+      await add(current, extra, thing);
+      assert.equal(await needs(fullPlan, namedPlan), null);
+      assert.equal(await needs(retired, general), null);
+
+      for (const incomplete of [
+        [mark],
+        ['', resource],
+        [mark, ''],
+        [null, resource],
+        [mark, null],
+      ]) {
+        const held = await client.query<{ ok: boolean }>(
+          'SELECT north_star_internal.staff_live_holds($1,$2,$3,$4) AS ok',
+          [...scope, author, JSON.stringify([incomplete])],
+        );
+        assert.equal(held.rows[0]?.ok, false);
+      }
       await client.query('ROLLBACK');
     } finally {
       client.release();
