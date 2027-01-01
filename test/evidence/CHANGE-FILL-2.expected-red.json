@@ -91,6 +91,60 @@
           "expected": "a changed record was not left in place"
         }
       ]
+    },
+    {
+      "name": "fill-run-person",
+      "claim": "A program call is refused even if the identity matches the reviewing person.",
+      "file": "packages/postgres-provider/src/older-fill.ts",
+      "original": "program: () => false,",
+      "replacement": "program: () => true,",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a non-person counted as the owner"
+        }
+      ]
+    },
+    {
+      "name": "fill-run-login",
+      "claim": "The bulk database door checks the login and current company membership independently.",
+      "file": "packages/postgres-provider/src/older-fill.ts",
+      "original": "SELECT platform.bulk_jobs_mine($1,0) = '[]'::jsonb AS here",
+      "replacement": "SELECT $1::uuid IS NOT NULL AS here",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "the bulk authority accepted a maintenance connection"
+        }
+      ]
+    },
+    {
+      "name": "fill-run-retired",
+      "claim": "Regranting an edit right cannot revive an earlier review after its refusal.",
+      "file": "packages/postgres-provider/src/older-fill-run.ts",
+      "original": "this.#reviews.delete(review.seen);",
+      "replacement": "void review.seen;",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a new grant revived the earlier review"
+        }
+      ]
     }
   ]
 }

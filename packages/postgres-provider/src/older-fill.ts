@@ -4,9 +4,10 @@
  * consumed before asking for the next, in one caller-owned read snapshot.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
+import { ruleByActor } from '../../runtime/src/request-context.js';
 import { pinnedCatalog } from '../../operations-agent/src/catalog.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import {
@@ -55,6 +56,39 @@ interface Counts {
 export type OlderFillPreview =
   Counts | { readonly status: 'unavailable' | 'invalid' };
 const unavailable = { status: 'unavailable' } as const;
+
+// The channel used for the eventual edit does not identify the caller.
+export const personFilling = (view: RequestRuntimeView): boolean =>
+  ruleByActor(trustedContextForRequestRuntimeView(view), {
+    person: () => true,
+    aiEmployee: () => false,
+    scheduledRun: () => false,
+    program: () => false,
+  });
+
+export class NoFillPerson extends Error {}
+
+/** A workflow's own principal is known to the database. Ask the existing
+ * bulk job door for zero rows. It still checks its signed-in caller and
+ * current membership of this company, and releases no job data. */
+export async function requireFillPerson(client: PoolClient, company: string) {
+  try {
+    const { rows } = await client.query<{ here: boolean }>(
+      "SELECT platform.bulk_jobs_mine($1,0) = '[]'::jsonb AS here",
+      [company],
+    );
+    if (rows[0]?.here !== true) throw new NoFillPerson();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === '42501' &&
+      ['agent.unavailable', 'bulk.unavailable'].includes(error.message)
+    )
+      throw new NoFillPerson();
+    throw error;
+  }
+}
 
 function plainUpdate(
   operation: RegisteredOperationDefinition | undefined,
@@ -110,6 +144,7 @@ export async function countOlderFill(
     eligible(recordId: string, revision: number): void;
   },
 ): Promise<OlderFillPreview> {
+  if (!personFilling(view)) return unavailable;
   const catalog = pinnedCatalog(view);
   const operation = catalog.operation(operationId);
   const list = registeredSemanticQueryFromPinnedView(view, queryId);
@@ -184,13 +219,18 @@ export async function countOlderFill(
   )
     return unavailable;
   const context = trustedContextForRequestRuntimeView(view);
-  const storage = await withTrustedRequestRead(pool, context, (client) =>
-    loadPinnedStorageTarget(
-      client,
-      { view, context },
-      () => undefined,
-      proof && ((definition) => proof.inspect(definition, entityId)),
-    ),
+  const storage = await withTrustedRequestRead(
+    pool,
+    context,
+    async (client) => {
+      await requireFillPerson(client, company);
+      return loadPinnedStorageTarget(
+        client,
+        { view, context },
+        () => undefined,
+        proof && ((definition) => proof.inspect(definition, entityId)),
+      );
+    },
   );
   if (logicBlocksUsedOn(storage.logicBlockDefinition, entityId).length)
     return unavailable;

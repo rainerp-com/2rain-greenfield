@@ -7,7 +7,17 @@ import test from 'node:test';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { readersOfOlderFill } from '../../packages/postgres-provider/src/older-fill-readers.js';
-import type { OlderFill } from '../../packages/postgres-provider/src/older-fill.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  CURRENT_POLICY_DECISION_VERSION,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  NoFillPerson,
+  personFilling,
+  requireFillPerson,
+  type OlderFill,
+} from '../../packages/postgres-provider/src/older-fill.js';
 import type {
   OlderFillJob,
   OlderFillReview,
@@ -334,6 +344,17 @@ test(
         } finally {
           await take('NULL');
         }
+        assert.deepEqual(
+          await start(waiting),
+          no,
+          'a new grant revived the earlier review',
+        );
+        assert.deepEqual(
+          await start(approved),
+          no,
+          'a new grant revived the earlier run',
+        );
+        assert.deepEqual(await next(inProgress), no);
       }
       assert.deepEqual(await count(), fewer);
 
@@ -346,6 +367,85 @@ test(
       ]);
       assert.ok(job.status === 'started', JSON.stringify(job));
       assert.equal(duplicate, job, 'a second start made a second run');
+      // Hold the person, release and all rights constant. Only the kind of
+      // caller differs, so a comparison of the principal ID alone cannot help.
+      await runtime.entry.run(headers, async (view) => {
+        const {
+          tenantId,
+          environmentId,
+          principalId,
+          entryPolicyVersion: policyVersion,
+        } = view;
+        const companyId = question.company;
+        for (const other of [
+          {
+            agent: {
+              issuanceId: randomUUID(),
+              humanId: randomUUID(),
+              companyId,
+              approvingHumanId: null,
+            },
+          },
+          {
+            standing: {
+              authorityId: randomUUID(),
+              holderId: randomUUID(),
+              companyId,
+              work: 'occurrence:' + randomUUID(),
+              leaseToken: randomUUID(),
+              executor: 'robot',
+            },
+          },
+          {
+            program: {
+              connectionId: randomUUID(),
+              companyId,
+              handle: '0'.repeat(64),
+              requestDigest: '1'.repeat(64),
+            },
+          },
+        ] as const) {
+          const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+            new AuthenticatedRequestEntryAdapter(async () => ({
+              tenantId,
+              environmentId,
+              principalId,
+              ...other,
+            })),
+            { load: async () => view },
+            {
+              authorize: async () => ({
+                decision: 'DENY',
+                decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+                policyVersion,
+              }),
+              readCurrentVersion: async () => ({ policyVersion }),
+            },
+          );
+          await entry.run({}, async (acting) => {
+            assert.equal(
+              personFilling(acting),
+              false,
+              'a non-person counted as the owner',
+            );
+            assert.deepEqual(await runs.review(acting, question), no);
+            assert.deepEqual(await runs.start(acting, offered), no);
+            assert.deepEqual(await runs.next(acting, job), no);
+          });
+        }
+      });
+      // A maintenance connection is also outside the person-only DB door.
+      const otherLogin = await admin.connect();
+      try {
+        await assert.rejects(
+          requireFillPerson(otherLogin, COMPANY),
+          NoFillPerson,
+          'the bulk authority accepted a maintenance connection',
+        );
+      } finally {
+        otherLogin.release();
+      }
+
       assert.deepEqual(
         await next({ ...job }),
         no,

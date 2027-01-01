@@ -22,6 +22,9 @@ import { stillMissingText } from './module-runtime-interpreter.js';
 import {
   countOlderFill,
   hiddenForFill,
+  NoFillPerson,
+  personFilling,
+  requireFillPerson,
   type FillEntity,
   type FillQueries,
   type OlderFill,
@@ -160,7 +163,12 @@ export class OlderFillRuns {
       operationId,
       value,
     });
-    const scan = await this.#scan(view, question, false);
+    const scan = await this.#scan(view, question, false).catch(
+      (error: unknown) => {
+        if (error instanceof NoFillPerson) return null;
+        throw error;
+      },
+    );
     if (!scan || scan.counts.eligible === 0) return unavailable;
     const seen: OlderFillReview = Object.freeze({
       status: 'reviewed',
@@ -193,7 +201,7 @@ export class OlderFillRuns {
 
   // Take the same two locks as a file import. A fresh authority check
   // cannot be carried past a later change of release or policy.
-  async #hold(client: PoolClient, view: RequestRuntimeView) {
+  async #hold(client: PoolClient, view: RequestRuntimeView, company: string) {
     if (
       !(await holdBusinessWriteFence(client, {
         ...view.pointer,
@@ -205,9 +213,18 @@ export class OlderFillRuns {
       'SELECT platform.lock_current_policy_epoch($1,$2) AS version',
       [view.tenantId, view.environmentId],
     );
-    return (
-      currentPolicyVersionOf(epoch.rows[0]?.version) === view.entryPolicyVersion
-    );
+    if (
+      currentPolicyVersionOf(epoch.rows[0]?.version) !== view.entryPolicyVersion
+    )
+      return false;
+    await requireFillPerson(client, company);
+    return true;
+  }
+
+  #retire(review: Review): No {
+    if (review.job) this.#jobs.delete(review.job);
+    this.#reviews.delete(review.seen);
+    return unavailable;
   }
 
   async start(
@@ -215,41 +232,50 @@ export class OlderFillRuns {
     seen: OlderFillReview,
   ): Promise<OlderFillJob | No> {
     const review = this.#reviews.get(seen);
-    if (
-      !review ||
-      review.scope !== scopeOf(view) ||
-      !(await this.#allowed(view, review))
-    )
+    if (!review || review.scope !== scopeOf(view) || !personFilling(view))
       return unavailable;
-    const fresh = review.job
-      ? null
-      : await this.#scan(view, seen.question, true);
-    if (!review.job && (!fresh || fresh.counts.review !== seen.counts.review))
-      return unavailable;
-    if (
-      !(await withTrustedRequestTransaction(
-        this.pool,
-        trustedContextForRequestRuntimeView(view),
-        (client) => this.#hold(client, view),
-      ))
-    )
-      return unavailable;
-    // A racing start can have finished during either read. Assignment is
-    // synchronous. No second job can be made for this server-held review.
-    if (review.job) return review.job;
-    if (!fresh || fresh.rows.length !== seen.counts.eligible)
-      return unavailable;
-    const job: OlderFillJob = Object.freeze({ status: 'started' });
-    this.#jobs.set(job, {
-      review,
-      id: randomUUID(),
-      rows: fresh.rows,
-      busy: false,
-      applied: 0,
-      skipped: 0,
-    });
-    review.job = job;
-    return job;
+    // Someone else cannot cancel this person's work. Once the actual
+    // person loses access, a later grant requires another review.
+    try {
+      if (!(await this.#allowed(view, review))) return this.#retire(review);
+      const fresh = review.job
+        ? null
+        : await this.#scan(view, seen.question, true);
+      if (!review.job && (!fresh || fresh.counts.review !== seen.counts.review))
+        return this.#retire(review);
+      if (
+        !(await withTrustedRequestTransaction(
+          this.pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) => this.#hold(client, view, seen.question.company),
+        ))
+      )
+        return this.#retire(review);
+      if (!this.#reviews.has(seen)) return unavailable;
+      // A racing start can have finished during either read. Assignment is
+      // synchronous. No second job can be made for this server-held review.
+      if (review.job) return review.job;
+      if (!fresh || fresh.rows.length !== seen.counts.eligible)
+        return unavailable;
+      const job: OlderFillJob = Object.freeze({ status: 'started' });
+      this.#jobs.set(job, {
+        review,
+        id: randomUUID(),
+        rows: fresh.rows,
+        busy: false,
+        applied: 0,
+        skipped: 0,
+      });
+      review.job = job;
+      return job;
+    } catch (error) {
+      if (
+        error instanceof NoFillPerson ||
+        error instanceof SemanticOperationPolicyDeniedError
+      )
+        return this.#retire(review);
+      throw error;
+    }
   }
 
   async next(
@@ -257,7 +283,12 @@ export class OlderFillRuns {
     job: OlderFillJob,
   ): Promise<OlderFillProgress | No> {
     const run = this.#jobs.get(job);
-    if (!run || run.busy || run.review.scope !== scopeOf(view))
+    if (
+      !run ||
+      run.busy ||
+      run.review.scope !== scopeOf(view) ||
+      !personFilling(view)
+    )
       return unavailable;
     run.busy = true;
     try {
@@ -269,7 +300,15 @@ export class OlderFillRuns {
         trustedContextForRequestRuntimeView(view),
         randomUUID(),
         async (client) => {
-          if (!(await this.#hold(client, view))) throw new StopFill();
+          if (
+            !(await this.#hold(
+              client,
+              view,
+              run.review.seen.question.company,
+            )) ||
+            !this.#jobs.has(job)
+          )
+            throw new StopFill();
           if (!row) return false;
           const { recordId, revision } = row;
           const { entity, seen } = run.review;
@@ -331,9 +370,9 @@ export class OlderFillRuns {
         skipped: run.skipped,
       };
     } catch (error) {
-      this.#jobs.delete(job);
-      this.#reviews.delete(run.review.seen);
+      this.#retire(run.review);
       if (
+        error instanceof NoFillPerson ||
         error instanceof StopFill ||
         error instanceof SemanticOperationPolicyDeniedError ||
         isBusinessWriteFenceRefusal(error)
