@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import {
   pricedValues,
   startingValues,
@@ -2267,8 +2268,10 @@ class SemanticVerificationExecutor {
     this.#storageEntities = storage.entities;
     this.#storage = storage;
     const definition = compiled.normalizedDefinitionBytes
-      ? parseNormalizedApplicationPackageJson(
-          compiled.normalizedDefinitionBytes,
+      ? designInUse(
+          parseNormalizedApplicationPackageJson(
+            compiled.normalizedDefinitionBytes,
+          ),
         )
       : null;
     this.#design = definition as DesignWords | null;

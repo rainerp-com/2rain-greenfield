@@ -504,8 +504,8 @@
       "name": "waiting-return-says-nothing",
       "file": "packages/postgres-provider/src/document-stock-executor.ts",
       "claim": "Before the yes to a return to the supplier the person reads whose hold gives way.",
-      "original": "                  (giving?.words ?? '')",
-      "replacement": "                  (giving ? '' : '')",
+      "original": "        lost ?? '',",
+      "replacement": "        (lost ? '' : ''),",
       "test": {
         "files": ["test/postgres/waiting-stock-leaves.test.ts"],
         "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"

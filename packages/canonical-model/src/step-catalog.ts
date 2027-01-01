@@ -4914,6 +4914,14 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         after: 'what',
       },
       {
+        id: 'unit',
+        label: 'Counted in which unit',
+        type: 'choice',
+        required: false,
+        starts: 'empty',
+        after: 'what',
+      },
+      {
         id: 'mostOne',
         label: 'The most for one',
         type: 'quantity',
@@ -4955,6 +4963,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         id: 'lastDay',
         label: 'Its last day',
         type: 'day',
+        required: false,
+        starts: 'empty',
+      },
+      {
+        id: 'daysBack',
+        label: 'Up to how many days back it may be dated',
+        type: 'quantity',
         required: false,
         starts: 'empty',
       },

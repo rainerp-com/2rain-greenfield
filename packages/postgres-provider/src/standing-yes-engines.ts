@@ -29,7 +29,7 @@ import {
   type SignableActs,
   type StandingYesTerms,
 } from './standing-yes-terms.js';
-import { hundredths } from './standing-yes-words.js';
+import { QUANTITY_SCALE, saidOfTerms } from './standing-yes-words.js';
 import type {
   StepAnswers,
   StepDone,
@@ -69,9 +69,15 @@ interface Offer {
         readonly id: string;
         readonly label: string;
         readonly amount: boolean;
+        /** The one currency that the field has, where it has one. */
+        readonly currency: string | null;
         readonly worksWith: string | null;
       }[]
     | null;
+  /** What an owner has to know of it before they sign. */
+  readonly beside: string | null;
+  /** Of an act that moves goods: the units there are goods in. */
+  readonly units: readonly string[] | null;
 }
 interface Asker {
   readonly asker: string;
@@ -288,12 +294,13 @@ export function standingYesEngines({
       }
     return { all, never, design };
   };
-  /** Whole hundredths of what somebody typed, or null: it is no such amount. */
-  const cents = (typed: string | undefined): number | null => {
-    const found = /^(\d{1,13})(?:\.(\d{1,2}))?$/u.exec(typed?.trim() ?? '');
-    return found
-      ? Number(found[1]) * 100 + Number((found[2] ?? '').padEnd(2, '0'))
-      : null;
+  /** What somebody typed in whole smallest parts, or null: it is no such figure. */
+  const parts = (typed: string | undefined, scale: number): number | null => {
+    const [, whole, part = ''] =
+      /^(\d{1,13})(?:\.(\d{1,6}))?$/u.exec(typed?.trim() ?? '') ?? [];
+    if (whole === undefined || part.length > scale) return null;
+    const value = Number(`${whole}${part.padEnd(scale, '0')}`);
+    return Number.isSafeInteger(value) ? value : null;
   };
 
   const withUse = ({
@@ -305,6 +312,7 @@ export function standingYesEngines({
   const termsOf = (
     act: StandingAct,
     mayFill: NonNullable<Offer['fields']>,
+    units: readonly string[],
     given: StepAnswers,
   ):
     | {
@@ -322,16 +330,50 @@ export function standingYesEngines({
     );
     if (said('amount') && !amount)
       return wrong('amount', 'Choose an amount from the list.');
-    const [one, day] = [cents(said('mostOne')), cents(said('mostDay'))];
-    if (amount && one === null)
-      return wrong('mostOne', 'Say the most for one, such as 200.00.');
-    if (amount && (day === null || day < one!))
+    const goods = act.counts === 'quantity';
+    const measure = goods
+      ? 'quantity'
+      : act.counts === 'total'
+        ? 'total'
+        : amount
+          ? 'field'
+          : 'none';
+    const scale = goods ? QUANTITY_SCALE : 2;
+    const [one, day] = [
+      parts(said('mostOne'), scale),
+      parts(said('mostDay'), scale),
+    ];
+    if (measure !== 'none' && one === null)
+      return wrong(
+        'mostOne',
+        goods
+          ? 'Say the most for one: how many it may move, such as 5.'
+          : 'Say the most for one, such as 200.00.',
+      );
+    if (measure !== 'none' && (day === null || day < one!))
       return wrong(
         'mostDay',
         'Say the most for a day in all. It is no less than the most for one.',
       );
-    if (!amount && (said('mostOne') || said('mostDay')))
-      return wrong('amount', 'Say by which amount it is counted.');
+    if (measure === 'none' && (said('mostOne') || said('mostDay')))
+      return act.amounts.length
+        ? wrong('amount', 'Say by which amount it is counted.')
+        : wrong(
+            said('mostOne') ? 'mostOne' : 'mostDay',
+            'Nothing of this act is an amount. Only how many a day counts.',
+          );
+    const unit = said('unit');
+    if (goods && !units.length)
+      return wrong('unit', 'There are no goods yet; add an item first.');
+    if (goods && !unit)
+      return wrong(
+        'unit',
+        'Choose the unit the goods are counted in. Goods in another unit wait for a person.',
+      );
+    if (goods && !units.includes(unit))
+      return wrong('unit', 'Choose a unit from the list.');
+    if (!goods && unit)
+      return wrong('unit', 'Only goods are counted in a unit.');
     const currency =
       amount?.currencyCode ??
       CURRENCIES.find((code) => code === said('currency'));
@@ -345,8 +387,16 @@ export function standingYesEngines({
         'currency',
         'Nothing says in which currency this amount is, so it is counted as a number. Leave this empty.',
       );
-    if (amount?.currencyFieldId && !currency)
+    if (!currency && (amount?.currencyFieldId || measure === 'total'))
       return wrong('currency', 'Each record says its currency. Choose one.');
+    const daysBack = said('daysBack') || '0';
+    if (!/^\d{1,3}$/u.test(daysBack) || Number(daysBack) > 366)
+      return wrong('daysBack', 'Days back are a whole number up to 366.');
+    if (Number(daysBack) && !goods)
+      return wrong(
+        'daysBack',
+        'Only what moves goods has a day of its own. Leave this empty.',
+      );
     const fields = said('fields').split(',').filter(Boolean);
     const known = mayFill.filter(({ id }) => fields.includes(id));
     if (known.length !== fields.length)
@@ -370,16 +420,17 @@ export function standingYesEngines({
     return {
       terms: {
         most_count: Number(howMany),
-        measure: amount ? 'field' : 'none',
+        measure,
+        ...(measure !== 'none' && { most_one: one!, most_day: day! }),
+        ...(measure !== 'none' && !goods && currency && { currency }),
         ...(amount && {
           measure_field: amount.fieldId,
-          most_one: one!,
-          most_day: day!,
-          ...(currency && { currency }),
           ...(amount.currencyFieldId && {
             currency_field: amount.currencyFieldId,
           }),
         }),
+        ...(goods && { unit, unit_scale: QUANTITY_SCALE }),
+        ...(Number(daysBack) && { days_back: Number(daysBack) }),
         ...(said('lastDay') && { last_day: said('lastDay') }),
         ...(leaves && { untouched_field: leaves.fieldId }),
         fields,
@@ -430,25 +481,31 @@ export function standingYesEngines({
             (await judge(view, company, [picked.act.actId], true))[0]
               ?.fields) ||
           [];
-        // A price or a rate that is billed by is an amount as well, and no currency
-        // stands beside it: a program fills it in only where it is what is counted.
+        // A price or a rate that is billed by is an amount as well, in the currency of
+        // the field or in none: a program fills it in only where it is what is counted.
         const chosen = picked && {
           ...picked,
           act: {
             ...picked.act,
             amounts: [
               ...picked.act.amounts,
-              ...mayFill.flatMap(({ amount, id, label }) =>
+              ...mayFill.flatMap(({ amount, currency, id, label }) =>
                 amount &&
                 !picked.act.amounts.some(({ fieldId }) => fieldId === id)
-                  ? [{ fieldId: id, label }]
+                  ? [
+                      {
+                        fieldId: id,
+                        label,
+                        ...(currency && { currencyCode: currency }),
+                      },
+                    ]
                   : [],
               ),
             ],
           },
         };
         const filledIn = chosen
-          ? termsOf(chosen.act, mayFill, given)
+          ? termsOf(chosen.act, mayFill, chosen.offer.units ?? [], given)
           : { at: 'what', says: 'Choose the program and what it may do.' };
         if (!filled || !chosen || 'says' in filledIn)
           return {
@@ -467,6 +524,10 @@ export function standingYesEngines({
                 label,
               })),
               currency: CURRENCIES.map((id) => ({ id, label: id })),
+              unit: (chosen?.offer.units ?? []).map((id) => ({
+                id,
+                label: id,
+              })),
               fields: mayFill
                 .filter(({ amount, id }) => !amount || id === given.amount)
                 .map((one) => ({ id: one.id, label: withUse(one) })),
@@ -480,12 +541,11 @@ export function standingYesEngines({
           };
         const { reads, terms } = filledIn;
         const { act, asker, offer } = chosen;
-        const money = (value: number) =>
-          `${terms.currency ? `${terms.currency} ` : ''}${hundredths(value)}`;
+        const some = (value: number) => saidOfTerms(value, terms);
         const upTo =
           terms.most_one === undefined
             ? `${String(terms.most_count)} a day`
-            : `${money(terms.most_one)} each, ${money(terms.most_day!)} and ${String(terms.most_count)} a day`;
+            : `${some(terms.most_one)} each, ${some(terms.most_day!)} and ${String(terms.most_count)} a day`;
         return {
           kind: 'review',
           parts: [
@@ -495,7 +555,15 @@ export function standingYesEngines({
                 'What it does by itself',
                 `${offer.called}, on ${offer.on_type}`,
               ],
-              ['Up to', upTo.trim()],
+              ['Up to', upTo],
+              [
+                'It may be dated',
+                terms.measure !== 'quantity'
+                  ? undefined
+                  : terms.days_back
+                    ? `Today, or up to ${String(terms.days_back)} days back`
+                    : 'Today only',
+              ],
               ['It fills in only', reads.fields],
               ['What that sets off', offer.opens],
               ['It gives as a reason', reads.reason],
@@ -516,6 +584,17 @@ export function standingYesEngines({
               ...(terms.measure === 'none' && act.amounts.length
                 ? ['No amount is counted here.']
                 : []),
+              ...(terms.measure === 'quantity'
+                ? [
+                    'Every piece of stock it moves is counted, in or out. What the goods cost is booked with them as today, and only the quantity is counted.',
+                  ]
+                : []),
+              ...(terms.measure === 'total'
+                ? [
+                    'What the lines come to that it makes is counted. It is a draft: a person issues it.',
+                  ]
+                : []),
+              ...(offer.beside ? [offer.beside] : []),
               'A limit for one does not stop many small ones; only the sum of the day does.',
               ...(terms.measure === 'field' && act.kind !== 'make'
                 ? [

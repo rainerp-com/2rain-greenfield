@@ -47,7 +47,14 @@ export interface StandingAuthoritySummary {
   readonly allowed: readonly StandingAuthorityEntry[];
   readonly state: 'prepared' | 'live' | 'suspended' | 'ended';
   readonly stopReason:
-    'owner' | 'replaced' | 'account' | 'seat' | 'company' | 'right' | null;
+    | 'owner'
+    | 'replaced'
+    | 'account'
+    | 'seat'
+    | 'company'
+    | 'right'
+    | 'act'
+    | null;
 }
 
 /** An owner's own calls; SQL decides whether the caller is one. */

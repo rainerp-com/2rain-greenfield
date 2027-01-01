@@ -101,6 +101,9 @@ export interface ComposedApplicationServerOptions {
   /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
   readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documentDemoScanner?: true;
+  /** STANDING-YES-1: the migrations of an older version, for a test of what an
+   * update finds. `main.ts` never passes it. */
+  readonly migrationsDirectory?: string;
   /** MAIL-1: a test's own app at Microsoft. `main.ts` never passes one, so the
    * way to Outlook and back is closed. */
   readonly outlookApp?: {
@@ -658,6 +661,7 @@ export async function openComposedApplicationRuntime(
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
+    | 'migrationsDirectory'
     | 'outlookApp'
     | 'stagedScanner'
     | 'workflowScheduler'
@@ -722,8 +726,9 @@ export async function openComposedApplicationRuntime(
     ...(options.workflowScheduler
       ? { localDemoWorkflowApprovals: true as const }
       : {}),
-    migrationsDirectory: new URL('../../../db/migrations/', import.meta.url)
-      .pathname,
+    migrationsDirectory:
+      options.migrationsDirectory ??
+      new URL('../../../db/migrations/', import.meta.url).pathname,
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
     ...(options.rollbackReleaseRoot !== undefined
@@ -772,6 +777,7 @@ export async function openCustomizeService(
     | 'databaseUrl'
     | 'tenantSlug'
     | 'draftingProvider'
+    | 'migrationsDirectory'
     | 'starters'
   > & {
     /** CHAT-BLOCK-1: which sources this server's pages show by their form. */
@@ -851,8 +857,9 @@ export async function openCustomizeService(
           'utf8',
         ),
       ) as readonly StarterDefinition[]),
-    migrationsDirectory: new URL('../../../db/migrations/', import.meta.url)
-      .pathname,
+    migrationsDirectory:
+      options.migrationsDirectory ??
+      new URL('../../../db/migrations/', import.meta.url).pathname,
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
     tenantSlug: options.tenantSlug ?? 'local-composed-application',

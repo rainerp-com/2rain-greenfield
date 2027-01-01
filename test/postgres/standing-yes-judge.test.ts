@@ -7,7 +7,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { standingActs } from '../../packages/canonical-model/src/standing-acts.js';
+import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   loadMigrations,
   runMigrations,
@@ -16,6 +18,21 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { FINISHED, UNDONE } from '../helpers/finish-designs.js';
+import { ownEquipmentDesign } from '../helpers/own-equipment-world.js';
+import {
+  AGAIN,
+  ARRIVAL,
+  SENT,
+  withGoodsBack,
+  withOrderingFor,
+} from '../helpers/part-for-record-designs.js';
+import {
+  BILL,
+  JOB,
+  timeBillingAuthored,
+} from '../helpers/time-billing-fixture.js';
+import { TIME } from '../helpers/time-billing-world.js';
 import {
   CLOSES,
   designOf,
@@ -32,6 +49,7 @@ import {
 
 const AGREE = zarfAct('action_agree');
 const J = JSON.stringify;
+const NS = 'northstar.app';
 const LEVY = 'northstar.app:entity.custom_levy';
 const RAISE = 'northstar.app:operation.custom_zarf_levy_generate';
 const LEVY_TYPE = [
@@ -609,6 +627,198 @@ test(
               assert.match(String(await opens(more, RAISE)), words, section);
               assert.notEqual(await changed(more, RAISE, [], was), null);
             }
+          },
+        );
+
+        await t.test(
+          'goods, slips and drafts of bills: which of them, what they set off, and what closes one',
+          async () => {
+            const read = (authored: unknown) =>
+              normalizeApplicationPackage(authored as never) as unknown as Row;
+            const actOf = (design: Row, id: string) =>
+              (design.operations as Row[]).find(
+                ({ operationId }) => operationId === id,
+              ) as Row & { documentPosting: Row & { state: Row } };
+            const put = (design: Row, id: string, more: Row): Row => ({
+              ...design,
+              operations: (design.operations as Row[]).map((one) =>
+                one.operationId === id
+                  ? {
+                      ...one,
+                      documentPosting: {
+                        ...(one.documentPosting as Row),
+                        ...more,
+                      },
+                    }
+                  : one,
+              ),
+            });
+            const judged = async (design: Row, act: string) => {
+              const [row] = (
+                await pool.query<{ type: string }>(
+                  'SELECT on_type AS type FROM north_star_internal.standing_act_of($1::jsonb,$2)',
+                  [J(design), act],
+                )
+              ).rows;
+              return never(design, act, row!.type);
+            };
+
+            // A business that makes things: goods in and a slip, and what stays a person's.
+            const making = read(ownEquipmentDesign().design);
+            const RECEIVE = `${NS}:operation.${ARRIVAL}_action_receive_stock`;
+            const FINISH = `${NS}:operation.${FINISHED}_action_receive_stock`;
+            const UNDO = `${NS}:operation.${UNDONE}_action_move_goods`;
+            const STOCK = deriveLineStockIds(`${NS}:entity.${JOB}_lines`);
+            for (const act of [
+              RECEIVE,
+              STOCK.takeOperationId,
+              STOCK.issueOperationId,
+            ])
+              assert.equal(await judged(making, act), null, act);
+            assert.ok(actOf(making, FINISH).documentPosting.gathers);
+            for (const [act, words] of [
+              [FINISH, /always a person’s/u],
+              // What takes finished goods out again carries their cost as well.
+              [UNDO, /^finished goods, and what takes them back/u],
+              [STOCK.returnOperationId, /always a person’s/u],
+              [`${NS}:operation.stock_count_post`, /always a person’s/u],
+              [
+                `${NS}:operation.custom_visit_equipment_move_stock`,
+                /always a person’s/u,
+              ],
+            ] as const)
+              assert.match(String(await judged(making, act)), words, act);
+            // The form offers none of them as goods either.
+            const drawn = standingActs(making).map(({ actId }) => actId);
+            assert.ok(drawn.includes(RECEIVE) && !drawn.includes(FINISH));
+            // A word that nobody has looked at, inside of how it posts.
+            assert.match(
+              String(
+                await judged(put(making, RECEIVE, { besides: {} }), RECEIVE),
+              ),
+              /does more with goods/u,
+            );
+            // And one inside of how a slip is made.
+            const slipping = (more: Row): Row => ({
+              ...making,
+              operations: (making.operations as Row[]).map((one) =>
+                one.operationId === STOCK.takeOperationId
+                  ? {
+                      ...one,
+                      lineStock: { ...(one.lineStock as Row), ...more },
+                    }
+                  : one,
+              ),
+            });
+            const { host } = (
+              actOf(making, STOCK.takeOperationId) as unknown as {
+                lineStock: { host: Row };
+              }
+            ).lineStock;
+            for (const more of [
+              { besides: true },
+              { host: { ...host, besides: true } },
+            ])
+              assert.match(
+                String(await judged(slipping(more), STOCK.takeOperationId)),
+                /does more than make a slip/u,
+              );
+            // What an arrival takes a record out of is told, and so is a slip that is made.
+            const starts = (design: Row, trigger: Row) =>
+              withPart(design, 'workflows', { workflowId: 'starts', trigger });
+            const { from } = actOf(making, RECEIVE).documentPosting.state;
+            const seen = withPart(making, 'outsideViews', { stateIds: [from] });
+            assert.match(
+              String(await opens(seen, RECEIVE)),
+              /the stage it takes a record out of: what people outside see/u,
+            );
+            const slips = starts(making, { recordTypeId: STOCK.slipEntityId });
+            assert.match(
+              String(await opens(slips, STOCK.takeOperationId)),
+              /a workflow starts when one is made/u,
+            );
+
+            // Goods that go back to a supplier, and come in again.
+            const back = read(withGoodsBack(withOrderingFor()));
+            for (const act of [
+              RECEIVE,
+              `${NS}:operation.${SENT}_action_move_goods`,
+              `${NS}:operation.${AGAIN}_action_move_goods`,
+            ])
+              assert.equal(await judged(back, act), null, act);
+
+            // Hours and lines on the draft of a bill.
+            const billing = read(timeBillingAuthored().authored);
+            const HOURS = `${NS}:operation.${TIME(JOB)}`;
+            const LINES = `${NS}:operation.${JOB}_customer_bill_generate`;
+            for (const act of [HOURS, LINES]) {
+              assert.equal(await judged(billing, act), null, act);
+              const was = await contract(billing, act, []);
+              for (const type of [BILL, `${BILL}_lines`]) {
+                const listens = starts(billing, {
+                  recordTypeId: `${NS}:entity.${type}`,
+                });
+                assert.equal(await judged(listens, act), null);
+                assert.match(
+                  String(await opens(listens, act)),
+                  /a workflow starts when one is made/u,
+                  type,
+                );
+                // Added after the signature it ends the yes, and says so.
+                assert.match(
+                  String(await changed(listens, act, [], was)),
+                  /a workflow starts when one is made/u,
+                );
+                assert.match(
+                  String(
+                    await judged(
+                      withPart(
+                        withPart(billing, 'recordFollowers', {
+                          operationId: `${NS}:operation.custom_vorpal_make`,
+                        }),
+                        'documentGenerations',
+                        {
+                          operationId: `${NS}:operation.custom_vorpal_make`,
+                          sourceEntityId: `${NS}:entity.${type}`,
+                          target: { kind: 'create', entityId: LEVY },
+                        },
+                      ),
+                      act,
+                    ),
+                  ),
+                  /another record follows this one/u,
+                );
+              }
+            }
+            const button = (
+              change: (row: Row & { target: Row }) => Row,
+            ): Row => ({
+              ...billing,
+              documentGenerations: (billing.documentGenerations as Row[]).map(
+                (one) =>
+                  one.operationId === LINES ? change(one as never) : one,
+              ),
+            });
+            for (const closed of [
+              button((one) => ({
+                ...one,
+                target: { ...one.target, besides: true },
+              })),
+              button((one) => ({
+                ...one,
+                target: {
+                  ...one.target,
+                  lines: { ...(one.target.lines as Row), eachCustomer: true },
+                },
+              })),
+              button((one) => ({ ...one, rules: { upTo: [] } })),
+              // Nobody needs it here: it works beside a share, and that is closed.
+              button((one) => ({ ...one, rules: { deposit: {} } })),
+            ])
+              assert.match(
+                String(await judged(closed, LINES)),
+                /does more than put the lines of one record on one draft/u,
+              );
           },
         );
 

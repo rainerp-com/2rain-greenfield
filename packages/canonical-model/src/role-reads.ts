@@ -437,12 +437,18 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   progressMeasures: 'a count of what is done',
   quantityEntries: 'a measured amount',
   queries: 'the search for records',
+  readyBefore: 'what has to be done before an action',
+  rowRules: 'a rule that goes by the rows of a list',
   resolvedValues: 'a price or value looked up on another record',
   stateMachines: 'an action, its condition or its approval',
   placePlans: 'the order and times of work at a place',
   stepDeadlines: 'the day a stage must be done by',
   workflows: 'an automatic step',
 };
+
+/** What an owner calls the parts one section of a design holds. */
+export const partWords = (section: string): string =>
+  PART_WORDS[section] ?? 'another part of the application';
 
 interface Mention {
   readonly path: string;
@@ -474,7 +480,8 @@ function mentions(definition: unknown, ids: ReadonlySet<string>): Mention[] {
       }
   };
   for (const [section, value] of Object.entries(definition)) {
-    if (section === 'roleReads') continue;
+    // PARTS-1: what is not there is shown to nobody.
+    if (section === 'roleReads' || section === 'partsAway') continue;
     if (Array.isArray(value)) {
       for (const row of value)
         if (!isObject(row)) walk(row, `${section}[]`, section, {});
@@ -733,7 +740,7 @@ function partName(
     ? labels(definition, 'entities', 'entityId').get(String(entityId))
     : undefined;
   return [
-    PART_WORDS[section] ?? 'another part of the application',
+    partWords(section),
     typeof own === 'string' ? `(“${own}”)` : type ? `of ${type}` : '',
   ]
     .filter(Boolean)

@@ -1,3 +1,4 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import type { ListFilesGateway } from './list-files.js';
@@ -2845,8 +2846,8 @@ export async function ensurePersistedRelease(
 /** Structural parity for the registered business operations independent of
  * the acting person's permissions. The gateways still decide every request. */
 export function assertAgentOperationsPlannable(release: ParsedRelease): void {
-  const definition = parseNormalizedApplicationPackageJson(
-    release.normalizedDefinitionBytes,
+  const definition = designInUse(
+    parseNormalizedApplicationPackageJson(release.normalizedDefinitionBytes),
   );
   // BOOKS-PARTS-1: what no page of the company has is not in its release.
   const payload = (family: string) =>

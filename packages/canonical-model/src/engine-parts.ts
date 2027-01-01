@@ -14,8 +14,13 @@
  * what is of a part and not placed is not in the company's release at all
  * (`placed-things.ts`). What no part names is offered as before. No reader knows
  * a part by name.
+ *
+ * PARTS-1: a box and an answer are the other way round. They are there from the
+ * start, so the design says which are AWAY (`parts-away.ts`): one that is forgotten
+ * there is a box too many, which everybody sees, and never one that is lost.
  */
 import { compareCodeUnits } from './diagnostics.js';
+import type { PartFill } from './parts-away-schema.js';
 
 const PART_ID =
   /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:part\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u;
@@ -36,6 +41,15 @@ export interface EnginePart {
   readonly pages?: (design: unknown) => readonly string[];
   /** Statements shown on the page of a record: the IDs of their queries. */
   readonly statements?: (design: unknown) => readonly string[];
+  /** PARTS-1: boxes of record types of this design, ours and a company's own, that
+   * are there only with it: fields and links. Found by what the engine reads
+   * ("each field that holds the unit of a stocked thing"), never by a type. What
+   * the program writes for a field while the part is away is its `fill`. */
+  readonly boxes?: (design: unknown) => readonly PartBox[];
+  /** Answers of a list of choices that are there only with it. */
+  readonly choices?: (
+    design: unknown,
+  ) => readonly { readonly fieldId: string; readonly optionId: string }[];
   /** Acts of ANOTHER part it cannot begin without: placed with it where they
    * stand nowhere yet, said before the yes, and left when it is taken off. */
   readonly needs?: readonly string[];
@@ -56,6 +70,10 @@ export interface EnginePart {
         readonly due?: string;
       };
 }
+
+export type PartBox =
+  | { readonly fieldId: string; readonly fill?: PartFill }
+  | { readonly relationId: string };
 
 const parts = new Map<string, EnginePart>();
 const whole = (text: string) => /^\S.*[.!?]$/su.test(text);
@@ -78,7 +96,11 @@ export function registerEnginePart(part: EnginePart): EnginePart {
         ? 'names a thing that is of a part already'
         : part.needs?.some((one) => mine.includes(one))
           ? 'needs what is its own'
-          : !mine.length && !part.pages && !part.statements
+          : !mine.length &&
+              !part.pages &&
+              !part.statements &&
+              !part.boxes &&
+              !part.choices
             ? 'has nothing in it'
             : !part.label.trim() ||
                 !part.takenOff.length ||

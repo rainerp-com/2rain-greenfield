@@ -377,8 +377,10 @@ and, since DAILY-STEP, the items a run listed: one record and one step each.
   it is true. The setting decides nothing for the owner: whether work runs by itself, and
   which, is still the owner's to say.
 
-**A person's yes.** No confirmation token is signed for work with nobody present, and no
-approval grant names a robot. What a run submits for approval is requested by its
+**A person's yes.** No confirmation token is signed for work with nobody present. An
+approval grant names a robot in one case: as who carries out one act that an owner signed
+for beforehand (STANDING-YES-1). It names that use and the owner who answers for it, and
+never says that somebody confirmed it. What a run submits for approval is requested by its
 holder, so the holder cannot approve it.
 
 **Why not a workflow trigger.** A workflow's authority is captured at activation and
@@ -398,7 +400,7 @@ Generate charges of a record type whose release says `prepared`
 (`bindings.drafts.prepared`), in its authority's one company, while the authority is live
 and lists that operation. It drafts and posts nothing. No approving person is recorded.
 Every other operation a person confirms stays refused for a run: issue, void, a price, a
-stock movement and a booking. `billing_has_grant` answers for a run with the holder's
+stock movement and a booking, but for one act under such a standing yes. `billing_has_grant` answers for a run with the holder's
 live rights, cut to the signed list and the company. A run renews only drafts that a run
 made and nobody touched. This opens nothing in the signed-in application: sign-in item 1
 is still open, so the host refuses there, and only the local demo may start it.
@@ -1289,5 +1291,11 @@ confirmed it.
 **Stop.** One press ends one, or all of a company; an act under way ends whole. Starting again
 is a signature.
 
-Built for changing a record and making one, and closed in a signed-in store (`aloneRecords`).
-Stock, bookings, sending, the books and paying each have a word of their own and are not built.
+**Stock and drafts.** Goods are counted by every piece that the act moves, in one unit, on the
+day of the company or as many days back as was signed; a draft by the lines that it makes. A
+stock document names the use of the yes and the owner who answers for it; each right is asked
+for the owner of today, for this act alone.
+
+Built for changing a record and making one (`aloneRecords`), and for goods, slips and drafts of
+bills (`aloneStock`); each is closed in a signed-in store. Bookings, sending, the books and
+paying each have a word of their own and are not built.

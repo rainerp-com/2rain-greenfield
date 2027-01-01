@@ -107,8 +107,8 @@ Ruling 6, and from the notes: a repeating bill that goes out unchanged, erasing,
 | `becomeEquipment`, `backToStock` | yes | yes | a derived key | total | both | the other one, at cost less wear | slice 4 |
 | `postBankLine`, `recognizeOverTime`, `reverseRecognized` | yes; about a company | yes | the operation it runs | total | money | undo the match; the other of the two | slice 4: the terms name company and accounts; nothing to bound, not signed |
 | `disposeOfAsset` | yes; about a company | yes | the operation it runs | total | money | nothing | **never** |
-| `changeLink` | yes | yes | the operation it runs | none | design, and so for rights | its own undo | slice 3 |
-| `fillLines` | yes | yes | the operation it runs | field: what the lines come to | design | its own undo | slice 3 |
+| `changeLink` | yes | yes | the operation it runs | none | design, and so for rights | its own undo | not in these slices: a link can decide who sees a record and what is billed |
+| `fillLines` | yes | yes | the operation it runs | field: what the lines come to | design | its own undo | not in these slices: nothing says in one place what they come to |
 | `markSent`, `takeBackSent` | yes | yes | the operation it runs | | no | the other of the two | **never**: code would say for a person what they did |
 | `emailPaper`, `sendReminder` | yes | the email is queued whole; it goes later | the operation it runs | receivers | no | cannot be | slice 3b |
 | `settle` for one document | slice 4 | yes | a derived key | total | money | take the payment off | slice 4 |
