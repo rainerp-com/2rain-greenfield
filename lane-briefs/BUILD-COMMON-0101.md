@@ -8,5 +8,6 @@
 - The record in `docs/execution/packets/`, at most 60 lines: the first six for the owner in plain words with one example, what people who work today notice, then the facts, each new function with who may call it.
 - Push after every part, to your own branch alone, never with force. No pull request, no run on GitHub, no advisor tool, no other agents. Invented names only, the repository is public. Never write that something is so that you did not run. Never end your turn while something still runs. The last commit is `CODE FINAL <NAME>` or `STOPPED <NAME>: <plain reason>`.
 
-## Added 1 January 00:14Z: batch 307
-`packet/BATCH-307` at 67912e75b1 has two reds from its own join that are being cured there. They are not yours: do not cure them, name them in the record. Where your order merges 307, merge that commit as it says; **before your last commit fetch `packet/BATCH-307` again and merge its tip if it moved.** Never rebase.
+## Added 1 January 00:17Z: batch 307, and building before you say you are done
+- **Batch 307 is 9979f109cc on `packet/BATCH-307-cure`.** 67912e75b1 does not build (`interface Choice` in `workflow-roles.ts` was not exported). If you merged that one, merge 9979f109cc on top; do not cure it yourself. Other reds of 307's own join are not yours: name them in the record. **Before your last commit fetch `packet/BATCH-307` again and merge its tip if it moved.** Never rebase.
+- **Agreement `desk-build-before-ready`:** before `CODE FINAL`, `JOINED` or `MUSTS DONE`, `pnpm build` and `pnpm typecheck` pass **on exactly that commit**, in your own machine; the record says so, with the commit.
