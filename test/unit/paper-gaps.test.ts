@@ -309,6 +309,14 @@ test('a choice offered by another block must agree across the forms of a design'
     { id: 'f', label: 'Fish' },
     { id: 'w', label: 'Worm' },
   ];
+  // The value, including its case, orders choices the same way on every server.
+  assert.deepEqual(
+    offeredChoicesOf([line(fish, { ...worm, value: 'W' })], bait),
+    [
+      { id: 'W', label: 'Worm' },
+      { id: 'f', label: 'Fish' },
+    ],
+  );
   assert.deepEqual(offeredChoicesOf([], bait), []);
   assert.deepEqual(offeredChoicesOf([form], grade), []);
   assert.deepEqual(offeredChoicesOf([line()], bait), []);

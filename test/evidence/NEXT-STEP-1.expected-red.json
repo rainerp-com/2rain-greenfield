@@ -6,8 +6,8 @@
       "name": "next-step-ending-marked",
       "claim": "A move that only ends or cancels a record is not marked while anything else can be done there.",
       "file": "apps/web/src/component-registry.ts",
-      "original": "      transition.ends\n",
-      "replacement": "      transition.ends === undefined && false\n",
+      "original": "!visibleTransition(context, command) || transition.ends)",
+      "replacement": "!visibleTransition(context, command) || (transition.ends === undefined && false))",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"]
       },

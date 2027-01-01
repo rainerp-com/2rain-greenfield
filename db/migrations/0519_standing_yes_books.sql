@@ -60,7 +60,8 @@ DECLARE catalog jsonb; target jsonb; col text; said text; BEGIN
     col,target->>'physicalTableName',target#>>'{recordIdentity,column}',target#>>'{legalEntity,column}',target#>>'{archive,archivedAtColumn}')
     INTO STRICT said USING t,e,record,company;
   RETURN said;
-EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'standingYes.otherCompany'; END $$;
+-- A different company's row gives the same answer as a missing record.
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'standing.otherRecord'; END $$;
 
 -- The operation by which an act of an engine writes into the books, on the one type of the design that has it; any
 -- other act is its own operation. These four are the acts whose engines were read: three are one entry on one record, under

@@ -258,7 +258,7 @@ test(
                 `UPDATE ${table} SET legal_entity_id=gen_random_uuid() WHERE ${key}=$1`,
                 [id],
               ),
-              /standingYes\.otherCompany/u,
+              /standing\.otherRecord/u,
               `the ${part} belonged to another company`,
             );
           // Another company's open bill may have this ID. Only our paid bill counts.

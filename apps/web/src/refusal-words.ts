@@ -1909,6 +1909,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Somebody else can approve too, so that person has to confirm this rule.',
   'erasing.unavailable':
     'This is not there any more, or you may not read it. Look again.',
+  'standingYes.otherCompany':
+    'This approval covers one company. Check that each record belongs to that company.',
   'standingYes.closed':
     'Letting a program act by itself is not open yet. Nothing was written down.',
   'standingYes.crosses':
