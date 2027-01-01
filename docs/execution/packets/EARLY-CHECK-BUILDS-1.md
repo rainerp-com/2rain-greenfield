@@ -22,7 +22,7 @@ Branch `packet/EARLY-CHECK-BUILDS-1`, from `packet/BATCH-307` b8caa12979. Critic
 On this machine, 0 failed unless said:
 - `pnpm build` by the new script: green, and the built server is there. Eslint, prettier, `regen-shared --check`.
 - The architecture tests that read the workflows or the scripts: `evidence-on-demand` 10 (its pins name the new job, its checkout and its input), `ci-tiers` 20, `ci-checkout` 12, `broken-build-stop` 3, `main-push` 8, `pr-narrow-reuse` 34, `pr-records-reuse` 19, `proven-reuse` 15, `type-check-parts` 1, `test-reachability` 27, `repository-hygiene` 13 of 14 (the one wants a real Docker, as in every record before).
-- **Still running when this was written:** `preflight`.
+- `preflight.test` 11.
 
 ## Not shown yet
 That GitHub turns red for a commit that does not build: asked of the desk, with 67912e75b1, which did not build (a type that was not exported), and a commit that does.
