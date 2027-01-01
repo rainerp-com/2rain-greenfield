@@ -566,6 +566,20 @@ test('a part for one company keeps its boxes in the release and its exact finish
     ...placed,
     partsAway: [{ ...entry, ...more }],
   });
+  const reversed = [...entry.boxes].reverse();
+  assert.equal(
+    partsAwayProblem(changed({ boxes: reversed }), () => undefined),
+    null,
+    'the same boxes in release order were refused',
+  );
+  assert.match(
+    partsAwayProblem(
+      changed({ boxes: [...reversed, reversed[0]!] }),
+      () => undefined,
+    )?.rule ?? '',
+    /differs from/u,
+    'the same box was allowed twice',
+  );
   assert.throws(() => said(changed({ stops: [] })), /CANON_SCHEMA_INVALID/u);
   assert.match(
     partsAwayProblem(changed({ finishes: [create] }), () => undefined)?.rule ??
@@ -886,5 +900,42 @@ test('an owned company box cannot feed or be set by a calculation', () => {
   assert.match(
     partsAwayProblem(without(applied.authored as Row, part), ask)?.rule ?? '',
     /still needs this company box/u,
+  );
+});
+
+test('a release accepts an engine whose boxes were declared in the other order', () => {
+  const engine = registerEnginePart({
+    ...kitePart('Packing', {
+      boxes: () => [
+        { fieldId: box('weight'), fill: fixed('1') },
+        { fieldId: box('care') },
+      ],
+    }),
+    width: 'company',
+  });
+  const placed = without(design, engine);
+  const entry = placed.partsAway[0]!;
+  const reordered = {
+    ...placed,
+    partsAway: [{ ...entry, boxes: [...entry.boxes].reverse() }],
+  };
+  assert.equal(compiled(placed).releaseRoot, compiled(reordered).releaseRoot);
+  const changed = {
+    ...placed,
+    partsAway: [
+      {
+        ...entry,
+        boxes: entry.boxes.map((one) =>
+          'fieldId' in one && one.fieldId === box('weight')
+            ? { ...one, fill: fixed('3') }
+            : one,
+        ),
+      },
+    ],
+  };
+  assert.match(
+    said(changed),
+    /differs from what its engine offers/u,
+    'a reordered declaration changed the fixed value',
   );
 });

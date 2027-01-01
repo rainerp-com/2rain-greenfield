@@ -3,6 +3,7 @@
  * design. The database reads it there, so no caller can supply a second list
  * of acts, grant a finishing act, or change what a box is filled with.
  */
+import { orderedPart } from './part-order.js';
 import { canonicalize } from './canonicalize.js';
 import { enginePart, type EnginePart } from './engine-parts.js';
 import { engineSourceIndex } from './engine-sources.js';
@@ -97,7 +98,8 @@ export function statementProblem(
     if (!known.has(part)) known.set(part, describe(design, part));
     return known.get(part)!;
   };
-  for (const entry of all) {
+  for (const written of all) {
+    const entry = orderedPart(written);
     const { partId, label, boxes, width = 'design' } = entry;
     const part = enginePart(partId);
     const beyond = Object.keys(entry).some(
@@ -122,8 +124,9 @@ export function statementProblem(
           .some((box) => box.and !== undefined || box.or !== undefined)
       )
         continue;
-      const expected =
-        entry.width === 'design' ? { ...of(part), width } : of(part);
+      const expected = orderedPart(
+        entry.width === 'design' ? { ...of(part), width } : of(part),
+      );
       if (canonicalize(entry) !== canonicalize(expected))
         return refuse('what it includes differs from what its engine offers');
       const seen = new Set<string>();

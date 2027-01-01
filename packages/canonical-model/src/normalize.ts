@@ -1,3 +1,4 @@
+import { orderedPart } from './part-order.js';
 import { engineSourceIndex } from './engine-sources.js';
 import { erasingPartKey } from './erasing-schema.js';
 import { linesEditedBy } from './own-lines.js';
@@ -757,18 +758,7 @@ function normalizeParsed(
       authored.partsAway?.length && {
         partsAway: [...authored.partsAway]
           .sort((left, right) => compareCodeUnits(left.partId, right.partId))
-          .map((part) => ({
-            ...part,
-            boxes: [...part.boxes].sort((left, right) =>
-              compareCodeUnits(
-                'fieldId' in left ? left.fieldId : left.relationId,
-                'fieldId' in right ? right.fieldId : right.relationId,
-              ),
-            ),
-            choices: [...part.choices].sort((left, right) =>
-              compareCodeUnits(left.optionId, right.optionId),
-            ),
-          })),
+          .map(orderedPart),
       }),
     // BOOKS-START-1: emitted only when declared, so omission keeps every byte.
     // Questions, rows and steps stand in the company's own order.

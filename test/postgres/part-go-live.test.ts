@@ -27,6 +27,33 @@ import {
   TIDEWATER,
 } from '../helpers/part-rows-world.js';
 
+// Start from an empty company. This single choice stands on its own, so
+// either a premature start or an invented approval is caught at its source.
+test(
+  'a new company begins only the parts its owner named',
+  { timeout: 600_000 },
+  () =>
+    partsWorld('part-first-choice', async (w) => {
+      assert.deepEqual(
+        await w.written(),
+        [],
+        'a new company was given a part before its owner chose one',
+      );
+      await w.goLive({
+        parts: [lending()],
+        change: nameCompanies(LENDING, { [TIDEWATER]: 'begun' }),
+      });
+      assert.deepEqual(
+        (await w.written()).toSorted(),
+        [
+          `Harbour ${LENDING} ending goLive`,
+          `Tidewater ${LENDING} begun goLive`,
+        ],
+        'the switch began a part in a company outside the approval',
+      );
+    }),
+);
+
 test('a go-live and the parts of a company', { timeout: 600_000 }, (t) =>
   partsWorld('part-go-live', async (w) => {
     assert.deepEqual(
