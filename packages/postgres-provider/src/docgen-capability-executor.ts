@@ -1480,6 +1480,9 @@ function docgenExecutor(
             capabilityResult: {
               raised: made.map((x) => x.recordId),
               left: 0,
+              // NEXT-STEP-1: how many notes only name what was made: nobody
+              // has to read them who stands on that record.
+              namesMade: 1,
               notes: [
                 `Raised ${raisedNumber(result.readBack)}.`,
                 ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),

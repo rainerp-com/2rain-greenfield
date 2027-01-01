@@ -504,6 +504,7 @@ import {
 import { compilePresentation } from '../../canonical-model/src/surface-presentation.js';
 import {
   PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_NEXT_SURFACE_READER,
   PRESENTATION_PAGE_SURFACE_READER,
   PRESENTATION_READER,
 } from '../../canonical-model/src/surface-presentation-schema.js';
@@ -3161,6 +3162,23 @@ function surfaceManifestPayload(
         surface.presentation,
     )
       ? PRESENTATION_PAGE_SURFACE_READER
+      : 0,
+    // NEXT-STEP-1: an older reader would offer another button as the next one.
+    original.surfaces.some((surface) => {
+      const look = (
+        surface as {
+          presentation?: {
+            nextSteps?: unknown;
+            buttons?: readonly { goesTo?: unknown }[];
+          };
+        }
+      ).presentation;
+      return (
+        look?.nextSteps !== undefined ||
+        look?.buttons?.some((one) => one.goesTo !== undefined)
+      );
+    })
+      ? PRESENTATION_NEXT_SURFACE_READER
       : 0,
     // X6 W5: an older reader would compare the operand as a literal value.
     original.surfaces.some((surface) =>

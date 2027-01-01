@@ -41,6 +41,8 @@ export async function signedInOwnerOf(f: BrowserStaffFixture) {
   let asked = false;
   return {
     visit,
+    /** The session of now, for a browser that is this person's. */
+    handle: () => handle,
     owner,
     /** After a change of rights or a new version the person signs in anew. */
     signInAgain: async () => {

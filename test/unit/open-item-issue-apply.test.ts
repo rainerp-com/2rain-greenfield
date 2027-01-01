@@ -63,6 +63,7 @@ import {
   type Authored,
 } from '../helpers/open-item-fixture.js';
 import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
+import { sourceStateFieldId } from '../../packages/postgres-provider/src/docgen-bill.js';
 import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
 
 const bound = (authored: Authored) => {
@@ -1179,4 +1180,32 @@ test('only verified applied rows carry the application they would release', () =
     ),
     null,
   );
+});
+
+// NEXT-STEP-1: a button that is offered in some stages alone asks for the stage
+// field of its record. Nobody moves an open item by hand, so no ordinary move
+// names that field; the engine's own moves do.
+test('the stage of a type that an engine alone moves is found for a button on it', () => {
+  const { authored, bindings } = openItemAuthored({ posting: true });
+  const compiled = compileOpenItems(authored, bindings);
+  assert.equal(compiled.status, 'compiled');
+  if (compiled.status !== 'compiled') return;
+  const payload = projectionPayload<{ operations: Authored[] }>(
+    compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const ownMoves = parsePinnedOperationCatalog(payload).filter(
+    ({ effect }) =>
+      effect.kind === 'transitionStateEffect' &&
+      effect.entity.targetId === NOTE,
+  );
+  assert.deepEqual(ownMoves, [], 'this type has no move of its own');
+  const issue = bound(authored).operations.get(ISSUE_NOTE);
+  assert.ok(isOpenItemIssue(issue));
+  assert.equal(
+    sourceStateFieldId(payload, NOTE),
+    issue.item.stateFieldId,
+    'the stage of an open item was not found',
+  );
+  assert.equal(sourceStateFieldId(payload, `${NOTE}_nobody_made`), undefined);
 });
