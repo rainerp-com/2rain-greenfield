@@ -101,6 +101,11 @@
           "file": "test/postgres/paid-amount-credits.test.ts",
           "name": "the payment and the bill keep their own lines",
           "expected": "a payment without lines lost its namesake bill"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit of a line of another bill",
+          "expected": "a credit of another bill let one payment carry two records"
         }
       ]
     },
