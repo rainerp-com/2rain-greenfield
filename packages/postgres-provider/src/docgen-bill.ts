@@ -1121,7 +1121,7 @@ export async function executeBill(
         client,
         storage,
         toldCredits,
-        tenantScope,
+        { ...tenantScope, company },
         supplied.flatMap((row) => row.credits),
       );
       /** Source line -> a claim on it that is more than its slip has out. */

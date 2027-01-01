@@ -229,7 +229,7 @@ export const creditNumbers = (
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   types: readonly OpenItemIssueBinding[],
-  scope: Scope,
+  scope: Scope & { readonly company: string },
   credits: readonly Pick<ClaimCredit, 'credit'>[],
 ): Promise<ReadonlyMap<string, string>> =>
   recordNumbers(
@@ -245,7 +245,7 @@ export async function recordNumbers(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   types: readonly OpenItemIssueBinding[],
-  scope: Scope,
+  scope: Scope & { readonly company: string },
   records: readonly string[],
 ): Promise<ReadonlyMap<string, string>> {
   const numbers = new Map<string, string>();
@@ -255,14 +255,15 @@ export async function recordNumbers(
     const number = entity?.columns.find(
       (c) => c.canonicalFieldId === item.numberFieldId,
     )?.physicalName;
-    if (!entity || !number)
+    if (!entity?.legalEntity || !number)
       throw new Error(`credits: storage is missing ${item.entityId}`);
+    const owner = identifier(entity.legalEntity.column);
     const { rows } = await withModuleRuntimeRole(client, () =>
       client.query<{ id: string; number: string | null }>(
         `SELECT record_id::text AS id, ${identifier(number)}::text AS number
            FROM ${fulfillmentTable(entity)}
-          WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])`,
-        [scope.tenantId, scope.environmentId, records],
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[]) AND ${owner}=$4`,
+        [scope.tenantId, scope.environmentId, records, scope.company],
       ),
     );
     for (const row of rows) if (row.number) numbers.set(row.id, row.number);
@@ -720,9 +721,13 @@ export async function heldByOtherTypes(
     const number =
       binding && row.issued
         ? (
-            await recordNumbers(client, storage, [binding], scope, [
-              row.item_id,
-            ])
+            await recordNumbers(
+              client,
+              storage,
+              [binding],
+              { ...scope, company },
+              [row.item_id],
+            )
           ).get(row.item_id)
         : undefined;
     held.push({

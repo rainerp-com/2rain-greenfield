@@ -58,8 +58,8 @@
       "name": "tp1-end-asked-at-issue",
       "claim": "A draft made before a return was put right is not issued.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "        if ((await this.#sourceCell(client, request, cell)) !== cell.value)\n",
-      "replacement": "        if (\n          !isEndCell(cell.key) &&\n          (await this.#sourceCell(client, request, cell)) !== cell.value\n        )\n",
+      "original": "          (await this.#sourceCell(client, request, company, cell)) !==\n          cell.value\n",
+      "replacement": "          !isEndCell(cell.key) &&\n          (await this.#sourceCell(client, request, company, cell)) !==\n          cell.value\n",
       "test": {
         "files": ["test/postgres/time-price.test.ts"]
       },

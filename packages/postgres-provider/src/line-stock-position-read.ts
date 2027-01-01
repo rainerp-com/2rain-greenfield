@@ -594,7 +594,7 @@ async function billedQuantities(
           client,
           storage,
           toldCredits,
-          trustedContextForRequestRuntimeView(view),
+          { ...trustedContextForRequestRuntimeView(view), company },
           claims.flatMap((claim) => claim.credits),
         ),
         // Only of the kinds of bill this person was found to read above.
@@ -604,7 +604,7 @@ async function billedQuantities(
           invoiceTypesOf(view.projections.operation.payload, '').filter(
             ({ item }) => targets.includes(item.entityId),
           ),
-          trustedContextForRequestRuntimeView(view),
+          { ...trustedContextForRequestRuntimeView(view), company },
           claims.flatMap(({ issued, item }) => (issued ? [item] : [])),
         ),
       };

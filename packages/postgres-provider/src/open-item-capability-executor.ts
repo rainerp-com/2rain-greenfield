@@ -1957,9 +1957,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<Row> {
     const result = await client.query<Row>(
       `SELECT * FROM ${item.table}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4
         FOR NO KEY UPDATE`,
-      [request.context.tenantId, request.context.environmentId, recordId],
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        recordId,
+        company,
+      ],
     );
     const row = result.rows[0];
     if (!row || row.archived_at !== null)
@@ -1985,15 +1990,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       state: string;
     }>(
       `UPDATE ${item.table}
-          SET ${values.map(([column], index) => `${column}=$${String(index + 5)}`).join(',')},
+          SET ${values.map(([column], index) => `${column}=$${String(index + 6)}`).join(',')},
               revision=revision+1
         WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND revision=$4
+          AND ${item.company}=$5
         RETURNING revision, ${item.company} AS company, ${stateColumn} AS state`,
       [
         request.context.tenantId,
         request.context.environmentId,
         recordId,
         Number(before.revision),
+        before[unquote(item.company)],
         ...values.map(([, value]) => value),
       ],
     );
@@ -2050,8 +2057,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const scope = [request.context.tenantId, request.context.environmentId];
     const party = await client.query<{ party: string | null }>(
       `SELECT ${item.counterparty}::text AS party FROM ${item.table}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-      [...scope, prepared.recordId],
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
+      [...scope, prepared.recordId, prepared.company],
     );
     const counterparty = party.rows[0]?.party;
     if (typeof counterparty !== 'string')
@@ -2303,6 +2310,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ) {
     const { scale } = binding.item;
     const tax = binding.tax;
+    // The caller locked the header in one company. The same header ID can
+    // name another company's draft and cannot identify this set of lines.
+    const company = String(row[unquote(item.company)]);
     let total: bigint;
     let taxLines: TaxLine[] = [];
     let lineRows: readonly { record_id: string; revision: string }[] = [];
@@ -2338,9 +2348,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   ${lineText(tax?.lineExemptComponentsFieldId)} AS exempt_components
              FROM ${item.lines.table}
             WHERE tenant_id=$1 AND environment_id=$2 AND ${item.lines.parent}=$3
-              AND archived_at IS NULL
+              AND ${this.#storage.company(lineEntity)}=$4 AND archived_at IS NULL
             ORDER BY record_id`,
-        [context.tenantId, context.environmentId, recordId],
+        [context.tenantId, context.environmentId, recordId, company],
       );
       lineSetDigest = openItemLineSetDigest(
         lines.rows.map((line) => ({
@@ -2422,8 +2432,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                       ${tax.taxPointFieldId ? `${item.column(tax.taxPointFieldId)}::text` : 'NULL'} AS tax_point,
                       ${item.column(binding.item.currencyFieldId)}::text AS currency
                  FROM ${item.table}
-                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-            [context.tenantId, context.environmentId, recordId],
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
+            [context.tenantId, context.environmentId, recordId, company],
           )
         ).rows[0]
       : undefined;
@@ -3186,6 +3196,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                FROM (SELECT *, ${lineNameExpression(view, entity)} AS name FROM ${item.lines!.table}) l
                JOIN ${item.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.${item.lines!.parent})
               WHERE l.tenant_id=$1 AND l.environment_id=$2 AND h.record_id=$3 AND h.${item.company}=$4
+                AND l.${this.#storage.company(entity)}=$4
                 AND h.${item.column(type.stateFieldId)}=$5 AND h.archived_at IS NULL AND l.archived_at IS NULL`,
             [
               context.tenantId,
@@ -5351,11 +5362,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             `SELECT revision::text, archived_at IS NOT NULL AS archived
                FROM north_star_module.${quote(entity.physicalTableName)}
               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+                ${entity.legalEntity ? `AND ${quote(entity.legalEntity.column)}=$4` : ''}
               FOR SHARE`,
             [
               request.context.tenantId,
               request.context.environmentId,
               source.recordId,
+              ...(entity.legalEntity ? [company] : []),
             ],
           ),
         );
@@ -5409,15 +5422,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       header_fence: SuppliedHeaderCell[];
       hold: SuppliedHold | null;
     }>(
-      'SELECT line_id::text, header_fence, hold FROM platform.open_item_supplied_fences($1)',
-      [String(header.record_id)],
+      // The supplied-line key is unique in this environment (0082). Only
+      // the live claims checked in this company can contribute a condition.
+      'SELECT line_id::text, header_fence, hold FROM platform.open_item_supplied_fences($1) WHERE line_id=ANY($2::uuid[])',
+      [String(header.record_id), billing.map((row) => row.line_id)],
     );
     for (const row of fenced.rows) {
       for (const cell of row.header_fence)
-        if ((await this.#sourceCell(client, request, cell)) !== cell.value)
+        if (
+          (await this.#sourceCell(client, request, company, cell)) !==
+          cell.value
+        )
           changed(row, { kind: 'source' });
       if (row.hold) {
-        const state = await this.#sourceCell(client, request, {
+        const state = await this.#sourceCell(client, request, company, {
           entityId: row.hold.entityId,
           recordId: row.hold.recordId,
           key: row.hold.fieldId,
@@ -5440,7 +5458,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       const record =
         row.header_fence.find(({ key }) => !isEndCell(key)) ?? row.hold;
       if (!record || !live.has(row.line_id)) continue;
-      const key = `${record.recordId} ${row.hold ? 'held' : ''}`;
+      const key = `${keyOf(record)} ${row.hold ? 'held' : ''}`;
       if (!off.has(key)) {
         const scope = {
           client,
@@ -5450,7 +5468,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         };
         const fieldId = stageFieldOf(request.view, record.entityId);
         const state = fieldId
-          ? await this.#sourceCell(client, request, {
+          ? await this.#sourceCell(client, request, company, {
               entityId: record.entityId,
               recordId: record.recordId,
               key: fieldId,
@@ -5514,13 +5532,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ...row.sources,
       ]) {
         if (!record) continue;
-        if (!totals.has(record.recordId)) {
+        const key = keyOf(record);
+        if (!totals.has(key)) {
           const total = await withModuleRuntimeRole(client, () =>
             agreedTotalOf(totalScope, record),
           );
-          totals.set(record.recordId, total && { record, total, sources: [] });
+          totals.set(key, total && { record, total, sources: [] });
         }
-        const found = totals.get(record.recordId);
+        const found = totals.get(key);
         if (!found) continue;
         found.sources.push({
           line_id: row.line_id,
@@ -5681,7 +5700,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             client,
             this.#storage.target,
             [type],
-            request.context,
+            { ...request.context, company },
             [item],
           )
         ).get(item);
@@ -5696,6 +5715,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   async #sourceCell(
     client: PoolClient,
     request: Execution,
+    company: string,
     cell: Pick<SuppliedHeaderCell, 'entityId' | 'recordId' | 'key'>,
   ): Promise<string | null | undefined> {
     // TIME-PRICE-1: what ended an amount that repeats is no field of a record.
@@ -5715,11 +5735,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       client.query<{ value: string | null }>(
         `SELECT ${column}::text AS value FROM north_star_module.${quote(entity.physicalTableName)}
           WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL
+            AND ${this.#storage.company(entity)}=$4
           FOR SHARE`,
         [
           request.context.tenantId,
           request.context.environmentId,
           cell.recordId,
+          company,
         ],
       ),
     );

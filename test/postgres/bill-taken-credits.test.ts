@@ -62,12 +62,27 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
           try {
             await db.query('SET session_replication_role = replica');
             const { rowCount } = await db.query(
-              `INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
-               SELECT (jsonb_populate_record(d, jsonb_build_object(
-                 'change_document_id',gen_random_uuid(),'invocation_id',gen_random_uuid(),'revision',d.revision+1,
-                 'changes',(SELECT jsonb_agg(c || jsonb_build_object('oldState',c->'newState')) FROM jsonb_array_elements(d.changes) c)))).*
-                 FROM platform.trust_business_change_documents d
-                WHERE d.record_id=$1 AND d.invocation_outcome='SUCCEEDED' ORDER BY d.revision DESC LIMIT 1`,
+              // A saved revision has an invocation in the same company.
+              // Without it, the reader rightly treats the history as incomplete.
+              `WITH prior AS MATERIALIZED (
+                 SELECT d AS doc, i AS act, gen_random_uuid() AS saved, gen_random_uuid() AS action
+                   FROM platform.trust_business_change_documents d
+                   JOIN platform.trust_action_invocations i
+                     USING (tenant_id,environment_id,invocation_id)
+                  WHERE d.record_id=$1 AND d.invocation_outcome='SUCCEEDED'
+                  ORDER BY d.revision DESC LIMIT 1
+               ), recorded AS (
+                 INSERT INTO platform.trust_action_invocations OVERRIDING USER VALUE
+                  SELECT (jsonb_populate_record(act, jsonb_build_object(
+                    'invocation_id',action,'change_document_id',saved))).*
+                    FROM prior
+                  RETURNING invocation_id
+               )
+               INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
+                 SELECT (jsonb_populate_record(doc, jsonb_build_object(
+                   'change_document_id',saved,'invocation_id',action,'revision',(doc).revision+1,
+                   'changes',(SELECT jsonb_agg(c || jsonb_build_object('oldState',c->'newState')) FROM jsonb_array_elements((doc).changes) c)))).*
+                   FROM prior JOIN recorded ON recorded.invocation_id=prior.action`,
               [lineId],
             );
             assert.equal(rowCount, 1);
