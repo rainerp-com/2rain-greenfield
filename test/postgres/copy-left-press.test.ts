@@ -260,6 +260,40 @@ const link = (from: string, label: string, to: string) => ({
   target: entity(to),
   required: false,
 });
+/** One press on a round makes the next crate of every wish that names it. */
+const ROUND = 'custom_round';
+const ROUNDS = [
+  {
+    kind: 'addRecordType',
+    label: 'Round',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  link(WISH, 'Round', ROUND),
+  {
+    kind: 'declareLifecycle',
+    entity: entity(WISH),
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Met' }],
+    transitions: [{ label: 'Meet', from: 'Open', to: 'Met' }],
+  },
+];
+const crateForEach = {
+  ...byParcels,
+  label: 'Crates of the round',
+  source: entity(ROUND),
+  target: {
+    kind: 'create',
+    entity: byParcels.target.entity,
+    backLink: byParcels.target.backLink,
+    header: byParcels.target.header,
+    perLinked: {
+      link: relation(`${WISH}_round`),
+      states: [id('state', `${WISH}_open`)],
+    },
+    repeat: 'once',
+  },
+};
 test(
   'who sees only their own of what is counted is refused and told no number',
   { timeout: 600_000 },
@@ -276,6 +310,7 @@ test(
           { label: 'Held', type: 'decimal', scale: 2, required: true },
         ],
       },
+      ...ROUNDS,
       link(PARCEL, 'Of', WISHED),
       link(PARCEL, 'Bringer', 'party'),
       value(WISHED, {
@@ -285,6 +320,7 @@ test(
         aggregandFieldId: field(`${PARCEL}_held`),
       }),
       { ...byParcels, target: { ...byParcels.target, repeat: 'once' } },
+      crateForEach,
       technicianRole,
       {
         kind: 'declareRoleReads',
@@ -326,6 +362,39 @@ test(
           plain(row.values[field(`${CAME}_came`)]),
         ),
         ['8'],
+      );
+      // One press for two wishes: the rest of each, by the same figure.
+      const round = await w.made(ROUND, { name: 'May' });
+      for (const [kite, wanted, held] of [
+        ['Blue', '20', '12.5'],
+        ['Green', '5', '1'],
+      ] as const) {
+        const one = await w.made(WISH, { name: kite }, { round });
+        const of = await w.made(
+          WISHED,
+          { line_number: '1', kite, wanted },
+          { parent: one },
+        );
+        await w.made(
+          PARCEL,
+          { name: kite, held },
+          { of, bringer: bringers[0]! },
+        );
+      }
+      const all = (who: typeof w.ana) =>
+        w.said(w.act(who, ROUND, 'crate_generate', round));
+      assert.match(
+        JSON.stringify(await all(w.ben)),
+        /you may not see all that it counts/u,
+      );
+      assert.equal(await crates(), 1);
+      const made = JSON.stringify(await all(w.ana));
+      assert.equal(await crates(), 3, made);
+      assert.deepEqual(
+        (await w.list(w.ana, CAME)).records
+          .map((row) => plain(row.values[field(`${CAME}_came`)]))
+          .sort(),
+        ['4', '7.5', '8'],
       );
     } finally {
       await w.close();

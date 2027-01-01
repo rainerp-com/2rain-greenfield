@@ -28,8 +28,8 @@ batch cannot stand in for a serial number.
   serial number separate. The setup check explains date limits after a
   company changes how it tracks the item.
 - PARTS-2-STATEMENT declares which fields, dependencies and finishing
-  actions belong to a part. Two companies cannot supply half a condition
-  each. The separate form for choosing start and end dates follows later.
+  actions belong to a part. The form for choosing its dates follows later.
+- COPY-LEFT-2: one press for many skips a record the person may not open.
 
 ## Database and access
 
@@ -73,8 +73,8 @@ its return and original line. Inventory posting reads the operation list
 once for the same release. The refusal and merge inventory checks passed
 all 17 cases.
 
-Batch 311 at e387eb2664 is in, with its 13 unit parts. A reader who wrote
-none of it read everything since the last accepted reads and accepted
-e6898d95a1. One small thing stays: on the day a company changes how it
+Batch 311 at cf30f61ba4 is in, with main and 13 unit parts. Two readers
+who wrote none of it accepted what followed the earlier reads, last at
+d9f6a80f4c. One small thing stays: on the day a company changes how it
 follows an item, a company whose clock is behind sees the older boxes on
 the correction form for some hours. The posting refuses; nothing is wrong.
