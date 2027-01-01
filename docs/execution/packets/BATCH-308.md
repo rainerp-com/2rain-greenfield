@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS (open; takes each accepted piece as it comes)
 CI tier: pull request
-Branch `packet/BATCH-308`, on batch 307 at b8caa12979. Integrator: no new feature. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The check reads what blocks declare and names no trade, record type or field; "Fill lines" is a block that every company can use. The join adds no page, block, button, table or right.
+Branch `packet/BATCH-308`, on batch 307 with its cures at ae43b450cd. Integrator: no new feature. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The check reads what blocks declare and names no trade, record type or field; "Fill lines" is a block that every company can use. The join adds no page, block, button, table or right.
 
 ## For the owner: everything new
 **No table, login, function of the database, right, tick of a clock or night job, and no migration.**
@@ -13,6 +13,7 @@ Branch `packet/BATCH-308`, on batch 307 at b8caa12979. Integrator: no new featur
 | Piece | Accepted | Migration | Reader |
 |---|---|---|---|
 | CHECK-JOIN-1, part 1 `168ea66a84` (SETUP-CHECK-1, SAY-1, KIND-1, CHECK-MACHINE-1) | `read-CHECK-JOIN-1` | none | none |
+| EARLY-CHECK-BUILDS-1 `90e0e4ba2a`, how the team tests, nothing of the product | `read-EARLY-CHECK-BUILDS-1-1` at 9ad82cbef9; after it two pins and preflight's own build, as it asked | none | none |
 
 **Waiting for a commit that is accepted and stands on 307:** STANDING-YES-1 slice 3 (0512 to 0514 are kept for it), BILL-TWICE-1, RULE-ACCOUNT-1, ROLE-OUTLIVES-1. The next free migration is 0515.
 
@@ -25,4 +26,5 @@ On this machine, 0 failed unless said:
 - Unit and architecture: `config-statements` 4, `config-check` 41, `config-closed` 43, `setup-check` 47, `refusal-words` 4.
 - PostgreSQL: `link-start-fill` 1, `parts-by-section-button` 10, `setup-check` 5.
 - The build at 6879e020ba, with the limit of memory that Node has on GitHub's machine (4,144 MB): green, 3.93 GB used (307: 3.71 GB).
-- **The type check of the database tests stands near its limit:** 6.18 GB used (307: 6.07 GB) of the 6.29 GB that `ci.yml` gives it; with 5 GB it stops for want of memory. The next large piece needs it in two parts, or a higher limit.
+- The type check of the database tests uses 6.18 GB (307: 6.07 GB); its limit is 8.39 GB now, by EARLY-CHECK-BUILDS-1.
+- **Red, and it has to be cured before READY:** `new-document-names`, by CHECK-JOIN-1 (`tax_code` twice, `location_status` once); asked of its lane.
