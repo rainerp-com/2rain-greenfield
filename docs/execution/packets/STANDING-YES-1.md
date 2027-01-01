@@ -1,6 +1,6 @@
 # STANDING-YES-1: a company's code acts by itself, where the owner said yes beforehand, up to a limit
 
-Status: BUILDING
+Status: BUILDING. STOPPED on the owner's word, 1 January 2027, 04:43Z, handed over. Nothing is half written. **Done:** slice 3 alone on BATCH-307 (a34ccc2432), migration 0512. **Tested here, green:** `standing-yes-stock`, `-stock-back`, `-bills`, the type check of the database tests, all before the last change of one line (6175277a27); `company-rule`; after it the build and the naming check. **Not tested on this base:** the other type check, lint over all files, the unit and architecture suites, and the 18 other database files that touch it. `step-buttons` was ended by hand after 14 minutes on an overloaded machine: not known why. **Not read by anybody:** the join itself (f0ad44cd25) and 6175277a27. **Next:** those, then one line on open-next-batch for BATCH-308.
 CI tier: pull request
 Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: money, stock, rights, once only, company separation. **RULE ZERO. Which blocks make this, and can a company build the same without us?** The list where workflows and apps ask, its two buttons, and one source more; a company places them itself.
 
