@@ -67,8 +67,8 @@
       "name": "ch1-approval-goes",
       "claim": "No approval goes or changes by an ending (silent harm: a step that nobody has to agree to any more).",
       "file": "packages/customization/src/live-rights.ts",
-      "original": "  if (approvalsChanged(live, next, { before: live, after: live }))\n",
-      "replacement": "  if (approvalsChanged(live, live, { before: live, after: live }))\n",
+      "original": "  if (approvalsChanged(before, after, { before, after: before }))\n",
+      "replacement": "  if (approvalsChanged(before, before, { before, after: before }))\n",
       "test": {
         "files": ["test/unit/live-change.test.ts"]
       },

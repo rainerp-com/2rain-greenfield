@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "CHANGE-JOIN-1",
+  "entries": [
+    {
+      "name": "join-closed-alone-database",
+      "claim": "A part of a change that waits for a review of its own goes through the database of the real sign-in neither in a set nor alone (permissions).",
+      "file": "db/migrations/0513_musts_kept.sql",
+      "original": "      THEN NOT north_star_internal.staff_member_closed_part(change)\n",
+      "replacement": "      THEN true\n",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "each part that is closed, alone",
+          "expected": "a closed part is let through alone"
+        }
+      ]
+    },
+    {
+      "name": "join-closed-alone-worker",
+      "claim": "The worker of the real sign-in prepares no change with a part that is closed, also of a kind that needs no yes of its own (permissions).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  closedAlone(change) ||\n",
+      "replacement": "  (closedAlone(change) && opened.has('nobody')) ||\n",
+      "test": {
+        "files": ["test/unit/older-links.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/older-links.test.ts",
+          "name": "a part that is closed is closed alone, also of a kind that needs no yes",
+          "expected": "false"
+        }
+      ]
+    },
+    {
+      "name": "join-signed-asks-link",
+      "claim": "An action that waits for a signature writes nothing into the record that was signed, a link neither (signing).",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "one.kind === 'textGiven' && one.asks",
+      "replacement": "one.kind === 'textGiven' && !one",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a signed move asks for no link either: it would be another version of the record",
+          "expected": "admitted"
+        }
+      ]
+    }
+  ]
+}
