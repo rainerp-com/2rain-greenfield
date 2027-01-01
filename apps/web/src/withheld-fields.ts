@@ -81,6 +81,8 @@ interface Page {
 export function surfaceWithoutFields<T extends Page>(
   surface: T,
   hidden: ReadonlySet<string>,
+  /** PARTS-2: those of them that the company does not have: nothing says so. */
+  notThere: ReadonlySet<string> = new Set(),
 ): T & { readonly withheldFieldIds?: readonly string[] } {
   if (!namesField(surface, hidden)) return surface;
   const { list, composition, popupActions } = surface;
@@ -112,7 +114,10 @@ export function surfaceWithoutFields<T extends Page>(
       dropped,
     ) as T),
     withheldFieldIds: Object.freeze(
-      [...hidden].filter((fieldId) => namesField(surface, new Set([fieldId]))),
+      [...hidden].filter(
+        (fieldId) =>
+          !notThere.has(fieldId) && namesField(surface, new Set([fieldId])),
+      ),
     ),
   });
 }

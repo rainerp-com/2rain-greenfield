@@ -578,6 +578,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'runs item_followed',
               'runs nsm_search_key_v1',
               'runs nsm_unicode_case_fold_v1',
+              'runs part_reads',
+              'runs part_things_read',
               'runs part_state',
               'runs parts_of',
               'runs pg_advisory_xact_lock',
@@ -781,6 +783,15 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           connection_pass_take: {
             asks: /connection_calls/u,
             run: "platform.connection_pass_take('a',sha256('a'))",
+          },
+          // PARTS-2, reads: for the company of the call alone.
+          part_reads: {
+            asks: /part_scope\(\)/u,
+            run: "platform.part_reads(ARRAY['a.b:part.c'])",
+          },
+          part_things_read: {
+            asks: /part_scope\(\)/u,
+            run: 'platform.part_things_read()',
           },
           // PARTS-2: for the company of the call alone.
           item_followed: {

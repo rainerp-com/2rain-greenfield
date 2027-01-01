@@ -3,6 +3,7 @@ import {
   READY_SENTENCES,
   standingWords,
 } from '../../canonical-model/src/ready-before.js';
+import { partsSeen } from '../../runtime/src/part-reads.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
 import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
@@ -138,6 +139,7 @@ import {
   matchId,
   operationContract,
   pinnedCatalog,
+  talksIn,
   queryContract,
   searchableText,
   type MetricCard,
@@ -1412,13 +1414,16 @@ export class OperationsAgentSession {
           ? { arguments: { [ai.approvedArgument]: true } }
           : {}),
       },
-      work,
+      (view) => {
+        talksIn(view, this.#options.companyId);
+        return work(view);
+      },
     );
   }
 
   /** The answers known by now of what this person may use here. */
   #rights(view: RequestRuntimeView): Map<string, boolean> {
-    const key = `${view.tenantId}|${view.environmentId}|${view.principalId}|${this.#options.companyId}|${view.entryPolicyVersion}|${view.release.releaseId}|${view.release.contentHash}`;
+    const key = `${view.tenantId}|${view.environmentId}|${view.principalId}|${this.#options.companyId}|${view.entryPolicyVersion}|${view.release.releaseId}|${view.release.contentHash}|${partsSeen(view)}`;
     let known = this.#usable.get(key);
     if (!known) {
       known = new Map();
@@ -1881,7 +1886,7 @@ export class OperationsAgentSession {
   async #companyCurrencies(
     view: RequestRuntimeView,
   ): Promise<CompanyCurrencies> {
-    const key = `${view.release.releaseId}|${view.entryPolicyVersion}`;
+    const key = `${view.release.releaseId}|${view.entryPolicyVersion}|${partsSeen(view)}`;
     const kept = this.#currencies.get(key);
     if (kept) return kept;
     const { booksMoney, queryGateway } = this.#bare;
@@ -3598,7 +3603,7 @@ export class OperationsAgentSession {
   }
   async #askable(view: RequestRuntimeView): Promise<AskableSources> {
     const company = this.#options.companyId;
-    const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}`;
+    const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}|${partsSeen(view)}`;
     let known = this.#asks.get(key);
     if (!known) {
       known = (await this.#sources.askableSources?.(

@@ -1,3 +1,8 @@
+import {
+  boxesAway,
+  hasParts,
+} from '../../../packages/runtime/src/part-reads.js';
+import { companiesInAddress, pageAway, pageHere } from './part-pages.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
 import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
@@ -15668,6 +15673,22 @@ async function withoutWithheldFields(
   stored: boolean,
   requestUrl: string,
 ): Promise<SelectedSurface> {
+  // PARTS-2: no page has a box of a part that its company does not have, a form
+  // for a new record neither, and none says that something is left out.
+  if (hasParts(view)) {
+    const here = companiesOfPage(view, selection.selected, requestUrl);
+    const notThere = boxesAway(view, here);
+    const there = (surface: CompiledSurfaceDefinition) =>
+      shownInsteadOf(
+        surface,
+        surfaceWithoutFields(pageHere(view, surface, here), notThere, notThere),
+      );
+    selection = {
+      ...selection,
+      selected: there(selection.selected),
+      surfaces: selection.surfaces.map(there),
+    };
+  }
   const { selected } = selection;
   // READ-SCOPE-1: a field hidden from the person's role is on no form at all,
   // because nobody may fill in what they are not shown.
@@ -15996,7 +16017,11 @@ function selectSurface(
   const selected = requestedSurfaceId
     ? surfaces.find((surface) => surface.surfaceId === requestedSurfaceId)
     : landingSurface(navigation, surfaces);
-  if (!selected) {
+  // PARTS-2: nor is there such a page in a company that does not have its part.
+  const companies = companiesInAddress(
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  if (!selected || pageAway(view, selected, companies)) {
     return Object.freeze({
       html: shellDocument(
         view,
@@ -23618,7 +23643,14 @@ async function listAsSeen(
     companiesOfList(view, surface, company),
   );
   const own = withheld.size
-    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
+    ? shownInsteadOf(
+        surface,
+        surfaceWithoutFields(
+          surface,
+          withheld,
+          boxesAway(view, companiesOfList(view, surface, company)),
+        ),
+      )
     : surface;
   const { list } = own;
   const shown = list?.views.find((one) => one.viewId === part.view);

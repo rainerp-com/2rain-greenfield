@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "packet": "PARTS-2-READS",
+  "entries": [
+    {
+      "name": "part-reads-company-apart",
+      "file": "packages/runtime/src/part-reads.ts",
+      "claim": "Companies apart: a part of one own company never answers for another one.",
+      "original": "        there.has(`${company.toLowerCase()} ${partId}`),",
+      "replacement": "        [...there].some((one) => one.endsWith(` ${partId}`)),",
+      "test": {
+        "files": ["test/unit/part-reads.test.ts"],
+        "namePattern": "no row, a state that nobody knows"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-reads.test.ts",
+          "name": "no row, a state that nobody knows and another company are away",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "part-reads-wall",
+      "file": "packages/runtime/src/request-runtime-view.ts",
+      "claim": "Companies apart: a right that somebody holds opens no read of a part that the company does not have, whoever asks for it.",
+      "original": "  if (!decision.heldRoleGroups && readIsAway(view, decisionInput))",
+      "replacement": "  if (!decision.heldRoleGroups && readIsAway({}, decisionInput))",
+      "test": {
+        "files": ["test/postgres/part-reads.test.ts"],
+        "namePattern": "a part of one own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-reads.test.ts",
+          "name": "an engine's rows and figures",
+          "expected": "ineligible"
+        },
+        {
+          "file": "test/postgres/part-reads.test.ts",
+          "name": "the assistant is told of what is there",
+          "expected": "repair_bill_list"
+        }
+      ]
+    },
+    {
+      "name": "part-reads-box",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "claim": "Companies apart: a box of a part is in no answer, order or search of a company that does not have it.",
+      "original": "  if (away.size) {",
+      "replacement": "  if (away.size < 0) {",
+      "test": {
+        "files": ["test/postgres/part-reads.test.ts"],
+        "namePattern": "a part of one own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-reads.test.ts",
+          "name": "a box on a type both have",
+          "expected": "RATE in away.values"
+        }
+      ]
+    },
+    {
+      "name": "part-reads-engine-door",
+      "file": "packages/postgres-provider/src/engine-source-reads.ts",
+      "claim": "Companies apart: no engine is asked for a company that does not have the part, whichever block asks.",
+      "original": "  doors.set(reader.provider, behindTheDoor(whole));",
+      "replacement": "  doors.set(reader.provider, whole);\n  void behindTheDoor;",
+      "test": {
+        "files": ["test/unit/part-reads.test.ts"],
+        "namePattern": "the door: no reader is asked"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-reads.test.ts",
+          "name": "the door: no reader is asked for a company that has it not",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "part-reads-failed-read",
+      "file": "packages/postgres-provider/src/request-runtime-view-service.ts",
+      "claim": "Permission: where the states cannot be read nobody is let in, and nothing more is shown.",
+      "original": "    return withPartStates(this.pool, context, await this.#release(context));",
+      "replacement": "    const all = await this.#release(context);\n    return withPartStates(this.pool, context, all).catch(() => ({\n      ...all,\n      parts: undefined as never,\n    }));",
+      "test": {
+        "files": ["test/postgres/part-reads.test.ts"],
+        "namePattern": "a part of one own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-reads.test.ts",
+          "name": "a read of the states that fails lets nobody in",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

@@ -36,6 +36,12 @@ import {
   withDays,
 } from '../../canonical-model/src/source-condition.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import {
+  companiesWith,
+  isAway,
+  withoutThePart,
+  withoutWords,
+} from '../../runtime/src/part-reads.js';
 import type { restsAsker } from '../../runtime/src/engine-rests.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
@@ -116,13 +122,21 @@ export interface SourceRun {
 
 /** What this person may see of a source: the parts, and the columns kept. */
 export async function seen(
-  { ask }: Pick<SourceRun, 'ask'>,
+  {
+    ask,
+    view,
+    company,
+  }: Pick<SourceRun, 'ask'> & Partial<Pick<SourceRun, 'view' | 'company'>>,
   source: ProvidedSource,
 ) {
+  // PARTS-2: what this company does not have is not told, and not said either. Of
+  // several companies those that have it are asked alone (`runSourceReport`).
+  const away =
+    view && company && isAway(view, 'reads', source.sourceId, [company]);
   const partIds: string[] = [];
   const own = new Map<string, readonly OwnRecordsPlan[]>();
   const names = new Set<string>();
-  for (const { partId, rests } of source.parts) {
+  for (const { partId, rests } of away ? [] : source.parts) {
     const may = await ask(rests);
     if (!may) continue;
     partIds.push(partId);
@@ -421,21 +435,26 @@ export async function prepareSourceReport(
     );
   const { pool, view, company, remaining, queries } = run;
   const context = trustedContextForRequestRuntimeView(view);
-  const several =
+  const all =
     source.companies === 'several' && here.partIds.length
-      ? await seenInEach(
-          run,
-          source,
-          await withTrustedRequestRead(pool, context, async (client) => {
-            const { entities } = await run.storage(client);
-            return withModuleRuntimeRole(client, async () =>
-              (await activeReportCompanies(client, entities, view)).map(
-                ({ id }) => id,
-              ),
-            );
-          }),
-        )
+      ? await withTrustedRequestRead(pool, context, async (client) => {
+          const { entities } = await run.storage(client);
+          return withModuleRuntimeRole(client, () =>
+            activeReportCompanies(client, entities, view),
+          );
+        })
       : undefined;
+  const ids = all?.map(({ id }) => id) ?? [];
+  // PARTS-2: of several companies those that do not have the part are none of
+  // its figures, and a line says which of this person's they are.
+  const without = withoutThePart(view, 'reads', source.sourceId, ids);
+  const several =
+    all &&
+    (await seenInEach(
+      run,
+      source,
+      companiesWith(view, 'reads', source.sourceId, ids) ?? ids,
+    ));
   const mine: Seen = several
     ? {
         ...here,
@@ -467,7 +486,16 @@ export async function prepareSourceReport(
   const { storage, now, yearFrom } = await openCompany(run, asked.from);
   if (!now) return { kind: 'hidden' };
   const times: SourcePeriod[] = [];
-  const moved: string[] = [];
+  const moved: string[] = without
+    ? [
+        withoutWords(
+          without.companies.map(
+            (one) => all!.find(({ id }) => id === one)!.name,
+          ),
+          without.part,
+        ),
+      ]
+    : [];
   if (hasPeriod(source, choices)) {
     const first = firstPeriod(choices, asked, now.day, yearFrom);
     const { from } = first.period;

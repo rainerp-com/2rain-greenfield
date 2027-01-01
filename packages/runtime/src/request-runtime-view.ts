@@ -1,6 +1,12 @@
 import type { PressTick } from '../../canonical-model/src/role-choices.js';
 import type { EnginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import type { HeldRole } from '../../canonical-model/src/role-reads.js';
+import {
+  bindParts,
+  readIsAway,
+  samePartsAs,
+  type PartsOfRequest,
+} from './part-reads.js';
 import { recordWriterHost } from './record-writer-host.js';
 import {
   AGENT_READER_MAXIMUM,
@@ -326,6 +332,9 @@ export interface FormerCopy {
 }
 
 export interface LoadedRequestRuntimeDefinition {
+  /** PARTS-2: the parts of this release that are not of every company, and how
+   * they stand for whoever asks now; absent when there is none. */
+  readonly parts?: PartsOfRequest;
   /** Absent when there is none. */
   readonly formerStarts?: readonly FormerStart[];
   /** Absent when there is none. */
@@ -880,6 +889,15 @@ export async function authorizeCurrentPolicy(
     throw new RequestRuntimeViewIntegrityError(
       'only a refusal can say in which companies a read is held',
     );
+  // PARTS-2: what a company does not have is nobody's to read there, whatever
+  // they hold. Nothing of a role or a tick goes with this refusal. Which roles
+  // read a type opens nothing, and is told as before.
+  if (!decision.heldRoleGroups && readIsAway(view, decisionInput))
+    return Object.freeze({
+      decision: 'DENY',
+      decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+      policyVersion: decision.policyVersion,
+    });
   return Object.freeze({ ...decision });
 }
 
@@ -1189,6 +1207,7 @@ export async function issueRecordWriterChildView(
     requestId === undefined ? undefined : () => requestId,
   ).enter({});
   const child = Object.freeze({ ...parent, requestId: context.requestId });
+  samePartsAs(parent, child);
   issuedViews.add(child);
   issuedViewContexts.set(child, context);
   return child;
@@ -1211,6 +1230,7 @@ export function viewWithEngines(
     ...rest,
     ...(engines && { engines }),
   });
+  samePartsAs(view, beside);
   issuedViews.add(beside);
   issuedViewContexts.set(beside, context);
   return beside;
@@ -1354,6 +1374,7 @@ function constructRequestRuntimeView(
     schemaVersion: REQUEST_RUNTIME_VIEW_VERSION,
     tenantId: context.tenantId,
   });
+  bindParts(view, definition.parts, projections.query.payload);
   issuedViews.add(view);
   issuedViewContexts.set(view, context);
   return view;

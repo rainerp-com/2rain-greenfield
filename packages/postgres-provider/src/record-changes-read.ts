@@ -79,6 +79,7 @@ import {
   UNOPENABLE_RECORD,
 } from './record-labels.js';
 import { readPressHistory, type PressTelling } from './press-history.js';
+import { boxesAway } from '../../runtime/src/part-reads.js';
 // OPEN-FOUR-1: read inside a press that writes too (a link that moves together
 // with what is booked): then on its connection, never on one of its own.
 import { withRecordRead as withTrustedRequestRead } from './record-writer-transaction.js';
@@ -224,6 +225,8 @@ export function changesFrom(input: {
   readonly linkName: (entityId: string, recordId: string) => string;
   /** The values are those before the one document: it was not made yet. */
   readonly proposed?: true;
+  /** PARTS-2: what this company does not have: not even that it is left out. */
+  readonly notThere?: ReadonlySet<string>;
 }): Pick<RecordChanges, 'changes' | 'leftOut' | 'workedOut'> {
   const { record } = input;
   const subjects = new Map(
@@ -393,6 +396,7 @@ export function changesFrom(input: {
           hidden = true;
         continue;
       }
+      if (input.notThere?.has(fieldId)) continue;
       const [subject] = at;
       if (
         !subject.readable.has(fieldId) ||
@@ -953,16 +957,21 @@ function recordChangesReads(options: ChangesReadOptions) {
     (await queryGateway.previewSharedRecord(view, type.readQueryId))
       ? sharedRecordRelationIds(type.entityId)
       : null;
+  const without = (
+    fields: readonly HistoryField[],
+    notThere: ReadonlySet<string>,
+  ) => fields.filter(({ id }) => !notThere.has(id));
   const readableOf = (
     type: HistoryType,
     row: SemanticRecordDto,
     links: ReadonlySet<string> | null,
+    notThere: ReadonlySet<string>,
   ) => {
     const withheld = new Set(row.withheldFieldIds ?? []);
     return new Set([
       ...Object.keys(row.values).filter((field) => !withheld.has(field)),
       // A link's name is read, or withheld, as the record it names is.
-      ...type.fields.flatMap(({ id, target }) =>
+      ...without(type.fields, notThere).flatMap(({ id, target }) =>
         target && (links?.has(id) ?? true) ? [id] : [],
       ),
     ]);
@@ -982,6 +991,7 @@ function recordChangesReads(options: ChangesReadOptions) {
     }[],
     follows: ReadonlySet<string>,
   ): Promise<boolean> => {
+    const notThere = boxesAway(view, company === null ? [] : [company]);
     const mayRead = async (queryId: string) =>
       (await queryGateway.previewEligibility(
         view,
@@ -991,14 +1001,16 @@ function recordChangesReads(options: ChangesReadOptions) {
           : null,
       )) === 'eligible';
     for (const type of [bound, ...bound.lines]) {
-      const fields = type.fields.filter(({ id }) => follows.has(id));
+      const fields = without(type.fields, notThere).filter(({ id }) =>
+        follows.has(id),
+      );
       if (!fields.length) continue;
       const kind = kinds.find((one) => one.type === type);
       if (type !== bound && !(await mayRead(type.readQueryId))) return true;
       if (kind && kind.rows.size < kind.all) return true;
       const links = await linksShown(view, type);
       for (const row of type === bound ? [page] : (kind?.rows.values() ?? [])) {
-        const readable = readableOf(type, row, links);
+        const readable = readableOf(type, row, links, notThere);
         if (fields.some(({ id }) => !readable.has(id))) return true;
       }
       for (const { target } of fields)
@@ -1026,6 +1038,7 @@ function recordChangesReads(options: ChangesReadOptions) {
     );
     if (!bound) return null;
     const page = await readOne(view, company, bound, recordId);
+    const notThere = boxesAway(view, company === null ? [] : [company]);
     if (!page) return 'withheld';
     const storage = await options.storage(view.release.releaseId);
     if (!storage) return 'withheld';
@@ -1289,7 +1302,7 @@ function recordChangesReads(options: ChangesReadOptions) {
       const links = await linksShown(view, type);
       for (const id of sorted.filter((one) => proposed || touched.has(one))) {
         const row = rows.get(id)!;
-        const readable = readableOf(type, row, links);
+        const readable = readableOf(type, row, links, notThere);
         const now = row.values;
         const name = [title, code]
           .map((field) => (field && readable.has(field) ? now[field] : null))
@@ -1323,7 +1336,12 @@ function recordChangesReads(options: ChangesReadOptions) {
       }
     }
 
-    const readable = readableOf(bound, page, await linksShown(view, bound));
+    const readable = readableOf(
+      bound,
+      page,
+      await linksShown(view, bound),
+      notThere,
+    );
     const tell = (linkName: (target: string, id: string) => string) =>
       changesFrom({
         record: {
@@ -1340,6 +1358,7 @@ function recordChangesReads(options: ChangesReadOptions) {
         actionLabel,
         linkName,
         ...(proposed && { proposed: true as const }),
+        notThere,
       });
     // The records its links name, by the names this person may read: asked
     // once the list itself has said which ones it shows.

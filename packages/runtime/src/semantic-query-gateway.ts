@@ -1,4 +1,10 @@
 import {
+  boxesAway,
+  companiesWith,
+  engineRowsAway,
+  isAway,
+} from './part-reads.js';
+import {
   pinnedOtherNames,
   type BoundOtherNames,
 } from '../../canonical-model/src/other-names.js';
@@ -1344,6 +1350,16 @@ export class SemanticQueryGateway {
   ) {
     assertRequestRuntimeView(view);
     if (!this.executor?.executeGrouped) return null;
+    // PARTS-2: a report asks its permissions by themselves, so what it is over
+    // is asked here: itself, its list and every list it links.
+    if (
+      [
+        report.queryId,
+        reportCollection(report).queryId,
+        ...(report.links ?? []).map(({ queryId }) => queryId),
+      ].some((id) => isAway(view, 'reads', id, [company]))
+    )
+      return null;
     // COST-HIDDEN-1: a report that reads an item's standard cost or an agreed
     // price, in a column, a sum, a group or a filter, is withheld whole.
     // BOOKS-REPORT-1: a report over an engine's rows asks each column by itself.
@@ -2377,6 +2393,7 @@ export class SemanticQueryGateway {
     const ask = restsAsker(this.#asksRests(), view, company);
     const allowed = [];
     for (const figure of declared) {
+      if (isAway(view, 'reads', figure.figureId, [company])) continue;
       const may = await ask(figure.rests);
       if (
         may &&
@@ -2475,7 +2492,8 @@ export class SemanticQueryGateway {
       !this.#sources ||
       !query ||
       !asksAnEngine(query) ||
-      companies?.length !== 1
+      companies?.length !== 1 ||
+      engineRowsAway(view, query, companies)
     )
       throw new NoSuchRegisteredQueryError(definition.queryId, view);
     const result = await this.#sources.read(view, {
@@ -2549,6 +2567,17 @@ export class SemanticQueryGateway {
       throw new NoSuchRegisteredQueryError(request.queryId, view);
     }
     let definition: RegisteredSemanticQueryDefinition = registered;
+    const askedOf = companiesAsked(
+      definition,
+      request.arguments,
+      executionContext,
+    );
+    // PARTS-2: the companies that do not have the part of this read are cut off
+    // before a right is asked or a scope is given out. Where none is left there
+    // is no such list or record here; that is no missing right, and no denial.
+    const having = companiesWith(view, 'reads', definition.queryId, askedOf);
+    if (having?.length === 0)
+      throw new NoSuchRegisteredQueryError(request.queryId, view);
     if (
       (expectedResult === 'aggregate') !==
       (definition.queryType === 'aggregate')
@@ -2607,10 +2636,10 @@ export class SemanticQueryGateway {
     // person who may not read what items cost, the standard costs leave the
     // query itself, so nothing below can read, search, sort, filter, match or
     // add them up; the answer names them as withheld.
-    const companies = companiesAsked(
-      definition,
-      request.arguments,
-      executionContext,
+    const inThem = <T extends readonly string[] | null>(ids: T): T =>
+      having && ids ? (ids.filter((id) => having.includes(id)) as never) : ids;
+    const companies = inThem(
+      companiesAsked(definition, request.arguments, executionContext),
     );
     const withheld = await this.#withheldFields(
       view,
@@ -2623,6 +2652,8 @@ export class SemanticQueryGateway {
       ? new Set([...withheld, ...notShownFields(view, definition)])
       : withheld;
     const withheldFields = answeredFields(view, definition, hidden);
+    const notThere = boxesAway(view, companies);
+    refuseByLinks(definition.queryId, request.arguments, notThere);
     if (hidden.size) {
       const shown = queryWithoutFields(definition, hidden);
       if (!shown) {
@@ -2726,15 +2757,16 @@ export class SemanticQueryGateway {
         request.queryId,
         'resource-window-policy-unsupported',
       );
-    const scopeSelection =
+    const scopeSelection = inThem(
       declaredSelection ??
-      (timelineAsk
-        ? [timelineAsk.company]
-        : windowAsk
-          ? [windowAsk.company]
-          : typeof mapCompany === 'string'
-            ? [mapCompany]
-            : null);
+        (timelineAsk
+          ? [timelineAsk.company]
+          : windowAsk
+            ? [windowAsk.company]
+            : typeof mapCompany === 'string'
+              ? [mapCompany]
+              : null),
+    );
     assertRelationTargetsArgument(definition, request.arguments);
     if (definition.lifecycle !== 'active') {
       if (definition.queryType === 'aggregate') {
@@ -2859,6 +2891,18 @@ export class SemanticQueryGateway {
               view,
               definition.sourceEntityId,
             );
+      // A scope that somebody else gave out, without those companies.
+      if (
+        legalEntityReadScope &&
+        having &&
+        having.length < askedOf.length &&
+        !scopeSelection
+      )
+        legalEntityReadScope = await issueLegalEntityReadScope(
+          this.currentPolicy,
+          view,
+          having,
+        );
     } catch (error) {
       if (!(error instanceof LegalEntityReadScopePolicyDeniedError))
         throw error;
@@ -3406,8 +3450,11 @@ export class SemanticQueryGateway {
     }
     if (namesOnly && result.kind === 'semanticQueryResult')
       return namesOnlyResult(result, sharedNamesOf(definition));
-    if (withheldFields.size && result.kind === 'semanticQueryResult')
-      result = resultWithoutFields(result, withheldFields);
+    if (
+      withheldFields.size + notThere.size &&
+      result.kind === 'semanticQueryResult'
+    )
+      result = resultWithoutFields(result, withheldFields, notThere);
     if (sharedRecord && result.kind === 'semanticQueryResult')
       result = sharedRecordResult(result, definition.sourceEntityId);
     if (
@@ -3497,9 +3544,14 @@ export class SemanticQueryGateway {
         ...(shared ? notShownFields(view, definition) : []),
       ]),
     );
+    const notThere = boxesAway(view, companies);
     // A page leaves a link out by its name, as it does a field.
-    return shared
-      ? new Set([...fields, ...linksNotShown(view, definition)])
+    return shared || notThere.size
+      ? new Set([
+          ...fields,
+          ...(shared ? linksNotShown(view, definition) : []),
+          ...notThere,
+        ])
       : fields;
   }
 
@@ -3757,6 +3809,30 @@ function companiesAsked(
       pageCompany(args.mapPage, 'companyId'));
   const ids: readonly unknown[] = Array.isArray(asked) ? asked : [asked];
   return ids.every((id) => typeof id === 'string') ? (ids as string[]) : [];
+}
+
+/** PARTS-2: a list goes by no link that the company does not have; a field is
+ * unknown to the query by then. The name behind such a link, which every page asks
+ * for with its columns, is left out of the answer. */
+function refuseByLinks(
+  queryId: string,
+  argumentsValue: ImmutableJsonValue,
+  notThere: ReadonlySet<string>,
+): void {
+  const links = [...notThere].filter((id) => id.includes(':relation.'));
+  if (!links.length || !isRecord(argumentsValue)) return;
+  const { list, relationTargets: _named, ...rest } = argumentsValue;
+  void _named;
+  const goesBy = JSON.stringify([
+    rest,
+    isRecord(list) ? { ...list, relationLabels: null } : null,
+  ]);
+  if (links.some((id) => goesBy.includes(`"${id}"`)))
+    throw new SharedListContractError(
+      'LIST_FIELD_NOT_AUTHORIZED',
+      'a list goes by a column its design declares',
+      queryId,
+    );
 }
 
 /** At most this many relations a single get may be asked to state. */
