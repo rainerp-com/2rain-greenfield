@@ -1229,6 +1229,15 @@ async function returnedLines(
         : refuse(
             `Line ${row.number}: its item is not followed by number any more, so it comes back without one. Leave the number empty.`,
           );
+    if (
+      mode === 'unit' &&
+      given !== null &&
+      canonicalStockTrackingNumber(given) ===
+        canonicalStockTrackingNumber(BATCH_NOT_KNOWN)
+    )
+      return refuse(
+        `Line ${row.number}: “${BATCH_NOT_KNOWN}” is for batches. Give the number of the piece that comes back.`,
+      );
     if (given !== null)
       return { comesAs: { number: given, lineEntityId: slipLineEntityId } };
     return refuse(

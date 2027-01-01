@@ -3,6 +3,23 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-return-unknown-serial",
+      "claim": "A return that needs a serial needs the actual number of the piece. The answer for an unknown batch cannot identify it.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "canonicalStockTrackingNumber(BATCH_NOT_KNOWN)",
+      "replacement": "canonicalStockTrackingNumber('a different answer')",
+      "test": {
+        "files": ["test/postgres/item-followed-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-back.test.ts",
+          "name": "PARTS-2-FOLLOWED: a return across a start names a number, across an end it has none",
+          "expected": "the batch placeholder became a serial"
+        }
+      ]
+    },
+    {
       "name": "p2j-return-slip-type",
       "claim": "The same line ID on a different slip type cannot supply a different item or time for a return.",
       "file": "db/migrations/0515_item_followed.sql",

@@ -259,6 +259,12 @@ test(
             await said(putBack(last, '1')),
             /Give the number of the piece/u,
           );
+          for (const answer of ['Batch not known', ' batch   NOT known '])
+            assert.match(
+              await said(putBack(last, '1', answer)),
+              /is for batches. Give the number of the piece/u,
+              'the batch placeholder became a serial',
+            );
           assert.match(
             await said(putBack(last, '2', 'P-1')),
             /P-1 is one piece/u,
