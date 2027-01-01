@@ -6,7 +6,7 @@
 5. **For you to know:** a company without a time zone cannot get its first one by the owner's button. The button changes the one there is. So the sentences send people to whoever looks after the application; four of them said "an owner sets one in Settings", and there is no such page.
 6. **And:** goods that wait for the books can be released by nobody on a page. That needs a button of its own one day; it is not built here.
 
-Status: STOPPED (handed over in the middle of WORDS-PLAIN-CURE; see the section at the end)
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/WORDS-PLAIN` from `packet/BATCH-304` at cdc865f746. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** No page, block, button, right or design part is added; refusals are the platform the blocks run on. No sentence names a trade or a record type of ours.
 
@@ -30,7 +30,7 @@ Branch `packet/WORDS-PLAIN` from `packet/BATCH-304` at cdc865f746. **RULE ZERO. 
 | 2 | Archive while a clock runs | "It went." | "Ben Okafor is still clocked in on this record. That person clocks out first. If they no longer can, whoever may change the application adds “Correct time” for these records in Customize, and whoever is then named for it ends that clock. Then it can be archived. Nothing was changed." or "Somebody is …" |
 
 ## 2: every way a record leaves
-Migration **0512**, provisional, on BATCH-307 at b8caa12979. One new function inside the database, `require_clocks_stopped`: "go on" or "somebody is clocked in"; no login may call it. Four functions are changed in place, one phrase each: `require_record_archivable`, `open_item_supply_lines`, and for 1a and 1i `stock_ship_relief_average` and `bank_resolve`.
+Migration **0512**, provisional, on BATCH-307 at 955b5576ec. One new function inside the database, `require_clocks_stopped`: "go on" or "somebody is clocked in"; no login may call it. Four functions are changed in place, one phrase each: `require_record_archivable`, `open_item_supply_lines`, and for 1a and 1i `stock_ship_relief_average` and `bank_resolve`.
 - **Through the archive's own question (READ), so asked now:** the button, a list, the assistant, a workflow, an import that is taken back, own code (it proposes the same act), a count's lines that are taken out, a finished piece that goes back. A merge asked before and still does. Calling off and finishing asked before (`record-finish.ts`).
 - **Without an archive:** lines that a bill lets go; asked in `open_item_supply_lines` now (unit test on the text). **Left:** the lines of a payment that is taken off its papers (`open-item-capability-executor.ts:6137`, not mine).
 - A clock that its person forgot holds the record too, as at a merge. The sentence then says that somebody who may correct time ends it, where the company has that.
@@ -47,14 +47,17 @@ Migration **0512**, provisional, on BATCH-307 at b8caa12979. One new function in
 - **Not run:** the whole unit suite (over an hour here, stopped); `check-records.sh` (it needs older history than this clone has). In a browser only the hand-over (h); the others through the gateway and the code that writes the page.
 
 ## From the landing on
-A person notices: the sentences above, and that Archive waits for a running clock. No company has to do anything.
+A person notices: the sentences above, and that Archive waits for a running clock. They read who is clocked in, if they may see that, and what to do if that person forgot or has left; the same where finished goods are taken out of stock again. No company has to do anything.
 
 ## Left for others
 - `posting-rule-step.ts:116`: neither RULE-ACCOUNT-1 (7251fe003) nor BOOKS-WORDS-1 (b54c3ed8a) words `bank.entryMatched`, `bank.entryFinished` and `bank.entryFinishedReopen` there, so taking a rule back still says "The posting rule refused this step (bank.entryMatched)" (READ). RULE-ACCOUNT-1 words `ledger.originClaimRequired`.
 
-## WORDS-PLAIN-CURE, stopped on 1 January on the owner's word; code at e7cfa5d5a
-- **Done, each pressed on PostgreSQL:** must 1 (`clock-of-who-left.test.ts`: the way the sentence names, to the archived record); must 2 (`made-unit-clocked.test.ts`: the name, or "somebody" without the right to see the time). The list of codes is compared with main's, once main has one.
+## WORDS-PLAIN-CURE (after the review at 8cacb365e8: REVISE, two musts); code at 768be4137
+- **Must 1, pressed:** the way that the sentence names, to the archived record, for somebody who left (`clock-of-who-left.test.ts`). Where the type has "Correct time": "If they forgot or no longer can, somebody who may correct time ends that clock."
+- **Must 2, pressed:** the undo of a finish names who is clocked in, or says "somebody" without the right to see that time, with the same way out (`made-unit-clocked.test.ts`).
+- **The list of codes** is compared with the one of main at the commit both share, so a new code cannot hide behind one that came off. It compares from the day the list is on main.
 - **Left as it is (READ):** "or at costs in two currencies". No case was built: books and shelf read the same movements.
-- **Green:** eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, `refusal-words` of `test/architecture`; 27 of the 28 PostgreSQL files that ended. Both type checks and the build passed on 2b172198e, not on e7cfa5d5a.
-- **RED, not cured:** `has-now.test.ts`, "an archived hire lets go of what its step took, and never stops a clock": it archives while Ana is clocked in, which point 2 refuses now. Not run on the base.
-- **Not run:** 14 PostgreSQL files of 42 chosen (stopped; `time-clock`, whose sentences changed, and `time-rules` among them), the rest of `test/architecture`, the unit files, both controls since the migration moved. The naming check against main names two words of BATCH-307 (`step-back-text.ts`, `menu-suggestion.ts`), cured on `packet/BATCH-307-cure`, which is not merged here.
+- **An older test relied on the hole of point 2 and is changed:** `has-now.test.ts` archived a hire while somebody was clocked in. It is refused first now, and goes once the clock has ended.
+- **Ran:** on 768be4137 `has-now`, 14 PostgreSQL files, both type checks, the build, both controls (red and restored) and 34 unit and integration files. 27 more PostgreSQL files ran on e7cfa5d5a, before the cures of 307 were merged, and not again. All green.
+- **Red here and on 955b5576ec alike:** 8 tests of `test/architecture` (`ci-checkout`, `dependency-boundaries`, `repository-hygiene`, `test-lock-observability`: older history, a real Docker); its other 591 are green.
+- **Not run:** the whole unit suite, a browser.
