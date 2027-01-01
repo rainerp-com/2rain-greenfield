@@ -3,15 +3,20 @@
  * OPEN-MORE-1: trees of records in the real sign-in. An owner makes a tree of
  * types the program has never heard of, puts it on a page, opens it, moves a
  * branch with all that is in it, is refused to put a record inside itself, and
- * reads a total from below. Another part of a page stays shut, and who may not
- * change the application makes no tree.
+ * reads a total from below. Another part of a page stays shut, neither a press
+ * nor a change made by hand takes off or covers what stands on it, and who may
+ * not change the application makes no tree.
  */
 import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { digest } from '../../apps/api/src/staff-protocol.js';
+import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-model/src/index.js';
 import { treeSourceId } from '../../packages/canonical-model/src/record-tree-level-source.js';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { releaseOf } from '../helpers/clocks-fixture.js';
 import { placedButton, pressOnPage } from '../helpers/engine-press.js';
 import { placed } from '../helpers/place-plan-fixture.js';
@@ -23,7 +28,10 @@ import {
   shoreTypes,
   TREE,
 } from '../helpers/record-tree-types.js';
-import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import {
+  withStaffBrowser,
+  type BrowserStaffFixture,
+} from '../helpers/staff-browser-fixture.js';
 import { nobody, visitAs } from '../helpers/staff-colleague.js';
 import {
   CUSTOMIZE,
@@ -38,7 +46,8 @@ import {
   saveNew,
 } from '../helpers/staff-forms.js';
 import { anotherApprover } from '../helpers/staff-other-approver.js';
-import { sessionFor } from '../helpers/staff-preview-client.js';
+import { ownerSession, sessionFor } from '../helpers/staff-preview-client.js';
+import { pageOfType, treesByHand } from '../helpers/tree-by-hand.js';
 
 type Row = Record<string, unknown>;
 const KIND = 'declareRecordTree';
@@ -57,10 +66,60 @@ const initial = () => {
         entity: entity('nook'),
         field: { label: 'Room', type: 'decimal', scale: 1 },
       },
+      // So that a part stands on the page of a cabin by itself.
+      { kind: 'declareChangeHistory', entity: entity('cabin'), show: true },
     ]),
     package: shipped.package,
   };
   return { authored, compiled: releaseOf(authored) };
+};
+const HISTORY = 'northstar.history:source.changes';
+
+/** The design that is live. */
+const liveDesign = async ({ pool, realm }: BrowserStaffFixture) =>
+  parseNormalizedApplicationPackageJson(
+    (
+      await pool.query<{ design: Buffer }>(
+        `SELECT v.desired_state AS design FROM platform.active_release_pointers p
+           JOIN platform.tenant_releases r USING (tenant_id,environment_id,release_id)
+           JOIN platform.app_package_revisions v
+             ON v.tenant_id=r.tenant_id AND v.revision_id=r.app_package_revision_id
+          WHERE p.tenant_id=$1 AND p.environment_id=$2`,
+        [realm.tenantId, realm.environmentId],
+      )
+    ).rows[0]!.design,
+  );
+/** What the staff worker says to the owner's change that the page never saw. */
+const askedOfWorker = async (f: BrowserStaffFixture, change: object) => {
+  const review = f.review!;
+  const handle = await ownerSession(f);
+  const author = await staffRequestEntry(review.runtime, () => ({
+    tenantId: f.realm.tenantId,
+    environmentId: f.realm.environmentId,
+    digest: digest(handle),
+    foreground: false,
+  })).enter({});
+  const live = await readVerifiedServing(review.runtime, author);
+  assert.ok(live);
+  const base = {
+    pointerId: live.pointerId,
+    releaseId: live.releaseId,
+    fence: live.fence,
+  };
+  const drafted = await review.drafting.draftStaffPreview(change, author, base);
+  assert.ok(
+    drafted.status === 'drafted',
+    JSON.stringify(drafted).slice(0, 1_500),
+  );
+  await review.drafting.requestStaffReview(drafted.patchId, author, base);
+  await review.prepareRequested();
+  return (
+    await f.pool.query<{ status: string; code: string | null }>(
+      `SELECT status, refusal_code AS code
+         FROM platform.staff_customize_review_requests WHERE patch_id=$1`,
+      [drafted.patchId],
+    )
+  ).rows;
 };
 
 test(
@@ -117,6 +176,29 @@ test(
         });
 
         // 2. The tree on the page of a cabin and of a nook, and no other part.
+        const stays = (html: string, way: string) => {
+          assert.match(html, NOT_OPEN, `it was let through: ${way}`);
+          assert.match(
+            pageSays(html),
+            /everything else on that page stays as it is/u,
+            way,
+          );
+        };
+        /** Each way to lose what stands there, sent as a whole change. */
+        const byHand = async (type: string) => {
+          const ways = treesByHand(pageOfType(await liveDesign(f), type));
+          for (const [way, change] of Object.entries(ways))
+            stays(
+              (
+                await who.visit(CUSTOMIZE, {
+                  action: 'draft',
+                  suggested: JSON.stringify(change),
+                })
+              ).html,
+              way,
+            );
+          return ways;
+        };
         for (const type of ['cabin', 'nook']) {
           const { html } = await who.visit(CUSTOMIZE);
           const form = new RegExp(
@@ -131,7 +213,7 @@ test(
           assert.equal(sent['entry:0:source'], treeSourceId(TREE));
           const other = await who.visit(CUSTOMIZE, {
             ...sent,
-            'entry:0:source': 'northstar.history:source.changes',
+            'entry:0:source': HISTORY,
             'entry:0:show': 'table',
             'entry:0:column:northstar.history:column.who': 'yes',
           });
@@ -140,7 +222,36 @@ test(
             DRAFTED,
             'another part was put on a page with the yes to trees',
           );
+          if (type === 'cabin') {
+            stays(
+              (
+                await who.visit(CUSTOMIZE, {
+                  ...sent,
+                  edit: 'changePart',
+                  member: `default/${HISTORY}`,
+                })
+              ).html,
+              'the form of a part that stands there',
+            );
+            const ways = await byHand(type);
+            // The database cannot tell what was left out: the worker does.
+            assert.deepEqual(
+              await askedOfWorker(f, ways['every other part left out']!),
+              [{ status: 'REFUSED', code: 'KIND_NOT_ADMITTED' }],
+              'the worker prepared a page with parts left out',
+            );
+          }
           await publish(sent);
+          // The page is arranged now, and keeps what stands on it all the same.
+          await byHand(type);
+          if (type === 'cabin')
+            assert.ok(
+              pageOfType(await liveDesign(f), type).body.parts!.some(
+                ({ entries }) =>
+                  entries.some(({ source }) => source === HISTORY),
+              ),
+              'the tree took the list of changes off its page',
+            );
         }
         assert.match(
           (
