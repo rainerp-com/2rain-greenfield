@@ -19,6 +19,7 @@ import {
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
 
+import { exampleRingProblem } from './code-ring-held.js';
 import {
   COMPANY_CODE_NO_ROOM,
   companyCodePlace,
@@ -659,6 +660,11 @@ export async function releaseLogicBlockIssues(
         issues.push(
           `“${block.label}”, example “${example.label}”: gave ${canonicalize(logicBlockShown(block, example.input, evaluation.values))}, expected ${canonicalize(example.output)}.`,
         );
+      else {
+        const problem = exampleRingProblem(block, evaluation.values);
+        if (problem)
+          issues.push(`Example “${example.label}”: ${problem.message}`);
+      }
     }
   return issues;
 }

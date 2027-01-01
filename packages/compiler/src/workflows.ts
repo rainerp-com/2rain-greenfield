@@ -664,5 +664,7 @@ export function workflowSdkBindingDigest(
     // What may be filled stands in the grant itself; the design is asked anew
     // whenever it changes (`workflowRestsBecause`).
     ...(grants.papers && { papers: grants.papers }),
+    // RING-1: another statement is another workflow.
+    ...(grants.states && { states: grants.states }),
   }).digest;
 }

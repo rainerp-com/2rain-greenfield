@@ -8,6 +8,11 @@ import {
   type LogicBlockPort,
 } from '../../canonical-model/src/logic-block.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import {
+  codeRingProblem,
+  proposedRing,
+  type ProposedField,
+} from '../../canonical-model/src/code-ring.js';
 
 /**
  * SANDBOXED-LOGIC-1: the Customize form for a calculation, as plain text the
@@ -38,6 +43,9 @@ export interface LogicBlockForm {
    * calculation). The shape is `LooksUpSchema`.
    */
   readonly looksUp: string;
+  /** RING-1: what it states about itself, as JSON (empty: it states nothing).
+   * The shape is `CodeRingSchema`. */
+  readonly ring: string;
 }
 
 function portLines(
@@ -67,6 +75,7 @@ export function logicBlockForm(block: LogicBlockDefinition): LogicBlockForm {
     uses: block.uses ? JSON.stringify(block.uses, null, 2) : '',
     draws: block.draws ? JSON.stringify(block.draws, null, 2) : '',
     looksUp: block.looksUp ? JSON.stringify(block.looksUp, null, 2) : '',
+    ring: block.ring ? JSON.stringify(block.ring, null, 2) : '',
   };
 }
 
@@ -191,6 +200,11 @@ export function logicBlockFromForm(
       ),
       ...view,
       ...lookUp,
+      ...parseJson(
+        form.ring ?? '',
+        'ring',
+        'What it states: write one JSON object, or press “Propose what it states”.',
+      ),
     });
     if (!parsed.success)
       return parsed.error.issues
@@ -204,4 +218,71 @@ export function logicBlockFromForm(
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+}
+
+/** The numbers, texts and days at which a program is asked what it gives: the
+ * ends of a box and what stands beside nothing. */
+const ASKED = {
+  integer: [0, 1, -1, 999_999_999],
+  text: ['', 'a', 'Zz 9', 'x'.repeat(200)],
+  boolean: [true, false],
+  date: ['2024-02-29', '2000-01-01', '2099-12-31', '2026-07-01'],
+} as const;
+
+/**
+ * RING-1: the same program with other questions: its own examples first, then
+ * inputs drawn at the ends of each box. What it is said to give does not matter;
+ * only what it does give is read.
+ */
+export function questionedBlock(
+  block: LogicBlockDefinition,
+): LogicBlockDefinition {
+  const [first] = block.examples;
+  const drawn = [0, 1, 2, 3].flatMap((at) => {
+    const input = Object.fromEntries(
+      block.inputs.flatMap((port) =>
+        port.type === 'rows'
+          ? []
+          : [[port.key, ASKED[port.type][at % ASKED[port.type].length]!]],
+      ),
+    );
+    return Object.keys(input).length === block.inputs.length
+      ? [{ label: `Drawn ${String(at + 1)}`, input, output: first!.output }]
+      : [];
+  });
+  const questions = {
+    ...block,
+    examples: [...block.examples.slice(0, 16 - drawn.length), ...drawn],
+  };
+  // Only the proposal asks synthetic questions. Let it see what came back
+  // even where an existing statement would reject that answer.
+  delete questions.ring;
+  return questions;
+}
+
+/**
+ * RING-1: what a program that states nothing could state, as the text of its
+ * form, beside what its runs gave: a proposal that a person reads and saves. Or
+ * the sentence why there is none.
+ */
+export function statedProposal(
+  block: LogicBlockDefinition,
+  fields: readonly ProposedField[],
+  runs: readonly Readonly<Record<string, unknown>>[],
+): { readonly ring: string; readonly gave: string } | string {
+  const ring = proposedRing(block, fields, runs);
+  const problem = codeRingProblem(block, ring);
+  if (problem) return problem;
+  const gave = block.outputs
+    .flatMap(({ key, label, type }) => {
+      if (type === 'rows' || type === 'picture') return [];
+      const seen = [...new Set(runs.map((run) => JSON.stringify(run[key])))];
+      return seen.length
+        ? [
+            `${label}: ${seen.slice(0, 8).join(', ')}${seen.length > 8 ? ', …' : ''}`,
+          ]
+        : [];
+    })
+    .join('; ');
+  return { ring: JSON.stringify(ring, null, 2), gave };
 }

@@ -626,6 +626,9 @@ export interface RegisteredOperationInputContract {
     readonly classification: 'INTERNAL' | 'PUBLIC';
     readonly enumOptionIds: readonly string[];
     /** CUSTOMIZE-6: a text field's declared allowed values, when it has them. */
+    /** RING-1: the program of the company that has to have it; the design
+     * itself lets it be empty. */
+    readonly neededBy?: string;
     readonly allowedTexts?: readonly string[];
     readonly fieldId: string;
     readonly fieldKind:
@@ -12122,6 +12125,7 @@ function assertOperationInputContract(
       field,
       [
         ...(Object.hasOwn(field, 'allowedTexts') ? ['allowedTexts'] : []),
+        ...(Object.hasOwn(field, 'neededBy') ? ['neededBy'] : []),
         'bounds',
         'classification',
         'enumOptionIds',
@@ -12144,6 +12148,13 @@ function assertOperationInputContract(
         ))
     )
       throw invalid('pinned field allowed values have an invalid shape');
+    if (
+      Object.hasOwn(field, 'neededBy') &&
+      (typeof field.neededBy !== 'string' ||
+        field.neededBy === '' ||
+        field.required !== true)
+    )
+      throw invalid('pinned field needed by a program has an invalid shape');
     assertCanonicalId(field.fieldId, 'inputContract.fields.fieldId', invalid);
     if (
       !isRecord(field.bounds) ||

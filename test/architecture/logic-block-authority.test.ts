@@ -19,6 +19,9 @@ const ENTRY = [
   'packages/postgres-provider/src/logic-block-binding.ts',
 ];
 const ALLOWED_FILES = new Set([
+  // RING-1: holds an answer against what the program states. It is handed
+  // values and runs nothing; what it imports is pinned below.
+  'packages/postgres-provider/src/code-ring-held.ts',
   // CODE-ROOM-1: where it runs, said by the process; it knows no socket.
   'packages/postgres-provider/src/company-code-place.ts',
   'packages/postgres-provider/src/logic-block.ts',
@@ -178,6 +181,17 @@ test('a block runs only in the record save, before the write: never in the posti
       'packages/postgres-provider/src/module-runtime-interpreter.ts',
     ],
     'a logic block runs outside the record save',
+  );
+  const held = 'packages/postgres-provider/src/code-ring-held.ts';
+  assert.deepEqual(
+    specifiers(held).sort(),
+    ['./logic-block-runtime.js', '@north-star/canonical-model'],
+    'the file that holds a program to its statement reaches more than that',
+  );
+  assert.doesNotMatch(
+    readFileSync(join(ROOT, held), 'utf8'),
+    /evaluateApprovedLogicBlock|applyLogicBlockUses|runLogicBlockIsolate|runCompanyCode/u,
+    'the file that holds a program to its statement runs one',
   );
   // CODE-SCREEN-1: and the file that runs a drawing over rows a page has read
   // and closed. It is handed values and gives a picture; it reaches no more.

@@ -555,6 +555,13 @@ export interface Runs {
   readonly proposes: readonly string[];
   /** Its own code decides whether it does them. */
   readonly decides: boolean;
+  /** What it states that it fills in, by the act: every time, or perhaps
+   * (`workflow-ring.ts`). Absent: that stands in its own code alone. */
+  readonly fills?: readonly {
+    readonly act: string;
+    readonly always: readonly string[];
+    readonly perhaps: readonly string[];
+  }[];
   /** What it needs of the record that starts it, wherever that stands then:
    * without it, it stops there. Asked like the needs of an act. */
   readonly needs?: readonly Need[];

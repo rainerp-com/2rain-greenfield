@@ -392,7 +392,7 @@ const REFUSED_IN_SETS: Readonly<
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',
   unNarrowPermission: 'Lifts an action restriction',
-  removeCompanyRule: 'Takes off a company rule or query',
+  removeCompanyRule: 'Takes off a program of your own',
 };
 
 /**

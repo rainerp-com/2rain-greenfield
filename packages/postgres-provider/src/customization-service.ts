@@ -275,6 +275,11 @@ import { newTickedButtonProblem } from '../../customization/src/ticked-button.js
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { clockViewTargets } from '../../canonical-model/src/clock-start.js';
+import { proposedStates } from '../../canonical-model/src/workflow-ring.js';
+import {
+  questionedBlock,
+  statedProposal,
+} from '../../customization/src/logic-block-draft.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
 import {
   givesOldStart,
@@ -5944,6 +5949,77 @@ export class PostgresCustomizationService {
       (one) => !before.has(canonicalize(one as never)),
     );
     return beside(now, all, changed);
+  }
+
+  /**
+   * RING-1: what a program could state about itself, out of its type, the boxes
+   * it fills and what it gives to its own examples and to drawn inputs. It is
+   * shown in the form for a person to read and to save; nothing is recorded.
+   */
+  async proposeCodeRing(
+    input: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<ReturnType<typeof statedProposal>> {
+    const parsed = LogicBlockDefinitionSchema.safeParse(input);
+    if (!parsed.success)
+      return parsed.error.issues
+        .slice(0, 3)
+        .map((issue) => `${issue.path.join(' ')}: ${issue.message}`)
+        .join(' ');
+    const { definition } = await this.#targetsAndDefinition(actor);
+    const check = await this.checkLogicBlock(
+      questionedBlock(parsed.data),
+      actor,
+    );
+    if (check.status === 'refused') return check.message;
+    return statedProposal(
+      parsed.data,
+      (definition.fields ?? []) as unknown as Parameters<
+        typeof statedProposal
+      >[1],
+      check.examples.flatMap(({ actual }) =>
+        'values' in actual ? [actual.values] : [],
+      ),
+    );
+  }
+
+  /**
+   * RING-1: one press drafts the workflow as it is, with what it did in its own
+   * examples as its statement: the code stays the same to the byte, and a person
+   * reads the change and approves it like any other.
+   */
+  async proposeWorkflowStates(
+    workflowId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome> {
+    const context = await this.#context(actor);
+    const { definition } = await this.#targetsAndDefinition(actor);
+    const workflow = (
+      (definition.workflows ?? []) as readonly WorkflowDefinition[]
+    ).find((one) => one.workflowId === workflowId);
+    if (!workflow)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+        message: `There is no workflow ${workflowId}.`,
+      };
+    const { fixtures } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => readWorkflowBundle(client, context, workflow.bodyDigest),
+    );
+    const states = proposedStates(
+      fixtures.map(({ effects }) => effects.map(({ call }) => call)),
+    );
+    return this.draft(
+      {
+        kind: 'saveWorkflow',
+        workflow: { ...workflow, grants: { ...workflow.grants, states } },
+      },
+      'visualBuilder',
+      undefined,
+      actor,
+    );
   }
 
   /**

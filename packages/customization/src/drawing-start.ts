@@ -121,6 +121,7 @@ export function drawingStart(
     ].join('\n'),
     uses: '',
     looksUp: '',
+    ring: '',
     draws: JSON.stringify(
       {
         surfaceId: list.surfaceId,

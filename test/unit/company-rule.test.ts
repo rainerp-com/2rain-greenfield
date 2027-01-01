@@ -195,7 +195,7 @@ test('taking the only rule off gives the earlier bytes back, and putting it on a
   );
 });
 
-test('only a company rule is taken off this way, and never as part of a set', () => {
+test('a program of the company is taken off this way, and never as part of a set', () => {
   const calculation = {
     kind: 'saveLogicBlock',
     block: {
@@ -210,16 +210,16 @@ test('only a company rule is taken off this way, and never as part of a set', ()
   };
   const outcome = (...patches: unknown[]) =>
     applyCustomizationPatches(hireAuthored(), patches as CustomizationPatch[]);
-  for (const missing of ['twice', 'nothing-here'])
-    assert.equal(
-      (
-        outcome(calculation, {
-          ...takeOffCleaningRule,
-          logicBlockId: missing,
-        }) as { message?: string }
-      ).message,
-      `There is no company rule, query or drawing ${missing}.`,
-    );
+  const off = (logicBlockId: string) =>
+    outcome(calculation, { ...takeOffCleaningRule, logicBlockId });
+  assert.equal(
+    (off('nothing-here') as { message?: string }).message,
+    'There is no company rule, query, drawing or calculation nothing-here.',
+  );
+  // RING-1: a calculation too; the design is what it was before it.
+  const without = off('twice');
+  assert.ok(without.status === 'applied', JSON.stringify(without));
+  assert.deepEqual(without.authored, hireAuthored());
   // A rule beside a calculation goes alone; the calculation stays.
   const left = outcome(calculation, cleaningRule(), takeOffCleaningRule);
   assert.ok(left.status === 'applied', JSON.stringify(left).slice(0, 300));

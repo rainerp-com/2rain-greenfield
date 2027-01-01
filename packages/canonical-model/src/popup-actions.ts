@@ -1,3 +1,4 @@
+import { neededByCode } from './code-ring.js';
 import { z } from 'zod';
 import { neverAnswered } from './booking-kind.js';
 import {
@@ -265,6 +266,8 @@ type Field = {
   contractVersion: string;
   type: string;
   required: boolean;
+  /** RING-1: no must of the design, and a program of the company needs it. */
+  readonly needed?: true;
   automatic: boolean;
   /** Asked again in each line of this group. */
   within?: string;
@@ -756,7 +759,12 @@ function taskOptions(def: LayoutDefinition, surface: Row): PopupOption[] {
     ),
   );
   const composition = surface.composition as SurfaceComposition | undefined;
-  const describe = (field: Row) => fieldOf(field, entity);
+  // RING-1: what a program has to have is asked for here as on the form.
+  const needed = neededByCode(def);
+  const describe = (field: Row): Field => ({
+    ...fieldOf(field, entity),
+    ...(needed.has(String(field.fieldId)) && { needed: true as const }),
+  });
   const sources = def.fields
     .filter(
       (f) =>
@@ -1220,7 +1228,7 @@ function taskOfPopup(option: PopupOption, revision: PopupRevision): Task {
               label: field.label,
               type: 'text',
               orderKey: order,
-              required: field.required,
+              required: field.required || field.needed === true,
             },
       );
       bindings.push({

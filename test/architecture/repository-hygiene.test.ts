@@ -175,6 +175,7 @@ const suiteDefinitions = [
       'test/unit/closed-parts-kept.test.ts',
       'test/unit/closed-words-301.test.ts',
       'test/unit/code-drawing.test.ts',
+      'test/unit/code-ring-states.test.ts',
       'test/unit/code-ring.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/companies-together-sums.test.ts',

@@ -11,6 +11,7 @@ import {
   withoutWishes,
 } from '../../packages/canonical-model/src/standing-wish.js';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
+import { WorkflowDefinitionSchema } from '../../packages/canonical-model/src/schemas.js';
 import { saveWorkflow } from '../../packages/customization/src/apply/workflow.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -81,6 +82,27 @@ test('Customize refuses a wish about an act that the workflow does not propose',
   });
   assert.match(JSON.stringify(refused), /does not propose it/u);
   assert.deepEqual(authored, {});
+});
+
+test('a workflow statement survives when the wish is removed and gives no permission to act', () => {
+  const states = {
+    fills: [{ act: wish.act, always: [wish.amountFieldId], perhaps: [] }],
+    waits: [{ for: 'answer' }],
+  };
+  const declared = WorkflowDefinitionSchema.parse({
+    ...workflow,
+    trigger: 'goodsReceiptPosted',
+    grants: { ...workflow.grants, states },
+  });
+  assert.deepEqual(declared.wishes, [wish]);
+  const runs = withoutWishes(declared);
+  assert.deepEqual(runs.grants, { ...workflow.grants, states });
+  assert.deepEqual(runs.grants.operations, []);
+  assert.equal('wishes' in runs, false);
+  assert.equal(
+    wishWithoutAct({ ...declared, grants: { ...runs.grants, proposes: [] } }),
+    wish.act,
+  );
 });
 
 test('it is told in words, and is no part of what runs', () => {

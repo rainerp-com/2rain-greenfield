@@ -6,6 +6,7 @@ import {
 } from './consent-schema.js';
 import { AskedWhenSchema } from './asked-when-schema.js';
 import { PAPER_FILL_TYPES, PaperFillSchema } from './paper-fill.js';
+import { WorkflowStatesSchema } from './workflow-ring.js';
 import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { LIST_FILE_DATES } from './list-file.js';
@@ -4553,6 +4554,9 @@ export const WorkflowDefinitionSchema = z.strictObject({
         'Each record type once',
       )
       .optional(),
+    /** RING-1: what it fills in and waits for (`workflow-ring.ts`). Absent: that
+     * stands in its own code alone. */
+    states: WorkflowStatesSchema.optional(),
   }),
   /**
    * STANDING-YES-1: what its author would like it to do by itself, for an owner to

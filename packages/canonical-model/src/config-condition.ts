@@ -153,9 +153,16 @@ function statedCases(
   stated: StatedAnswer,
 ): ResolvedOperand[] | null {
   const any: ValueDomain = { empty: false, filled: met('stated') };
+  // Any text it may write, and any day, as a person could write one.
+  if (stated.kind === 'text')
+    return allCases(leaf, {
+      ...{ empty: stated.empty === true, filled: met('stated') },
+      longest: stated.most,
+    });
+  if (stated.kind === 'day') return allCases(leaf, any);
   if (stated.kind === 'oneOf')
     return stated.values.map((value) =>
-      value === ''
+      value.trim() === ''
         ? ({ status: 'absent' } as const)
         : filled({ kind: 'text', value }),
     );

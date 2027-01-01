@@ -1444,6 +1444,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Something was done for this record already that goes by this link. Open the record to read what it is, and take that back first.',
   MODULE_LOGIC_GUARD_REFUSED:
     'A rule of this application does not allow this now. Look at the record again, or ask who set the rule.',
+  MODULE_LOGIC_RING_REFUSED:
+    'A program of your company did not allow this, or did not do what it states. Nothing was saved. Ask whoever manages Customize to look at it.',
   MODULE_MERGE_REFUSED:
     'These two records cannot be merged as they are. Open the preview again: it says why.',
   MODULE_MOVE_APPROVAL_ALREADY_REQUESTED:
@@ -2359,7 +2361,12 @@ export function refusalWords(error: unknown): RefusalWords | null {
       return { code: carried, sentence: why, certain: true };
     // LOGIC-MUST-1: what a company's calculation gave and its field cannot
     // take. The sentence holds labels and limits of the design, never a value.
-    if (carried === 'MODULE_LOGIC_VALUE_INVALID' && at.message)
+    // RING-1: nor does what a program in its ring is refused for, or says.
+    if (
+      (carried === 'MODULE_LOGIC_VALUE_INVALID' ||
+        carried === 'MODULE_LOGIC_RING_REFUSED') &&
+      at.message
+    )
       return { code: carried, sentence: at.message, certain: true };
     const codes = [
       CODE.exec(at.message)?.[1],

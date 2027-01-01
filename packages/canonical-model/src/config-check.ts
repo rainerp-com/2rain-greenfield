@@ -1769,9 +1769,21 @@ export class Walk {
       return values
         ? notKnown(`${name} is a number of the system; nobody can foretell it.`)
         : met('number');
-    const may = gives.answers.kind === 'oneOf' ? gives.answers.values : [''];
-    if (gives.answers.kind !== 'oneOf' && !values) return met('stated');
-    return may.every((one) => (values ? values.includes(one) : one !== ''))
+    const may =
+      gives.answers.kind === 'oneOf'
+        ? gives.answers.values
+        : gives.answers.kind === 'text' && !gives.answers.empty && !values
+          ? ['a text']
+          : [''];
+    if (
+      gives.answers.kind !== 'oneOf' &&
+      gives.answers.kind !== 'text' &&
+      !values
+    )
+      return met('stated');
+    return may.every((one) =>
+      values ? values.includes(one) : one.trim() !== '',
+    )
       ? met('stated')
       : notKnown(
           `${name} is given by a program, which may also answer ${values ? 'something else' : 'nothing'}.`,
@@ -3072,6 +3084,8 @@ function rounds(
         if (act?.to && act.entityId === began && act.from?.includes(at))
           stands.add(act.to);
       }
+    const quoted = (ids: readonly string[]) =>
+      [...new Set(ids)].map((one) => `“${name(one)}”`).join(', ');
     for (const id of [...run.does, ...run.proposes]) {
       const act = whole.acts.get(id);
       const alone = run.does.includes(id);
@@ -3140,15 +3154,38 @@ function rounds(
         where.at === 'own' &&
         otherwise === 'refuse' &&
         !fillsIn(act, want.value)
-          ? [`“${name(want.value)}”`]
+          ? [want.value]
           : [],
       );
-      if (asks.length || act.needs.some(({ want }) => want.kind === 'holds'))
+      const said = run.fills?.find((one) => one.act === id);
+      // What it states is held at every run: a must that it does not state is
+      // never filled in there, and what it makes is refused every time.
+      const never = run.fills
+        ? asks.filter(
+            (one) =>
+              !said?.always.includes(one) && !said?.perhaps.includes(one),
+          )
+        : [];
+      if (never.length) {
+        tell(
+          'doesNotHold',
+          'what',
+          `does “${act.label}”, which needs ${quoted(never)}, and states that it never fills that in. It is refused every time.`,
+          'Let the workflow fill it in and state it, or make it optional.',
+        );
+        continue;
+      }
+      const left = run.fills
+        ? asks.filter((one) => !said?.always.includes(one))
+        : asks;
+      if (left.length || act.needs.some(({ want }) => want.kind === 'holds'))
         tell(
           'notKnown',
           'open',
-          `does “${act.label}”${asks.length ? `, which needs ${[...new Set(asks)].join(', ')}` : ''}. What it puts in stands in its own code.`,
-          'Let the workflow state what it fills in.',
+          `does “${act.label}”${left.length ? `, which needs ${quoted(left)}` : ''}. ${run.fills ? 'It states that it fills in the boxes, and not with what; whether the checks of the record take it is not followed.' : 'What it puts in stands in its own code.'}`,
+          run.fills
+            ? 'Let it fill in the boxes every time; a check of the record is asked at every run.'
+            : 'Let the workflow state what it fills in.',
         );
     }
   }
