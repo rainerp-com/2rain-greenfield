@@ -24,7 +24,10 @@ import {
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { lineStockPositionRead } from '../../packages/postgres-provider/src/line-stock-position-read.js';
+import {
+  getOf,
+  lineStockPositionRead,
+} from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -316,10 +319,20 @@ test('what was taken shares one draft with time, and is never lost on a removed 
         );
 
         // The table of the page counts what a press would not bill again.
-        const billed = async (recordId: string) => {
+        const billed = async (recordId: string, hideEarlier = false) => {
           const { runtime: now } = w.world;
+          const positions = lineStockPositionRead(
+            {
+              invoke: now.queryGateway.invoke.bind(now.queryGateway),
+              previewEligibility: (view, queryId, ...rest) =>
+                hideEarlier && queryId === getOf(NS + ':entity.' + BILL)
+                  ? Promise.resolve('ineligible')
+                  : now.queryGateway.previewEligibility(view, queryId, ...rest),
+            },
+            reader,
+          );
           const [position] = await now.entry.run(headers('manager'), (view) =>
-            lineStockPositionRead(now.queryGateway, reader)(view, COMPANY, {
+            positions(view, COMPANY, {
               entityId: `${NS}:entity.${JOB}`,
               recordId,
             }),
@@ -329,6 +342,21 @@ test('what was taken shares one draft with time, and is never lost on a removed 
             : position?.status;
         };
         assert.deepEqual(await billed(line!.id), ['10']);
+        assert.deepEqual(
+          await billed(issued!.id),
+          ['10'],
+          'moving the button lost what was billed on the first type',
+        );
+        assert.deepEqual(
+          await billed(issued!.id, true),
+          [undefined],
+          'a hidden earlier bill disclosed a quantity',
+        );
+        assert.deepEqual(
+          await billed(line!.id, true),
+          [undefined],
+          'a hidden earlier draft disclosed a quantity',
+        );
         for (const { draft: removed } of [line!, draft!, back!])
           await removeLine(BILL, removed);
         await s.invoke(`${BILL}_archive`, {

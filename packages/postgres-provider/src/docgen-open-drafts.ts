@@ -379,6 +379,7 @@ export async function suppliedNumbers(
   scope: Scope & { readonly company: string },
   claims: readonly { readonly id: string; readonly item: string }[],
   readable?: ReadonlySet<string>,
+  numbered: ReadonlySet<string> | undefined = readable,
 ) {
   const found = new Map<
     string,
@@ -406,15 +407,18 @@ export async function suppliedNumbers(
       );
     });
     if (!matching.length) continue;
-    const numbers = await recordNumbers(
-      client,
-      storage,
-      [type],
-      scope,
-      matching.map(({ item }) => item),
-    );
+    const numbers =
+      numbered && !numbered.has(entityId)
+        ? undefined
+        : await recordNumbers(
+            client,
+            storage,
+            [type],
+            scope,
+            matching.map(({ item }) => item),
+          );
     for (const { id, item } of matching)
-      found.set(id, { entityId, number: numbers.get(item) });
+      found.set(id, { entityId, number: numbers?.get(item) });
   }
   return found;
 }

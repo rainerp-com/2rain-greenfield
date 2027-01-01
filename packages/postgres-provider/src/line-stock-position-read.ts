@@ -350,49 +350,61 @@ async function billedLines(
   // Before the read opens: one request never holds two connections.
   const storage = await storageOf(pool, view);
   const context = trustedContextForRequestRuntimeView(view);
-  return withTrustedRequestRead(pool, context, async (client) => {
-    const rows = await stockBillLines(
-      client,
-      company,
-      binding.host.lineEntity,
-      lineIds,
-    );
-    if (!rows.length) return new Map<string, boolean>();
-    const papers = await withModuleRuntimeRole(client, () =>
-      suppliedBills(
+  const earlier = new Set<string>();
+  const figures = await withTrustedRequestRead(
+    pool,
+    context,
+    async (client) => {
+      const rows = await stockBillLines(
+        client,
+        company,
+        binding.host.lineEntity,
+        lineIds,
+      );
+      if (!rows.length) return new Map<string, boolean>();
+      const papers = await withModuleRuntimeRole(client, () =>
+        suppliedBills(
+          client,
+          storage,
+          invoiceTypesOf(view.projections.operation.payload, ''),
+          company,
+          rows.map(({ bill }) => bill),
+        ),
+      );
+      if (rows.some(({ bill }) => !papers.get(bill)))
+        return new Map<string, boolean>();
+      const credited = await creditedBillLines(
         client,
         storage,
-        invoiceTypesOf(view.projections.operation.payload, ''),
+        creditTypesOf(view.projections.operation.payload),
+        context,
         company,
-        rows.map(({ bill }) => bill),
-      ),
-    );
-    if (
-      rows.some(({ bill }) => {
+        papers,
+      );
+      // MONEY-ASKS-1: nobody is charged by a bill that was let go.
+      const letGo = await letGoLines(
+        client,
+        rows.map((row) => row.bill),
+      );
+      const found = new Map<string, boolean>();
+      for (const { line, bill } of rows) {
         const paper = papers.get(bill);
-        return !paper || !bills.has(paper.binding.item.entityId);
-      })
+        if (paper?.live && !letGo.has(bill)) {
+          if (!bills.has(paper.binding.item.entityId))
+            earlier.add(paper.binding.item.entityId);
+          found.set(line, !!found.get(line) || credited.has(bill));
+        }
+      }
+      return found;
+    },
+  );
+  for (const entityId of earlier)
+    if (
+      (await queries.previewEligibility(view, getOf(entityId), company)) !==
+      'eligible'
     )
-      return new Map<string, boolean>();
-    const credited = await creditedBillLines(
-      client,
-      storage,
-      creditTypesOf(view.projections.operation.payload),
-      context,
-      company,
-      papers,
-    );
-    // MONEY-ASKS-1: nobody is charged by a bill that was let go.
-    const letGo = await letGoLines(
-      client,
-      rows.map((row) => row.bill),
-    );
-    const found = new Map<string, boolean>();
-    for (const { line, bill } of rows)
-      if (papers.get(bill)?.live && !letGo.has(bill))
-        found.set(line, !!found.get(line) || credited.has(bill));
-    return found;
-  });
+      return new Map();
+  return figures;
 }
 
 /**
@@ -554,6 +566,7 @@ async function billedQuantities(
       toldCredits.push(type);
   }
   const storage = await storageOf(pool, view);
+  const earlier = new Set<string>();
   const figures = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
@@ -617,16 +630,22 @@ async function billedQuantities(
         invoiceTypesOf(view.projections.operation.payload, ''),
         { ...trustedContextForRequestRuntimeView(view), company },
         issued,
+        undefined,
         new Set(targets),
       );
-      if (issued.some(({ id }) => !papers.has(id))) return null;
+      if (
+        issued.some(({ id }) => !papers.has(id)) ||
+        drafted.some(({ id }) => !at?.has(id))
+      )
+        return null;
       const bills = new Map<string, string>();
       const live = claims
         .filter((claim) => at?.get(claim.id)?.live !== false)
         .map((claim) => {
           const paper = papers.get(claim.id);
           const entityId =
-            paper?.entityId ?? at?.get(claim.id)?.binding.item.entityId;
+            paper?.entityId ?? at!.get(claim.id)!.binding.item.entityId;
+          if (!targets.includes(entityId)) earlier.add(entityId);
           // Distinct invoice types may use the same header ID. Keep the amount
           // grouped by the same paper as its printed number.
           const item = JSON.stringify([entityId, claim.item]);
@@ -649,6 +668,14 @@ async function billedQuantities(
     },
   );
   if (!figures) return null;
+  // If a button moved, its earlier bills still count for someone allowed
+  // to read them. Check after the first connection has been returned.
+  for (const entityId of earlier)
+    if (
+      (await queries.previewEligibility(view, getOf(entityId), company)) !==
+      'eligible'
+    )
+      return null;
   const offered = targets.some((document) =>
     creditsByQuantity(view.projections.operation.payload, document),
   );

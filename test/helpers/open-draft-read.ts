@@ -264,6 +264,20 @@ export async function probeOpenDraftRead(
     new Set(['bill']),
   );
   assert.equal(limited.has(alt), false, 'a hidden type supplied a number');
+  const earlier = await suppliedNumbers(
+    client,
+    storage,
+    invoices,
+    scope,
+    claims,
+    undefined,
+    new Set(['bill']),
+  );
+  assert.deepEqual(
+    earlier.get(alt),
+    { entityId: 'alt_bill', number: undefined },
+    'an earlier type exposed its number or lost its quantity',
+  );
   const credits = await creditNumbers(
     client,
     storage,
