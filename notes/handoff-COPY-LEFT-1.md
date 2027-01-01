@@ -1,5 +1,8 @@
-by DESK, 2027-01-01T00:05Z
+by DESK, 2027-01-01T04:08Z
 
+COPY-LEFT-1, started again after the stop (agreement takeover-0101), on packet/COPY-LEFT-1 at 8beb69f9a9, whose last commit holds the controls and the record with its proof. Look whether all three things are done and proven on that commit, build and both type checks, then recruit READ-COPY-LEFT-1 and offer it to BATCH-308.
+
+What the work is, as before:
 YOUR WORK: COPY-LEFT-1, on packet/COPY-LEFT-1, from packet/BATCH-307. Claim it first. RULE ZERO: general blocks for every record type and every chain of records; order, receipt and bill are only the example.
 THREE THINGS A COMPANY CANNOT DO IN CUSTOMIZE, found on main 3b152e75cf while setting up buying and selling:
 1. A button that makes a record cannot copy only WHAT IS LEFT. Its "short" copy (needed minus have) takes stored numbers and refuses a worked-out total such as "Received so far". So 12 of 20 arrived, and the next receipt opens with 20 or empty. Seen in an in-memory trial. Wanted: the figure may be a worked-out total of linked records; read at the moment of the press, under the lock that keeps two presses from both taking the rest; nothing left = the button says so.
