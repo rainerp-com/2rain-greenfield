@@ -26,6 +26,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { HELD_FOR_SOMEBODY } from './held-goods.js';
 import { byNameOnlyPermissions, selectionHolds } from './permission-by-name.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
@@ -382,7 +383,7 @@ export const NOT_FREE: readonly (readonly [
   cure: string,
 ])[] = [
   [
-    'FULFILLMENT_RESERVATION_SHORTAGE',
+    HELD_FOR_SOMEBODY,
     'none of what it takes may be held for another record',
     'Have more come in, or do what lets go of it on the record that holds it.',
   ],

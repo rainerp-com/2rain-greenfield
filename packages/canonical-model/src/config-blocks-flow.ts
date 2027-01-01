@@ -31,6 +31,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { TAXED_BY } from './document-tax-schema.js';
 import {
   alwaysAgree,
   lineMoveProblem,
@@ -1162,7 +1163,7 @@ registerConfigBlock({
         'price:linked': 'engine: a price that stands on another record',
         'price:calculated': 'engine: a price that a formula or a table gives',
         role: 'engine: which kind of income a gathered line is',
-        taxCode: 'engine: the tax that is set for a gathered line',
+        [TAXED_BY]: 'engine: the tax that is set for a gathered line',
       }).map(([key, why]) => [
         `documentGenerations.target:collect.sources.${key}`,
         why,

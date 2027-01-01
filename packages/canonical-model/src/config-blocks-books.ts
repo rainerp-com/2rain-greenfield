@@ -31,12 +31,24 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import {
+  FIXED_ASSET_CAPABILITY_IDS,
+  FIXED_ASSET_STEPS,
+  type FixedAssetStep,
+} from './fixed-asset-capabilities.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 const live = (design: unknown, section: string) =>
   rows(design, section).filter(active);
 const LEDGER = 'northstar.ledger:capability.';
+/** The acts of things that are kept, by the names their own contract gives. */
+const ASSET_ACTS = Object.fromEntries(
+  FIXED_ASSET_STEPS.map((step) => [
+    step,
+    FIXED_ASSET_CAPABILITY_IDS[step].slice(LEDGER.length),
+  ]),
+) as Readonly<Record<FixedAssetStep, string>>;
 const KIND = 'northstar.ledger:role.';
 const capabilityOf = (op: Json) => target((op.effect as Json).capability);
 /** The type whose records are the companies: what it reads back. */
@@ -614,7 +626,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
       ],
     ],
   },
-  ledger_fixed_asset_accounts: {
+  [ASSET_ACTS.accounts]: {
     accounts: [
       ['fixedAsset.accountUnknown', 'accumulated_depreciation'],
       [
@@ -636,7 +648,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
     ],
   },
   // fixed_asset_register behind it.
-  ledger_fixed_asset_register: {
+  [ASSET_ACTS.register]: {
     unpressed:
       'goods that became equipment, and a cost that is to be reversed by itself (fixedAsset.fromStock, fixedAsset.costReversalDue)',
     lines: [
@@ -697,7 +709,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
     ],
   },
   // fixed_asset_run_post behind it, for each thing.
-  ledger_fixed_asset_run: {
+  [ASSET_ACTS.run]: {
     calendar: true,
     empty: { month: 'fixedAsset.invalidMonth' },
     unpressed:
@@ -750,7 +762,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
       ],
     ],
   },
-  ledger_fixed_asset_dispose: {
+  [ASSET_ACTS.dispose]: {
     calendar: true,
     empty: {
       assetNumber: 'fixedAsset.assetUnknown',
@@ -1548,7 +1560,7 @@ const OTHER_DOORS = [
     'A payout of the payment service that comes to the bank: what that asks is stated by no declaration yet.',
   ],
   [
-    'ledger_fixed_asset_register',
+    ASSET_ACTS.register,
     'how things wear',
     'How a thing wears, and goods of the stock that become equipment: what these ask is stated by no declaration yet.',
   ],
