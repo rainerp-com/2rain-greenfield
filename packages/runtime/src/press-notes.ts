@@ -6,6 +6,38 @@ import type {
 import type { SemanticQueryGateway } from './semantic-query-gateway.js';
 
 /**
+ * A creation receipt can name the record it made. Opening that exact record
+ * tells the person the same thing. Any other message must be read first.
+ */
+export function creationNotes(
+  recordId: string,
+  name: string,
+  more: readonly string[],
+) {
+  return {
+    notes: [name, ...more],
+    ...(more.length === 0 && { onlyNamesRecord: recordId }),
+  };
+}
+
+/** Count no legacy, mixed, or permission-dependent note as a receipt alone. */
+export function onlyNamesRecord(
+  result: Readonly<Record<string, ImmutableJsonValue>>,
+): string | undefined {
+  const { notes, onlyNamesRecord: id } = result;
+  return typeof id === 'string' &&
+    id !== '' &&
+    Array.isArray(notes) &&
+    notes.length === 1 &&
+    typeof notes[0] === 'string' &&
+    result.noteReads === undefined &&
+    !result.takenBack &&
+    result.drafted !== 0
+    ? id
+    : undefined;
+}
+
+/**
  * PRICED-SUPPLY-1: what a press says about records other than the one it was
  * pressed on (a line it left out, a time entry without a price). A sentence
  * that names a record, a person or an amount is only for somebody who may

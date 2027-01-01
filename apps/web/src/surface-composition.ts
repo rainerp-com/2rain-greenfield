@@ -262,6 +262,7 @@ import {
 } from './journal-reversal.js';
 import {
   joinedPressNotes,
+  needsReadingBeforeOpen,
   pressNotes,
   pressNotesHtml,
   pressOutcomeWords,
@@ -9673,14 +9674,7 @@ async function submitTaskStage(
       if (made)
         track.made = {
           ...made,
-          says:
-            journalLeft ||
-            press.notes.length >
-              (current.made ?? []).reduce((sum, { result }) => {
-                const names = (result as { namesMade?: unknown } | null)
-                  ?.namesMade;
-                return sum + (typeof names === 'number' ? names : 0);
-              }, 0),
+          says: journalLeft || needsReadingBeforeOpen(press, made.recordId),
         };
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
@@ -11045,7 +11039,7 @@ async function madePage(
   gateways: CompositionGateways,
   session: TaskSession,
   pageOf: ((made: MadeRecord) => Promise<MadePage | null>) | undefined,
-): Promise<MadePage | null> {
+): Promise<(MadePage & { readonly recordId: string }) | null> {
   const presses = session.made ?? [];
   if (!pageOf || !presses.length || presses.length !== session.plan?.length)
     return null;
@@ -11069,7 +11063,9 @@ async function madePage(
       for (const one of made) found.set(one.recordId, one);
     }
     const [one, more] = [...found.values()];
-    return one && !more ? await pageOf(one) : null;
+    if (!one || more) return null;
+    const page = await pageOf(one);
+    return page && { ...page, recordId: one.recordId };
   } catch {
     // What was done stands; only the way to it is not shown.
     return null;

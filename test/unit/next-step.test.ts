@@ -13,6 +13,12 @@ import {
   lookSubmission,
 } from '../../apps/web/src/customize-page-look.js';
 import { chosenNextButtons, pageLook } from '../../apps/web/src/page-look.js';
+import {
+  joinedPressNotes,
+  needsReadingBeforeOpen,
+  pressNotes,
+} from '../../apps/web/src/press-notes.js';
+import { creationNotes } from '../../packages/runtime/src/press-notes.js';
 import { insertsWhatItReadsBack } from '../../packages/canonical-model/src/capability-inserts.js';
 import {
   canonicalizeAndHash,
@@ -46,6 +52,30 @@ import { REPAIR_SHOP } from '../helpers/starter-repair-shop.js';
 import { company, takeAll } from '../helpers/starter-rounds.js';
 
 type Row = Record<string, unknown>;
+
+test('only the receipt for the record being opened can be left unread', () => {
+  const receipt = creationNotes('paper', 'Made the paper.', []);
+  const named = pressNotes(receipt);
+  const warning = pressNotes({ notes: ['One line was left out.'] });
+  const before = (...steps: ReturnType<typeof pressNotes>[]) =>
+    needsReadingBeforeOpen(joinedPressNotes(steps), 'paper');
+  assert.equal(before(pressNotes(null)), false);
+  assert.equal(before(named), false);
+  assert.equal(needsReadingBeforeOpen(named, 'round'), true);
+  assert.equal(before(warning, named), true);
+  assert.equal(before(named, warning), true);
+  assert.equal(before(pressNotes({ ...receipt, takenBack: true })), true);
+  assert.equal(
+    before(pressNotes({ notes: warning.notes, namesMade: 1 })),
+    true,
+  );
+  assert.equal(
+    before(pressNotes(creationNotes('paper', 'Made it.', warning.notes))),
+    true,
+  );
+  assert.equal(before(pressNotes({ ...receipt, noteReads: [] })), true);
+});
+
 const { authored } = shop(...YARD_WITH_PAPERS) as unknown as { authored: Row };
 const button = (label: string) => roundButton(authored, label);
 const PAPER = button('Write the paper');

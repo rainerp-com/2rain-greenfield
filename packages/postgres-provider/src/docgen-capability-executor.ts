@@ -33,6 +33,7 @@ import {
 import { BILL_SHARES } from '../../canonical-model/src/bill-share.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import { creationNotes } from '../../runtime/src/press-notes.js';
 import {
   digestOperationInput,
   parentGuardsFromCatalog,
@@ -1480,14 +1481,14 @@ function docgenExecutor(
             capabilityResult: {
               raised: made.map((x) => x.recordId),
               left: 0,
-              // NEXT-STEP-1: how many notes only name what was made: nobody
-              // has to read them who stands on that record.
-              namesMade: 1,
-              notes: [
+              ...creationNotes(
+                first!.recordId,
                 `Raised ${raisedNumber(result.readBack)}.`,
-                ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),
-                ...filesSaid,
-              ],
+                [
+                  ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),
+                  ...filesSaid,
+                ],
+              ),
             },
           }),
         // OUTSIDE-1-A5: a line that is in none of the lists is said.
