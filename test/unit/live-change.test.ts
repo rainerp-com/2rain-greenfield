@@ -513,6 +513,87 @@ test('a numbering ends by its own way: the numbers stay in their field', () => {
   holds(one);
 });
 
+test('an ordinary workflow can change the destination of an action', () => {
+  const one = company(DESIGN);
+  one.ship(type('Parcel', []));
+  const route = (destination: string) =>
+    life(
+      'parcel',
+      [{ label: 'Packed' }, { label: 'On the way' }, { label: 'Delivered' }],
+      [{ label: 'Send', from: 'Packed', to: destination }],
+    );
+  const stages = one.ship(route('On the way'));
+  assert.equal(one.ends(stages, { instead: route('Delivered') }), 'live');
+  const parcel = one
+    .rows('stateMachines')
+    .find((machine) => (machine.entity as Json).targetId === entity('parcel'))!;
+  const send = (parcel.transitions as Json[]).find(
+    (step) => step.label === 'Send',
+  )!;
+  assert.equal(
+    (send.toState as Json).targetId,
+    id('state', 'parcel_delivered'),
+  );
+  holds(one);
+});
+
+test('another form of the stages keeps the steps of a posting rule', () => {
+  const one = company(DESIGN);
+  one.ship(basePatches[1]);
+  const life = basePatches[2]!;
+  const stages = one.ship(life);
+  const rule = one.ship(forfeitMember);
+  // Both labels, hence both step IDs, survive. Changing their ends could
+  // leave what was posted at Forfeited without a way back.
+  const moved = {
+    ...life,
+    transitions: life.transitions!.map((step) =>
+      step.label === 'Forfeit'
+        ? { ...step, to: 'Returned' }
+        : step.label === 'Restore'
+          ? { ...step, from: 'Returned' }
+          : step.label === 'Return'
+            ? { ...step, to: 'Forfeited' }
+            : step,
+    ),
+  };
+  const held = /Keep the same stages for the step that posts/u;
+  assert.match(
+    one.ends(stages, { instead: moved }),
+    held,
+    'existing names let a posting step move to another stage',
+  );
+  assert.equal(one.ends(rule), 'live');
+  assert.match(
+    one.ends(stages, { instead: moved }),
+    held,
+    'an ended rule lost its reverse path',
+  );
+  assert.match(
+    one.ends(stages, {
+      instead: {
+        ...life,
+        transitions: life.transitions!.map((step) =>
+          step.label === 'Restore' ? { ...step, from: 'Returned' } : step,
+        ),
+      },
+    }),
+    held,
+    'the reverse action no longer started at the posted stage',
+  );
+  assert.equal(
+    one.ends(stages, {
+      instead: {
+        ...life,
+        transitions: life.transitions!.map((step) =>
+          step.label === 'Recheck' ? { ...step, to: 'Returned' } : step,
+        ),
+      },
+    }),
+    'live',
+  );
+});
+
 test('a posting rule ends only where it is the one that stands', () => {
   const one = company(firstPartyAuthored as Json);
   for (const patch of basePatches)
