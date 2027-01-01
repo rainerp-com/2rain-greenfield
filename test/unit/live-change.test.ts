@@ -15,11 +15,25 @@ import {
   standingMembers,
 } from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import {
   onLive,
   type LiveEdit,
 } from '../../packages/customization/src/live-edits.js';
+import {
+  DeclareDocumentGenerationSchema,
+  recordGenerationIds,
+} from '../../packages/customization/src/document-generation.js';
+import { liveChangeWords } from '../../packages/customization/src/live-change-words.js';
+import {
+  forms,
+  calculation,
+  lookup,
+  button,
+  box,
+} from '../helpers/live-values.js';
+import { technicianRole } from '../helpers/role-reads-fixture.js';
 import { DESIGN, same } from '../helpers/live-chance.js';
 import {
   asSeen,
@@ -721,4 +735,103 @@ test('what a company answered to a version of ours and what it ended since are o
     ),
     ['rust', null, null, null],
   );
+});
+
+test('a retained field and a create button end on the actual design, one at a time', () => {
+  const one = company(DESIGN);
+  one.ship({ kind: 'changeSet', patches: forms });
+  const formula = one.ship(calculation);
+  const start = one.ship(lookup);
+  const press = one.ship(
+    recordGenerationIds(DeclareDocumentGenerationSchema.parse(button)),
+  );
+  const binding = bindLineTotals(normalizeApplicationPackage(one.design()));
+  assert.ok(binding.status === 'bound', JSON.stringify(binding));
+  assert.ok(binding.binding.derived.has(entity('zorble')));
+  const end = (of: string) => {
+    const before = one.design();
+    const change = one.drafted({ kind: 'declareLiveChange', of });
+    assert.ok(
+      typeof change !== 'string' && change.kind === 'declareLiveChange',
+      JSON.stringify(change).slice(0, 180),
+    );
+    assert.equal(one.ends(of), 'live');
+    const words = liveChangeWords(change, before, one.design()).join(' ');
+    assert.doesNotMatch(words, /take this back/u);
+    assert.match(words, /review it/u);
+    same('ending survives upgrade', text(one.upgraded()), text(one.stored()));
+    assert.match(
+      one.ends(one.chain.at(-1)!.id),
+      /holds money, stock or a signature/u,
+    );
+    return words;
+  };
+  assert.match(end(press), /including drafts, keep their values and links/u);
+  assert.match(end(start), /keeps its saved value/u);
+  assert.match(one.ends(formula), /by hand again/u);
+  assert.match(
+    one.ends(formula, { instead: calculation }),
+    /holds money, stock or a signature/u,
+  );
+  assert.equal(
+    one
+      .rows('derivedDecimals')
+      .filter((r) => r.fieldId === calculation.value.fieldId).length,
+    1,
+  );
+});
+
+test('a previous source cannot silently return when a newer starting value ends', () => {
+  const one = company(DESIGN);
+  one.ship({ kind: 'changeSet', patches: forms });
+  one.ship(lookup);
+  one.ship({
+    kind: 'addField',
+    entity: entity('nimble'),
+    field: { label: 'Spare', type: 'decimal', scale: 0 },
+  });
+  const later = one.ship({
+    ...lookup,
+    from: lookup.from.replace('nimble_normal', 'nimble_spare'),
+  });
+  assert.match(
+    one.ends(later),
+    /different rule would take its place/u,
+    'an earlier writer returned',
+  );
+});
+
+test('ending a rule cannot expose a saved answer from a hidden input', () => {
+  const hidden = (type: string, ...hiddenFields: string[]) => ({
+    kind: 'declareRoleReads',
+    roleKey: 'technician',
+    entity: entity(type),
+    hiddenFields,
+  });
+  const answer = company(DESIGN);
+  answer.ship({ kind: 'changeSet', patches: forms });
+  answer.ship(technicianRole(answer.design()));
+  const formula = answer.ship(calculation);
+  answer.ship(hidden('zorble', box('zorble_price')));
+  assert.match(
+    answer.ends(formula),
+    /reveal a hidden field/u,
+    'a hidden calculation became visible',
+  );
+  answer.ship(hidden('zorble', box('zorble_price'), box('zorble_amount')));
+  // The distinct approval for restoring manual entry still stands.
+  assert.match(answer.ends(formula), /by hand again/u);
+
+  const copy = company(DESIGN);
+  copy.ship({ kind: 'changeSet', patches: forms });
+  copy.ship(technicianRole(copy.design()));
+  const start = copy.ship(lookup);
+  copy.ship(hidden('nimble', box('nimble_normal')));
+  assert.match(
+    copy.ends(start),
+    /reveal a hidden field/u,
+    'a hidden lookup became visible',
+  );
+  copy.ship(hidden('zorble', box('zorble_usual')));
+  assert.equal(copy.ends(start), 'live');
 });

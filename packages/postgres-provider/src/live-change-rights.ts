@@ -33,7 +33,7 @@ export async function restoredRightsProblem(
           AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
      ), needed AS (
        SELECT * FROM jsonb_to_recordset($4::jsonb)
-       AS n(permission text,resource text,shared boolean)
+       AS n(permission text,resource text,shared boolean,global boolean)
      ), scope AS (
        SELECT NULL::uuid AS company UNION SELECT company FROM held
      )
@@ -44,6 +44,7 @@ export async function restoredRightsProblem(
                   AND h.resource_id=n.resource
                   AND (h.company IS NULL OR h.company=scope.company)
                   AND (n.shared IS NOT TRUE OR h.shared)
+                  AND (n.global IS NOT TRUE OR h.company IS NULL)
               )
             )) AS held`,
     [
@@ -57,6 +58,8 @@ export async function restoredRightsProblem(
   );
   if (rights.owner && !rows[0]?.owner)
     return `${rights.sentence} Only an owner can ask for this change.`;
+  if (!rows[0]?.held && rights.grants.some((grant) => grant.global))
+    return `${rights.sentence} To allow manual entry again, the person asking must be able to create and edit these records across the whole workspace. They must also hold any other permissions this change needs together in one company or across the workspace.`;
   if (!rows[0]?.held)
     return `${rights.sentence} The person asking for the change must hold all these permissions together in one company or across the whole workspace.`;
   return null;
