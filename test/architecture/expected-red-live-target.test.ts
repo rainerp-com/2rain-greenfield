@@ -916,7 +916,7 @@ const PINNED_UNCLASSIFIED = [
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
   'pas1-word-lapses-questions', // the same (0508), in program_asks_off
-  'payment-line-clock-running', // 0540 inserts the check in the live open_item_settle function. No later migration restates it.
+  'payment-line-clock-running', // 0540 inserts this in open_item_settle. The 0541 edits preserve that check.
   'ps1-failed-runs-hide-no-decision', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-answer-is-taken', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-clock-is-set', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
@@ -935,6 +935,7 @@ const PINNED_UNCLASSIFIED = [
   'sched-3a-no-booking-yes', // DO-block trigger list (0245: the booking grant table's row)
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
+  'settlement-company-grant', // 0541 inserts the exact ID check into open_item_verify_legs. No later migration replaces it.
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
   'signed-terms-decide-at-the-migration', // UPDATE backfill (0390 approved_changes; runs once, nothing later rewrites it)
   'step-back-design-reviewer', // DO block (0509, the same for staff_upgrade_preparation)
