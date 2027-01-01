@@ -5,6 +5,7 @@
  * rested on stays; shares are taken back last first; and beside an agreed
  * price nothing else is billed. Every step is the operation its page presses.
  */
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
