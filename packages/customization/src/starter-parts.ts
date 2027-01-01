@@ -183,6 +183,8 @@ type StarterForm =
       readonly form: 'card';
       readonly on: StarterTypeRef;
       readonly label: string;
+      /** The name above the list, where the list is named already. */
+      readonly view: string;
       readonly stage?: string;
       /** A day of the record that is today or this many days back, at most. */
       readonly since?: { readonly field: string; readonly days: number };
@@ -412,7 +414,6 @@ function changeThere(design: Design, namespace: string, change: Row): boolean {
   }
 }
 
-/** The two changes of a card on Today that are not there yet. */
 /** "Is today or within the last … days", as the form of a view says it. */
 function lastDays(fieldId: string, days: number): Condition {
   const schemaVersion = 'v6';
@@ -438,6 +439,17 @@ function lastDays(fieldId: string, days: number): Condition {
   };
 }
 
+/** What a view shows, whatever order it was written in. */
+const recordsOf = (filters: unknown, where: unknown) =>
+  canonicalize({
+    where: where ?? null,
+    filters: ((filters ?? []) as Row[]).map(({ field, value }) => [
+      String(field),
+      String(value),
+    ]),
+  } as never);
+
+/** The two changes of a card on Today that are not there yet. */
 function cardChanges(
   design: Design,
   place: StarterPlace,
@@ -459,7 +471,28 @@ function cardChanges(
       nameOf(place, { ...part.on, ref: 'field', name: part.since.field }),
       part.since.days,
     );
-  const view = rows(list, 'views').some((one) => same(one.label, part.label));
+  const filters = part.stage
+    ? [
+        {
+          field: status,
+          value: nameOf(place, { ...part.on, ref: 'stage', name: part.stage }),
+        },
+      ]
+    : [];
+  // A view that stands: under the longer name every step gave it before
+  // LIST-LOOK-1, or under the short one if it shows the same records. A
+  // company's own view of that name is left alone, and ours gets the longer.
+  const named = (label: string) =>
+    rows(list, 'views').find((one) => same(one.label, label));
+  const short = named(part.view);
+  const ours =
+    !short ||
+    recordsOf(
+      short.filters,
+      (short.conditions as { where?: unknown } | undefined)?.where,
+    ) === recordsOf(filters, since);
+  const viewLabel = named(part.label) || !ours ? part.label : part.view;
+  const view = named(viewLabel) !== undefined;
   const shown = rows(design, 'surfaces').some((one) =>
     rows(one.launcher, 'metrics').some((card) => same(card.label, part.label)),
   );
@@ -470,21 +503,10 @@ function cardChanges(
           {
             kind: 'saveListView',
             surface,
-            label: part.label,
+            label: viewLabel,
             columns: columns.map((one) => one!.columnId),
             sort: [],
-            filters: part.stage
-              ? [
-                  {
-                    field: status,
-                    value: nameOf(place, {
-                      ...part.on,
-                      ref: 'stage',
-                      name: part.stage,
-                    }),
-                  },
-                ]
-              : [],
+            filters,
             ...(since && { conditions: since }),
           },
         ]),
@@ -495,7 +517,7 @@ function cardChanges(
             kind: 'addMetricCard',
             surface,
             label: part.label,
-            view: nameOf(place, { ...part.on, ref: 'view', name: part.label }),
+            view: nameOf(place, { ...part.on, ref: 'view', name: viewLabel }),
           },
         ]),
   ];

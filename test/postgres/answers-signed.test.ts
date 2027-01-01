@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 240 s)
+// postgres-suite: postgres-871 (estimate 240 s)
 /**
  * ANSWERS-SIGNED-1: in a store with the real sign-in an owner answers a new
  * version of ours, reads what was answered on the Decisions page, says yes with

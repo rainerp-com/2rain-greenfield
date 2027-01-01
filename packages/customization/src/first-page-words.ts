@@ -9,6 +9,13 @@ import {
   ownPagesOf,
   type OwnPage,
 } from '../../canonical-model/src/own-page.js';
+import { ownMenuOf } from '../../canonical-model/src/own-menu.js';
+import {
+  menuGroups,
+  menuWord,
+  NOT_IN_MENU,
+  TOP_OF_MENU,
+} from './apply/own-page.js';
 import {
   pagePartKey,
   type TryPart,
@@ -153,11 +160,13 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
     return (page: OwnPage): string => {
       if (page.side)
         return `“${page.title}” is the panel at the right of every page for ${page.roles.map(role).join(', ')}. ${page.parts.length ? `In it, in this order: ${inOrder(page)}. A list shows its first rows there.` : 'It holds nothing: who has the role sees no panel, and no button for it in the top bar.'}`;
-      const place = page.menu
-        ? page.menu.module
-          ? `It stands in the menu, under “${labelOf(def, 'modules', 'moduleId', page.menu.module)}”.`
-          : 'It stands in the menu, above the groups.'
-        : 'It is not in the menu.';
+      const at = menuWord(page, def);
+      const place =
+        at === NOT_IN_MENU
+          ? 'It is not in the menu.'
+          : at === TOP_OF_MENU
+            ? 'It stands in the menu, above the groups.'
+            : `It stands in the menu, under “${menuGroups(def).find(({ value }) => value === at)?.label ?? labelOf(def, 'modules', 'moduleId', at)}”.`;
       const first = page.opensFirstFor?.length
         ? ` It opens first for ${page.opensFirstFor.map(role).join(', ')}.`
         : '';
@@ -170,7 +179,14 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
   for (const page of ownPagesOf(to)) {
     const old = before.get(page.pageId);
     before.delete(page.pageId);
-    if (old && was(old) === is(page)) continue;
+    // ARRANGE-MENU-1: where the arranged menu puts it, that change says.
+    if (
+      old &&
+      (was(old) === is(page) ||
+        (JSON.stringify(old) === JSON.stringify(page) &&
+          JSON.stringify(ownMenuOf(from)) !== JSON.stringify(ownMenuOf(to))))
+    )
+      continue;
     out.push(
       `${is(page)}${old ? ` Before: ${was(old)}` : ''} Each part is shown only as far as the person’s own rights go; this gives nobody a right.`,
     );

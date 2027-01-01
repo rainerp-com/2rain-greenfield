@@ -73,7 +73,7 @@
     {
       "name": "plan-that-went-live-waits",
       "claim": "A storage plan that went live keeps no other change from its review after a step back (stock, storage: one plan at a time stays the rule).",
-      "file": "db/migrations/0498_answers_signed.sql",
+      "file": "db/migrations/0505_answers_signed.sql",
       "original": "AND c.status='SWAPPED_VERIFIED')\n      AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p\n",
       "replacement": "AND false)\n      AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p\n",
       "test": {

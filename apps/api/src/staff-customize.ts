@@ -27,6 +27,7 @@ import {
 import {
   everyKindOpened,
   isReviewedPart,
+  STAFF_ACTS_OPENABLE,
   STAFF_REVIEWABLE,
   type OpenedKinds,
 } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
@@ -113,9 +114,10 @@ export interface OpenReviewKinds {
  * opened, and what the installer opened for this customer (`staffOpenedKinds`,
  * SIGNIN-KINDS-1; empty until then). A set is admitted beside those only in
  * the exact shapes of the ready forms, which this page does not make: so no
- * kind may be a member of a set here, but for the one press this page has that
- * makes several changes of one opened kind (PART-OPEN-1: every part whose buttons
- * a page has). A staff role stays with its own form, which counts who would lose
+ * kind may be a member of a set here, but for the two presses this page has that
+ * make several changes of one kind: every part whose buttons a page has
+ * (PART-OPEN-1), and the ticked buttons of acts that were opened by their own
+ * names (OPEN-FOUR-1: “Fit in” on two types of work). A staff role stays with its own form, which counts who would lose
  * something.
  */
 export function openReviewKinds(
@@ -128,7 +130,9 @@ export function openReviewKinds(
   return {
     byPerson: alone('visualBuilder'),
     byAssistant: alone('conversationalAi'),
-    inSet: ['declareEnginePart'].filter((kind) => opened.has(kind)),
+    inSet: ['declareEnginePart', ...STAFF_ACTS_OPENABLE].filter((kind) =>
+      opened.has(kind),
+    ),
   };
 }
 

@@ -295,7 +295,6 @@ test('a sole owner takes a new version that carries the changes of the company, 
       const target = (
         client: pg.PoolClient | pg.Pool,
         principal = owner as string,
-        says: (error: Error & { hint?: string }) => unknown = refusal,
       ) =>
         client
           .query<{ item: { ownApproval?: { reason: string } } }>(
@@ -305,7 +304,7 @@ test('a sole owner takes a new version that carries the changes of the company, 
           .then(
             ({ rows }) =>
               rows[0]!.item.ownApproval?.reason ?? 'as somebody else',
-            (error: Error) => says(error),
+            (error: Error) => refusal(error),
           );
 
       // A second approver, before anything is pressed: it is theirs to decide.
@@ -336,8 +335,8 @@ test('a sole owner takes a new version that carries the changes of the company, 
         'the author of an upgrade was offered it while somebody else can approve',
       );
       assert.equal(await target(pool, second), 'as somebody else');
-      // That person made one of the changes in it: nobody here may, and she is
-      // not told to wait for them.
+      // That person made one of the changes in it too: she may, as the owner, and
+      // they are told so (OWNER-WHEN-STUCK-1; `staff-owner-when-stuck` has it all).
       const bothMade = <T>(ask: (client: pg.PoolClient) => Promise<T>) =>
         replica(async (client) => {
           await client.query(
@@ -346,10 +345,13 @@ test('a sole owner takes a new version that carries the changes of the company, 
           );
           return ask(client);
         });
-      assert.equal(await bothMade((client) => target(client, second)), ALONE);
       assert.equal(
-        await bothMade((client) => target(client, owner, ({ hint }) => hint)),
-        'nobody here may approve this new version. It carries the changes of your company, and everybody who can approve made one of them. Name another second approver, who made none.',
+        await bothMade((client) => target(client, second)),
+        `${ALONE} (the owner can decide)`,
+      );
+      assert.equal(
+        await bothMade((client) => target(client)),
+        'owner-when-stuck',
       );
       await approver(false);
       assert.deepEqual(await asOwner(), offered);
@@ -447,7 +449,7 @@ test('a sole owner takes a new version that carries the changes of the company, 
               AND r.role_key='staff-owner' AND m.principal_id=$1`,
           [owner],
         ),
-        ALONE,
+        `${ALONE} (nobody can decide)`,
         'an author without the seat approved an upgrade alone',
       );
       // The owner of another company decides nothing here.

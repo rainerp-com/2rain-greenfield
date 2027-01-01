@@ -228,6 +228,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     module: 'invalidRecordTree',
     openItem:
       'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
+    openItemAdopt: 'kindUnknown',
     openItemCarryIn: 'undeclared',
     openItemPost: 'bindingUnavailable directStockCounter',
     postingRule: 'bindingUnavailable linkedStep',
@@ -290,6 +291,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     module: 'invalidCeiling invalidTableName trustedScopeRequired unknownTable',
     openItem:
       'alreadyNumbered appliedDiverged creditedImmutable emailImmutable freedImmutable grantImmutable isolationUnsupported numberImmutable numberUnbound policyUnverifiable receiptUnverified sendImmutable suppliedImmutable supplyDuplicate supplyUnbound taxUnbound voidImmutable',
+    openItemAdopt: 'accountDiffers entryMissing figuresDiffer notWhole',
     openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
     openItemPost:
       'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
@@ -306,7 +308,9 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     secret: 'versionTaken',
     staffActivation:
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
-    standing: 'attribution onlyLists',
+    standing: 'afterTheCount attribution onlyLists otherField otherRecord',
+    standingYes:
+      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherFigure otherWords',
     stockAccounting: 'incomplete',
     readyBefore: 'boundaryUnnamed kept noPress noSuchCheck notPassable unasked',
     supplierCredit: 'postingRequired',
@@ -629,12 +633,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line bills time that is not over on the document date. Date it later, or bill less time.',
   'openItemPost.voidBeforeBooks':
     'This was issued before the books started, so its void cannot be booked. Ask your bookkeeper how to correct it.',
-  'openItemCarryIn.adoptMismatch':
-    'What is left to pay is not what stands on the document. Type the amount that is still open there.',
   'openItemCarryIn.amountMismatch':
     'The amounts of this open bill do not fit together. Check its total and what is left to pay.',
   'openItemCarryIn.alreadyCarried': 'This open bill was brought in already.',
-  'openItemCarryIn.alreadyPosted': 'This document is in the books already.',
   'openItemCarryIn.cutoverNotReached':
     'Open bills are booked on the day before your books start, and that day has not come yet.',
   'openItemCarryIn.exceedsGross':
@@ -645,6 +646,44 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Your own numbering will give out this number later. Let your numbering start above it, or enter the old number with something in front, such as OLD-.',
   'openItemCarryIn.numberMissing': 'Type the number of the old bill.',
   'openItemCarryIn.sourceKeyTaken': 'This open bill was brought in already.',
+
+  // ---- Papers issued here before the books began (ADOPT-1) ------------------
+  'openItemAdopt.alreadyIn':
+    'This document is in the books already. Look at the list again.',
+  'openItemAdopt.datedInsideTheBooks':
+    'This document has a date on or after the first day of the books, so it is no older paper. While nothing is booked yet, the first day can be moved.',
+  'openItemAdopt.groupSize':
+    'More than 250 documents hold each other’s money, too many to enter in one go. Take an older use of a payment off, so that they come apart.',
+  'openItemAdopt.listSize':
+    'More than 10,000 documents stand in one list. Bring them in with several lists.',
+  'openItemAdopt.nameUnavailable':
+    'The customer or supplier of a document was removed. Bring that name back first.',
+  'openItemAdopt.needsAPerson':
+    'Bringing older papers into the books needs the yes of the person who does it.',
+  'openItemAdopt.neverBooked':
+    'A document of this kind never goes into the books. Leave it off the list.',
+  'openItemAdopt.nothingOnIt':
+    'There is no amount on this document, so there is nothing to bring into the books. Leave it off the list.',
+  'openItemAdopt.notIssued':
+    'This document is still a draft. Issue it, or leave it off the list.',
+  'openItemAdopt.paperChanged':
+    'A document changed since the list was read, for example because it was paid. Read the list again, then say yes.',
+  'openItemAdopt.paperTwice':
+    'A document stands in the list twice. Read the list again.',
+  'openItemAdopt.paperUnavailable':
+    'A document of the list is not there, or is of a kind you may not issue. Ask who gives out access, or leave it off the list.',
+  'openItemAdopt.paperVoid':
+    'A document of the list was made void. It has nothing to bring into the books.',
+  'openItemAdopt.taxInside':
+    'There is sales tax in this document. Your accountant has to say how it comes into the books, so it stays out until then.',
+  'openItemAdopt.usedOutside':
+    'Money lies between this document and one that is not on the list with it. They enter the books together: read the list again.',
+  'openItemAdopt.useInOtherCurrency':
+    'An older payment in another currency is used on this document. Take that use off, bring both in, and put it on again.',
+  'openItemAdopt.yesEnded':
+    'Your yes to this list has ended: a day has passed, or the first day, an account or the application changed. Read the list again, then say yes.',
+  'openItemAdopt.yesUnavailable':
+    'This list was agreed to by somebody else, or is not there. Read it and say yes yourself.',
 
   // ---- Bills for goods, and credits from a supplier -------------------------
   'billClaim.alreadyVoided': 'This bill was made void already.',
@@ -1662,6 +1701,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company has no business calendar. An owner sets one up in Settings first.',
   'calendar.versionOutOfOrder':
     'A later change of this calendar stands already. Choose a day after it.',
+  'companySetup.notLive':
+    'No version of the application is live, so no company can be made. Tell whoever looks after the application.',
+  'companySetup.notThisWrite':
+    'Only the save that makes a company, or brings it back, prepares its stock. Make the company on its own page.',
+  'companySetup.scope':
+    'You are no longer signed in here. Sign in again and try once more.',
   'confirmation.grantCapReached':
     'Too many confirmations of yours are open at once. Wait a few minutes, then review again.',
   'confirmation.grantInvalid':
@@ -1711,6 +1756,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The app did not finish its change in time. Nothing was saved.',
   'program.roleForApps':
     'This role is for an app. Give the person another role.',
+  // PROGRAMS-ROLE-1: the role of a workflow that a record starts.
+  'program.roleNotSigned':
+    'A workflow holds only the role that an owner signed for it in this company. Choose its role on the list of clocks, and sign it.',
+  'workflowRole.fixed':
+    'This choice was signed or replaced already, so it does not change any more. Choose again. Nothing was changed.',
+  'workflowRole.notLive':
+    'This workflow is not live any more, or something else starts it now. Nothing was chosen.',
   'program.otherCompany':
     'A program works for the one company it is connected to. Choose that company.',
   'connection.notActive':
@@ -1757,6 +1809,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too many days were missed to catch up. Start it again from today.',
   'schedule.notActive':
     'This is stopped, so it does nothing now. Start it again first.',
+  'programs.closed':
+    'Workflows and apps of your company are not open here yet. Nothing was done.',
   'schedule.startRefused':
     'A clock cannot start this: the live version has no such workflow, or it starts by something else.',
   'schedule.holderGone':
@@ -1825,6 +1879,16 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Somebody else can approve too, so that person has to confirm this rule.',
   'erasing.unavailable':
     'This is not there any more, or you may not read it. Look again.',
+  'standingYes.closed':
+    'Letting a program act by itself is not open yet. Nothing was written down.',
+  'standingYes.crosses':
+    'Another standing yes counts by this field, or lets a program fill in what this one counts by. End that one first.',
+  'standingYes.never':
+    'No program does this by itself, whoever signs for it. Open the form again: it says why.',
+  'standingYes.tooManyWords':
+    'What you would sign is longer than the page of a signature holds. Name fewer fields in one yes, or a shorter reason. Nothing was written down.',
+  'standingYes.notPrepared':
+    'This program does not prepare that any more. Choose again what it may do.',
   'standing.needsAPerson':
     'This needs a person. Do it yourself on its own page.',
   'standing.notAPerson': 'Only a person can sign for this.',
@@ -1956,6 +2020,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Something is still booked by this record. Finish or cancel the booking first.',
   MODULE_BOOKED_DATE_KEPT:
     'This date is also the date of a booking. Change it with the button for the dates of the booking.',
+  MODULE_COMPANY_NOT_SET_UP:
+    'The company was not saved, because its stock could not be prepared. Tell whoever looks after the application.',
   MODULE_DIRECT_ORDER_REFUSED:
     'An order that goes straight to a customer has one address for all its lines. Make an order of its own for the others.',
   MODULE_MERGE_STOCK_MOVED:

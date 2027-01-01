@@ -24,7 +24,7 @@ export async function lostBrowser(baseUrl: string) {
   page.setDefaultTimeout(20_000);
   const said = async () =>
     (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
-  const press = async (name: string | RegExp) => {
+  const press = async (name: string | RegExp, timeout = 180_000) => {
     const button = page
       .locator('main')
       .locator('button, a')
@@ -39,8 +39,8 @@ export async function lostBrowser(baseUrl: string) {
     await button.waitFor().catch(async () => {
       assert.fail(`no ${String(name)}: ${(await said()).slice(0, 2500)}`);
     });
-    await button.click({ timeout: 180_000 });
-    await page.waitForLoadState('load', { timeout: 180_000 });
+    await button.click({ timeout });
+    await page.waitForLoadState('load', { timeout });
     return said();
   };
   const open = async (type: string, recordId: string) => {
@@ -55,7 +55,8 @@ export type LostBrowser = Awaited<ReturnType<typeof lostBrowser>>;
 
 /** The owner says in Customize what “Undo report lost” takes back. */
 export async function chooseUndo({ page, said, press, baseUrl }: LostBrowser) {
-  await page.goto(`${baseUrl}/?customize`);
+  // The choices of a design this large take their time, as the presses below do.
+  await page.goto(`${baseUrl}/?customize`, { timeout: 180_000 });
   const form = page.locator('form', {
     has: page.locator('legend', {
       hasText: 'A move on Rental orders also does a step on a linked record',
@@ -76,7 +77,9 @@ export async function chooseUndo({ page, said, press, baseUrl }: LostBrowser) {
     .click({ timeout: 180_000 });
   await page.waitForLoadState('load');
   assert.match(await said(), /It takes back, all of it or none/u);
-  await press('Approve');
+  // The yes tries every act of the new version on the database first: 75 s on a
+  // quiet machine for this design, and more than 180 s on a busy one.
+  await press('Approve', 600_000);
   await press('Activate now');
 }
 

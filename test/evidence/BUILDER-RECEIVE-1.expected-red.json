@@ -24,7 +24,7 @@
       "name": "builder-inflow-terms",
       "claim": "Tell the owner that this adds stock without cost or journal.",
       "file": "apps/web/src/component-registry.ts",
-      "original": "without a cost. No journal entry is created.",
+      "original": "without a cost. Companies using",
       "replacement": "with a cost.",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"],

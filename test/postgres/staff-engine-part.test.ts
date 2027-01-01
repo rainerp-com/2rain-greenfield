@@ -9,6 +9,7 @@ import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
 import { placedButton } from '../helpers/engine-press.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -18,6 +19,8 @@ import {
   NOT_OPEN,
   signedInOwnerOf,
 } from '../helpers/staff-engine-part.js';
+import { anotherApprover } from '../helpers/staff-other-approver.js';
+import { sessionFor, transport } from '../helpers/staff-preview-client.js';
 import { visibleText } from '../helpers/visible-text.js';
 
 const FORM = `${CUSTOMIZE}=&changeKind=declareEnginePart&offer=`;
@@ -71,6 +74,43 @@ test(
             ),
           ].map(([, key, value]) => [key!, value!]),
         );
+        // OPEN-FOUR-1: the same form from somebody who works here and may not
+        // change the application, and from a caller with no sign-in, as an app
+        // with a key of its own is.
+        const colleague = await anotherApprover(
+          f.pool,
+          {
+            tenantId: f.realm.tenantId,
+            environmentId: f.realm.environmentId,
+          },
+          'Colleague',
+        );
+        const saved = async () =>
+          (
+            await f.pool.query<{ n: number }>(
+              'SELECT count(*)::int AS n FROM platform.customization_patches WHERE tenant_id=$1',
+              [f.realm.tenantId],
+            )
+          ).rows[0]!.n;
+        const before = await saved();
+        for (const [handle, headers] of [
+          [await sessionFor(f, colleague), {}],
+          ['x'.repeat(43), { authorization: `Bearer ${'k'.repeat(43)}` }],
+        ] as const) {
+          const go = transport(f, handle);
+          assert.ok(!(await go(FORM + offer)).html.includes('(add it)'));
+          const tried = await go(
+            CUSTOMIZE,
+            new URLSearchParams({ _csrf: csrf(handle), ...typed }),
+            headers,
+          );
+          assert.doesNotMatch(
+            tried.html,
+            /data-customize-result="drafted"/u,
+            'a part was drafted without the right',
+          );
+        }
+        assert.equal(await saved(), before);
         const drafted = await who.visit(CUSTOMIZE, typed);
         assert.match(
           drafted.html,

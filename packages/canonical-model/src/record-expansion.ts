@@ -67,7 +67,7 @@ export function expandRecordType(
     permissionLabel,
     listLabel,
   } = placement;
-  const { label, companyOwnership } = patch;
+  const { label, one, companyOwnership } = patch;
   const id = (kind: string, suffix = '') =>
     `${namespace}:${kind}.${local}${suffix}`;
   const moduleId = id('module');
@@ -135,7 +135,11 @@ export function expandRecordType(
       id('query', surfaceRole === 'list' ? '_list' : '_get'),
     ),
     kind: 'surfaceDefinition',
-    label: suffix === 'list' ? listLabel : `${label.trim()} ${suffix}`,
+    label:
+      suffix === 'list'
+        ? listLabel
+        : // LIST-LOOK-1: the form makes one, and is called as one is.
+          `${suffix === 'form' && one ? one.trim() : label.trim()} ${suffix}`,
     module: reference('moduleReference', moduleId),
     schemaVersion: version,
     slots: slots.map((slot, index) => ({

@@ -107,7 +107,7 @@ function libraries(programs: readonly string[]): string[] {
   const odd = files.find((one) => !/^\/(?:usr\/)?lib(?:64)?\//u.test(one));
   if (odd)
     throw new RoomWallsMissing(
-      `Node loads a library from outside the system: ${odd}`,
+      `a program loads a library from outside the system: ${odd}`,
     );
   return files;
 }
@@ -133,19 +133,36 @@ function enginePackages(): ReadonlyMap<string, string> {
   return found;
 }
 
+/** One file onto the disk of a room. */
+const placeOn = (disk: string) => (from: string, to: string) => {
+  mkdirSync(dirname(join(disk, to)), { recursive: true, mode: 0o755 });
+  copyFileSync(from, join(disk, to));
+  chmodSync(join(disk, to), 0o555);
+};
+
+/** The disk of any room: these programs of the system, each with the libraries it
+ * loads, what builds the walls, and nothing else. */
+export function fillBareDisk(
+  disk: string,
+  programs: readonly (readonly [from: string, to: string])[],
+): void {
+  const place = placeOn(disk);
+  for (const empty of ['old', 'proc'])
+    mkdirSync(join(disk, empty), { recursive: true, mode: 0o755 });
+  const all = [...programs, ...TOOLS.map((one) => [one, one] as const)];
+  for (const [from, to] of all) place(from, to);
+  for (const file of libraries(all.map(([from]) => from))) place(file, file);
+}
+
 /** Fills the one disk that all rooms see: single files, nothing of a company. */
 function fillDisk(disk: string): void {
-  const place = (from: string, to: string) => {
-    mkdirSync(dirname(join(disk, to)), { recursive: true, mode: 0o755 });
-    copyFileSync(from, join(disk, to));
-    chmodSync(join(disk, to), 0o555);
-  };
-  for (const empty of ['old', 'proc', 'source/packages', 'source/node_modules'])
+  const place = placeOn(disk);
+  for (const empty of ['source/packages', 'source/node_modules'])
     mkdirSync(join(disk, empty), { recursive: true, mode: 0o755 });
-  const tools = [...TOOLS, ...TRIED_WITH];
-  place(process.execPath, NODE);
-  for (const file of [...tools, ...libraries([process.execPath, ...tools])])
-    place(file, file);
+  fillBareDisk(disk, [
+    [process.execPath, NODE],
+    ...TRIED_WITH.map((one) => [one, one] as const),
+  ]);
   for (const [name, folder] of enginePackages())
     cpSync(folder, join(disk, HOME, 'node_modules', name), {
       recursive: true,
@@ -177,15 +194,17 @@ function fillDisk(disk: string): void {
 const ISOLATES = ['logic-block-isolate-worker', 'workflow-isolate-worker'];
 
 export type RoomUse = 'run' | 'step' | 'compile' | 'probe';
-interface Fitting {
-  /** Laid over the disk, read only: from where, to where. */
-  readonly lays: readonly (readonly [string, string])[];
-  readonly program: readonly string[];
+interface RoomLimits {
   /** For each process; the group's own limit stands over all of them. */
   readonly dataBytes: number;
   /** Processes and threads together; Node takes five by itself. */
   readonly processes: number;
   readonly cpuSeconds: number;
+}
+interface Fitting extends RoomLimits {
+  /** Laid over the disk, read only: from where, to where. */
+  readonly lays: readonly (readonly [string, string])[];
+  readonly program: readonly string[];
 }
 
 const MEGABYTE = 1024 * 1024;
@@ -242,14 +261,8 @@ export interface RoomBuilder {
   raise(use: RoomUse): ChildProcess;
 }
 
-/** `folder` is the keeper's own and empty. */
-export function roomBuilder(
-  folder: string,
-  /** Test seam: other fittings, or a program that already holds its process. */
-  change: (use: RoomUse, disk: string) => Partial<Fitting> = () => ({}),
-  /** Test seam: the version that the server says it has. */
-  version: string = release(),
-): RoomBuilder {
+/** The version of Linux as one number, when rooms can be made on it. */
+export function linuxForRooms(version: string = release()): number {
   // Counted in a room's own user namespace only since Linux 5.14: before, the
   // limit of processes would count all rooms together.
   const [major = 0, minor = 0] = version.split('.').map(Number);
@@ -258,6 +271,66 @@ export function roomBuilder(
     throw new RoomWallsMissing(
       `rooms need Linux 5.14 or later, this is ${version}`,
     );
+  return linux;
+}
+
+/** Starts one program behind the walls, on `disk`; `place` is an empty folder. */
+export function raiseRoom(room: {
+  readonly disk: string;
+  readonly place: string;
+  readonly linux: number;
+  readonly lays?: readonly (readonly [string, string])[];
+  /** The program as the room's disk has it, and what it is asked. */
+  readonly program: readonly string[];
+  readonly limits: RoomLimits;
+  /** Settings of the program; never one of the caller's. */
+  readonly settings?: Readonly<Record<string, string>>;
+}): ChildProcess {
+  const { dataBytes, processes, cpuSeconds } = room.limits;
+  return spawn(
+    'prlimit',
+    [
+      // One byte and not none: a server that hands crashes to a program
+      // takes no notice of none, and one byte is "no" to it.
+      ...['--core=1', '--fsize=0', '--nofile=64'],
+      ...['--memlock=0', '--msgqueue=0'],
+      `--data=${String(dataBytes)}`,
+      `--cpu=${String(cpuSeconds)}`,
+      ...['--', 'unshare', '--user', '--map-root-user', '--mount'],
+      ...['--net', '--pid', '--ipc', '--uts', '--cgroup'],
+      ...['--fork', '--kill-child'],
+      ...['prlimit', `--nproc=${String(processes)}`, '--'],
+      ...[
+        'sh',
+        '-c',
+        raise(room.linux),
+        'sh',
+        room.disk,
+        room.place,
+        ...(room.lays ?? []).flat(),
+        '--',
+      ],
+      ...['/usr/bin/setpriv', '--bounding-set=-all', '--inh-caps=-all'],
+      ...['--ambient-caps=-all', '--no-new-privs'],
+      ...['--securebits=+noroot,+noroot_locked', ...room.program],
+    ],
+    {
+      cwd: '/',
+      env: { ...room.settings, PATH: SYSTEM_PATH },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    },
+  );
+}
+
+/** `folder` is the keeper's own and empty. */
+export function roomBuilder(
+  folder: string,
+  /** Test seam: other fittings, or a program that already holds its process. */
+  change: (use: RoomUse, disk: string) => Partial<Fitting> = () => ({}),
+  /** Test seam: the version that the server says it has. */
+  version: string = release(),
+): RoomBuilder {
+  const linux = linuxForRooms(version);
   const disk = join(folder, 'disk');
   const place = join(folder, 'place');
   mkdirSync(place, { mode: 0o755 });
@@ -266,43 +339,14 @@ export function roomBuilder(
   return {
     shutsSharedMemory: linux >= SHUTS_SHARED_MEMORY_ITSELF,
     raise(use) {
-      const { lays, program, dataBytes, processes, cpuSeconds } = {
+      const { lays, program, ...limits } = {
         ...FITTINGS[use],
         ...change(use, disk),
       };
-      return spawn(
-        'prlimit',
-        [
-          // One byte and not none: a server that hands crashes to a program
-          // takes no notice of none, and one byte is "no" to it.
-          ...['--core=1', '--fsize=0', '--nofile=64'],
-          ...['--memlock=0', '--msgqueue=0'],
-          `--data=${String(dataBytes)}`,
-          `--cpu=${String(cpuSeconds)}`,
-          ...['--', 'unshare', '--user', '--map-root-user', '--mount'],
-          ...['--net', '--pid', '--ipc', '--uts', '--cgroup'],
-          ...['--fork', '--kill-child'],
-          ...['prlimit', `--nproc=${String(processes)}`, '--'],
-          ...[
-            'sh',
-            '-c',
-            raise(linux),
-            'sh',
-            disk,
-            place,
-            ...lays.flat(),
-            '--',
-          ],
-          ...['/usr/bin/setpriv', '--bounding-set=-all', '--inh-caps=-all'],
-          ...['--ambient-caps=-all', '--no-new-privs'],
-          ...['--securebits=+noroot,+noroot_locked', NODE, ...program],
-        ],
-        {
-          cwd: '/',
-          env: { PATH: SYSTEM_PATH },
-          stdio: ['pipe', 'pipe', 'ignore'],
-        },
-      );
+      return raiseRoom({
+        ...{ disk, place, linux, lays, limits },
+        program: [NODE, ...program],
+      });
     },
   };
 }

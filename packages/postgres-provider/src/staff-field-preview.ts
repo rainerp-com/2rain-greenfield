@@ -376,8 +376,11 @@ export async function ownApprovedChanges(
     payload: Buffer | null;
     step_back: boolean;
     approved: string;
+    stuck: boolean;
   }>(
-    `SELECT patch.payload, prep.staff_step_back_by IS NOT NULL AS step_back,
+    `SELECT patch.payload,
+            approval.staff_own_approval->>'reason' = 'owner-when-stuck' AS stuck,
+            prep.staff_step_back_by IS NOT NULL AS step_back,
             to_char(approval.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI "UTC"') AS approved
        FROM platform.release_approvals AS approval
        JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
@@ -392,12 +395,14 @@ export async function ownApprovedChanges(
       LIMIT 5`,
     [context.tenantId, context.environmentId],
   );
-  return rows.map(({ payload, step_back: stepBack, approved }) => ({
+  return rows.map(({ payload, approved, stuck, step_back: stepBack }) => ({
     reason: payload
       ? `approved by its own author, the sole owner, on ${approved}; nobody else checked it`
-      : stepBack
-        ? `approved on ${approved} by the owner, who asked for it and was the only person who could approve it; nobody else checked it`
-        : `approved on ${approved} by the only person who could approve it then; nobody else checked it with the company's own changes`,
+      : stuck
+        ? `approved on ${approved} by the owner; everybody who could approve it then had made changes that it carries, and nobody who made none of them checked it`
+        : stepBack
+          ? `approved on ${approved} by the owner, who asked for it and was the only person who could approve it; nobody else checked it`
+          : `approved on ${approved} by the only person who could approve it then; nobody else checked it with the company's own changes`,
     failures: 0,
     // OWNER-JOURNEYS-5 (ruling 4): the same words as the request line.
     ownApproval: {

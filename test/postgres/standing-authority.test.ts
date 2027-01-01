@@ -1026,6 +1026,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.staff_sole_owner($1,$2,$3,NULL)',
         [tenantId, environmentId, p],
       ],
+      // OWNER-WHEN-STUCK-1: the owner where everybody who can approve made changes.
+      'north_star_internal.staff_owner_decides': [
+        'north_star_internal.staff_owner_decides($1,$2,$3,$4,$4)',
+        [tenantId, environmentId, p, some],
+      ],
       'north_star_internal.staff_approver_choices': [
         'nullif(EXISTS (SELECT FROM north_star_internal.staff_approver_choices($1,$2) c WHERE c.id=$3),false)',
         [tenantId, environmentId, p],
@@ -1140,6 +1145,12 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.workflow_answerable($1,$2)',
         [some, 'digest'],
       ],
+      // STANDING-YES-1: no robot says no, also not under a yes of an owner
+      // (standing-yes-walls.test.ts, 'a robot never says no').
+      'platform.workflow_decline_proposal': [
+        'platform.workflow_decline_proposal($1,$2,$3)',
+        [some, 'digest', 'No.'],
+      ],
       'platform.workflow_proposal_rows': [
         'nullif(EXISTS (SELECT FROM platform.workflow_proposal_rows(NULL,NULL,NULL,10)),false)',
         [],
@@ -1151,6 +1162,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
       // FILE-SEARCH-1: finds by the words in files; for an assistant, what its person may open too.
       'platform.file_text_find': [
         "nullif(EXISTS (SELECT FROM platform.file_text_find($1,ARRAY['none'],'e47','{}',1)),false)",
+        [w.west],
+      ],
+      // FILE-SEARCH-3: which files were not read, asked the same way.
+      'north_star_internal.file_text_askers': [
+        'north_star_internal.file_text_askers($1) IS NOT NULL',
         [w.west],
       ],
       // BANK-LINK-1: who makes, ends or reads a connection that brings rows.
@@ -1346,6 +1362,23 @@ test('every place that asks whether somebody is a person answers no for a robot'
         [],
       ],
       'platform.erasing_news': ['platform.erasing_news() IS NOT NULL', []],
+      // PROGRAMS-ROLE-1: which role a workflow has, and who gives it one.
+      'platform.workflow_role_put': [
+        "platform.workflow_role_put($1,'three-tallies',NULL)",
+        [w.west],
+      ],
+      'platform.workflow_role_choices': [
+        'EXISTS (SELECT FROM platform.workflow_role_choices($1))',
+        [w.west],
+      ],
+      'platform.workflow_role_standing': [
+        "EXISTS (SELECT FROM platform.workflow_role_standing($1,'{}'))",
+        [w.west],
+      ],
+      'north_star_internal.is_workflow_robot': [
+        'north_star_internal.is_workflow_robot($1,$2)',
+        [tenantId, p],
+      ],
     };
     // This world has no staff sign-in, so the word is written as its command writes it.
     const word = await w.admin.connect();
@@ -1429,6 +1462,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.erasing_hold_off',
       'platform.erasing_listed',
       'platform.erasing_of_record',
+      // PROGRAMS-ROLE-1: of a run, of a row of memberships, and behind a passkey:
+      // they name a workflow's robot, and ask nothing of the caller.
+      'platform.workflow_role_gone',
+      'north_star_internal.program_stands_in_its_company',
+      'north_star_internal.connection_consume',
     ]);
     const { rows } = await w.admin.query<{ name: string }>(
       `SELECT DISTINCT p.pronamespace::regnamespace::text||'.'||p.proname AS name FROM pg_proc p

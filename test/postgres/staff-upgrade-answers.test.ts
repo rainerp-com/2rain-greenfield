@@ -1,4 +1,4 @@
-// postgres-suite: postgres-907 (estimate 200 s)
+// postgres-suite: postgres-889 (estimate 200 s)
 /**
  * ROAD-SIGNED-2: in a store with the real sign-in an owner answers a new version of
  * ours on Customize. While it is shut nobody is asked. An answer that does not fit

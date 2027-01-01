@@ -61,8 +61,13 @@ const rule = (post: string) => ({
 function world() {
   const log: string[] = [];
   const client = {
-    query: async (_sql: string, values: readonly unknown[]) => {
-      log.push(`post:${String(values[2])}`);
+    query: async (sql: string, values: readonly unknown[]) => {
+      // BOOKS-WORDS-1: read before the booking, for the words of a refusal.
+      log.push(
+        sql.includes('books_first_day_of')
+          ? 'firstDay'
+          : `post:${String(values[2])}`,
+      );
       return { rows: [] };
     },
   } as never;
@@ -103,6 +108,7 @@ test('totals, posting, steps and counting run in this order, for a press', async
     'readBack',
     'header',
     'kept',
+    'firstDay',
     'post:x.app:transition.finish',
     'steps',
     'count',
@@ -200,6 +206,7 @@ test('MADE-PLAN-1: the planned cost is kept after the posting and before the ste
     await after.totals(w.parts());
     await after.engines(w.client, async () => void w.log.push('steps'));
     assert.deepEqual(w.log.slice(3), [
+      'firstDay',
       'post:x.app:transition.finish',
       ...kept,
       'steps',

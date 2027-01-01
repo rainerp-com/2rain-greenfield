@@ -5,7 +5,7 @@
     {
       "name": "answers-taken-while-shut",
       "claim": "While answering is shut the database takes no answers, whatever the login of the pages sends (release prepared that should be refused).",
-      "file": "db/migrations/0500_answers_road.sql",
+      "file": "db/migrations/0511_answers_road.sql",
       "original": "  IF north_star_internal.staff_answers_shut() THEN RAISE EXCEPTION 'STAFF_ANSWERS_SHUT'; END IF;\n",
       "replacement": "",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "answers-other-than-sent",
       "claim": "The version that is put up holds exactly the answers that were sent, every one and no other (release approved that should be refused).",
-      "file": "db/migrations/0500_answers_road.sql",
+      "file": "db/migrations/0511_answers_road.sql",
       "original": "    OR NOT north_star_internal.staff_answers_as_sent(u,q.answers)\n",
       "replacement": "",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "answers-one-side-only",
       "claim": "An answer that was not sent, or that was sent and is not in the version, is seen (release approved that should be refused).",
-      "file": "db/migrations/0500_answers_road.sql",
+      "file": "db/migrations/0511_answers_road.sql",
       "original": "      ELSE kept->'answer' = given->'answer' END,false)),false) FROM pair",
       "replacement": "      ELSE kept->'answer' = given->'answer' END,true)),false) FROM pair",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "answers-of-somebody-else",
       "claim": "The worker cannot say that somebody else sent the answers of a version (release approved that should be refused).",
-      "file": "db/migrations/0500_answers_road.sql",
+      "file": "db/migrations/0511_answers_road.sql",
       "original": "    OR NOT (u.authored_by=q.principal_id OR north_star_internal.staff_upgrade_answered_by(t,e,u.upgrade_id,u.authored_by))\n",
       "replacement": "",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "answers-sender-approves",
       "claim": "Whoever sent the answers does not approve them while somebody else can, also where the row names the first who sent the same (release approved that should be refused).",
-      "file": "db/migrations/0500_answers_road.sql",
+      "file": "db/migrations/0511_answers_road.sql",
       "original": "      $b$  IF item->>'maker'=p::text OR north_star_internal.staff_upgrade_answered_by(t,e,upgrade,p) OR EXISTS ($b$),",
       "replacement": "      $b$  IF item->>'maker'=p::text OR EXISTS ($b$),",
       "test": {
@@ -106,10 +106,10 @@
     },
     {
       "name": "answers-row-asks-again",
-      "claim": "The row of the approval counts everybody who sent the answers as a maker (release approved that should be refused).",
-      "file": "db/migrations/0500_answers_road.sql",
-      "original": "      $b$  SELECT north_star_internal.staff_upgrade_answered_by(t,e,upgrade,p) OR coalesce(($b$),",
-      "replacement": "      $b$  SELECT coalesce(($b$),",
+      "claim": "Whoever sent the answers is a certain maker, whom the row of the approval keeps away and whom a stuck owner does not wait for (release approved that should be refused).",
+      "file": "db/migrations/0511_answers_road.sql",
+      "original": " ? 'answers' AND u.authored_by::text=p::text)\n      OR north_star_internal.staff_upgrade_answered_by(t,e,upgrade,p)$b$),",
+      "replacement": " ? 'answers' AND u.authored_by::text=p::text)$b$),",
       "test": {
         "files": ["test/postgres/staff-upgrade-answers-guards.test.ts"]
       },
@@ -124,7 +124,7 @@
     {
       "name": "answers-outlive-their-request",
       "claim": "Withdrawn answers, and those of a person who may not change the application any more, are not decided (release approved that should be refused).",
-      "file": "db/migrations/0500_answers_road.sql",
+      "file": "db/migrations/0511_answers_road.sql",
       "original": "north_star_internal.staff_holds_customize_author(r.tenant_id,r.environment_id,r.principal_id)\n",
       "replacement": "true\n",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "answers-take-an-approval-away",
       "claim": "An answer that takes an approval away is given by the owner seat alone (wider authority).",
-      "file": "db/migrations/0500_answers_road.sql",
+      "file": "db/migrations/0511_answers_road.sql",
       "original": "      AND NOT platform.staff_has_role(t,e,asker,'staff-owner') THEN 'OWNER_SEAT_REQUIRED' END",
       "replacement": "      AND false THEN 'OWNER_SEAT_REQUIRED' END",
       "test": {
@@ -158,7 +158,7 @@
     {
       "name": "answers-role-from-two-companies",
       "claim": "A role that an answer hands out is held whole within one company or everywhere (wider authority).",
-      "file": "db/migrations/0500_answers_road.sql",
+      "file": "db/migrations/0511_answers_road.sql",
       "original": "     WHERE one#>>'{answer,to,kind}'='saveStaffRole'),\n",
       "replacement": "     WHERE false),\n",
       "test": {

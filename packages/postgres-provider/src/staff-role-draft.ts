@@ -55,6 +55,7 @@ import {
   pairedBuilderEntity,
   type PairedTarget,
 } from './staff-field-preview.js';
+import { rolesForWorkflows } from './workflow-roles.js';
 
 export interface StaffRoleDraftRequest {
   readonly label: string;
@@ -349,6 +350,8 @@ export function staffRoleDraft(
         return {
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,
+          // PROGRAMS-ROLE-1: a role for each workflow that a record starts.
+          forWorkflows: await rolesForWorkflows(client, view),
           held: heldScopes(held.rows),
           saved: saved.rows.flatMap((row) => {
             if (
@@ -408,20 +411,25 @@ export function staffRoleDraft(
     );
     // LOOK-ONLY-1: only what this person could draft, and what would change
     // something: a role that stands there as it is, is not offered again.
-    const ready = (drafts.readyRoles ?? []).flatMap((one) => {
-      const filled = fillReadyRole(definition, one, {
-        held: source.held.offered,
-        ticks: new Set(openTicks),
-      });
-      return filled &&
+    const ready = [
+      ...(drafts.readyRoles ?? []).flatMap(
+        (one) =>
+          fillReadyRole(definition, one, {
+            held: source.held.offered,
+            ticks: new Set(openTicks),
+          }) ?? [],
+      ),
+      ...source.forWorkflows.filter(({ ticks }) =>
+        ticks.every((tick) => openTicks.includes(tick)),
+      ),
+    ].filter(
+      (filled) =>
         composeStaffRole(
           definition,
           source.held.within(filled.permissionIds, filled.sharedNames),
           filled,
-        ).status === 'proposed'
-        ? [filled]
-        : [];
-    });
+        ).status === 'proposed',
+    );
     const beside = {
       ready,
       ticksOpen,

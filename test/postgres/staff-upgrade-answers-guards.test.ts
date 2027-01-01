@@ -487,6 +487,63 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
         );
       }
 
+      // OWNER-WHEN-STUCK-1: where nobody is left who made no part of it, the owner
+      // decides. The row names the owner alone, who sent the answers first; the
+      // other sender can approve new versions now, and is no one to wait for.
+      const { rows: byName } = await pool.query<{ author: string }>(
+        'SELECT authored_by::text AS author FROM platform.customization_upgrades WHERE upgrade_id=$1',
+        [again.upgrade],
+      );
+      assert.deepEqual(byName, [{ author: owner.principalId }]);
+      const stuck = (principal: string, others: boolean) =>
+        tried(async (client) => {
+          const { rows: people } = await client.query<{
+            person: string;
+            can: boolean;
+          }>(
+            `SELECT a.principal_id AS person, coalesce((SELECT v.eligible FROM platform.release_approver_eligibility_events v
+                WHERE (v.tenant_id,v.principal_id)=(a.tenant_id,a.principal_id) ORDER BY v.policy_version DESC LIMIT 1),false) AS can
+               FROM platform.staff_accounts a WHERE a.tenant_id=$1 AND a.principal_id<>$2::uuid`,
+            [tenantId, owner.principalId],
+          );
+          for (const { person, can } of people) {
+            const may =
+              person === second.principal || (others && person === approver);
+            if (may !== can)
+              await client.query(
+                'SELECT platform.set_release_approver_eligibility($1,$2,$3,$4,$5)',
+                [tenantId, person, may, owner.principalId, randomUUID()],
+              );
+          }
+          return client
+            .query<{ own: { reason: string; makers: unknown } }>(
+              "SELECT north_star_internal.staff_release_target($1,$2,$3,NULL,'customize','approve',$4)->'ownApproval' AS own",
+              [tenantId, environmentId, principal, again.preparation],
+            )
+            .then(
+              ({ rows: [row] }) => [row!.own.reason, row!.own.makers],
+              (error: { detail?: string }) => error.detail,
+            );
+        });
+      assert.deepEqual(
+        await stuck(owner.principalId, false),
+        [
+          'owner-when-stuck',
+          [{ person: second.principal, name: 'Second author' }],
+        ],
+        'the owner waits for somebody who sent the same answers',
+      );
+      assert.equal(
+        await stuck(second.principal, false),
+        'the owner can decide',
+        'somebody who sent these answers is not told who can approve them',
+      );
+      assert.equal(
+        await stuck(owner.principalId, true),
+        'another approver can now decide',
+        'the owner approved while somebody who made no part could',
+      );
+
       // Whoever answered may not change the application any more.
       await second.mayChange(false);
       assert.equal(

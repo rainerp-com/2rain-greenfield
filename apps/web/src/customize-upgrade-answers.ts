@@ -113,7 +113,7 @@ const SAYS: {
   prepared: () =>
     `A new version of the application is ready and will be put up for a decision. ${KEEPS}`,
   waits: () =>
-    `A new version of the application is ready. ${KEEPS} Whoever may approve it finds it under Decisions. Whoever made one of your changes cannot approve it, except an owner when nobody else can approve. If nobody finds it there, name another second approver who made none of them.`,
+    `A new version of the application is ready. ${KEEPS} Whoever may approve it finds it under Decisions. Whoever made one of your changes cannot approve it, except the owner, when everybody who can approve has made one. If nobody finds it there, name another second approver who made none of them.`,
   approved: ({ storage }) =>
     `A new version of the application is approved and not live yet. ${KEEPS}${storage ? ' A change that adds a field or a record type can be sent for review once the new version is live, or after 23 hours.' : ''}`,
   wentBack: () =>

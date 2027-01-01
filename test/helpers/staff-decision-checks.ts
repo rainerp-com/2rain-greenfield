@@ -31,6 +31,7 @@ import {
   withTrustedRequestTransaction,
 } from '../../packages/postgres-provider/src/request-context.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import { closePrograms, openPrograms } from './programs-word.js';
 import { codeOf, holding, settle, waiters } from './write-fence-race.js';
 
 interface Fixture {
@@ -814,6 +815,7 @@ export async function checkRetryDecision(
     PERFORM platform.claim_staff_store_mode('pilot');
   END $$`);
   try {
+    await openPrograms(admin);
     await withDecisionAccount(
       admin,
       connection,
@@ -844,6 +846,23 @@ export async function checkRetryDecision(
       },
     );
     await withDecisionAccount(admin, connection, f, async (account) => {
+      await test.test(
+        'while programs are shut nobody signs that a run goes on with a new version',
+        async () => {
+          await closePrograms(admin);
+          try {
+            await assert.rejects(
+              account.identity.review(
+                { kind: 'retry', targets: [run], company: f.company },
+                account.handle,
+              ),
+              /decision target unavailable/,
+            );
+          } finally {
+            await openPrograms(admin);
+          }
+        },
+      );
       const runtime = new pg.Pool({
         ...connection,
         user: 'north_star_runtime',
@@ -934,6 +953,7 @@ export async function checkRetryDecision(
       ]);
     });
   } finally {
+    await closePrograms(admin);
     const rows = await readFile(
       'test/postgres/application-grants-by-mode.tsv',
       'utf8',

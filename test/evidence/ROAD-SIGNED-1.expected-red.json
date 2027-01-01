@@ -5,7 +5,7 @@
     {
       "name": "step-back-asker-approves",
       "claim": "Whoever asked for a step back is its maker and does not approve it while somebody else can (release approved that should be refused).",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "  IF item->>'maker'<>p::text THEN RETURN item; END IF;",
       "replacement": "  RETURN item;",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "step-back-row-asks-again",
       "claim": "The row of the approval asks again whether its maker may approve it, whatever the caller sent (release approved that should be refused).",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "  IF row_.approving_human_id IS DISTINCT FROM asker THEN RETURN NULL; END IF;",
       "replacement": "  RETURN NULL;",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "step-back-of-another-version",
       "claim": "A step back is asked for from the version that is live, never from one that was read earlier.",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "  IF NOT FOUND OR (live.pointer_id,live.release_id,live.fence) IS DISTINCT FROM (pointer,release,fence) THEN",
       "replacement": "  IF NOT FOUND THEN",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "step-back-right-comes-back",
       "claim": "A right that would come back is asked of whoever asked, also after it was prepared (a wider grant).",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "    AND north_star_internal.staff_step_back_needs(p.tenant_id,p.environment_id,p.staff_step_back_by,\n      p.expected_release_id,p.target_release_id) IS NULL\n",
       "replacement": "",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "step-back-worker-does-more",
       "claim": "The staff worker puts up the one version that was asked for, with the evidence it was live by, and nothing else.",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "  IF receipt IS NOT NULL THEN\n    rc := jsonb_populate_record",
       "replacement": "  IF false THEN\n    rc := jsonb_populate_record",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "step-back-worker-names-another",
       "claim": "Who asked is written by the database from the request, not by the worker, or the maker could be somebody else.",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "'staff_review_patch_id',q.patch_id,'staff_step_back_by',CASE WHEN q.kind='stepBack' THEN q.principal_id END)",
       "replacement": "'staff_review_patch_id',q.patch_id,'staff_step_back_by',coalesce(preparation->'staff_step_back_by',to_jsonb(CASE WHEN q.kind='stepBack' THEN q.principal_id END)))",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "changed-terms-told-to-nobody",
       "claim": "A yes to terms that changed meanwhile ends with its reason: the person reads that nothing was approved, instead of waiting for a yes that is tried again and again.",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "IN ('reviewer','approver','workflow','customize','release')$b$)",
       "replacement": "IN ('reviewer','approver','workflow')$b$)",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "step-back-rights-of-two-companies",
       "claim": "What somebody holds in two companies is never put together to give a role both again (companies apart, a wider grant).",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "(m.legal_entity_id IS NULL OR m.legal_entity_id=scope.company)\n         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL AND g.permission_id=needed.id",
       "replacement": "true\n         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL AND g.permission_id=needed.id",
       "test": {
@@ -158,7 +158,7 @@
     {
       "name": "step-back-shared-names",
       "claim": "A role that sees the shared names is given nothing by somebody who does not see them (a wider grant).",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "         AND (NOT shared OR m.legal_entity_id IS NULL OR north_star_internal.staff_role_sees_shared_names(t,e,r.role_id))",
       "replacement": "",
       "test": {
@@ -175,7 +175,7 @@
     {
       "name": "step-back-what-a-tick-brings",
       "claim": "What a tick of a role brings in the version that comes back is held by whoever asks (a wider grant).",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "        OR NOT north_star_internal.staff_choices_held(t,e,asker,d.earlier,wider.role)",
       "replacement": "",
       "test": {
@@ -192,7 +192,7 @@
     {
       "name": "step-back-given-by-name-only",
       "claim": "A right that is given by name only now does not come back to every full role by somebody who does not hold it (a wider grant).",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "    WHEN NOT north_star_internal.staff_holds_together(t,e,asker,opened.ids,false) THEN 'RIGHT_COMES_BACK'\n",
       "replacement": "",
       "test": {
@@ -209,7 +209,7 @@
     {
       "name": "step-back-approval-is-the-owners",
       "claim": "A step back that takes an approval away is asked for by the owner alone.",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "THEN 'OWNER_SEAT_REQUIRED' END\n    FROM seat,opened",
       "replacement": "THEN NULL END\n    FROM seat,opened",
       "test": {
@@ -226,7 +226,7 @@
     {
       "name": "step-back-design-reviewer",
       "claim": "Who only reviews designs decides no version of ours, and no way back from one (release approved that should be refused).",
-      "file": "db/migrations/0499_road_signed.sql",
+      "file": "db/migrations/0509_road_signed.sql",
       "original": "$b$  SELECT north_star_internal.staff_step_back_of_version(prep) OR EXISTS ($b$",
       "replacement": "$b$  SELECT EXISTS ($b$",
       "test": {

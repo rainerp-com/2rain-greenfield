@@ -1,5 +1,5 @@
 -- ROAD-SIGNED-2: answering a new version of ours in the real sign-in, on the road of
--- a review (0207) and of a step back (0499). A person sends their answers, the staff
+-- a review (0207) and of a step back (0509). A person sends their answers, the staff
 -- worker prepares the version with them as that person, somebody says yes with their
 -- passkey. BUILT SHUT: while the triggers of 0490 stand nobody is asked, and a
 -- request that is made up is refused here.
@@ -53,7 +53,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 
 -- A step back or answers that may still go live: waiting for the worker or for a yes,
--- or approved and not given up. The body is the one of 0499, for both kinds.
+-- or approved and not given up. The body is the one of 0509, for both kinds.
 CREATE FUNCTION north_star_internal.staff_asked_waits(r platform.staff_customize_review_requests)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.active_release_pointers p
@@ -353,7 +353,7 @@ GRANT EXECUTE ON FUNCTION platform.staff_answers_given(uuid,uuid,uuid,uuid),
   platform.staff_insert_answers_preparation(uuid,uuid,uuid,uuid,uuid,jsonb,jsonb),
   platform.staff_refuse_upgrade_answers(uuid,uuid,uuid,uuid,text,jsonb) TO north_star_activation_verifier;
 
--- The functions of the road, each changed in one place where it stands, as in 0499: a
+-- The functions of the road, each changed in one place where it stands, as in 0509: a
 -- text that is not there once stops the migration.
 DO $$ DECLARE x record; said text; BEGIN
   FOR x IN SELECT * FROM (VALUES
@@ -365,8 +365,11 @@ DO $$ DECLARE x record; said text; BEGIN
     -- Whoever sent the answers is a maker, also where the row names somebody else.
     (2,'north_star_internal','staff_release_target',$a$  IF item->>'maker'=p::text OR EXISTS ($a$,
       $b$  IF item->>'maker'=p::text OR north_star_internal.staff_upgrade_answered_by(t,e,upgrade,p) OR EXISTS ($b$),
-    (3,'north_star_internal','staff_upgrade_made_by',$a$  SELECT coalesce(($a$,
-      $b$  SELECT north_star_internal.staff_upgrade_answered_by(t,e,upgrade,p) OR coalesce(($b$),
+    -- And a certain one: 0503 lets the owner decide where everybody made a part, and
+    -- `staff_upgrade_made_by` keeps a maker away by the same answer.
+    (3,'north_star_internal','staff_upgrade_maker',$a$ ? 'answers' AND u.authored_by::text=p::text)$a$,
+      $b$ ? 'answers' AND u.authored_by::text=p::text)
+      OR north_star_internal.staff_upgrade_answered_by(t,e,upgrade,p)$b$),
     -- The row of the approval locks the request and asks again, as for a change.
     (4,'north_star_internal','staff_review_claim',$a$OR p.staff_step_back_by IS NOT NULL))$a$,
       $b$OR p.staff_step_back_by IS NOT NULL OR EXISTS (SELECT FROM platform.staff_customize_review_requests q

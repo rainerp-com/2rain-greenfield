@@ -31,6 +31,7 @@ import {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { calendarOfMoment, daySpans, type DaySpans } from './day-spans.js';
 import { currentPolicyVersionOf } from './current-policy.js';
+import { firstDayOf } from './first-day.js';
 import { activeReportCompany } from './grouped-report.js';
 import {
   auditFieldId,
@@ -424,6 +425,8 @@ async function readControl(
   request: OpenAccountsRequest,
   day: string,
 ) {
+  // BOOKS-WORDS-1: a company without books is told nothing about a ledger.
+  if (!(await firstDayOf(client, request.company)).begun) return null;
   const access = [
     request.company,
     view.release.releaseId,
@@ -444,7 +447,7 @@ async function readControl(
         access,
       )
     ).rows;
-    if (!started) return 'notStarted' as const;
+    if (!started) return null;
     // BOOKS-IN-1: old books by month have what was owed as a sum, and no papers.
     if (day < dayBefore(started.books)) return 'beforeBooks' as const;
     return (
@@ -455,6 +458,7 @@ async function readControl(
       )
     ).rows;
   });
+  if (found === null) return null;
   if (typeof found === 'string') return { kind: found } as const;
   const rows = found;
   return {
@@ -620,7 +624,7 @@ export function createOpenAccountsGateway(options: {
         if (request.partyId === undefined) {
           const control = await readControl(client, view, request, day);
           ledger =
-            control.kind === 'read'
+            control?.kind === 'read'
               ? {
                   kind: 'compared',
                   rows: compareWithLedger(

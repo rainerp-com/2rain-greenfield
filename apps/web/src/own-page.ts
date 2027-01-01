@@ -29,6 +29,14 @@ export type DrawnAs = 'piece' | 'frame';
 const asked = new AsyncLocalStorage<DrawnAs>();
 export const drawnAs = (): DrawnAs | undefined => asked.getStore();
 export const drawAs = <T>(as: DrawnAs, work: () => T): T => asked.run(as, work);
+/** The empty forms a page has a button of its own for: its lists offer none. */
+const creates = new AsyncLocalStorage<ReadonlySet<string>>();
+export const createStandsOnPage = (formId: string): boolean =>
+  creates.getStore()?.has(formId) ?? false;
+export const besideCreates = <T>(
+  forms: ReadonlySet<string>,
+  work: () => T,
+): T => creates.run(forms, work);
 
 /** Why a bar pressed would leave a list with other records than it counted, in
  * words that go on from "because"; null where the list can be kept to them. */
@@ -353,8 +361,8 @@ export const OWN_PAGE_STYLESHEET_HREF = registerStaticAsset(
 .own-page [aria-busy=true]{opacity:.7}
 .own-words{max-width:70ch}
 .own-try h2{margin:0 0 4px}
-.launcher-tiles .own-try [data-try-said] ul{display:block;margin:4px 0;background:none;border:0;border-radius:0}
-.launcher-tiles .own-try [data-try-said] li{display:flex;flex-wrap:wrap;gap:4px 12px;padding:4px 0}
+.own-try [data-try-said] ul{margin:4px 0;padding:0;list-style:none}
+.own-try [data-try-said] li{display:flex;flex-wrap:wrap;gap:4px 12px;padding:4px 0}
 .own-words h2{margin:0 0 8px}
 .own-words p,.own-words ul{margin:0 0 8px}
 .own-panel{flex:0 0 min(46%,640px);position:sticky;top:64px;height:calc(100vh - 80px);display:flex;flex-direction:column;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--sheet);overflow:hidden}

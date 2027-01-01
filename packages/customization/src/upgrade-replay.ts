@@ -192,6 +192,8 @@ function referencedIds(
       for (const word of [...parts, after])
         referencedIds(word.split(/[ >]/u), out, skipped);
     }
+    // ARRANGE-MENU-1: what the menu names and is gone is passed over.
+    if (kind === 'declareMenu') return out;
     // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
     // and a brought one whose page went is left out: neither stops an upgrade.
     if (kind === 'engineAction') return out;

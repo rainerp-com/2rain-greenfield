@@ -60,6 +60,8 @@ test('off 1: two kinds of daily work exist, and only the local demo starts them'
     [
       PREPARES,
       JOURNALS,
+      // It takes from it only how a refusal is said without a value of a record.
+      'packages/postgres-provider/src/standing-yes.ts',
       'packages/postgres-provider/src/workflow-clock.ts',
       'packages/postgres-provider/src/workflow-clocks.ts',
     ],

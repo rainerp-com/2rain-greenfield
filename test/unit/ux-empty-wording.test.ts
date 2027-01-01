@@ -66,7 +66,7 @@ const render = (
 
 test('UX-EMPTY-WORDING: an empty list carries its own New link only when creation is offered', () => {
   const offered = render(
-    { href: '/?surface=form', label: 'Work order' },
+    { href: '/?surface=form', label: 'New work order' },
     'view=all-orders',
   );
   assert.match(
@@ -88,7 +88,7 @@ test('a saved view, filter or search links back to all orders in the same compan
     'view=all-orders&state=new',
   ]) {
     const narrowed = render(
-      { href: '/?surface=form', label: 'Work order' },
+      { href: '/?surface=form', label: 'New work order' },
       query,
     );
     assert.match(narrowed, /data-list-empty="narrowed"/u);
