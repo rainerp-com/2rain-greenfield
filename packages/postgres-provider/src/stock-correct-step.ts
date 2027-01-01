@@ -38,7 +38,7 @@ import {
 } from './inventory-posting-error.js';
 import { translateInventoryPostingError } from './inventory-posting-service.js';
 import { OFFERED_STATUS } from './document-stock.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import { followedMode } from './inventory-write-invariants.js';
 import { uuidV5 } from './linked-step-runner.js';
 import {
   InventoryPersistenceError,
@@ -60,10 +60,11 @@ import {
   writeTogether,
 } from './record-writer-transaction.js';
 import {
-  fulfillmentColumn,
-  fulfillmentTable,
-  quoteFulfillmentIdentifier as quoted,
-} from './fulfillment.js';
+  columnOf,
+  ownName,
+  quotedIdentifier as quoted,
+  recordTable,
+} from './record-table.js';
 import {
   adjustmentKey,
   stockAdjustmentDocuments,
@@ -271,19 +272,19 @@ export function stockCorrectEngines(options: {
     const [things, places] = (['thing', 'place'] as const).map((kind) =>
       storage.entities.find(({ entityId }) => STOCK_PART[kind].is(entityId))!,
     );
-    const tracking = itemTrackingMode(storage);
+    const tracking = followedMode(storage);
     const read = await withModuleRuntimeRole(client, async () => {
       const { rows: found } = await client.query<{
         unit: string;
         mode: string | null;
       }>(
-        `SELECT ${quoted(fulfillmentColumn(things!, 'item_base_unit'))}::text AS unit,${tracking ? tracking.column : 'NULL'}::text AS mode
-           FROM ${fulfillmentTable(things!)}
+        `SELECT ${quoted(columnOf(things!, 'base_unit'))}::text AS unit,${tracking ? tracking.column : 'NULL'}::text AS mode
+           FROM ${recordTable(things!)}
           WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(things!.recordIdentity.column)}::text=$3`,
         [...scope, item ?? ''],
       );
       const { rows: live } = await client.query<{ id: string }>(
-        `SELECT ${quoted(places!.recordIdentity.column)}::text AS id FROM ${fulfillmentTable(places!)}
+        `SELECT ${quoted(places!.recordIdentity.column)}::text AS id FROM ${recordTable(places!)}
           WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(places!.archive.archivedAtColumn)} IS NULL
           ORDER BY 1 LIMIT 2`,
         scope,
@@ -292,7 +293,7 @@ export function stockCorrectEngines(options: {
         id: string;
         state: string | null;
       }>(
-        `SELECT ${quoted(places!.recordIdentity.column)}::text AS id,${quoted(fulfillmentColumn(places!, 'location_status'))}::text AS state FROM ${fulfillmentTable(places!)}
+        `SELECT ${quoted(places!.recordIdentity.column)}::text AS id,${quoted(columnOf(places!, 'status'))}::text AS state FROM ${recordTable(places!)}
           WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(places!.recordIdentity.column)}::text=ANY($3::text[])`,
         [...scope, [...live.map(({ id }) => id), ...(place ? [place] : [])]],
       );
@@ -369,7 +370,7 @@ export function stockCorrectEngines(options: {
     view: RequestRuntimeView,
     docs: StockAdjustmentDocuments,
   ): readonly StepChoice[] => {
-    const fieldId = `${docs.ns}:field.inventory_transaction_reason_code`;
+    const fieldId = `${docs.ns}:field.${ownName(docs.entity)}_reason_code`;
     const { surfaces = [] } = view.projections.surface.payload as unknown as {
       readonly surfaces?: readonly {
         readonly documentEditor?: {
@@ -470,8 +471,7 @@ export function stockCorrectEngines(options: {
     const moved = storage.entities.find(({ entityId }) =>
       STOCK_PART.move.is(entityId),
     )!;
-    const of = (local: string) =>
-      quoted(fulfillmentColumn(moved, `inventory_movement_${local}`));
+    const of = (local: string) => quoted(columnOf(moved, local));
     return withTrustedRequestTransaction(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -481,7 +481,7 @@ export function stockCorrectEngines(options: {
           async () =>
             (
               await client.query<{ n: string }>(
-                `SELECT trim_scale(coalesce(sum(${of('quantity_delta')}),0))::text AS n FROM ${fulfillmentTable(moved)}
+                `SELECT trim_scale(coalesce(sum(${of('quantity_delta')}),0))::text AS n FROM ${recordTable(moved)}
                   WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(moved.legalEntity!.column)}=$3
                     AND ${of('item_id')}::text=$4 AND ${of('location_id')}::text=$5${number === null ? '' : ` AND ${of('tracking_number')}=$6`}`,
                 [
@@ -849,7 +849,7 @@ export function stockCorrectEngines(options: {
   ): Promise<string | null> => {
     if (state === null || state === `${docs.ns}:option.${OFFERED_STATUS}`)
       return null;
-    const fieldId = `${docs.ns}:field.location_status`;
+    const fieldId = `${docs.ns}:field.${ownName(typeOf(docs, 'place'))}_status`;
     const record = await stepRecord(queryGateway, view, {
       entityId: typeOf(docs, 'place'),
       recordId: place,
@@ -907,9 +907,9 @@ export function stockCorrectEngines(options: {
       return SECOND_COMPANY;
     const onItem = thing.entityId === thingType && thing.recordId !== null;
     const item = onItem ? thing.recordId : answers.item || linked;
-    const itemName =
+    const productName =
       item && (await nameOf(view, thingType, item, company ?? ''));
-    if (item && itemName === null) return no('notFound');
+    if (item && productName === null) return no('notFound');
     const now =
       company === null
         ? null
@@ -1026,7 +1026,7 @@ export function stockCorrectEngines(options: {
       way,
       {
         company: oneCompany ? oneCompany.label : null,
-        item: itemName,
+        item: productName,
         place: onePlace ? placeName : null,
         costs,
         onItem,
@@ -1034,7 +1034,14 @@ export function stockCorrectEngines(options: {
       now,
     );
     const costMissing = books?.kind === 'refused' && costs;
-    if (!filled || !whole || !now || !placeName || !itemName || costMissing) {
+    if (
+      !filled ||
+      !whole ||
+      !now ||
+      !placeName ||
+      !productName ||
+      costMissing
+    ) {
       const offered =
         onePlace === null
           ? await recordChoices(
@@ -1115,7 +1122,7 @@ export function stockCorrectEngines(options: {
             value: {
               entityId: thingType,
               recordId: whole.item,
-              label: itemName,
+              label: productName,
             },
           },
           ...(number ? [{ label: 'Lot or serial number', value: number }] : []),
@@ -1195,8 +1202,8 @@ export function stockCorrectEngines(options: {
           kind: 'done',
           says: [
             way === 'add'
-              ? `${quantity} ${whole.unit} of ${itemName} were put in at ${placeName}.`
-              : `${quantity} ${whole.unit} of ${itemName} were taken off at ${placeName}.`,
+              ? `${quantity} ${whole.unit} of ${productName} were put in at ${placeName}.`
+              : `${quantity} ${whole.unit} of ${productName} were taken off at ${placeName}.`,
           ],
           made: [madeAs(docs, documentOf(requestKey), whole.company)],
         };

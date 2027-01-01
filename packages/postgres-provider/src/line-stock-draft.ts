@@ -89,7 +89,7 @@ import {
 } from './record-creation-occurrences.js';
 import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import { followedMode } from './inventory-write-invariants.js';
 import {
   freeOnShelves,
   heldForLines,
@@ -407,7 +407,7 @@ export async function readTakePosition(
     if (!found) return malformed();
     return quote(found.physicalName);
   };
-  const tracking = itemTrackingMode(input.target);
+  const tracking = followedMode(input.target);
   const lineLocation =
     binding.host.location.on === 'line'
       ? `l.${storage.relation(line, binding.host.location.relation)}::text`
@@ -1149,7 +1149,7 @@ async function returnedLines(
   const slip = storage.entity(machines.slip.entityId);
   const line = storage.entity(slipLineEntityId);
   const own = storage.entity(machines.back.lines!.entityId);
-  const tracking = itemTrackingMode(input.target);
+  const tracking = followedMode(input.target);
   const item = input.target.entities.find(
     (e) => e.entityId === `${binding.host.entity.split(':')[0]}:entity.item`,
   );

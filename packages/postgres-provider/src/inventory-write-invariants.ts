@@ -83,7 +83,7 @@ export interface ItemTrackingStorage {
 }
 
 /** The item's Tracking column, quoted, and what its values mean; or null. */
-export function itemTrackingMode(storage: StorageTargetPayloadV1) {
+export function followedMode(storage: StorageTargetPayloadV1) {
   const [tracking] = itemTrackingStorage(storage);
   return tracking
     ? {
