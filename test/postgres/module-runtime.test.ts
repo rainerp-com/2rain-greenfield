@@ -2587,7 +2587,9 @@ test('v3 inventory reads require issued legal-entity scope and preserve generic 
         const queryCatalog = view.projections.query.payload;
         assert.ok(isImmutableJsonObject(queryCatalog));
         assert.ok(Array.isArray(queryCatalog.queries));
-        const movementListDefinition = queryCatalog.queries.find(
+        const catalogQueries: readonly ImmutableJsonValue[] =
+          queryCatalog.queries;
+        const movementListDefinition = catalogQueries.find(
           (candidate) =>
             isImmutableJsonObject(candidate) &&
             candidate.queryId === movementListQueryId,
@@ -2711,7 +2713,7 @@ test('v3 inventory reads require issued legal-entity scope and preserve generic 
                 ...view.projections.query,
                 payload: {
                   ...queryCatalog,
-                  queries: queryCatalog.queries.map((candidate) =>
+                  queries: catalogQueries.map((candidate) =>
                     candidate === movementListDefinition
                       ? {
                           ...movementListDefinition,
