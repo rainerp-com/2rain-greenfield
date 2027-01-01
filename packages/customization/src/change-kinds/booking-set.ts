@@ -20,12 +20,15 @@ const rolesOf = (offer: unknown) =>
     value: slotId,
     label: roleLabel,
   }));
-const says = (offer: unknown) => [
-  ...(rolesOf(offer).length > 1
-    ? [{ value: NEW_SET, label: 'A new set: book several together' }]
-    : []),
-  ...bookingSetSays(offer as BookingSetTarget),
-];
+const says = (offer: unknown) =>
+  offer
+    ? [
+        ...(rolesOf(offer).length > 1
+          ? [{ value: NEW_SET, label: 'A new set: book several together' }]
+          : []),
+        ...bookingSetSays(offer as BookingSetTarget),
+      ]
+    : [];
 const whenNew = { field: 'say', value: NEW_SET };
 
 /** CHANGE-KIND-SCAFFOLD-1: a booking set (X17-S4 slice 4b.1). */
@@ -70,6 +73,16 @@ export const bookingSet = defineChangeKind({
     // Two acts of the form need the offers only; the others the design.
     toMembers: ({ input, definitionAfter, prior, local }) => {
       const sets = local().bookingSets ?? [];
+      // The form sends one of its choices: another act that is written into it
+      // by hand is refused before the design is looked at.
+      const { say, owner } = BookingSetDraft.parse(input);
+      if (
+        say !== undefined &&
+        !says(sets.find(({ entityId }) => entityId === owner)).some(
+          ({ value }) => value === say,
+        )
+      )
+        throw new Error('Choose one of the listed changes.');
       const design = () =>
         definitionAfter?.(prior) ??
         (() => {

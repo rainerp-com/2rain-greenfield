@@ -1046,11 +1046,13 @@ export interface CustomizeScreenService extends UpgradeAnswering {
     signal: AbortSignal | undefined,
     actor: TrustedRequestContext | undefined,
   ): Promise<DraftOutcome>;
-  /** BOOKING-SET-FORM-1: the design that is live, for a form whose change is
-   * worked out of more than what is offered (`fromDesign`). */
-  liveDesign?(
+  /** BOOKING-SET-FORM-1: works a form's change out of the design that is live,
+   * where it needs more than what is offered (`fromDesign`). The service runs
+   * it, so that what is thrown of a design no person reads is its to answer. */
+  outOfDesign?<T>(
+    work: (design: Readonly<Record<string, unknown>>) => T,
     actor?: TrustedRequestContext,
-  ): Promise<Readonly<Record<string, unknown>>>;
+  ): Promise<T>;
   /** SIGN-SLOT-CUSTOMIZE S2/S3 (§5.4): invitations a publish would end. */
   liveSignInvitationCount?(
     actor?: TrustedRequestContext,
@@ -1584,10 +1586,13 @@ export async function renderCustomizeScreen(
           const declared = changeKindDescriptor(submission.kind);
           if (declared?.builder.fields) {
             const targets = (await loadTargets()) as ServiceTargets;
-            // Nothing of it is shown: the change is asked what it names, as ever.
-            const design = declared.builder.fromDesign
-              ? await service.liveDesign?.(actor)
-              : undefined;
+            const worked = (design?: Readonly<Record<string, unknown>>) =>
+              changeKindMembers(
+                declared,
+                changeKindSubmission(declared, targets, submission),
+                targets,
+                design && (() => design),
+              );
             const members =
               declared.kind === 'declareEnginePart' && submission.keep
                 ? partsKept(targets).map(({ part, page, show }) => ({
@@ -1596,12 +1601,9 @@ export async function renderCustomizeScreen(
                     page,
                     show,
                   }))
-                : changeKindMembers(
-                    declared,
-                    changeKindSubmission(declared, targets, submission),
-                    targets,
-                    design && (() => design),
-                  );
+                : declared.builder.fromDesign && service.outOfDesign
+                  ? await service.outOfDesign(worked, actor)
+                  : worked();
             if (!members.length)
               return failure('No button of a page has to be kept any more.');
             return await drafted(

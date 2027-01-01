@@ -33,7 +33,7 @@ import {
 } from '../helpers/place-plan-fixture.js';
 import { moment, pinned } from '../helpers/place-plan-world.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import { nobody, visitAs } from '../helpers/staff-colleague.js';
+import { colleagueWith, nobody, visitAs } from '../helpers/staff-colleague.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import {
   CUSTOMIZE,
@@ -43,6 +43,7 @@ import {
 import {
   asServed,
   customizeForm,
+  hiddenOf,
   optionsOf,
   pageOf,
   pageSays,
@@ -172,6 +173,69 @@ test(
         );
         assert.ok(times, pageSays(now.html));
         await publish({ ...now.typed, say: times[1] });
+
+        // Who may not read what is booked along is told nothing of it: neither
+        // the booking nor its set is offered, though a calendar shows both, and
+        // an act written in by hand is answered as for a type that is not there.
+        const blind = await colleagueWith(f, colleague, {
+          without: ['read', 'list', 'get'].map(
+            (act) => `${N}permission.${WHO}_${act}`,
+          ),
+        });
+        const { html: seen } = await blind(CUSTOMIZE);
+        assert.match(seen, /data-customize-screen/u);
+        assert.doesNotMatch(seen, /norp|whole/iu);
+        const own = await blind(`${CUSTOMIZE}=&changeKind=${KIND}&offer=0`);
+        assert.match(own.html, /name="say"/u, pageSays(own.html));
+        assert.doesNotMatch(own.html, /norp|whole/iu);
+        const asks = async (say: unknown, more = {}) => {
+          const { html } = await draft(
+            {
+              ...hiddenOf(own.html),
+              say: typeof say === 'string' ? say : JSON.stringify(say),
+              ...more,
+            },
+            blind,
+          );
+          assert.doesNotMatch(html, DRAFTED);
+          return pageSays(html);
+        };
+        const declares = (type: string) => ({
+          action: 'declare',
+          ownerEntityId: `${N}entity.${type}`,
+          setKey: 'x',
+          setLabel: 'x',
+          slotIds: [QUAX, NORP],
+        });
+        const answers = [
+          await asks(declares(WHO)),
+          await asks(declares('custom_not_there')),
+          await asks({ action: 'retire', setId: SET.setId }),
+          await asks('new', {
+            setName: 'Mine',
+            'roles:1': QUAX,
+            'roles:2': NORP,
+          }),
+        ];
+        for (const told of answers) assert.doesNotMatch(told, /norp|whole/iu);
+        assert.equal(answers[0], answers[1], 'it tells which types there are');
+        // And the same change, whole and by hand, with no form at all.
+        const byHand = await draft(
+          {
+            suggested: JSON.stringify({
+              kind: KIND,
+              setId: SET.setId,
+              setRevision: `${N}revision.x`,
+              predecessor: `${N}revision.x`,
+              choices: null,
+            }),
+          },
+          blind,
+        );
+        assert.match(
+          pageSays(byHand.html),
+          /There is no such record type here/u,
+        );
 
         // 4. The button, from its box on the same page.
         const box =

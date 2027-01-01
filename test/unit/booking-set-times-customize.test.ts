@@ -305,6 +305,18 @@ test('a new set is made by its form, with the calendar that shows it', () => {
     [{ ...two, 'roles:2': NORP }, /listed twice/u],
   ] as const)
     assert.match(says(made(roles, form).members), why);
+  // Another act, written into the form by hand, never reaches the design.
+  const setId = String(members[1]!.setId);
+  for (const act of [
+    declare,
+    { ...declare, ownerEntityId: 'northstar.app:entity.location' },
+    { action: 'retire', setId },
+    { action: 'addRoles', setId, slotIds: [DRELL] },
+  ])
+    assert.match(
+      says(made(live, { say: JSON.stringify(act) }).members),
+      /Choose one of the listed changes/u,
+    );
   const again = customization.applyCustomizationPatches(
     live as never,
     made(live, two).members() as never,

@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import {
   changeIsOpen,
+  hiddenIds,
   namesUnavailable,
   openReviewKinds,
   questionsFor,
@@ -12,6 +13,7 @@ import {
   staffAssistantSetting,
   staffCustomizeSetting,
   withoutHidden,
+  workedWithoutNames,
 } from '../../apps/api/src/staff-customize.js';
 import {
   renderCustomizeScreen,
@@ -277,6 +279,53 @@ test('a refusal in words never names a record type the person may not read', () 
     'a:entity.pay_day is used',
   ])
     assert.deepEqual(answer(said), { status: 'rejected', message: said });
+});
+
+// BOOKING-SET-FORM-1: a form may be worked out of the whole design.
+test('a booking of a type nobody here may read is hidden with its sets, and no error names it', () => {
+  const books = (
+    slotId: string,
+    ownerEntity: string,
+    resourceEntity: string,
+  ) => ({
+    booking: { slotId, ownerEntity, resourceEntity },
+  });
+  const set = (setId: string, ownerEntity: string, ...slots: string[]) => ({
+    booking: { setId, ownerEntity, slots },
+  });
+  const ids = hiddenIds(
+    {
+      operations: [
+        set('a:set.both', 'a:entity.job', 'a:slot.seen', 'a:slot.shut'),
+        set('a:set.plain', 'a:entity.job', 'a:slot.seen', 'a:slot.seen_too'),
+        set('a:set.of_it', 'a:entity.shut', 'a:slot.own'),
+        books('a:slot.seen', 'a:entity.job', 'a:entity.van'),
+        books('a:slot.seen_too', 'a:entity.job', 'a:entity.van'),
+        books('a:slot.shut', 'a:entity.job', 'a:entity.shut'),
+        books('a:slot.own', 'a:entity.shut', 'a:entity.van'),
+      ],
+    } as never,
+    new Set(['a:entity.shut']),
+  );
+  assert.deepEqual([...ids].sort(), [
+    'a:entity.shut',
+    'a:set.both',
+    'a:set.of_it',
+    'a:slot.own',
+    'a:slot.shut',
+  ]);
+  const read = { hidden: ids, hiddenLabels: ['Oven'] };
+  const thrown = (message: string) => () =>
+    workedWithoutNames(() => {
+      throw new Error(message);
+    }, read);
+  for (const told of ['It belongs to Oven.', 'No such one (a:slot.shut)'])
+    assert.throws(thrown(told), /^Error: This change does not fit the rest/u);
+  assert.throws(thrown('Give the set a name.'), /Give the set a name/u);
+  assert.equal(
+    workedWithoutNames(() => 7, read),
+    7,
+  );
 });
 
 test('nobody is asked about a record type that they may not read', () => {
