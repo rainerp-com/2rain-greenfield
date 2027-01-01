@@ -19,6 +19,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { TAXED_BY } from './document-tax-schema.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
@@ -234,7 +235,7 @@ export function billGap(design: unknown, button: Json): string | null {
       [one.openItemEntityId, one.entityId].includes(item.entityId),
     )
   )
-    return 'taxCode';
+    return 'a tax for its lines';
   // B, `priceSuppliedLine`: the paper works out its own amounts.
   if (
     live(design, 'derivedDecimals').some(
@@ -613,7 +614,7 @@ registerConfigBlock({
       'lines:taken': 'engine: billing what was taken from stock',
       'lines:time': 'engine: billing clocked time',
       'lines:relation.role': 'engine: which kind of income a line is',
-      'lines:relation.taxCode': 'engine: the tax that is set for a line',
+      [`lines:relation.${TAXED_BY}`]: 'engine: the tax that is set for a line',
       'lines:relation.share': 'engine: a part of an agreed price',
       'lines:relation.eachCustomer': 'engine: a customer of each line',
       'earned:taken': 'engine: billing what was taken from stock',
