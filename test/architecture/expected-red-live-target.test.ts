@@ -915,6 +915,7 @@ const PINNED_UNCLASSIFIED = [
   'ps1-no-waiting-start-begins', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-program-is-read-before-it-is-signed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-word-is-off', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'role-outlives-reads-after-the-drop', // DO block (0526 changes workflow_role_put in place; run red, nothing later restates it)
   'role-outlives-says-it-runs-on', // DO block (0513 changes workflow_role_terms in place; run red, nothing later restates it)
   'role-tree-open-in-the-database', // DO block (0495, the row it puts into staff_member_closed_part; nothing later restates it)
   'rt-closed-in-sign-in', // DO block (0477, the row it puts into staff_member_closed_part; nothing later restates it)

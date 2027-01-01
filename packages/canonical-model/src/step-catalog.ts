@@ -1988,6 +1988,18 @@ const looksAfter = ({ part }: DesignIndex): readonly StepOffer[] =>
   part('workflows').length
     ? [{ sourceId: CLOCK_SOURCE, operationIds: [], needs: 'any' }]
     : [];
+/** ROLE-OUTLIVES-2: a role is taken away on the list also after the last workflow
+ * is gone, so its button is there as long as the list is. */
+const givesRole = (index: DesignIndex): readonly StepOffer[] =>
+  index
+    .part('surfaces')
+    .some(
+      (surface) =>
+        (surface as { list?: { source?: { sourceId?: string } } }).list?.source
+          ?.sourceId === CLOCK_SOURCE,
+    )
+    ? [{ sourceId: CLOCK_SOURCE, operationIds: [], needs: 'any' }]
+    : looksAfter(index);
 const CLOCK_REFUSALS = {
   ...BUTTON_REFUSALS,
   notFound: 'This workflow is not here for you to look after.',
@@ -4841,7 +4853,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
       ],
       whoMay: OWNER_CONNECTS,
-      offered: { byDesign: looksAfter },
+      offered: { byDesign: givesRole },
       keys: 'derived',
       reads: [
         'which role the workflow has now, what it needs, and what the role lets it read and do',
