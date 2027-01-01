@@ -79,7 +79,7 @@ test(
           await switchStockTracking(pool, scope, seat, COMPANY);
           const follow = followedWorld(pool, scope, seat);
           const wax = await itemsOf(w)('none', 'WAX');
-          await adjusted(w.world, COMPANY, wax, w.van, [[null, '10']]);
+          await adjusted(w.world, COMPANY, wax, w.van, [[null, '11']]);
           const { confirmBack } = await putBackSteps(w);
           const taken = async (name: string, qty: string, number?: string) => {
             const order = await w.order(name, [
@@ -123,8 +123,9 @@ test(
               sendAgain: false,
             } as Record<string, ImmutableJsonValue>);
 
-          // Friday: only counted. 4 are out.
+          // Friday: only counted. Four come back in parts, one waits.
           const before = await taken('BEFORE', '4');
+          const waits = await taken('WAITS', '1');
           assert.deepEqual(await ledger(pool, wax, w.van), { '-': '6' });
 
           // Monday: what lies there is written over to a batch, and it begins.
@@ -235,6 +236,13 @@ test(
             'L-1': '5',
           });
 
+          // A separate draft names one batch. Its review is still correct today.
+          const late = w.succeeded(
+            await putBack(waits, '1', 'Batch not known'),
+          ).recordId;
+          const operation = `${NS}operation.custom_repair_order_lines_stock_return_put_back`;
+          const approved = await w.review(late, operation);
+
           // The end: what lies there loses its number, and so does what comes back.
           await adjusted(w.world, COMPANY, wax, w.van, [
             ['L-1', '-5'],
@@ -255,6 +263,17 @@ test(
           const last = await taken('PIECES', '2');
           await adjusted(w.world, COMPANY, wax, w.van, [[null, '-7']]);
           await follow.begin(COMPANY, PIECES, wax);
+          assert.match(
+            await said(w.review(late, operation)),
+            /INVENTORY_TRACKING_NUMBER_REQUIRED|Tracking changed/u,
+            'a stale draft kept the old batch as a serial',
+          );
+          assert.notEqual(
+            await said(w.post(approved, operation).then(w.succeeded)),
+            'posted',
+            'a review from before the change posted a stale batch',
+          );
+          assert.deepEqual(await ledger(pool, wax, w.van), {});
           assert.match(
             await said(putBack(last, '1')),
             /Give the number of the piece/u,
@@ -397,7 +416,7 @@ async function sameIds(
       [answer, 'other:entity.line'],
     ] as const) {
       await client.query(
-        'SELECT north_star_internal.stock_back_number_set($1,$2,$3,$4,$5,$6)',
+        'SELECT north_star_internal.stock_back_number_set($1,$2,$3,$4,$5,$6,clock_timestamp())',
         [COMPANY, header, firstBack, line, before.line, 'ANOTHER'],
       );
       assert.deepEqual(await given(header, line), [

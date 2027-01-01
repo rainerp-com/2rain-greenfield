@@ -9,6 +9,9 @@ CREATE TABLE platform.stock_back_numbers (
   -- The return, and the line of the original whose goods come back.
   return_entity_id text NOT NULL, return_id uuid NOT NULL, line_entity_id text NOT NULL, line_id uuid NOT NULL,
   number text NOT NULL CHECK (char_length(btrim(number)) BETWEEN 1 AND 160),
+  -- The beginning under which it was given. A later one needs a fresh answer,
+  -- even when the item is followed in the same way again.
+  followed_since timestamptz NOT NULL,
   given_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   change_no bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   FOREIGN KEY (tenant_id,environment_id) REFERENCES platform.environments(tenant_id,id)
@@ -22,15 +25,15 @@ CREATE TRIGGER row_kept BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.stock_ba
 SELECT north_star_internal.erasing_answer('stock_back_numbers',NULL,false,'the number of the thing itself','','','','number');
 
 -- Kept in the transaction that prepares the return, by the engine that wrote it under the person's right.
-CREATE FUNCTION north_star_internal.stock_back_number_set(c uuid,return_type text,return_record uuid,original_type text,original_line uuid,given text) RETURNS void
+CREATE FUNCTION north_star_internal.stock_back_number_set(c uuid,return_type text,return_record uuid,original_type text,original_line uuid,given text,for_period timestamptz) RETURNS void
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  INSERT INTO platform.stock_back_numbers(tenant_id,environment_id,company_id,return_entity_id,return_id,line_entity_id,line_id,number)
-    VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,return_type,return_record,original_type,original_line,given)
+  INSERT INTO platform.stock_back_numbers(tenant_id,environment_id,company_id,return_entity_id,return_id,line_entity_id,line_id,number,followed_since)
+    VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,return_type,return_record,original_type,original_line,given,for_period)
 $$;
 -- Of a return: the number each line was given, and the movement that brought it in once it is posted.
-CREATE FUNCTION north_star_internal.stock_back_numbers(c uuid,return_type text,return_record uuid,original_type text) RETURNS TABLE(line uuid,number text,movement uuid)
+CREATE FUNCTION north_star_internal.stock_back_numbers(c uuid,return_type text,return_record uuid,original_type text) RETURNS TABLE(line uuid,number text,movement uuid,followed_since timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT coalesce(g.line_id,m.source_line_id),g.number,m.movement_id FROM (SELECT DISTINCT ON (n.line_id) n.line_id,n.number FROM platform.stock_back_numbers n
+  SELECT coalesce(g.line_id,m.source_line_id),g.number,m.movement_id,g.followed_since FROM (SELECT DISTINCT ON (n.line_id) n.line_id,n.number,n.followed_since FROM platform.stock_back_numbers n
       WHERE (n.tenant_id,n.environment_id,n.company_id,n.return_entity_id,n.return_id,n.line_entity_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,return_type,return_record,original_type)
       ORDER BY n.line_id,n.change_no DESC) g
     FULL JOIN (SELECT x.source_line_id,x.movement_id FROM platform.inventory_movement_facts x
@@ -45,9 +48,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND m.source_entity_id=slip_type AND m.source_record_id=slip
       AND m.source_line_id=ANY(lines) AND m.reversal_of_movement_id IS NULL GROUP BY 1,2
 $$;
-REVOKE ALL ON FUNCTION north_star_internal.stock_back_number_set(uuid,text,uuid,text,uuid,text),north_star_internal.stock_back_numbers(uuid,text,uuid,text),
+REVOKE ALL ON FUNCTION north_star_internal.stock_back_number_set(uuid,text,uuid,text,uuid,text,timestamptz),north_star_internal.stock_back_numbers(uuid,text,uuid,text),
   north_star_internal.stock_lines_moved(uuid,text,uuid,uuid[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.stock_back_number_set(uuid,text,uuid,text,uuid,text),north_star_internal.stock_back_numbers(uuid,text,uuid,text),
+GRANT EXECUTE ON FUNCTION north_star_internal.stock_back_number_set(uuid,text,uuid,text,uuid,text,timestamptz),north_star_internal.stock_back_numbers(uuid,text,uuid,text),
   north_star_internal.stock_lines_moved(uuid,text,uuid,uuid[]) TO north_star_module_runtime;
 
 -- THE CARRY-OVER. Until now the box "Tracking" of an item said how every company follows it, and 0244 which company

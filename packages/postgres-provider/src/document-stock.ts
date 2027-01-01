@@ -415,8 +415,10 @@ async function underItsNumber<
     line: string;
     number: string | null;
     moved: string | null;
+    since: string | null;
   }>(
-    `SELECT s.line::text, s.number, m.${q(kept.number)} AS moved
+    `SELECT s.line::text, s.number, m.${q(kept.number)} AS moved,
+              to_char(s.followed_since AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS since
        FROM north_star_internal.stock_back_numbers($1::uuid, $2::text, $3::uuid, $4::text) s
        LEFT JOIN ${table(kept.movement)} m
          ON (m.tenant_id,m.environment_id,m.${q(kept.movement.legalEntity!.column)},m.record_id)=
@@ -427,11 +429,20 @@ async function underItsNumber<
   return rows.map((row) => {
     if (!crosses(row)) return row;
     const one = given.get(row.id);
+    const now = followed(row.itemId);
+    // A posted return keeps its movement even on a retry. A draft must
+    // never turn a batch name into a serial or reuse an earlier period.
+    if (row.own === null && one?.number != null && one.since !== now.since)
+      throw new InventoryPostingError(
+        'INVENTORY_TRACKING_NUMBER_REQUIRED',
+        'Tracking changed after this return was prepared. Discard it and prepare a new return.',
+        { itemId: row.itemId },
+      );
     const back =
       row.own !== null
         ? { number: one?.moved ?? null }
         : numberBack(
-            followed(row.itemId),
+            now,
             { recorded: row.recorded!, number: row.trackingNumber ?? null },
             one?.number ?? null,
           );

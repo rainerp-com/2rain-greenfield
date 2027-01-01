@@ -3,6 +3,23 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-return-stale-draft",
+      "claim": "A draft number accepted for an earlier tracking period cannot be used after a restart. A fresh review and an old approval both refuse.",
+      "file": "packages/postgres-provider/src/document-stock.ts",
+      "original": "one.since !== now.since",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/item-followed-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-back.test.ts",
+          "name": "PARTS-2-FOLLOWED: a return across a start names a number, across an end it has none",
+          "expected": "a stale draft kept the old batch as a serial"
+        }
+      ]
+    },
+    {
       "name": "p2j-missing-item",
       "claim": "An optional link with no item cannot count as a real item that this company follows by quantity.",
       "file": "packages/postgres-provider/src/item-followed.ts",

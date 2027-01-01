@@ -1117,7 +1117,11 @@ function resolveDraft(
 
 interface ReturnedLine {
   /** PARTS-2: the number it comes in under, where it left under another answer. */
-  readonly comesAs?: { readonly number: string; readonly lineEntityId: string };
+  readonly comesAs?: {
+    readonly number: string;
+    readonly since: string;
+    readonly lineEntityId: string;
+  };
   readonly id: string;
   readonly number: string;
   readonly unit: string;
@@ -1222,7 +1226,7 @@ async function returnedLines(
     moved.has(row.id) &&
     recordedBefore(moved.get(row.id)!.at, followed(row.item).since);
   const comesAs = (row: (typeof lines)[number], given: string | null) => {
-    const { mode } = followed(row.item);
+    const { mode, since } = followed(row.item);
     if (mode === 'none')
       return given === null
         ? {}
@@ -1238,8 +1242,10 @@ async function returnedLines(
       return refuse(
         `Line ${row.number}: “${BATCH_NOT_KNOWN}” is for batches. Give the number of the piece that comes back.`,
       );
-    if (given !== null)
-      return { comesAs: { number: given, lineEntityId: slipLineEntityId } };
+    if (given !== null && since !== null)
+      return {
+        comesAs: { number: given, since, lineEntityId: slipLineEntityId },
+      };
     return refuse(
       mode === 'unit'
         ? `Line ${row.number} went out before its item was followed by serial number. Give the number of the piece that comes back.`
@@ -1463,7 +1469,7 @@ async function draftPutBack(
       );
       if (part.comesAs !== undefined)
         await client.query(
-          'SELECT north_star_internal.stock_back_number_set($1,$2,$3,$4,$5,$6)',
+          'SELECT north_star_internal.stock_back_number_set($1,$2,$3,$4,$5,$6,$7)',
           [
             company,
             back.entityId,
@@ -1471,6 +1477,7 @@ async function draftPutBack(
             part.comesAs.lineEntityId,
             part.id,
             part.comesAs.number,
+            part.comesAs.since,
           ],
         );
     }
