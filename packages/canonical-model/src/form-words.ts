@@ -8,6 +8,8 @@
  * It takes the pages of a design as they stand there or in a release, and it
  * knows no field and no record type.
  */
+import { compareCodeUnits } from './diagnostics.js';
+
 interface FormField {
   readonly fieldId: string;
   readonly dateOnly?: boolean | undefined;
@@ -73,7 +75,7 @@ export function offeredChoicesOf(
   }
   return [...(agreed ?? [])]
     .map(([id, label]) => ({ id, label }))
-    .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+    .sort((a, b) => compareCodeUnits(a.id, b.id));
 }
 
 /** By field, by the value it is kept by, the whole words that stand beside it.

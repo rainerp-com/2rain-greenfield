@@ -369,7 +369,8 @@ const SAID: Readonly<Record<string, string>> = {
   'standingYes.otherUnit': 'It moves goods that are counted in another unit.',
   'standingYes.otherDay':
     'It is dated on another day than the standing yes allows.',
-  'standingYes.otherCompany': 'It would also book in another company.',
+  'standingYes.otherCompany':
+    'This approval covers one company. Check that each record belongs to that company.',
   'standingYes.otherCurrency': 'Its amount is in another currency.',
   'standingYes.otherFigure': 'Its amount changed while it was done.',
   'standingYes.notCounted': 'It was not counted, so nothing of it was kept.',
