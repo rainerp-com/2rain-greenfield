@@ -426,7 +426,7 @@ test(
     );
     const away = without(
       design,
-      kitePart('Letting go', {
+      kitePart('Releases', {
         choices: () => [
           {
             fieldId: `${NS}field.reservation_state`,
@@ -453,7 +453,7 @@ test(
           assert.equal(await w.heldFor(line), 8);
           assert.match(
             await refusal(job.remove(line)),
-            /“released” belongs to “Letting go”/u,
+            /“released” belongs to “Releases”/u,
             'a hold entered an absent state',
           );
           assert.equal(await job.needs(line), 8);
