@@ -9,7 +9,7 @@ import { ownEquipmentWorld, UNIT } from '../../test/helpers/own-equipment-world.
 import { ns } from '../../test/helpers/part-for-record-designs.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from '../../test/helpers/postgres.js';
 import { seatStaffAccount } from '../../test/helpers/stock-tracking-owner.js';
-import { note, under } from './lib.js';
+import { cured, note, under } from './lib.js';
 
 test('own equipment comes back into stock over both days', { timeout: 900_000 }, async (t) =>
   withEphemeralPostgres('read-equipment', async ({ connection, pool }) => {
@@ -20,15 +20,7 @@ test('own equipment comes back into stock over both days', { timeout: 900_000 },
       const follow = followedWorld(pool, scope, await seatStaffAccount(pool, scope, 'staff-owner'));
       await follow.declare([[BATCHES, 'batch'], [PIECES, 'number']]);
       await follow.carry();
-      // The smallest cure, tried here alone: CURE=1.
-      if (process.env.CURE) {
-        const { rows } = await pool.query<{ d: string }>(
-          "SELECT pg_get_functiondef('north_star_internal.own_equipment_plan(uuid,text,text,jsonb,timestamptz)'::regprocedure) AS d");
-        const was = "'number',was.own_number,";
-        assert.equal(rows[0]!.d.split(was).length, 2);
-        await pool.query(rows[0]!.d.replace(was, () => `'number',CASE WHEN EXISTS (SELECT FROM north_star_internal.item_followed(c,ARRAY[goes_as],'infinity') f
-          WHERE isfinite(f.since) AND f.since>=was.effective_at) THEN CASE WHEN u.followed THEN nullif(btrim(u.own),'') END ELSE was.own_number END,`));
-      }
+      await cured(pool, 'own_equipment_plan');
       const part = await w.item('PART');
       await w.shelf([[part, '9', '397']]);
       const out = await w.place('OUT');

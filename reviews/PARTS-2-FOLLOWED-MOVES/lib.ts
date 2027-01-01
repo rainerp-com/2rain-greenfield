@@ -117,3 +117,30 @@ export const said = async (run: Promise<unknown>): Promise<string> => {
 };
 export const note = (what: string, value: unknown) =>
   console.log(`NOTE ${what}: ${JSON.stringify(value)}`);
+/** The smallest cure of one function, tried here alone: CURE=1. */
+export async function cured(pool: pg.Pool, name: string) {
+  if (!process.env.CURE) return;
+  const swaps: Record<string, readonly [string, string]> = {
+    // The number of a unit says where it is only while its company follows the item.
+    booking_kind_unstocked: [
+      'AND %9$s) AS numbered',
+      `AND %9$s) AND NOT EXISTS (SELECT FROM north_star_internal.item_followed(a.c,ARRAY[a.i::uuid],''infinity'') f WHERE f.answer=''none'') AS numbered`,
+    ],
+    stock_units_gone: [
+      `AND k.number<>'''' AND NOT`,
+      `AND k.number<>'''' AND NOT EXISTS (SELECT FROM north_star_internal.item_followed(u.legal_entity_id,ARRAY[u.%2$I::uuid],''infinity'') f WHERE f.answer=''none'') AND NOT`,
+    ],
+    own_equipment_plan: [
+      `'number',was.own_number,`,
+      `'number',CASE WHEN EXISTS (SELECT FROM north_star_internal.item_followed(c,ARRAY[goes_as],'infinity') f
+        WHERE isfinite(f.since) AND f.since>=was.effective_at) THEN CASE WHEN u.followed THEN nullif(btrim(u.own),'') END ELSE was.own_number END,`,
+    ],
+  };
+  const { rows } = await pool.query<{ d: string }>(
+    "SELECT pg_get_functiondef(p.oid) AS d FROM pg_proc p WHERE p.proname=$1 AND p.pronamespace='north_star_internal'::regnamespace",
+    [name],
+  );
+  const [was, becomes] = swaps[name]!;
+  if (rows.length !== 1 || rows[0]!.d.split(was).length !== 2) throw new Error(`the text of ${name} is another`);
+  await pool.query(rows[0]!.d.replace(was, () => becomes));
+}

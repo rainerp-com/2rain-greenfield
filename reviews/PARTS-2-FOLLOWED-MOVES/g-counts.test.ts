@@ -12,7 +12,7 @@ import {
   switchStockTracking,
 } from '../../test/helpers/stock-tracking-owner.js';
 import { comesIn } from '../../test/helpers/tracked-documents.js';
-import { misfits, note, restate, said } from './lib.js';
+import { misfits, note, restate, said, under } from './lib.js';
 
 test('C: counts', { timeout: 900_000 }, async (t) =>
   withBookedNumbers('read-followed-counts', async (w) => {
@@ -27,10 +27,10 @@ test('C: counts', { timeout: 900_000 }, async (t) =>
       restate(w.pool, COMPANY, item, place, a, b, n);
 
     const f = (name: string) => `${NS}field.stock_count_line_${name}`;
-    const open = async () => {
+    const open = async (place = w.yard) => {
       const o = (name: string) => `${NS}option.stock_count_${name}`;
       const { recordId } = await w.world.create('stock_count', {
-        state: o('state_draft'), kind: o('kind_initial'), counted_at: new Date().toISOString(), location_id: w.yard,
+        state: o('state_draft'), kind: o('kind_initial'), counted_at: new Date().toISOString(), location_id: place,
         count_type: o('count_type_cycle'), counting_mode: o('counting_mode_open'), reason_code: 'CYCLE', reason_narrative: 'Counted',
       });
       const press = async (verb: string) =>
@@ -51,29 +51,6 @@ test('C: counts', { timeout: 900_000 }, async (t) =>
           recordId: row.id, expectedRevision: row.r, patch: { [f('physical_quantity')]: row.item === of ? physical : row.e },
         });
     };
-    await t.test('a count posted beside the start', async () => {
-      const ends: string[] = [];
-      for (let round = 0; round < 3; round += 1) {
-        const tack = await w.pages.item('none', `Tack ${String(round)}`);
-        await comesIn(w.world, tack, w.yard, [['', '20']]);
-        const one = await open();
-        await lines(one.recordId, tack, '18');
-        await one.press('review');
-        const [posted, began] = await Promise.all([
-          said(one.press('post')),
-          said(new Promise((r) => setTimeout(r, round * 60)).then(() =>
-            follow.beginHeld(COMPANY, BATCHES, tack, w.yard, () => new Promise((r) => setTimeout(r, 100))))),
-        ]);
-        ends.push(`${posted} / ${began}`);
-        assert.deepEqual(await misfits(w.pool, COMPANY, tack), []);
-        assert.deepEqual(await w.held(tack), { '-': posted === 'done' ? '18' : '20' });
-        if (posted !== 'done') assert.equal(await said(one.press('cancel')), 'done');
-        await over(tack, w.yard, null, 'K-1', posted === 'done' ? '18' : '20');
-      }
-      note('count beside start', ends);
-      assert.doesNotMatch(ends.join(), /deadlock/iu);
-    });
-
     await t.test('a count over the start and over the end', async () => {
       const nail = await w.pages.item('none', 'Nail');
       await comesIn(w.world, nail, w.yard, [['', '20']]);
@@ -101,6 +78,28 @@ test('C: counts', { timeout: 900_000 }, async (t) =>
       assert.equal(await said(third.press('review')), 'done');
       assert.equal(await said(third.press('post')), 'done');
       assert.deepEqual(await w.held(nail), { '-': '17' });
+    });
+
+    await t.test('a count posted beside the start', async () => {
+      const ends: string[] = [];
+      for (const [round, place] of [w.out, w.line.van, w.yard].entries()) {
+        const tack = await w.pages.item('none', `Tack ${String(round)}`);
+        await comesIn(w.world, tack, place, [['', '20']]);
+        const one = await open(place);
+        await lines(one.recordId, tack, '18');
+        await one.press('review');
+        const [posted, began] = await Promise.all([
+          said(one.press('post')),
+          said(new Promise((r) => setTimeout(r, round * 60)).then(() =>
+            follow.beginHeld(COMPANY, BATCHES, tack, place, () => new Promise((r) => setTimeout(r, 100))))),
+        ]);
+        ends.push(`${posted} / ${began}`);
+        assert.deepEqual(await misfits(w.pool, COMPANY, tack), []);
+        assert.deepEqual(await under(w.pool, COMPANY, tack), { '-': posted === 'done' ? 18 : 20 });
+        if (posted !== 'done') assert.equal(await said(one.press('cancel')), 'done');
+      }
+      note('count beside start', ends);
+      assert.doesNotMatch(ends.join(), /deadlock/iu);
     });
   }),
 );
