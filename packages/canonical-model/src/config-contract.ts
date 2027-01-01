@@ -35,6 +35,8 @@ export type Value = {
       readonly is: 'setUp';
       readonly page?: string;
       readonly permissionId?: string;
+      /** No right of the design brings it: the owner's seat alone does. */
+      readonly ownerOnly?: true;
     }
 );
 /** The company's business calendar: the day it is, and the zone of a moment. */
@@ -173,7 +175,29 @@ export interface Refused extends About {
 export interface ActRight {
   readonly permissionId: string;
   readonly to: 'press' | 'read' | 'inside';
+  /** Any of these stands in for it: the mark that a tick of a role brings. A
+   * person may hold the one by this role and the other by that. */
+  readonly or?: readonly string[];
 }
+/** Rights that are asked together, each once. Asked twice, a tick stands in only
+ * where it does both times, and who presses counts before who reads. */
+export const together = (all: readonly ActRight[]): ActRight[] => {
+  const found = new Map<string, ActRight>();
+  for (const one of all) {
+    if (!one.permissionId) continue;
+    const known = found.get(one.permissionId);
+    const or =
+      known === undefined
+        ? one.or
+        : known.or?.filter((mark) => one.or?.includes(mark));
+    found.set(one.permissionId, {
+      permissionId: one.permissionId,
+      to: known === undefined || one.to === 'press' ? one.to : known.to,
+      ...(or?.length ? { or } : {}),
+    });
+  }
+  return [...found.values()];
+};
 
 // ---------------------------------------------------------- between blocks
 
@@ -204,8 +228,13 @@ export type Want =
   | {
       readonly kind: 'stage';
       readonly stateIds: readonly string[];
+      /** Not of the record's own stages but of this row beside them. */
+      readonly row?: string;
       /** One such record is enough; the others may stand where they like. */
       readonly one?: true;
+      /** And one of these acts made it: one that somebody made by hand, or that
+       * another press made, does not count. */
+      readonly madeBy?: readonly string[];
     }
   /** A field holds one of these answers. */
   | {
@@ -213,12 +242,27 @@ export type Want =
       readonly value: string;
       readonly values: readonly string[];
     }
+  /** A row beside its stages reads so, by the names that whoever states the row
+   * gives (`reads`): one of these sets, and all of it. A row that nobody states
+   * is “not known”. */
+  | {
+      readonly kind: 'reads';
+      readonly row: string;
+      readonly any: readonly (readonly {
+        readonly name: string;
+        readonly is: boolean;
+        readonly value: string | null;
+      }[])[];
+    }
   /** There is at least one such record. */
   | { readonly kind: 'some' }
   /** One of its lines, over this link of theirs, has all of these answers. */
   | {
       readonly kind: 'line';
       readonly relationId: string;
+      /** At `here`: one of those records is enough. */
+      readonly one?: true;
+      /** None: any line will do. */
       readonly answers: readonly {
         readonly fieldId: string;
         readonly value: string;
@@ -243,6 +287,10 @@ export type Want =
       /** They stay as they are there: whoever changes one is refused, and may
        * well change the others. */
       readonly stays?: true;
+      /** What it takes, as a condition on the record it is asked of: it is held
+       * against the checks at the save of that record, and where the two leave
+       * nothing it is a fault. */
+      readonly passes?: unknown;
     }
   /** Met already where the act itself is stated, and why. */
   | { readonly kind: 'met'; readonly because: Because }
@@ -261,6 +309,8 @@ export type Want =
   /** One of these acts was done, whatever record it is pressed on: something
    * that stands open is settled. How much is left hangs on stored values. */
   | { readonly kind: 'settled'; readonly by: readonly string[] }
+  /** The record itself was made by one of these buttons, and not by hand. */
+  | { readonly kind: 'made'; readonly by: readonly string[] }
   /** Somebody else says yes: each step needs one of these. */
   | {
       readonly kind: 'yes';
@@ -294,6 +344,9 @@ export interface Need {
   readonly whileIn?: readonly string[];
   /** Asked only when a program says so: it may, and it may not. */
   readonly sometimes?: true;
+  /** Asked only with some answers of these settings of the company, which nobody
+   * has told: what it lacks is “not known” then, and no fault. */
+  readonly untold?: string;
   /** The code of the refusal, where it comes from inside an engine. */
   readonly refusal?: string;
   /** It holds that the own link names the very record that `theirs` of the one
@@ -342,11 +395,27 @@ export interface Act {
   /** The stages it can be done in; absent: in all of them. */
   readonly from?: readonly string[];
   readonly to?: string;
+  /** Where it begins and leads to in rows that stand beside the stages: what is
+   * booked or clocked in one role. `from` and `to` above stay those of the
+   * record itself. */
+  readonly beside?: readonly {
+    readonly row: string;
+    /** Absent: wherever that row stands. */
+    readonly from?: readonly string[];
+    /** Absent: it stays where it is. */
+    readonly to?: string;
+  }[];
   /** The platform offers it on every record, and nobody asked for it: that it
    * is not possible somewhere is said by `can` alone, and is no finding. */
   readonly unasked?: true;
   /** It takes this act back, so it is there only where that one was done. */
   readonly after?: string;
+  /** Nobody presses it: something that runs by itself asks for this of the record
+   * that started it (`Runs.needs`). */
+  readonly runs?: true;
+  /** What it does, or leaves out, without refusing anything: a hint, and no
+   * need. Each a whole sentence. */
+  readonly tells?: readonly { readonly says: string; readonly cure?: string }[];
   /** It ends the record's work without finishing it. */
   readonly cancels?: true;
   /** Something that runs by itself may do it, with nobody there. Absent: it
@@ -387,6 +456,8 @@ export interface Act {
  * asked of what is put in here. */
 export interface Makes {
   readonly entityId: string;
+  /** It begins in this stage of its own, and not in its first one. */
+  readonly stage?: string;
   /** Its value, and the value of the own record it is copied from. Absent: what
    * is put in stands in no declaration. */
   readonly copies?: readonly { readonly to: string; readonly from: string }[];
@@ -420,14 +491,45 @@ export interface Inside {
 
 export interface Stages {
   readonly entityId: string;
+  /** A row of its own beside the stages of the record, by its name: one for each
+   * role that books or clocks (CHECK-JOIN-1). Absent: those of the record. Its
+   * stages have names (`stateId`) that no other row has. */
+  readonly row?: string;
+  /** What it is of, for people: “Lamp”. */
+  readonly label?: string;
   readonly initial: string;
   readonly states: readonly {
     readonly stateId: string;
     readonly label: string;
+    /** A generated record here frees the press that made it (raised_over). */
+    readonly calledOff?: true;
     /** The owner said that the work ends here, well or not. */
     readonly end?: true;
+    /** Of a row beside: what a condition of a button finds there, by the name it
+     * asks for (`state`); null: nothing. */
+    readonly reads?: Readonly<Record<string, string | null>>;
   }[];
 }
+
+/** The row that a clock on a record states beside its stages, for whoever looks
+ * at the page: what a condition reads of “my” clock it finds there. */
+export const CLOCK_ROW = 'timeClock';
+/** What a condition of a button can ask of such a row: of a booking, by the names
+ * that a page gives it, and of “my” clock. Whoever states a row says all of these
+ * for each of its stages. */
+export const STANDS_BY = [
+  ...(['state', 'recorded', 'pauseState', 'lastPauseId'] as const),
+  ...(['stopState', 'collectedState', 'momentId'] as const),
+  ...(['stopEntry', 'collectedEntry'] as const),
+] as const;
+export const MINE_BY = [
+  'myOpenEntryId',
+  'myOpenRevision',
+  'myOpenSince',
+] as const;
+/** It brings its record on, in its stages or in a row beside them: no edit. */
+export const isMove = ({ to, beside }: Pick<Act, 'to' | 'beside'>): boolean =>
+  to !== undefined || beside !== undefined;
 
 /** Something that starts by itself, and what it can bring about. */
 export interface Runs {
@@ -437,13 +539,17 @@ export interface Runs {
   readonly startedBy:
     | { readonly makes: string }
     | { readonly entersStage: string; readonly entityId: string }
-    | { readonly other: string };
+    /** A day, a clock, a value; and the type of the record it is about then. */
+    | { readonly other: string; readonly entityId?: string };
   /** Acts it does without a person in between. */
   readonly does: readonly string[];
   /** Acts it puts before a person. */
   readonly proposes: readonly string[];
   /** Its own code decides whether it does them. */
   readonly decides: boolean;
+  /** What it needs of the record that starts it, wherever that stands then:
+   * without it, it stops there. Asked like the needs of an act. */
+  readonly needs?: readonly Need[];
 }
 
 /** What one kind of block says of one design. */

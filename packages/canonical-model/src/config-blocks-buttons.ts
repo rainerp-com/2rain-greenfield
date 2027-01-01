@@ -6,8 +6,8 @@
 import { z } from 'zod';
 
 import {
+  doneOn,
   effectOf,
-  entityOfOp,
   fieldLabel,
   keptFields,
   labelOf,
@@ -18,6 +18,9 @@ import {
   rowOf,
 } from './config-blocks.js';
 import {
+  CLOCK_ROW,
+  MINE_BY,
+  STANDS_BY,
   registerConfigBlock,
   type Act,
   type Gives,
@@ -190,6 +193,18 @@ const heldBy = (
     ? same('equal')
     : { ...NODE, kind: 'any', terms: [not, same('notEqual')] };
 };
+/** The row beside the stages that a condition looks at; null: none. */
+const rowOfCondition = ({ value, operator, compare }: Json): string | null => {
+  const { source, slotId } = value as Json;
+  return ['equals', 'notEquals'].includes(text(operator)) &&
+    (compare === null || typeof compare === 'string')
+    ? source === 'booking'
+      ? text(slotId)
+      : source === 'timeClock'
+        ? CLOCK_ROW
+        : null
+    : null;
+};
 const joined = (kind: 'all' | 'any', terms: readonly unknown[]) =>
   terms.length === 1 ? terms[0] : { ...NODE, kind, terms };
 
@@ -198,6 +213,10 @@ const joined = (kind: 'all' | 'any', terms: readonly unknown[]) =>
 const PLACE_STANDS = Object.entries(compositionStockImpact.shape).find(
   ([, part]) => part instanceof z.ZodObject && 'usable' in part.shape,
 )![0];
+/** A stop of the charge that somebody planned: a page finds it, and no stage of
+ * the row that a booking states stands for it. */
+const isPlanned = ({ value, compare }: Json): boolean =>
+  (value as Json).field === 'stopState' && compare === 'planned';
 const ACTIONS = 'surfaces.composition.actions';
 registerConfigBlock({
   block: 'task of a page',
@@ -210,6 +229,8 @@ registerConfigBlock({
     surfaces: `dataSource@ref surfaceRole=form|list|record
       lifecycle=active|retired composition(actions(
         conditions(value:record(field) value:selected(field)
+          value:booking(slotId field=${STANDS_BY.join('|')})
+          value:timeClock(field=${MINE_BY.join('|')})
           operator=equals|notEquals compare)
         inputs(label eligibility(queryId))
         steps(operation@ref each)))`,
@@ -245,12 +266,30 @@ registerConfigBlock({
     [`${ACTIONS}.conditions.operator=positive`]:
       'a button that is there while a figure is above zero',
     ...Object.fromEntries(
-      [
-        ...['literal', 'input', 'step', 'generated', 'viewer', 'booking'],
-        'timeClock',
-      ].map((source) => [
+      ['literal', 'input', 'step', 'generated', 'viewer'].map((source) => [
         `${ACTIONS}.conditions.value:${source}`,
-        'a button that is there for some people, or while something is booked',
+        'a button that is there for some people alone',
+      ]),
+    ),
+    ...Object.fromEntries(
+      [
+        ...['bookingId', 'revision', 'resource', 'start', 'end', 'holdUntil'],
+        ...['recordedBookingId', 'recordedRevision', 'evidenceId'],
+        ...['evidenceRevision', 'pausedBookingId', 'pausedRevision'],
+        ...['lastPauseRevision', 'stopId', 'stopRevision', 'collectedId'],
+        ...['collectedRevision', 'momentRevision'],
+      ].map((field) => [
+        `${ACTIONS}.conditions.value:booking.field=${field}`,
+        'a button that looks at which booking stands there, or at its hours',
+      ]),
+    ),
+    ...Object.fromEntries(
+      [
+        ...['myName', 'myOpenElsewhere', 'myOpenElsewhereStale'],
+        'myBreakSince',
+      ].map((field) => [
+        `${ACTIONS}.conditions.value:timeClock.field=${field}`,
+        'a button that looks at whose clock it is, at one elsewhere, or a break',
       ]),
     ),
   },
@@ -316,6 +355,49 @@ registerConfigBlock({
         if (pages.has(target(entity))) continue;
       const label = text(op.label) || actId;
       const own = target(entity);
+      // Where what is booked, or a clock, stands is a row beside the stages of
+      // the record, and whoever books or clocks states it. With several buttons
+      // it is read where nothing else decides about any of them.
+      const conditions = (all as { conditions: Json[] }[]).map(
+        (one) => one.conditions,
+      );
+      const beside = new Set(conditions.flat().map(rowOfCondition));
+      if (all.length === 1 || (beside.size === 1 && !beside.has(null))) {
+        for (const row of beside)
+          if (row !== null)
+            needs.push({
+              actId,
+              need: needOf(
+                'task of a page',
+                'the button for it is there only when its own condition holds',
+                conditions.flat().some(isPlanned)
+                  ? {
+                      kind: 'open',
+                      why: 'It asks for a stop that is only planned, and no row says that.',
+                    }
+                  : {
+                      ...{ kind: 'reads', row },
+                      any: conditions.map((some) =>
+                        some
+                          .filter((one) => rowOfCondition(one) === row)
+                          .map(({ value, operator, compare }) => ({
+                            name: text((value as Json).field),
+                            is: operator === 'equals',
+                            value: compare as string | null,
+                          })),
+                      ),
+                    },
+                'Change when the button is there.',
+              ),
+            });
+        if (!beside.has(null)) continue;
+        all[0] = {
+          ...all[0]!,
+          conditions: conditions[0]!.filter(
+            (one) => rowOfCondition(one) === null,
+          ),
+        };
+      }
       const some = (all as Json[]).map(({ page, conditions }) =>
         (conditions as Json[]).map((one) => {
           const { value } = one as { value: Json };
@@ -348,7 +430,10 @@ registerConfigBlock({
               },
           'Change when the button is there, or let the record get those values.',
         );
-      needs.push({ actId, need: needOn(entityOfOp(design, op)) });
+      const does = doneOn(design, op);
+      needs.push({ actId, need: needOn(does.entityId) });
+      // Asked at the press; what it does with its own documents asks no more.
+      if (!does.moves) continue;
       // An engine makes these moves with it, on whichever record has them.
       for (const move of rows(effectOf(op), 'transitions').map(target))
         needs.push({

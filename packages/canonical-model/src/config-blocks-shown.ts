@@ -271,7 +271,7 @@ registerConfigBlock({
     'surfaces.documentEditor.saveThen': 'an act it does after the save',
     'surfaces.list.rowActions': 'when a button of a row is there',
     ...Object.fromEntries(
-      ['madePlan', 'ordersInto', 'expected', 'expectedPlan'].map((key) => [
+      ['madePlan', 'expected', 'expectedPlan'].map((key) => [
         `surfaces.list.${key}`,
         'engine: what a plan needs before it makes something',
       ]),
@@ -287,6 +287,13 @@ asksNothing(
   'shows a number beside an entry of the menu, of what the person may read',
   'entry surface view zero',
   shows(['declareMenuCount'], ['declareMenuCount']),
+);
+// ARRANGE-MENU-1: a page without a link there is opened from elsewhere, as before.
+asksNothing(
+  'ownMenu',
+  'where each page stands in the menu, and under which name',
+  'top groups(groupId label icon entries) noLink',
+  shows(['declareMenu'], ['declareMenu']),
 );
 asksNothing(
   'companyLook',

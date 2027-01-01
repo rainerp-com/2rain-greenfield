@@ -19,6 +19,7 @@ import {
   CURRENCY_NONE,
   CURRENCY_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-papers.js';
+import { stockActOn } from '../../packages/canonical-model/src/config-blocks-stock-books.js';
 import {
   NUMBERS_SETTING,
   STOCK_OUTSIDE,
@@ -101,6 +102,17 @@ test('Issue: what nobody said of the company is “not known”, with where it i
     /business calendar/u,
   ])
     assert.match(words, one);
+});
+
+test('Issue: a company that told what it set up, and not whether its books have begun, is “not known” and no fault', () => {
+  // Before they begin no account is asked for, and it goes (pressed).
+  const [company] = begun().companies!;
+  const { [BOOKS_SETTING]: books, ...settings } = company!.settings!;
+  assert.ok(books);
+  const findings = told(plain, { companies: [{ ...company!, settings }] });
+  assert.ok(findings.length > 0);
+  for (const { answer, story } of findings)
+    assert.equal(answer, 'notKnown', story);
 });
 
 test('Issue, a planted fault: no account for a kind it books on', () => {
@@ -372,16 +384,23 @@ test('goods that come in: only the check of a line is not followed; stock in the
   const [only, ...more] = told(goods, stock(STOCK_OUTSIDE), RECEIVE);
   // What is left is of the line's own check, which an ordinary block states.
   assert.deepEqual([only?.answer, more.length], ['notKnown', 0]);
-  assert.match(only!.story, /compares two stored values/u);
-  for (const said of [undefined, 'yes']) {
-    const findings = told(goods, stock(said), RECEIVE);
-    assert.ok(findings.length > 0);
-    assert.ok(findings.every(({ answer }) => answer === 'notKnown'));
-    assert.match(
-      findings.map(({ story }) => story).join('\n'),
-      said === undefined ? /stock of the company in its books/u : /inside/u,
-    );
-  }
+  // Its limit is held against that check, and what the two leave is not known.
+  assert.match(only!.story, /What the save of that record lets in/u);
+  // Nobody said whether the stock is in the books: what it needs there is open.
+  const unsaid = told(goods, stock(undefined), RECEIVE);
+  assert.ok(unsaid.length > 0);
+  assert.ok(unsaid.every(({ answer }) => answer === 'notKnown'));
+  assert.match(
+    unsaid.map(({ story }) => story).join('\n'),
+    /stock of the company in its books/u,
+  );
+  // It is there, and this act was never switched on for it (SAY-2).
+  assert.deepEqual(
+    told(goods, stock('yes'), RECEIVE).flatMap(({ answer, of }) =>
+      answer === 'notKnown' ? [] : [of],
+    ),
+    [stockActOn(RECEIVE)],
+  );
 });
 
 test('goods that come in, planted faults: no box for a value, nobody may, no calendar', () => {
@@ -560,10 +579,27 @@ test('a limit beside a check or a program of the company is “not known”; bes
     assert.ok(found.every(({ answer }) => answer === 'notKnown'));
     assert.match(says(design, input, act), /has a say in “Amount”/u);
   };
-  // W3E and W4 of the reader.
-  open(below('wick_jobs_lines', 'amount', wickJobs(true)), BILL, SOLD);
+  // W3E and W4 of the reader: the check asks for the opposite of what the act
+  // takes, and that is a fault by the names of both (CHECK-JOIN-1).
+  const never = (design: Row, act: string, input: CheckInput) => {
+    const found = told(design, input, act).filter(
+      ({ answer }) => answer === 'doesNotHold',
+    );
+    assert.ok(found.length > 0, act);
+    for (const { question, story } of found) {
+      assert.equal(question, 'what');
+      assert.match(story, /Two checks can never both pass: .*Amount/u);
+    }
+  };
+  never(below('wick_jobs_lines', 'amount', wickJobs(true)), BILL, SOLD);
   const paid = below('oil_paid', 'amount', oilPapers());
-  open(paid, ISSUED, ALL);
+  never(paid, ISSUED, ALL);
+  // One that asks for the same as the act leaves nothing to say.
+  const same = papersDesign([
+    ...oilPapers(),
+    signOf('oil_paid', 'amount', 'greaterThanOrEqual'),
+  ]);
+  assert.deepEqual(told(same, ALL, ISSUED), []);
   assert.deepEqual(told(paid, ALL), []);
   open(
     below('oil_uses', 'amount', oilPapers()),

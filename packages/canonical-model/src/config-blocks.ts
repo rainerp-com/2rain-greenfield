@@ -8,9 +8,22 @@
  * check then answers "not known": the inside of an engine, a company's own code
  * without a ring (`code-ring.ts`).
  */
+import './config-blocks-list.js';
 import './config-blocks-shown.js';
+import { statedCredit } from './config-blocks-back.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
+import { statedBookingAct } from './config-blocks-booking.js';
+import { statedClockAct } from './config-blocks-clock.js';
+import {
+  filledOnEach,
+  filledWhileThere,
+  readForChecks,
+} from './config-blocks-checks.js';
+import { runNeeds, statedMake } from './config-blocks-flow.js';
+import { inBooks, statedTakeBack } from './config-blocks-stock-books.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
+import { statedLedgerAct } from './config-blocks-ledger.js';
+import { statedLinesAct, writtenByTakes } from './config-blocks-lines.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import './config-blocks-alone.js';
 import './config-blocks-found.js';
@@ -23,6 +36,7 @@ import {
   notKnownYet,
   OWN,
   registerConfigBlock,
+  together,
   type Act,
   type ActRight,
   type Approver,
@@ -34,6 +48,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { documentSendPermission } from './documents.js';
 import { ownLineRoles } from './own-lines.js';
 import {
   active,
@@ -46,10 +61,15 @@ import {
   type Json,
 } from './record-fact.js';
 import type { MoveConditionDefinition } from './move-condition.js';
+import {
+  sharedRecordPermissionId,
+  STOCK_COST_UNSEEN_PERMISSION_ID,
+} from './role-choices.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { operandsOf } from './config-condition.js';
 import { linksKeptAfterArchive } from './kept-records.js';
 import { blockedStatesOf } from './record-hold.js';
+import { hasStageMeaning, isCalledOff } from './bill-stages.js';
 import { codeRingProblem, type CodeRing } from './code-ring.js';
 import type { LogicBlockDefinition } from './logic-block.js';
 import { guardRefusesState } from './document-posting.js';
@@ -128,18 +148,19 @@ export const parentOf = (design: unknown, entityId: string) =>
 export const rightsOf = (
   ...all: readonly (readonly [permissionId: string, to: ActRight['to']])[]
 ): ActRight[] =>
-  all
-    .filter(([id], at) => id && all.findIndex(([other]) => other === id) === at)
-    .map(([permissionId, to]) => ({ permissionId, to }));
+  together(all.map(([permissionId, to]) => ({ permissionId, to })));
 export const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   by: T,
-  reads: readonly string[],
+  more: readonly (string | ActRight)[],
+  as: ActRight['to'] = 'read',
 ): T => ({
   ...by,
-  rights: rightsOf(
-    ...by.rights.map(({ permissionId, to }) => [permissionId, to] as const),
-    ...reads.map((id) => [id, 'read'] as const),
-  ),
+  rights: together([
+    ...by.rights,
+    ...more.map((one) =>
+      typeof one === 'string' ? { permissionId: one, to: as } : one,
+    ),
+  ]),
 });
 /** The plain read of one record of a type. */
 export const readOf = (design: unknown, entityId: string) =>
@@ -414,6 +435,7 @@ registerConfigBlock({
       const of = target(r.sourceEntity);
       links.set(of, [...(links.get(of) ?? []), r]);
     }
+    const written = writtenByTakes(design);
     const acts: Act[] = [];
     for (const op of live(design, 'operations')) {
       const { kind } = effectOf(op) as { kind: string };
@@ -428,6 +450,8 @@ registerConfigBlock({
         continue;
       const entityId = target(effectOf(op).entity);
       if (!entities.has(entityId)) continue;
+      // A button of an engine writes these, and nobody by hand.
+      if (kind !== 'archiveRecordEffect' && written.has(entityId)) continue;
       const making = kind === 'createRecordEffect';
       const editing = kind === 'updateRecordEffect';
       const machine = machineOf(design, entityId);
@@ -574,7 +598,13 @@ registerConfigBlock({
                 .filter(({ ownership }) => ownership !== 'parentScopedChild')
                 .map((r) => readOf(design, target(r.targetEntity)))
                 .filter((read) => read?.legalEntityScope)
-                .map((read) => target(read!.permission)),
+                .map((read) => target(read!.permission))
+                // Its checks look at other records, by the eyes of whoever saves.
+                .concat(
+                  readForChecks(design, op.operationId).map((id) =>
+                    target(readOf(design, id)?.permission),
+                  ),
+                ),
             )
           : person(design, op, narrowed),
         ...unattended(op),
@@ -863,13 +893,43 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
 
 /** What an engine states of its own act; nothing: it does not yet. */
 const statedOf = (design: unknown, op: Json) =>
-  statedPaperAct(design, String(op.operationId)) ?? statedGoodsAct(design, op);
+  statedPaperAct(design, String(op.operationId)) ??
+  inBooks(
+    ...([design, op] as const),
+    statedGoodsAct(design, op) ??
+      statedLinesAct(design, op) ??
+      statedTakeBack(design, op),
+  ) ??
+  statedBookingAct(design, op) ??
+  statedClockAct(design, op) ??
+  statedLedgerAct(design, op);
+/** Of one that is stated: who makes the moves of its own documents with it. */
+const ownSteps = (stated: ReturnType<typeof statedOf>): string | undefined =>
+  stated && 'steps' in stated && typeof stated.steps === 'string'
+    ? stated.steps
+    : undefined;
+/** The type an act is done on, and whether it makes moves of its own documents that
+ * nobody presses: what it is read back as may be another one (a slip). */
+export const doneOn = (
+  design: unknown,
+  op: Json,
+): { readonly entityId: string; readonly moves: boolean } => {
+  const stated = statedOf(design, op);
+  return {
+    entityId:
+      stated && 'act' in stated ? stated.act.entityId : entityOfOp(design, op),
+    moves: ownSteps(stated) === undefined,
+  };
+};
 /** The act that makes this move. One operation of an engine may make several, so
  * each has a name of its own; one that is stated makes the one move it names. */
-const actOfMove = (design: unknown, op: Json, transitionId: string): string =>
-  effectOf(op).kind === 'transitionStateEffect' || statedOf(design, op)
+const actOfMove = (design: unknown, op: Json, transitionId: string): string => {
+  const stated = statedOf(design, op);
+  return effectOf(op).kind === 'transitionStateEffect' ||
+    (stated && !ownSteps(stated))
     ? String(op.operationId)
     : `${String(op.operationId)} ${transitionId}`;
+};
 
 /** Stages and the actions between them, with the values an action asks for. */
 registerConfigBlock({
@@ -883,6 +943,8 @@ registerConfigBlock({
     },
   },
   reads: {
+    surfaces:
+      'lifecycle=active|retired list(columns(statusRoles(role=blocked value)))',
     stateMachines: `machineId entity@ref initialState@ref lifecycle=active|retired
       stateField(fieldId) states(stateId label terminal)
       transitions(transitionId label fromState@ref toState@ref meaning=cancels
@@ -950,9 +1012,11 @@ registerConfigBlock({
           const inside =
             stated && 'inside' in stated ? stated.inside : undefined;
           const own = effectOf(op).kind === 'transitionStateEffect';
+          const steps = ownSteps(stated);
           if (
             !own &&
             !inside &&
+            !steps &&
             !open.some((one) => one.subject === `engine ${entityId}`)
           )
             open.push({
@@ -966,7 +1030,15 @@ registerConfigBlock({
             block: 'stage',
             label: String(t.label),
             entityId,
-            by: person(design, op, narrowed),
+            by: steps
+              ? { kind: 'step', says: steps }
+              : withRights(
+                  person(design, op, narrowed),
+                  // A check before it looks at other records, by the same eyes.
+                  readForChecks(design, op.operationId).map((id) =>
+                    target(readOf(design, id)?.permission),
+                  ),
+                ),
             from: [target(t.fromState)],
             to: target(t.toState),
             ...(t.meaning === 'cancels' ? { cancels: true as const } : {}),
@@ -1021,15 +1093,44 @@ registerConfigBlock({
     return {
       acts,
       open,
-      stages: live(design, 'stateMachines').map((machine) => ({
-        entityId: target(machine.entity),
-        initial: target(machine.initialState),
-        states: rows(machine, 'states').map((s) => ({
-          stateId: String(s.stateId),
-          label: String(s.label),
-          ...(s.terminal === true ? { end: true as const } : {}),
-        })),
-      })),
+      stages: live(design, 'stateMachines').map((machine) => {
+        // As in raised_over, only live changes of stage can free a press.
+        const moves = rows(machine, 'transitions')
+          .filter((move) =>
+            by
+              .get(String(move.transitionId))
+              ?.some((op) => effectOf(op).kind === 'transitionStateEffect'),
+          )
+          .map((move) => ({
+            from: target(move.fromState),
+            to: target(move.toState),
+            cancels: move.meaning === 'cancels',
+          }))
+          .filter(({ from, to }) => from !== to);
+        const initial = target(machine.initialState);
+        const surfaces = live(design, 'surfaces');
+        return {
+          entityId: target(machine.entity),
+          initial,
+          states: rows(machine, 'states').map((s) => {
+            const stateId = String(s.stateId);
+            const calledOff =
+              moves.some(({ to }) => to === stateId) &&
+              isCalledOff(
+                stateId,
+                moves,
+                hasStageMeaning(surfaces, stateId, 'blocked'),
+                initial,
+              );
+            return {
+              stateId,
+              label: String(s.label),
+              ...(s.terminal === true ? { end: true as const } : {}),
+              ...(calledOff ? { calledOff: true as const } : {}),
+            };
+          }),
+        };
+      }),
     };
   },
 });
@@ -1057,11 +1158,15 @@ registerConfigBlock({
   },
   open: {
     ...Object.fromEntries(
-      // What a document of stock asks for stands with it (`goods that come in`).
-      ENGINE_KEYS.filter((key) => key !== 'documentPosting').map((key) => [
-        `operations.${key}`,
-        'engine: what it asks for inside',
-      ]),
+      // What a document of stock, lines that take it, a booking and a clock ask
+      // for stands with them (`goods that come in`, `lines that take stock`,
+      // `booking`, `clock`).
+      ENGINE_KEYS.filter(
+        (key) =>
+          !['documentPosting', 'lineStock', 'booking', 'timeClock'].includes(
+            key,
+          ),
+      ).map((key) => [`operations.${key}`, 'engine: what it asks for inside']),
     ),
   },
   states: (design): Statement => {
@@ -1082,13 +1187,30 @@ registerConfigBlock({
         said.set(of, [...(said.get(of) ?? []), `“${label}”`]);
         // One that makes a move stands once, where that does (`stage`).
         if (!('act' in stated)) continue;
+        const { unseen = [] } = stated as {
+          readonly unseen?: readonly string[];
+        };
+        const by = withRights(
+          person(design, op, narrowed),
+          stated.sees.map((one): ActRight => {
+            // `withTick`: where goods move, the tick of a role that opens such a
+            // record stands in for the right to read it, and so does the one
+            // for not seeing what goods cost.
+            const mark = op.documentPosting
+              ? (sharedRecordPermissionId(one) ??
+                (unseen.includes(one) ? STOCK_COST_UNSEEN_PERMISSION_ID : null))
+              : null;
+            return {
+              permissionId: target(readOf(design, one)?.permission),
+              to: 'read',
+              ...(mark === null ? {} : { or: [mark] }),
+            };
+          }),
+        );
         acts.push({
           ...{ actId: String(op.operationId), block: stated.block },
           ...{ shows: [], fills: [], needs: [], ...stated.act },
-          by: withRights(
-            person(design, op, narrowed),
-            stated.sees.map((one) => target(readOf(design, one)?.permission)),
-          ),
+          by,
         });
         continue;
       }
@@ -1860,7 +1982,13 @@ registerConfigBlock({
             (one) =>
               one.operationKind !== 'move' &&
               !one.setField &&
-              !made.has(one.operationId),
+              !made.has(one.operationId) &&
+              // A move of what an earlier step made is a move all the same.
+              effectOf(
+                rowOf(design, 'operations', 'operationId', one.operationId) ?? {
+                  effect: {},
+                },
+              ).kind !== 'transitionStateEffect',
           );
           return step
             ? [
@@ -2072,18 +2200,9 @@ registerConfigBlock({
   },
   open: {
     ...Object.fromEntries(
-      [
-        ...['collect', 'correctedTime', 'credit', 'moveLines'],
-        ...['takeBack', 'unusedTime'],
-      ].map((kind) => [
+      [...['correctedTime', 'unusedTime']].map((kind) => [
         `documentGenerations.target:${kind}`,
         'engine: what a document of the books, of hours or of stock needs',
-      ]),
-    ),
-    ...Object.fromEntries(
-      ['lines.shortfall', 'lines.unit', 'ownLine'].map((key) => [
-        `documentGenerations.target:create.${key}`,
-        'a value it works out for a line, and what if it cannot',
       ]),
     ),
     'documentGenerations.rules': 'what is asked of the figures it takes over',
@@ -2131,13 +2250,12 @@ registerConfigBlock({
               ? given
               : { ...NODE, kind: 'not', term: given };
       });
-      const there = new Set(
-        rows(one.gateWhen, 'facts')
-          .filter(({ kind, is }) => kind === 'choice' || is === 'filled')
-          .map((fact) => String(fact.field ?? fact.link)),
-      );
+      const there = filledWhileThere(one);
       const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
-      const bill = statedBill(design, one);
+      const bill:
+        | (Pick<Act, 'from'> & NonNullable<ReturnType<typeof statedCredit>>)
+        | null = statedBill(design, one) ?? statedCredit(design, one);
+      const make = statedMake(design, one);
       // One record for each that links here: their values are copied then.
       const each = (goal.perLinked ?? goal.perLine) as Json | undefined;
       const eachOf = each && linkFrom(design, String(each.relationId));
@@ -2178,12 +2296,16 @@ registerConfigBlock({
         if (required(to))
           ask(
             `“${fieldLabel(design, from)}” has to be filled in, because the new ${labelOf(design, makes)} needs it`,
-            {
-              ...{ kind: 'filled', value: from },
-              // Empty, the button is not there: then it asks nobody.
-              ...(!each && there.has(from) ? { asked: false } : {}),
-            },
-            `Let “${fieldLabel(design, from)}” be filled in while the button is there, or make it optional on ${labelOf(design, makes)}.`,
+            copiedFrom(from).at === 'here'
+              ? filledOnEach(design, from)
+              : {
+                  ...{ kind: 'filled', value: from },
+                  // Empty, the button is not there: then it asks nobody.
+                  ...(there.has(from) ? { asked: false } : {}),
+                },
+            copiedFrom(from).at === 'here'
+              ? `Let a check of the company ask for “${fieldLabel(design, from)}” on each ${labelOf(design, eachOf!)}.`
+              : `Let ${label} be there only while “${fieldLabel(design, from)}” is filled in.`,
             copiedFrom(from),
           );
       // And so for each line it copies.
@@ -2195,25 +2317,13 @@ registerConfigBlock({
         if (required(to))
           ask(
             `“${fieldLabel(design, from)}” has to be filled in on every line, because each new ${labelOf(design, linesTo)} needs it`,
-            { kind: 'filled', value: from },
-            `Make “${fieldLabel(design, from)}” a must on those lines, or optional on ${labelOf(design, linesTo)}.`,
+            filledOnEach(design, from),
+            `Let a check of the company ask for “${fieldLabel(design, from)}” on those lines.`,
             {
               ...{ at: 'here', none: 'meets' },
               relationId: String(lined!.fromRelationId),
             },
           );
-      // Without a line there is nothing to make (KIND-1-CURE: its own way was
-      // refused, “nothing new to raise on this record”).
-      if (goal.perLine)
-        ask(
-          `it makes one for each line, so there has to be one`,
-          { kind: 'some' },
-          'Let lines be added before that button.',
-          {
-            at: 'here',
-            relationId: String((goal.perLine as Json).relationId),
-          },
-        );
       // One is made for each that stands so: some have to get there.
       const stateIds = (each?.stateIds ?? []) as string[];
       if (each && stateIds.length)
@@ -2223,16 +2333,20 @@ registerConfigBlock({
           'Choose a stage those records get to.',
           { at: 'here', relationId: String(each.relationId), none: 'meets' },
         );
-      acts.push({
+      const act: Act = {
         actId: String(one.operationId),
         block: 'button',
         label: String(one.label),
         entityId,
         by: withRights(
-          person(design, op, narrowed),
-          (bill?.sees ?? []).map((id) =>
-            target(readOf(design, id)?.permission),
+          withRights(
+            person(design, op, narrowed),
+            [...(make?.sees ?? []), ...(bill?.sees ?? [])].map((id) =>
+              target(readOf(design, id)?.permission),
+            ),
           ),
+          make?.inside ?? [],
+          'inside',
         ),
         ...unattended(op),
         ...(one.gateStateIds
@@ -2242,7 +2356,7 @@ registerConfigBlock({
             : {}),
         shows: [],
         fills: [],
-        needs: [...needs, ...(bill?.needs ?? [])],
+        needs: [...needs, ...(bill?.needs ?? []), ...(make?.needs ?? [])],
         ...(bill ? { alsoMakes: bill.alsoMakes } : {}),
         ...(makes && !bill
           ? {
@@ -2251,10 +2365,11 @@ registerConfigBlock({
                   entityId: makes,
                   // Only a new record says all it puts in; what an engine puts
                   // on a bill is its own.
-                  ...(goal.kind === 'create'
+                  ...(make?.record.copies
                     ? {
-                        copies: rows(goal, 'header').map(pairOf),
+                        copies: make?.record.copies ?? [],
                         gives: [
+                          ...(make?.record.gives ?? []),
                           ...[
                             goal.backLinkRelationId,
                             ...((goal.stampFieldIds as string[] | undefined) ??
@@ -2295,7 +2410,9 @@ registerConfigBlock({
                   ? [
                       {
                         entityId: linesTo,
-                        copies: rows(lined, 'map').map(pairOf),
+                        ...(make?.line.copies
+                          ? { copies: make.line.copies }
+                          : {}),
                         // The new record, the line it came from, and its number.
                         gives: [
                           ...[lined!.toRelationId, lined!.backLinkRelationId]
@@ -2308,16 +2425,35 @@ registerConfigBlock({
                                 String(one.fieldId).endsWith('_line_number'),
                             )
                             .map((one) => ({ to: String(one.fieldId) })),
+                          ...(make?.line.gives ?? []),
                         ],
                         each: String(lined!.fromRelationId),
                       },
                     ]
                   : []),
+                ...(make?.alsoMakes ?? []),
               ],
             }
-          : {}),
-      });
-      if (goal.kind !== 'create' && !bill)
+          : make?.alsoMakes.length
+            ? { alsoMakes: make.alsoMakes }
+            : {}),
+        ...(make?.tells?.length ? { tells: make.tells } : {}),
+      };
+      acts.push(act);
+      // What it can do beside takes more, and is asked as an act of its own.
+      if (make?.apart && act.by.kind === 'person')
+        acts.push({
+          ...act,
+          actId: `${act.actId} apart`,
+          label: make.apart.label,
+          by: withRights(
+            withRights(act.by, make.apart.inside, 'inside'),
+            make.apart.sees.map((id) => target(readOf(design, id)?.permission)),
+          ),
+          needs: [...act.needs, ...make.apart.needs],
+          alsoMakes: [...(act.alsoMakes ?? []), ...make.apart.alsoMakes],
+        });
+      if (!make && !bill)
         open.push({
           block: 'button',
           entityId,
@@ -2351,54 +2487,47 @@ registerConfigBlock({
     },
   },
   open: {
-    ...Object.fromEntries(
-      [
-        ...['clock', 'conditionOnRecord', 'engineFactChanged'],
-        'scheduledOnField',
-      ].map((kind) => [
-        `workflows.trigger:${kind}`,
-        'what starts it, and whether what it does starts it again',
-      ]),
-    ),
     'workflows.trigger=*': 'engine: what starts it',
   },
-  states: (design): Statement => ({
-    runs: rows(design, 'workflows').map((one) => {
-      const trigger = one.trigger as Json | string;
-      const grants = one.grants as {
-        operations: string[];
-        proposes?: string[];
-      };
-      const at = typeof trigger === 'string' ? undefined : trigger;
-      return {
-        runId: String(one.workflowId),
-        block: 'workflow',
-        label: String(one.workflowId),
-        startedBy:
-          at?.kind === 'recordCreated'
-            ? { makes: String(at.recordTypeId) }
-            : at?.kind === 'recordTransitioned'
-              ? {
-                  entersStage: String(at.toStateId),
-                  entityId: String(at.recordTypeId),
-                }
-              : { other: at ? String(at.kind) : String(trigger) },
-        does: grants.operations,
-        proposes: grants.proposes ?? [],
-        decides: true,
-      };
-    }),
-    open: rows(design, 'workflows')
-      .filter((one) => (one.grants as Json).proposes !== undefined)
-      .map((one) => ({
-        block: 'workflow',
-        subject: String(one.workflowId),
-        entityIds: [String((one.trigger as Json).recordTypeId ?? '')].filter(
-          Boolean,
-        ),
-        why: `The workflow “${String(one.workflowId)}” may wait for an answer; for how long stands in its own code and in no declaration.`,
-      })),
-  }),
+  states: (design): Statement => {
+    const asks = runNeeds(design);
+    return {
+      runs: rows(design, 'workflows').map((one) => {
+        const trigger = one.trigger as Json | string;
+        const grants = one.grants as {
+          operations: string[];
+          proposes?: string[];
+        };
+        const at = typeof trigger === 'string' ? undefined : trigger;
+        return {
+          runId: String(one.workflowId),
+          block: 'workflow',
+          label: String(one.workflowId),
+          startedBy:
+            at?.kind === 'recordCreated'
+              ? { makes: String(at.recordTypeId) }
+              : at?.kind === 'recordTransitioned'
+                ? {
+                    entersStage: String(at.toStateId),
+                    entityId: String(at.recordTypeId),
+                  }
+                : {
+                    other: at ? String(at.kind) : String(trigger),
+                    // The record that a value or a day of its own starts it by.
+                    ...(typeof at?.recordTypeId === 'string'
+                      ? { entityId: at.recordTypeId }
+                      : {}),
+                  },
+          ...(asks.has(String(one.workflowId))
+            ? { needs: asks.get(String(one.workflowId))! }
+            : {}),
+          does: grants.operations,
+          proposes: grants.proposes ?? [],
+          decides: true,
+        };
+      }),
+    };
+  },
 });
 
 /** A paper that goes out by email: to whom, and which paper. */
@@ -2412,13 +2541,16 @@ registerConfigBlock({
   },
   reads: {
     documentEmails: `entityId templateId customerRelationId
-      final(operationId stateIds)`,
-    openItems: `entityId issue(operationId) states(open partiallySettled settled)`,
-    staffRoles: 'roleKey choices=sendPapers',
+      final(stateIds)`,
+    openItems: 'entityId states(open partiallySettled settled)',
+    staffRoles: 'choices=sendPapers',
   },
   quiet: {
     'what the paper and its reminders say': {
       documentEmails: 'subject words reminders(days subject words)',
+    },
+    'the action that makes it final: its stages say when that is': {
+      documentEmails: 'final(operationId)',
     },
   },
   open: {
@@ -2427,13 +2559,7 @@ registerConfigBlock({
   states: (design): Statement => ({
     acts: rows(design, 'documentEmails').map((one): Act => {
       const entityId = String(one.entityId);
-      const issue = live(design, 'openItems').find(
-        (item) => item.entityId === entityId,
-      )?.issue as Json | undefined;
       const final = one.final as Json | undefined;
-      const op = live(design, 'operations').find(
-        (o) => o.operationId === (final?.operationId ?? issue?.operationId),
-      );
       const states = live(design, 'openItems').find(
         (item) => item.entityId === entityId,
       )?.states as Json | undefined;
@@ -2449,17 +2575,14 @@ registerConfigBlock({
         block: 'sent paper',
         label: 'Send by email',
         entityId,
+        // A role sends papers only by a tick of its own, which takes no other
+        // right (`document_email_stored`, 0379), but to see the paper.
         by: {
-          ...(op
-            ? person(design, op, narrowings(design))
-            : { kind: 'person', rights: [] }),
-          // A role sends papers only by a tick of its own.
-          notRoles: rows(design, 'staffRoles')
-            .filter(
-              ({ choices }) =>
-                !(choices as string[] | undefined)?.includes('sendPapers'),
-            )
-            .map(({ roleKey }) => String(roleKey)),
+          kind: 'person',
+          rights: rightsOf(
+            [documentSendPermission(entityId), 'press'],
+            [target(readOf(design, entityId)?.permission), 'read'],
+          ),
         },
         ...(from ? { from } : {}),
         shows: [],
@@ -2647,27 +2770,13 @@ registerConfigBlock({
     },
     'rights on pages of ours, which no action of the design takes': {
       staffRoles: `manageStaff
-        choices=addFiles|addParties|customers|holdStock|items|locations|makePapers|openFiles|ownResult|prepareMonth|releaseStock|reportFigures|takeStock`,
+        choices=addFiles|addParties|customers|holdStock|items|locations|makePapers|openFiles|ownResult|prepareMonth|releaseStock|reportFigures`,
     },
   },
   open: {
     'staffRoles.sharedNames': 'which records of all companies it may change',
   },
   states: () => ({}),
-});
-
-/** A rule of all clocks: only a type that has a clock can meet it. */
-notKnownYet('timeClockRules', 'engine: what a clock asks for', {
-  touches: (design) => [
-    ...new Set(
-      live(design, 'operations').flatMap((op) => {
-        const clock = op.timeClock as Json | undefined;
-        return [clock?.entityId, clock?.workerEntityId].filter(
-          (id): id is string => typeof id === 'string',
-        );
-      }),
-    ),
-  ],
 });
 
 /**
@@ -2682,7 +2791,6 @@ for (const [place, because] of [
   ],
   ['companyBudget', 'which accounts a budget is read against'],
   ['connectorBindings', 'an outside service that fills an address'],
-  ['costObjects', 'engine: what a posting has to name'],
   ['customerLinks', 'a customer who answers over a link; it ends by itself'],
   ['documentFields', 'a file or a signature: who gives it, and in which stage'],
   ['documentTaxes', 'engine: the tax code of a line before it is issued'],
@@ -2690,13 +2798,11 @@ for (const [place, because] of [
   ['fileImports', 'which boxes a file fills in'],
   ['ledgerDimensions', 'engine: a name on an entry'],
   ['meterReadings', 'engine: a reading needs its record, day and number'],
-  ['monthlyBooks', 'which totals are booked each month'],
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['orderedCosts', 'shows a figure of two documents'],
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
   ['partnerCodes', 'a code that has to be known of a partner'],
-  ['postingRules', 'engine: which values a posting needs'],
   ['recordCopies', 'a button that copies a record: its required values'],
   ['recordFollowers', 'a record that moves when another one does'],
   ['roleReads', 'what a role does not see, and so cannot fill in'],

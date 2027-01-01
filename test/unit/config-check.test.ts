@@ -8,7 +8,12 @@ import test from 'node:test';
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
 import { hireRelease } from '../helpers/company-rule-fixture.js';
 import { FAULTS } from '../helpers/config-faults.js';
-import { designOf, entity, MADE_UP } from '../helpers/config-made-up.js';
+import {
+  designOf,
+  entity,
+  MADE_UP,
+  operation,
+} from '../helpers/config-made-up.js';
 
 for (const { name, types, patches } of MADE_UP)
   test(`holds: ${name}`, () => {
@@ -67,3 +72,44 @@ for (const { name, expect, people, design } of FAULTS)
     assert.match(found.story, /\S.*[.!?]$/u);
     assert.match(found.cure, /\S.*[.!?]$/u);
   });
+
+test('a role that Customize keeps from an action is named by the key it is stored under', () => {
+  const VERSION = '0b0f1c1e-1111-4111-8111-111111111111';
+  const act = operation('permit_action_give');
+  const wait = MADE_UP.find(({ name }) =>
+    name.startsWith('a move that waits'),
+  )!;
+  const design = designOf(wait.patches());
+  const key = 'admin';
+  const may = (kept: readonly string[], held = key) =>
+    (
+      checkConfig(
+        {
+          ...design,
+          operationRoleNarrowings: kept.map((roleKey) => ({
+            operationId: act,
+            roleKey,
+          })),
+        },
+        {
+          people: [
+            { name: 'Ada', roles: [{ roleKey: held, companies: 'all' }] },
+            { name: 'Bo', seat: 'owner', roles: [] },
+          ],
+        },
+      ).can.find((one) => one.act.actId === act)?.by ?? []
+    ).includes('Ada');
+  const stored = `staff-business:${key}:${VERSION}`;
+  assert.ok(may([]));
+  const replacement = `staff-business:${key}:0b0f1c1e-2222-4222-8222-222222222222`;
+  assert.ok(
+    may([stored], replacement),
+    'an exclusion on the old version hid a right still granted by the new one',
+  );
+  assert.ok(!may([replacement], replacement));
+  for (const held of [key, stored]) {
+    assert.ok(!may([key], held));
+    assert.ok(!may([stored], held));
+    assert.ok(may([`staff-business:another:${VERSION}`], held));
+  }
+});

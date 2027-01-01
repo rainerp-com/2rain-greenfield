@@ -84,11 +84,14 @@ const fieldsIn = (term: unknown): readonly string[] =>
         ...Object.values(term).flatMap(fieldsIn),
       ];
 /** The boxes that a check or a program of the company has a say in: those it
- * names, and with one that is worked out all that it is worked out from. */
-function ruledBoxes(design: unknown): ReadonlySet<string> {
+ * names, and with one that is worked out all that it is worked out from; `but`:
+ * leave out what its own checks alone say of this one. */
+function ruledBoxes(design: unknown, but?: string): ReadonlySet<string> {
   const ruled = new Set([
-    ...live(design, 'formulaRules').flatMap(({ predicate }) =>
-      operandsOf(predicate).map((one) => one.fieldId ?? one.relationId),
+    ...live(design, 'formulaRules').flatMap(({ predicate, askedWhen }) =>
+      operandsOf(predicate)
+        .map((one) => one.fieldId ?? one.relationId)
+        .filter((id) => id !== but || askedWhen !== undefined),
     ),
     ...live(design, 'logicBlocks').flatMap((block) =>
       rows(block, 'uses').flatMap((use) =>
@@ -124,22 +127,58 @@ function ruledBoxes(design: unknown): ReadonlySet<string> {
 }
 /** Whoever does it can keep to what an engine takes only where nothing else has
  * a say in these boxes. Beside a check or a program of the company both have to
- * be possible at once, and the check of a design does not hold a limit against
- * them: “not known”. */
+ * be possible at once. Where the engine's own condition is said (`passes`, of one
+ * box) the check of a design holds the two against each other; else, and beside a
+ * program or a value that is worked out, it is “not known”. */
 export function keptTo(
   design: unknown,
   boxes: readonly string[],
   limit: Want,
+  passes?: (box: string) => unknown,
 ): Want {
   const ruled = boxes.length ? ruledBoxes(design) : undefined;
   const box = boxes.find((id) => ruled!.has(id));
-  return box === undefined
-    ? limit
-    : {
-        kind: 'open',
-        why: `A check or a program of the company has a say in ${nameOf(design, box)} too; whether it leaves anything that this act takes is not followed.`,
-      };
+  if (box === undefined) return limit;
+  if (passes && boxes.length === 1 && limit.kind === 'limit')
+    if (!ruledBoxes(design, box).has(box))
+      return { ...limit, passes: passes(box) };
+  return {
+    kind: 'open',
+    why: `A check or a program of the company has a say in ${nameOf(design, box)} too; whether it leaves anything that this act takes is not followed.`,
+  };
 }
+const V6 = { schemaVersion: 'v6' } as const;
+const cellOf = (fieldId: string) => ({
+  ...{ ...V6, kind: 'field', fieldId, select: 'value' },
+});
+/** What an engine takes: anything that is there; an amount from nothing upwards,
+ * or above it. An empty one is none of these. */
+export const isGiven = (box: string) => ({
+  ...{ ...V6, kind: 'required', operand: cellOf(box) },
+});
+const beside = (operator: string) => (box: string) => ({
+  ...{ ...V6, kind: 'comparison', operator, left: cellOf(box) },
+  right: {
+    ...{ ...V6, kind: 'literal' },
+    scalar: {
+      ...{ kind: 'decimal', value: '0', precision: 18, scale: 2 },
+      ...{ currency: null, unit: null },
+    },
+  },
+});
+const orEmpty = (test: (box: string) => unknown) => (box: string) => ({
+  ...{ ...V6, kind: 'any' },
+  terms: [{ ...V6, kind: 'not', term: isGiven(box) }, test(box)],
+});
+/** The box itself takes no more than two decimals. */
+const inCents = (design: unknown, box: string): boolean => {
+  const { scale } = (live(design, 'fields').find(
+    ({ fieldId }) => fieldId === box,
+  )?.fieldType ?? {}) as Json;
+  return typeof scale === 'number' && scale <= 2;
+};
+export const notBelowNothing = beside('greaterThanOrEqual');
+export const aboveNothing = beside('greaterThan');
 
 /** What the engine says in a sentence of its own, all under one code. */
 const SAID = 'SEMANTIC_OPERATION_INPUT_INVALID';
@@ -236,9 +275,6 @@ export function statedBill(
     });
   const keeps = (says: string, cure: string, ...values: readonly string[]) =>
     ask(says, keptTo(design, values, { kind: 'limit', values }), cure);
-  /** The same of a box on its lines: what is typed there is not looked up. */
-  const onEach = (box: string, says: string, cure: string) =>
-    ask(says, keptTo(design, [box], { kind: 'limit', values: [] }), cure);
   const currency = String((goal.currency as Json).fieldId);
   const customer = String(goal.counterpartyRelationId);
   // B, “has no customer or currency to bill”.
@@ -265,6 +301,19 @@ export function statedBill(
     'Let lines be added while the button is there.',
     here,
   );
+  /** The same of a box on its lines, held against what their own save asks. */
+  const onEach = (
+    box: string,
+    says: string,
+    cure: string,
+    passes?: (box: string) => unknown,
+  ) =>
+    ask(
+      says,
+      keptTo(design, [box], { kind: 'limit', values: [] }, passes),
+      cure,
+      { ...here, none: 'meets' },
+    );
   /** A line may stay without it until the press: whoever is refused fills it in
    * there. But its box has to be there. */
   const onLines = (id: string, why: string) => {
@@ -278,6 +327,7 @@ export function statedBill(
       id,
       `${nameOf(design, id)} has to be filled in on every line it bills, ${why}`,
       `Make ${nameOf(design, id)} a must on the lines.`,
+      isGiven,
     );
   };
   const amount = String(lines.amountFieldId);
@@ -293,11 +343,14 @@ export function statedBill(
     amount,
     `one line at least needs a ${nameOf(design, amount)} above nothing`,
     'Type an amount on a line.',
+    aboveNothing,
   );
   onEach(
     amount,
     `${nameOf(design, amount)} of a line may not be below nothing, nor have more than 2 decimals`,
     'Type an amount of nothing or more; what is given back is credited.',
+    // Its box may take more decimals than the paper does: then that is open.
+    inCents(design, amount) ? orEmpty(notBelowNothing) : undefined,
   );
   // B, “Nothing new to bill”: a line is billed once.
   keeps(

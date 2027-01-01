@@ -12,7 +12,7 @@ import type { WayStep } from '../../packages/canonical-model/src/config-walk.js'
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { hireBase, type Row } from './company-rule-fixture.js';
-import type { ConfigDriver, ConfigWorld } from './config-world.js';
+import type { ConfigDriver, ConfigWorld, Run } from './config-world.js';
 
 type Values = Record<string, ImmutableJsonValue>;
 
@@ -21,6 +21,16 @@ export async function pressWay(
   at: ConfigWorld,
   driver: ConfigDriver,
   way: readonly WayStep[],
+  /** What an act of an engine takes that stands in no box of its record; nothing:
+   * it is pressed like any other. */
+  beside?: (
+    step: WayStep,
+    recordId: string,
+    who: Run,
+  ) => Promise<string | undefined>,
+  /** A record that has to be more than its own form says, such as goods that lie
+   * there; nothing: it is made by its form. */
+  made?: (step: WayStep) => Promise<string | undefined>,
 ): Promise<string | null> {
   // Two types may be called the same, such as the lines of two papers.
   const records = new Map<string, string>();
@@ -37,11 +47,18 @@ export async function pressWay(
     const who = at.people.get(by)!;
     const values: Values = {};
     for (const [id, value] of Object.entries(step.values)) {
+      // Of the act alone, and in no box of the record: `beside` gives it.
+      if (id.includes(' ')) continue;
       const given = driver.value(id, value === true ? undefined : value);
       if (given !== undefined) values[id] = given;
     }
     const press = async (): Promise<string> => {
       if (act.makes) {
+        const other = await made?.(step);
+        if (other !== undefined) {
+          records.set(key(entityId, record), other);
+          return 'succeeded';
+        }
         const recordId = randomUUID();
         records.set(key(entityId, record), recordId);
         for (const { value: id, must } of act.shows)
@@ -65,6 +82,18 @@ export async function pressWay(
         );
       }
       const recordId = records.get(key(entityId, record))!;
+      const before = new Map<string, readonly string[]>();
+      for (const one of Object.keys(step.makes ?? {}))
+        before.set(one, await known(one));
+      /** What a button made is called by the name that the way gives it. */
+      const noted = async (said: string) => {
+        for (const [one, name] of Object.entries(step.makes ?? {}))
+          for (const id of await known(one))
+            if (!before.get(one)!.includes(id)) records.set(key(one, name), id);
+        return said;
+      };
+      const apart = await beside?.(step, recordId, who);
+      if (apart !== undefined) return noted(apart);
       const [link] = Object.entries(links);
       if (link)
         return driver.setLink(
@@ -132,9 +161,6 @@ export async function pressWay(
       // Lines are added after somebody has read them.
       if (act.block === 'line fill')
         return driver.fillLines(who, act.actId, recordId);
-      const before = new Map<string, readonly string[]>();
-      for (const made of Object.keys(step.makes ?? {}))
-        before.set(made, await known(made));
       const said = await driver.invoke(
         who,
         act.actId,
@@ -144,10 +170,7 @@ export async function pressWay(
         },
         act.to !== undefined && act.also !== undefined,
       );
-      for (const [made, name] of Object.entries(step.makes ?? {}))
-        for (const id of await known(made))
-          if (!before.get(made)!.includes(id)) records.set(key(made, name), id);
-      return said;
+      return noted(said);
     };
     const said = await press().catch(
       (error: unknown) => `could not be tried: ${(error as Error).message}`,
