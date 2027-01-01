@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 485,
+  "expectedTableCount": 495,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -1808,6 +1808,24 @@
     },
     {
       "schema": "platform",
+      "table": "goods_beyond",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "goods_beyond_settled",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "goods_work_costs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "cost_hours",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2435,6 +2453,42 @@
     },
     {
       "schema": "platform",
+      "table": "standing_yes_terms",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "standing_yes_days",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "standing_yes_sums",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "standing_yes_asks",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "standing_yes_checked",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "standing_stops",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "daily_items",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2652,6 +2706,12 @@
     {
       "schema": "platform",
       "table": "agent_task_lists",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "asked_short",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },

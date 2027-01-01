@@ -74,6 +74,28 @@ export { authoredFromStored, recordsAsStored } from './stored-set-replay.js';
 export { recordedChange, withoutWritten } from './recorded-change.js';
 export { plainWords, refusedWords } from './refused-words.js';
 export * from './upgrade-diagnostics.js';
+export * from './upgrade-answers.js';
+export * from './upgrade-stands.js';
+export type { AskedPart, UpgradeAsk } from './upgrade-asks.js';
+export {
+  fitForm,
+  fitted,
+  withOtherPart,
+  type FitForm,
+} from './change-to-fit.js';
+export {
+  approvalsChanged,
+  partsThatStop,
+  wholeLoss,
+  storedThatGoes,
+  type PartThatRuns,
+} from './design-loss.js';
+export type { ReplayAnswers } from './upgrade-replay.js';
+export {
+  proposeAnswers,
+  type ProposedAnswer,
+  type QuestionRead,
+} from './propose-answers.js';
 export * from './signature-consent.js';
 export * from './label-key.js';
 export * from './returning.js';

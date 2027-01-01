@@ -23,6 +23,7 @@ export function dayClockOffers(
 export const dayClockKind = defineChangeKind({
   kind: 'declareDayClock',
   upgrade: true,
+  takenOff: { holds: ['right', 'money'] },
   refusal: {
     code: 'CUSTOMIZE_DAY_CLOCK_INVALID',
     repairable: true,

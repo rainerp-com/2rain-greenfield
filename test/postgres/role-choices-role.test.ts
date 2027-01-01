@@ -138,6 +138,9 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           // DOOR-1: and with it the two boxes beside it.
           ['roleForApps', 'app'],
           ['eraseRules', 'holdErasing'],
+          // GOODS-ODD-1: each of the two by a name of its own.
+          ['usedBeyond', 'useBeyond'],
+          ['workCost', 'setWorkCost'],
         ] as const;
         // LOOK-ONLY-1: each waits for a yes of its own too; the ready roles say
         // which of them they leave out, so their words stand on the form.

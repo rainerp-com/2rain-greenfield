@@ -1,5 +1,6 @@
 import { readFile, open } from 'node:fs/promises';
 import { createPrivateKey } from 'node:crypto';
+import { homedir } from 'node:os';
 import {
   ContactIdentity,
   ContactInvitations,
@@ -160,6 +161,22 @@ async function main() {
       setting('DOCUMENT_CLAMD_SOCKET'),
       setting('DOCUMENT_SCANNER_POLICY_REVISION'),
     );
+    return;
+  }
+  if (mode === 'files') {
+    // FILE-SEARCH-1: it listens to nobody, and is told no setting of the realm.
+    const { fileReaderSettings, runFileReader } =
+      await import('./staff-file-reader.js');
+    const { assertSeparateWorkerAccount } = await import('./staff-services.js');
+    // Started by itself it asks what the supervisor asks of its account.
+    assertSeparateWorkerAccount(
+      ['files'],
+      process.env,
+      process.env.HOME ?? homedir(),
+    );
+    const settings = fileReaderSettings(process.env);
+    await databaseSetting('NORTH_STAR_FILE_TEXT_DATABASE_URL');
+    await runFileReader(settings);
     return;
   }
   const realm: StaffRealm = {

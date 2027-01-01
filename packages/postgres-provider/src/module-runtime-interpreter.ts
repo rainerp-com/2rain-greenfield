@@ -5,6 +5,7 @@ import {
   engineTotals,
   type EngineFigurePlan,
 } from './engine-figures.js';
+import { SourceListRefusal } from './engine-read-common.js';
 import {
   isReservation,
   isStockBalance,
@@ -27,6 +28,7 @@ import {
   type MadeTotalPlan,
 } from './made-totals-read.js';
 import { companyDayWords } from '../../runtime/src/company-time.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import type {
   CompiledMadeSource,
   UnreadTotal,
@@ -101,6 +103,7 @@ import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
   TIME_ENTRIES_READ_CAPABILITY,
+  WORK_PLAN_LINKS,
   WORK_PLAN_MAXIMUM,
   bookingRolesOf,
   derivedStateFieldId,
@@ -117,14 +120,20 @@ import {
   type WorkPlanPage,
 } from '@north-star/canonical-model';
 import {
+  hoursToSeconds,
+  MOST_PASSING_HOURS,
+  passingSeconds,
   planAroundDiary,
   planToday,
+  standOf,
   withoutPlan,
   type BookedSpan,
   type DiaryPage,
+  type StandingRow,
   type TimeOffRow,
   type WorkResourceRow,
   type WorkRow,
+  type WorkWaitRow,
 } from './work-plan-read.js';
 import { whoActs } from '@north-star/runtime';
 import { uncheckedWords } from '../../canonical-model/src/program-source-ids.js';
@@ -259,12 +268,18 @@ import {
   recordTreeRefused,
 } from './record-tree-guard.js';
 import {
+  belowNamedSql,
+  namedAboveSql,
   RECORD_TREE_TOO_DEEP,
   RECORD_TREE_TOO_LARGE,
   recordsUnder,
   treeTypes,
+  type TreeType,
 } from './record-tree-walk.js';
-import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
+import {
+  pinnedRecordTrees,
+  type BoundRecordTree,
+} from '../../canonical-model/src/record-tree.js';
 import {
   areSetParts,
   lockSetHeader,
@@ -3179,96 +3194,93 @@ export class PostgresModuleRuntimeInterpreter
     );
     if (company !== null && !uuidPattern.test(company)) return [];
     const given = values;
-    return withTrustedRequestTransaction(
-      this.pool,
-      request.context,
-      async (client) => {
-        const storage = await this.#loadPinnedStorageTarget(client, request);
-        const entity = requiredEntity(
-          storage,
-          definition.effect.entity.targetId,
-        );
-        const contract = definition.inputContract?.systemInput;
-        const input: MutationInput = {
-          recordId: randomUUID(),
-          expectedRevision: null,
-          patch: {},
-          relations: links,
-          systemInput:
-            contract && company !== null ? { contract, value: company } : null,
-        };
-        const reads = this.#startReads(request, null);
-        return withModuleRuntimeRole(client, async () => {
-          const found: SuggestedStart[] = [];
-          for (const rule of proposedStarts(definition.inputContract)) {
-            const typed = given[rule.fieldId];
-            if (
-              relations[rule.fieldId] ||
-              (typed !== undefined && typed !== null && typed !== '')
-            )
-              continue;
-            // CHOICE-MEMORY-1: with what was proposed for the ones before it.
-            const before =
-              rule.remembers &&
-              (await rememberedFor(
-                client,
-                storage,
-                entity,
-                rule,
-                {
-                  values: {
-                    ...given,
-                    ...Object.fromEntries(
-                      found.map((one) => [one.fieldId, one.value]),
-                    ),
-                  },
-                  links: {
-                    ...links,
-                    ...Object.fromEntries(
-                      found.flatMap((one) =>
-                        one.link ? [[one.fieldId, String(one.value)]] : [],
-                      ),
-                    ),
-                  },
-                  ...(above && { above }),
-                },
-                company,
-                reads,
-                request.view,
-              ));
-            if (before) {
-              found.push({
-                fieldId: rule.fieldId,
-                value: before.value,
-                link: rule.linkTo !== undefined,
-                ...(before.told && { told: before.told }),
-              });
-              continue;
-            }
-            // Where nothing was chosen before, only what is but suggested.
-            if (!rule.suggest) continue;
-            const { value, basis } = await readPlaces(
+    // OPEN-FOUR-1: a link that moves inside a press asks here too: then on the
+    // press's connection, which holds the session of a signed-in person.
+    // Never inside a page's snapshot: it locks what it looks at. The gateway
+    // that routes by release leaves the snapshot before it asks.
+    return withRecordRead(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const entity = requiredEntity(storage, definition.effect.entity.targetId);
+      const contract = definition.inputContract?.systemInput;
+      const input: MutationInput = {
+        recordId: randomUUID(),
+        expectedRevision: null,
+        patch: {},
+        relations: links,
+        systemInput:
+          contract && company !== null ? { contract, value: company } : null,
+      };
+      const reads = this.#startReads(request, null);
+      return withModuleRuntimeRole(client, async () => {
+        const found: SuggestedStart[] = [];
+        for (const rule of proposedStarts(definition.inputContract)) {
+          const typed = given[rule.fieldId];
+          if (
+            relations[rule.fieldId] ||
+            (typed !== undefined && typed !== null && typed !== '')
+          )
+            continue;
+          // CHOICE-MEMORY-1: with what was proposed for the ones before it.
+          const before =
+            rule.remembers &&
+            (await rememberedFor(
               client,
               storage,
               entity,
               rule,
-              input,
-              links,
-              0,
+              {
+                values: {
+                  ...given,
+                  ...Object.fromEntries(
+                    found.map((one) => [one.fieldId, one.value]),
+                  ),
+                },
+                links: {
+                  ...links,
+                  ...Object.fromEntries(
+                    found.flatMap((one) =>
+                      one.link ? [[one.fieldId, String(one.value)]] : [],
+                    ),
+                  ),
+                },
+                ...(above && { above }),
+              },
+              company,
               reads,
-            );
-            if (value !== null && basis !== null)
-              found.push({
-                fieldId: rule.fieldId,
-                value,
-                link: rule.linkTo !== undefined,
-                from: basis,
-              });
+              request.view,
+            ));
+          if (before) {
+            found.push({
+              fieldId: rule.fieldId,
+              value: before.value,
+              link: rule.linkTo !== undefined,
+              ...(before.told && { told: before.told }),
+            });
+            continue;
           }
-          return found;
-        });
-      },
-    );
+          // Where nothing was chosen before, only what is but suggested.
+          if (!rule.suggest) continue;
+          const { value, basis } = await readPlaces(
+            client,
+            storage,
+            entity,
+            rule,
+            input,
+            links,
+            0,
+            reads,
+          );
+          if (value !== null && basis !== null)
+            found.push({
+              fieldId: rule.fieldId,
+              value,
+              link: rule.linkTo !== undefined,
+              from: basis,
+            });
+        }
+        return found;
+      });
+    });
   }
 
   /**
@@ -4780,18 +4792,19 @@ export class PostgresModuleRuntimeInterpreter
                 request.view,
                 (declared as RegisteredOperationDefinition).readBackQueryId,
               )?.sourceEntityId;
-        const [unchecked] = entityId
-          ? await withModuleRuntimeRole(
-              client,
-              async () =>
-                (
-                  await client.query<{ name: string; made: boolean }>(
-                    'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
-                    [entityId, recordId],
-                  )
-                ).rows,
-            )
-          : [];
+        const [unchecked] =
+          entityId && !request.nobodyReads
+            ? await withModuleRuntimeRole(
+                client,
+                async () =>
+                  (
+                    await client.query<{ name: string; made: boolean }>(
+                      'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
+                      [entityId, recordId],
+                    )
+                  ).rows,
+              )
+            : [];
         if (unchecked) warnings.push(uncheckedWords(unchecked));
         const definition = saysWhoWaits(operations, declared);
         // BILLED-STANDS-1: what is billed, or not billed yet, where the
@@ -4807,7 +4820,7 @@ export class PostgresModuleRuntimeInterpreter
           move &&
           company &&
           toldOf(view, storage, effect.entity.targetId, move);
-        if (told) {
+        if (told && !request.nobodyReads) {
           const granted = await readable(
             new Map(toldReads(view, storage).map((id) => [id, id])),
           );
@@ -16972,6 +16985,11 @@ async function prepareMutationBody(
   // or restored with its Sub-list set, a Sub-list set later, a list
   // restored) is checked here, in this write's transaction, under the
   // structure type's advisory key, before anything is written.
+  const lineMove = activeLineMoving({
+    entityId: entity.entityId,
+    recordId: input.recordId,
+    effectKind: kind,
+  });
   await requireAcyclicStructure(
     client,
     storage,
@@ -16982,6 +17000,7 @@ async function prepareMutationBody(
       recordId: input.recordId,
       relations: input.relations,
       linkSet: input.linkSet,
+      movedTo: lineMove?.to,
       company: async () =>
         input.editCompany ??
         writerCompany(entity, input) ??
@@ -17035,11 +17054,6 @@ async function prepareMutationBody(
   // line or archive write waits for the hold's release. Same transaction.
   // LINES-MOVE-1: a line that goes to another record changes nothing its hold
   // stands for; the hold goes with it (`holdsFollowLine`).
-  const lineMove = activeLineMoving({
-    entityId: entity.entityId,
-    recordId: input.recordId,
-    effectKind: kind,
-  });
   const letGo = lineMove
     ? []
     : await applyLineStockHold(
@@ -17434,6 +17448,8 @@ async function prepareMutationBody(
               'Things are still counted under this one. Take them out on its page first, then archive it. Nothing was changed.',
             'stockFinish.stillWaits':
               'Some of its cost waits on an account while it is being made. Take that back on its page first, then archive it. Nothing was changed.',
+            'goodsOdd.stillOpen':
+              'Goods were used here that the list of stock did not have, and nobody settled them yet. Settle them first, where goods used on a record are listed. Nothing was changed.',
             'booking.classMemberActive':
               'This one is still counted under its kind. Take it out on the page of the kind first, then archive it. Nothing was changed.',
           }[error.message];
@@ -20657,6 +20673,8 @@ async function insertRecord(
   // DOOR-2: written by the database, which asks it all again. Such an act is of
   // no record that stands on an approval (`aloneActs`).
   if (changesNoRole(client)) {
+    // COMPANY-2: it leaves this writer early, so it never makes a company.
+    if (entity.legalEntityMaster) throw companyNotSetUp(entity, true);
     requireMutation(
       await writeOfApp(client, input.recordId, null, {
         ...input.patch,
@@ -20735,7 +20753,41 @@ async function insertRecord(
       );
     await recordCreations(client, entity, company, [input.recordId]);
   }
+  await setUpCompany(client, entity, input.recordId, mode, true);
 }
+
+/**
+ * COMPANY-2: a company is made or brought back with all that has to stand beside
+ * it, in this very write, or not at all. Which type is the company, the storage
+ * plan says. Our own check of a version makes companies that are nobody's: they
+ * get nothing, for the version it checks is not live yet.
+ */
+async function setUpCompany(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  mode: DocumentNumberMode,
+  creating: boolean,
+): Promise<void> {
+  if (!entity.legalEntityMaster || mode === 'verificationSentinel') return;
+  try {
+    await client.query('SELECT north_star_internal.company_set_up($1)', [
+      recordId,
+    ]);
+  } catch (error) {
+    // A stop, or two writes that hold each other up, stays what it is, so that
+    // it is tried again. Everything else is told in words.
+    if (uncertainFailure(error)) throw error;
+    throw Object.assign(companyNotSetUp(entity, creating), { cause: error });
+  }
+}
+
+const companyNotSetUp = (entity: StorageEntity, creating: boolean) =>
+  failure(
+    'MODULE_COMPANY_NOT_SET_UP',
+    `The company was not ${creating ? 'made' : 'brought back'}, because its stock could not be prepared. Nothing was saved.`,
+    entity.entityId,
+  );
 
 /** SMALL-GAPS-275: release verification fills every link of its made-up records
  * with a record of its own, so two of them never agree. As with a company's
@@ -22889,10 +22941,12 @@ async function setArchiveState(
   requireMutation(result.rowCount);
   await withinTaken();
   await amountKept();
-  if (!archive)
+  if (!archive) {
     await requireOwnCode(client, { view, storage }, entity, input.recordId);
-  if (!archive && linksJudged(mode))
-    await requireTreePlace(client, { view, storage }, entity, input);
+    if (linksJudged(mode))
+      await requireTreePlace(client, { view, storage }, entity, input);
+    await setUpCompany(client, entity, input.recordId, mode, false);
+  }
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */
@@ -23330,11 +23384,23 @@ async function executeQueryOnClient(
       filterPlans: Object.freeze(
         request.filterPlans.map((plan) =>
           plan.kind === 'ownRecordsPlan'
-            ? resolveOwnRecords(storage, plan)
+            ? resolveOwnRecords(
+                storage,
+                plan,
+                request.definition.queryType === 'get',
+              )
             : plan,
         ),
       ),
     }) as typeof request;
+  // RECORD-TREE-6: a walk is many short steps; compiling the statement first
+  // (JIT) took ten times as long as running it.
+  if (
+    request.filterPlans.some(
+      (plan) => plan.kind === 'ownRecordsPlan' && plan.tree !== undefined,
+    )
+  )
+    await client.query("SELECT set_config('jit','off',true)");
   const { arguments: argumentValue, definition, filterPlans, list } = request;
   const entity = requiredEntity(storage, definition.sourceEntityId);
   const relationPlans =
@@ -24568,6 +24634,331 @@ function saysSql(
 }
 
 /**
+ * SHOP-PLAN-3: what these open pieces of work wait for, beside the one link:
+ * what the rows of their list name, and what says that it goes into them. An
+ * archived row, and an archived piece that goes into one, do not count. Done
+ * work is among them only where its own time may still count, then that behind
+ * the one link too. One link more than `most` is read, to tell that there are
+ * more.
+ */
+async function awaitedBySeveral(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  plan: PlannedWorkSource,
+  open: readonly string[],
+  most: number,
+): Promise<
+  readonly {
+    readonly work: string;
+    readonly id: string;
+    readonly by: 'link' | 'list' | 'into';
+    readonly quote: boolean;
+    readonly done: {
+      readonly passes: string | null;
+      readonly within: string | null;
+      /** Seconds, where a field of it says since when. */
+      readonly since: number | null;
+    } | null;
+  }[]
+> {
+  if (!open.length) return [];
+  const table = `north_star_module.${quoted(entity.physicalTableName)}`;
+  const pk = quoted(entity.recordIdentity.column);
+  const column = (fieldId: string) =>
+    quoted(
+      entity.columns.find((c) => c.canonicalFieldId === fieldId)!.physicalName,
+    );
+  const linkOf = (of: StorageEntity, relationId: string) =>
+    quoted(relationTargetPlans(storage, of, [relationId])[0]!.column);
+  const live = (of: StorageEntity) => archivePredicate(of, false).join(' AND ');
+  const state = `one.${column(derivedStateFieldId(plan.stages.machineId))}::text`;
+  const parts: string[] = [];
+  if (plan.passing && plan.afterRelationId)
+    parts.push(
+      `SELECT ${pk} AS work, ${linkOf(entity, plan.afterRelationId)} AS id, 'link' AS by
+         FROM ${table} WHERE ${pk} = ANY($1::uuid[])`,
+    );
+  if (plan.afterRows) {
+    const { entityId, rowRelationId, afterRelationId } = plan.afterRows;
+    const rows = requiredEntity(storage, entityId);
+    const on = linkOf(rows, rowRelationId);
+    parts.push(
+      `SELECT ${on} AS work, ${linkOf(rows, afterRelationId)} AS id, 'list' AS by
+         FROM north_star_module.${quoted(rows.physicalTableName)}
+        WHERE ${live(rows)} AND ${on} = ANY($1::uuid[])`,
+    );
+  }
+  if (plan.intoRelationId) {
+    const into = linkOf(entity, plan.intoRelationId);
+    parts.push(
+      `SELECT ${into} AS work, ${pk} AS id, 'into' AS by
+         FROM ${table} WHERE ${live(entity)} AND ${into} = ANY($1::uuid[])`,
+    );
+  }
+  if (!parts.length) return [];
+  const { passing } = plan;
+  const passes = passing ? `one.${column(passing.hoursFieldId)}` : 'NULL';
+  const within = passing?.withinFieldId
+    ? `one.${column(passing.withinFieldId)}`
+    : 'NULL';
+  const { rows } = await client.query<{
+    work: string;
+    id: string;
+    by: 'link' | 'list' | 'into';
+    quote: boolean;
+    done: boolean;
+    passes: string | null;
+    within: string | null;
+    since: string | null;
+  }>(
+    `SELECT link.work::text AS work, link.id::text AS id, link.by,
+            (${state} = ANY($3::text[])) IS TRUE AS quote, stage.done,
+            ${passes}::text AS passes, ${within}::text AS within,
+            ${passing?.sinceFieldId ? secondsOf(entity, passing.sinceFieldId, 'one') : 'NULL'}::text AS since
+       FROM (${parts.join(' UNION ')}) link
+       JOIN ${table} one ON one.${pk} = link.id
+      CROSS JOIN LATERAL (SELECT (${state} = ANY($2::text[])) IS TRUE AS done) stage
+      WHERE (stage.done AND (coalesce(${passes}, 0) > 0 OR ${within} IS NOT NULL))
+         OR (NOT stage.done AND link.by <> 'link')
+      LIMIT ${String(most + 1)}`,
+    [open, plan.stages.done, plan.stages.quoted],
+  );
+  return rows.map(({ work, id, by, quote, done, ...times }) => ({
+    work,
+    id,
+    by,
+    quote,
+    done: done
+      ? {
+          passes: times.passes,
+          within: times.within,
+          since: times.since === null ? null : Number(times.since),
+        }
+      : null,
+  }));
+}
+
+/** SHOP-PLAN-3: for each place of the work in turn, how many hours it stands
+ * there and how many places it takes; null where no place says so. */
+const standsSql = (
+  plan: PlannedWorkSource,
+  text: (fieldId: string | undefined) => string,
+) =>
+  planPlaces(plan).some((p) => p.stands)
+    ? `ARRAY[${planPlaces(plan)
+        .flatMap(({ stands }) => [
+          text(stands?.hoursFieldId),
+          text(stands?.placesFieldId),
+        ])
+        .join(', ')}]`
+    : 'NULL::text[]';
+const standRows = (
+  plan: PlannedWorkSource,
+  values: readonly (string | null)[],
+) =>
+  planPlaces(plan).map(({ stands }, n) =>
+    stands
+      ? {
+          hours: values[2 * n] ?? null,
+          places: values[2 * n + 1] ?? null,
+          only: stands.how === 'only',
+        }
+      : null,
+  );
+
+/** Done work in one place, before the plan says of whom it chooses. */
+type Stood = Omit<StandingRow, 'of' | 'diary'> & { readonly place: PlanPlace };
+/**
+ * SHOP-PLAN-3: the done work of one plan that still stands in a place, of
+ * every company and whatever the List shows, but not archived. Old done work
+ * costs one look at the longest time any of it says: only moves to done within
+ * that time are read, by their index, and only those records.
+ */
+async function stillStanding(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  context: SemanticQueryExecutionRequest['context'],
+  plan: PlannedWorkSource,
+  body: SurfaceTimeline['body'],
+  { now, key }: { readonly now: number; readonly key: (id: string) => string },
+): Promise<readonly Stood[]> {
+  const entity = requiredEntity(storage, body.entityId);
+  const column = (fieldId: string) =>
+    quoted(
+      entity.columns.find((c) => c.canonicalFieldId === fieldId)!.physicalName,
+    );
+  const text = (fieldId: string | undefined) =>
+    fieldId ? `one.${column(fieldId)}::text` : 'NULL::text';
+  const pk = `one.${quoted(entity.recordIdentity.column)}`;
+  const places = planPlaces(plan);
+  const passes = plan.passing
+    ? `one.${column(plan.passing.hoursFieldId)}`
+    : '0';
+  const longest = `greatest(${places
+    .flatMap(({ stands }) =>
+      stands
+        ? [
+            stands.hoursFieldId
+              ? `coalesce(one.${column(stands.hoursFieldId)}, ${passes})`
+              : passes,
+          ]
+        : [],
+    )
+    .join(', ')}, 0)`;
+  const since = plan.passing?.sinceFieldId
+    ? secondsOf(entity, plan.passing.sinceFieldId, 'one')
+    : 'NULL::numeric';
+  const from = `FROM north_star_module.${quoted(entity.physicalTableName)} one
+      WHERE ${archivePredicate(entity, false).join(' AND ')}
+        AND one.${column(derivedStateFieldId(plan.stages.machineId))}::text = ANY($1::text[])`;
+  const seconds = now / 1000;
+  // Where the work says itself since when, that is asked at once.
+  const first = await withModuleRuntimeRole(client, () =>
+    client.query<{ longest: string | null; ids: string[] | null }>(
+      `SELECT max(${longest}) FILTER (WHERE ${since} IS NULL)::text AS longest,
+              array_agg(${pk}::text) FILTER (WHERE ${since} + ${longest} * 3600 > $2::numeric) AS ids
+         ${from} AND ${longest} > 0`,
+      [plan.stages.done, seconds],
+    ),
+  );
+  const { longest: hours, ids } = first.rows[0]!;
+  const recent = hours
+    ? (
+        await unmemoised(client).query<{ id: string }>(
+          `SELECT DISTINCT d.record_id AS id
+             FROM platform.trust_business_change_documents d
+            CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+            WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
+              AND d.recorded_at > to_timestamp($4::numeric - least($5::numeric, ${String(MOST_PASSING_HOURS)}) * 3600)
+              AND d.invocation_outcome = 'SUCCEEDED'
+              AND c->>'fieldId' = $6
+              AND (c#>>'{newState,value}' = ANY($7::text[])) IS TRUE
+              AND (c#>>'{oldState,value}' = ANY($7::text[])) IS NOT TRUE`,
+          [
+            context.tenantId,
+            context.environmentId,
+            entity.entityId,
+            seconds,
+            hours,
+            auditFieldId(derivedStateFieldId(plan.stages.machineId)),
+            plan.stages.done,
+          ],
+        )
+      ).rows.map((r) => r.id)
+    : [];
+  const asked = [...new Set([...(ids ?? []), ...recent])];
+  if (!asked.length) return [];
+  const links = places.map((p) =>
+    p.stands
+      ? `one.${quoted(relationTargetPlans(storage, entity, [p.relationId])[0]!.column)}::text`
+      : 'NULL::text',
+  );
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      id: string;
+      since: string | null;
+      passes: string | null;
+      stands: readonly (string | null)[];
+      places: readonly (string | null)[];
+    }>(
+      `SELECT ${pk}::text AS id, ${since}::text AS since, ${passes}::text AS passes,
+              ${standsSql(plan, text)} AS stands, ARRAY[${links.join(', ')}] AS places
+         ${from} AND ${pk} = ANY($2::uuid[])`,
+      [plan.stages.done, asked],
+    ),
+  );
+  const moved = await doneSince(
+    unmemoised(client),
+    context,
+    rows
+      .filter((r) => r.since === null)
+      .map((r) => ({ name: r.id, id: r.id, plan, entity })),
+  );
+  return rows.flatMap((r) => {
+    const done = r.since === null ? moved.get(r.id) : Number(r.since);
+    if (done === undefined) return [];
+    return standRows(plan, r.stands).flatMap((row, n): Stood[] => {
+      const stand = standOf(row, r.passes);
+      const until = done + (stand?.seconds ?? 0);
+      return stand && until > seconds
+        ? [
+            {
+              recordId: key(r.id),
+              place: places[n]!,
+              resourceId: r.places[n] ?? null,
+              until,
+              places: stand.places,
+            },
+          ]
+        : [];
+    });
+  });
+}
+
+/** A date with a time as whole seconds, a part of one rounded up. */
+function secondsOf(entity: StorageEntity, fieldId: string, row: string) {
+  const check = dateTimeCheck(entity, fieldId);
+  if (!check) throw new Error('Work plan field unavailable: ' + fieldId);
+  return `ceil(extract(epoch FROM ${row}.${quoted(check.columns.instant)}))`;
+}
+
+/**
+ * SHOP-PLAN-3: since when each of these is done, in whole seconds: its last
+ * move from a stage that is not done into one that is, so that a later stage
+ * does not start its time again; made or imported as done, its first change.
+ */
+async function doneSince(
+  client: PoolClient,
+  { tenantId, environmentId }: SemanticQueryExecutionRequest['context'],
+  asked: readonly {
+    readonly name: string;
+    readonly id: string;
+    readonly plan: PlannedWorkSource;
+    readonly entity: StorageEntity;
+  }[],
+): Promise<ReadonlyMap<string, number>> {
+  const since = new Map<string, number>();
+  for (const entity of new Set(asked.map((one) => one.entity))) {
+    const those = asked.filter((one) => one.entity === entity);
+    const { machineId, done } = those[0]!.plan.stages;
+    const { rows } = await client.query<{ id: string; since: string | null }>(
+      `SELECT asked.id, ceil(extract(epoch FROM coalesce(moved.at, made.at)))::text AS since
+         FROM unnest($4::text[]) asked(id)
+         LEFT JOIN LATERAL (
+           SELECT d.recorded_at AS at
+             FROM platform.trust_business_change_documents d
+            CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+            WHERE ${CHANGES_OF_RECORD}
+              AND c->>'fieldId' = $5
+              AND (c#>>'{newState,value}' = ANY($6::text[])) IS TRUE
+              AND c#>>'{oldState,value}' IS NOT NULL
+              AND (c#>>'{oldState,value}' = ANY($6::text[])) IS NOT TRUE
+            ORDER BY d.revision DESC LIMIT 1) moved ON true
+         LEFT JOIN LATERAL (
+           SELECT d.recorded_at AS at
+             FROM platform.trust_business_change_documents d
+            WHERE ${CHANGES_OF_RECORD}
+            ORDER BY d.revision LIMIT 1) made ON true`,
+      [
+        tenantId,
+        environmentId,
+        entity.entityId,
+        those.map((one) => one.id),
+        auditFieldId(derivedStateFieldId(machineId)),
+        done,
+      ],
+    );
+    const names = new Map(those.map((one) => [one.id, one.name]));
+    for (const row of rows)
+      if (row.since !== null) since.set(names.get(row.id)!, Number(row.since));
+  }
+  return since;
+}
+const CHANGES_OF_RECORD = `d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
+              AND d.record_id = asked.id AND d.invocation_outcome = 'SUCCEEDED'`;
+
+/**
  * SHOP-PLAN-1: the open work of every type planned on this resource type,
  * placed day by day, all under one snapshot. One statement for each record
  * type reads the work, one the resources, one their days off; one call asks
@@ -24664,6 +25055,17 @@ async function readWorkPlan(
     })[] = [];
     const finished = new Set<string>();
     const quotes = new Set<string>();
+    /** SHOP-PLAN-3: how many more links between open work may be read. */
+    let links = WORK_PLAN_LINKS;
+    /** Done work whose last move to done is still to be read. */
+    const ended = new Map<
+      string,
+      {
+        readonly plan: PlannedWorkSource;
+        readonly entity: StorageEntity;
+        readonly id: string;
+      }
+    >();
     let outside = 0;
     for (const { body, source: plan } of plans) {
       const entity = requiredEntity(storage, body.entityId);
@@ -24715,6 +25117,9 @@ async function readWorkPlan(
         places: readonly (string | null)[] | null;
         whole: boolean | null;
         written: readonly (string | null)[] | null;
+        passes: string | null;
+        within: string | null;
+        stands: readonly (string | null)[] | null;
       }>(
         `SELECT ${pk}::text AS id, ${state}::text AS state,
                 ${linkOf(entity, plan.relationId)} AS resource,
@@ -24727,6 +25132,9 @@ async function readWorkPlan(
                 ${text(entity, plan.priorityFieldId)} AS priority,
                 ${text(entity, plan.sinceFieldId)} AS since,
                 ${text(entity, body.title.fieldId)} AS label,
+                ${text(entity, plan.passing?.hoursFieldId)} AS passes,
+                ${text(entity, plan.passing?.withinFieldId)} AS within,
+                ${standsSql(plan, (fieldId) => text(entity, fieldId))} AS stands,
                 ${company ? quoted(company.column) + '::text' : 'NULL::text'} AS company,
                 (${visible.join(' AND ')}) AS visible,
                 ${
@@ -24779,6 +25187,8 @@ async function readWorkPlan(
             needed: r.places?.[2 * n + 1] ?? null,
           })),
           whole: plan.whole === 'all' || r.whole === true,
+          ...(plan.passing && { passes: r.passes, within: r.within }),
+          ...(r.stands && { stands: standRows(plan, r.stands) }),
           ...(r.written && {
             written: {
               ...(plan.startFieldId && { start: r.written[0] ?? null }),
@@ -24816,6 +25226,45 @@ async function readWorkPlan(
             )
           ).rows[0]!.n,
         );
+      }
+      if (plan.afterRows || plan.intoRelationId || plan.passing) {
+        const more = await awaitedBySeveral(
+          client,
+          storage,
+          entity,
+          plan,
+          found.rows
+            .filter((r) => phases.get(r.state) !== 'started')
+            .map((r) => r.id),
+          links,
+        );
+        links -= more.length;
+        if (links < 0) return 'tooManyLinks';
+        const told = mine && !req.awaitedWithheld;
+        const waits = new Map<string, WorkWaitRow[]>();
+        for (const link of more) {
+          const list = waits.get(link.work) ?? [];
+          const { done } = link;
+          list.push({
+            id: key(link.id),
+            told: mine && (link.by !== 'list' || told),
+            ...(link.by === 'into' && link.quote && { quoteInto: true }),
+            ...(done && {
+              done: {
+                // Its last move to done is read below, where nothing says it.
+                since: done.since ?? NaN,
+                pass: passingSeconds(done.passes) ?? 0,
+                within: hoursToSeconds(done.within),
+              },
+            }),
+          });
+          waits.set(link.work, list);
+          if (done && done.since === null)
+            ended.set(key(link.id), { plan, entity, id: link.id });
+        }
+        for (const [n, w] of work.entries())
+          if (w.entityId === entity.entityId)
+            work[n] = { ...w, waits: waits.get(w.storedId) ?? [] };
       }
       // Linked work that is not open: done lets the work on this side go on.
       const open = new Set(found.rows.map((r) => r.id));
@@ -24954,6 +25403,7 @@ async function readWorkPlan(
         w.withId != null && quotes.has(w.withId) ? { ...w, withId: null } : w,
       ),
       finished,
+      ended,
       timeOff,
       outside: {
         count: Math.min(outside, COUNTED_OUTSIDE),
@@ -24996,7 +25446,29 @@ async function readWorkPlan(
   const without = (reason: NonNullable<WorkPlanPage['noPlan']>) =>
     answer(withoutPlan(cal.zone, now, quotedLeftOut, reason));
   if (!read) return without('tooMuchWork');
-  if (read === 'tooManyChoices') return without(read);
+  if (typeof read === 'string') return without(read);
+
+  // SHOP-PLAN-3: done work of every plan here that may still stand in a place.
+  const stood: Stood[] = [];
+  for (const { body, source: plan } of plans)
+    if (planPlaces(plan).some((p) => p.stands)) {
+      const mine = body.entityId === timeline.body.entityId;
+      stood.push(
+        ...(await stillStanding(client, storage, req.context, plan, body, {
+          now,
+          key: (id) => (mine ? id : body.entityId + ' ' + id),
+        })),
+      );
+    }
+  // Since when done work is done, by its history. The changes are platform
+  // records, which the module role may not read.
+  const since = await doneSince(
+    unmemoised(client),
+    req.context,
+    [...read.ended].map(([name, one]) => ({ name, ...one })),
+  );
+  /** What is not known is never taken as long ago: its time begins now. */
+  const doneAt = (id: string) => since.get(id) ?? Math.ceil(now / 1000);
 
   // The hours done, one call per type, each record in its own company. A
   // record whose time the reader may not see is not answered for.
@@ -25138,7 +25610,10 @@ async function readWorkPlan(
   /** The first of each kind holds every booking of it. */
   const firstOfKind = (kind: string) =>
     diaries.findIndex((d) => d.kind === kind);
-  const works = new Set(read.work.map((w) => w.recordId));
+  const works = new Set([
+    ...read.work.map((w) => w.recordId),
+    ...stood.map((s) => s.recordId),
+  ]);
   /** Of whom the plan chooses: those who say that they can, by name. */
   const chosenFrom = (place: PlanPlace) =>
     place.anyOf
@@ -25155,16 +25630,33 @@ async function readWorkPlan(
       planPlaces(p.source).map((place) => [place, chosenFrom(place)] as const),
     ),
   );
+  const standing = stood.flatMap(({ place, ...s }): StandingRow[] => {
+    const of = s.resourceId === null ? (choices.get(place) ?? null) : null;
+    // Nobody chosen, and the plan may not choose: it stands nowhere we know.
+    return s.resourceId === null && !of
+      ? []
+      : [{ ...s, of, diary: diaryNamed(place.windowQueryId) }];
+  });
   const result = await planAroundDiary(
     {
       zone: cal.zone,
       now,
+      ...(plans.some((p) => planPlaces(p.source).some((x) => x.stands)) && {
+        standing,
+      }),
       from: ask.date,
       shown: ask.days ?? 14,
       calendar: capacities.get(source.resourceEntityId)!.calendar,
       timed: byTime,
       work: read.work.map(({ plan, places, ...w }) => ({
         ...w,
+        ...(w.waits && {
+          waits: w.waits.map((one) =>
+            one.done && Number.isNaN(one.done.since)
+              ? { ...one, done: { ...one.done, since: doneAt(one.id) } }
+              : one,
+          ),
+        }),
         of: choices.get(plan) ?? null,
         also: (plan.also ?? []).map((place, n) => ({
           ...places[n]!,
@@ -28707,6 +29199,116 @@ interface ListTreeScopePlan {
   readonly predicate: (alias: string, values: unknown[]) => string;
 }
 /**
+ * The records of some types that stand under one record, as this person may
+ * read them; null: the record at the top is not there for them. More than one
+ * read goes through, or deeper than a tree may be, is a refusal in words.
+ */
+export async function recordsInTree(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  tree: BoundRecordTree,
+  top: {
+    readonly recordId: string;
+    readonly entityId: string;
+    readonly own?: readonly OwnRecordsPlan[];
+  },
+  wanted: readonly {
+    readonly entityId: string;
+    /** The record at the top counts among them, where it is of this type. */
+    readonly withTop?: true;
+    readonly own?: readonly OwnRecordsPlan[];
+  }[],
+  readScope: Pick<VerifiedLegalEntityReadScope, 'legalEntityIds'> | null,
+): Promise<ReadonlyMap<
+  string,
+  readonly { readonly id: string; readonly company: string | null }[]
+> | null> {
+  const types = treeTypes(storage, tree);
+  const above = requiredEntity(storage, top.entityId);
+  const values: unknown[] = [top.recordId];
+  const where = [
+    `c.${quoted(above.recordIdentity.column)} = $1::uuid`,
+    ...(top.own ?? []).map((plan) =>
+      ownRecordsPredicate(
+        above,
+        resolveOwnRecords(storage, plan, true),
+        values,
+        'c',
+      ),
+    ),
+  ].join(' AND ');
+  const under = await recordsUnder(
+    client,
+    types,
+    types.findIndex(({ entityId }) => entityId === above.entityId),
+    top.recordId,
+    {
+      where:
+        where +
+        legalEntityReadScopeJoinConjunction(above, readScope, values, 'c'),
+      values,
+    },
+    readScope?.legalEntityIds ?? [],
+  );
+  if (under === 'tooMany' || under === 'tooDeep')
+    throw failure(
+      under === 'tooMany'
+        ? 'MODULE_RECORD_TREE_TOO_LARGE'
+        : 'MODULE_RECORD_TREE_TOO_DEEP',
+      (under === 'tooMany' ? RECORD_TREE_TOO_LARGE : RECORD_TREE_TOO_DEEP)(
+        tree.label,
+      ),
+      tree.treeId,
+    );
+  if (!under) return null;
+  const found = new Map<
+    string,
+    readonly { readonly id: string; readonly company: string | null }[]
+  >();
+  for (const { entityId, withTop, own } of wanted) {
+    const target = requiredEntity(storage, entityId);
+    let met = [
+      ...(under.byType.get(entityId) ?? []),
+      ...(withTop && entityId === above.entityId
+        ? [{ id: top.recordId, company: under.company }]
+        : []),
+    ];
+    if (met.length && own?.length) {
+      const read: unknown[] = [met.map(({ id }) => id)];
+      const theirsOnly = own.map((plan) =>
+        ownRecordsPredicate(
+          target,
+          resolveOwnRecords(storage, plan),
+          read,
+          'c',
+        ),
+      );
+      const id = `c.${quoted(target.recordIdentity.column)}`;
+      const company = target.legalEntity
+        ? `c.${quoted(target.legalEntity.column)}::text`
+        : 'NULL::text';
+      const { rows } = await client.query<{
+        id: string;
+        company: string | null;
+      }>(
+        `SELECT ${id}::text AS id, ${company} AS company FROM north_star_module.${quoted(target.physicalTableName)} c
+          WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
+            AND c.environment_id = north_star_internal.trusted_environment_id()
+            AND ${id} = ANY($1::uuid[])
+            AND ${theirsOnly.join(' AND ')}${legalEntityReadScopeJoinConjunction(target, readScope, read, 'c')}`,
+        read,
+      );
+      const known = (one: { id: string; company: string | null }) =>
+        `${one.id} ${one.company ?? ''}`;
+      const theirs = new Set(rows.map(known));
+      met = met.filter((one) => theirs.has(known(one)));
+    }
+    found.set(entityId, met);
+  }
+  return found;
+}
+
+/**
  * RECORD-TREE-1: what stands under one record, read by the shared walk before
  * the list's statement and in its snapshot. The record at the top is read under
  * this person's own conditions: one kept from them leaves no row, as one that is
@@ -28740,68 +29342,29 @@ async function treeScopePlan(
       'a list kept to a tree was not authorized for it',
       asked.treeId,
     );
-  const types = treeTypes(storage, tree);
-  const top = requiredEntity(storage, list.treeTop.targetEntityId);
-  const values: unknown[] = [asked.recordId];
-  const where = [
-    `c.${quoted(top.recordIdentity.column)} = $1::uuid`,
-    ...(list.treeTop.own ?? []).map((plan) =>
-      ownRecordsPredicate(top, resolveOwnRecords(storage, plan), values, 'c'),
-    ),
-  ].join(' AND ');
-  const under = await recordsUnder(
-    client,
-    types,
-    types.findIndex(({ entityId }) => entityId === top.entityId),
-    asked.recordId,
-    {
-      where:
-        where +
-        legalEntityReadScopeJoinConjunction(top, readScope, values, 'c'),
-      values,
-    },
-    readScope?.legalEntityIds ?? [],
-  );
-  if (under === 'tooMany' || under === 'tooDeep')
-    throw failure(
-      under === 'tooMany'
-        ? 'MODULE_RECORD_TREE_TOO_LARGE'
-        : 'MODULE_RECORD_TREE_TOO_DEEP',
-      (under === 'tooMany' ? RECORD_TREE_TOO_LARGE : RECORD_TREE_TOO_DEEP)(
-        tree.label,
-      ),
-      asked.treeId,
-    );
   const target = link ? requiredEntity(storage, link.targetEntityId) : entity;
-  // By a link the record at the top counts as well: its own jobs are under it.
-  let met = [
-    ...(under?.byType.get(target.entityId) ?? []),
-    ...(under && link && target.entityId === top.entityId
-      ? [{ id: asked.recordId, company: under.company }]
-      : []),
-  ];
-  if (link && met.length && list.treeTop.linkedOwn) {
-    const read: unknown[] = [met.map(({ id }) => id)];
-    const own = list.treeTop.linkedOwn.map((plan) =>
-      ownRecordsPredicate(target, resolveOwnRecords(storage, plan), read, 'c'),
-    );
-    const id = `c.${quoted(target.recordIdentity.column)}`;
-    const company = target.legalEntity
-      ? `c.${quoted(target.legalEntity.column)}::text`
-      : 'NULL::text';
-    const { rows } = await client.query<{ id: string; company: string | null }>(
-      `SELECT ${id}::text AS id, ${company} AS company FROM north_star_module.${quoted(target.physicalTableName)} c
-        WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
-          AND c.environment_id = north_star_internal.trusted_environment_id()
-          AND ${id} = ANY($1::uuid[])
-          AND ${own.join(' AND ')}${legalEntityReadScopeJoinConjunction(target, readScope, read, 'c')}`,
-      read,
-    );
-    const known = (one: { id: string; company: string | null }) =>
-      `${one.id} ${one.company ?? ''}`;
-    const theirs = new Set(rows.map(known));
-    met = met.filter((one) => theirs.has(known(one)));
-  }
+  const under = await recordsInTree(
+    client,
+    storage,
+    tree,
+    {
+      recordId: asked.recordId,
+      entityId: list.treeTop.targetEntityId,
+      ...(list.treeTop.own && { own: list.treeTop.own }),
+    },
+    // By a link the record at the top counts as well: its own jobs are under it.
+    link
+      ? [
+          {
+            entityId: target.entityId,
+            withTop: true,
+            ...(list.treeTop.linkedOwn && { own: list.treeTop.linkedOwn }),
+          },
+        ]
+      : [{ entityId: target.entityId }],
+    readScope,
+  );
+  const met = under?.get(target.entityId) ?? [];
   return {
     predicate: (alias, operands) => {
       if (!under) return 'false';
@@ -30868,7 +31431,7 @@ async function isOwnRecord(
   const own: string[] = [];
   appendQueryFilterPredicates(
     entity,
-    plans.map((plan) => resolveOwnRecords(storage, plan)),
+    plans.map((plan) => resolveOwnRecords(storage, plan, true)),
     values,
     own,
   );
@@ -30885,25 +31448,42 @@ async function isOwnRecord(
 
 /** READ-SCOPE-1: an `OwnRecordsPlan` with the columns of this release. */
 interface ResolvedOwnRecords extends OwnRecordsPlan {
-  /** The column that names the person, on the record itself or its parent. */
-  readonly personColumn: string;
+  /** The column that names the person, on the record itself or its parent;
+   * absent where `walk` says which records are theirs. */
+  readonly personColumn?: string;
   readonly personEntityId: string;
   readonly parent?: {
     readonly table: string;
     readonly column: string;
     readonly identity: string;
   };
+  /** RECORD-TREE-6: what is theirs passes down a tree. */
+  readonly walk?: {
+    readonly types: readonly TreeType[];
+    /** The place in `types` of the record itself, or of a line's record. */
+    readonly at: number;
+    readonly named: readonly { readonly at: number; readonly column: string }[];
+    /** The column of this row that says which company the walked record is of;
+     * null where all companies share those. */
+    readonly company: string | null;
+    readonly identity: string;
+    /** Asked of a record or two that are known by their ID: each walks up. A
+     * list walks down once, from the person's own. */
+    readonly each: boolean;
+  };
 }
 /** What a statement renders; an own-records plan only once it is resolved. */
 type ExecutedFilterPlan = QueryFilterLoweringPlan | OwnRecordsPlan;
 
 const isResolvedOwn = (plan: OwnRecordsPlan): plan is ResolvedOwnRecords =>
-  'personColumn' in plan;
+  'personEntityId' in plan;
 
 /** The plan on the pinned storage; one it cannot be put to is refused. */
 function resolveOwnRecords(
   storage: StorageTargetPayloadV1,
   plan: OwnRecordsPlan,
+  /** Few records, known by their ID (`walk.each`): the same answer. */
+  each = false,
 ): ResolvedOwnRecords {
   const parentLink =
     plan.parentRelationId === undefined
@@ -30917,26 +31497,70 @@ function resolveOwnRecords(
     plan.parentRelationId === undefined
       ? plan.entityId
       : parentLink?.targetEntityId;
-  const person = storage.relations.find(
-    (relation) =>
-      relation.relationId === plan.relationId &&
-      relation.sourceEntityId === owner,
-  );
-  if (
-    !person ||
-    person.targetEntityId !== storage.accountLinkTarget?.entityId ||
-    (plan.parentRelationId !== undefined && !parentLink)
-  )
+  const people = storage.accountLinkTarget?.entityId;
+  /** The column of a link that names a person who can sign in. */
+  const personOf = (entityId: string | undefined, relationId?: string) => {
+    const person = storage.relations.find(
+      (relation) =>
+        relation.relationId === relationId &&
+        relation.sourceEntityId === entityId,
+    );
+    // Neither a link nor a tree: that is none of the records, never all.
+    if (!person || person.targetEntityId !== people)
+      throw failure(
+        'MODULE_QUERY_FILTER_PLAN_INVALID',
+        'own records name a link this release does not store',
+        relationId ?? plan.entityId,
+      );
+    return person.relationColumn.physicalName;
+  };
+  if (!owner || !people)
     throw failure(
       'MODULE_QUERY_FILTER_PLAN_INVALID',
       'own records name a link this release does not store',
-      plan.relationId,
+      plan.parentRelationId ?? plan.entityId,
     );
-  const parent = parentLink && requiredEntity(storage, owner!);
+  const parent = parentLink && requiredEntity(storage, owner);
+  if (plan.tree) {
+    const types = treeTypes(storage, plan.tree);
+    const at = types.findIndex(({ entityId }) => entityId === owner);
+    const named = plan.tree.own.map(({ entityId, relationId }) => ({
+      at: types.findIndex((type) => type.entityId === entityId),
+      column: personOf(entityId, relationId),
+    }));
+    const row = requiredEntity(storage, plan.entityId);
+    const shared = types[at]?.company === null;
+    if (
+      at < 0 ||
+      named.length === 0 ||
+      named.some((one) => one.at < 0) ||
+      // Two companies can hold a record under one ID: the row says its own.
+      (!shared && !row.legalEntity)
+    )
+      throw failure(
+        'MODULE_QUERY_FILTER_PLAN_INVALID',
+        'own records name a tree this release does not store',
+        plan.tree.treeId,
+      );
+    return Object.freeze({
+      ...plan,
+      personEntityId: people,
+      walk: Object.freeze({
+        types,
+        at,
+        named,
+        each,
+        company: shared ? null : row.legalEntity!.column,
+        identity: parentLink
+          ? parentLink.relationColumn.physicalName
+          : row.recordIdentity.column,
+      }),
+    });
+  }
   return Object.freeze({
     ...plan,
-    personColumn: person.relationColumn.physicalName,
-    personEntityId: person.targetEntityId,
+    personColumn: personOf(owner, plan.relationId),
+    personEntityId: people,
     ...(parent && {
       parent: Object.freeze({
         table: parent.physicalTableName,
@@ -30951,6 +31575,9 @@ function resolveOwnRecords(
  * READ-SCOPE-1: the record, or the record a line belongs to, names the person
  * the signed-in account is linked to. Resolved in the statement itself, from
  * the verified principal; a person linked to nobody meets it nowhere (NULL).
+ * RECORD-TREE-6: or it stands under such a record, where that passes down. The
+ * walk starts from the person's own records, so a list of few of them among
+ * many reads few.
  */
 function ownRecordsPredicate(
   entity: StorageEntity,
@@ -30970,8 +31597,35 @@ function ownRecordsPredicate(
     tableAlias ? qualified(tableAlias, column) : quoted(column);
   const person = `(SELECT linked.record_id FROM north_star_internal.staff_linked_record_read() AS linked
           WHERE linked.entity_id = ${parameter(values, plan.personEntityId)})`;
+  if (plan.walk) {
+    const { types, at: type, named, company, identity, each } = plan.walk;
+    if (each)
+      return namedAboveSql(
+        types,
+        type,
+        named,
+        at(identity),
+        company === null ? 'NULL::uuid' : at(company),
+        person,
+      );
+    const theirs = (what: string) =>
+      `(WITH RECURSIVE ${belowNamedSql('own_tree', types, named, person)}
+        SELECT ${what} FROM own_tree WHERE own_tree.t = ${String(type)})`;
+    const known = `${at(identity)} = ANY(ARRAY${theirs('unnest(own_tree.ids)')})`;
+    // The IDs lead to the rows by an index. Two companies can hold a record under
+    // one of them, so the pair decides; IS TRUE keeps it a question to each row.
+    return company === null
+      ? known
+      : `(${known} AND ((${at(identity)}, ${at(company)}) IN ${theirs('unnest(own_tree.ids), own_tree.company')}) IS TRUE)`;
+  }
   // Unknown is not met, in a WHERE and in a join; no `IS TRUE`, which would
   // keep the link's index from being used.
+  if (!plan.personColumn)
+    throw failure(
+      'MODULE_QUERY_FILTER_PLAN_INVALID',
+      'own records name neither a link nor a tree',
+      entity.entityId,
+    );
   if (!plan.parent) return `${at(plan.personColumn)} = ${person}`;
   const owner = 'own_record';
   return `${at(plan.parent.column)} IN (SELECT ${qualified(owner, plan.parent.identity)}
@@ -31534,7 +32188,7 @@ async function rowOnPage(
         entity,
         request.filterPlans.map((plan) =>
           plan.kind === 'ownRecordsPlan'
-            ? resolveOwnRecords(storage, plan)
+            ? resolveOwnRecords(storage, plan, true)
             : plan,
         ),
         values,
@@ -34741,7 +35395,7 @@ function appendLegalEntityReadScopePredicate(
 
 function legalEntityReadScopeJoinConjunction(
   entity: StorageEntity,
-  readScope: VerifiedLegalEntityReadScope | null,
+  readScope: Pick<VerifiedLegalEntityReadScope, 'legalEntityIds'> | null,
   values: unknown[],
   alias: string,
 ): string {
@@ -35222,10 +35876,12 @@ function providerBoundaryFailure(
   error: unknown,
   subjectId: string,
   providerErrorMappings: readonly ModuleProviderErrorMapping[],
-): ModuleRuntimeInterpreterError | SharedListContractError {
+): ModuleRuntimeInterpreterError | SharedListContractError | SourceListRefusal {
   if (
     error instanceof ModuleRuntimeInterpreterError ||
-    error instanceof SharedListContractError
+    error instanceof SharedListContractError ||
+    // A figure beside the rows that is not told: the page says why.
+    error instanceof SourceListRefusal
   ) {
     return error;
   }

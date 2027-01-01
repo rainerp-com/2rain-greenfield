@@ -26,6 +26,7 @@ import {
   today,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { joinedOnce } from '../helpers/engine-joined.js';
 import {
   booksReportUrl,
   cashFlowReport,
@@ -384,6 +385,38 @@ test(
               );
             }
             assert.deepEqual(await g.entries(other), []);
+          },
+        );
+
+        await t.test(
+          'STANDING-YES-1: each is whole in one transaction',
+          async () => {
+            const booked = async () => (await g.entries()).length;
+            const { runtime } = w.app;
+            await joinedOnce(
+              runtime,
+              'moveMoney',
+              {
+                entityId: `${NS}:entity.${LOG}`,
+                recordId: record,
+                company: COMPANY,
+              },
+              { ...asked, words: 'Whole' },
+              booked,
+            );
+            const [journal] = await w.drafts('Whole');
+            assert.ok(journal);
+            await joinedOnce(
+              runtime,
+              'turnBack',
+              {
+                entityId: `${NS}:entity.bookkeeping_draft`,
+                recordId: journal.id,
+                company: COMPANY,
+              },
+              { day: today() },
+              booked,
+            );
           },
         );
       },

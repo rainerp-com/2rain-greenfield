@@ -123,6 +123,23 @@ export const askedByApps = (revision: unknown): readonly string[] => {
       )
     : [];
 };
+/** The record type an act is pressed on, where it reads back another: a slip is
+ * made on the record whose lines it takes. */
+export const actedElsewhere = (operation: unknown): string | null => {
+  const { lineStock } = operation as {
+    readonly lineStock?: { readonly host?: { readonly entity?: string } };
+  };
+  return lineStock?.host?.entity ?? null;
+};
+/** STANDING-YES-1: an act of an engine is about the types that have it, and the
+ * catalogue knows them. It reads this file, so it says so when it loads. */
+let typesOfActs: (
+  revision: unknown,
+  acts: ReadonlySet<string>,
+) => readonly string[] = () => [];
+export const engineActTypes = (say: typeof typesOfActs): void => {
+  typesOfActs = say;
+};
 /** The record types a row of each source can stand for. `started`: those whose
  * records start a workflow. `acted`: those a proposed act is about, and, where a
  * workflow may do something itself after a yes, those that start it. */
@@ -160,10 +177,11 @@ export function flowTypes(revision: unknown): {
       ...(acts.size
         ? rowsOf(revision, 'operations').map((one) =>
             acts.has(String(one.operationId))
-              ? readsOne.get(target(one.readBack))
+              ? (actedElsewhere(one) ?? readsOne.get(target(one.readBack)))
               : undefined,
           )
         : []),
+      ...typesOfActs(revision, acts),
       ...starts.map(({ type, does }) => (does ? type : undefined)),
     ]),
     started: each(starts.map(({ type }) => type)),

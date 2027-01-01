@@ -104,6 +104,7 @@ export function monthlyBooksSentences(
 export const monthlyBooksKind = defineChangeKind({
   kind: 'declareMonthlyBooks',
   upgrade: true,
+  takenOff: { holds: ['money'] },
   refusal: {
     code: 'CUSTOMIZE_MONTHLY_BOOKS_INVALID',
     repairable: true,

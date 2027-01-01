@@ -356,6 +356,11 @@ const LABEL_PATHS: readonly (readonly string[])[] = [
   ['field', 'label'],
   ['label', 'text'],
   ['ratePlan', 'id'],
+  ['rule', 'message'],
+  ['role', 'label'],
+  ['block', 'label'],
+  ['workflow', 'workflowId'],
+  ['message'],
 ];
 
 function labelOf(member: unknown): string | null {
@@ -372,7 +377,15 @@ function labelOf(member: unknown): string | null {
 }
 
 /** Kinds a set refuses in this version, so their refusal still reads plainly. */
-const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
+const REFUSED_IN_SETS: Readonly<
+  Record<Exclude<CustomizationPatchKind, ChangeSetMember['kind']>, string>
+> = {
+  addLayoutRevision: 'Arranges a page',
+  addPresentationRevision: 'Changes how values are shown',
+  saveStaffRole: 'Makes or changes a staff role',
+  saveWorkflow: 'Makes or changes a workflow',
+  saveLogicBlock: 'Makes or changes a program of your own',
+  changeSet: 'Makes several changes together',
   addCalculatedDisplayField: 'Adds a calculated display',
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',
@@ -588,7 +601,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     (Object.hasOwn(MEMBER_KINDS, member.kind)
       ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]
       : undefined) ??
-    REFUSED_IN_SETS[member.kind] ??
+    (REFUSED_IN_SETS as Readonly<Record<string, string>>)[member.kind] ??
     `Changes ${member.kind}`;
   const label = labelOf(member);
   return label ? `${phrase} “${label}”` : phrase;

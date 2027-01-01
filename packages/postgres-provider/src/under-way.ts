@@ -1,3 +1,4 @@
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type pg from 'pg';
 
 import type {
@@ -5,6 +6,8 @@ import type {
   PartThatRuns,
 } from '../../customization/src/parts-that-run.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { quotedIdentifier } from './record-table.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 /**
@@ -72,6 +75,13 @@ export const underWayWords = (
   const { now, end } = WORDS[sort];
   return `${now(count, part)}, ${end(part, count === 1)}`;
 };
+/** The same where it can still be ended: it stops nothing. */
+export const goesOnWords = (
+  sort: CountedSort,
+  count: number,
+  part?: Told,
+): string =>
+  `${WORDS[sort].now(count, part)}. That stays as it is and can be ended as before.`;
 /** The same before a step back, which goes through all the same. */
 const untilWords = (sort: CountedSort, count: number, part: Told): string =>
   sort === 'approval'
@@ -139,3 +149,32 @@ export async function underWayBefore(
 /** What the database refused inside the go-live. */
 export const strandedWords = (rows: readonly UnderWay[]): string =>
   said(rows, [], underWayWords).join(' ');
+
+/** How many records of the company have something saved in a field; one that is
+ * archived is not counted, as in every list. */
+export async function recordsWhere(
+  runtime: pg.Pool,
+  context: TrustedRequestContext,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  fieldId: string,
+): Promise<number> {
+  const entity = storage.entities.find((one) => one.entityId === entityId);
+  const column = entity?.columns.find(
+    ({ canonicalFieldId }) => canonicalFieldId === fieldId,
+  );
+  if (!entity || !column) return 0;
+  const name = quotedIdentifier(column.physicalName);
+  return withTrustedRequestTransaction(runtime, context, (client) =>
+    withModuleRuntimeRole(client, async () => {
+      const { rows } = await client.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM north_star_module.${quotedIdentifier(entity.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quotedIdentifier(entity.archive.archivedAtColumn)} IS NULL
+            AND ${name} IS NOT NULL AND ${name}::text <> ''`,
+      );
+      return Number(rows[0]!.n);
+    }),
+  );
+}

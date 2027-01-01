@@ -37,6 +37,8 @@ export const SERVICE_DATABASE_SETTINGS = Object.freeze({
   ],
   contact: ['CONTACT_READER_DATABASE_URL'],
   scanner: ['DOCUMENT_SCANNER_DATABASE_URL'],
+  // FILE-SEARCH-1: reads the words of files, on a login that can do nothing else.
+  files: ['NORTH_STAR_FILE_TEXT_DATABASE_URL'],
   // CODE-ROOM-1: where a company's programs run. It never has a login.
   room: [],
   // OUTSIDE-1: the public site, on two logins of its own: the visitor's reads,
@@ -51,13 +53,15 @@ const isService = (name: string): name is StaffService =>
 
 /**
  * Services that answer requests from the internet, or parse what people
- * upload (the scanner): none may share an account with a privileged login.
+ * upload (the scanner, the reader of files): none may share an account with a
+ * privileged login.
  */
 export const INTERNET_FACING_SERVICES: readonly StaffService[] = Object.freeze([
   'identity',
   'erp',
   'contact',
   'scanner',
+  'files',
   'site',
 ]);
 
@@ -258,6 +262,10 @@ export async function superviseStaffServices(
     environment,
     environment.HOME ?? homedir(),
   );
+  // Before anything starts: a forgotten setting is one sentence, and not a
+  // service that ends and is started again for ever.
+  if (services.includes('files'))
+    (await import('./staff-file-reader.js')).fileReaderSettings(environment);
   let stopping = false;
   const running = new Map<StaffService, ChildProcess>();
   // OWNER-ACTIVATION-3: a pending restart keeps the supervisor alive (its timer

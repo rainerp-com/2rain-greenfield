@@ -35,6 +35,7 @@ export const resultMarkOffers = (
 export const resultMarkKind = defineChangeKind({
   kind: 'declareResultMark',
   upgrade: true,
+  takenOff: { holds: ['money'] },
   refusal: {
     code: 'CUSTOMIZE_RESULT_MARK_INVALID',
     repairable: false,

@@ -812,14 +812,14 @@ export class StaffIdentity {
     // SIGNIN-YES-1: nor a workflow step; a waiting one brings its own choice.
     // SEND-MAIL-1: an app that has not added "Send by email" does not see it.
     // OUTSIDE-1: nor "Show pages outside", nor how long records are kept, without
-    // the installer's word.
+    // the installer's word. STANDING-YES-1: nor what a program may do by itself.
     return (
       await this.pool.query<{
         kind: string;
         outcomes: string[];
         label: string;
       }>(
-        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND NOT retired AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) AND (kind<>'eraseByRule' OR platform.erasing_offered($1,$2)) ORDER BY display_order,kind",
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND NOT retired AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) AND (kind<>'eraseByRule' OR platform.erasing_offered($1,$2)) AND (kind NOT IN ('standingYes','standingYesGoOn') OR platform.standing_yes_offered($1,$2)) ORDER BY display_order,kind",
         [this.realm.tenantId, this.realm.environmentId],
       )
     ).rows;

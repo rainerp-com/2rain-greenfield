@@ -732,6 +732,21 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'what work starts together with is read live each time a work plan is worked out; nothing is stored',
   },
+  'surfaces[].calendarResourceRows.body.sources[].afterRows.rowRelationId': {
+    class: 'emit',
+    reason:
+      'the list of what work waits for is read live each time a work plan is worked out; nothing is stored',
+  },
+  'surfaces[].calendarResourceRows.body.sources[].afterRows.afterRelationId': {
+    class: 'emit',
+    reason:
+      'what a row of that list names is read live each time a work plan is worked out; nothing is stored',
+  },
+  'surfaces[].calendarResourceRows.body.sources[].intoRelationId': {
+    class: 'emit',
+    reason:
+      'what work goes into is read live each time a work plan is worked out; nothing is stored',
+  },
   'surfaces[].calendarResourceRows.body.sources[].also[].relationId': {
     class: 'emit',
     reason:

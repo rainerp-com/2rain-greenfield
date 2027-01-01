@@ -53,6 +53,9 @@ const REASONS: Record<WorkNotPlanned, string> = {
     'It is not to be stretched over the end of a shift, and in the next 366 days no shift has room for all of it.',
   nobodyCan: 'There are not enough machines or people that can do it now.',
   sameTwice: 'The same machine or person is chosen twice for it.',
+  tooFewPlaces: 'It takes more places to stand afterwards than there are.',
+  placeNever:
+    'In the next 366 days no moment was found at which it can start and has a place to stand at its end.',
 };
 const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
   tooMuchWork:
@@ -63,6 +66,8 @@ const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
     'Somebody was booking while the plan was being worked out. Open the page again.',
   tooManyChoices:
     'There are too many machines and people to choose from for this much work. Choose more of them by hand, or leave out quoted work.',
+  tooManyLinks:
+    'Open work waits for other work in more than 20,000 places. Finish or archive old work, or take off some of what it waits for.',
   bookingsHidden:
     'You may not see when this is booked, so booked time would look free.',
 };
@@ -76,6 +81,8 @@ const MARKS: Record<WorkMark, string> = {
     'It is booked at the same time as something else, and there is no room for both',
   bookedOutside: 'It is also booked for a time without working hours',
   bookedAlone: 'Not all it needs are free at its booked time',
+  noPlaceAfter:
+    'No place is free for it afterwards. It has begun or is booked, so it does not wait for one',
   nobodyChosen:
     'Hours are filled in for somebody or something more, but nobody is chosen, so it is planned without',
 };
@@ -366,7 +373,34 @@ export function workPlanBody(
     const row = plan.rows.find((r) => r.recordId === id);
     return row ? row.label : '–';
   };
-  const after = (line: WorkPlanLine) =>
+  /** SHOP-PLAN-3: the time that must pass after it. */
+  const moment = ({ day, at }: { day: string; at: string }) =>
+    h(`${said(day)} ${at}`);
+  const passing = (p: NonNullable<WorkPlanLine['after']>['passes']) =>
+    !p
+      ? ''
+      : p.unsure
+        ? `<p>All its hours are used and it is not done, so nobody can tell from when ${h(planHours(p.seconds))} must pass. They are counted from now, until ${moment(p.until)}</p>`
+        : `<p>${p.done ? `Done ${moment(p.done)}, then` : 'Then'} ${h(planHours(p.seconds))} must pass, until ${moment(p.until)}</p>`;
+  const startsLate = (l: WorkPlanLine) =>
+    (l.tooLate ?? [])
+      .map(
+        (x) =>
+          `<p><strong>It must start within ${h(planHours(x.within))} after <a href="${h(href(x.recordId))}">${h(x.label)}</a>, and starts ${h(planHours(x.after))} after it</strong></p>`,
+      )
+      .join('');
+  /** SHOP-PLAN-3: beside the one that decided: how many, and that others are. */
+  const others = ({ waits, quotes }: WorkPlanLine) =>
+    (waits && waits.count > 1
+      ? `<p>The last of ${String(waits.count)} it waits for${waits.other ? ', and other work' : ''}</p>`
+      : waits?.count && waits.other
+        ? '<p>And other work</p>'
+        : '') +
+    (quotes && some(quotes)
+      ? `<p>${namesIn(quotes, href)}: not agreed yet, so it does not hold this work</p>`
+      : '');
+  const after = (line: WorkPlanLine) => waitsFor(line) + others(line);
+  const waitsFor = (line: WorkPlanLine) =>
     !line.after
       ? '–'
       : line.after.recordId !== null
@@ -374,7 +408,8 @@ export function workPlanBody(
           (line.after.end ? ` (ends ${h(line.after.end)})` : '') +
           (line.after.quoted
             ? '<p><strong>Not agreed yet</strong>: this work waits for a quote</p>'
-            : '')
+            : '') +
+          passing(line.after.passes)
         : 'Other work';
   const cell = (label: string, value: string) =>
     `<td data-label="${h(label)}">${value}</td>`;
@@ -429,6 +464,14 @@ export function workPlanBody(
       .map((s) => `<p>${s}</p>`)
       .join('');
   };
+  /** SHOP-PLAN-3: where it stands afterwards. */
+  const stays = (l: WorkPlanLine) =>
+    (l.stands?.at ?? [])
+      .map(
+        (s) =>
+          `<p>Afterwards at ${label(s.resourceId)}${s.chosen ? ' (chosen by the plan)' : ''}${s.places > 1 ? `, ${String(s.places)} places` : ''}, until ${moment(s.until)}</p>`,
+      )
+      .join('');
   const held = (l: WorkPlanLine) =>
     !l.places?.waited
       ? ''
@@ -449,7 +492,7 @@ export function workPlanBody(
             link(l) +
             l.marks.map((m) => `<p>${h(MARKS[m])}</p>`).join(''),
         ) +
-        cell(columns[1]!, h(resource(l.resourceId)) + crew(l)) +
+        cell(columns[1]!, h(resource(l.resourceId)) + crew(l) + stays(l)) +
         cell(columns[2]!, PHASES[l.phase]) +
         cell(
           columns[3]!,
@@ -459,6 +502,10 @@ export function workPlanBody(
               .map((s) => `<p>${s}</p>`)
               .join('') +
             held(l) +
+            (l.stands?.waited
+              ? '<p>It starts so that a place is free for it at its end</p>'
+              : '') +
+            startsLate(l) +
             wrote(l, 'start'),
         ) +
         cell(
@@ -500,6 +547,9 @@ export function workPlanBody(
               (w) => `${link(lines.get(w.recordId)!)} ${planHours(w.seconds)}`,
             ),
             ...(day.other ? [`Other work ${planHours(day.other)}`] : []),
+            ...(day.stands
+              ? [`Stands here: ${namesIn(day.stands, href)}`]
+              : []),
           ].join('<br>');
           return (
             `<tr data-day="${plan.days[n]!}">` +
@@ -545,6 +595,21 @@ export function workPlanBody(
             ? '1 record stands in a stage that is'
             : `${String(plan.outside.count)} records stand in stages that are`
         } not in this plan. The hours of such work are not counted.</p>`
+      : '',
+    plan.standing?.length
+      ? `<section aria-label="Still in its place"><h2>Done, and still in its place</h2><ul>${plan.standing
+          .map(
+            (s) =>
+              `<li><a href="${h(href(s.recordId))}">${h(s.label)}</a>: ${
+                s.unknown
+                  ? 'nobody wrote down in which place it stands' +
+                    (s.resourceId
+                      ? `, so the plan counts it at ${label(s.resourceId)}`
+                      : ', and none has room for it')
+                  : label(s.resourceId!)
+              }, until ${moment(s.until)}</li>`,
+          )
+          .join('')}</ul></section>`
       : '',
     unfit.length
       ? `<section aria-label="Dates that no longer fit"><h2>Written dates that no longer fit</h2><ul>${unfit

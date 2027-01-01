@@ -285,7 +285,7 @@ export function emailEngine(
     view: RequestRuntimeView,
     thing: StepThing,
     typed: StepAnswers,
-    { filled, byButton, proof }: Parameters<StepEngine['read']>[3],
+    { filled, byButton, proof, stated }: Parameters<StepEngine['read']>[3],
   ): ReturnType<StepEngine['read']> => {
     const operation = await sendsBy(view, thing);
     const { company, recordId } = thing;
@@ -522,6 +522,7 @@ export function emailEngine(
                     said.data.toFieldId ? (email.addressLabel ?? null) : null,
                     name,
                     byButton?.includes('address'),
+                    stated?.includes('address'),
                   ),
             },
             { label: 'Subject', value: said.data.subject },

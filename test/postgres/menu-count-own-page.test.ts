@@ -128,6 +128,34 @@ test('who changes company is told nothing of a page of the company before, on a 
   );
 });
 
+test('COMPANY-2: with a second company the first page, and a list of a made-up type, open in the main one for who has chosen none', async () => {
+  // Ana has opened no page of this program yet, and has two companies now.
+  const opens = async (path: string) => {
+    const { status, headers } = await fetch(app.baseUrl + path, {
+      headers: { cookie: 'northstar-demo-actor=manager' },
+      redirect: 'manual',
+    });
+    const to = new URL(headers.get('location') ?? '/', app.baseUrl);
+    return {
+      status,
+      companies: [...to.searchParams.values()].filter((one) =>
+        /^[0-9a-f-]{36}$/u.test(one),
+      ),
+    };
+  };
+  const inTheMainOne = { status: 303, companies: [COMPANY] };
+  assert.deepEqual(await opens('/'), inTheMainOne);
+  assert.deepEqual(
+    await opens(`/?surface=northstar.app:surface.${ROUND}_list`),
+    inTheMainOne,
+  );
+  const page = await fetch(app.baseUrl, {
+    headers: { cookie: 'northstar-demo-actor=manager' },
+  });
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(await page.text(), /Legal entity required/u);
+});
+
 test('a press answered in place on such a page brings the new number', async () => {
   await w.holdsOnly(w.ben, { key: OFFICE, may: all });
   const on = ownPageClicks(app.baseUrl, clicks);

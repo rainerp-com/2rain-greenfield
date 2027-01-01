@@ -128,6 +128,7 @@ const backWords = (days: number) =>
 export const farDatesKind = defineChangeKind({
   kind: 'declareFarDates',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_FAR_DATES_INVALID',
     repairable: true,

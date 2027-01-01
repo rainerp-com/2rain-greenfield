@@ -19,11 +19,21 @@ import {
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { begunForGone, runEnd } from '../../canonical-model/src/run-ends.js';
+import { canonicalize } from '@north-star/canonical-model';
+
+import { isEngineAct } from '../../canonical-model/src/prepared-acts.js';
+import { entryOfActId } from '../../canonical-model/src/step-catalog.js';
 import { askedValues } from './act-asks.js';
+import type {
+  PreparedActGateway,
+  PreparedStated,
+} from './prepared-act-gateway.js';
+import { CASH_ASK } from './workflow-answers.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { designWords } from './design-words.js';
 import {
   fieldLabel,
   linkLabel,
@@ -32,6 +42,7 @@ import {
 } from './page-labels.js';
 import { UNOPENABLE_RECORD } from './record-labels.js';
 import type {
+  StepAnswers,
   StepDone,
   StepEngine,
   StepPart,
@@ -42,6 +53,9 @@ import type {
 } from './step-engines.js';
 import type {
   FlowAnswered,
+  FlowEngineAct,
+  FlowMoved,
+  FlowLines,
   FlowNames,
   FlowProposalShown,
   FlowRecordNamed,
@@ -73,11 +87,13 @@ export const typeWords = (
 };
 /** What an act's own button says. */
 export const actLabel = (view: RequestRuntimeView, act: string): string =>
+  entryOfActId(act)?.button.label ??
   (
     parsePinnedOperationCatalog(view.projections.operation.payload).find(
       (one) => one.operationId === act,
     ) as (RegisteredOperationDefinition & { label?: string }) | undefined
-  )?.label ?? wordsOf(act);
+  )?.label ??
+  wordsOf(act);
 
 const definitionOfAct = (view: RequestRuntimeView, act: string) =>
   parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -149,6 +165,8 @@ const shown = (view: RequestRuntimeView, value: ImmutableJsonValue): string =>
         : typeof value === 'number'
           ? String(value)
           : 'not shown here';
+const NO_BOX_HERE =
+  'The act asks for something that cannot be filled in here. Do it on the page of its record. Nothing was done.';
 const ANSWERED: Readonly<Record<FlowAnswered['answer'], string>> = {
   done: 'It is done.',
   agreed: 'It was answered with yes. The workflow does it itself.',
@@ -169,6 +187,7 @@ const answeredWords = (
 
 export function workflowEngines(
   answers: WorkflowAnswers,
+  prepared: Pick<PreparedActGateway, 'asks' | 'read'>,
 ): readonly StepEngine[] {
   const named = async (
     view: RequestRuntimeView,
@@ -255,7 +274,15 @@ export function workflowEngines(
           wayOut: await named(view, found.record, found.proposal.company),
         });
       case 'refused':
+        // A payment in another currency than its account's: how much the bank shows
+        // for it has a box on the paper's own page only.
+        if (
+          found.error instanceof Error &&
+          found.error.message.startsWith('ledger.cashMovedNeeded:')
+        )
+          return refused('refused', { sentence: NO_BOX_HERE });
         throw found.error;
+      case 'engine':
       case 'review':
         return null;
     }
@@ -316,6 +343,31 @@ export function workflowEngines(
           rows: [{ label: 'The workflow says', value: text }],
         };
 
+  /** The lines of what an act makes, with what their own pages show of them. */
+  const linesOf = (
+    view: RequestRuntimeView,
+    names: FlowNames | undefined,
+    { recordTypeId, relationId, rows, more }: FlowLines,
+  ): StepPart => {
+    const words = designWords(view, recordTypeId);
+    const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))]
+      .filter((id) => id !== relationId)
+      .filter((id) => rows.some((row) => (row[id] ?? '') !== ''))
+      .filter((id) => words.shows(relationId, id) !== false);
+    return {
+      kind: 'table',
+      title: more
+        ? `Its lines: more than ${String(rows.length)}. These are the first of them.`
+        : `Its lines: ${String(rows.length)}`,
+      columns: columns.map((id) => ({ label: words.column(relationId, id) })),
+      rows: rows.map((row) =>
+        columns.map((id) => {
+          const said = standsIn(view, names, id, row[id] ?? '');
+          return typeof said === 'string' ? words.value(id, said) : said;
+        }),
+      ),
+    };
+  };
   /** What a question is about, in its review. */
   const proposalOf = async (view: RequestRuntimeView, thing: StepThing) =>
     thing.rowId && UUID.test(thing.rowId.split('.')[0]!)
@@ -350,6 +402,166 @@ export function workflowEngines(
       };
     };
 
+  /** What stands before the act itself: who asks, what it says, and what was
+   * changed since: that comes before what would be done. */
+  const before = async (
+    view: RequestRuntimeView,
+    proposal: FlowProposalShown,
+    moved: readonly FlowMoved[],
+  ): Promise<StepPart[]> => {
+    const parts: StepPart[] = [
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'What', value: actLabel(view, proposal.act) },
+          { label: 'On', value: await onWhat(view, proposal) },
+          ...askedBy(proposal),
+          {
+            label: 'Who does it',
+            value: proposal.asked
+              ? 'The workflow itself, after your yes'
+              : 'You, by your own press',
+          },
+        ],
+      },
+      ...(proposal.app ? [] : [saidOf(proposal.says)]),
+    ];
+    // STANDING-YES-1: it could have gone by itself, and why it did not.
+    const why = await answers.whyAsked(view, proposal.proposalId);
+    if (why)
+      parts.push({
+        kind: 'follows',
+        sentences: [
+          `A standing yes covers this act, and yet a person is asked: ${why}`,
+        ],
+      });
+    for (const { record, changes, names } of moved) {
+      const label = (await named(view, record, proposal.company)).label;
+      parts.push({
+        kind: 'follows',
+        sentences: [
+          `${label} was changed since this was ${proposal.app ? 'asked' : 'prepared'}.`,
+        ],
+      });
+      if (changes.length)
+        parts.push({
+          kind: 'changes',
+          rows: fields(view, record.recordTypeId, changes, names),
+        });
+    }
+    return parts;
+  };
+  /** STANDING-YES-1: the act behind a row, where an engine does it. */
+  const engineOf = async (view: RequestRuntimeView, thing: StepThing) => {
+    if (!UUID.test(thing.rowId ?? '')) return null;
+    const told = await answers.told(view, thing.rowId!);
+    if (!told || told.answered || !isEngineAct(told.shown.act)) return null;
+    const found = await answers.read(view, thing.rowId!);
+    return found?.status === 'engine' ? found : null;
+  };
+  /** What the program filled in and nobody changed, and what it had no say in. */
+  const statedBy = (
+    { app }: FlowProposalShown,
+    { stated, dropped }: PreparedStated,
+  ): StepPart[] => {
+    const who = app ? app.name : 'the workflow';
+    return [
+      ...(stated.length
+        ? [
+            {
+              kind: 'facts' as const,
+              rows: stated.map(({ label, value }) => ({
+                label: `Stated by ${who}: ${label}`,
+                value,
+              })),
+            },
+          ]
+        : []),
+      ...(dropped.length
+        ? [
+            {
+              kind: 'follows' as const,
+              sentences: dropped.map(
+                (label) =>
+                  `${who.charAt(0).toUpperCase()}${who.slice(1)} had stated another value for “${label}”. That is not filled in here, so it was left out.`,
+              ),
+            },
+          ]
+        : []),
+    ];
+  };
+  const readEngine = async (
+    view: RequestRuntimeView,
+    { answers: given, digest, moved, proposal }: FlowEngineAct,
+    typed: StepAnswers,
+    at: Parameters<StepEngine['read']>[3],
+  ): ReturnType<StepEngine['read']> => {
+    const on: StepThing = {
+      entityId: proposal.record!.recordTypeId,
+      recordId: proposal.record!.recordId,
+      company: proposal.company,
+      rowId: null,
+    };
+    const seen = await prepared.read(view, proposal.act, on, given, typed, {
+      ...at,
+      // The key it is done under, once for its whole life.
+      requestKey: proposal.proposalId,
+    });
+    if (seen.kind === 'refused' || seen.kind === 'nothing') return seen;
+    const parts = [
+      ...(await before(view, proposal, moved)),
+      ...statedBy(proposal, seen),
+      ...seen.parts,
+    ];
+    if (seen.kind === 'ask') return { ...seen, parts };
+    const agreed = canonicalize({ agreed: seen.agreed } as never);
+    return {
+      kind: 'review',
+      parts,
+      agreed: { digest, act: seen.agreed, answers: seen.answers },
+      ...(seen.money && { money: seen.money }),
+      ...(seen.proof && { proof: seen.proof }),
+      locks: null,
+      run: async (yes) => {
+        const said = await answers.press(
+          view,
+          proposal.proposalId,
+          digest,
+          (requestKey) =>
+            seen.run({
+              ...yes,
+              requestKey,
+              // The engine compares what it reads again under its own locks.
+              stillAgreed: (again) =>
+                canonicalize({ agreed: again } as never) === agreed,
+            }),
+        );
+        if (said?.status === 'pressed')
+          return {
+            ...said.done,
+            says: [
+              `Done: ${actLabel(view, proposal.act)}. The workflow goes on.`,
+              ...said.done.says,
+            ],
+          };
+        if (said?.status === 'refusedByAct')
+          return refused('refused', {
+            sentence:
+              said.refused.sentence ??
+              entryOfActId(proposal.act)?.button.refusals[
+                said.refused.reason
+              ] ??
+              'The act cannot be done now. Nothing was done.',
+          });
+        if (said?.status === 'closed') return refused('closed');
+        const stands = await standing(view, said as never);
+        return stands?.kind === 'nothing'
+          ? refused('refused', { sentence: stands.says })
+          : (stands ?? refused('changed'));
+      },
+    };
+  };
+
   /** What the act behind a row asks; `null`: something without a box here. */
   const asksOf = async (view: RequestRuntimeView, thing: StepThing) =>
     UUID.test(thing.rowId ?? '') ? answers.asks(view, thing.rowId!) : [];
@@ -361,23 +573,34 @@ export function workflowEngines(
       thing.rowId === null || (await proposalOf(view, thing)) !== null,
     did: async (view, thing) =>
       (await didOf('done')(view, thing)) ?? didOf('agreed')(view, thing),
-    asks: async (view, thing) =>
-      ((await asksOf(view, thing)) ?? []).map(({ ask }) => ask),
-    async read(view, thing, typed, { filled }) {
+    asks: async (view, thing) => {
+      const engine = await engineOf(view, thing);
+      return engine
+        ? prepared.asks(engine.proposal.act, engine.answers)
+        : ((await asksOf(view, thing)) ?? []).map(({ ask }) => ask);
+    },
+    async read(view, thing, typed, at) {
+      const { filled } = at;
+      const engine = await engineOf(view, thing);
+      if (engine) return readEngine(view, engine, typed, at);
       const asks = await asksOf(view, thing);
       if (asks === null)
         return refused('refused', {
-          sentence:
-            'The act asks for something that cannot be filled in here. Do it on the page of its record. Nothing was done.',
+          sentence: NO_BOX_HERE,
         });
       const told = asks.length ? await proposalOf(view, thing) : null;
       // It was there a moment ago: a right went away, or it was taken back.
       if (asks.length && !told) return refused('notFound');
-      const given = askedValues(
-        told ? definitionOfAct(view, told.shown.act) : undefined,
-        asks,
-        typed,
-      );
+      const account = asks.find(({ fieldId }) => fieldId === CASH_ASK);
+      const cash = account && (typed[CASH_ASK] ?? '');
+      const given =
+        filled && account && !account.choices?.some(({ id }) => id === cash)
+          ? { at: CASH_ASK, says: 'Choose the cash account it moves.' }
+          : askedValues(
+              told ? definitionOfAct(view, told.shown.act) : undefined,
+              asks.filter((one) => one !== account),
+              typed,
+            );
       if (told && (!filled || 'says' in given)) {
         const { shown: proposal } = told;
         return {
@@ -407,45 +630,20 @@ export function workflowEngines(
         };
       }
       const values = 'values' in given ? given.values : {};
-      const found = await answers.read(view, thing.rowId ?? '', values);
+      const found = await answers.read(view, thing.rowId ?? '', values, cash);
       const stop = await standing(view, found);
       if (stop || found?.status !== 'review') return stop!;
-      const { proposal, does, moved, digest } = found;
-      const parts: StepPart[] = [
-        {
-          kind: 'facts',
-          rows: [
-            { label: 'What', value: actLabel(view, proposal.act) },
-            { label: 'On', value: await onWhat(view, proposal) },
-            ...askedBy(proposal),
-            {
-              label: 'Who does it',
-              value: proposal.asked
-                ? 'The workflow itself, after your yes'
-                : 'You, by your own press',
-            },
-          ],
-        },
-        ...(proposal.app ? [] : [saidOf(proposal.says)]),
-        ...(does.warnings
-          ? [{ kind: 'follows' as const, sentences: does.warnings }]
-          : []),
-      ];
-      // What changed comes before what would be done.
-      for (const { record, changes, names } of moved) {
-        const label = (await named(view, record, proposal.company)).label;
+      const { proposal, does, moved, digest, revision } = found;
+      const parts = await before(view, proposal, moved);
+      if (does.warnings)
+        parts.push({ kind: 'follows', sentences: does.warnings });
+      if (does.figures)
         parts.push({
-          kind: 'follows',
-          sentences: [
-            `${label} was changed since this was ${proposal.app ? 'asked' : 'prepared'}.`,
-          ],
+          kind: 'table',
+          title: does.figures.title,
+          columns: does.figures.columns.map((label) => ({ label })),
+          rows: does.figures.rows,
         });
-        if (changes.length)
-          parts.push({
-            kind: 'changes',
-            rows: fields(view, record.recordTypeId, changes, names),
-          });
-      }
       if (does.changes.length)
         parts.push({
           kind: 'changes',
@@ -457,8 +655,13 @@ export function workflowEngines(
             does.names,
           ),
         });
-      if (does.worth) parts.push({ kind: 'follows', sentences: [does.worth] });
-      for (const { recordTypeId, values, links } of does.makes)
+      // The words before a move that books say it already, where there are any.
+      if (
+        does.worth &&
+        !does.warnings?.some((one) => one.includes(does.worth!))
+      )
+        parts.push({ kind: 'follows', sentences: [does.worth] });
+      for (const { recordTypeId, values, links, lines } of does.makes) {
         parts.push({
           kind: 'table',
           title: `It makes: ${typeWords(view, recordTypeId)}`,
@@ -471,12 +674,25 @@ export function workflowEngines(
               standsIn(view, does.names, id, value),
             ]),
         });
+        for (const of of lines ?? []) parts.push(linesOf(view, does.names, of));
+      }
       parts.push(...appSaid(proposal));
       return {
         kind: 'review',
         parts,
         // The act's own reading, its entry's contract and what it rests on.
         agreed: { digest },
+        ...(proposal.record &&
+          revision !== null &&
+          !proposal.asked && {
+            ordinary: {
+              operationId: proposal.act,
+              entityId: proposal.record.recordTypeId,
+              recordId: proposal.record.recordId,
+              company: proposal.company,
+              revision,
+            },
+          }),
         // The run and the proposal first, then what the act itself locks: they
         // are taken by the act's own transaction, which nobody else joins.
         locks: null,
@@ -486,6 +702,7 @@ export function workflowEngines(
             proposal.proposalId,
             digest,
             values,
+            cash,
           );
           if (
             said?.status === 'answered' &&

@@ -1,0 +1,22 @@
+{
+  "packet": "SHOP-PLAN-3",
+  "rationale": {
+    "unobserved": "The workshop and the bakery of the packet declare the optional parts of a planned-work source, the shops of SHOP-PLAN-1 and SHOP-PLAN-2 leave them out; work-plan-waits (PostgreSQL) serves both trades, and work-plan-waits and customization-work-plan-waits (unit) take every choice.",
+    "observedOutsideRelationScope": "The first-party sample projections omit the optional calendarResourceRows layout."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].afterRows.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].also[].stands.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].also[].stands.hoursFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].also[].stands.how",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].also[].stands.placesFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].intoRelationId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].passing.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].passing.sinceFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].passing.withinFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].stands.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].stands.hoursFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].stands.how",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].stands.placesFieldId.$presence"
+  ]
+}

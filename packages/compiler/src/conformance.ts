@@ -1152,13 +1152,24 @@ export function resolveLegalEntityRelationSemantics(
     packageId,
     target.entityId,
   );
-  return sourceFamily.status === 'classified' &&
-    targetFamily.status === 'classified'
-    ? resolvePinnedLegalEntityRelationSemantics(
-        sourceFamily.familyId,
-        targetFamily.familyId,
-      )
-    : null;
+  if (
+    sourceFamily.status !== 'classified' ||
+    targetFamily.status !== 'classified'
+  )
+    return null;
+  const pinned = resolvePinnedLegalEntityRelationSemantics(
+    sourceFamily.familyId,
+    targetFamily.familyId,
+  );
+  // RECORD-TREE-3: a record a company may extend, in another of its own kind.
+  // Both are of one company, or both of all: the type itself says which.
+  return pinned === null &&
+    source.entityId === target.entityId &&
+    isCustomizableRecordType(source.entityId)
+    ? sourceFamily.classification === 'entityOwned'
+      ? 'sameEntity'
+      : 'crossEntityAllowed'
+    : pinned;
 }
 
 export interface PinnedInventoryFactStorageRule {
@@ -3079,10 +3090,16 @@ export function validateModuleConformance(
     if (
       source.status !== 'classified' ||
       target.status !== 'classified' ||
-      resolvePinnedLegalEntityRelationSemantics(
-        source.familyId,
-        target.familyId,
-      ) === null
+      (sourceEntity && targetEntity && relation.ownership === 'reference'
+        ? resolveLegalEntityRelationSemantics(
+            packageRevision.package.packageId,
+            sourceEntity,
+            targetEntity,
+          )
+        : resolvePinnedLegalEntityRelationSemantics(
+            source.familyId,
+            target.familyId,
+          )) === null
     ) {
       diagnostics.push(
         inventoryModuleDiagnostic(

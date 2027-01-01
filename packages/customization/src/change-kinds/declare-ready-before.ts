@@ -297,6 +297,7 @@ const yes: readonly Choice[] = [{ value: 'yes', label: 'Yes' }];
 export const readyBeforeKind = defineChangeKind({
   kind: 'declareReadyBefore',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_READY_BEFORE_INVALID',
     repairable: true,

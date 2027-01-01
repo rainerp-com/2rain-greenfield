@@ -203,7 +203,11 @@ test('every price unit and schedule becomes a valid plan with one price, and the
     ).map((schedule) => ['day', schedule] as const),
     ['atStart', 'withTime'] as const,
   ]) {
-    const choice = rule({ unit, schedule });
+    const choice = rule({
+      unit,
+      schedule,
+      ...(unit === 'hourBlock' && { blockHours: 4 }),
+    });
     const drafted = stored(
       first.authored,
       draftPriceRule(first.authored, choice),

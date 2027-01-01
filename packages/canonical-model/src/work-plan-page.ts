@@ -13,6 +13,11 @@ export interface WorkPlanNames {
   /** Some may not be read: that there are any is all that is said. */
   readonly other: boolean;
 }
+/** A day and the time of it, such as `12:00`. */
+export interface WorkPlanMoment {
+  readonly day: string;
+  readonly at: string;
+}
 export interface WorkPlanLine {
   readonly recordId: string;
   readonly label: string;
@@ -34,7 +39,28 @@ export interface WorkPlanLine {
     readonly end: string | null;
     /** Only on agreed work that waits for a quote the reader may read. */
     readonly quoted?: true;
+    /** SHOP-PLAN-3: the time that must pass after it, and until when. */
+    readonly passes?: {
+      readonly seconds: number;
+      readonly until: WorkPlanMoment;
+      /** It is done, since then. */
+      readonly done?: WorkPlanMoment;
+      /** Its hours are used and it is not done: counted from now. */
+      readonly unsure?: true;
+    };
   } | null;
+  /** SHOP-PLAN-3, only where the plan has such links: `after` is that of all it
+   * waits for which lets it go last. How many of them the reader may read, and
+   * whether there are others. */
+  readonly waits?: { readonly count: number; readonly other: boolean };
+  /** It starts later after this work than that allows, both in seconds; only of
+   * work the reader may read. */
+  readonly tooLate?: readonly (WorkPlanName & {
+    readonly within: number;
+    readonly after: number;
+  })[];
+  /** Quotes that go into this agreed work: a quote never holds it. */
+  readonly quotes?: WorkPlanNames;
   /** PLAN-DATES-1: which day decided the start; only for work with a typed day
    * beside work before it, and for work that starts together with other work. */
   readonly begins?: WorkStart;
@@ -72,6 +98,19 @@ export interface WorkPlanLine {
     readonly missing: readonly string[];
     readonly short: number;
   };
+  /** SHOP-PLAN-3: where it stands afterwards. `missing`: not all of it has a
+   * place; `waited`: it starts later, so that there is one. */
+  readonly stands?: {
+    readonly at: readonly {
+      readonly resourceId: string;
+      readonly chosen: boolean;
+      readonly places: number;
+      readonly from: WorkPlanMoment;
+      readonly until: WorkPlanMoment;
+    }[];
+    readonly missing?: true;
+    readonly waited?: true;
+  };
   /** The dates "Use these dates" writes, as they stand now; absent where the
    * plan writes none. `fits`: those filled in are what the plan says. */
   readonly written?: {
@@ -106,6 +145,16 @@ export interface WorkPlanDay {
     readonly work: readonly WorkPlanName[];
     readonly other: boolean;
   };
+  /** SHOP-PLAN-3: what stands there on this day after its own end. */
+  readonly stands?: WorkPlanNames;
+}
+/** SHOP-PLAN-3: done work that still stands in a place. */
+export interface WorkPlanStanding extends WorkPlanName {
+  /** Null: no such place has room for it as far as the plan can tell. */
+  readonly resourceId: string | null;
+  readonly until: WorkPlanMoment;
+  /** Nothing says in which place it stands: the plan counts it in this one. */
+  readonly unknown?: true;
 }
 export interface WorkPlanName {
   readonly recordId: string;
@@ -134,6 +183,8 @@ export interface WorkPlanPage {
     | 'tooManyBookings'
     | 'bookingsHidden'
     | 'tooManyChoices'
+    /** SHOP-PLAN-3: more links between open work than are read. */
+    | 'tooManyLinks'
     | 'bookingsChanged'
     | null;
   /** How many resources without work are not listed. */
@@ -144,6 +195,9 @@ export interface WorkPlanPage {
   /** Some booked time may be the own booking of work planned here, and this
    * reader is not told so: that work can count twice, once booked and once planned. */
   readonly someBookingsHidden: boolean;
+  /** SHOP-PLAN-3: done work that still stands, as far as the reader may read
+   * it; absent where none does. */
+  readonly standing?: readonly WorkPlanStanding[];
 }
 
 /** SHOP-PLAN-2: "Use these dates": which work, of which plan. */

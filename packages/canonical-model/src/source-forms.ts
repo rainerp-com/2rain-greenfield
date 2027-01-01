@@ -10,11 +10,19 @@
  * | `talk`     | something that was said or done     | the words in order, a box  |
  * | `standing` | a thing that runs, waits or is over | groups, Stop               |
  * | `ticks`    | something that has to be done       | a list to tick off         |
+ * | `tree`     | a thing with others under it        | rows to open and close     |
  */
 import type { FormAct } from './form-acts.js';
 
-export const SOURCE_FORMS = ['talk', 'standing', 'ticks'] as const;
+/** The forms whose rows the script of a page asks for, at a door. */
+export const LIVE_FORMS = ['talk', 'standing', 'ticks'] as const;
+/** RECORD-TREE-3: and one that is answered with the page, level by level. */
+export const SOURCE_FORMS = [...LIVE_FORMS, 'tree'] as const;
 export type SourceFormKind = (typeof SOURCE_FORMS)[number];
+export const isLiveForm = (
+  value: unknown,
+): value is (typeof LIVE_FORMS)[number] =>
+  LIVE_FORMS.some((one) => one === value);
 export const isSourceForm = (value: unknown): value is SourceFormKind =>
   SOURCE_FORMS.some((one) => one === value);
 
@@ -90,7 +98,18 @@ export interface TicksForm {
   readonly note?: ColumnRef;
   readonly takes: readonly FormAct<'ticks'>[];
 }
-export type SourceForm = TalkForm | StandingForm | TicksForm;
+/**
+ * RECORD-TREE-3: rows that stand under one another. The answer says of each row
+ * how deep it stands and what opens or closes it (`RecordPartAnswer`), so that
+ * only the levels somebody opened are read.
+ */
+export interface TreeForm {
+  readonly kind: 'tree';
+  /** What a row is called; the others stand beside it. */
+  readonly name: ColumnRef;
+  readonly takes: readonly FormAct<'tree'>[];
+}
+export type SourceForm = TalkForm | StandingForm | TicksForm | TreeForm;
 
 interface FormColumn {
   readonly columnId: string;
@@ -149,5 +168,9 @@ export function sourceFormProblem(
         : within(form.state, TICK_STATES)
           ? null
           : 'is ticked off by a state that is not known';
+    case 'tree':
+      return wrong(form.name, 'text')
+        ? 'has rows in a tree without a name'
+        : null;
   }
 }

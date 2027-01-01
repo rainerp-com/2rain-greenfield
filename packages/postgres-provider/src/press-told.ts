@@ -24,6 +24,7 @@ import {
 import { companyAccountHorizon } from './open-item-detail.js';
 import { stageLabel, undoingOf } from './press-steps.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { doneByPrograms } from './standing-yes-told.js';
 
 export interface ChangedSince {
   /** The action's own label; null: the record was edited. */
@@ -259,10 +260,15 @@ export function createPressTold({
               [last.id, ...(undone ? [undone.id] : [])],
             ],
           );
+          const programs = await doneByPrograms(client, [
+            last.id,
+            ...(undone ? [undone.id] : []),
+          ]);
           const tell = (row: typeof last) => ({
             action: labels.get(row.action) ?? null,
-            you: row.human === context.principalId,
+            you: !programs.has(row.id) && row.human === context.principalId,
             who:
+              programs.get(row.id) ??
               people.find(({ principal }) => principal === row.human)?.name ??
               null,
             at: row.at.toISOString(),

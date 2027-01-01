@@ -9,6 +9,8 @@ export const ASKED_KINDS = [
   'dateFieldType',
   'exactDecimalFieldType',
   'integerFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
 ] as const;
 export type AskedKind = (typeof ASKED_KINDS)[number];
 export const askedHere = (kind: string): kind is AskedKind =>

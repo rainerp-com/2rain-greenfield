@@ -80,15 +80,33 @@ export function figuresOfRecord(options: {
       readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
       readonly hidden: ReadonlySet<string>;
     }[] = [];
+    const unasked = new Set<ProvidedFigure>();
     for (const figure of figures) {
       const may = await ask(figure.rests);
       // Its currency or unit goes with it: an amount without one is half told.
       let whole = true;
       for (const { rests } of figure.beside ?? [])
         if (rests && !(await ask(rests))) whole = false;
+      // RECORD-TREE-5: known for all records, and its engine judges who may
+      // have it: asked before anything is read, as for a list.
+      // One that cannot answer now leaves this figure unread, not the others.
+      if (may && whole && figure.judged && figure.known === 'every')
+        whole = await withoutReadSnapshot(async () =>
+          Boolean(
+            await engineSourceReader(figure.provider).mayFigure?.(
+              { view, company, pool, queryGateway: gateway },
+              figure.figureId,
+            ),
+          ),
+        ).catch(() => {
+          unasked.add(figure);
+          return true;
+        });
       if (may && whole) allowed.push({ figure, ...may });
     }
-    const every = allowed.filter(({ figure }) => figure.known !== 'shown');
+    const every = allowed.filter(
+      ({ figure }) => figure.known !== 'shown' && !unasked.has(figure),
+    );
     const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
     const remaining = () => Math.max(1, Math.floor(end - performance.now()));
     const storage = every.length

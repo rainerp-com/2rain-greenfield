@@ -52,6 +52,9 @@ export const STOCK_COUNT_COUNTING_INVARIANT = Object.freeze({
 } satisfies ModuleWriteInvariantProvider);
 
 const ITEM_ENTITY_SUFFIX = ':entity.item';
+/** The type of what lies in stock, in the application this type is of. */
+export const stockedTypeBeside = (entityId: string): string =>
+  `${entityId.split(':')[0]!}${ITEM_ENTITY_SUFFIX}`;
 const MOVEMENT_ENTITY_SUFFIX = ':entity.inventory_movement';
 const HOLD_ENTITY_SUFFIX = ':entity.reservation';
 

@@ -185,6 +185,9 @@ import {
   StaleUseError,
   useFencesTogether,
 } from './service-use-fence.js';
+import { staleWorked } from './worked-lines.js';
+import { workedCreditProblem } from './worked-credits.js';
+import { endCellNow, isEndCell } from './service-end.js';
 import { AGREED_PRICE_BINDING } from './agreed-price-fence.js';
 import { lockIssueNumbers } from './issue-locks.js';
 import {
@@ -3262,6 +3265,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           const problem = await unusedTimeProblem({ ...one, told });
           if (problem !== null) return refused(problem);
         }
+        await this.#workedCredited(
+          client,
+          request,
+          binding.item,
+          owner,
+          recordId,
+          told,
+        );
         const currency = String(
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
         );
@@ -3952,12 +3963,43 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           (binding) => binding.credit.entityId === item.entityId,
         )
       : [];
-    return readableRecordTypes(
-      view,
-      this.context.queryGateway,
-      company,
-      buttons.flatMap(unusedTimeTells),
-    );
+    return readableRecordTypes(view, this.context.queryGateway, company, [
+      ...buttons.flatMap(unusedTimeTells),
+      ...(item.credits
+        ? [item.credits.invoice.entityId, item.credits.invoice.lines.entityId]
+        : []),
+    ]);
+  }
+
+  /** TIME-PRICE-1: lines go back with what was worked out from them. */
+  async #workedCredited(
+    client: PoolClient,
+    { context, view }: Pick<IssueReviewRequest, 'context' | 'view'>,
+    item: OpenItemTypeBinding,
+    company: string,
+    creditId: string,
+    told: ReadonlySet<string>,
+  ): Promise<void> {
+    const problem =
+      item.credits &&
+      (await workedCreditProblem(
+        client,
+        {
+          storage: this.#storage.target,
+          operations: (
+            view.projections.operation.payload as { operations: unknown }
+          ).operations,
+          scope: {
+            tenantId: context.tenantId,
+            environmentId: context.environmentId,
+            company,
+          },
+        },
+        item,
+        creditId,
+        told,
+      ));
+    if (problem) return refused(problem);
   }
 
   /** CREDIT-AHEAD-1: the buttons for time not used that draft this type. */
@@ -4772,7 +4814,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       client,
       request,
       item,
-      binding.item,
+      binding,
       header.row,
       header.lineRows,
       prepared.company,
@@ -4783,6 +4825,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       const problem = await unusedTimeProblem({ ...one, told });
       if (problem !== null) return refused(problem);
     }
+    await this.#workedCredited(
+      client,
+      request,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+      told,
+    );
     // CREDIT-FREES-1: all origin keys in one order, before the books' counter.
     if (frees)
       await client.query(
@@ -4896,11 +4946,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     client: PoolClient,
     request: Execution,
     item: ItemStorage,
-    binding: OpenItemTypeBinding,
+    issue: OpenItemIssueBinding,
     header: Row,
     lines: readonly { record_id: string; revision: string }[],
     company: string,
   ): Promise<string[]> {
+    const { item: binding } = issue;
     const rows = await client.query<{
       line_id: string;
       line_revision: string;
@@ -5122,7 +5173,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // button names no stages, nor once the work it was started for was.
     const off = new Map<string, SuppliedLineProblem | null>();
     for (const row of fenced.rows) {
-      const record = row.header_fence[0] ?? row.hold;
+      // TIME-PRICE-1: what ended an amount says nothing of the record's stage.
+      const record =
+        row.header_fence.find(({ key }) => !isEndCell(key)) ?? row.hold;
       if (!record || !live.has(row.line_id)) continue;
       const key = `${record.recordId} ${row.hold ? 'held' : ''}`;
       if (!off.has(key)) {
@@ -5249,6 +5302,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           );
       }
     }
+    // TIME-PRICE-1: a line worked out from the others is what they make now,
+    // and none of them is missing.
+    if (!said.first) {
+      const moved = await staleWorked(
+        totalScope,
+        issue,
+        String(header.record_id),
+        fenced.rows.flatMap((row) =>
+          row.header_fence.filter(({ key }) => !isEndCell(key)).slice(0, 1),
+        ),
+      );
+      if (moved) throw refusedInWords('openItem.lineSourceChanged', moved);
+    }
     for (const { row, bill } of await this.#billedOnAnother(
       client,
       request,
@@ -5369,6 +5435,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     cell: Pick<SuppliedHeaderCell, 'entityId' | 'recordId' | 'key'>,
   ): Promise<string | null | undefined> {
+    // TIME-PRICE-1: what ended an amount that repeats is no field of a record.
+    const ended = await endCellNow(
+      client,
+      this.#storage.target,
+      [request.context.tenantId, request.context.environmentId],
+      cell,
+    );
+    if (ended) return ended.value;
     const entity = this.#storage.entity(cell.entityId);
     const column =
       cell.key === '$company'

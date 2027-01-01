@@ -51,6 +51,7 @@ import type {
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
+import { endCellsNow, isEndCell } from './service-end.js';
 import { asRuntime } from './record-facts.js';
 import {
   billedMinor,
@@ -336,7 +337,7 @@ async function asDrafted(
       const of = asked.get(entityId) ?? { ids: [], keys: new Set<string>() };
       asked.set(entityId, of);
       of.ids.push(recordId);
-      if (key !== undefined) of.keys.add(key);
+      if (key !== undefined && !isEndCell(key)) of.keys.add(key);
     }
   const now = new Map<string, Awaited<ReturnType<typeof storedNow>>>();
   for (const [entityId, { ids, keys }] of asked)
@@ -344,6 +345,13 @@ async function asDrafted(
       entityId,
       await storedNow(client, view, storage, entityId, ids, [...keys]),
     );
+  // TIME-PRICE-1: what ended an amount that repeats is no field of a record.
+  const endedNow = await endCellsNow(
+    client,
+    storage,
+    [view.tenantId, view.environmentId],
+    drafted.flatMap((row) => row.header_fence ?? []),
+  );
   // Goods that came back since: Issue refuses the line, and a press drafts it
   // again for what is still out.
   const moved = new Set<string>();
@@ -371,7 +379,9 @@ async function asDrafted(
       }) &&
       (row.header_fence ?? []).every(
         ({ entityId, recordId, key, value }) =>
-          now.get(entityId)?.get(recordId)?.cells.get(key) === value,
+          (isEndCell(key)
+            ? endedNow({ entityId, recordId, key })
+            : now.get(entityId)?.get(recordId)?.cells.get(key)) === value,
       );
     return { ...row, on: (same && on.get(row.line_id)) || null };
   });

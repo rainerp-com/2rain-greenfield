@@ -907,6 +907,13 @@ function normalizeParsed(
           compareCodeUnits(left.ruleId, right.ruleId),
         ),
       }),
+    // ASKED-SHORT-1: the same.
+    ...(authored.languageVersion === 'v6' &&
+      authored.askedShort && {
+        askedShort: [...authored.askedShort].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     // BILL-FIRST-1: the same.
     ...(authored.languageVersion === 'v6' &&
       authored.stockBack && {

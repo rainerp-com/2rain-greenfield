@@ -1852,6 +1852,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           'north_star_internal.ai_refuse_policy_write':
             'asks is_program beside it',
           'north_star_internal.ai_requester_is_the_person': `${its}; a program asks for no approval before slice 2`,
+          'north_star_internal.file_text_askers':
+            'an AI employee needs the right to files of the person it works for too; a program is held to its own role',
           'north_star_internal.is_not_a_person': 'the one question itself',
           'north_star_internal.labour_rates_readable': role,
           'north_star_internal.ledger_grant_immutable': `${its}; the row it guards is refused to a program and its login`,
@@ -1861,6 +1863,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           'north_star_internal.standing_never_a_person':
             'asks is_program beside it',
           'north_star_internal.standing_requester_is_the_holder': `${run}; a program asks for no approval before slice 2`,
+          'north_star_internal.standing_yes_kept':
+            'holds a robot’s answer to its count; an app answers nothing',
           'north_star_internal.tax_granted': role,
           'north_star_internal.time_entries_read': role,
           'north_star_internal.time_spans_of': role,

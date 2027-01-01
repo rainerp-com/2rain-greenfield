@@ -367,8 +367,11 @@ export function askedSourceReport(
             ({ columnId, known, value }) =>
               known !== 'shown' &&
               value.kind !== 'page' &&
-              // A row that is the record opens it: no column says it again.
-              !(source.rowOf && columnId === source.standsFor?.columnId),
+              // A row that is the record opens it: no column says it again,
+              // unless the rows are kept to a tree by it.
+              (!source.rowOf ||
+                columnId !== source.standsFor?.columnId ||
+                columnId === taking.under?.columnId),
           ),
         }
       : only(source, choices, takingColumns(taking, conditionColumns)),

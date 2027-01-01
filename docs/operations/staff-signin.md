@@ -55,7 +55,7 @@ Without `reversals` nothing reverses a journal by itself: the books then cannot 
 
 **Opening stock in the books.** What a business already had on the shelf when its books start comes in with a stock count of the type "Opening inventory", at a cost a person states, against opening balances. It is closed until the installer opens it the same way, under the name `openingStock`; until then such a count is an ordinary one.
 
-`STAFF_ERP_CHAT` puts the assistant's panel on the signed-in pages: `off` (the default) leaves it out; `on` needs the same key. It reads as the person who asks, changes nothing before that person presses Yes, and forgets the conversation when they sign out. What people write there **and the records it reads for them** go to the AI provider, so switch it on only for a company that agreed to that in writing.
+`STAFF_ERP_CHAT` puts the assistant's panel on the signed-in pages: `off` (the default) leaves it out; `on` needs the same key. It reads and searches as the person who asks, changes nothing before that person presses Yes, and forgets the conversation when they sign out. What people write there **and the records it reads for them, with the words it finds in their files,** go to the AI provider, so switch it on only for a company that agreed to that in writing.
 
 **The monthly limit.** Neither setting is enough by itself: until the installer sets a limit for the company, no call is made and the page says so. Run `corepack pnpm --filter @north-star/api staff assistant-limit` with the realm settings, `STAFF_INSTALLER_DATABASE_URL`, `STAFF_ASSISTANT_LIMIT_RULING` (who decided, and when) and, for another figure than 50 US dollars, `STAFF_ASSISTANT_MONTHLY_LIMIT_USD`. `0` closes the assistant again at once. Each call is counted in the database before it is made, at the most it can cost, and corrected to what it did cost. A call whose answer was lost, or that somebody stopped, keeps counting in full. A month is a UTC month. Prices are the list prices this version knows; with a `NORTH_STAR_CUSTOMIZE_MODEL` it has no price for, the ERP refuses to start.
 
@@ -178,6 +178,24 @@ Run it with the realm settings and `STAFF_INSTALLER_DATABASE_URL`, outside the i
 
 It prints what it opened, the database login that did it, and everything that is open afterwards. **The ruling is typed, not verified:** anybody with the installer's login can type one. Each opening and closing stays on record with its login and time.
 
+**What the owner of this product said yes to, and an installer gives a customer by its word** (each stays closed until it is given):
+
+| Word | What it opens | Whose yes, and when |
+|---|---|---|
+| `setCalendar` | The button "Set the time zone and the start of the day", for an owner of the business alone | the owner, 31 December 2026 |
+| `moreFiles` | Files of Word, Excel, text and CSV; up to 100 MB a file and 2 GiB a company. Only where the server has that room: see `staff file-room` | the owner, 31 December 2026 |
+| `declareEnginePart` | An owner adds our ready parts to a page and takes them off: Books, Bank, Stock in the books, Fixed assets, Income and costs over time, Between own companies, with the buttons they had on that day. A seventh part, and a part that got a new button since, stay closed by themselves | the owner, 31 December 2026 |
+| `fitIn` | The button "Fit in": one piece of work into something that goes out already. See below | the owner, 31 December 2026 |
+| `bookNewTimes` | The button "Book the new times": what goes along is booked for the time that its plan needs. See below | the owner, 31 December 2026 |
+| `planDay` | The button "Plan a day": up to 40 pieces of work into what goes out on one day. See below | the owner, 31 December 2026 |
+| `openPapersHome` | Whoever may bring old open papers into a company also sees which currency that company keeps its books in. The page that gives one yes to several lists stays shut | the owner, 31 December 2026 |
+
+```bash
+corepack pnpm --filter @north-star/api staff open-kinds --ruling "owner, 31 December 2026" setCalendar moreFiles openPapersHome
+```
+
+**The three buttons for trips** appear on Customize only in a company whose application already has a work plan at a place and, for the first two, a set of bookings whose times can be changed together. Making those two is not open in the real sign-in yet, so opening the words for any other company shows nothing. Each button shows the old and the new plan first and writes after a person's yes; nobody is told by itself. The right "Change times of (the set)" is in the owner's seat and in no role until the company ticks it in one.
+
 Closing a kind also stops changes of that kind that are waiting for a decision, or approved and not live yet. A go-live that has already passed its check still completes. Storage that was prepared for a waiting change stays reserved, and blocks other storage reviews, until its author withdraws it or it runs out after 23 hours. Opening the kind again lets an approval that has not run out go live without a new signature.
 
 ## The public site (`staff site`), closed
@@ -217,6 +235,17 @@ The contact origin serves a single issued PDF. Set `CONTACT_ORIGIN` to its fixed
 `staff file-room` shows how much this company keeps in files, how much it may keep, and the same for the whole server; it warns from 80 % on. Say first what the whole server may keep: `staff file-room --server-gib 900 --ruling "<whose yes, and when>"`. Take less than the disk has free, for copies need room too. Until more files are opened for a company, it has 100 MiB, whatever the server may keep. Once they are opened, it has 2 GiB until the number of the server is said, and 100 GiB after it. One company gets more, or less, with `--gib`. No restart is needed. After one company was put back alone from a copy, run the command once: it counts anew.
 
 One file may have 100 MiB. ClamAV needs four lines for that in its `clamd.conf`: `StreamMaxLength 100M`, `MaxFileSize 100M`, `MaxScanSize 600M` (what a packed file may hold) and `AlertExceedsMax yes`. The last one matters most: without it ClamAV leaves out what is over its limits, or takes too long, and still calls the file clean. Our scanner service tries that once with a harmless file. If ClamAV calls it clean, the service says so in its log and no file is taken until the line is there. Over `StreamMaxLength` a file is refused with "Document scanning is unavailable". If a proxy stands before the ERP or the contact service, let it pass bodies of 100 MiB and wait 130 seconds.
+
+## Words in files (`staff files`)
+
+By the owner's yes of 31 December 2026 a search finds a record by the words in its files. Nothing is read until the installer sets it up; then every file is read, the old ones too, in the background and on this server. Somebody finds a file only if they may open it on that record. Where a company uses the assistant and it searches, the few words around a hit go to that company's AI provider, as the records it reads do: tell the company before you start this.
+
+1. Give the login `north_star_file_reader` a password of its own, or whatever this server signs its other service logins in with. It takes the next file, reads its bytes and hands in its words, and can do nothing else.
+2. Give the process its own operating-system account, for it opens files that people sent. `staff services` refuses to start it beside the staff worker. The account is not root. In the unit of the service set `MemoryMax=4G`, `MemorySwapMax=0`, `TasksMax=400`, `OOMPolicy=continue` (without it systemd stops the whole reader when one of its processes runs out of memory) and, on Ubuntu 23.10 and later, `AppArmorProfile=erp-code-room`. Load that profile first ([step 4](code-room.md)): with one that is not loaded the service does not start. Where no pictures are read, leave that line out. The words of files are read without these too; the reading of pictures needs all of them.
+3. In that account set `NORTH_STAR_FILE_TEXT=on`, `NORTH_STAR_FILE_TEXT_DATABASE_URL` with that login, and `STAFF_SERVICES=files`, and run `corepack pnpm --filter @north-star/api staff services`; or run `staff files` by itself. It needs no setting of the realm and no other login. With one of the two missing, or another login, it does not start and says which.
+4. It writes `STAFF_FILE_READER_STARTED`. `FILE_TEXT_READER_FAILED` means that a look did not work, mostly because the database could not be reached; it tries again by itself.
+
+To stop reading, stop the service or set `NORTH_STAR_FILE_TEXT=off`. New files then wait. Words that were read stay and are still found; they go when their file is erased. Scans and photos: see [Reading the words on scans and photos](read-pictures.md).
 
 Programs that a company writes run in a service of their own, `staff room`, under an account of its own: [the room where a company's programs run](code-room.md).
 

@@ -18,7 +18,12 @@ import {
   managerIsOwner,
   openDailyStock,
 } from '../helpers/daily-stock-world.js';
-import { lotButtons, lotPress } from '../helpers/lot-press.js';
+import {
+  lotButtons,
+  lotPress,
+  lotSetup,
+  itemPage,
+} from '../helpers/lot-press.js';
 import {
   MANAGER,
   NS,
@@ -68,8 +73,8 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
           await day(20),
           await day(80),
         ] as [string, string, string];
-        const at = (item?: string) =>
-          `${w.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: COMPANY, ...(item && { item }) }).toString()}`;
+        const at = (item: string) => `${w.app.baseUrl}${itemPage(item)}`;
+        const setup = lotSetup(w.app.baseUrl);
         const open = async (url: string, cookie = MANAGER.headers.cookie) => {
           const response = await fetch(url, { headers: { cookie } });
           return { status: response.status, html: await response.text() };
@@ -136,8 +141,11 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
         await t.test(
           'closed: no page, no date, and the lots are offered as before',
           async () => {
-            assert.equal((await open(at())).status, 403);
-            assert.equal((await press(at(flour), { act: 'on' })).status, 403);
+            assert.equal((await setup.turn(flour, true)).given, false);
+            assert.doesNotMatch(
+              (await open(at(flour))).html,
+              /numbers:source\.lots/u,
+            );
             assert.deepEqual(await boxes('7'), [
               ['X', ''],
               ['Y', ''],
@@ -155,7 +163,7 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
               (await lot(flour, { act: 'date', lot: 'X', expires: soon })).html,
               /have no expiry date in any company of yours/u,
             );
-            assert.equal((await press(at(flour), { act: 'on' })).status, 303);
+            assert.equal((await setup.turn(flour, true)).given, true);
             for (const [name, expires] of [
               ['X', soon],
               ['Y', later],
@@ -178,6 +186,23 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
               ['Y', '8'],
               ['Z', ''],
             ]);
+          },
+        );
+
+        await t.test(
+          'nobody but an owner is offered whether an item has dates',
+          async () => {
+            // An owner's own hand alone: nobody else finds the button, and a
+            // form of theirs changes nothing.
+            const buyer = 'northstar-demo-actor=buyer';
+            const button = /Expiry dates for its lots/u;
+            assert.match((await open(at(flour))).html, button);
+            const theirs = await open(at(flour), buyer);
+            assert.equal(theirs.status, 200);
+            assert.doesNotMatch(theirs.html, button);
+            const other = lotSetup(w.app.baseUrl, buyer);
+            assert.equal((await other.turn(flour, false)).given, false);
+            assert.equal((await other.rule('refuse')).given, false);
           },
         );
 
@@ -338,7 +363,7 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
               [['W', '2']],
               new Date(Date.now() - 5 * 86_400_000).toISOString(),
             );
-            assert.equal((await press(at(milk), { act: 'on' })).status, 303);
+            assert.equal((await setup.turn(milk, true)).given, true);
             assert.equal(
               (
                 await lot(milk, {
@@ -392,14 +417,28 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
         await t.test(
           'off again: everything is as before, and the dates are kept',
           async () => {
-            assert.equal((await press(at(flour), { act: 'off' })).status, 303);
+            assert.equal((await setup.turn(flour, false)).given, true);
             const confirm = await takes([['X', '1']]);
             assert.equal((await confirm()).outcome, 'succeeded');
             assert.deepEqual(
               (await boxes('3')).map(([lot]) => lot),
               ['X', 'Y', 'Z'],
             );
-            assert.equal((await press(at(flour), { act: 'on' })).status, 303);
+            // Who entered a day and who let an expired lot go stays to be read.
+            const off = (await open(at(flour))).html;
+            assert.doesNotMatch(
+              off,
+              /data-known="northstar\.numbers:source\.lots"/u,
+            );
+            assert.match(
+              off,
+              /data-known="northstar\.numbers:source\.lot_days"/u,
+            );
+            assert.match(
+              off,
+              /data-known="northstar\.numbers:source\.expired_allowed"/u,
+            );
+            assert.equal((await setup.turn(flour, true)).given, true);
             assert.deepEqual(
               (await boxes('3')).map(([lot]) => lot),
               ['Y', 'Z', 'X'],

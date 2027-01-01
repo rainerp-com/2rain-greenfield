@@ -3650,6 +3650,25 @@ test('an entry picks the only authorized company, else the last one chosen; a re
   );
   assert.deepEqual(choose([first, second]), { selected: null, invalid: false });
   assert.deepEqual(choose([]), { selected: null, invalid: false });
+  // COMPANY-2: a page opened to be read has one to fall back on. What the
+  // person chose last goes before it, and one that is not offered is no choice.
+  const read = (
+    offered: readonly string[],
+    fallback: string,
+    preference?: string,
+    mayDefault = true,
+  ) =>
+    entryCompanyChoice({
+      offered,
+      explicit: [],
+      preference,
+      mayDefault,
+      fallback,
+    }).selected;
+  assert.equal(read([first, second], second), second);
+  assert.equal(read([first, second], second, first), first);
+  assert.equal(read([first, second], 'elsewhere'), null);
+  assert.equal(read([first, second], second, undefined, false), null);
   // A surface that may not default (an existing document) picks nothing.
   assert.deepEqual(choose([first], [], first, false), {
     selected: null,

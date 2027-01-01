@@ -76,6 +76,10 @@ import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { programAppEngines } from './program-app-acts.js';
 import { appUndoEngine } from './program-app-did.js';
+import { standingActs } from '../../canonical-model/src/standing-acts.js';
+import type { StandingYesHost } from './standing-yes.js';
+import { standingYesEngines } from './standing-yes-engines.js';
+import type { SignableActs } from './standing-yes-terms.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { answerAskEngine, personAsks } from './person-asks.js';
 import { sendEngine } from './send-step.js';
@@ -125,6 +129,10 @@ import { takeOverEngine } from './expected-plans.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './work-log-source-read.js';
+import './asked-short-read.js';
+import { askedShortKeeper, type AskedShortKeeper } from './asked-short.js';
+import { hearingShort } from '../../runtime/src/asked-short.js';
+import { insideRecordWrite } from './record-writer-transaction.js';
 import { noBillYetEngines } from './no-bill-yet-action.js';
 import './no-bill-yet-read.js';
 import './repeat-months-read.js';
@@ -132,6 +140,7 @@ import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordStaysRead } from './record-tree-stays-read.js';
+import { recordTreeLevels } from './record-tree-level.js';
 import {
   carryInEngine,
   issueEngine,
@@ -163,9 +172,11 @@ import { customerAccessEngine } from './customer-access-action.js';
 import { documentMarkEngine } from './document-mark-action.js';
 import { documentSendReader } from './document-send.js';
 import { clockInNamedEngine } from './clock-named-action.js';
-import { lotEngine } from './lot-expiry-action.js';
+import { lotEngine, lotSetupEngines } from './lot-expiry-action.js';
+import { goodsOddEngines } from './goods-odd-action.js';
 import { stockHoldEngines } from './stock-hold-action.js';
-import { lotExpiryScreens } from './lot-expiry-screens.js';
+import { dailyStockScreens } from './daily-stock-screens.js';
+import { pickSourceEngine } from './pick-source-action.js';
 import { fillLinesEngine } from './line-fill-action.js';
 import { copyRecordEngine } from './record-copy-action.js';
 import { changeLinkEngine } from './link-change-action.js';
@@ -210,6 +221,8 @@ import { wearEngine } from './wear-step.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
+import type { FileLists } from './file-import-lists.js';
+import { createReadySetGateway, type FilePages } from './ready-set-run.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
 import { onlinePaymentBooking } from './online-payment-book.js';
@@ -224,13 +237,14 @@ import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
 import { assistantActs, assistantStands } from './assistant-acts.js';
+import { preparedOffers } from '../../canonical-model/src/prepared-acts.js';
+import { preparedActGateway } from './prepared-act-gateway.js';
 import { journalRepeatEngine } from './journal-repeat-step.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { postJournalEngine } from './journal-post-step.js';
 import { oldBooksEngine } from './old-books-step.js';
 import { openingBalancesEngine } from './opening-balances-step.js';
 import { putAccountEngine } from './account-put-step.js';
-import { createReadySetGateway } from './ready-set-run.js';
 import { taxReturnEngines } from './tax-return-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
@@ -383,6 +397,9 @@ export function composeServingGateways(
     readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
     readonly approvalPool?: pg.Pool;
     readonly localDemoIdentity?: true;
+    /** The pages of "Records from a file" of a release, as their lists offer
+     * them (`fileImportPages`). */
+    readonly filePages?: FilePages;
     readonly monotonicMilliseconds?: () => number;
     readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
     readonly reportClock?: () => Date;
@@ -669,6 +686,8 @@ export function composeServingGateways(
     );
     let queries: CompanyQueryDesign | undefined;
     let acts: ReturnType<typeof assistantStands> | undefined;
+    let preparing: ReturnType<typeof preparedOffers> | undefined;
+    let signable: SignableActs | undefined;
     const money = new Map<string, readonly NamedOwnMoney[]>();
     return Object.freeze({
       /** CODE-READ-1: walked once for a release, when somebody first asks. */
@@ -677,6 +696,19 @@ export function composeServingGateways(
       /** SAY-ENTRY-1: the same, for the acts the assistant may do. */
       assistantStands: () =>
         (acts ??= assistantStands(openAccounts().definition)),
+      /** STANDING-YES-1: and those a workflow may prepare. */
+      preparedOffers: () =>
+        (preparing ??= preparedOffers(openAccounts().definition)),
+      /** STANDING-YES-1: what an owner may sign for, and on what each right is. */
+      standingActs: () =>
+        (signable ??= {
+          acts: standingActs(openAccounts().definition),
+          resources: new Map(
+            releasePolicyBindings(release.normalizedDefinitionBytes, false).map(
+              ({ permissionId, resourceId }) => [permissionId, resourceId],
+            ),
+          ),
+        }),
       /** AI-BASE-1: worked out for a type once, when somebody first asks. */
       ownMoney: (entityId: string): readonly NamedOwnMoney[] => {
         const known = money.get(entityId);
@@ -765,10 +797,13 @@ export function composeServingGateways(
   const queryGateway = new ReleaseRoutingQueryGateway(servingFor, policy);
   routed.queryGateway = queryGateway;
   servingFor.publish(serving.releaseId, buildServing(serving, bootPolicy));
+  // ASKED-SHORT-1: what a press asked for and was not to be had.
+  const askedShort = askedShortKeeper(runtimePool, () => queryGateway);
   const operationGateway = new ReleaseRoutingOperationGateway(
     servingFor,
     policy,
     operationMediation,
+    askedShort,
   );
   operationGateway.guessesFrom(firstGuess({ operationGateway, queryGateway }));
   const approvals = new PostgresMoveApprovalService(
@@ -811,7 +846,8 @@ export function composeServingGateways(
   /**
    * LOOSE-ENDS-271: whether a record that is still to be made would be one
    * this person may see, where their role sees only its own: it names them in
-   * the same link, or, for a line, belongs to a record of theirs.
+   * the same link, stands in a place of theirs where that passes down, or, for
+   * a line, belongs to a record of theirs.
    */
   const makesOwn = async (
     view: RequestRuntimeView,
@@ -846,11 +882,26 @@ export function composeServingGateways(
       read.queryId,
       companyId ? [companyId] : [],
     );
-    return (
-      !start ||
-      (start.recordId !== null &&
-        start.relationIds.every((id) => links[id] === start.recordId))
-    );
+    if (!start) return true;
+    if (start.recordId === null) return false;
+    for (const rule of start.rules) {
+      if (rule.relationId && links[rule.relationId] === start.recordId)
+        continue;
+      let theirs = false;
+      for (const { relationId, from } of rule.tree?.links ?? []) {
+        const place = from === entityId ? links[relationId] : undefined;
+        theirs ||=
+          typeof place === 'string' &&
+          (await operationGateway.placeIsOwn(
+            view as Parameters<typeof operationGateway.placeIsOwn>[0],
+            rule,
+            relationId,
+            place,
+          ));
+      }
+      if (!theirs) return false;
+    }
+    return true;
   };
   const recordApprovals: RecordApprovalGateway = {
     async submit(view, operationId, input, companyId, describe) {
@@ -1299,6 +1350,13 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // RECORD-TREE-3: what stands under a record, a level at a time.
+  const recordTrees = recordTreeLevels({
+    pool: runtimePool,
+    queryGateway,
+    policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+  });
   // SCAN-1: which record a barcode, a QR code or a tag belongs to.
   const recordCodes: RecordCodesGateway = createRecordCodesGateway({
     pool: runtimePool,
@@ -1307,6 +1365,8 @@ export function composeServingGateways(
   });
   // IMPORT-FILE-1: a list takes a file of records. The key binds what a person
   // was shown to what they confirm; each host has its own.
+  /** BOOKS-START-1: its lists, once jobs are open here. */
+  let fileLists: FileLists | null = null;
   let filesOfButtons: StepFiles | null = null;
   const fileImports = (
     key: Buffer,
@@ -1330,6 +1390,7 @@ export function composeServingGateways(
           (await servingFor(releaseId)).storageTarget,
       },
     );
+    fileLists ??= gateway.lists;
     if (gateway.jobs) filesOfButtons = gateway.jobs;
     return gateway;
   };
@@ -1409,7 +1470,13 @@ export function composeServingGateways(
     gateway: queryGateway,
     policy: (await servingFor(releaseId)).policy,
   });
+  const preparedActs = preparedActGateway({
+    offers: async (releaseId) => (await servingFor(releaseId)).preparedOffers(),
+    engines: () => engines,
+    operationGateway,
+  });
   const workflowAnswers = createWorkflowAnswers({
+    engineActs: preparedActs,
     pool: runtimePool,
     operations: operationGateway,
     mediation: operationMediation,
@@ -1448,7 +1515,7 @@ export function composeServingGateways(
     : null;
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
-  const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
+  const expiringLots = dailyStockScreens(runtimePool, queryGateway);
   const marking = {
     ...acting,
     companyCivilDays,
@@ -1510,7 +1577,7 @@ export function composeServingGateways(
       landing: (view, documents) =>
         recordMerges.landing(view as never, documents),
     }),
-    ...workflowEngines(workflowAnswers),
+    ...workflowEngines(workflowAnswers, preparedActs),
     ...workflowClockEngines(workflowClocks),
     answerAskEngine(runtimePool, queryGateway),
     // AI-SEND-1: the local demo only, as the list the messages stand in.
@@ -1518,12 +1585,20 @@ export function composeServingGateways(
       ? [sendEngine({ pool: runtimePool, queryGateway, actorIssuer })]
       : []),
     ...programAppEngines({ pool: runtimePool }),
+    ...standingYesEngines({
+      pool: runtimePool,
+      signable: async (releaseId) =>
+        (await servingFor(releaseId)).standingActs(),
+    }),
     appUndoEngine({ ...acting, pool: runtimePool, queryGateway }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),
     lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
+    ...lotSetupEngines({ lots: expiringLots, queryGateway }),
+    pickSourceEngine({ stock: expiringLots }),
     ...stockHoldEngines({ pool: runtimePool, queryGateway }),
+    ...goodsOddEngines({ ...acting, pool: runtimePool, queryGateway }),
     customerAccessEngine(documents),
     documentMarkEngine('markSent', marking),
     documentMarkEngine('takeBackSent', marking),
@@ -1750,6 +1825,8 @@ export function composeServingGateways(
     engines,
     queryGateway,
     rowsOfSource: sourceLists.rowsOfRecord,
+    lists: () => fileLists,
+    ...(options.filePages && { filePages: options.filePages }),
     definition: async (releaseId) =>
       (await servingFor(releaseId)).openItems()
         .definition as VersionedNormalizedApplicationPackage,
@@ -1757,6 +1834,15 @@ export function composeServingGateways(
   return {
     readySets,
     workflowAnswers,
+    // STANDING-YES-1: the same pool, so that an act and its yes are one transaction.
+    standingYesHost: {
+      pool: runtimePool,
+      operationGateway,
+      operationMediation,
+      policy: new PostgresCurrentPolicyGateway(runtimePool, []),
+      signable: async (releaseId: string) =>
+        (await servingFor(releaseId)).standingActs(),
+    } satisfies StandingYesHost,
     repeats,
     // SAY-ENTRY-1: the local demo only, until its own opening is agreed.
     assistantActs: options.localDemoIdentity
@@ -1783,6 +1869,7 @@ export function composeServingGateways(
     ownResult,
     recordChanges,
     recordStays,
+    recordTrees,
     recordCodes,
     readyBefore,
     fileImports,
@@ -1792,6 +1879,7 @@ export function composeServingGateways(
       policy,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
     }),
+    askedShort,
     papers,
     pressTold,
     recordMerges,
@@ -1840,6 +1928,8 @@ interface ReleaseServing {
   readonly openItems: () => OpenAccountsRelease;
   readonly companyQueries: () => CompanyQueryDesign;
   readonly assistantStands: () => ReturnType<typeof assistantStands>;
+  readonly preparedOffers: () => ReturnType<typeof preparedOffers>;
+  readonly standingActs: () => SignableActs;
   readonly ownMoney: (entityId: string) => readonly NamedOwnMoney[];
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */
@@ -2255,6 +2345,7 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     route: RouteServing,
     policy: PostgresCurrentPolicyGateway,
     mediation: SemanticOperationMediationAuthority,
+    private readonly askedShort?: AskedShortKeeper,
   ) {
     super(policy, undefined, mediation);
     this.#route = route;
@@ -2314,6 +2405,13 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['mayTouchRecord']>
   ): ReturnType<SemanticOperationGateway['mayTouchRecord']> {
     return (await this.#gateway(args[0])).mayTouchRecord(...args);
+  }
+
+  // RECORD-TREE-6: whether a place is theirs, routed the same way.
+  override async placeIsOwn(
+    ...args: Parameters<SemanticOperationGateway['placeIsOwn']>
+  ): ReturnType<SemanticOperationGateway['placeIsOwn']> {
+    return (await this.#gateway(args[0])).placeIsOwn(...args);
   }
 
   // BOOKING-EDGES-1: what a move warns of, routed the same way.
@@ -2557,7 +2655,7 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     // read may be loading it, and the turn must not wait on that load.
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() =>
-      this.#naming(args[0], gateway.invoke(...args)),
+      this.#naming(args[0], () => gateway.invoke(...args), args[1]),
     );
   }
 
@@ -2567,14 +2665,29 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ): ReturnType<SemanticOperationGateway['invokeTogether']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() =>
-      this.#naming(args[0], gateway.invokeTogether(...args)),
+      this.#naming(args[0], () => gateway.invokeTogether(...args)),
     );
   }
 
   /** BOOKED-NUMBER-1: a booked number's refusal says which booking keeps it. */
-  async #naming<T>(view: unknown, pressed: Promise<T>): Promise<T> {
+  async #naming<T>(
+    view: unknown,
+    press: () => Promise<T>,
+    asked?: unknown,
+  ): Promise<T> {
+    const input = isRecord(asked) && isRecord(asked.input) ? asked.input : {};
     try {
-      return await pressed;
+      // ASKED-SHORT-1: kept once the press is undone, and never waited for. A
+      // step of a larger press is that press's to tell; a trial asks nothing.
+      return await (this.askedShort && !insideRecordWrite()
+        ? hearingShort(press, (asks) => {
+            this.askedShort!.keep(
+              view as RequestRuntimeView,
+              asks,
+              typeof input.recordId === 'string' ? input.recordId : undefined,
+            );
+          })
+        : press());
     } catch (error) {
       const releaseId = viewReleaseId(view);
       if (!releaseId) throw error;

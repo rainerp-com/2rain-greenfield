@@ -30,6 +30,7 @@ import {
   SHARED_LIST_QUERY_VERSION,
   type SharedListLinkedFilter,
   type SharedListQueryRequest,
+  type SharedListTreeScope,
   type SharedListViewCount,
   type SharedListViewerFilter,
   type SharedListCoverage,
@@ -67,6 +68,8 @@ export interface DeclaredListState {
   /** PAGES-1: only rows with this value in a column the list shows. */
   readonly holds?: readonly HeldValue[] | undefined;
   readonly referenceScope?: SharedListQueryRequest['referenceScope'];
+  /** RECORD-TREE-3: only what stands under one record of a tree. */
+  readonly treeScope?: SharedListTreeScope | undefined;
   readonly includeArchived: boolean;
   readonly page: number;
   readonly search: string;
@@ -224,6 +227,7 @@ export function readDeclaredListState(
     )
       ? { relationId, recordId }
       : undefined;
+  const treeScope = list.source ? undefined : treeScopeOf(url);
   // Rows of an engine are no records of the list; there it narrows nothing.
   const only = list.source ? [] : onlyRecords(url.searchParams);
   const holds = list.source
@@ -243,6 +247,7 @@ export function readDeclaredListState(
       ? { typing }
       : {}),
     ...(referenceScope ? { referenceScope } : {}),
+    ...(treeScope ? { treeScope } : {}),
     includeArchived: url.searchParams.get('archived') === 'yes',
     page:
       Number.isSafeInteger(page) && page >= 1 && page <= 1_000_000 ? page : 1,
@@ -263,6 +268,38 @@ export function readDeclaredListState(
     sortIsExplicit: requestedSort !== undefined,
     viewId,
   });
+}
+
+const TREE_SCOPE = {
+  treeId: 'tree',
+  queryId: 'treeOf',
+  recordId: 'treeRecord',
+  relationId: 'treeBy',
+} as const;
+/** RECORD-TREE-3: the address of a list that is kept to what stands under one
+ * record of a tree. Who may read what is asked where the list is read. */
+export const treeScopeParameters = (
+  scope: SharedListTreeScope,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries(TREE_SCOPE).flatMap(([key, name]) => {
+      const value = scope[key as keyof typeof TREE_SCOPE];
+      return value === undefined ? [] : [[name, value]];
+    }),
+  );
+/** An address that says a tree and no record is kept to nothing: it never
+ * shows every record as if they stood there. */
+function treeScopeOf({ searchParams }: URL): SharedListTreeScope | undefined {
+  const treeId = searchParams.get(TREE_SCOPE.treeId);
+  if (!treeId) return undefined;
+  const recordId = searchParams.get(TREE_SCOPE.recordId) ?? '';
+  const relationId = searchParams.get(TREE_SCOPE.relationId);
+  return {
+    treeId,
+    queryId: searchParams.get(TREE_SCOPE.queryId) ?? '',
+    recordId: RECORD_ID.test(recordId) ? recordId : NO_RECORD,
+    ...(relationId && { relationId }),
+  };
 }
 
 /** The URL parameters that reproduce a state, for links and the filter form. */
@@ -327,6 +364,11 @@ export function declaredListParameters(
     parameters.set('link', next.referenceScope.relationId);
     parameters.set('linkedRecord', next.referenceScope.recordId);
   }
+  if (next.treeScope)
+    for (const [name, value] of Object.entries(
+      treeScopeParameters(next.treeScope),
+    ))
+      parameters.set(name, value);
   if (next.only?.length) parameters.set(ONLY_RECORDS, next.only.join(','));
   else parameters.delete(ONLY_RECORDS);
   if (next.search.length > 0) parameters.set('q', next.search);
@@ -439,6 +481,8 @@ export function needsWithheldName(
       )) ||
     (state.referenceScope !== undefined &&
       fields.has(state.referenceScope.relationId)) ||
+    (state.treeScope?.relationId !== undefined &&
+      fields.has(state.treeScope.relationId)) ||
     declaredViewFilters(list, state, view, true).some((filter) =>
       fields.has(filter.fieldId),
     )
@@ -747,6 +791,7 @@ export function declaredListArguments(
     pageOffset: options.pageOffset ?? 0,
     parentScope: null,
     ...(state.referenceScope ? { referenceScope: state.referenceScope } : {}),
+    ...(state.treeScope ? { treeScope: state.treeScope } : {}),
     ...(state.only?.length ? { recordIds: state.only } : {}),
     ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
     ...(progress ? { progress } : {}),
@@ -798,6 +843,7 @@ export function declaredListArguments(
       ...(state.referenceScope
         ? { referenceScope: { ...state.referenceScope } }
         : {}),
+      ...(state.treeScope ? { treeScope: { ...state.treeScope } } : {}),
       ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
       relationLabels,
       schemaVersion: SHARED_LIST_QUERY_VERSION,

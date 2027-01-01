@@ -28,6 +28,7 @@ import {
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
 import { assertZoneDataCurrentAt } from '@north-star/postgres-provider/zone-data-guard';
 import { startPreparingBills } from '../../../packages/postgres-provider/src/prepared-bills.js';
+import { standingYesWork } from '../../../packages/postgres-provider/src/standing-yes.js';
 import { registerScheduledReversalWork } from '@north-star/postgres-provider/ledger-scheduled-reversals';
 import { registerDocumentEmailWork } from '@north-star/postgres-provider/document-email';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
@@ -351,6 +352,9 @@ export async function startComposedApplication(
             }),
           registerConfirmationGrantSweep,
           registerDocumentEmailWork(NO_MAIL_SERVICE),
+          // STANDING-YES-1: beside the workflows whose proposals it answers. One
+          // look at an index where no owner signed anything.
+          standingYesWork(runtime.standingYesHost),
         ],
         INVENTORY_WRITE_INVARIANTS,
       );
@@ -484,11 +488,14 @@ export async function startComposedApplication(
         ownResult: runtime.ownResult as never,
         recordChanges: runtime.recordChanges as never,
         recordStays: runtime.recordStays as never,
+        recordTrees: runtime.recordTrees,
+        linkChanges: runtime.linkChanges,
         recordCodes: runtime.recordCodes as never,
         readyBefore: runtime.readyBefore as never,
         listFiles: runtime.listFiles,
         fileImport: runtime.fileImport,
         pressTold: runtime.pressTold,
+        askedShort: runtime.askedShort,
         recordMerges: runtime.recordMerges as never,
         stepButtons: runtime.stepButtons,
         ruleTrial: runtime.ruleTrial,
@@ -708,6 +715,7 @@ export async function openComposedApplicationRuntime(
         : {},
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
     localDemoIdentity: true,
+    filePages: fileImportPages,
     ...(options.queryPolicyNarrowing && {
       queryPolicyNarrowing: options.queryPolicyNarrowing,
     }),

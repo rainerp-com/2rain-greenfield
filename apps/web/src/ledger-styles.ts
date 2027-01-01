@@ -456,6 +456,7 @@ body:has(.record-selector__input:checked) .bulk-ready{display:inline-flex}
 .files-tile__hint{font-size:11px}
 .files-tile__image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .files-tile__name{display:block;max-width:140px;overflow:hidden;color:var(--ink-2);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.files-tile__note{max-width:140px;margin:0;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
 .files-tile__download{color:var(--accent-text);font-size:11px}
 .files-tile__progress{position:absolute;right:8px;bottom:8px;left:8px;height:6px;overflow:hidden;border-radius:999px;background:var(--rule)}
 .files-tile__progress[hidden]{display:none}
@@ -647,6 +648,11 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .action-overflow .lifecycle-action{margin:6px 0 0}
 .record-fields,.key-fact-grid{display:grid;gap:14px 22px;margin:12px 0 0}
 .record-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
+.known-tree{margin:0;padding:0;list-style:none}
+.known-tree .known-tree{margin-left:14px;padding-left:12px;border-left:1px solid var(--rule)}
+.known-tree__row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:36px;overflow-wrap:anywhere}
+.known-tree__turn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;color:var(--ink);text-decoration:none}
+a.known-tree__turn{border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet)}
 .key-fact-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 .key-facts-panel{grid-column:1/-1}
 

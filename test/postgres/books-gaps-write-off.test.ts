@@ -24,6 +24,7 @@ import {
 import { PARTY_ACCOUNT } from '../helpers/bank-file-designs.js';
 import { partyAccount, warnedIssue } from '../helpers/pay-file-designs.js';
 import { supplierTaxes, TAX_A } from '../helpers/supplier-tax-world.js';
+import { joinedOnce } from '../helpers/engine-joined.js';
 import {
   LOST,
   MOORING,
@@ -544,6 +545,21 @@ test(
             await g.holds('buyer', COMPANY);
             await issued();
             assert.equal(await stands(), 'open', 'with the right it is issued');
+          },
+        );
+
+        await t.test(
+          'STANDING-YES-1: it is whole in one transaction',
+          async () => {
+            const recordId = await bill('25');
+            await joinedOnce(
+              w.app.runtime,
+              'writeOff',
+              { entityId: type(MOORING), recordId, company: COMPANY },
+              asked,
+              async () => (await w.documents(type(LOST))).length,
+            );
+            assert.deepEqual((await state(recordId))[0], '0');
           },
         );
 

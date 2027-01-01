@@ -1140,6 +1140,12 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.workflow_answerable($1,$2)',
         [some, 'digest'],
       ],
+      // STANDING-YES-1: no robot says no, also not under a yes of an owner
+      // (standing-yes-walls.test.ts, 'a robot never says no').
+      'platform.workflow_decline_proposal': [
+        'platform.workflow_decline_proposal($1,$2,$3)',
+        [some, 'digest', 'No.'],
+      ],
       'platform.workflow_proposal_rows': [
         'nullif(EXISTS (SELECT FROM platform.workflow_proposal_rows(NULL,NULL,NULL,10)),false)',
         [],
@@ -1151,6 +1157,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
       // FILE-SEARCH-1: finds by the words in files; for an assistant, what its person may open too.
       'platform.file_text_find': [
         "nullif(EXISTS (SELECT FROM platform.file_text_find($1,ARRAY['none'],'e47','{}',1)),false)",
+        [w.west],
+      ],
+      // FILE-SEARCH-3: which files were not read, asked the same way.
+      'north_star_internal.file_text_askers': [
+        'north_star_internal.file_text_askers($1) IS NOT NULL',
         [w.west],
       ],
       // BANK-LINK-1: who makes, ends or reads a connection that brings rows.
@@ -1397,6 +1408,9 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.ledger_apply_stock_setup',
       // BANK-MATCH-1: the same; behind it a robot is refused, in bank-match.test.ts.
       'north_star_internal.bank_match_parts',
+      // BOOKS-START-1: behind every right of a set; a robot that holds them is
+      // refused in ready-set-people.test.ts.
+      'platform.ready_set_go',
       // Rights reads: they need the caller's own role, which no robot has.
       'platform.ledger_stock_setup_read',
       'platform.open_item_receipt_cost',

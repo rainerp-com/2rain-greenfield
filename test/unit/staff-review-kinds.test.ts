@@ -30,7 +30,11 @@ import {
   staffReviewAdmits,
   holdsClosedPart,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
-import { engineParts } from '../../packages/canonical-model/src/engine-parts.js';
+import {
+  enginePart,
+  engineParts,
+} from '../../packages/canonical-model/src/engine-parts.js';
+import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
 import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
@@ -105,23 +109,47 @@ test('one act behind a button opens by its name, the same in SQL, and nothing el
         : { kind: 'changeSet', patches: members }) as CustomizationPatch,
       openedKinds(names),
     );
-  const name = ['setCalendar'];
-  assert.equal(open(name, button('setCalendar')), true);
-  assert.equal(open([], button('setCalendar')), false);
-  assert.equal(
-    open(['addPopupActionRevision'], button('setCalendar')),
-    false,
-    'opened with every other button',
+  // OPEN-FOUR-1: each of the four by its own name, and by no other's.
+  assert.deepEqual(
+    [...STAFF_ACTS_OPENABLE],
+    ['setCalendar', 'fitIn', 'bookNewTimes', 'planDay'],
+    'another act: has the owner said yes to it by name?',
   );
-  for (const other of [
-    button('addAiLimit'),
-    button('setCalendar', { scan: true }),
-    button('setCalendar', { more: { kind: 'workflowStart' } }),
-    { kind: 'addPopupActionRevision', target: { kind: 'task' } },
-    { kind: 'addField' },
-  ]) {
-    assert.equal(open(name, other), false, JSON.stringify(other));
-    assert.equal(open(name, button('setCalendar'), other), false);
+  for (const act of STAFF_ACTS_OPENABLE) {
+    const name = [act];
+    assert.equal(open(name, button(act)), true);
+    assert.equal(open([], button(act)), false);
+    assert.equal(
+      open(['addPopupActionRevision'], button(act)),
+      false,
+      'opened with every other button',
+    );
+    for (const other of [
+      button('addAiLimit'),
+      ...STAFF_ACTS_OPENABLE.filter((one) => one !== act).map((one) =>
+        button(one),
+      ),
+      button(act, { scan: true }),
+      button(act, { more: { kind: 'workflowStart' } }),
+      { kind: 'addPopupActionRevision', target: { kind: 'task' } },
+      { kind: 'addField' },
+      { kind: 'declarePlacePlan' },
+      { kind: 'declareBookingSet', times: true },
+    ]) {
+      assert.equal(open(name, other), false, JSON.stringify(other));
+      assert.equal(open(name, button(act), other), false);
+    }
+  }
+});
+
+// OPEN-FOUR-1: a press of a person. No workflow, app or assistant does or
+// prepares one of the three by itself.
+test('the three acts on trips are a person’s own press', () => {
+  for (const act of ['fitIn', 'bookNewTimes', 'planDay'] as const) {
+    const entry = STEP_CATALOG[act] as object;
+    assert.ok(!('workflowMayPrepare' in entry), act);
+    assert.ok(!('byAssistant' in entry), act);
+    assert.ok('notAStep' in entry, act);
   }
 });
 
@@ -181,6 +209,25 @@ test('every part of an engine was reviewed for the real sign-in, act by act, or 
     assert.equal(open(other), false, 'a part nobody read is open');
     assert.equal(open(bank, other), false);
   }
+  // OPEN-FOUR-1: the owner's yes of 31 December 2026 is to these six, with the
+  // buttons they had that day. Registered now: a seventh, and one button more in
+  // one of the six. Both are shut by themselves, though the kind is open.
+  assert.equal(Object.keys(REVIEWED_PARTS).length, 6);
+  for (const partId of PARTS_AFTER_OWN_REVIEW) {
+    assert.ok(enginePart(partId), partId);
+    assert.equal(open(partId), false, 'a seventh part is open');
+    assert.equal(open(bank, partId), false);
+  }
+  const listed = enginePart(bank)! as { acts?: readonly string[] };
+  const { acts } = listed;
+  try {
+    listed.acts = [...acts!, 'payByItself'];
+    assert.equal(open(bank), false, 'a new button of a part is open');
+    assert.equal(open(books), true);
+  } finally {
+    listed.acts = acts!;
+  }
+  assert.equal(open(bank), true);
 });
 
 test('a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review', () => {
@@ -219,6 +266,11 @@ test('a ready form writes the same kinds in the worker and in SQL, and never a p
     member('declareStockCosts', { billPrice: true }),
     false,
     'a bill at another price is taken',
+  );
+  assert.equal(
+    member('declareStockCosts', { refused: true }),
+    false,
+    'refused goods are taken',
   );
   assert.equal(member('guardMove', { requires: { kind: 'signed' } }), true);
   assert.equal(member('guardMove', { requires: { kind: 'linkedIn' } }), false);
@@ -619,4 +671,24 @@ test('a billing button with a customer on each line waits for a ruling, one for 
     true,
   );
   assert.equal(holdsClosedPart(button({ kind: 'relation' })), false);
+});
+
+test('TIME-PRICE-1: a block of hours, an end of its own and a worked-out line wait for a ruling', () => {
+  const plan = (more: object) =>
+    ({ kind: 'addRatePlanVersion', ratePlan: more }) as never;
+  const ends = { serviceEnds: { kind: 'firstBack' } };
+  const bill = (rules: object) =>
+    ({
+      kind: 'declareDocumentGeneration',
+      target: { kind: 'rules', button: 'b', rules },
+    }) as never;
+  for (const [name, patch] of Object.entries({
+    blockHours: plan({ components: [{ blockHours: 4 }] }),
+    'serviceEnds of a plan': plan({ bindings: ends }),
+    'serviceEnds of its binding': { kind: 'bindRatePlan', ...ends } as never,
+    workedOut: bill({ workedOut: [] }),
+  }))
+    assert.equal(holdsClosedPart(patch), true, name);
+  assert.equal(holdsClosedPart(plan({ components: [{ rates: {} }] })), false);
+  assert.equal(holdsClosedPart({ kind: 'bindRatePlan' } as never), false);
 });

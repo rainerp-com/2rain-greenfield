@@ -17,7 +17,10 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import type { LinkChangeAnswer } from '../../packages/postgres-provider/src/link-change-gateway.js';
+import type {
+  LinkChangeAnswer,
+  LinkChangeAsk,
+} from '../../packages/postgres-provider/src/link-change-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { linkLaterPages, type Preview } from './link-later-world.js';
 import { entity, link, shoreTypes } from './record-tree-types.js';
@@ -213,6 +216,17 @@ export async function shoreWorld(
       );
   };
   const put = async (...ask: Parameters<typeof look>) => (await look(...ask))();
+  /** What the page would say, and nothing done. */
+  const preview = (kind: Kind, one: Placed, at: string, place: Placed | null) =>
+    pages.look(
+      pages.ask(
+        `custom_${kind}`,
+        at,
+        one.recordId,
+        place?.recordId ?? null,
+        companyOf(kind),
+      ),
+    );
   const revision = async (kind: Kind, one: Placed) =>
     (
       await pool.query<{ revision: number }>(
@@ -228,9 +242,64 @@ export async function shoreWorld(
     approved,
     activate,
     ship,
+    layouts: async () => (await opened.service.targets()).layouts!,
     create,
     look,
     put,
+    preview,
+    /** One record is kept from whoever asks, as a rule of their role keeps it:
+     * no read answers with it, and none says that another one names it. */
+    keepFrom: ({ recordId }: Placed) => {
+      const gateway = app.runtime.queryGateway as unknown as {
+        invoke?: (...asked: unknown[]) => Promise<{
+          records?:
+            | readonly {
+                recordId: string;
+                relationLabels?: Record<string, { recordId?: string }>;
+              }[]
+            | undefined;
+        }>;
+      };
+      const own = gateway.invoke!;
+      gateway.invoke = async (...asked) => {
+        const answer = await own.apply(gateway, asked);
+        return {
+          ...answer,
+          records: answer.records
+            ?.filter((one) => one.recordId !== recordId)
+            .map((one) => ({
+              ...one,
+              ...(one.relationLabels && {
+                relationLabels: Object.fromEntries(
+                  Object.entries(one.relationLabels).filter(
+                    ([, label]) => label.recordId !== recordId,
+                  ),
+                ),
+              }),
+            })),
+        };
+      };
+      return () => {
+        delete gateway.invoke;
+      };
+    },
+    change: async (ask: LinkChangeAsk) => answered(await pages.change(ask)),
+    revision,
+    /** Both places of a nook, as they are stored: in a nook, in a cabin. */
+    places: async (kind: 'nook' | 'trinket', one: Placed) => {
+      const { rows } = await pool.query<{ at: (string | null)[] }>(
+        `SELECT ARRAY[${['in_nook', 'in_cabin']
+          .map(
+            (local) =>
+              `"${physicalNameFor('column', `${link(`${kind}_${local}`)}/target-record-id`)}"::text`,
+          )
+          .join(', ')}] AS at
+           FROM north_star_module."${physicalNameFor('table', entity(kind))}"
+          WHERE record_id = $1`,
+        [one.recordId],
+      );
+      return rows[0]!.at;
+    },
     add: async (...ask: Parameters<typeof create>) =>
       done(await create(...ask)),
     move: async (...ask: Parameters<typeof put>) => {

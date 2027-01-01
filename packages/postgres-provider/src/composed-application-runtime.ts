@@ -19,13 +19,19 @@ import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
+import type { StandingYesHost } from './standing-yes.js';
 import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
 import type { repeatingJournals } from './repeating-journals.js';
 import type { AssistantActs } from './assistant-acts.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
-import { releaseScopeLockKey } from './verification-leftovers.js';
+import {
+  leftByUnfinishedCheck,
+  leftoverCandidateReleases,
+  releaseScopeLockKey,
+} from './verification-leftovers.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
@@ -37,6 +43,7 @@ import type { OwnResultGateway } from './own-result-read.js';
 import type { ErasingGateway } from './erasing.js';
 import type { OutsideDoorsGateway } from './outside-door.js';
 import type { OutsideRecordsGateway } from './outside-records-read.js';
+import type { RecordTreeLevels } from './record-tree-level.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordStaysGateway } from './record-tree-stays-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
@@ -50,7 +57,7 @@ import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import type { MatchItself } from './match-steps.js';
-import type { ReadySetGateway } from './ready-set-run.js';
+import type { FilePages, ReadySetGateway } from './ready-set-run.js';
 import type { BookRowsItself } from './row-make-all.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
@@ -218,6 +225,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import type { AskedShortKeeper } from './asked-short.js';
 import { priceOfTime } from './price-of-time.js';
 import { drawingGateway } from './drawings.js';
 import type { DrawingGateway } from '../../runtime/src/drawings.js';
@@ -325,6 +333,8 @@ export type ComposedApplicationRuntimeOptions = (
   readonly metrics?: ObservabilityMetrics;
   /** Explicit local-only fixture identity and full-release grant provisioning. */
   readonly localDemoIdentity?: true;
+  /** BOOKS-START-1: the pages of files of a release, as the web offers them. */
+  readonly filePages?: FilePages;
   readonly localDemoWorkflowApprovals?: true;
   /**
    * The elapsed-time source the composed read ingress is timed from. It exists
@@ -388,6 +398,9 @@ export interface InventoryScopeProvisioning {
 
 export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
+  /** Settled when what a company is asked of a new version is worked out, or
+   * could not be. The application is open long before. */
+  readonly customizationQuestions: Promise<void>;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
@@ -431,6 +444,8 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** RECORD-TREE-4: what stood in a record, and where it stood, and when. */
   readonly recordStays: RecordStaysGateway;
+  /** RECORD-TREE-3: what stands under a record, a level at a time. */
+  readonly recordTrees: RecordTreeLevels;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
   /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
@@ -445,12 +460,16 @@ export interface ComposedApplicationRuntime {
   readonly papers: PaperService;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
+  /** ASKED-SHORT-1: keeps what was asked for and was not to be had. */
+  readonly askedShort: AskedShortKeeper;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
   readonly companyMoves: CompanyMoveGateway;
   readonly linkChanges: LinkChangeGateway;
   /** CODE-FLOW-1. */
   readonly workflowAnswers: WorkflowAnswers;
+  /** STANDING-YES-1: what does an act under a yes that an owner signed. */
+  readonly standingYesHost: StandingYesHost;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
   /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
@@ -746,31 +765,35 @@ export async function createComposedApplicationRuntime(
         );
     }
     let customizationUpgrade: UpgradePreparation | null = selected.diagnostic;
+    let questionsBehind: ((signal: AbortSignal) => Promise<void>) | undefined;
     if (selected.prepareReplay) {
       const { PostgresCustomizationService } =
         await import('./customization-service.js');
       try {
-        customizationUpgrade = options.customization
-          ? await new PostgresCustomizationService(
-              {
-                adminPool,
-                runtimePool,
-                materializerPool,
-                modulePool,
-                identities,
-              },
-              {
-                ...options.customization,
-                compiledApplication: selected.compiledApplication,
-                ...(options.localDemoIdentity
-                  ? { localDemoIdentity: true as const }
-                  : {}),
-                providerErrorMappings: options.providerErrorMappings,
-                writeInvariants: options.writeInvariants,
-                capabilityOperationExecutorFactories:
-                  options.capabilityOperationExecutorFactories ?? [],
-              },
-            ).prepareUpgrade()
+        const service =
+          options.customization &&
+          new PostgresCustomizationService(
+            {
+              adminPool,
+              runtimePool,
+              materializerPool,
+              modulePool,
+              identities,
+            },
+            {
+              ...options.customization,
+              compiledApplication: selected.compiledApplication,
+              ...(options.localDemoIdentity
+                ? { localDemoIdentity: true as const }
+                : {}),
+              providerErrorMappings: options.providerErrorMappings,
+              writeInvariants: options.writeInvariants,
+              capabilityOperationExecutorFactories:
+                options.capabilityOperationExecutorFactories ?? [],
+            },
+          );
+        customizationUpgrade = service
+          ? await service.prepareUpgradeAtStart()
           : await recordUpgradeRefusal(runtimePool, runtimeContext, {
               status: 'refused',
               code: 'CUSTOMIZE_UPGRADE_UNAVAILABLE',
@@ -778,6 +801,9 @@ export async function createComposedApplicationRuntime(
               sourceReleaseId: serving.releaseId,
               baseReleaseRoot: selected.baseReleaseRoot!,
             });
+        const prepared = customizationUpgrade;
+        questionsBehind =
+          service && ((signal) => service.questionsOf(prepared, signal));
       } catch {
         const refusal = {
           status: 'refused' as const,
@@ -834,11 +860,13 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordStays,
+      recordTrees,
       recordCodes,
       readyBefore,
       listFiles,
       fileImports,
       recordWithLines,
+      askedShort,
       papers,
       pressTold,
       recordMerges,
@@ -847,6 +875,7 @@ export async function createComposedApplicationRuntime(
       ownCompanyBills,
       companiesTogether,
       workflowAnswers,
+      standingYesHost,
       engines,
       ledgerFiles,
       stepButtons,
@@ -920,12 +949,20 @@ export async function createComposedApplicationRuntime(
             ).list(),
         )
       : null;
+    // UPGRADE-REPAIR-1: behind the open door, and no longer than it is open.
+    const stopping = new AbortController();
+    const customizationQuestions =
+      questionsBehind?.(stopping.signal) ?? Promise.resolve();
     return Object.freeze({
       customizationUpgrade,
+      customizationQuestions,
       activeReleaseId: serving.releaseId,
       async close() {
         if (closed) return;
         closed = true;
+        stopping.abort();
+        await customizationQuestions;
+        await askedShort.settled();
         await Promise.all(pools.map((pool) => pool.end()));
       },
       entry,
@@ -971,11 +1008,13 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordStays,
+      recordTrees,
       recordCodes,
       readyBefore,
       listFiles,
       fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
+      askedShort,
       papers,
       pressTold,
       recordMerges,
@@ -983,6 +1022,7 @@ export async function createComposedApplicationRuntime(
       linkChanges,
       ownCompanyBills,
       workflowAnswers,
+      standingYesHost,
       engines,
       // AI-SEND-1: the same engines for the AI of a person, where chats are kept.
       stepButtons,
@@ -2348,7 +2388,8 @@ export async function unprovenLivePointer(
  * to equal the active release (`INVENTORY_POSTING_RELEASE_MISMATCH`). It
  * re-runs the provisioning function with each scope's own stored policy, so
  * policy stays assert-identical and only the root moves (migration 0019); the
- * entity code and name it validates as non-blank are not stored by it. Call it
+ * entity code and name it validates as non-blank are not stored by it. A
+ * company that has no scope yet gets one. Call it
  * holding `withReleaseScopeLock`. Returns the root, or null with no pointer.
  */
 export async function reconcileInventoryScopeToPointer(
@@ -2399,7 +2440,67 @@ export async function reconcileInventoryScopeToPointer(
       expected.fence,
     ],
   );
-  return pointer.rows[0]?.content_hash ?? null;
+  const root = pointer.rows[0]?.content_hash ?? null;
+  if (root !== null) await setUpCompaniesThatStand(client, identity);
+  return root;
+}
+
+/**
+ * COMPANY-2: a company made before companies were set up by the write that
+ * makes them gets what it lacks here. One that is archived gets it when it is
+ * brought back; one that an unfinished check of a version left gets nothing.
+ * One that cannot be set up stops nobody else: it is logged, stays refused
+ * goods as it was, and is tried again at the next start or step of Customize.
+ */
+async function setUpCompaniesThatStand(
+  client: pg.PoolClient,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+): Promise<void> {
+  const { tenantId, environmentId } = scope;
+  const { rows } = await client.query<{ entity_id: string; company: string }>(
+    `SELECT entity_id, company::text AS company
+       FROM north_star_internal.companies_set_up_missing($1, $2)`,
+    [tenantId, environmentId],
+  );
+  if (!rows.length) return;
+  const unfinished = new Set(
+    // With `others` every release is looked at; the one named here is none.
+    await leftoverCandidateReleases(client, scope, tenantId, true),
+  );
+  // The start and Customize hold a lock of the session and no transaction, so
+  // there each statement stands for itself. A caller with a transaction of its
+  // own keeps it: the savepoint takes back this one company alone.
+  const within =
+    (
+      client as unknown as { getTransactionStatus(): string | null }
+    ).getTransactionStatus() === 'T';
+  for (const { entity_id: entityId, company } of rows) {
+    if (within) await client.query('SAVEPOINT company_that_stands');
+    try {
+      if (
+        !(await leftByUnfinishedCheck(
+          client,
+          scope,
+          { entityId, recordId: company },
+          unfinished,
+        ))
+      )
+        await client.query(
+          'SELECT north_star_internal.company_stock_begin($1, $2, $3)',
+          [tenantId, environmentId, company],
+        );
+    } catch (error) {
+      // "Not now" or "not known" says nothing about this company.
+      if (uncertainFailure(error)) throw error;
+      if (within)
+        await client.query('ROLLBACK TO SAVEPOINT company_that_stands');
+      console.error('COMPANY_NOT_SET_UP', {
+        company,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+    if (within) await client.query('RELEASE SAVEPOINT company_that_stands');
+  }
 }
 
 export async function provisionInventoryScope(

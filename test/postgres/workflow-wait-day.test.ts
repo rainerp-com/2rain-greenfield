@@ -194,6 +194,9 @@ test(
               [desk.tenantId, company && desk.environmentId, company],
             );
           const other = randomUUID();
+          // Before the company is made with its stock: from then on a calendar
+          // of its own begins on a coming day only.
+          await declare(other);
           const made = await desk.world.invoke('legal_entity_create', {
             recordId: other,
             relations: {},
@@ -206,7 +209,6 @@ test(
             },
           });
           assert.equal(made.outcome, 'succeeded', J(made));
-          await declare(other);
           const client = await pool.connect();
           try {
             // As a company stands that never declared one: only an installer does.

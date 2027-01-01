@@ -33,7 +33,8 @@ const literal = (found: RegExpMatchArray): string =>
 /**
  * What a migration changes in place of `name`, in either written form:
  * - a row of the schema, the function, what stood there and what stands there
- *   (0419, 0469, 0473), each in dollars or in quotes;
+ *   (0419, 0469, 0473), or the function by its signature (0497), each in
+ *   dollars or in quotes;
  * - a block for this one function (0444, 0470): `was` and what it is replaced
  *   by, before, after or without `was` itself.
  * A block that opens the function in a form nobody taught this is refused, for
@@ -44,7 +45,7 @@ export function changesInPlace(name: string, sql: string): readonly Swap[] {
   const rows = [
     ...sql.matchAll(
       new RegExp(
-        `\\('${space!}', '${routine!}',\\s*${LITERAL},\\s*${LITERAL.replace('\\1', '\\4')}\\)`,
+        `\\('${space!}(?:', '${routine!}|\\.${routine!}\\([^)']*\\))',\\s*${LITERAL},\\s*${LITERAL.replace('\\1', '\\4')}\\)`,
         'gu',
       ),
     ),
@@ -73,6 +74,16 @@ export function changesInPlace(name: string, sql: string): readonly Swap[] {
       assert.ok(was && now, `${name} is changed in a form nobody can read`);
       return [literal(was), literal(now) + (now[4] ? literal(was) : '')];
     });
+  // A block that looks the function up by its name alone (0489).
+  if (!rows.length && !blocks.length)
+    for (const [block] of sql.matchAll(/^DO (\$\w*\$)[\s\S]*?\1;/gmu))
+      assert.ok(
+        !(
+          block.includes('pg_get_functiondef') &&
+          block.includes(`'${routine!}'`)
+        ),
+        `${name} is changed in a form nobody can read`,
+      );
   return [...rows, ...blocks];
 }
 

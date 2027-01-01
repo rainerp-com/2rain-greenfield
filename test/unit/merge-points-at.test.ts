@@ -6,7 +6,8 @@
  * a hold, an exchange, a due rule or a reading adds its line with its packet.
  */
 import assert from 'node:assert/strict';
-import { globSync, readFileSync } from 'node:fs';
+import { lastFunctionText } from '../helpers/last-function-text.js';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
@@ -81,6 +82,8 @@ const ASKED: Answers = {
     stock_cost_shares`),
   'a cost of the record that waits on an account: `require_record_archivable`':
     words('cost_waits'),
+  'goods used on it that the list of stock did not have, while nobody settled them: `require_record_archivable`':
+    words('goods_beyond'),
   'the documents that say where a merged record leads: `readMergeDocuments`':
     words(`
     trust_business_change_documents`),
@@ -107,6 +110,8 @@ const HISTORY: Answers = {
     supplier_credit_claims`),
   'which hours a cost took, and what became own equipment and came back: the cost that waits and the asset are asked':
     words('cost_hours own_equipment_moves'),
+  'how goods that were not on the list were settled, which are asked themselves; and what a taken thing counts on the record it was taken for, which keeps the name it had':
+    words('goods_beyond_settled goods_work_costs'),
   'the bill an invoice became; both are documents that are asked':
     words('intercompany_bills'),
   'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
@@ -195,12 +200,21 @@ const GAPS: Answers = {
   'what a workflow or an app asks about a merged record, or waits for: the merge archives it, so a yes is refused in words, a no is taken, and the wait looks at it as saved':
     words(`
     workflow_proposals workflow_record_waits`),
+  'what a standing yes looked at is not asked: once its record is merged away the act is left to a person, whose yes is refused in words; one that was done is history':
+    words(`
+    standing_yes_asks`),
+  'what an owner signed for one program may fix a value that names the merged record: an act on the record that stays then does not agree with it and is left to a person, until somebody signs again':
+    words(`
+    standing_yes_terms`),
   'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had':
     words(`
     agent_run_contents`),
   'the proof of what the AI read and did: history of the record it was done on, which stays, archived, and can still be opened':
     words(`
     agent_trail agent_trail_contents agent_trail_ties`),
+  'history: what was asked for and not to be had, for whom it was then; the record it names stays, archived, and can still be opened':
+    words(`
+    asked_short`),
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
@@ -335,7 +349,8 @@ const NO_RECORD = [
     staff_housekeeping_jobs staff_invitations staff_login_transactions
     staff_relying_parties
     staff_sessions staff_worker_evidence_witness standing_authorities
-    standing_robots stock_accounting_companies
+    standing_robots standing_stops
+    standing_yes_checked standing_yes_days standing_yes_sums stock_accounting_companies
     stock_accounting_obligations stock_accounting_outcomes
     stock_accounting_releases stock_books_claims
     stock_clearing_retirements stock_cost_claims stock_cost_of_sales_accounts
@@ -401,15 +416,9 @@ test('every table has an answer to what a merge does with it', () => {
 });
 
 test('what says it is asked is named where it is read', () => {
-  // The live body: the last migration that states the function whole.
-  const live = globSync('db/migrations/*.sql')
-    .sort()
-    .flatMap((file) => [
-      ...readFileSync(file, 'utf8').matchAll(
-        /CREATE OR REPLACE FUNCTION north_star_internal\.require_record_archivable\([\s\S]*?AS \$\$[\s\S]*?\$\$/gu,
-      ),
-    ]);
-  const sql = live.at(-1)![0];
+  // The live body: the last migration that states the function whole, with what
+  // later ones changed in it.
+  const sql = lastFunctionText('north_star_internal.require_record_archivable');
   for (const [by, tables] of Object.entries(ASKED))
     if (by.endsWith(': `require_record_archivable`'))
       for (const table of tables)
@@ -459,6 +468,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  askedShort:
+    'names a record type, a link and an amount of it; what was asked stays with whom it was asked for',
   rowRules:
     'names sources, types, fields and values a person typed; what was made is in row_makes',
   amountMatching: 'days, an amount and account numbers; no record',
@@ -495,6 +506,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'companyLook',
       'changeHistories',
       'farDates',
+      'askedShort',
       'stockBack',
       'fileImports',
       'recordCodes',

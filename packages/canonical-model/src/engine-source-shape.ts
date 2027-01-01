@@ -52,6 +52,7 @@ export function sourceOfOneRecord(
     readonly restsOn?: readonly string[];
     readonly rows?: number;
     readonly ways?: EngineSourceDeclaration['ways'];
+    readonly form?: EngineSourceDeclaration['form'];
     readonly stays?: string;
   },
 ): readonly EngineSourceDeclaration[] {
@@ -98,6 +99,7 @@ export function sourceOfOneRecord(
       speaksOf: 'now',
       order: [],
       ...(source.ways && { ways: source.ways }),
+      ...(source.form && { form: source.form }),
       ...(source.stays && { stays: source.stays }),
       limits: { rows: source.rows ?? 1_000 },
     },

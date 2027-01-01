@@ -358,7 +358,10 @@ test(
                 null,
               );
               assert.equal(page.statusCode, 200, page.html);
-              assert.match(page.html, /Platform upgrade refused/u);
+              assert.match(
+                page.html,
+                /The new version could not be prepared.*This is a fault of ours/su,
+              );
               assert.match(page.html, /Roll back the latest change/u);
               assert.match(page.html, /data-starter-unreadable/u);
               const step = await opened.service.draftStarter('distribution', [

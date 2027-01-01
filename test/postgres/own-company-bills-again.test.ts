@@ -8,44 +8,18 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import test, { mock } from 'node:test';
-
-import pg from 'pg';
+import test from 'node:test';
 
 import { setTrustedIdentity } from '../../packages/postgres-provider/src/request-context.js';
 import { commitConfirmedSteps } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { writingPool } from '../helpers/engine-joined.js';
 import {
   BILL,
   INVOICE,
   today,
   withOwnBills,
 } from '../helpers/own-company-bills-world.js';
-
-const { connect } = pg.Pool.prototype;
-/** The pool the application itself writes with. */
-async function poolOf(use: () => Promise<unknown>): Promise<pg.Pool> {
-  const found = new Set<pg.Pool>();
-  const spy = mock.method(pg.Pool.prototype, 'connect', function (
-    this: pg.Pool,
-    ...args: unknown[]
-  ): unknown {
-    if (
-      this.options.max === 6 &&
-      String(this.options.connectionString).includes('north_star_runtime@')
-    )
-      found.add(this);
-    return Reflect.apply(connect, this, args);
-  } as never);
-  try {
-    await use();
-  } finally {
-    spy.mock.restore();
-  }
-  const [pool, ...more] = found;
-  assert.ok(pool && !more.length, `not one pool but ${String(found.size)}`);
-  return pool;
-}
 
 test(
   'INTERCO-BILL-1: one standing bill for each invoice, and nothing that nobody read',
@@ -523,7 +497,7 @@ test(
           recordId: invoice.recordId,
         };
         const { digest } = w.drafted((await w.review(invoice.recordId)).press);
-        const pool = await poolOf(() => w.offer(invoice.recordId));
+        const pool = await writingPool(() => w.offer(invoice.recordId));
         const count = (await w.bills()).length;
         const list = (with_: string, more?: () => Promise<unknown>) =>
           w.as((view) =>

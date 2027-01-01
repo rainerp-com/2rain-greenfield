@@ -249,3 +249,15 @@ export function list(authored: Readonly<Json>, name: string): Json[] {
 export function push(authored: Json, name: string, ...values: Json[]): void {
   list(authored, name).push(...values);
 }
+
+/** Kept here, where nothing of `patch.ts` runs: a change kind may add a field. */
+export function unsupported(
+  missingCapability: string,
+  message: string,
+): UnsupportedCustomization {
+  return Object.freeze({
+    message,
+    missingCapability,
+    status: 'unsupported' as const,
+  });
+}

@@ -79,6 +79,30 @@ test('the database closes inside a set what it closes alone', async (t) => {
         );
       });
 
+      await t.test('what passes down a tree, alone and in a set', async () => {
+        // RECORD-TREE-6: also where the kind it is a part of is open.
+        const reads = {
+          kind: 'declareRoleReads',
+          roleKey: 'warden',
+          entity: 'x',
+          hiddenFields: [],
+          ownBy: 'y',
+        };
+        const passing = { ...reads, ownUnder: 'z' };
+        for (const [change, said] of [
+          [reads, true],
+          [passing, false],
+          [{ kind: 'changeSet', patches: [reads] }, true],
+          [{ kind: 'changeSet', patches: [reads, passing] }, false],
+        ] as const)
+          for (const channel of ['visualBuilder', 'conversationalAi'])
+            assert.equal(
+              await admitted(change, channel),
+              said,
+              `${channel} ${JSON.stringify(change)}`,
+            );
+      });
+
       await t.test(
         'each new part of a button, beside a new field',
         async () => {
@@ -160,6 +184,37 @@ test('the database closes inside a set what it closes alone', async (t) => {
           { kind: 'files', button: 'x', files: [] },
         ])
           assert.equal(await said(target), true, 'files alone are let through');
+      });
+
+      await t.test('TIME-PRICE-1: each of its choices, in a set', async () => {
+        const field = { kind: 'addField', entity: 'x', label: 'Note' };
+        const plan = (more: object, bindings: object = {}) => ({
+          kind: 'addRatePlanVersion',
+          ratePlan: { components: [{ kind: 'time', ...more }], bindings },
+        });
+        const ends = { serviceEnds: { kind: 'allBack' } };
+        const bill = (rules: object) => ({
+          kind: 'declareDocumentGeneration',
+          target: { kind: 'rules', button: 'b', rules },
+        });
+        const set = (patch: object) => ({
+          kind: 'changeSet',
+          patches: [field, patch],
+        });
+        assert.equal(await admitted(set(plan({}))), true);
+        assert.equal(await admitted(set({ kind: 'bindRatePlan' })), true);
+        for (const [part, patch] of Object.entries({
+          blockHours: plan({ blockHours: 4 }),
+          'serviceEnds of a plan': plan({}, ends),
+          'serviceEnds of its binding': { kind: 'bindRatePlan', ...ends },
+          workedOut: bill({ workedOut: [{}] }),
+        }))
+          for (const channel of ['visualBuilder', 'conversationalAi'])
+            assert.equal(
+              await admitted(set(patch), channel),
+              false,
+              `a set is admitted with ${part}`,
+            );
       });
     } finally {
       client.release();

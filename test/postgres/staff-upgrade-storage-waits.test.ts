@@ -19,6 +19,7 @@ import { createComposedApplicationRuntime } from '../../packages/postgres-provid
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { releaseScopeLockKey } from '../../packages/postgres-provider/src/verification-leftovers.js';
 import { ITEM, shippedVersion, withOurs } from '../helpers/shipped-version.js';
 import { approveSubmittedField } from '../helpers/staff-decision-checks.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -136,6 +137,23 @@ test('a field of the company goes before a new version that nobody approved, and
           { upgrade: true },
         );
 
+      // Somebody else holds the release: the worker ends its pass and the next
+      // one goes on.
+      const holder = await f.pool.connect();
+      const key = releaseScopeLockKey(f.realm);
+      try {
+        await holder.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+          key,
+        ]);
+        const held = await pass();
+        assert.ok(!held.staged.some(({ status }) => status === 'prepared'));
+      } finally {
+        await holder.query(
+          'SELECT pg_advisory_unlock(hashtextextended($1, 0))',
+          [key],
+        );
+        holder.release();
+      }
       const put1 = await pass();
       assert.equal(put1.staged[0]?.status, 'prepared', JSON.stringify(put1));
       assert.deepEqual(await stands(), { state: 'waits' });

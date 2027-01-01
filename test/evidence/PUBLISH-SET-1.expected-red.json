@@ -114,8 +114,8 @@
       "name": "publish-set-section-cut-at-blank-line",
       "claim": "Review M1: a member section is never cut at a blank line inside its text (a consent with two paragraphs is shown whole).",
       "file": "packages/customization/src/change-set-preview.ts",
-      "original": "    ...withoutReleaseTail(rendered.lines),",
-      "replacement": "    ...rendered.lines.slice(0, Math.max(0, rendered.lines.indexOf(''))),",
+      "original": "  return { changes, lines: withoutReleaseTail(rendered.lines) };",
+      "replacement": "  return { changes, lines: rendered.lines.slice(0, Math.max(0, rendered.lines.indexOf(''))) };",
       "test": {
         "files": ["test/unit/publish-set-review.test.ts"],
         "namePattern": "a member whose text has a blank line is shown whole, and the next member too"

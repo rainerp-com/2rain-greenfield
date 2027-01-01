@@ -15,7 +15,12 @@ import {
   openDailyStock,
 } from '../helpers/daily-stock-world.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { lotButtons, lotPress } from '../helpers/lot-press.js';
+import {
+  lotButtons,
+  lotPress,
+  lotSetup,
+  itemPage,
+} from '../helpers/lot-press.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import {
   lotsReport,
@@ -72,25 +77,16 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
         await day(20),
         await day(80),
       ];
-      const at = (more: Record<string, string> = {}) =>
-        `${f.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: f.scope, ...more }).toString()}`;
-      const open = async (more?: Record<string, string>) =>
-        (await fetch(at(more), { headers: { cookie: MANAGER } })).text();
-      const press = async (
-        form: Record<string, string>,
-        more?: Record<string, string>,
-      ) => {
-        const response = await fetch(at(more), {
-          method: 'POST',
-          redirect: 'manual',
-          headers: { cookie: MANAGER, origin: f.app.baseUrl },
-          body: new URLSearchParams(form),
-        });
-        return { status: response.status, said: words(await response.text()) };
-      };
-      const pressed = async (...args: Parameters<typeof press>) => {
-        const { status, said } = await press(...args);
-        assert.equal(status, 303, said.slice(0, 600));
+      const open = async (item: string) =>
+        (
+          await fetch(`${f.app.baseUrl}${itemPage(item)}`, {
+            headers: { cookie: MANAGER },
+          })
+        ).text();
+      const setup = lotSetup(f.app.baseUrl, MANAGER, f.scope);
+      const pressed = async (press: ReturnType<typeof setup.rule>) => {
+        const { given, html } = await press;
+        assert.ok(given, words(html).slice(0, 900));
       };
       const onItem = lotPress(f.app.baseUrl, MANAGER, f.scope);
       const lot = async (form: Parameters<typeof onItem>[1]) => {
@@ -144,8 +140,8 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
         assert.deepEqual(await w.stock(sealant), { 'L-1': '1', 'L-2': '1' });
         assert.deepEqual(await history(sealant, 'L-1'), []);
       });
-      await pressed({ act: 'on' }, { item: sealant });
-      await pressed({ act: 'on' }, { item: resin });
+      await pressed(setup.turn(sealant, true));
+      await pressed(setup.turn(resin, true));
 
       await t.test(
         'a receipt asks for the day of each lot, and one may stay empty',
@@ -438,7 +434,7 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
             [soon, null],
             [yesterday, 'Read from the wrong box'],
           ]);
-          const said = words(await open({ item: sealant }));
+          const said = words(await open(sealant));
           assert.match(
             said,
             new RegExp(
@@ -480,7 +476,7 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
         'a company that refuses an expired lot: no yes opens it, none given before either',
         async () => {
           assert.equal((await yes()).given, true);
-          await pressed({ act: 'rule', expired: 'refuse' });
+          await pressed(setup.rule('refuse'));
           const run = await ship({ 'L-17': '2' });
           assert.match(
             words(await run.confirm()),
@@ -508,12 +504,15 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
             )) ?? 'given',
             /there is no yes to give/u,
           );
-          assert.doesNotMatch(await open({ item: sealant }), /data-lot-allow/u);
+          assert.doesNotMatch(
+            await open(sealant),
+            /not shipped or taken without a yes/u,
+          );
           // A good lot goes out as ever.
           await (await ship({ 'L-19': '1' })).confirm();
           assert.equal((await w.stock(sealant))['L-19'], '3');
           // Asked again instead: the yes from before counts.
-          await pressed({ act: 'rule', expired: 'ask' });
+          await pressed(setup.rule('ask'));
           await (await ship({ 'L-17': '2' })).confirm();
           assert.equal((await w.stock(sealant))['L-17'], '8');
         },
@@ -523,7 +522,9 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
         'days from a spreadsheet: all rows or none, each wrong one by its row',
         async () => {
           const seal = await code(sealant);
-          const file = (rows: string) => press({ act: 'file', rows });
+          const file = async (rows: string) => ({
+            said: words((await setup.list(rows)).html),
+          });
           for (const [rows, why] of [
             [
               `Item\tLot\tDay\n${seal}\tL-18\t${later}`,
@@ -543,20 +544,41 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
             ],
             [
               `${seal}\tL-18\t${later}\n${seal}\tL-19\t${soon}`,
-              /Lot L-19 is good to/u,
+              /Row 2: lot “L-19” of .* is good to/u,
             ],
           ] as const) {
             assert.match((await file(rows)).said, why);
             assert.deepEqual(await history(sealant, 'L-18'), [], rows);
           }
-          await pressed({
-            act: 'file',
-            rows: `${seal}\tl-18\t${later}\r\nresin\tR-1\t${soon}\n\n${seal.toLowerCase()}\tL-1\t${soon}`,
-          });
+          await pressed(
+            setup.list(
+              `${seal}\tl-18\t${later}\r\nresin\tR-1\t${soon}\n\n${seal.toLowerCase()}\tL-1\t${soon}`,
+            ),
+          );
           assert.deepEqual(await history(sealant, 'L-18'), [[later, null]]);
           assert.deepEqual(await history(sealant, 'L-1'), [[soon, null]]);
           // It had this day already: nothing new is written.
           assert.deepEqual(await history(resin, 'R-1'), [[soon, null]]);
+          // The database itself keeps all or none: a lot that got another day
+          // after the list was read refuses the good one too, which is written first
+          // (they go by item and lot).
+          const days = async () =>
+            (
+              await f.pool.query<{ lot: string; day: string }>(
+                'SELECT lot,expires_on::text AS day FROM platform.stock_lot_dates ORDER BY 1,2',
+              )
+            ).rows;
+          const before = await days();
+          const refused = await f.app.runtime.entry.run(
+            { headers: { cookie: MANAGER } },
+            (view) =>
+              f.app.runtime.dailyStock.setDates(view, f.scope, [
+                { itemId: sealant, lot: 'A-1', expires: later },
+                { itemId: sealant, lot: 'L-18', expires: soon },
+              ]),
+          );
+          assert.ok(refused);
+          assert.deepEqual(await days(), before);
         },
       );
 
@@ -575,7 +597,7 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
             false,
           );
           // Ours refuses an expired lot now; the other one said nothing.
-          await pressed({ act: 'rule', expired: 'refuse' });
+          await pressed(setup.rule('refuse'));
           const { dailyStock } = f.app.runtime;
           const [arriving, page, refusal] = await f.app.runtime.entry.run(
             { headers: { cookie: MANAGER } },

@@ -85,6 +85,20 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // the time it belongs to, which may end after `asOf`.
   owed: z.enum(['priceReached', 'withTime']).optional(),
   serviceEnd: time.nullable(),
+  // TIME-PRICE-1, only for a plan with `bindings.serviceEnds`: what ended the
+  // service, or has not yet (`at` null). `out`: how many things were handed
+  // over, `back`: how many of them are back. A line keeps it, so a bill shows
+  // what stopped it.
+  endedBy: z
+    .strictObject({
+      kind: z.enum(['onDay', 'firstBack', 'allBack']),
+      at: time.nullable(),
+      out: z.int().min(0).max(100_000).optional(),
+      back: z.int().min(0).max(100_000).optional(),
+      // What ended it was lost and is not back.
+      lost: z.literal(true).optional(),
+    })
+    .optional(),
   // LOST-UNIT-1B: the service ended because what was out is lost. What it cost
   // until then is charged: no minimum term, time or amount of the rule binds.
   noMinimum: z.literal(true).optional(),

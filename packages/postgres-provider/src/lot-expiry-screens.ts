@@ -1,3 +1,4 @@
+import type { LotDayRow } from '../../canonical-model/src/lot-days-list.js';
 import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
@@ -13,11 +14,16 @@ import {
 } from '../../canonical-model/src/order-action.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
+  COMPANY_LIST_QUERY,
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  requireSharedListResult,
+  SHARED_LIST_QUERY_VERSION,
+} from '../../runtime/src/list-behavior/index.js';
 import {
   arrivingLots,
   lotLines,
@@ -139,13 +145,8 @@ export interface ArrivingLot {
   readonly lot: string;
   readonly expires: string | null;
 }
-/** One row of a pasted file, by its place in it. */
-export interface LotDayRow {
-  readonly row: number;
-  readonly item: string;
-  readonly lot: string;
-  readonly expires: string;
-}
+export const ONLY_BY_LOT =
+  'Only an item followed by lot can have expiry dates. Nothing was changed. Choose Tracking: By batch on the item before its first stock movement.';
 export interface LotExpiryPage {
   /** The day it is in this business; null where no item was asked. */
   readonly today: string | null;
@@ -193,8 +194,9 @@ export interface StockPartsShown {
   }[];
 }
 /**
- * Every page's menu asks this, so a page's read snapshot carries it in its
- * opening statement (BATCH-272). The database decides every right in it.
+ * The page of an item, a Task that brings stock in and Customize ask this, so a
+ * page's read snapshot carries it in its opening statement (BATCH-272). The
+ * database decides every right in it.
  */
 export const STOCK_PARTS_SHOWN: SnapshotOpeningRead = Object.freeze({
   sql: `SELECT jsonb_build_object('lotExpiry',lot_expiry,'pickList',pick_list,'owner',owner,'added',added) FROM platform.stock_parts_shown()`,
@@ -328,6 +330,53 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
             ).rows[0]!.shown) as StockPartsShown,
       );
     },
+    /** Whether this person's own hand may say what counts: an owner's alone, and
+     * only where that part of daily stock is open. */
+    of: (
+      view: RequestRuntimeView,
+      part: 'lotExpiry' | 'pickList' = 'lotExpiry',
+    ) => ({
+      mayChange: async () => {
+        const { [part]: open, owner } = await screens.shown(view);
+        return open && owner;
+      },
+    }),
+    /** The companies this person sees, by name. */
+    async companies(
+      view: RequestRuntimeView,
+    ): Promise<readonly { readonly id: string; readonly label: string }[]> {
+      const { queryId, sourceEntityId } = COMPANY_LIST_QUERY;
+      const field = (name: string) =>
+        `${sourceEntityId.replace(':entity.', ':field.')}_${name}`;
+      const query = registeredSemanticQueryFromPinnedView(view, queryId);
+      if (!query) return [];
+      const { records } = requireSharedListResult(
+        await queries.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId,
+          arguments: {
+            includeArchived: false,
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              pageSize: Math.min(200, query.maximumResultCount),
+              search: '',
+              matchMode: 'substring',
+              sort: [{ fieldId: field('name'), direction: 'ascending' }],
+              relationLabels: [],
+            },
+          },
+        }),
+      );
+      return records.flatMap(({ recordId, archived, values }) => {
+        const label = values[field('name')];
+        return !archived &&
+          typeof label === 'string' &&
+          String(values[field('status')]).endsWith('_active')
+          ? [{ id: recordId, label }]
+          : [];
+      });
+    },
     async parts(view: RequestRuntimeView, company: string) {
       const { rows } = await withTrustedRequestRead(
         pool,
@@ -343,6 +392,8 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         items: new Set(rows.flatMap(({ item }) => (item ? [item] : []))),
       };
     },
+    modeOf: async (view: RequestRuntimeView, itemId: string) =>
+      (await numbers.modes(view, [itemId])).get(itemId),
     async setPart(
       view: RequestRuntimeView,
       change: {
@@ -358,7 +409,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         (await numbers.modes(view, [change.itemId])).get(change.itemId) !==
           'batch'
       )
-        return 'Only an item followed by lot can have expiry dates. Nothing was changed. Choose Tracking: By batch on the item before its first stock movement.';
+        return ONLY_BY_LOT;
       return write(view, 'SELECT platform.stock_part_set($1,$2,$3,$4)', [
         change.company,
         change.part,
@@ -514,15 +565,31 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         item: names.get(lot.itemId)!,
       }));
     },
-    /** Days pasted from a spreadsheet, for lots on hand: all rows or none. */
-    async fromFile(
+    /** What days pasted from a spreadsheet would say, for lots on hand: every
+     * row, or the first that cannot be; nothing is written. */
+    async readList(
       view: RequestRuntimeView,
       company: string,
       rows: readonly LotDayRow[],
-    ): Promise<string | null> {
+    ): Promise<
+      | {
+          readonly lots: readonly {
+            readonly itemId: string;
+            readonly lot: string;
+            readonly expires: string;
+            /** As the row called it, and the day the lot has now. */
+            readonly item: string;
+            readonly now: string | null;
+          }[];
+        }
+      | { readonly problem: string }
+    > {
       const storage = await storageOf(pool, view);
       if (!(await mayReadMovements(queries, view, storage, company)))
-        return 'You may not see the stock movements of this company. Nothing was changed.';
+        return {
+          problem:
+            'You may not see the stock movements of this company. Nothing was changed.',
+        };
       const { items } = await screens.parts(view, company);
       const { held } = await onHand(view, storage, company, [...items]);
       const entityId = `${namespaceOf(storage)}:entity.item`;
@@ -549,15 +616,24 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
           if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
         }
       });
-      const here = new Set(held.map(({ item, lot }) => `${item}/${lot}`));
+      const here = new Map(
+        held.map(({ item, lot, expires }) => [`${item}/${lot}`, expires]),
+      );
       const lots = new Map<
         string,
-        { itemId: string; lot: string; expires: string }
+        {
+          itemId: string;
+          lot: string;
+          expires: string;
+          item: string;
+          now: string | null;
+        }
       >();
       for (const { row, item, lot, expires } of rows) {
         const found = [...(called.get(key(item)) ?? [])];
-        const refuse = (why: string) =>
-          `Row ${String(row)}: ${why} Nothing was changed.`;
+        const refuse = (why: string) => ({
+          problem: `Row ${String(row)}: ${why} Nothing was changed.`,
+        });
         if (found.length !== 1)
           return refuse(
             found.length
@@ -575,9 +651,14 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
           return refuse(
             `lot “${lot}” of ${item} is in this list twice, with two days.`,
           );
-        lots.set(at, { itemId: found[0]!, lot: canonical, expires });
+        const now = here.get(at) ?? null;
+        if (now && now !== expires)
+          return refuse(
+            `lot “${lot}” of ${item} is good to ${now} already. Correct it on the page of its item, with “Date of a lot”, and say why.`,
+          );
+        lots.set(at, { itemId: found[0]!, lot: canonical, expires, item, now });
       }
-      return screens.setDates(view, company, [...lots.values()]);
+      return { lots: [...lots.values()] };
     },
     allow(
       view: RequestRuntimeView,

@@ -46,9 +46,7 @@
     },
     "apps/web/src/surface-composition.ts": {
       "${cell(header.title)}": 1,
-      "${h(page.title)}": 1,
-      "${h(taskLabel(session.action, renderData))}": 1,
-      "${h(title)}": 1
+      "${h(taskLabel(session.action, renderData))}": 1
     },
     "apps/web/src/surface-runtime.ts": {
       "${escapeHtml(label)}": 1,
@@ -137,6 +135,8 @@
     "apps/web/src/ready-set-screen.ts | ${h(title)} | 1": "test/postgres/ready-set-clicks.test.ts",
     "READY_SET": "the ready-made set block: which set an address opens; none: the list of them",
     "SET_COMPANY": "the ready-made set block: the company a set is filled in for",
+    "LIST_FOR": "the file import block: for which step of which ready-made set a list is given; test/postgres/ready-set-lists.test.ts",
+    "LIST_ANEW": "the file import block: another file is given for that step; test/postgres/ready-set-lists.test.ts",
     "'cell'": "the list block: the value of that row the page starts at",
     "'saved'": "the list block: the row that was just saved from the list",
     "MOVE_TIMELINE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
@@ -171,14 +171,6 @@
     "READY_TO_BILL": {
       "page": "Ready to bill",
       "replacedBy": "SMART-LIST-1"
-    },
-    "PICK_LIST_PARAMETER": {
-      "page": "What the pick list is made of",
-      "replacedBy": "after BOOKS-REPORT-1"
-    },
-    "LOT_EXPIRY_PARAMETER": {
-      "page": "Expiry dates of lots",
-      "replacedBy": "BOOKS-REPORT-1"
     },
     "OPEN_ACCOUNTS_PARAMETER": {
       "page": "Who owes us, What we owe",
@@ -289,7 +281,6 @@
     "'importJob'",
     "'importStage'",
     "'inquiry'",
-    "'item'",
     "'journal'",
     "'layout'",
     "'limit'",

@@ -106,6 +106,7 @@ export function ownCompanyBillsSentences(from: Row, to: Row): string[] {
 export const ownCompanyBillsKind = defineChangeKind({
   kind: 'declareOwnCompanyBills',
   upgrade: true,
+  takenOff: { holds: ['money'] },
   refusal: {
     code: 'CUSTOMIZE_OWN_COMPANY_BILLS_INVALID',
     repairable: true,

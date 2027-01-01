@@ -19,7 +19,9 @@ import {
 } from '../helpers/made-cost-world.js';
 import { SETUP } from '../helpers/made-cost-designs.js';
 import { useOtherCurrencies } from '../helpers/other-currency.js';
-import { entity, JOB } from '../helpers/part-for-record-designs.js';
+import { entity, JOB, ns } from '../helpers/part-for-record-designs.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { joinedOnce, thrownAway } from '../helpers/engine-joined.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -216,7 +218,24 @@ test(
             async () => {
               const { id } = await job('1');
               await w.outside(id, '70');
+              // STANDING-YES-1: each is whole in one transaction, gone with it.
+              const undone = (kind: 'costsWait' | 'costsBack') =>
+                thrownAway(
+                  {
+                    runtime: w.runtime,
+                    kind,
+                    thing: {
+                      entityId: `${ns}entity.${JOB}`,
+                      recordId: id,
+                      company: COMPANY,
+                    },
+                    answers: { day: companyDay() },
+                  },
+                  waits,
+                );
+              await undone('costsWait');
               await w.put(id);
+              await undone('costsBack');
               assert.match(
                 await waitText('costsBack', id, { much: '20' }),
                 /not from one bill/u,
@@ -343,6 +362,35 @@ test(
                 before,
                 'what waited is not back where it came from',
               );
+              await nothingApart();
+            },
+          );
+
+          await t.test(
+            'STANDING-YES-1: each is done once inside one transaction, and stock and books agree',
+            async () => {
+              const { id } = await job('1');
+              await w.outside(id, '70');
+              const booked = async () =>
+                (
+                  await pool.query<{ n: number }>(
+                    'SELECT count(*)::int AS n FROM platform.ledger_entries',
+                  )
+                ).rows[0]!.n;
+              const was = await waits();
+              for (const kind of ['costsWait', 'costsBack'] as const)
+                await joinedOnce(
+                  w.runtime,
+                  kind,
+                  {
+                    entityId: `${ns}entity.${JOB}`,
+                    recordId: id,
+                    company: COMPANY,
+                  },
+                  { day: companyDay() },
+                  booked,
+                );
+              assert.equal(await waits(), was);
               await nothingApart();
             },
           );
