@@ -3,6 +3,23 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-missing-item",
+      "claim": "An optional link with no item cannot count as a real item that this company follows by quantity.",
+      "file": "packages/postgres-provider/src/item-followed.ts",
+      "original": "CASE WHEN ${item} IS NULL THEN NULL ELSE",
+      "replacement": "CASE WHEN false THEN NULL ELSE",
+      "test": {
+        "files": ["test/postgres/item-followed-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "a shared item gives the tracking mode of the company that reads it",
+          "expected": "a missing item was counted as a real one"
+        }
+      ]
+    },
+    {
       "name": "p2j-filter-company",
       "claim": "The state of a link used to count or select rows belongs to the company of that row.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",

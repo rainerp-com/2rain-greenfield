@@ -248,14 +248,17 @@ function trackingAnswer(
   );
   const item = `${alias}.${q(box.item.recordIdentity.column)}`;
   const stored = `${alias}.${q(box.column)}`;
-  return `(SELECT CASE WHEN count(DISTINCT answer)=1 THEN min(answer) END FROM (
+  // A report can reach the item through an optional link. No such item is
+  // different from a present item whose pieces this company counts.
+  return `CASE WHEN ${item} IS NULL THEN NULL ELSE
+    (SELECT CASE WHEN count(DISTINCT answer)=1 THEN min(answer) END FROM (
       SELECT CASE WHEN f.answer IS NULL AND NOT f.carried THEN ${stored}::text
                   ELSE ${option} || CASE coalesce(f.answer,'none')
                     WHEN 'batch' THEN 'batch' WHEN 'number' THEN 'unit' WHEN 'none' THEN 'none' END
              END AS answer
         FROM unnest(${companies}) c(id)
         CROSS JOIN LATERAL north_star_internal.item_followed(c.id,ARRAY[${item}],'infinity') f
-    ) stated)`;
+    ) stated) END`;
 }
 
 /** A declared report source has already authorized its company. It reads this

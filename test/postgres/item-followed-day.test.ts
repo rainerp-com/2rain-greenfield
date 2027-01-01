@@ -9,8 +9,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
 
-import type { Pool } from 'pg';
+import { escapeIdentifier as q, type Pool } from 'pg';
 
+import { sharedRecordPermissionId } from '../../packages/canonical-model/src/role-choices.js';
+import { trackingInSource } from '../../packages/postgres-provider/src/item-followed.js';
 import { lateStockSentence } from '../../packages/runtime/src/refusal-sentences.js';
 import {
   adjusted,
@@ -33,7 +35,10 @@ import {
 } from '../../packages/canonical-model/src/record-sources.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  SemanticQueryPolicyDeniedError,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -512,17 +517,56 @@ async function each(
               'the report used the stored field',
             );
           }
+          // A left join from an optional link must leave a blank where
+          // there is no item. Only a real item can answer "counted".
+          const item = storage.entities.find(
+            (e) => e.entityId === `${ns}entity.item`,
+          )!;
+          const answer = trackingInSource(storage, tracking, 'i');
+          assert.ok(answer);
+          const linked = await client.query<{ mode: string | null }>(
+            `SELECT ${answer} AS mode
+              FROM (VALUES (1,NULL::uuid),(2,$2::uuid)) links(n,id)
+              LEFT JOIN north_star_module.${q(item.physicalTableName)} i
+                ON i.${q(item.recordIdentity.column)}=links.id
+               AND i.tenant_id=north_star_internal.trusted_tenant_id()
+               AND i.environment_id=north_star_internal.trusted_environment_id()
+               AND i.${q(item.archive.archivedAtColumn)} IS NULL
+              ORDER BY links.n`,
+            [HUT, rope],
+          );
+          assert.deepEqual(
+            linked.rows.map(({ mode }) => mode),
+            [null, option('none')],
+            'a missing item was counted as a real one',
+          );
         });
         return view.principalId;
       });
 
       // Narrow this reader to Hut, including unscoped gets and lists and a
       // request trying to name the other company.
-      const restricted = await pool.query(
-        'UPDATE platform.current_policy_memberships SET legal_entity_id=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL AND legal_entity_id IS NULL',
+      const restricted = await pool.query<{ role_id: string }>(
+        'UPDATE platform.current_policy_memberships SET legal_entity_id=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL AND legal_entity_id IS NULL RETURNING role_id',
         [tenantId, environmentId, principal, HUT],
       );
       assert.ok(restricted.rowCount);
+      await assert.rejects(list(), SemanticQueryPolicyDeniedError);
+      // The existing Items choice opens the shared item list for this role.
+      // The person still has no role in Van.
+      const resource = `${ns}entity.item`;
+      await pool.query(
+        `INSERT INTO platform.current_policy_permission_grants
+          (tenant_id,environment_id,role_id,permission_id,resource_id)
+          VALUES ($1,$2,$3,$4,$5)`,
+        [
+          tenantId,
+          environmentId,
+          restricted.rows[0]!.role_id,
+          sharedRecordPermissionId(resource),
+          resource,
+        ],
+      );
       assert.equal(
         await list(),
         option('none'),
