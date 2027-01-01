@@ -716,12 +716,10 @@ export async function partsAwayCounted(
           ({ company }) => company.toLowerCase() === one.company,
         );
         const next = keep
-          ? keep.state === 'chosen' && one.state !== 'begun'
+          ? keep.state === 'chosen' && one.ifChosen === 'chosen'
             ? 'chosen, waiting to begin'
             : 'begun'
-          : one.state === null
-            ? 'away'
-            : 'ending';
+          : one.ifOmitted;
         const open =
           one.many && entity && (await readsEvery(client, scope, live, entity))
             ? await named(client, scope, live, entity, one, one.company)
@@ -772,6 +770,8 @@ interface PartCompany extends Held {
   readonly label: string;
   readonly active: boolean;
   readonly state: 'chosen' | 'begun' | 'ending' | null;
+  readonly ifChosen: 'chosen' | 'begun';
+  readonly ifOmitted: 'ending' | 'away';
 }
 interface PartQuestion {
   readonly companies: readonly PartCompany[];

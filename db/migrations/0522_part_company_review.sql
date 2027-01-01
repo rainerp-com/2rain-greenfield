@@ -48,21 +48,30 @@ DECLARE source text; released uuid; found_work boolean; BEGIN
 -- Change numbers keep a stop and restart from looking like an unchanged part.
 CREATE FUNCTION north_star_internal.part_company_review(t uuid,e uuid,released uuid,named text,source text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
-DECLARE master jsonb; company record; detail jsonb:='[]'; number bigint; ids uuid[]; current_state text; changed bigint; BEGIN
+DECLARE master jsonb; company record; detail jsonb:='[]'; number bigint; ids uuid[]; stored text; changed bigint; was_design boolean; was_away boolean; BEGIN
   SELECT x INTO STRICT master FROM jsonb_array_elements(
     north_star_internal.booking_projection(t,e,released,'storageTargetPayload')->'entities') x WHERE x ? 'legalEntityMaster';
+  -- While the whole design applies, a previous company row may still be
+  -- stored. Show what is visible now, but predict the switch from that row
+  -- and the prior release exactly as part_go_live does.
+  SELECT NOT EXISTS (SELECT FROM north_star_internal.part_things_now(t,e) x WHERE x.part=named AND x.width<>'design') INTO was_design;
+  SELECT EXISTS (SELECT FROM jsonb_array_elements(coalesce(convert_from(v.desired_state,'UTF8')::jsonb->'partsAway','[]')) b
+      WHERE b->>'partId'=named) INTO STRICT was_away FROM platform.tenant_releases r
+    JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
+    WHERE (r.tenant_id,r.environment_id,r.release_id)=(t,e,released);
   FOR company IN EXECUTE format('SELECT record_id AS id,%1$I::text AS name,archived_at IS NULL AND %2$I=$3 AS active
       FROM north_star_module.%3$I WHERE (tenant_id,environment_id)=($1,$2) ORDER BY record_id',
       master#>>'{legalEntityMaster,fieldColumns,name}',master#>>'{legalEntityMaster,fieldColumns,status}',master->>'physicalTableName')
       USING t,e,master#>>'{legalEntityMaster,activeStatusValue}' LOOP
-    SELECT r.state,r.change_no INTO current_state,changed FROM platform.part_rows r
+    SELECT r.state,r.change_no INTO stored,changed FROM platform.part_rows r
       WHERE (r.tenant_id,r.environment_id,r.company_id,r.part)=(t,e,company.id,named) AND r.thing_id IS NULL
       ORDER BY r.change_no DESC LIMIT 1;
-    IF NOT EXISTS (SELECT FROM north_star_internal.part_things_now(t,e) x WHERE x.part=named AND x.width<>'design') THEN
-      current_state:='begun'; END IF;
     SELECT w.many,w.few INTO STRICT number,ids FROM north_star_internal.part_work(t,e,released,company.id,source,false) w;
     detail:=detail||jsonb_build_array(jsonb_build_object('company',company.id,'label',company.name,
-      'active',company.active,'state',current_state,'seen',changed,'many',number,'few',ids)); END LOOP;
+      'active',company.active,'state',CASE WHEN NOT was_design THEN stored WHEN NOT was_away THEN 'begun' END,
+      'ifChosen',CASE WHEN stored='begun' THEN 'begun' ELSE 'chosen' END,
+      'ifOmitted',CASE WHEN stored IS NOT NULL OR was_design AND NOT was_away THEN 'ending' ELSE 'away' END,
+      'seen',changed,'many',number,'few',ids)); END LOOP;
   RETURN jsonb_build_object('companies',detail,'review',
     encode(sha256(convert_to(jsonb_build_array(named,source,detail)::text,'UTF8')),'hex')); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.part_work(uuid,uuid,uuid,uuid,text,boolean),

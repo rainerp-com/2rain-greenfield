@@ -383,5 +383,49 @@ test('a go-live and the parts of a company', { timeout: 600_000 }, (t) =>
         assert.deepEqual(await w.written(NEW), [`Harbour ${NEW} begun goLive`]);
       },
     );
+
+    await t.test(
+      'choosing a part for later for the first time is shown as waiting',
+      async () => {
+        const NEW = 'made.up:part.later';
+        const { rows } = await w.pool.query<{ release_id: string }>(
+          'SELECT release_id FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2',
+          [w.scope.tenantId, w.scope.environmentId],
+        );
+        const question = await w.as({}, (client) =>
+          companyQuestion(client, rows[0]!.release_id, NEW),
+        );
+        const harbour = question.companies.find(
+          (one) => one.company === HARBOUR,
+        )!;
+        assert.equal(harbour.state, 'begun');
+        assert.equal(
+          harbour.ifChosen,
+          'chosen',
+          'the review turned a first choice into a beginning',
+        );
+        await w.goLive({
+          parts: [
+            lending(),
+            {
+              partId: NEW,
+              label: 'Later',
+              boxes: [],
+              choices: [],
+              width: 'company',
+            },
+          ],
+          change: {
+            ...nameCompanies(NEW, { [HARBOUR]: 'chosen' }),
+            writes: { companyReview: question.review },
+          },
+        });
+        const actual = await w.as({}, (client) =>
+          readPartStates(client, [HARBOUR, TIDEWATER], [NEW]),
+        );
+        assert.equal(actual.of(HARBOUR, NEW).chosen, true);
+        assert.equal(actual.of(TIDEWATER, NEW).state, 'ending');
+      },
+    );
   }),
 );

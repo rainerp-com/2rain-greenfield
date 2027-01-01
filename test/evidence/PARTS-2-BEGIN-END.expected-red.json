@@ -163,6 +163,24 @@
           "expected": "a decision counted open work before locking the release"
         }
       ]
+    },
+    {
+      "name": "p2b-first-choice",
+      "claim": "Choosing later for the first time does not become a beginning in the review.",
+      "file": "db/migrations/0522_part_company_review.sql",
+      "original": "'ifChosen',CASE WHEN stored='begun' THEN 'begun' ELSE 'chosen' END",
+      "replacement": "'ifChosen',CASE WHEN stored='begun' OR was_design THEN 'begun' ELSE 'chosen' END",
+      "test": {
+        "files": ["test/postgres/part-go-live.test.ts"],
+        "namePattern": "a go-live and the parts of a company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "choosing a part for later for the first time is shown as waiting",
+          "expected": "the review turned a first choice into a beginning"
+        }
+      ]
     }
   ]
 }
