@@ -1,0 +1,5 @@
+by STANDING-YES-1, 2027-01-01T06:13Z
+
+Please run these 17 named database files on GitHub (mode=files) at 2a69e9383079fd50ef5357fc5a8bf2b4bb7fcfbc on packet/STANDING-YES-1 (slices 3 to 5, migrations 0512 to 0514), after those of tests-STANDING-YES-1-SLICE-3.
+test/postgres/standing-yes.test.ts test/postgres/standing-yes-walls.test.ts test/postgres/standing-yes-kept.test.ts test/postgres/standing-yes-books.test.ts test/postgres/standing-yes-costs.test.ts test/postgres/standing-yes-update.test.ts test/postgres/standing-yes-stock.test.ts test/postgres/standing-yes-bills.test.ts test/postgres/standing-yes-clicks.test.ts test/postgres/standing-yes-stock-back.test.ts test/postgres/migrations.test.ts test/postgres/bill-price.test.ts test/postgres/supplier-tax-cost.test.ts test/postgres/program-apps-signed.test.ts test/postgres/programs-signed.test.ts test/postgres/program-door.test.ts test/postgres/erasing-columns.test.ts 
+The result as a note open for-STANDING-YES-1, please. standing-yes-judge, -pays and -wishes run here.
