@@ -23,7 +23,12 @@ import {
   trustedContext,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { verificationRowsFault } from '../../packages/postgres-provider/src/release-verification-service.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  cleanupReports,
+  type CleanupReport,
+} from '../../packages/postgres-provider/src/verification-cleanup-order.js';
 import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
 import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
@@ -190,10 +195,47 @@ test(
             'conversationalAi',
           );
           assert.ok(draft.status === 'drafted', JSON.stringify(draft));
-          const { activationAttemptId } = await service.approve(
-            draft.patchId,
-            draft.workflowReviewDigest,
+          // PUBLISH-CLEAN-1: cut between the proof in the trial place and the
+          // company's own, for a design with a workflow. Nothing is stored for
+          // the company yet; the next try tries the program again, runs no
+          // scenario again, and stores both at once.
+          const proofs = async () =>
+            (
+              await pool.query<{ place: string; workflows: number }>(
+                `SELECT CASE WHEN e.trial_of IS NULL THEN 'company' ELSE 'trial' END AS place,
+                        (SELECT count(*)::int FROM platform.workflow_verification_evidence w
+                          WHERE (w.tenant_id, w.environment_id, w.verification_evidence_id) =
+                                (v.tenant_id, v.environment_id, v.verification_evidence_id)) AS workflows
+                   FROM platform.release_verification_evidence v
+                   JOIN platform.environments e ON (e.tenant_id, e.id) = (v.tenant_id, v.environment_id)
+                  WHERE v.release_root = (
+                    SELECT r.content_hash FROM platform.customization_patches p
+                      JOIN platform.tenant_releases r ON (r.tenant_id, r.environment_id, r.release_id) =
+                        (p.tenant_id, p.environment_id, p.resulting_release_id)
+                     WHERE p.patch_id = $1)
+                  ORDER BY 1`,
+                [draft.patchId],
+              )
+            ).rows;
+          await assert.rejects(
+            verificationRowsFault.run(
+              () => {
+                throw new Error('cut between the two proofs');
+              },
+              () => service.approve(draft.patchId, draft.workflowReviewDigest),
+            ),
+            /cut between the two proofs/u,
           );
+          assert.deepEqual(await proofs(), [{ place: 'trial', workflows: 0 }]);
+          const checks: CleanupReport[] = [];
+          const { activationAttemptId } = await cleanupReports.run(checks, () =>
+            service.approve(draft.patchId, draft.workflowReviewDigest),
+          );
+          assert.deepEqual(checks, [], 'the scenarios ran again');
+          assert.deepEqual(await proofs(), [
+            { place: 'company', workflows: 1 },
+            { place: 'trial', workflows: 0 },
+          ]);
           // It may do what both it and whoever approved it may do, read when
           // the change goes live.
           const { rows: approvals } = await pool.query<{ id: string }>(

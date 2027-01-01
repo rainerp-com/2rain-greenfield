@@ -121,32 +121,35 @@ test(
       });
       const numberOf = (result: Awaited<ReturnType<typeof invoke>>) =>
         result.readBack?.values[`${ns}:field.sales_order_number`];
-      const allNumbers = async () =>
+      const numbersIn = async (place: 'the company' | 'the trial place') =>
         (
           await fixture.pool.query<{ number: string }>(
-            `SELECT "${numberColumn}" AS number FROM ${fulfillmentTable(order)}
-              WHERE tenant_id = $1 AND environment_id = $2 ORDER BY 1`,
+            `SELECT o."${numberColumn}" AS number FROM ${fulfillmentTable(order)} o
+               JOIN platform.environments e ON (e.tenant_id, e.id) = (o.tenant_id, o.environment_id)
+              WHERE o.tenant_id = $1
+                AND ${place === 'the company' ? 'e.id' : 'e.trial_of'} = $2 ORDER BY 1`,
             [
               fixture.app.runtime.identity.tenantId,
               fixture.app.runtime.identity.environmentId,
             ],
           )
         ).rows.map((row) => row.number);
-      // Release verification arranged its own archived orders at activation;
-      // they carry `V-` sentinels and never take a real number.
-      // Asserted first so a verification that consumed real numbers fails by
-      // this message rather than by the absence of its sentinels.
+      const storedNumbers = () => numbersIn('the company');
+      // Release verification arranged its own archived orders beside the
+      // company (PUBLISH-CLEAN-1); they carry `V-` sentinels and never take a
+      // real number, and the company holds none of them.
       assert.deepEqual(
-        (await allNumbers()).filter((number) => !number.startsWith('V-')),
+        await storedNumbers(),
+        [],
+        'release verification left orders in the company',
+      );
+      const tried = await numbersIn('the trial place');
+      assert.ok(tried.length > 0, 'release verification arranged orders');
+      assert.deepEqual(
+        tried.filter((number) => !number.startsWith('V-')),
         [],
         'release verification must not consume real document numbers',
       );
-      assert.ok(
-        (await allNumbers()).some((number) => number.startsWith('V-')),
-        'release verification arranged sentinel-numbered orders',
-      );
-      const storedNumbers = async () =>
-        (await allNumbers()).filter((number) => !number.startsWith('V-'));
 
       // The published contract: no writable number, one assignment.
       const contract = await fixture.app.runtime.entry.run(
@@ -1659,8 +1662,9 @@ async function admittedEvidence(runtime: RealPartyRuntime) {
        FROM platform.release_verification_evidence
       WHERE release_root = $1
         AND tenant_id = executed_tenant_id
-        AND environment_id = executed_environment_id`,
-    [runtime.compiled.releaseRoot],
+        AND environment_id = executed_environment_id
+        AND tenant_id = $2`,
+    [runtime.compiled.releaseRoot, runtime.contexts.a.tenantId],
   );
   assert.equal(evidence.rows.length, 1);
   const executedIn = evidence.rows[0]!;

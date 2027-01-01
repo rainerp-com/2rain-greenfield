@@ -1,36 +1,60 @@
-# PUBLISH-CLEAN-1 — the check before a version goes live leaves nothing behind
+# PUBLISH-CLEAN-1 keeps trial records out of the company's work
 
-Status: SLICE 1 BUILT (slice 2 is a design, not in this commit)
+Status: READY FOR JOIN
 CI tier: pull request
-Lane 2026-12-31, `packet/PUBLISH-CLEAN-1` from `packet/BATCH-307` 67912e75b. Critical: `release-verification-service.ts`. Which blocks make this? None: it is the platform's own check before a version goes live. Nothing here names a record type, a page or a trade.
+- A version is tried before it goes live. Its trial records belong to a separate environment of the same tenant. They stay out of the company's lists, forms, searches and reports throughout the check.
+- If the check stops midway, startup archives its leftovers before serving requests. The staff worker also checks every 30 seconds. Saving a draft may report that publishing is under way during cleanup, which can take about a minute.
+- An older program could leave a trial record inside the company. If somebody subsequently changed it, the record stays and the program reports it once per run.
+- No new login, permission, table, background schedule or choice opens for a user. This check is internal to the platform and works across record types.
 
-## FOR THE OWNER
-- **After a stop in the middle of publishing, the trial records go away by themselves.** Before a version goes live the program tries everything out with trial records, in the company's own lists, and archives them. A restart or a power cut in between left them there, to be seen and chosen, until somebody published again. Now they are archived when the program starts, and by the worker at its next look (every 30 seconds).
-- **Nothing is open that was closed.** No migration, login, right, function, table, tick or clock is new.
-- **While they are cleared**, at most about a minute, saving a draft can say that another publish is under way, as it does during a publish today.
-- **Not cured by this slice:** while a publish runs undisturbed, its trial records still stand in the lists for about two minutes. That is slice 2.
-
-## What is built
-- `unfinishedChecks` (`verification-leftovers.ts`): what checks of any release left live, by the proof that stands since PUBLISH-RETRY-1 (the change documents; never a name or an age). The first look of a program reads all documents of releases that never went live; a later one only what was written since the last clean look, less five minutes, by record type and time, for which there is an index. Measured with 251,250 documents: first look 114 ms, a later one 3 ms.
-- `archiveUnfinishedCheck` (`release-verification-service.ts`): archives the records of one release through that very release, so types the live version does not know go too. Same order, same proof before each archive, same audited writes as the clean-up of the next check, which stays as it was. The executor is now made in `#withCandidateExecutor`, which the check itself uses as well; the check is unchanged.
-- `clearUnfinishedChecks` (`customization-service.ts`): under the release scope lock. While somebody holds it the worker touches nothing and comes by again. What fails is told with its reason, tried again after a growing wait (30 seconds to 30 minutes), and refuses nothing.
-- Callers: `createComposedApplicationRuntime`, before anybody is served; `runStaffWorkerPass`, before approved versions go live. A failure ends neither the start nor the pass.
-- Log lines: `UNFINISHED_CHECK_CLEARED`, `UNFINISHED_CHECK_NOT_CLEARED` (start); `STAFF_UNFINISHED_CHECK_CLEARED`, `STAFF_UNFINISHED_CHECK_WAITING` (worker).
+**Branch.** `packet/PUBLISH-CLEAN-1` includes `packet/BATCH-308` at `f9fe040764`. Critical paths include `release-verification-service.ts` and migration `0522_trial_places.sql`. See `docs/design-notes/PUBLISH-CLEAN.md`.
 
 ## Decisions
-- The start waits for the clean-up: seconds, at most about a minute after a stop late in a check of the whole starter. Serving first would show the trial records during that minute. A start that is cut off again goes on where it was, for each archive is a commit of its own.
-- A trial record that somebody changed since is theirs: it stays, and is told once for each run of the program.
+- `unfinishedChecks` reads change documents for releases that never went live. The first pass reads all relevant documents, later passes scan from five minutes before the last clean pass. Previous measurements over 251,250 documents were 114 ms and 3 ms respectively.
+- `archiveUnfinishedCheck` uses the candidate release so it can clean up a type still unknown to the live release. It checks proof before each archive. Each write is audited and committed separately.
+- `clearUnfinishedChecks` takes the release scope lock. A busy worker tries again on the next pass. It reports a failure and retries after 30 seconds to 30 minutes. Startup and the worker can continue after a failure.
+- `trialPlaceFor` uses `platform.trial_environment` to create or find the trial environment. Only the installer can call it. It synchronizes the verification identity's rights, including revocations.
+- A unique key, foreign key and check on `environments.trial_of` keep the pair in one tenant. Four triggers use `north_star_internal.trial_place_kept`. A trial environment has no active release pointer. Every other environment still requires one.
+- Workflow, calendar and staff lookups omit trial environments. Programs for workflows run in the company because they create no record. The unused federation service was removed.
+- Both admission paths run the scenarios in the trial environment. The company's proof names the trial proof and binds the same version and result. A retry after the first proof reuses it. The staff worker checks its witness against the digest.
+- Cleanup looks in both environments for leftovers from older versions. `ownLeftoverRecordIds` looks in the company alone because `assertNoLiveRows` concerns the company's records.
+- The prior comparison recorded the same 278 and 781 results and the same 50 and 60 functions for two designs in both environments. The combined check took 40.7 seconds in the trial environment and 40.4 seconds in the company, plus one or two seconds to prepare the trial release.
 
-## Gates (sandbox, PostgreSQL 16, Node 22.22.2)
-- Both type checks: 0. Prettier on what was touched.
-- `unfinished-check-cleared` 1/1: killed in the scenarios, before and in the clean-up; the next start, then the worker's call; a check that runs is left alone; a record somebody changed stays; a clean-up that is itself cut off goes on later; a draft with types the live version does not know is cleared and can still be approved.
-- `unfinished-check-worker` 1/1: the real sign-in, its own logins, a pass of the staff worker (451 records).
-- `company-set-up-check` (COMPANY-2): it said that the companies of a cut check are still live after the start. Now they are live when the start judges them, get nothing, and are archived after that. Its control `company-of-a-cut-check` stands.
-- Controls: `test/evidence/PUBLISH-CLEAN-1.expected-red.json`, four, each red for its reason and restored.
+## Evidence and review
+- Independent reviews accepted the first slice at `02bf16ff5b` and the second at `43a9a7e2ae`. The latter covers the correction to the interrupted-check fixtures. Its requested updates to the design, generated lists and database snapshot are in `8633e3597c`.
+- Earlier local checks passed for both type checks, lint, formatting, generated files, `trial-place`, `trial-place-refusals`, `staff-review-recovery`, `erasing-columns` and `company-set-up-check`. Numbering, staff requests, party runtime and unfinished checks passed before BATCH-308.
+- The trial-place tests simulate three interruptions and a concurrent reader on 79 pages. They also cover changes to permissions, refused archives, failure of a database guard, schema upgrades and leftovers in the company.
+- Run 53104084151 at `1c9cbbf7a9` reported a stale schema snapshot in `migrations` and `module-storage-transition`. The two failed assertions in `composed-application-verification` looked in the company for trial probes.
+- At `8db717112a`, the test uses the trial ID from the validated admission for the archived probes. It requires one live default in the company, zero matching archived probes there, and the original required references and unset optional fields in the trial place. The test repair received an independent code review.
+- Prior controls exposed missed startup cleanup, an interrupted running check, visible trials, rights left in place and an unrelated worker proof. The mutations were restored.
+- A startup with thousands of leftovers, the full suites and a post-repair preflight remain unmeasured on this branch. An earlier preflight reported five failures while files were changing.
+- At `8db717112a` lint and formatting passed and all 10,430 controls named live text. The record check resolved 31 paths and four symbols, with an existing duplicate `BILLING-RULES-REDO-1` in the ledger.
+- Run 53110091912 passed 57 PostgreSQL cases in six files. These include all three previously failing files, `trial-place`, `trial-place-refusals` and `company-set-up-check`.
+- Run 53110096144 reproduced the declared failures and restored passing tests for all six outstanding controls covering overlapping scans, the worker pass, mismatched results, live leftovers, older programs and interrupted company setup.
+- At the join run the combined build, type checks, migrations and module storage transitions against the final schema snapshot.
 
-## Not verified
-- Whole suites: GitHub's. A start through a file of the whole starter business with thousands of leftovers was not timed.
+## Follow-up
+- Three functions that depend on a live pointer were checked. The reservation guard would need another comparison if verification begins making bookings. No such scenario currently runs.
+- Module size and unmatched-link checks still see the complete tables, including trials. A schema change may skip earlier trials only where a missing value reads correctly.
 
 ## Test it yourself
-1. Start the program, press Approve on a change in Customize, and kill the program after about ten seconds.
-2. Start it again: the log says `UNFINISHED_CHECK_CLEARED` and how many. The list of items shows none of them.
+1. In a test company, approve a Customize change. Search and refresh a list of items in another window while approval runs. No trial item should appear.
+2. Approve another change, stop the program after about ten seconds and restart it. Check for `UNFINISHED_CHECK_CLEARED` and a count. No trial item should appear in the list.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "PUBLISH-CLEAN-1", "base": "f9fe04076414c3181b801e630d21e736edab7d90", "head": "8db717112a12d0fba197f2d3f3471b425733caed",
+ "changedPaths": [
+  ".github/workflows/ci.yml", "apps/api/src/staff-identity.ts", "db/migrations/0522_trial_places.sql", "db/schema.snapshot.json", "package.json", "packages/postgres-provider/src/composed-application-runtime.ts",
+  "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/release-repository.ts", "packages/postgres-provider/src/release-verification-service.ts", "packages/postgres-provider/src/trial-environment.ts", "packages/postgres-provider/src/verification-leftovers.ts", "scripts/run-matrix.sh",
+  "test/architecture/expected-red-live-target.test.ts", "test/evidence/PUBLISH-CLEAN-1.expected-red.json", "test/evidence/PUBLISH-SPEED-3-CLEANUP.expected-red.json", "test/fixtures/g2/catalog/runtime-harness.ts", "test/fixtures/g2/location/runtime-harness.ts", "test/fixtures/g2/party/runtime-harness.ts",
+  "test/helpers/before-trial-places.ts", "test/helpers/composed-application-suite.ts", "test/helpers/verification-kill-child.ts", "test/helpers/verification-retry.ts", "test/postgres/company-set-up-check.test.ts", "test/postgres/composed-application-verification.test.ts",
+  "test/postgres/document-numbering.test.ts", "test/postgres/own-numbering-automation.test.ts", "test/postgres/releases.test.ts", "test/postgres/staff-review-recovery.test.ts", "test/postgres/staff-review-requests.test.ts", "test/postgres/trial-place-refusals.test.ts",
+  "test/postgres/trial-place.test.ts"
+ ],
+ "symbols": [
+  {"path": "packages/postgres-provider/src/verification-leftovers.ts", "name": "unfinishedChecks"},
+  {"path": "packages/postgres-provider/src/trial-environment.ts", "name": "trialPlaceFor"},
+  {"path": "test/helpers/composed-application-suite.ts", "name": "assertConstrainedDomainVerificationCompleted"},
+  {"path": "test/helpers/composed-application-suite.ts", "name": "assertVerificationFieldOriginCreates"}
+ ]}
+```

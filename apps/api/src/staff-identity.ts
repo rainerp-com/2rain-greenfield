@@ -345,7 +345,7 @@ export async function bootstrapStaff(
     check(
       (
         await c.query(
-          `SELECT FROM platform.environments WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,
+          `SELECT FROM platform.environments WHERE tenant_id=$1 AND id=$2 AND trial_of IS NULL FOR UPDATE`,
           [r.tenantId, r.environmentId],
         )
       ).rowCount,

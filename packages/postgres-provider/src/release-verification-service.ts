@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { designInUse } from '../../canonical-model/src/parts-away.js';
 import {
   pricedValues,
@@ -295,14 +296,19 @@ interface CandidateArtifactRow {
   media_type: string;
 }
 
-export interface FederateReleaseVerificationCommand {
-  readonly compiledRelease: CompileSuccess;
-  readonly sourceEnvironmentId: string;
-  readonly sourceEvidenceId: MintedUuid;
-  readonly sourceTenantId: string;
-  readonly targetContext: TrustedRequestContext;
-  readonly targetEvidenceId: MintedUuid;
-  readonly targetReleaseId: MintedUuid;
+/** Tests cut a check between its two proofs here. */
+export const verificationRowsFault = new AsyncLocalStorage<
+  () => void | Promise<void>
+>();
+
+/**
+ * PUBLISH-CLEAN-1: where a version is tried before it goes live: the trial
+ * environment of the company's own, with the same version staged in it.
+ */
+export interface TrialPlace {
+  readonly context: TrustedRequestContext;
+  readonly evidenceId: MintedUuid;
+  readonly releaseId: MintedUuid;
 }
 
 interface ResultRow {
@@ -415,40 +421,20 @@ export class PostgresReleaseVerificationService {
     view?: IssuedRequestRuntimeView,
     leftovers?: LeftoverHooks,
     beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
+    /** The company's environment, when `context` is its trial place. */
+    trialOf?: TrustedRequestContext,
   ): Promise<() => Promise<DurableReleaseVerificationEvidence>> {
     assertClosedCommand(command);
     assertUuid(command.evidenceId, 'evidenceId');
     assertUuid(command.releaseId, 'releaseId');
-    const binding = releaseVerificationBinding(command.compiledRelease);
-    await this.assertStagedCandidate(context, command, binding);
-    const existing = await this.read(
-      context,
-      command.evidenceId,
-      command.compiledRelease,
-    );
+    const declared = releaseVerificationBinding(command.compiledRelease);
+    await this.assertStagedCandidate(context, command, declared);
+    const binding = trialOf ? withoutWorkflows(declared) : declared;
+    const existing = await this.#read(context, command.evidenceId, binding);
     if (existing) return () => Promise.resolve(existing);
-    await this.#recoverLeftovers(context, command, leftovers);
+    await this.#recoverLeftovers(context, command, leftovers, trialOf);
 
-    const workflowPool = binding.workflows
-      ? this.workflowVerifierPool
-      : undefined;
-    if (binding.workflows && (!workflowPool || !view))
-      throw failure(
-        'WORKFLOW_VERIFIER_REQUIRED',
-        'The candidate requires a workflow verifier connection',
-      );
-    const workflows =
-      binding.workflows && view
-        ? await withTrustedRequestTransaction(this.pool, context, (client) =>
-            verifyWorkflowDefinitions(
-              client,
-              context,
-              view,
-              binding.workflows!,
-              command.compiledRelease,
-            ),
-          )
-        : null;
+    const workflows = await this.#tryWorkflows(context, command, binding, view);
     const derive = verificationScenarioDeriver(
       command.compiledRelease,
       binding,
@@ -490,12 +476,38 @@ export class PostgresReleaseVerificationService {
     };
   }
 
+  /** The programs of the candidate's workflows; they make no record. */
+  async #tryWorkflows(
+    context: TrustedRequestContext,
+    command: ExecuteReleaseVerificationCommand,
+    { workflows }: ReleaseVerificationBinding,
+    view: IssuedRequestRuntimeView | undefined,
+  ): Promise<Awaited<ReturnType<typeof verifyWorkflowDefinitions>> | null> {
+    if (!workflows) return null;
+    if (!this.workflowVerifierPool || !view)
+      throw failure(
+        'WORKFLOW_VERIFIER_REQUIRED',
+        'The candidate requires a workflow verifier connection',
+      );
+    return withTrustedRequestTransaction(this.pool, context, (client) =>
+      verifyWorkflowDefinitions(
+        client,
+        context,
+        view,
+        workflows,
+        command.compiledRelease,
+      ),
+    );
+  }
+
   async #persistEvidence(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
     binding: ReleaseVerificationBinding,
     executed: ExecutedVerificationResultSet,
     workflows: Awaited<ReturnType<typeof verifyWorkflowDefinitions>> | null,
+    /** Where it was executed, when not here. */
+    trial?: TrialPlace,
   ): Promise<DurableReleaseVerificationEvidence> {
     const workflowPool = binding.workflows
       ? this.workflowVerifierPool
@@ -522,7 +534,17 @@ export class PostgresReleaseVerificationService {
           'verification execution requires the exact staged candidate root',
         );
       }
-      await insertEvidence(client, context, command.evidenceId, executed);
+      await insertEvidence(
+        client,
+        context,
+        command.evidenceId,
+        executed,
+        trial && {
+          environmentId: trial.context.environmentId,
+          evidenceId: trial.evidenceId,
+          tenantId: trial.context.tenantId,
+        },
+      );
       if (workflows)
         await persistWorkflowDefinitions(client, context, command, workflows);
     };
@@ -530,11 +552,7 @@ export class PostgresReleaseVerificationService {
       await withWorkflowVerifierTransaction(workflowPool, context, persist);
     else await withTrustedRequestTransaction(this.pool, context, persist);
 
-    const stored = await this.read(
-      context,
-      command.evidenceId,
-      command.compiledRelease,
-    );
+    const stored = await this.#read(context, command.evidenceId, binding);
     if (!stored) {
       throw failure(
         'VERIFICATION_EVIDENCE_NOT_VISIBLE',
@@ -568,10 +586,12 @@ export class PostgresReleaseVerificationService {
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
     hooks: LeftoverHooks | undefined,
+    /** Whose release scope lock stands for this place; its own otherwise. */
+    lockOf: TrustedRequestContext = context,
   ): Promise<void> {
     const find = () =>
       withTrustedRequestTransaction(this.pool, context, async (client) => {
-        const held = await releaseScopeLockHeld(client, context);
+        const held = await releaseScopeLockHeld(client, lockOf);
         const releases = await leftoverCandidateReleases(
           client,
           context,
@@ -726,9 +746,29 @@ export class PostgresReleaseVerificationService {
      * login cannot write. Not called when evidence already exists.
      */
     beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
+    /**
+     * PUBLISH-CLEAN-1: the scenarios run there and not in `context`, so nobody
+     * who works in the company's environment sees a trial record. Absent, they
+     * run in `context` itself.
+     */
+    trial?: TrialPlace & {
+      /**
+       * Called with the digest of a proof that a try before this one stored
+       * there, before it is taken. It throws to refuse it.
+       */
+      readonly beforeTaken?: (resultSetDigest: string) => Promise<void>;
+    },
   ): Promise<DurableReleaseVerificationEvidence> {
     const snapshot = snapshotExecutionCommand(command);
     const actorIssuer = verificationActorIssuer();
+    if (trial)
+      return this.#executeInTrialPlace(
+        context,
+        snapshot,
+        trial,
+        actorIssuer,
+        beforePersist,
+      );
     // Verification's arranged records take sentinel document numbers, so an
     // activation never consumes a tenant's real `SO-000123` sequence.
     // WRITE-FENCE-1 ruling A6: the only interpreter whose writes are not
@@ -739,6 +779,71 @@ export class PostgresReleaseVerificationService {
       this.#interpreter(snapshot.compiledRelease, actorIssuer),
       actorIssuer,
       beforePersist,
+    );
+  }
+
+  /**
+   * The programs of workflows are tried here, where their proof stands; every
+   * scenario in the trial place. Its proof is stored there first and named by
+   * the company's, which is written in one transaction with those of the
+   * workflows. A stop between the two: the next try takes the proof that is
+   * there and runs no scenario again.
+   */
+  async #executeInTrialPlace(
+    context: TrustedRequestContext,
+    command: ExecuteReleaseVerificationCommand,
+    trial: TrialPlace & {
+      readonly beforeTaken?: (resultSetDigest: string) => Promise<void>;
+    },
+    actorIssuer: TrustedActorEnvelopeIssuer,
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
+  ): Promise<DurableReleaseVerificationEvidence> {
+    const binding = releaseVerificationBinding(command.compiledRelease);
+    await this.assertStagedCandidate(context, command, binding);
+    const existing = await this.#read(context, command.evidenceId, binding);
+    if (existing) return existing;
+    const interpreter = this.#interpreter(command.compiledRelease, actorIssuer);
+    const workflows = await this.#withCandidateExecutor(
+      context,
+      command,
+      binding,
+      interpreter,
+      actorIssuer,
+      async (executor, view) => {
+        // What a program from before the trial places left in the company's.
+        await this.#recoverLeftovers(context, command, leftoverHooks(executor));
+        return this.#tryWorkflows(context, command, binding, view);
+      },
+    );
+    const trialCommand = Object.freeze({
+      compiledRelease: command.compiledRelease,
+      evidenceId: trial.evidenceId,
+      releaseId: trial.releaseId,
+    });
+    const stored = await this.#read(
+      trial.context,
+      trial.evidenceId,
+      withoutWorkflows(binding),
+    );
+    if (stored) await trial.beforeTaken?.(stored.resultSetDigest);
+    const proof =
+      stored ??
+      (await this.#executeSemanticCandidateWithExecutorAndPersist(
+        trial.context,
+        trialCommand,
+        interpreter,
+        actorIssuer,
+        beforePersist,
+        context,
+      ));
+    await verificationRowsFault.getStore()?.();
+    return this.#persistEvidence(
+      context,
+      command,
+      binding,
+      proof,
+      workflows,
+      trial,
     );
   }
 
@@ -798,6 +903,7 @@ export class PostgresReleaseVerificationService {
     executorProvider: SemanticOperationExecutor & SemanticQueryExecutor,
     actorIssuer: TrustedActorEnvelopeIssuer,
     beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
+    trialOf?: TrustedRequestContext,
   ): Promise<DurableReleaseVerificationEvidence> {
     const binding = releaseVerificationBinding(command.compiledRelease);
     const persist = await this.#executeSemanticCandidateWithExecutor(
@@ -812,13 +918,11 @@ export class PostgresReleaseVerificationService {
           command,
           (scenario) => executor.execute(scenario),
           view,
-          {
-            beginRetryAttempt: () => executor.beginRetryAttempt(),
-            archiveLeftovers: (findings, records) =>
-              executor.archiveLeftoverProbeRecords(findings, records),
-          },
+          leftoverHooks(executor),
           beforePersist,
+          trialOf,
         ),
+      trialOf !== undefined,
     );
     // Review H1: reached only once the probe cleanup has succeeded.
     return persist();
@@ -839,6 +943,8 @@ export class PostgresReleaseVerificationService {
     >,
     findings: LeftoverFindings,
     records: readonly LeftoverRecord[],
+    /** `context` is a trial place, which has no pointer. */
+    trialPlace = false,
   ): Promise<readonly LeftoverRecord[]> {
     const actorIssuer = verificationActorIssuer();
     return this.#withCandidateExecutor(
@@ -853,6 +959,7 @@ export class PostgresReleaseVerificationService {
         executor.beginRetryAttempt();
         return executor.archiveLeftoverProbeRecords(findings, records);
       },
+      trialPlace,
     );
   }
 
@@ -866,6 +973,7 @@ export class PostgresReleaseVerificationService {
       executor: SemanticVerificationExecutor,
       view: IssuedRequestRuntimeView,
     ) => Promise<TResult>,
+    trialPlace = false,
   ): Promise<TResult> {
     return this.#withCandidateExecutor(
       context,
@@ -881,6 +989,7 @@ export class PostgresReleaseVerificationService {
           },
           () => executor.archiveProbeRecords(),
         ),
+      trialPlace,
     );
   }
 
@@ -897,6 +1006,7 @@ export class PostgresReleaseVerificationService {
       executor: SemanticVerificationExecutor,
       view: IssuedRequestRuntimeView,
     ) => Promise<TResult>,
+    trialPlace = false,
   ): Promise<TResult> {
     const policy = this.#candidatePolicy(command.compiledRelease);
     const mediation = capabilityMediationAuthority(
@@ -935,6 +1045,7 @@ export class PostgresReleaseVerificationService {
       command.compiledRelease,
       command.releaseId,
       policy,
+      trialPlace,
     );
     return entry.run({}, (view) => {
       const executor = new SemanticVerificationExecutor(
@@ -962,8 +1073,19 @@ export class PostgresReleaseVerificationService {
     evidenceId: MintedUuid,
     compiledRelease: CompileSuccess,
   ): Promise<DurableReleaseVerificationEvidence | null> {
+    return this.#read(
+      context,
+      evidenceId,
+      releaseVerificationBinding(compiledRelease),
+    );
+  }
+
+  async #read(
+    context: TrustedRequestContext,
+    evidenceId: MintedUuid,
+    binding: ReleaseVerificationBinding,
+  ): Promise<DurableReleaseVerificationEvidence | null> {
     assertUuid(evidenceId, 'evidenceId');
-    const binding = releaseVerificationBinding(compiledRelease);
     const evidence = await withTrustedRequestTransaction(
       this.pool,
       context,
@@ -1070,97 +1192,13 @@ export class PostgresReleaseVerificationService {
   }
 }
 
-export class PostgresReleaseVerificationFederationService {
-  constructor(private readonly administrativePool: Pool) {}
-
-  async federate(
-    command: FederateReleaseVerificationCommand,
-  ): Promise<DurableReleaseVerificationEvidence> {
-    const binding = releaseVerificationBinding(command.compiledRelease);
-    if (binding.workflows)
-      throw failure(
-        'WORKFLOW_VERIFIER_REQUIRED',
-        'Workflow releases require verification in the target environment',
-      );
-    const client = await this.administrativePool.connect();
-    let federated: DurableReleaseVerificationEvidence | null = null;
-    try {
-      await client.query('BEGIN');
-      const source = await readDurableVerificationEvidence(
-        client,
-        {
-          environmentId: command.sourceEnvironmentId,
-          tenantId: command.sourceTenantId,
-        },
-        command.sourceEvidenceId,
-        binding,
-      );
-      if (!source) {
-        throw failure(
-          'VERIFICATION_FEDERATION_SOURCE_NOT_FOUND',
-          'federation requires durable source verification evidence',
-        );
-      }
-      const candidate = await client.query<{ content_hash: string }>(
-        `SELECT content_hash
-           FROM platform.tenant_releases
-          WHERE tenant_id = $1
-            AND environment_id = $2
-            AND release_id = $3
-            AND verification_evidence_id = $4`,
-        [
-          command.targetContext.tenantId,
-          command.targetContext.environmentId,
-          command.targetReleaseId,
-          command.targetEvidenceId,
-        ],
-      );
-      if (candidate.rows[0]?.content_hash !== binding.releaseRoot) {
-        throw failure(
-          'VERIFICATION_CANDIDATE_NOT_STAGED',
-          'federation target must be the exact staged candidate root',
-        );
-      }
-      const existing = await readDurableVerificationEvidence(
-        client,
-        command.targetContext,
-        command.targetEvidenceId,
-        binding,
-      );
-      if (!existing) {
-        await insertEvidence(
-          client,
-          command.targetContext,
-          command.targetEvidenceId,
-          source,
-          {
-            environmentId: source.executedEnvironmentId,
-            evidenceId: source.executedEvidenceId,
-            tenantId: source.executedTenantId,
-          },
-        );
-      }
-      federated = await readDurableVerificationEvidence(
-        client,
-        command.targetContext,
-        command.targetEvidenceId,
-        binding,
-      );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-    if (!federated) {
-      throw failure(
-        'VERIFICATION_FEDERATION_NOT_VISIBLE',
-        'federated verification evidence did not read back',
-      );
-    }
-    return federated;
-  }
+/** The proof of workflows stands in the company's environment alone. */
+function withoutWorkflows(
+  binding: ReleaseVerificationBinding,
+): ReleaseVerificationBinding {
+  const { workflows, ...rest } = binding;
+  void workflows;
+  return rest;
 }
 
 export function verificationEvidenceIdForCandidate(
@@ -1812,6 +1850,7 @@ function candidateEntry(
   compiled: CompileSuccess,
   releaseId: MintedUuid,
   policy: CurrentPolicyGateway,
+  trialPlace = false,
 ) {
   return new AuthenticatedRequestRuntimeEntryAdapter(
     new AuthenticatedRequestEntryAdapter(async () => ({
@@ -1819,7 +1858,7 @@ function candidateEntry(
       principalId: context.principalId,
       tenantId: context.tenantId,
     })),
-    new CandidateDefinitionLoader(pool, compiled, releaseId),
+    new CandidateDefinitionLoader(pool, compiled, releaseId, trialPlace),
     policy,
   );
 }
@@ -1858,6 +1897,7 @@ class CandidateDefinitionLoader implements RequestRuntimeDefinitionLoader {
     private readonly pool: Pool,
     private readonly compiled: CompileSuccess,
     private readonly releaseId: MintedUuid,
+    private readonly trialPlace: boolean,
   ) {}
 
   async load(
@@ -1877,6 +1917,11 @@ class CandidateDefinitionLoader implements RequestRuntimeDefinitionLoader {
           [context.tenantId, context.environmentId],
         );
         const row = result.rows[0];
+        // Every environment has a pointer but a trial place (0522). The one
+        // named there is nowhere, so whatever asks for the live version by it
+        // is refused.
+        if (!row && this.trialPlace)
+          return { fence: 0, pointerId: context.environmentId };
         if (!row) {
           throw failure(
             'VERIFICATION_POINTER_MISSING',
@@ -6270,6 +6315,14 @@ interface LeftoverArchive {
 }
 
 /** PUBLISH-RETRY-1: what the leftover recovery asks of the executor. */
+function leftoverHooks(executor: SemanticVerificationExecutor): LeftoverHooks {
+  return {
+    beginRetryAttempt: () => executor.beginRetryAttempt(),
+    archiveLeftovers: (findings, records) =>
+      executor.archiveLeftoverProbeRecords(findings, records),
+  };
+}
+
 interface LeftoverHooks {
   /** This release had an earlier attempt: salt this attempt's probe tokens. */
   readonly beginRetryAttempt: () => void;

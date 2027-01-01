@@ -418,7 +418,10 @@ test(
           assert.equal(tenantA.triggerEnabledDuringActivation, true);
           await assertExactSwapTriggerEnabled(pool);
           await assertRealProductDefinition(tenantA);
-          await assertDurableProductEvidence(pool, tenantA);
+          const trialEnvironmentId = await assertDurableProductEvidence(
+            pool,
+            tenantA,
+          );
           await assertBoundedFreshTenantInstallEvidence(
             pool,
             tenantA,
@@ -434,6 +437,7 @@ test(
                 connection,
                 tenantA,
                 compiledApplication,
+                trialEnvironmentId,
               ),
           );
           await context.test(
@@ -448,6 +452,7 @@ test(
                 pool,
                 tenantA,
                 compiledApplication,
+                trialEnvironmentId,
               ),
           );
           await context.test(

@@ -29,10 +29,10 @@ import {
 } from '../../../../packages/postgres-provider/src/migrations';
 import { PostgresImmutableReleaseRepository } from '../../../../packages/postgres-provider/src/release-repository';
 import {
-  PostgresReleaseVerificationFederationService,
   PostgresReleaseVerificationService,
   releaseVerificationBinding,
 } from '../../../../packages/postgres-provider/src/release-verification-service';
+import { trialPlaceFor } from '../../../../packages/postgres-provider/src/trial-environment';
 import { PostgresRequestRuntimeViewService } from '../../../../packages/postgres-provider/src/request-runtime-view-service';
 import { TrustedActorEnvelopeIssuer } from '../../../../packages/postgres-provider/src/trust/trusted-actor-envelope';
 import {
@@ -86,12 +86,6 @@ export const LOCATION_TEST_SCOPE = Object.freeze({
   },
 });
 
-const locationVerificationScope = Object.freeze({
-  environmentId: '91100000-0000-4000-8000-000000000099',
-  principalId: LOCATION_TEST_SCOPE.a.principalId,
-  tenantId: LOCATION_TEST_SCOPE.a.tenantId,
-});
-
 export interface RealLocationRuntime {
   readonly adminPool: pg.Pool;
   readonly compiled: CompileSuccess;
@@ -139,14 +133,6 @@ export async function withRealLocationRuntime<T>(
         [fixture.empty, fixture.emptyDefinition],
         [fixture.compiled, fixture.definition],
       ]);
-      const verificationReleases = await persistSequence(
-        runtimePool,
-        contexts.verification,
-        [
-          [fixture.empty, fixture.emptyDefinition],
-          [fixture.compiled, fixture.definition],
-        ],
-      );
       await activateFixtureRelease(
         pool,
         runtimePool,
@@ -161,46 +147,15 @@ export async function withRealLocationRuntime<T>(
         LOCATION_TEST_SCOPE.b.environmentId,
         releasesB[0]!.releaseId,
       );
-      await activateFixtureRelease(
-        pool,
-        runtimePool,
-        locationVerificationScope.tenantId,
-        locationVerificationScope.environmentId,
-        verificationReleases[0]!.releaseId,
-      );
       await grantExecutorAuthority(pool);
       const materializer = new PostgresModuleStorageMaterializer(
         materializerPool,
         modulePool,
       );
-      await prepare(
-        materializer,
-        contexts.verification,
-        verificationReleases[1]!.releaseId,
-      );
-      await admitCandidate(
-        runtimePool,
-        contexts.verification,
-        verificationReleases[1]!,
-      );
-      await federateCandidate(
-        pool,
-        runtimePool,
-        contexts.verification,
-        verificationReleases[1]!,
-        contexts.a,
-        releasesA[1]!,
-      );
-      await federateCandidate(
-        pool,
-        runtimePool,
-        contexts.verification,
-        verificationReleases[1]!,
-        contexts.b,
-        releasesB[1]!,
-      );
       await prepare(materializer, contexts.a, releasesA[1]!.releaseId);
       await prepare(materializer, contexts.b, releasesB[1]!.releaseId);
+      await admitCandidate(pool, runtimePool, contexts.a, releasesA[1]!);
+      await admitCandidate(pool, runtimePool, contexts.b, releasesB[1]!);
       await activateFixtureRelease(
         pool,
         runtimePool,
@@ -364,7 +319,7 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
 }
 
 async function trustedContexts(): Promise<
-  Record<'a' | 'b' | 'verification', TrustedRequestContext>
+  Record<'a' | 'b', TrustedRequestContext>
 > {
   const entry = new AuthenticatedRequestEntryAdapter(async (request) => {
     const token = request.headers?.authorization;
@@ -372,16 +327,11 @@ async function trustedContexts(): Promise<
       ? LOCATION_TEST_SCOPE.a
       : token === 'b'
         ? LOCATION_TEST_SCOPE.b
-        : token === 'verification'
-          ? locationVerificationScope
-          : null;
+        : null;
   });
   return {
     a: await entry.enter({ headers: { authorization: 'a' } }),
     b: await entry.enter({ headers: { authorization: 'b' } }),
-    verification: await entry.enter({
-      headers: { authorization: 'verification' },
-    }),
   };
 }
 
@@ -406,14 +356,6 @@ async function migrateAndSeed(pool: pg.Pool): Promise<void> {
         [scope.tenantId, scope.environmentId],
       );
     }
-    await client.query(
-      `INSERT INTO platform.environments (tenant_id, id, slug)
-       VALUES ($1,$2,'verification')`,
-      [
-        locationVerificationScope.tenantId,
-        locationVerificationScope.environmentId,
-      ],
-    );
   } finally {
     client.release();
   }
@@ -475,42 +417,32 @@ interface StagedRelease {
 }
 
 async function admitCandidate(
+  adminPool: pg.Pool,
   runtimePool: pg.Pool,
   context: TrustedRequestContext,
   release: StagedRelease,
 ): Promise<void> {
   await new PostgresReleaseVerificationService(
     runtimePool,
-  ).executeSemanticCandidateAndPersist(context, {
-    compiledRelease: release.compiled,
-    evidenceId: release.command.verificationEvidenceId,
-    releaseId: release.releaseId,
-  });
+  ).executeSemanticCandidateAndPersist(
+    context,
+    {
+      compiledRelease: release.compiled,
+      evidenceId: release.command.verificationEvidenceId,
+      releaseId: release.releaseId,
+    },
+    undefined,
+    await trialPlaceFor(
+      adminPool,
+      runtimePool,
+      context,
+      release.compiled,
+      release.command.appPackageRevisionId,
+    ),
+  );
   await new PostgresImmutableReleaseRepository(
     runtimePool,
   ).registerTenantRelease(context, release.command);
-}
-
-async function federateCandidate(
-  adminPool: pg.Pool,
-  runtimePool: pg.Pool,
-  sourceContext: TrustedRequestContext,
-  source: StagedRelease,
-  targetContext: TrustedRequestContext,
-  target: StagedRelease,
-): Promise<void> {
-  await new PostgresReleaseVerificationFederationService(adminPool).federate({
-    compiledRelease: target.compiled,
-    sourceEnvironmentId: sourceContext.environmentId,
-    sourceEvidenceId: source.command.verificationEvidenceId,
-    sourceTenantId: sourceContext.tenantId,
-    targetContext,
-    targetEvidenceId: target.command.verificationEvidenceId,
-    targetReleaseId: target.releaseId,
-  });
-  await new PostgresImmutableReleaseRepository(
-    runtimePool,
-  ).registerTenantRelease(targetContext, target.command);
 }
 
 function revisionCommand(
