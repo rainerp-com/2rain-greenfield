@@ -404,6 +404,7 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
       },
     ],
     menuOffers: [{ entries: [] }],
+    otherNamesOffers: [{ label: 'Words', names: 'on', from: [] }],
   } as never;
   const editors: Readonly<Record<string, string>> = {
     addMetricCard: 'metric',
@@ -411,6 +412,7 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
     arrangeLayout: 'arrange',
     saveListView: 'saveView',
   };
+  const LISTED = ['declareMenu', 'declareOtherNames'];
   for (const [kind, draw] of Object.entries(SIGNED_IN_FORMS)) {
     const html = draw(targets);
     const kinds = [...html.matchAll(/name="kind" value="([^"]+)"/gu)].map(
@@ -439,10 +441,10 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         enginePartOffers: [{ ...enginePartOffers[0], keeps: true }],
       } as never);
       assert.match(kept, /data-keep-buttons.*Keep these buttons/su);
-      // ARRANGE-MENU-1: the way to its form.
-    } else if (kind === 'declareMenu') {
+      // ARRANGE-MENU-1 and OPEN-MORE-1: the way to its form.
+    } else if (LISTED.includes(kind)) {
       assert.deepEqual(kinds, []);
-      assert.match(html, /name="changeKind" value="declareMenu"/u);
+      assert.match(html, new RegExp(`name="changeKind" value="${kind}"`, 'u'));
     } else assert.deepEqual(kinds, [kind]);
   }
 });

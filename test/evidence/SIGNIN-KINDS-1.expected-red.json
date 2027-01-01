@@ -149,7 +149,7 @@
     {
       "name": "kinds-one-customer",
       "claim": "Crossed company boundary: a kind opened for one customer is open for no other.",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0512_open_from_the_start.sql",
       "original": "      FROM north_star_internal.staff_change_admissions a WHERE (a.tenant_id,a.environment_id)=(t,e)\n",
       "replacement": "      FROM north_star_internal.staff_change_admissions a WHERE (t,e) IS NOT NULL\n",
       "test": {

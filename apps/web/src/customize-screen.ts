@@ -4214,6 +4214,9 @@ export const SIGNED_IN_FORMS: Readonly<
   // ARRANGE-MENU-1: one form for the whole menu.
   declareMenu: (targets) =>
     listedChangeKindForm(changeKindDescriptor('declareMenu')!, targets),
+  // OPEN-MORE-1: other names, and words that mean the same.
+  declareOtherNames: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareOtherNames')!, targets),
   saveListView: savedViewPicker,
   // CALENDAR-SET-1: the acts of engines that open by a name of their own. Which
   // of them are open is asked where the forms are chosen, as for every row here.

@@ -121,7 +121,20 @@ const REVIEWED_KINDS = [
   // ARRANGE-MENU-1: where the links of the menu stand. It gives and takes nobody
   // a right; the way back to Customize keeps its link.
   'declareMenu',
+  // OTHER-NAMES-1: a list of names and how a search looks. It gives nobody a
+  // right: who may not open the list, or the record, learns nothing by it.
+  'declareOtherNames',
 ] as const;
+
+/**
+ * OPEN-MORE-1: reviewed kinds that whoever may change the application has from
+ * the first day, with no word of the installer, until he closes them
+ * (`staff close-kinds`). `staff_open_change_kinds` holds the same list and alone
+ * says what is open; nothing here opens anything.
+ */
+export const STAFF_KINDS_OPEN_FROM_START: readonly string[] = Object.freeze([
+  'declareOtherNames',
+]);
 
 /**
  * Owner's Q3: money, stock and booking parts, each opened only after a full
@@ -158,7 +171,6 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareOddRule',
   'declareRecordCopy',
   'declarePartnerCodes',
-  'declareOtherNames',
   'declareRecordTree',
   'declareNewBeside',
   'declareReadyBefore',

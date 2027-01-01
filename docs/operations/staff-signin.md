@@ -199,6 +199,12 @@ It prints what it opened, the database login that did it, and everything that is
 corepack pnpm --filter @north-star/api staff open-kinds --ruling "owner, 31 December 2026" setCalendar moreFiles openPapersHome
 ```
 
+**Open from the first day, with no word of yours** (the desk, 31 December 2026, by the owner's word of that day). Whoever may change the application has these at once, each change approved as every other. `staff close-kinds` shuts one for a customer, and `staff open-kinds` opens it again:
+
+| Word | What it is |
+|---|---|
+| `declareOtherNames` | Other names for the records of any type, and one list of words that mean the same. Nobody gets a right by it: who may not open the names, or the record, finds nothing by them |
+
 **The three buttons for trips** appear on Customize only in a company whose application already has a work plan at a place and, for the first two, a set of bookings whose times can be changed together. Making those two is not open in the real sign-in yet, so opening the words for any other company shows nothing. Each button shows the old and the new plan first and writes after a person's yes; nobody is told by itself. The right "Change times of (the set)" is in the owner's seat and in no role until the company ticks it in one.
 
 Closing a kind also stops changes of that kind that are waiting for a decision, or approved and not live yet. A go-live that has already passed its check still completes. Storage that was prepared for a waiting change stays reserved, and blocks other storage reviews, until its author withdraws it or it runs out after 23 hours. Opening the kind again lets an approval that has not run out go live without a new signature.

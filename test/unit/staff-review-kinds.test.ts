@@ -25,6 +25,7 @@ import {
   STAFF_FORM_KINDS,
   STAFF_KINDS_AFTER_OWN_REVIEW,
   STAFF_KINDS_NEVER_OPENED,
+  STAFF_KINDS_OPEN_FROM_START,
   STAFF_KINDS_OPENABLE,
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
@@ -82,6 +83,29 @@ test('every field of every kind that may ever open has an answer, open or closed
       [],
       `${kind} no longer has a field that was ruled on`,
     );
+  }
+});
+
+// OPEN-MORE-1: what nobody has to type a word for. Its list stands in the
+// database; a kind that waits for its review, or never opens, is not on it.
+test('what is open from the first day is one list, the same in SQL, of reviewed kinds alone', () => {
+  const body = lastFunctionText('north_star_internal.staff_open_change_kinds');
+  const list =
+    /from_start\(change_kind\) AS \(SELECT unnest\(ARRAY\[([^\]]*)\]/u.exec(
+      body,
+    );
+  assert.deepEqual(
+    [...list![1]!.matchAll(/'(\w+)'/gu)].map((m) => m[1]),
+    [...STAFF_KINDS_OPEN_FROM_START],
+  );
+  assert.deepEqual(
+    [...STAFF_KINDS_OPEN_FROM_START],
+    ['declareOtherNames'],
+    'another kind from the first day: who said yes to it, and was it read?',
+  );
+  for (const kind of STAFF_KINDS_OPEN_FROM_START) {
+    assert.ok(STAFF_KINDS_OPENABLE.includes(kind), kind);
+    assert.deepEqual(partsClosed(kind), [], kind);
   }
 });
 

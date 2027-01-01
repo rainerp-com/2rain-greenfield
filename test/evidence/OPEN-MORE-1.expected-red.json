@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "OPEN-MORE-1",
+  "entries": [
+    {
+      "name": "om1-the-installer-can-close-what-is-open-from-the-start",
+      "claim": "A kind of change that is open from the first day is shut for a customer when the installer closes it.",
+      "file": "db/migrations/0512_open_from_the_start.sql",
+      "original": "\n      WHERE NOT EXISTS (SELECT FROM latest l WHERE l.change_kind=s.change_kind)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-other-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-other-names.test.ts",
+          "name": "a signed-in owner gives a type other names from the first day, and a name finds its record everywhere",
+          "expected": "the installer closed it and the way is there"
+        }
+      ]
+    }
+  ]
+}
