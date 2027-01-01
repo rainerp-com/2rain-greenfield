@@ -14,7 +14,6 @@ import { firstOf, NS, withMonthlyBooks } from '../../test/helpers/monthly-books-
 
 test('a part with “postJournal” is refused a width, or a journal is not posted without it', { timeout: 600_000 }, () =>
   withMonthlyBooks('sent-alone', [], async (w) => {
-    await w.openBooks();
     const parts = await lendingPart(w.pool, { tenantId: w.tenantId, environmentId: w.environmentId }, {
       acts: ['postJournal'], finishes: [],
     }).catch((error: Error) => {
@@ -23,7 +22,7 @@ test('a part with “postJournal” is refused a width, or a journal is not post
     });
     if (!parts) return;
     // No company has the part: nobody began it.
-    const id = await w.journal(firstOf(0), 'Rent', [['6000', 'D', '350.00'], ['1010', 'C', '350.00']]);
+    const id = await w.journal(firstOf(0), 'Rent', [['6000', 'D', '350'], ['1010', 'C', '350']]);
     const ready = await w.world.invoke('bookkeeping_draft_ready', { recordId: id, expectedRevision: 1 } as never);
     assert.equal(ready.outcome, 'succeeded');
     const { entry, operationGateway, operationMediation } = w.world.runtime;
