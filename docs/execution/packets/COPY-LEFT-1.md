@@ -1,54 +1,60 @@
-# COPY-LEFT-1: a button copies what is left; totals over records; a stage and a button in one change
+# COPY-LEFT-1 copies the remaining quantity into a new draft
 
-Status: BUILT, 1 January 2027 (read once at 6ca6839d08: REVISE, one must; cured, that difference to be read)
+Status: READY FOR JOIN
 CI tier: pull request
-Branch `packet/COPY-LEFT-1`, on `packet/BATCH-307` 955b5576ec. No migration, table, right, login, function of the database, kind of change or package.
+- A button creates a record with the amount each line still needs. Order 20 and receive 12. If every new arrival counts immediately, the next draft receives 8. Press again and nothing is made.
+- The press reads a total of linked records or a figure made from totals. A missing value stops the press. Someone who cannot see everything the figure counts gets no number, line reference or hint that the value is missing.
+- A type that already holds records can gain totals and figures worked out when viewed. Existing records still prevent a change that would affect a value saved on them.
+- One Customize change can add a stage and then a button that makes a record.
 
-## For the owner
-- A button that makes a record can copy only what is left: 20 ordered, 12 arrived, the next arrival opens with 8. Pressed again it says "nothing is left. Every line has all it needs." and makes nothing.
-- What a line has may be a total that the page works out from linked records, or a figure made of such totals. It is read at the press. Two people who press at once never both take the rest: the second is told that something changed.
-- Whoever may not see everything such a total counts is refused, without a number.
-- A company that has records can add totals and figures that are worked out when they are looked at. They count what is there already.
-- A value that is written when a record is saved still cannot be put on a type that has records. Customize now says so in words when the change is drafted, not when somebody approves it.
-- One change can add a stage and, after it, a button that makes a record.
-- What opens: the choice "Worked out at the press" in the form of the button, and totals on types with records. The worst it could do: copy too much or too little into a new draft, which a person still reads.
+**General blocks.** Companies build this in Customize with buttons, stages and totals of linked records. Tests use made-up wishes and crates. The choice is called “Worked out at the press”.
+**Branch.** `packet/COPY-LEFT-1` includes `packet/BATCH-307` at `955b5576ec`. Critical areas are quantities on stock papers, approval and activation over records, and the visibility of figures. No new database object, permission, login, change kind or package.
 
-**RULE ZERO. Which blocks make this, and can a company build the same?** The button that makes a record, totals of linked records and stages, all from Customize. No type is named in the program; the proof is a made-up business of wishes and crates.
+## Decisions
+- `shortfall-total.ts` checks the form, change and compiler. Sums, counts and figures made of them must agree in kind and unit and fit the destination scale. Money, time, date windows, TODAY, minima and maxima are excluded.
+- `shortfallLink` links the new line to its source. A repeatable button needs a figure that adds the destination field, checked by `shortfallCountsProblem`. The first click test exposed a missing link that let the second press take the same quantity.
+- `readFigureOf` reads the figure as on the page. `linesAsTheyStand` compares it again under the lock for this source. A changed figure stops the second press. Replaying the same press returns its receipt.
+- `seesWhatIsLeft` checks access before reporting a copied line's first problem. Withheld totals and totals restricted to somebody's own records both prevent copying.
+- When `extendLifecycle` adds a stage, the lifecycle replaces the old field baked into the design. The old field duplicated what the stages already specified.
+- ADR-0094 allows totals worked out when viewed. `heldByARecord` prevents changes on a populated type if a saved value depends on a changed total, through any number of figures. Approval and the swap both check.
+- In the starter, “List price” and “Billed and open” leave an existing order's currency alone. “The bill comes first” already worked over saved arrivals.
 
-## What was wrong, and the cure
-1. **What is left.** The "short" copy took two stored numbers. `haveFieldId` may now name a total of the line. One rule says which ones (`shortfall-total.ts`), for the form, the change and the compiler: sums and counts of records and figures made of them, of the same kind and unit and with no more decimals than the field it goes into. Refused in words: money, clocked or booked time, a window of dates, TODAY, smallest and largest.
-   - `readFigureOf` works it out as the record's page does. The press compares every line's figure again under the key of the source (`linesAsTheyStand`).
-   - The new line names the line it came from, or the figure would never count it and the next press would copy the rest again. The form writes that link by itself (`shortfallLink`). A button that may be pressed again is refused unless its figure adds up the field that the difference goes into (`shortfallCountsProblem`, asked by the change and the compiler). Found by the click test: until then a button made in the form took the rest twice.
-   - A figure without a value is refused and names the line; it is never taken for nothing.
-   - `seesWhatIsLeft` reads one line as the person before anything is said, also before the words that a figure has no value. Of one press for many linked records it asks the ones the person may open.
-   - A total with a condition does not count a fresh line that does not meet it: the review says so and promises nothing. A figure over two links of the new line is refused in words.
-   Withheld, or over the person's own records alone: refused.
-2. **Stage and button.** Readers of the live design carry the field that a stage is kept in. `extendLifecycle` left it there with the old stages, and the button's check then met two versions of it. It is taken out when a stage is added and made anew, as `put-away.ts` does.
-3. **Totals on records.** ADR-0094 refused every change of a total while records exist. No record holds a total that is worked out at the look, so nothing can be stale. Refused as before where a value written at saving reads it, through any number of figures (`heldByARecord`). Amendment in the ADR.
-   - The handoff's suspicion about "The bill comes first" is not so: it adds no worked-out value, and goes live over arrivals. "List price" and "Billed and open" failed in a company with orders: for the totals, and because both fix the currency of an order when it is made. They say now that saved records keep theirs, so all three go live.
+## Evidence and review
+- The first independent review requested a repair to `6ca6839d08` in `reviews/COPY-LEFT-1-1.md`. At `7872b763c2` the test presses the very same line before and after the manager loses access to the records counted. The manager sees why the total is missing only before access is revoked.
+- Before that repair, PostgreSQL covered `copy-left-press`, `copy-left-goes-live`, `copy-left-starter`, `docgen-raise`, `document-from-source`, `derived-chains-customize`, `line-pricing-posting` and `totals-rule-size`. The browser test `copy-left-clicks` made the button in Customize and pressed it twice.
+- Prior checks passed for the production build, both type checks, lint, formatting, generated files, the four `copy-left` unit cases and `stage-and-button`. The last one originally failed with `CANON_STATE_FIELD_COLLISION`. Related forms, design, permissions, starters and totals tests also passed.
+- The earlier controls exposed duplicate copying, a hidden figure, a missing value treated as zero, a saved dependency overlooked, a missing link and a field omitted from its total. Each was restored. The new `cl-problem-before-visibility` puts the line refusal back before access is checked.
+- The full browser and database suites have not run on this branch.
+- Independent review accepted the repair at `7872b763c2`. Formatting was checked and all 10,413 controls named live text. Run 53109779007 passed all seven PostgreSQL press tests.
+- Run 53109784248 reproduced and restored `cl-figure-told`, `cl-no-value-is-nothing` and `cl-problem-before-visibility`. The new control failed only the intended permission test. After restoration all seven cases passed.
+- The record check resolved 27 paths and four symbols, with the existing duplicate `BILLING-RULES-REDO-1` in the ledger. Build and type checks on the repaired code are due at the join.
 
-## Critical, for the read
-Quantities into stock papers (1); which changes may go live over records (`derived-value-admission.ts`, asked by approval and by the swap) (3); what a refusal tells (1).
-
-## Proof
-- PostgreSQL, made-up types: `copy-left-press` (12 of 20, a figure with a fraction, the same press again, taken back, six presses at once, a figure without a value, somebody without the right, somebody who sees only their own records of what is counted), `copy-left-goes-live` (through Customize on a company with records). The shipped starter: `copy-left-starter` (three later ways over an arrival and an order).
-- Unit: `copy-left` 4 (the compiler, the form, the review, every refusal), `stage-and-button` 1 (red first with CANON_STATE_FIELD_COLLISION).
-- Neighbours, green: PostgreSQL `docgen-raise`, `document-from-source`, `derived-chains-customize`, `line-pricing-posting`, `totals-rule-size`; unit `docgen-customize`, `customize-forms`, `customization`, `design-writes`, `closed-parts-kept`, `made-totals`, `role-reads`, `line-prices`, `derived-chains`, all five `starter-*`, and others that name what changed.
-- Controls, seen red and restored: `cl-rest-taken-twice`, `cl-figure-told`, `cl-no-value-is-nothing`, `cl-stored-reader-forgotten`, `cl-line-link-forgotten`, `cl-uncounted-let-through`, `cl-empty-figure-told`. All older ones still find their lines.
-- Types (both projects), eslint and prettier on what changed, `regen-shared --check`: clean.
-- Run again on the merged tree: build, both type checks, the naming check, the three PostgreSQL files, both unit files, `general-blocks`, `repository-hygiene`, `record-names`, `role-reads`, `design-writes`, `closed-parts-kept`, `docgen-customize`, `customize-forms`, and `cl-figure-told`. The other neighbours and controls ran before the merge.
-- One press for two linked records, each with its own rest: in `copy-left-press`.
-- All unit suites ran at 6ca6839d08: two reds of this piece (the packing and the times of test files), cured. Three files were ended for want of memory there and run alone after it; three of `zone-data-entries` need the pinned Node.
-- Browser: `copy-left-clicks`, made in Customize and pressed twice.
-- NOT run: the whole database and browser suites.
-
-## Left
-- What is needed has to be a stored number. Amounts of money, and a value of the record itself (not of its lines), cannot be copied as "what is left".
-- The key holds presses on the same source apart. Somebody who adds or changes a linked record by hand in the same moment is not held; the new draft shows its numbers.
-- What a press made counts as soon as the total counts it. A total of certain stages alone does not count a fresh draft, so a second press would take the rest again. The form says so.
-- Values written at saving are not worked out again for saved records: issued papers among them would change.
+## Limits found in review
+- The quantity needed must be stored on the line. A person should inspect the draft. The source lock cannot stop a concurrent manual change to a linked record.
+- A conditional total may omit the fresh draft, so the next press could copy the same remainder. The form warns about this. The approval wording still needs that qualification.
+- For a press on many linked records, the visibility check samples one line. If that record is hidden, it can refuse the group instead of reporting skipped records.
+- An overflow can be described as an empty input. Where two links could count a new line, the form cannot choose between them and a hand-written change can choose the wrong one.
+- Values written at save time stay as issued.
 
 ## Test it yourself
-1. Two types with lines, "Wishes" (Wanted) and "Crates" (Came), and a link "Of" from a crate's line to a wish's line. On the wish's lines the total "Came so far".
-2. Customize, "A button on Wishes creates a Crate": copy the lines, needs Wanted, has "Came so far", difference in Came, every press creates another.
-3. A wish of 20, a crate of 12 that points at it. Press: a crate of 8. Press again: nothing is left.
+1. Make Wishes with Wanted on each line, and Crates with Came and a link to the wish line. On each wish line add the sum of Came over its crate lines.
+2. In Customize add a button on Wishes that makes a Crate. Copy lines with Wanted as the need, the sum as what it has, and Came as the destination for the difference. Let every press make another crate.
+3. Enter a wish for 20 and a crate for 12. Press to get 8. Press again and check that there is no further crate.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "COPY-LEFT-1", "base": "955b5576ec2e9ae949fc7033c39dcf6bdad38011", "head": "7872b763c2af4b96d781d19363077d8c644e1ab1",
+ "changedPaths": [
+  ".github/workflows/ci.yml", "apps/web/release/starters.json", "apps/web/src/customize-screen.ts", "package.json", "packages/canonical-model/src/document-generation-schema.ts",
+  "packages/canonical-model/src/document-generation.ts", "packages/canonical-model/src/shortfall-total.ts", "packages/customization/src/apply/lifecycle.ts", "packages/customization/src/document-generation-draft.ts", "packages/customization/src/render.ts",
+  "packages/domain/src/starters/trade-steps.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/derived-value-admission.ts", "packages/postgres-provider/src/docgen-capability-executor.ts", "packages/postgres-provider/src/docgen-copied-lines.ts",
+  "packages/postgres-provider/src/module-runtime-interpreter.ts", "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts", "test/evidence/COPY-LEFT-1.expected-red.json", "test/helpers/copy-left-design.ts",
+  "test/helpers/reachability-producers.ts", "test/postgres/copy-left-clicks.test.ts", "test/postgres/copy-left-goes-live.test.ts", "test/postgres/copy-left-press.test.ts", "test/postgres/copy-left-starter.test.ts",
+  "test/unit/copy-left.test.ts", "test/unit/stage-and-button.test.ts"
+ ],
+ "symbols": [
+  {"path": "packages/canonical-model/src/shortfall-total.ts", "name": "shortfallCountsProblem"},
+  {"path": "packages/postgres-provider/src/docgen-copied-lines.ts", "name": "seesWhatIsLeft"},
+  {"path": "packages/postgres-provider/src/docgen-capability-executor.ts", "name": "docgenExecutor"},
+  {"path": "packages/postgres-provider/src/derived-value-admission.ts", "name": "heldByARecord"}
+ ]}
+```

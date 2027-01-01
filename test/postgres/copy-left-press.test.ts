@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import { LEFT_UNSEEN } from '../../packages/postgres-provider/src/docgen-copied-lines.js';
 import { registeredSemanticQueryFromPinnedView } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
@@ -177,13 +178,14 @@ test('a button copies what is left and never more', { timeout: 600_000 }, (t) =>
           assert.deepEqual(await came('Pink'), ['12', '8']);
         });
 
+        // The same line before and after the person loses the right to read it.
+        const incomplete = await wish({ kite: 'Teal', wanted: '20' });
+        await crate(incomplete, incomplete.lines[0]!, 'Teal', '12');
         await t.test(
           'a figure without a value is never taken for nothing',
           async () => {
-            const one = await wish({ kite: 'Teal', wanted: '20' });
-            await crate(one, one.lines[0]!, 'Teal', '12');
             await assert.rejects(
-              press(one),
+              press(incomplete),
               /what it has cannot be worked out/u,
               'a figure without a value was taken for nothing, and too much was copied',
             );
@@ -196,8 +198,6 @@ test('a button copies what is left and never more', { timeout: 600_000 }, (t) =>
           async () => {
             const one = await wish({ kite: 'Grey', wanted: '20', lost: '0' });
             await crate(one, one.lines[0]!, 'Grey', '12');
-            // Its figure has no value: that is told to nobody else either.
-            const empty = await wish({ kite: 'Grey', wanted: '20' });
             const { tenantId, environmentId } = runtime.identity;
             const permission = await runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -226,13 +226,12 @@ test('a button copies what is left and never more', { timeout: 600_000 }, (t) =>
               assert.doesNotMatch(error.message, /\d/u);
               return true;
             });
-            await assert.rejects(press(empty), (error: Error) => {
-              assert.match(
+            await assert.rejects(press(incomplete), (error: Error) => {
+              assert.equal(
                 error.message,
-                /you may not see all that it counts/u,
-                'a figure was told: that it has no value',
+                `Next crate: ${LEFT_UNSEEN}`,
+                'a line problem revealed a hidden figure',
               );
-              assert.doesNotMatch(error.message, /\d|worked out/u);
               return true;
             });
             assert.equal(
