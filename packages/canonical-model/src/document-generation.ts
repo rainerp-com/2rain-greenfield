@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { recordConditionRefusal } from './record-condition.js';
 import { WORKED_TEXT_MINIMUM, type WorkedLine } from './worked-line.js';
 import { taxedBy, taxReasonFieldIds } from './document-tax-schema.js';
@@ -553,7 +554,7 @@ export function documentGenerationUnfilled(
         (f) =>
           f.entity.targetId === to.entityId &&
           isActive(f) &&
-          f.presence === 'required' &&
+          mustBeGiven(f) &&
           !skip.has(f.fieldId) &&
           !written.has(f.fieldId),
       )
@@ -563,7 +564,7 @@ export function documentGenerationUnfilled(
         (r) =>
           r.sourceEntity.targetId === to.entityId &&
           isActive(r) &&
-          r.required &&
+          mustBeGiven(r) &&
           !skip.has(r.relationId),
       )
       .map((r) => r.relationId),
@@ -666,7 +667,7 @@ function unfilledProblem(
     (f) =>
       f.entity.targetId === to.entityId &&
       isActive(f) &&
-      f.presence === 'required' &&
+      mustBeGiven(f) &&
       !seen.has(f.fieldId) &&
       !skip.has(f.fieldId) &&
       !written.has(f.fieldId),
@@ -677,7 +678,7 @@ function unfilledProblem(
     (r) =>
       r.sourceEntity.targetId === to.entityId &&
       isActive(r) &&
-      r.required &&
+      mustBeGiven(r) &&
       !seen.has(r.relationId) &&
       !skip.has(r.relationId),
   );
@@ -2426,7 +2427,7 @@ function billProblem(
   const required = def.fields.find(
     (f) =>
       isActive(f) &&
-      f.presence === 'required' &&
+      mustBeGiven(f) &&
       ((f.entity.targetId === item.entityId && !headerWritten.has(f.fieldId)) ||
         (f.entity.targetId === docLineEntity &&
           !written.has(f.fieldId) &&
@@ -2438,7 +2439,7 @@ function billProblem(
   const requiredLink = def.relations.find(
     (r) =>
       isActive(r) &&
-      r.required &&
+      mustBeGiven(r) &&
       ((r.sourceEntity.targetId === item.entityId &&
         r.relationId !== item.counterpartyRelationId) ||
         (r.sourceEntity.targetId === docLineEntity &&
@@ -2552,7 +2553,7 @@ function creditProblem(
   const quantity = typed(target.quantityFieldId, 'exactDecimalFieldType');
   if (
     !quantity ||
-    quantity.presence === 'required' ||
+    mustBeGiven(quantity) ||
     quantity.fieldId === credit.lines.amountFieldId ||
     amountCurrency(def, quantity) ||
     !ordered ||
@@ -3039,7 +3040,7 @@ function timeProblem(
   const required = def.fields.find(
     (f) =>
       isActive(f) &&
-      f.presence === 'required' &&
+      mustBeGiven(f) &&
       (f.entity.targetId === item.entityId ||
         f.entity.targetId === docLines.entityId) &&
       !filled.has(f.fieldId),
@@ -3050,7 +3051,7 @@ function timeProblem(
     def.relations.some(
       (r) =>
         isActive(r) &&
-        r.required &&
+        mustBeGiven(r) &&
         ((r.sourceEntity.targetId === item.entityId &&
           r.relationId !== item.counterpartyRelationId) ||
           (r.sourceEntity.targetId === docLines.entityId &&
@@ -3421,7 +3422,7 @@ function collectProblem(
   const required = def.fields.find(
     (f) =>
       isActive(f) &&
-      f.presence === 'required' &&
+      mustBeGiven(f) &&
       f.entity.targetId === docLineEntity &&
       !written.has(f.fieldId) &&
       !calculated.has(f.fieldId) &&
@@ -3436,7 +3437,7 @@ function collectProblem(
   const requiredLink = def.relations.find(
     (r) =>
       isActive(r) &&
-      r.required &&
+      mustBeGiven(r) &&
       r.sourceEntity.targetId === docLineEntity &&
       r.relationId !== docLines.relationId,
   );

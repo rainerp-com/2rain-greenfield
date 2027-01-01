@@ -193,6 +193,7 @@ export const reachabilityProducers = [
     'test/unit/payment-service.test.ts',
     'test/unit/asked-short.test.ts',
     'test/unit/live-chance-3.test.ts',
+    'test/unit/older-may-lack.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

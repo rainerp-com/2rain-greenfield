@@ -151,6 +151,7 @@ import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
 import { roleReadsSchema } from './role-reads-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
+import { olderMayLack } from './older-may-lack.js';
 import { ROLE_CHOICES } from './role-choices.js';
 import { MOST_USED_DAYS } from './enough.js';
 import { TIMES_A_YEAR } from './expected-need.js';
@@ -3778,11 +3779,8 @@ const assistantConfirmation = {
 // PRICE-LIST-ANY-1: it tells the value of this other field of its record type:
 // whoever may not see that one does not see this one either (`role-reads.ts`).
 const sameAmount = { tellsFieldId: CanonicalIdSchema.optional() };
-/** CHANGE-1 (TRIAL): a must that came later is asked of a record that was there
- * before when somebody edits it. */
-const askedOfOld = { askedOfOld: z.literal(true).optional() };
 const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
-  ...askedOfOld,
+  ...olderMayLack,
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
   ...sameAmount,
@@ -3790,7 +3788,7 @@ const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
   numbering: FieldNumberingSchema.optional(),
 });
 const authoredV6FieldDefinition = authoredV3FieldDefinition.extend({
-  ...askedOfOld,
+  ...olderMayLack,
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
   ...sameAmount,
@@ -4687,6 +4685,7 @@ const v6NormalizedShape = {
   relations: z.array(
     normalizedRelationDefinition.extend({
       recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
+      ...olderMayLack,
     }),
   ),
   fields: z.array(normalizedV6FieldDefinition),
@@ -4902,6 +4901,7 @@ const v6AuthoredShape = {
   relations: z.array(
     authoredRelationDefinition.extend({
       recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
+      ...olderMayLack,
     }),
   ),
   fields: z.array(authoredV6FieldDefinition),

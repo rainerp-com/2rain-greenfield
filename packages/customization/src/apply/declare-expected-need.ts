@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../../canonical-model/src/older-may-lack.js';
 import {
   changesLater,
   expectedNumbersOf,
@@ -158,7 +159,7 @@ export function expectedNeedHosts(def: Row): ExpectedNeedHost[] {
             plans: own
               .filter(
                 (r) =>
-                  r.required !== true &&
+                  !mustBeGiven(r) &&
                   isTenantId(target(r.targetEntity)) &&
                   ofCompany(target(r.targetEntity)) &&
                   !changesLater(def, String(r.relationId)) &&
@@ -438,15 +439,13 @@ export function applyExpectedNeed(
   for (const id of [patch.reason, patch.until]) filled.delete(id);
   const empty = [
     ...writable(authored, host.entityId)
-      .filter(
-        (f) => f.presence === 'required' && !filled.has(String(f.fieldId)),
-      )
+      .filter((f) => mustBeGiven(f) && !filled.has(String(f.fieldId)))
       .map((f) => String(f.label)),
     ...rows(authored, 'relations')
       .filter(
         (r) =>
           target(r.sourceEntity) === host.entityId &&
-          r.required === true &&
+          mustBeGiven(r) &&
           !filled.has(String(r.relationId)),
       )
       .map((r) => relationLabels(authored)(String(r.relationId))),

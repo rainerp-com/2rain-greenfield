@@ -13,6 +13,7 @@ import {
   openComposedApplicationRuntime,
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
@@ -284,6 +285,25 @@ async function companyOf(
         recordId,
         expectedRevision: (await read(recordId)).revision,
       }),
+    /** CHANGE-MUST: an operation as it is, and an archive. */
+    invoke,
+    archive: async (recordId: string, type = 'zorble') =>
+      invoke(`custom_${type}_archive`, {
+        recordId,
+        expectedRevision: (await read(recordId, type)).revision,
+      }),
+    /** Where the design keeps it in the database. */
+    table: async (admin: pg.Pool) => {
+      const { rows } = await admin.query<{ name: string }>(
+        `SELECT table_name AS name FROM information_schema.columns
+          WHERE table_schema = 'north_star_module' AND column_name = $1`,
+        [physicalNameFor('column', TINT)],
+      );
+      assert.equal(rows.length, 1);
+      return `"${rows[0]!.name}"`;
+    },
+    column: (name: string) =>
+      `"${physicalNameFor('column', id('field', `zorble_${name}`))}"`,
     close: async () => {
       await close();
       await runtime.close();

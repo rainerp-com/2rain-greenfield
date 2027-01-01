@@ -73,6 +73,10 @@ import {
   declaresFileImport,
 } from './file-import.js';
 import {
+  OLDER_MAY_LACK_OPERATION_READER,
+  declaresOlderMayLack,
+} from './older-may-lack.js';
+import {
   PARTNER_CODE_OPERATION_READER,
   declaresPartnerCodes,
 } from './partner-codes.js';
@@ -1006,6 +1010,9 @@ export function postingOperationReaderFloors(
     declared.push(PARTNER_CODE_OPERATION_READER);
   // OTHER-NAMES-1: one below this would find nothing by them.
   if (declaresOtherNames(revision)) declared.push(OTHER_NAMES_OPERATION_READER);
+  // CHANGE-MUST: one below this would save a new record without a must.
+  if (declaresOlderMayLack(revision))
+    declared.push(OLDER_MAY_LACK_OPERATION_READER);
   // RECORD-TREE-1: one below this would let a record stand inside itself.
   if (declaresRecordTrees(revision))
     declared.push(RECORD_TREE_OPERATION_READER);

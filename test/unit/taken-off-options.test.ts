@@ -48,19 +48,19 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   addMapPlacement: { [SHOWN]: 'placementId sectionId' },
   addRecordType: {
     [WITH_IT]:
-      'key fields type required unique options code fieldLabel pricedLines quantityLabel companyOwnership companyAccessIndex kind:fixed kind:stored',
+      'key fields type required olderRecords unique options code fieldLabel pricedLines quantityLabel companyOwnership companyAccessIndex kind:fixed kind:stored',
   },
   addField: {
     [WITH_IT]:
-      'field type required unique options code fieldLabel key kind:fixed kind:stored',
+      'field type required olderRecords unique options code fieldLabel key kind:fixed kind:stored',
     [SHOWN]: 'screens',
     [OFFERED]: 'pickFrom',
   },
   addChoice: { [WITH_IT]: 'enumField option' },
-  addLink: { [WITH_IT]: 'recipientScope target required' },
+  addLink: { [WITH_IT]: 'recipientScope target required olderRecords' },
   addLineTable: {
     [WITH_IT]:
-      'key fields type required unique options code fieldLabel maximumLength kind:fixed kind:stored',
+      'key fields type required olderRecords unique options code fieldLabel maximumLength kind:fixed kind:stored',
   },
   addUploadCategory: {
     [HELD]: 'required',

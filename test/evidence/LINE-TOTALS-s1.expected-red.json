@@ -348,7 +348,7 @@
       "name": "line-totals-s1-optional-target",
       "claim": "A derived target must be optional.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "    if (target.presence === 'required')",
+      "original": "    if (mustBeGiven(target))",
       "replacement": "    if (false)",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],

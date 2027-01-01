@@ -1,3 +1,4 @@
+import { mustBeGiven } from '@north-star/canonical-model';
 import type {
   LogicBlockDefinition,
   LogicBlockPort,
@@ -352,7 +353,7 @@ export async function applyLogicBlockUses(input: {
       // LOGIC-MUST-1: what a person may not leave empty, a calculation may not
       // empty. Blank text counts as empty, as it does when a person saves.
       if (
-        target.presence === 'required' &&
+        mustBeGiven(target) &&
         typeof stored.value === 'string' &&
         stored.value.trim() === ''
       )

@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { active, rows, target } from './record-fact.js';
 
 /** TICK-ACT-1 (was BOOKS-MONTH-1): which documents can be made whole by a press,
@@ -45,12 +46,12 @@ export function settlingTypes(def: unknown): string[] {
     const asks =
       own('fields', 'fieldId', 'entity').some(
         (f) =>
-          f.presence === 'required' &&
+          mustBeGiven(f) &&
           !filled.has(f.fieldId) &&
           !String(f.fieldId).includes(':derived_state_field.'),
       ) ||
       own('relations', 'relationId', 'sourceEntity').some(
-        (r) => r.required === true && !filled.has(r.relationId),
+        (r) => mustBeGiven(r) && !filled.has(r.relationId),
       );
     return item.direction === 'payable' &&
       item.side === 'credit' &&

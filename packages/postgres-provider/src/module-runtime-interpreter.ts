@@ -1,4 +1,5 @@
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import { asksTogether, pageSetRead } from './charge-page.js';
 import {
   engineFigurePlan,
@@ -10309,7 +10310,6 @@ interface PinnedStorageTarget extends StorageTargetPayloadV1 {
   fieldLabels?: ReadonlyMap<string, string>;
   /** MUST-FILL-1: the text fields of the pinned definition that must be filled. */
   requiredTexts?: ReadonlySet<string>;
-  askedOfOld?: ReadonlySet<string>;
   definitionDigest?: string;
   /** CROSS-RECORD-RULES S1: present when a guard guardMove wrote is pinned. */
   guardLabels?: GuardMoveLabels;
@@ -14991,24 +14991,6 @@ function refuseEmptiedText(
   input: MutationInput,
   prior: RawRecord | null,
 ): void {
-  // CHANGE-1 (TRIAL): an old record that is edited is filled in with it. An
-  // action of it, or its archive, is no edit and waits for nothing.
-  if (prior && definition.effect.kind === 'updateRecordEffect')
-    for (const fieldId of (storage as Partial<PinnedStorageTarget>)
-      .askedOfOld ?? [])
-      if (
-        Object.hasOwn(prior.values, fieldId) &&
-        holdsNothing(
-          Object.hasOwn(input.patch, fieldId)
-            ? input.patch[fieldId]
-            : prior.values[fieldId],
-        )
-      )
-        throw failure(
-          'MODULE_REQUIRED_FIELD_EMPTIED',
-          `“${frozenFieldLabel(storage, fieldId)}” must be filled in now. Fill it in with this change.`,
-          fieldId,
-        );
   const left = prior
     ? []
     : (input.leftEmpty ?? []).filter((id) => !Object.hasOwn(input.patch, id));
@@ -15030,6 +15012,64 @@ function refuseEmptiedText(
         ? `${label} starts from “${from}”, which is empty there, but ${label} must be filled.`
         : `${label} must be filled, but it would be left empty.${why}`,
       fieldId,
+    );
+  }
+}
+
+/** What a record has in one of its columns now. */
+async function storedIn(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  column: string,
+): Promise<unknown> {
+  const { rows } = await client.query<{ value: unknown }>(
+    `SELECT ${quoted(column)} AS value
+       FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(entity.recordIdentity.column)} = $1`,
+    [recordId],
+  );
+  return rows[0]?.value ?? null;
+}
+
+/**
+ * CHANGE-MUST: an older record that somebody edits is asked for what became a
+ * must "when next edited". An action or an archive is no edit, nor is what the
+ * program works out again on a record because another one was changed (its
+ * request has no change of its own).
+ */
+async function askedWhenEdited(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+  prior: RawRecord,
+): Promise<void> {
+  const asked = (entity.asksNew ?? []).filter(({ whenEdited }) => whenEdited);
+  if (!asked.length || request.definition.effect.kind !== 'updateRecordEffect')
+    return;
+  const own = (request.input as { readonly patch?: unknown }).patch;
+  if (!isRecord(own) || !Object.keys(own).length) return;
+  for (const { id, of = id, physicalName } of asked) {
+    const isLink = storage.relations.some((one) => one.relationId === id);
+    const key = [id, of].find((one) => Object.hasOwn(input.patch, one));
+    let value: unknown = key === undefined ? null : input.patch[key];
+    if (key === undefined && Object.hasOwn(prior.values, of))
+      value = prior.values[of];
+    else if (key === undefined) {
+      value = await storedIn(client, entity, input.recordId, physicalName);
+    }
+    if (!holdsNothing(value)) continue;
+    const label = `“${frozenFieldLabel(storage, of)}”`;
+    throw failure(
+      'MODULE_REQUIRED_FIELD_EMPTIED',
+      isLink
+        ? `${label} must be chosen now. Choose it first, then change the rest.`
+        : `${label} must be filled in now. Fill it in with this change.`,
+      of,
     );
   }
 }
@@ -17795,7 +17835,10 @@ async function prepareMutationBody(
     }
   }
   refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
-  if (!verifying) refuseEmptiedText(storage, request.definition, input, prior);
+  if (!verifying) {
+    refuseEmptiedText(storage, request.definition, input, prior);
+    await askedWhenEdited(client, storage, entity, request, input, prior);
+  }
   const changes =
     kind === 'updateRecordEffect'
       ? [
@@ -20682,6 +20725,20 @@ async function insertRecord(
       );
     }
   }
+  // CHANGE-MUST: what is asked though its column may be empty.
+  for (const { id, of = id } of entity.asksNew ?? [])
+    if (
+      holdsNothing(
+        Object.hasOwn(input.relations, id)
+          ? input.relations[id]
+          : input.patch[id],
+      )
+    )
+      throw failure(
+        'MODULE_REQUIRED_FIELD_EMPTIED',
+        `“${frozenFieldLabel(storage, of)}” must be filled in on a new record.`,
+        of,
+      );
   if (new Set(columns).size !== columns.length) {
     throw failure(
       'MODULE_STORAGE_COLUMN_AUTHORITY_CONFLICT',
@@ -20770,7 +20827,10 @@ async function insertRecord(
         'a company-owned create names no company',
         entity.entityId,
       );
-    await recordCreations(client, entity, company, [input.recordId]);
+    // What a new record is asked for was asked before the insert.
+    await recordCreations(client, { ...entity, asksNew: [] }, company, [
+      input.recordId,
+    ]);
   }
   await setUpCompany(client, entity, input.recordId, mode, true);
 }
@@ -21539,6 +21599,18 @@ async function prepareLinkSet(
   if (
     !relation.relationColumn.nullable &&
     ((!stockPlace && !later) || linkSet.target === null)
+  )
+    throw linkSetRefusal('required', relation.relationId);
+  // CHANGE-MUST: nor is one that older records may lack, where it has one.
+  if (
+    linkSet.target === null &&
+    entity.asksNew?.some(({ id }) => id === relation.relationId) &&
+    (await storedIn(
+      client,
+      entity,
+      input.recordId,
+      relation.relationColumn.physicalName,
+    )) !== null
   )
     throw linkSetRefusal('required', relation.relationId);
   const change = activeLinkChange({
@@ -34212,7 +34284,6 @@ export async function loadPinnedStorageTarget(
     slice: logicBlockDefinition,
     fieldLabels,
     requiredTexts,
-    askedOfOld,
   } = await pinnedLogicBlockDefinition(
     client,
     request,
@@ -34225,7 +34296,6 @@ export async function loadPinnedStorageTarget(
     logicBlockDefinition,
     fieldLabels,
     requiredTexts,
-    askedOfOld,
     definitionDigest: String(manifest.normalizedDefinitionDigest),
     ...(guardLabels ? { guardLabels } : {}),
   };
@@ -34245,7 +34315,6 @@ async function pinnedLogicBlockDefinition(
   readonly slice: LogicBlockDefinitionSlice;
   readonly fieldLabels: ReadonlyMap<string, string>;
   readonly requiredTexts: ReadonlySet<string>;
-  readonly askedOfOld: ReadonlySet<string>;
 }> {
   const { rows } = await client.query<{ desired_state: Buffer }>(
     `SELECT revision.desired_state FROM platform.tenant_releases AS release
@@ -34300,18 +34369,13 @@ async function pinnedLogicBlockDefinition(
         })
       : NO_BLOCKS,
     fieldLabels,
-    // CHANGE-1 (TRIAL): asked of an old record when somebody edits it.
-    askedOfOld: new Set(
-      ((parsed.fields ?? []) as { askedOfOld?: true; fieldId: string }[])
-        .filter((field) => field.askedOfOld)
-        .map(({ fieldId }) => fieldId),
-    ),
     requiredTexts: new Set(
       (parsed.fields ?? [])
         .filter(
           (field) =>
-            // CHANGE-1 (TRIAL): of whatever type, not only a text.
-            field.presence === 'required' && field.lifecycle !== 'retired',
+            // CHANGE-MUST: of whatever type, not only a text; and one that older
+            // records may lack is not emptied where it has something in it.
+            mustBeGiven(field) && field.lifecycle !== 'retired',
         )
         .map(({ fieldId }) => fieldId),
     ),
@@ -34326,7 +34390,6 @@ const pinnedDefinitions = new Map<
     readonly slice: LogicBlockDefinitionSlice;
     readonly fieldLabels: ReadonlyMap<string, string>;
     readonly requiredTexts: ReadonlySet<string>;
-    readonly askedOfOld: ReadonlySet<string>;
   }
 >();
 

@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { askableActs, gateIds } from './app-alone.js';
 import { compiledApprovalAmount } from './approval-amount.js';
 import { askedWhenWords } from './asked-when.js';
@@ -769,7 +770,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
       return [
         ...own(def, 'fields', entityId).filter(
           (one) =>
-            one.presence === 'required' &&
+            mustBeGiven(one) &&
             one.numbering === undefined &&
             one.defaultValue === undefined &&
             !String(one.fieldId).endsWith('_line_number'),
@@ -777,7 +778,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
         ...rows(def, 'relations').filter(
           (one) =>
             active(one) &&
-            one.required === true &&
+            mustBeGiven(one) &&
             one.ownership !== 'parentScopedChild' &&
             target(one.sourceEntity) === entityId,
         ),

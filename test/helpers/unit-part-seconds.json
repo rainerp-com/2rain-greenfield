@@ -442,6 +442,7 @@
     "test/unit/numbers-many.test.ts": 7,
     "test/unit/observability.test.ts": 7,
     "test/unit/old-books-turn.test.ts": 9,
+    "test/unit/older-may-lack.test.ts": 13,
     "test/unit/one-at-a-time.test.ts": 3,
     "test/unit/one-of-several-fields.test.ts": 14,
     "test/unit/open-beside.test.ts": 6,

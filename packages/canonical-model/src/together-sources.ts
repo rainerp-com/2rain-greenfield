@@ -8,6 +8,7 @@
  * report names the list it goes by (`chooses`), so two reports can group in two
  * ways. Nothing here is stored.
  */
+import { mustBeGiven } from './older-may-lack.js';
 import { createHash } from 'node:crypto';
 
 import { ACCOUNT_GROUPS, listsOf, statementOf } from './books-sources.js';
@@ -154,9 +155,7 @@ export function sharedLineLists(
         (r) =>
           active(r) &&
           target(r.sourceEntity) === entityId &&
-          (r.ownership === 'parentScopedChild' ||
-            r.presence === 'required' ||
-            r.required === true),
+          (r.ownership === 'parentScopedChild' || mustBeGiven(r)),
       ) ||
       rows(definition, 'stateMachines').some(
         (m) => active(m) && target(m.entity) === entityId,
@@ -164,8 +163,7 @@ export function sharedLineLists(
     )
       continue;
     const must = rows(definition, 'fields').filter(
-      (f) =>
-        active(f) && target(f.entity) === entityId && f.presence === 'required',
+      (f) => active(f) && target(f.entity) === entityId && mustBeGiven(f),
     );
     const queryId = listsOf(definition, [entityId])[0];
     if (must.length !== 2 || queryId === undefined) continue;

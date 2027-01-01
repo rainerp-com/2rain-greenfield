@@ -15,6 +15,7 @@
  * nothing that could be its currency, its unit or what decides its tax. And what a
  * gate looks at before a move is the answer of a person, on a new record as well.
  */
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 
 import {
@@ -695,8 +696,7 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
             (!gates.has(id) && linkIsMoreThanAName(design, id, uses) === null),
         )
       : [];
-    const must = (one: Row) =>
-      one.presence === 'required' || one.required === true;
+    const must = (one: Row) => mustBeGiven(one);
     if (
       makes
         ? of.some(

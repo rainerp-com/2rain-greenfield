@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../../canonical-model/src/older-may-lack.js';
 import {
   NEW_DUE_DATE,
   openBillsPage,
@@ -88,7 +89,7 @@ function unanswered(def: Row, item: Row): string[] {
       .filter(
         (f) =>
           target(f.entity) === entityId &&
-          f.presence === 'required' &&
+          mustBeGiven(f) &&
           f.lifecycle !== 'retired' &&
           !said.has(f.fieldId),
       )
@@ -97,7 +98,7 @@ function unanswered(def: Row, item: Row): string[] {
       .filter(
         (r) =>
           target(r.sourceEntity) === entityId &&
-          r.required === true &&
+          mustBeGiven(r) &&
           r.lifecycle !== 'retired' &&
           !said.has(r.relationId),
       )

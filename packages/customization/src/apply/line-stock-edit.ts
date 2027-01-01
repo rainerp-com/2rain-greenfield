@@ -26,6 +26,7 @@
  * does not derive is kept as it is, including ones other settings add, and
  * an edit that would remove one is refused by name (`lostStockAttribute`).
  */
+import { askedOfNobody } from '../../../canonical-model/src/older-may-lack.js';
 import {
   CUSTOMER_DECISION_STOCK_REFUSAL,
   LINE_STOCK_DECLINED_PREFIX,
@@ -405,7 +406,7 @@ function chooseItemLater(
   );
   const words = texts.find((f) => f.presence === 'required') ?? texts[0];
   if (!link || !words) return HOLD_EDIT_SENTENCES.itemLater.words(recordLabel);
-  link.required = false;
+  askedOfNobody(link);
   const setter = lineMover(
     authored,
     String(host.item),

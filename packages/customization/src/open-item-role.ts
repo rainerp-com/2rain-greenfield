@@ -1,3 +1,7 @@
+import {
+  askedOfNobody,
+  mustBeGiven,
+} from '../../canonical-model/src/older-may-lack.js';
 import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import {
   CanonicalIdSchema,
@@ -576,7 +580,7 @@ export function applyDeclareOpenItemApplication(
   const other = relations.find(
     (relation) =>
       targetOf(relation.sourceEntity) === patch.entity &&
-      relation.required === true &&
+      mustBeGiven(relation) &&
       relation.lifecycle !== 'retired' &&
       relation.relationId !== patch.source &&
       relation.relationId !== patch.target,
@@ -617,10 +621,9 @@ export function applyDeclareOpenItemApplication(
   for (const field of rows(authored, 'fields'))
     if (
       targetOf(field.entity) === patch.entity &&
-      field.fieldId !== patch.amountField &&
-      field.presence === 'required'
+      field.fieldId !== patch.amountField
     )
-      field.presence = 'optional';
+      askedOfNobody(field);
   // Capability owned: its create becomes the apply, its archive the unapply,
   // and its other generic writes go.
   const generic = ['update', 'restore'].map(operationId);

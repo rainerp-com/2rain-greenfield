@@ -1,5 +1,8 @@
 import type { PoolClient } from 'pg';
 
+import type { StorageAsked } from '../../compiler/src/storage.js';
+import { refuseUnasked } from './musts-asked.js';
+
 /**
  * ADR-0073 A1, owner ruling 2026-11-21. A governed writer names every
  * company-owned record it inserts, so a `recordCreated` subscription on that
@@ -19,11 +22,13 @@ export async function recordCreations(
     readonly physicalTableName: string;
     readonly legalEntity?: unknown;
     readonly recordIdentity?: { readonly column: string };
+    readonly asksNew?: readonly StorageAsked[];
   },
   company: string,
   recordIds: readonly string[],
 ): Promise<void> {
   if (!entity.legalEntity || recordIds.length === 0) return;
+  if (entity.asksNew?.length) await refuseUnasked(client, entity, recordIds);
   // The function refuses outside a governed write or after the seal, and
   // when a named record is not stored in this company: never a silent 0.
   await client.query(

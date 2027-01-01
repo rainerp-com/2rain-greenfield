@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 import { canonicalizeAndHash } from './canonicalize.js';
 
@@ -210,7 +211,7 @@ export function recordTemplateOffers(
         {
           fieldId: String(field.fieldId),
           fieldType: kind.data,
-          required: field.presence === 'required',
+          required: mustBeGiven(field),
           contract: hash(fieldContract),
           copyEligible: false,
           label: String(field.label),
