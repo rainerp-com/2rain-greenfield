@@ -54,6 +54,7 @@ export const BILL_AGAIN_FACTORY = documentPressFactory({
       laterSharesStand(
         scope,
         recordId,
+        entityId,
         () => inCustomersTurn(scope, entityId, recordId),
         { company: () => Promise.resolve(scope.company), mayOpen },
         'this is billed again',

@@ -25,7 +25,7 @@ import {
   unbooked,
 } from '../helpers/stage-bills-hire-days.js';
 import { EXTRAS, HIRE, is, RENT_STEPS } from '../helpers/stage-bills-hire.js';
-import { TYPES } from '../helpers/three-in-one-setup.js';
+import { entity, TYPES } from '../helpers/three-in-one-setup.js';
 
 let opened: Promise<LostWorld> | undefined;
 const world = () =>
@@ -160,12 +160,15 @@ test('the linked job is done after the order was closed: then it is billed', asy
 
 test('several units: billed when none is planned or out any more', async () => {
   const w = await world();
-  const now = async (...hires: string[]) =>
+  const state = async (kind: string, company: string | null, hires: string[]) =>
     (
-      await w.scoped('SELECT platform.bookings_of_records($1::uuid[]) AS now', [
+      await w.scoped('SELECT platform.bookings_of_records($1,$2,$3) AS now', [
         hires,
+        hires.map(() => kind),
+        hires.map(() => company),
       ])
     ).rows[0]!.now as string;
+  const now = (...hires: string[]) => state(entity(HIRE), w.company, hires);
   const out = await hired(w, 'Still out');
   const home = await hired(w, 'Home');
   const planned = await unbooked(w, 'Planned');
@@ -174,6 +177,50 @@ test('several units: billed when none is planned or out any more', async () => {
   await w.book(planned, unit, at(3), at(5));
   await home.back();
   const all = [out.hire, home.hire, planned] as const;
+  // The same number is asked for as a different company's, or a line's.
+  // The physical hire has already been returned. Neither other owner was.
+  const returns = async (kind: string, company: string | null, hold: boolean) =>
+    (
+      await w.scoped(
+        'SELECT things, back FROM platform.billing_things_back($1,$2,$3,$4,$5)',
+        [[home.hire], [kind], [company], [home.hire], hold],
+      )
+    ).rows;
+  assert.deepEqual(await returns(entity(HIRE), w.company, true), [
+    { things: 1, back: 1 },
+  ]);
+  const otherCompany = '20000000-0000-4000-8000-000000000008';
+  assert.notEqual(otherCompany, w.company);
+  assert.deepEqual(
+    await returns(entity(HIRE), otherCompany, true),
+    [],
+    'a return ended a charge in another company',
+  );
+  assert.deepEqual(
+    await returns(entity(EXTRAS), w.company, false),
+    [],
+    'a return ended a charge on another type',
+  );
+  assert.deepEqual(
+    await returns(entity(HIRE), null, false),
+    [],
+    'a shared record borrowed a company return',
+  );
+  assert.equal(
+    await state(entity(HIRE), otherCompany, [out.hire]),
+    'none',
+    'another company held a bill open',
+  );
+  assert.equal(
+    await state(entity(EXTRAS), w.company, [out.hire]),
+    'none',
+    'another type held a bill open',
+  );
+  assert.equal(
+    await state(entity(HIRE), null, [out.hire]),
+    'none',
+    'a shared record borrowed a booking',
+  );
   assert.equal(await now(none), 'none');
   assert.equal(await now(home.hire), 'over');
   assert.equal(await now(...all), 'open');

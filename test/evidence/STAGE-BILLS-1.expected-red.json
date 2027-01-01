@@ -177,7 +177,7 @@
     {
       "name": "sb-several-units",
       "claim": "What waits for the units of an order is billed when none is planned or out any more, not when the first is back.",
-      "file": "db/migrations/0362_stage_bills.sql",
+      "file": "db/migrations/0539_service_end_company.sql",
       "original": "WHEN bool_or(f.state IN (",
       "replacement": "WHEN bool_and(f.state IN (",
       "test": {

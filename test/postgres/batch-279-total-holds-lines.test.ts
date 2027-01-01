@@ -6,6 +6,7 @@
  * removed or given its item; an extra on top still is, and so is every line
  * once the total is taken off. Repairs are a test case only (rule 17).
  */
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

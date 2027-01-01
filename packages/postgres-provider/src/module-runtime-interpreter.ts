@@ -16668,6 +16668,10 @@ async function prepareMutationOnClient(
       request.view,
       storage,
       {
+        company: async () =>
+          prepared.input.editCompany ??
+          writerCompany(entity, prepared.input) ??
+          (await readRecordCompany(client, entity, prepared.input.recordId)),
         effectKind: effect.kind,
         entityId: entity.entityId,
         recordId: prepared.input.recordId,

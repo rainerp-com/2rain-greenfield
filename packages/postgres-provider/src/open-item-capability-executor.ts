@@ -4736,6 +4736,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<void> {
     if (prepared.arguments.again === 'bill') {
       const shown = prepared.arguments.dueLines as readonly string[];
+      if (!isOpenItemIssue(prepared.binding) || !prepared.binding.item.credits)
+        return refused('openItem.creditDueChanged');
+      const invoiceType = prepared.binding.item.credits.invoice.entityId;
       const { rows } = await client.query<{ item: string }>(
         `SELECT DISTINCT item_id::text AS item FROM platform.open_item_supplied_state($1::uuid[]) ORDER BY 1`,
         [shown],
@@ -4750,6 +4753,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               company: prepared.company,
             },
             item,
+            invoiceType,
             // The customer's turn is held since the invoice was locked.
             () => Promise.resolve(),
             {
@@ -5521,7 +5525,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     interface Totalled {
       readonly record: { entityId: string; recordId: string };
       readonly total: AgreedTotal;
-      readonly sources: { line_id: string; of: string }[];
+      readonly sources: {
+        line_id: string;
+        of: { entityId: string; recordId: string };
+      }[];
     }
     const totals = new Map<string, Totalled | null>();
     const totalScope = {
@@ -5550,7 +5557,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (!found) continue;
         found.sources.push({
           line_id: row.line_id,
-          of: row.sources[0]!.recordId,
+          of: row.sources[0]!,
         });
         break;
       }
@@ -5558,23 +5565,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     for (const found of totals.values()) {
       if (!found) continue;
       const { record, total, sources } = found;
+      const billsTotal = (of: { entityId: string; recordId: string }) =>
+        total.entityId === of.entityId && total.lineIds.includes(of.recordId);
       const [coveredBy, billed, called] = await withModuleRuntimeRole(
         client,
         async () =>
           [
-            await coveredSources(
-              totalScope,
-              record,
-              sources.map(({ of }) => of),
-            ),
-            sources.some(({ of }) => total.lineIds.includes(of))
+            await coveredSources(totalScope, record),
+            sources.some(({ of }) => billsTotal(of))
               ? await billedBeforeTotal(totalScope, record)
               : [],
             await recordName(totalScope, record),
           ] as const,
       );
       for (const { line_id, of } of sources) {
-        const bills = total.lineIds.includes(of)
+        const bills = billsTotal(of)
           ? [...new Set(billed.map(({ number }) => number))]
           : [];
         if (coveredBy.has(of) || bills.length)
@@ -5729,7 +5734,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const ended = await endCellNow(
       client,
       this.#storage.target,
-      [request.context.tenantId, request.context.environmentId],
+      [request.context.tenantId, request.context.environmentId, company],
       cell,
     );
     if (ended) return ended.value;
@@ -6158,6 +6163,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           company: prepared.company,
         },
         prepared.recordId,
+        binding.item.entityId,
         () => this.#counterparty(client, request, item, prepared),
         {
           company: () => Promise.resolve(prepared.company),
