@@ -64,6 +64,14 @@ const [STOP, TRIP, THING, WHO] = [
 ] as const;
 const DRAFTED = /data-customize-result="drafted"/u;
 const KIND = 'declareBookingSet';
+/** What names who goes along, or the set; a field type is a “Whole number”. */
+const told = (html: string) => [
+  // The type by its name nowhere, also in no script; the set in no words.
+  ...(html.match(/.{0,60}norp.{0,40}/giu) ?? []),
+  ...(html
+    .replaceAll(/<script[\s\S]*?<\/script>/gu, ' ')
+    .match(/.{0,60}whole(?! number).{0,40}/giu) ?? []),
+];
 
 /** What goes out and who goes along, with a work plan; nothing is booked yet. */
 const initial = () => {
@@ -184,10 +192,10 @@ test(
         });
         const { html: seen } = await blind(CUSTOMIZE);
         assert.match(seen, /data-customize-screen/u);
-        assert.doesNotMatch(seen, /norp|whole/iu);
+        assert.deepEqual(told(seen), []);
         const own = await blind(`${CUSTOMIZE}=&changeKind=${KIND}&offer=0`);
         assert.match(own.html, /name="say"/u, pageSays(own.html));
-        assert.doesNotMatch(own.html, /norp|whole/iu);
+        assert.deepEqual(told(own.html), []);
         const asks = async (say: unknown, more = {}) => {
           const { html } = await draft(
             {
@@ -217,7 +225,7 @@ test(
             'roles:2': NORP,
           }),
         ];
-        for (const told of answers) assert.doesNotMatch(told, /norp|whole/iu);
+        for (const said of answers) assert.deepEqual(told(said), []);
         assert.equal(answers[0], answers[1], 'it tells which types there are');
         // And the same change, whole and by hand, with no form at all.
         const byHand = await draft(
