@@ -2241,6 +2241,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     plan: ReturnType<typeof heldWorthPlan> | undefined,
     told: ReadonlySet<string>,
     hold: {
+      readonly company: string;
+      readonly entityId: string;
       readonly holdId: string;
       readonly currency: string;
       readonly amount: string;
@@ -3952,7 +3954,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               context,
               worth,
               toldWorth,
-              { holdId: recordId, currency, amount: total },
+              {
+                company: owner,
+                entityId: target.issue.item.entityId,
+                holdId: recordId,
+                currency,
+                amount: total,
+              },
               false,
             ),
           );
@@ -4654,6 +4662,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           this.#heldWorthPlan(request.view, binding),
           told,
           {
+            company: prepared.company,
+            entityId: binding.issue.item.entityId,
             holdId: prepared.recordId,
             currency,
             amount: decimal(total, scale),
