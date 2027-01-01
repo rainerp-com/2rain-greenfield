@@ -4104,6 +4104,8 @@ async function withPostingDatabase(
         releaseContentHash: fixture.inventory.releaseRoot,
         releaseId: targetReleaseId,
         storageTarget: fixture.storage,
+        // PARTS-1: no part of this release is away.
+        releaseOperations: { operations: [] },
         storageTargetContentHash: fixture.storageContentHash,
       };
       assert.equal(

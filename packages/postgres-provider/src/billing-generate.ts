@@ -3787,6 +3787,7 @@ function generateExecutor(
             for (const invoice of invoices) {
               const written = await writeSuppliedDraft(client, {
                 storage,
+                catalog: r.view.projections.operation.payload,
                 issue: issued,
                 ...tenantScope,
                 company,

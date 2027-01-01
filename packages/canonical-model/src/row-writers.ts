@@ -4,9 +4,10 @@
  * test reads the program for such statements and is red for one that is not ruled
  * on (`test/unit/parts-away-places.test.ts`).
  *
- * Until a writer asks what is not there (`absentInputs`), no box and no answer of
- * a type it writes can be put away: a draft bill in another currency would stand
- * there, and nobody would see the currency.
+ * Each that a person could be asked for holds its rows to what is not there
+ * (`absent-row.ts`). Until a writer does, no box and no answer of a type it writes
+ * can be put away: a draft bill in another currency would stand there, and nobody
+ * would see the currency.
  *
  * Which types those are is read from the design, never named: an engine says so by
  * its acts. An engine that is not known here is held to write what it acts on.
@@ -16,7 +17,11 @@ import { active, rows, target } from './record-fact.js';
 import { isCompanyEntity } from './role-choices.js';
 
 export type RowWriterKey =
-  'engineActs' | 'madeFromARecord' | 'openAmounts' | 'theProgram';
+  | 'engineActs'
+  | 'madeFromARecord'
+  | 'openAmounts'
+  | 'anotherEngine'
+  | 'theProgram';
 export interface RowWriter {
   /** What an owner calls it, at the start of a sentence. */
   readonly says: string;
@@ -38,6 +43,16 @@ const THROUGH_THE_WALL: ReadonlySet<string> = new Set([
   'northstar.worklog',
 ]);
 
+/** And those whose rows are held to what is not there (`absent-row.ts`). */
+const HELD_TO_IT: ReadonlySet<string> = new Set([
+  'northstar.inventory',
+  'northstar.openitem',
+  'northstar.purchasing',
+  'northstar.returns',
+  'northstar.sales',
+  'northstar.settlement',
+]);
+
 /** Types with the types of their lines. */
 const withLines = (
   design: unknown,
@@ -57,37 +72,41 @@ const withLines = (
 const effectOf = (operation: unknown) =>
   (operation as { readonly effect?: Record<string, unknown> }).effect ?? {};
 
+/** What the acts of these engines read back, with the lines. */
+const actedOn =
+  (engine: (name: string) => boolean) =>
+  (design: unknown): ReadonlySet<string> => {
+    const typeOf = new Map(
+      rows(design, 'queries').map((one) => [
+        String(one.queryId),
+        target(one.sourceEntity),
+      ]),
+    );
+    return withLines(
+      design,
+      rows(design, 'operations').flatMap((operation) => {
+        const { kind, capability } = effectOf(operation);
+        const type = typeOf.get(target(operation.readBack));
+        return active(operation) &&
+          kind === 'registeredCapabilityEffect' &&
+          type &&
+          engine(target(capability).split(':')[0]!)
+          ? [type]
+          : [];
+      }),
+    );
+  };
+
 export const ROW_WRITERS: Readonly<Record<RowWriterKey, RowWriter>> = {
   engineActs: {
     says: 'An engine that posts or holds such records',
-    // What its acts read back, with the lines.
-    types: (design) => {
-      const typeOf = new Map(
-        rows(design, 'queries').map((one) => [
-          String(one.queryId),
-          target(one.sourceEntity),
-        ]),
-      );
-      return withLines(
-        design,
-        rows(design, 'operations').flatMap((operation) => {
-          const { kind, capability } = effectOf(operation);
-          const type = typeOf.get(target(operation.readBack));
-          return active(operation) &&
-            kind === 'registeredCapabilityEffect' &&
-            type &&
-            !THROUGH_THE_WALL.has(target(capability).split(':')[0]!)
-            ? [type]
-            : [];
-        }),
-      );
-    },
-    asks: false,
+    types: actedOn((name) => HELD_TO_IT.has(name)),
+    asks: true,
   },
   madeFromARecord: {
     says: 'A button that makes such a record from another one',
     types: (design) => withLines(design, lineStockMintedEntities(design)),
-    asks: false,
+    asks: true,
   },
   openAmounts: {
     says: 'A button that makes a bill or uses a payment',
@@ -98,6 +117,13 @@ export const ROW_WRITERS: Readonly<Record<RowWriterKey, RowWriter>> = {
           rows(design, section).map(({ entityId }) => String(entityId)),
         ),
       ),
+    asks: true,
+  },
+  anotherEngine: {
+    says: 'An engine that nobody has ruled on',
+    types: actedOn(
+      (name) => !HELD_TO_IT.has(name) && !THROUGH_THE_WALL.has(name),
+    ),
     asks: false,
   },
   theProgram: {

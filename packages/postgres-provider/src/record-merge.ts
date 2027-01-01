@@ -1176,6 +1176,7 @@ export function createRecordMergeGateway(options: {
         dependencySetRoot: INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
         releaseContentHash: view.release.contentHash,
         releaseId,
+        releaseOperations: view.projections.operation.payload,
         storageTarget: release.storage,
         storageTargetContentHash: await options.storageHash(releaseId),
       },

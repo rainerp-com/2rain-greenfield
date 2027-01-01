@@ -8,6 +8,7 @@ import {
 import { assertRecordStateMove } from './record-state-move.js';
 import { createHash, randomUUID } from 'node:crypto';
 
+import { absentColumns, cellsSql } from './absent-row.js';
 import type { PoolClient } from 'pg';
 
 import {
@@ -1919,8 +1920,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     recordId: string,
     before: Row,
     moves: ItemMove[],
-    values: readonly (readonly [string, string | null])[],
+    given: readonly (readonly [string, string | null])[],
   ): Promise<number> {
+    // PARTS-1: nothing is written over what is kept out of sight.
+    const values = absentColumns(
+      this.#storage.target,
+      request.view.projections.operation.payload,
+      item.entity.entityId,
+    ).edit(given);
     const stateColumn = item.column(item.binding.stateFieldId);
     const updated = await client.query<{
       revision: string;
@@ -5584,21 +5591,30 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         moved: given,
       });
       // The application lines: append-only, one per target.
-      for (const line of prepared.applications)
+      const absent = absentColumns(
+        this.#storage.target,
+        request.view.projections.operation.payload,
+        applicationEntity.entityId,
+      );
+      for (const line of prepared.applications) {
+        const cells = absent.cells([
+          [sourceColumn, prepared.recordId],
+          [targetColumn, line.target],
+          [amountColumn, decimal(units(line.amount, scale)!, scale)],
+        ]);
+        const sql = cellsSql(cells, 4);
         await client.query(
           `INSERT INTO ${applicationTable}
-             (tenant_id,environment_id,${quote(applicationEntity.legalEntity!.column)},record_id,revision,archived_at,
-              ${sourceColumn},${targetColumn},${amountColumn})
-           VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7::numeric)`,
+             (tenant_id,environment_id,${quote(applicationEntity.legalEntity!.column)},record_id,revision,archived_at${sql.columns})
+           VALUES ($1,$2,$3,$4,1,NULL${sql.values})`,
           [
             ...scope,
             prepared.company,
             line.applicationId,
-            prepared.recordId,
-            line.target,
-            decimal(units(line.amount, scale)!, scale),
+            ...cells.map(([, value]) => value),
           ],
         );
+      }
       await recordCreations(
         client,
         applicationEntity,
@@ -6347,6 +6363,8 @@ export interface SuppliedHold {
 
 export interface SuppliedDraft {
   readonly storage: StorageTargetPayloadV1;
+  /** PARTS-1: the operations of the same release; they say what is not there. */
+  readonly catalog: unknown;
   readonly issue: OpenItemIssueBinding;
   readonly tenantId: string;
   readonly environmentId: string;
@@ -6819,7 +6837,7 @@ export async function writeSuppliedDraft(
   const cellColumns = [
     ...(cells[0] ?? []).map(({ fieldId }) => fieldId),
     ...copiedIds,
-  ].map((fieldId) => `,${storage.column(lineEntity, fieldId)}`);
+  ].map((fieldId) => storage.column(lineEntity, fieldId));
   const scope = [supply.tenantId, supply.environmentId];
   const currencyColumn = item.column(binding.currencyFieldId);
   const stateColumn = item.column(binding.stateFieldId);
@@ -6852,19 +6870,28 @@ export async function writeSuppliedDraft(
     const created = documentId === undefined;
     if (documentId === undefined) {
       documentId = randomUUID();
+      // PARTS-1: a draft bill in a currency the company does not have is refused
+      // by name, and never made without a word of it.
+      const made = absentColumns(
+        supply.storage,
+        supply.catalog,
+        item.entity.entityId,
+      ).cells<string | null>([
+        [item.counterparty, supply.counterpartyId],
+        [currencyColumn, supply.currency],
+        [stateColumn, binding.states.draft],
+        ...extra,
+      ]);
+      const sql = cellsSql(made, 4);
       await client.query(
         `INSERT INTO ${item.table}
-           (tenant_id,environment_id,${item.company},record_id,revision,archived_at,
-            ${item.counterparty},${currencyColumn},${stateColumn}${extra.map(([column]) => `,${column}`).join('')})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7${extra.map((_, k) => `,$${String(k + 8)}`).join('')})`,
+           (tenant_id,environment_id,${item.company},record_id,revision,archived_at${sql.columns})
+         VALUES ($1,$2,$3,$4,1,NULL${sql.values})`,
         [
           ...scope,
           supply.company,
           documentId,
-          supply.counterpartyId,
-          supply.currency,
-          binding.states.draft,
-          ...extra.map(([, value]) => value),
+          ...made.map(([, value]) => value),
         ],
       );
       await recordCreations(client, item.entity, supply.company, [documentId]);
@@ -6887,22 +6914,31 @@ export async function writeSuppliedDraft(
     }
     await withdrawLines(client, lines.table, scope, supply.withdraw);
     const factor = 10n ** BigInt(binding.scale - 2);
-    for (const [index, line] of supply.lines.entries())
+    const lineAbsent = absentColumns(
+      supply.storage,
+      supply.catalog,
+      lineEntity.entityId,
+    );
+    for (const [index, line] of supply.lines.entries()) {
+      const given = [...cells[index]!, ...copied[index]!];
+      const made = lineAbsent.cells<string | null>([
+        [lines.parent, documentId],
+        [lines.amount, decimal(BigInt(line.cents) * factor, binding.scale)],
+        ...cellColumns.map((column, at) => [column, given[at]!.value] as const),
+      ]);
+      const sql = cellsSql(made, 4);
       await client.query(
         `INSERT INTO ${lines.table}
-           (tenant_id,environment_id,${quote(lineEntity.legalEntity!.column)},record_id,revision,archived_at,
-            ${lines.parent},${lines.amount}${cellColumns.join('')})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6::numeric${cellColumns.map((_, k) => `,$${String(k + 7)}`).join('')})`,
+           (tenant_id,environment_id,${quote(lineEntity.legalEntity!.column)},record_id,revision,archived_at${sql.columns})
+         VALUES ($1,$2,$3,$4,1,NULL${sql.values})`,
         [
           ...scope,
           supply.company,
           line.lineId,
-          documentId,
-          decimal(BigInt(line.cents) * factor, binding.scale),
-          ...cells[index]!.map(({ value }) => value),
-          ...copied[index]!.map(({ value }) => value),
+          ...made.map(([, value]) => value),
         ],
       );
+    }
     await recordCreations(
       client,
       lineEntity,

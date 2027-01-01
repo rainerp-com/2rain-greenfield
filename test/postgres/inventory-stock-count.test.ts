@@ -181,6 +181,8 @@ test('stock-count posting preserves three-value evidence and appends correction 
         releaseContentHash: fixture.inventory.releaseRoot,
         releaseId: releases[1]!,
         storageTarget: fixture.storage,
+        // PARTS-1: no part of this release is away.
+        releaseOperations: { operations: [] },
         storageTargetContentHash: fixture.storageContentHash,
       };
       assert.equal(
@@ -2423,6 +2425,8 @@ async function withCompanionEnvironment(
           releaseContentHash: fixture.inventory.releaseRoot,
           releaseId: releases[1]!,
           storageTarget: fixture.storage,
+          // PARTS-1: no part of this release is away.
+          releaseOperations: { operations: [] },
           storageTargetContentHash: fixture.storageContentHash,
         },
         { currentInstant: () => recordedAt },

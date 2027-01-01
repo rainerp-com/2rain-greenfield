@@ -1,4 +1,5 @@
 import { toldShort } from '../../runtime/src/asked-short.js';
+import { absentColumns, type AbsentColumns } from './absent-row.js';
 import { saysItWaits, settlePress } from './ready-before.js';
 import { isRuntimeLogin, worksAsRuntimeLogin } from './runtime-logins.js';
 import { currencySentence } from '../../canonical-model/src/currency-words.js';
@@ -517,6 +518,9 @@ export interface InventoryPostingRegistrationV1 {
   readonly releaseId: string;
   readonly storageTarget: StorageTargetPayloadV1;
   readonly storageTargetContentHash: string;
+  /** PARTS-1: the operations of the release; they say what is not there, and the
+   * slip beside a document is held to it. */
+  readonly releaseOperations: unknown;
   /** WAITING-STOCK-1: what a count reads to know whose hold gives way. */
   readonly operationCatalog?: unknown;
   /** And, with it, which lines wait for opening stock; BILL-FIRST-1: and how
@@ -973,6 +977,9 @@ interface TrackingBinding {
 }
 
 interface PostingStorageBinding {
+  /** PARTS-1: what the slip beside a document and its lines are held to, when
+   * they are written and again when what was written is proved. */
+  absent: (entity: EntityBinding) => AbsentColumns;
   receipt: ReceiptBinding | null;
   fulfillment: FulfillmentBinding | null;
   /** HOLDS-HOME-1: the holds, whether or not the release has shipments. */
@@ -1357,6 +1364,7 @@ export class PostgresInventoryPostingService {
     this.#binding = resolvePostingStorage(
       registration.storageTarget,
       registration.documentStock,
+      registration.releaseOperations,
     );
     validateRegistration(registration);
   }
@@ -4357,6 +4365,7 @@ function validateRegistration(
 function resolvePostingStorage(
   target: StorageTargetPayloadV1,
   document?: DocumentStockBinding,
+  releaseOperations?: unknown,
 ): PostingStorageBinding {
   const entity = (suffix: string): StorageEntityTarget => {
     const matches = target.entities.filter((candidate) =>
@@ -4653,6 +4662,8 @@ function resolvePostingStorage(
     holds: stockHoldBinding(target),
     movementPostingRoleByOption,
     postingRoles,
+    absent: ({ entityId }: EntityBinding) =>
+      absentColumns(target, releaseOperations, entityId),
     item,
     itemBaseUnitColumn: requiredField(item, 'item_base_unit').name,
     legalEntity: legal,
@@ -9612,7 +9623,13 @@ async function verifyQuantityCompanions(
     header[
       requiredField(binding.transaction, `inventory_transaction_${name}`).name
     ] = value;
-  await verify(binding.transaction, [[command.transactionId, header]]);
+  await verify(binding.transaction, [
+    [
+      command.transactionId,
+      binding.absent(binding.transaction).row<unknown>(header),
+    ],
+  ]);
+  const absent = binding.absent(binding.transactionLine);
   const lines = command.lines.map((line): ExpectedRow => {
     const { from, to, quantity } = companionLineSides(command, line);
     const expected: Record<string, unknown> = {
@@ -9630,7 +9647,7 @@ async function verifyQuantityCompanions(
       ...enteredNumberField(binding, line),
     ] as const)
       expected[companionLineField(binding, name)] = value;
-    return [line.transactionLineId, expected];
+    return [line.transactionLineId, absent.row<unknown>(expected)];
   });
   await verify(binding.transactionLine, lines);
 }
@@ -10072,15 +10089,25 @@ async function writeCompanionTransaction(
       actorEnvelope.actor.executionPrincipal.principalId,
     ],
   ] as const;
+  const headerFacts = Object.entries(
+    binding
+      .absent(binding.transaction)
+      .row<string | null>(
+        Object.fromEntries(
+          headerFields.map(([local, value]) => [
+            requiredField(binding.transaction, local).name,
+            value,
+          ]),
+        ),
+      ),
+  );
   const headerColumns = [
     'tenant_id',
     'environment_id',
     binding.transaction.legalEntityColumn!,
     binding.transaction.recordIdColumn,
     binding.transaction.revisionColumn,
-    ...headerFields.map(
-      ([local]) => requiredField(binding.transaction, local).name,
-    ),
+    ...headerFacts.map(([column]) => column),
   ];
   const headerValues = [
     context.tenantId,
@@ -10088,7 +10115,7 @@ async function writeCompanionTransaction(
     command.legalEntityId,
     command.transactionId,
     revision,
-    ...headerFields.map(([, value]) => value),
+    ...headerFacts.map(([, value]) => value),
   ];
   const header = await client.query(
     `INSERT INTO ${table(binding, binding.transaction)}
@@ -10115,6 +10142,7 @@ async function writeCompanionTransaction(
     [command.transactionId],
   );
   const lineField = (local: string) => companionLineField(binding, local);
+  const absent = binding.absent(binding.transactionLine);
   const written = await writeRows(
     client,
     table(binding, binding.transactionLine),
@@ -10131,7 +10159,7 @@ async function writeCompanionTransaction(
     },
     command.lines.map((line) => {
       const { from, to, quantity } = companionLineSides(command, line);
-      return {
+      return absent.row<string | number | null>({
         [binding.transactionLine.recordIdColumn]: line.transactionLineId,
         [lineField('line_number')]: line.sourceLine,
         [lineField('item_id')]: line.itemId,
@@ -10145,7 +10173,7 @@ async function writeCompanionTransaction(
             value,
           ]),
         ),
-      };
+      });
     }),
   );
   if (written !== command.lines.length)
@@ -10420,6 +10448,14 @@ async function assertCompanionIdentitiesPersisted(
     ],
   );
   const projection = `is not the projection of stock count ${command.stockCountId}`;
+  // PARTS-1: a reason the count leaves empty holds the filler, where there is one.
+  const reasonColumn = (name: 'code' | 'narrative') =>
+    requiredField(binding.transaction, `inventory_transaction_reason_${name}`)
+      .name;
+  const reasons = binding.absent(binding.transaction).row<string | null>({
+    [reasonColumn('code')]: command.reason.code || null,
+    [reasonColumn('narrative')]: command.reason.narrative,
+  });
   // The companion header is a CREATE, so it has no prior bytes and every
   // column is a comparison against what the family binding and the source say
   // the projection must be. Identity, state and revision were once the only
@@ -10500,9 +10536,7 @@ async function assertCompanionIdentitiesPersisted(
       verified(
         requiredField(binding.transaction, 'inventory_transaction_reason_code')
           .name,
-        (row.companionReasonCode === null
-          ? ''
-          : String(row.companionReasonCode)) === command.reason.code,
+        row.companionReasonCode === reasons[reasonColumn('code')],
         projection,
       ),
       verified(
@@ -10510,9 +10544,7 @@ async function assertCompanionIdentitiesPersisted(
           binding.transaction,
           'inventory_transaction_reason_narrative',
         ).name,
-        (row.companionReasonNarrative === null
-          ? null
-          : String(row.companionReasonNarrative)) === command.reason.narrative,
+        row.companionReasonNarrative === reasons[reasonColumn('narrative')],
         projection,
       ),
       verified(
@@ -10583,6 +10615,7 @@ async function assertCompanionIdentitiesPersisted(
   const commandLines = new Map(
     command.lines.map((line) => [line.stockCountLineId, line]),
   );
+  const lineAbsent = binding.absent(binding.transactionLine);
   const lineDerived = 'does not carry the derived companion line identity';
   const lineRevisions = 'does not carry the revisions its writes require';
   for (const line of lines.rows) {
@@ -10725,7 +10758,11 @@ async function assertCompanionIdentitiesPersisted(
                 binding.tracking.transactionLineTrackingColumn,
                 (line.companionPersistedRow as Record<string, unknown>)[
                   binding.tracking.transactionLineTrackingColumn
-                ] === (expected.trackingNumber ?? null),
+                ] ===
+                  lineAbsent.row<string | null>({
+                    [binding.tracking.transactionLineTrackingColumn]:
+                      expected.trackingNumber ?? null,
+                  })[binding.tracking.transactionLineTrackingColumn],
                 lineProjection,
               ),
             ]

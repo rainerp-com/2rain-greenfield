@@ -521,6 +521,7 @@ export async function writeWorked(
     const [old] = withdraw;
     const written = await writeSuppliedDraft(client, {
       storage,
+      catalog: view.projections.operation.payload,
       issue,
       tenantId: view.tenantId,
       environmentId: view.environmentId,

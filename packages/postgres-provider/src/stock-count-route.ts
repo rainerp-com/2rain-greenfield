@@ -1,6 +1,7 @@
 import { stockInBooks } from './record-merge-carry.js';
 import { randomUUID } from 'node:crypto';
 
+import { absentColumns } from './absent-row.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { PoolClient } from 'pg';
@@ -75,6 +76,7 @@ const EVENT_SCHEMA = 'northstar.inventory-stock-count-event/v1';
 type CountState = 'cancelled' | 'counting' | 'draft' | 'posted' | 'reviewed';
 
 export interface StockCountBinding {
+  readonly storage: StorageTargetPayloadV1;
   readonly count: StorageEntityTarget;
   readonly countFields: Readonly<{
     countedAt: string;
@@ -199,6 +201,7 @@ export function stockCountBinding(
   const state = requiredColumn(count.columns, 'stock_count_state');
   const kind = requiredColumn(count.columns, 'stock_count_kind');
   return Object.freeze({
+    storage,
     count,
     countFields: Object.freeze({
       countedAt: physicalField(count, 'stock_count_counted_at'),
@@ -1262,6 +1265,17 @@ async function readStockCount(
   });
 }
 
+/** PARTS-1: what a line of a count is held to. */
+const lineAbsent = (
+  binding: StockCountBinding,
+  request: RegisteredCapabilityOperationExecutionRequest,
+) =>
+  absentColumns(
+    binding.storage,
+    request.view.projections.operation.payload,
+    binding.line.entityId,
+  );
+
 async function insertLine(
   client: PoolClient,
   binding: StockCountBinding,
@@ -1315,10 +1329,18 @@ async function insertLine(
     count.recordId,
     ...(binding.tracking ? [line.trackingNumber] : []),
   ];
+  // PARTS-1: a line of a count holds what its company has, and nothing else.
+  const held = Object.entries(
+    lineAbsent(binding, request).row(
+      Object.fromEntries(
+        columns.map((column, at) => [column, values[at]] as const),
+      ),
+    ),
+  );
   const inserted = await client.query(
-    `INSERT INTO ${table(binding.line)} (${columns.map(quoted).join(', ')})
-     VALUES (${values.map((_, index) => `$${String(index + 1)}`).join(', ')})`,
-    values,
+    `INSERT INTO ${table(binding.line)} (${held.map(([column]) => quoted(column)).join(', ')})
+     VALUES (${held.map((_, index) => `$${String(index + 1)}`).join(', ')})`,
+    held.map(([, value]) => value),
   );
   if (inserted.rowCount !== 1) {
     throw inputError('a count line was not written');
@@ -1348,25 +1370,25 @@ async function updateLine(
 ): Promise<void> {
   const l = binding.lineFields;
   const revision = quoted(binding.line.optimisticRevision.column);
+  const written = lineAbsent(binding, request).edit([
+    [quoted(l.expected), figures.expected],
+    [quoted(l.counted), figures.counted],
+    [quoted(l.variance), figures.variance],
+  ]);
   const updated = await client.query(
     `UPDATE ${table(binding.line)}
-        SET ${quoted(l.expected)} = $5,
-            ${quoted(l.counted)} = $6,
-            ${quoted(l.variance)} = $7,
-            ${revision} = ${revision} + 1
+        SET ${written.map(([column], at) => `${column} = $${String(at + 6)}, `).join('')}${revision} = ${revision} + 1
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.legalEntityColumn)} = $3
         AND ${quoted(binding.line.recordIdentity.column)} = $4
-        AND ${revision} = $8`,
+        AND ${revision} = $5`,
     [
       request.context.tenantId,
       request.context.environmentId,
       count.legalEntityId,
       idOf(line),
-      figures.expected,
-      figures.counted,
-      figures.variance,
       line.revision,
+      ...written.map(([, value]) => value),
     ],
   );
   if (updated.rowCount !== 1) {
