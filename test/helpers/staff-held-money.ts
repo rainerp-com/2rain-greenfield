@@ -146,8 +146,16 @@ export async function heldMoneyBench(
     ],
     'form',
   );
-  const { entry, operationGateway, request, invoke, table, live, ledger } =
-    await staffBillingCommands(f, handle);
+  const {
+    entry,
+    operationGateway,
+    request,
+    invoke,
+    table,
+    link,
+    live,
+    ledger,
+  } = await staffBillingCommands(f, handle);
   const { create } = await staffStockCommands(f, handle);
   const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
   const column = (local: string) =>
@@ -397,6 +405,77 @@ export async function heldMoneyBench(
         arguments: { lines: [{ applicationId: randomUUID(), target, amount }] },
       }),
     );
+  /** Copy the open hold and its archived funding line into a second company.
+   * There the line names a receipt whose ID is also used by another customer
+   * here. Only this fixture writes chosen IDs. The signed-in calls below use
+   * their own connections after the fixture transaction has ended. */
+  const withOtherHold = async (
+    held: string,
+    line: string,
+    from: string,
+    to: string,
+    run: () => Promise<void>,
+  ) => {
+    const elsewhere = randomUUID();
+    const credit = link(HOLD_LINE + '_credit');
+    const records = [
+      [HOLD, held],
+      [HOLD_LINE, line],
+    ] as const;
+    const change = async (add: boolean) => {
+      const client = await f.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL session_replication_role='replica'");
+        for (const [type, id] of add ? records : [...records].reverse()) {
+          const name = table(type);
+          if (!add) {
+            const gone = await client.query(
+              `DELETE FROM ${name} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4`,
+              [scope[0], scope[1], elsewhere, id],
+            );
+            assert.equal(gone.rowCount, 1);
+            continue;
+          }
+          const { rows } = await client.query<{ names: string }>(
+            `SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS names FROM pg_attribute
+              WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+            [name],
+          );
+          const columns = rows[0]!.names;
+          const archived = type === HOLD_LINE;
+          const copied = await client.query(
+            `INSERT INTO ${name} (${columns})
+             SELECT ${columns} FROM (
+               SELECT (jsonb_populate_record(r, $5::jsonb)).*
+                 FROM ${name} r
+                WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4
+                  AND ${archived ? `archived_at IS NOT NULL AND ${credit}=$6` : 'archived_at IS NULL'}
+             ) twin`,
+            [
+              ...scope,
+              id,
+              { legal_entity_id: elsewhere, ...(archived && { [credit]: to }) },
+              ...(archived ? [from] : []),
+            ],
+          );
+          assert.equal(copied.rowCount, 1);
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    };
+    await change(true);
+    try {
+      await run();
+    } finally {
+      await change(false);
+    }
+  };
   /** Fixture state: an account set aside as due to a second company (0185),
    * and then chosen for its kind in this company's account map. */
   const setAside = async (code: string) => {
@@ -465,6 +544,7 @@ export async function heldMoneyBench(
     invoke,
     header,
     applied,
+    withOtherHold,
     net,
     agree,
     ledger,

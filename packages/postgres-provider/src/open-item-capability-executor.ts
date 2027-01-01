@@ -2187,6 +2187,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     scope: { readonly tenantId: string; readonly environmentId: string },
     credit: string,
     recordId: string,
+    company: string,
   ): Promise<void> {
     for (const op of parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -2205,10 +2206,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         `SELECT 1 FROM ${lines.table} a
            JOIN ${hold.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(a.tenant_id,a.environment_id,a.${lines.target})
           WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.${lines.source}=$3
+            AND a.${lines.company}=$6
+            AND h.${hold.company}=$6
             AND a.archived_at IS NOT NULL AND h.archived_at IS NULL
             AND h.${hold.column(binding.issue.item.stateFieldId)} IN ($4,$5)
           LIMIT 1`,
-        [scope.tenantId, scope.environmentId, recordId, open, partiallySettled],
+        [
+          scope.tenantId,
+          scope.environmentId,
+          recordId,
+          open,
+          partiallySettled,
+          company,
+        ],
       );
       if (found.rows.length) return refused(HOLD_NOT_VOIDED);
     }
@@ -3904,6 +3914,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               context,
               fields.entityId,
               credit.source,
+              owner,
             ),
           );
           if (
@@ -5883,6 +5894,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         request.context,
         binding.source.entityId,
         prepared.recordId,
+        prepared.company,
       );
       const currencyOf = (item: ItemStorage, row: Row) =>
         row[unquote(item.column(item.binding.currencyFieldId))];

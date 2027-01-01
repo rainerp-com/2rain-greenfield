@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "HOLD-COMPANY-1",
+  "entries": [
+    {
+      "name": "hold-company-line",
+      "claim": "An archived link in another company cannot tie a receipt here to an open hold.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "            AND a.${lines.company}=$6",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-held-money.test.ts"],
+        "namePattern": "money held for a record is owed back, used in parts, and never lost or doubled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-held-money.test.ts",
+          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "expected": "an archived line from another company blocked a review"
+        }
+      ]
+    },
+    {
+      "name": "hold-company-header",
+      "claim": "An open hold elsewhere cannot stop an issued receipt being used after its own hold was voided.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "            AND h.${hold.company}=$6",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-held-money.test.ts"],
+        "namePattern": "money held for a record is owed back, used in parts, and never lost or doubled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-held-money.test.ts",
+          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "expected": "an open hold from another company blocked a review"
+        }
+      ]
+    }
+  ]
+}
