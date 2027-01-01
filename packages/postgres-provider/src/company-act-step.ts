@@ -45,6 +45,7 @@ import {
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
+import { accountNameReview } from './account-name-review.js';
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { booksActAsks, type BooksAsked } from './books-act-asks.js';
 import {
@@ -281,6 +282,7 @@ export function companyActEngines(options: {
     intercompanyTaskInputReview(pool),
     fixedAssetTaskInputReview(pool),
     currencyTaskInputReview(pool),
+    accountNameReview(pool),
   );
 
   const operationOf = (

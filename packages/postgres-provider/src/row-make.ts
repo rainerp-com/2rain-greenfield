@@ -475,6 +475,8 @@ export function rowMakeEngines(options: {
       channel: 'UI' | 'AGENT' = 'UI',
       /** What is looked at on the way, for the warnings of the company. */
       looked: Warned[] = [],
+      /** Nobody reads what is said here. */
+      alone = false,
     ) =>
     async (
       part: string,
@@ -527,7 +529,21 @@ export function rowMakeEngines(options: {
                 )
               : null;
           const worth = issue?.review.worth ?? abroad?.worth ?? byRule;
-          if (worth) looked.push({ warnings: [worth] });
+          // RULE-ACCOUNT-1: in the money of the books it is said to who is asked,
+          // and where nobody is it keeps nothing back.
+          const kept =
+            worth !== null &&
+            worth === byRule &&
+            alone &&
+            (await operationGateway.previewRuleWorth(
+              child as View,
+              operationId,
+              recordId,
+              company,
+              undefined,
+              true,
+            )) === null;
+          if (worth && !kept) looked.push({ warnings: [worth] });
           const input = (issue?.review.input ??
             abroad?.input ?? {
               ...given,
@@ -632,7 +648,8 @@ export function rowMakeEngines(options: {
     const { entityId, rule } = plan;
     const made: RowMade = { entityId, recordId: recordOf(key) };
     const looked: Warned[] = [];
-    const step = stepOf(view, company, key, channel, looked);
+    const alone = read === undefined && (stillSo !== null || run !== undefined);
+    const step = stepOf(view, company, key, channel, looked, alone);
     const inputFor = (
       operationId: string,
       recordId: string,

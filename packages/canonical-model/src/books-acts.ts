@@ -26,6 +26,7 @@ import type { StepInSet } from './step-catalog.js';
 export type BooksActKind =
   | 'setBooksStart'
   | 'putAccount'
+  | 'nameAccount'
   | 'setUpChart'
   | 'closeBooks'
   | 'closeYear'
@@ -278,6 +279,26 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
         },
       },
     },
+  },
+  // RULE-ACCOUNT-1: of several accounts of one kind, the one that is used.
+  {
+    kind: 'nameAccount',
+    capabilityId: ledger('map_put'),
+    label: 'Say which account is used (account map)',
+    does: 'Where a company has more than one account of a kind, it says which one is booked on when a paper or a rule of the company names none. Nothing that is booked changes.',
+    asks: [
+      account('accountId', 'Account', []),
+      choice(
+        'currency',
+        'Only for amounts in this currency (empty: for all of them)',
+        { options: CURRENCIES, optional: true },
+      ),
+    ],
+    found: [
+      { id: 'roleId', label: 'Used for' },
+      { id: 'expectedVersion', label: 'Used until now' },
+    ],
+    undo: { entry: 'nameAccount' },
   },
   {
     kind: 'setUpChart',
@@ -860,6 +881,21 @@ registerEnginePart({
     // `REVERSALS_SOURCE`, by its ID: its module loads the catalogue of acts.
     due: 'northstar.journals:source.to_reverse',
   },
+});
+// RULE-ACCOUNT-1: beside the books and not in them, for a part that has an act more
+// than its review knew is closed whole in the real sign-in (`isReviewedPart`).
+registerEnginePart({
+  partId: 'northstar.ledger:part.which_account',
+  label: 'Which account is used',
+  about:
+    'Of several accounts of one kind, the one that papers and the company’s own rules book on.',
+  acts: ['nameAccount'],
+  needs: BEGIN,
+  takenOff: [
+    STAYS,
+    'What was said stays in force. Nobody can say another account until this is back.',
+  ],
+  clock: 'none',
 });
 registerEnginePart({
   partId: 'northstar.ledger:part.stock_in_books',

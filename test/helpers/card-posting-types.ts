@@ -41,6 +41,7 @@ export const posting = (label: string, type: string, owed: string): Json[] => [
   },
   {
     kind: 'addPostingRule',
+    switchedOn: true,
     schemaVersion: 'v6',
     entity: `${NS}:entity.${type}`,
     postStep: `${NS}:transition.${type}_book`,

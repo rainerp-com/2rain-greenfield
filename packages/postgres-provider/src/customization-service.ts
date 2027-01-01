@@ -231,6 +231,7 @@ import {
   type ReplayAnswers,
   type UpgradeAnswer,
   type UpgradeAsk,
+  withRulesSwitchedOn,
 } from '@north-star/customization';
 import {
   changedNumberings,
@@ -6170,6 +6171,11 @@ export class PostgresCustomizationService {
     // NUMBER-OWN-1: a count is made below, never taken from a change.
     // SMART-LIST-1, BUTTON-ACTS-1: nor what it takes over of an engine, nor the
     // buttons an engine brings.
+    // RULE-ACCOUNT-1: that a rule drafted now books is said in the change.
+    parsed = {
+      ...parsed,
+      patch: withRulesSwitchedOn(parsed.patch),
+    };
     parsed = {
       ...parsed,
       patch: withoutEngineButtons(

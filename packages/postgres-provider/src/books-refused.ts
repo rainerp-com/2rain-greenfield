@@ -5,6 +5,7 @@
  * refusals are read here; anything else is no refusal and stays an error.
  */
 import { currencySentence } from '../../canonical-model/src/currency-words.js';
+import { accountNameProblem } from './account-name-words.js';
 
 const CODE =
   /^(?:ledger|openItem|openItemPost|openItemTax|documentTax|tax|bank)\.([A-Za-z]+)(?=$|[: ])/u;
@@ -37,6 +38,8 @@ export function booksRefused(error: unknown): string | null {
   ) {
     const said = currencySentence(at.message);
     if (said) return `${said} Nothing was posted.`;
+    const named = accountNameProblem(at.message.trim());
+    if (named) return named;
     const [, code] = CODE.exec(at.message.trim()) ?? [];
     if (code)
       return (

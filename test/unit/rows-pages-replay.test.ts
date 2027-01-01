@@ -47,13 +47,13 @@ import {
 
 type Json = Record<string, unknown>;
 // Taken again with CURRENCY-1: the shipped application has six operations more, and
-// with BOOKS-PARTS-1 its acts of the books stand in parts. Over the application of
-// before, the bytes were the same.
+// with BOOKS-PARTS-1 its acts of the books stand in parts. And with RULE-ACCOUNT-1:
+// one operation more. Over the application of before, the bytes were the same.
 const PINS = {
-  budget: '9fb65ef6557e3c1386dbd5b6b5e83824de615f1ad74b6bde0e3a48398a958f75',
-  file: '9f205b35cb3e25903e5470ec6f92dfd8f8aef698f616e23a8b92a3c9c4776320',
-  oldest: '70db3a93d58906354b7f6d3fd2e7d2735b3ee9dca95d31dd79baa0fe79b02a51',
-  dueDate: 'a59e5bb91d6bed9679f4c8f25589d3e7092695a635d59510c968798c5cc1602f',
+  budget: 'f390ed26283b034db7adeb0bee16e80eb8753ef8df5e8dcd9ce737c38be4ff32',
+  file: '296529cb75c736cadb33eb292296a3c891480af26dd3f129a6904b1b721e052d',
+  oldest: 'eba494f009bffbddab605ecd0f7ae93c3f8f3dad178c1042a3ee0a08e7a34393',
+  dueDate: '33d9554319a988a5afd6d3d5b6c4d04a39cc5d2c05c3e33a61eaf6d2fa6c88f0',
 };
 const { authored: plain } = composeSteps(MOVE_IN_STEPS.slice(0, -2));
 const apply = (base: Json, ...patches: Json[]): Json => {

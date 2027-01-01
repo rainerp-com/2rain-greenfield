@@ -918,6 +918,7 @@ import {
   unpostedActionsList,
   postingRulePreview,
   postingRuleSubmission,
+  switchOnPreview,
 } from './customize-posting-rule.js';
 import {
   GAPS_WORDS,
@@ -1784,6 +1785,23 @@ export async function renderCustomizeScreen(
                 actor,
               ),
               `<section class="panel" aria-label="Posting rule preview"><p data-posting-rule-preview>${escapeHtml(endPostingRulePreview(target))}</p></section>`,
+            );
+          }
+          // RULE-ACCOUNT-1: the same rule again, which is how it is switched on.
+          if (submission.switchOn === 'true') {
+            if (!target.rule?.still)
+              return refused(
+                'entity',
+                `The posting rule of ${target.label} is switched on already, or it is not there any more.`,
+              );
+            return await drafted(
+              await service.draft(
+                target.rule.still,
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+              `<section class="panel" aria-label="Posting rule preview"><p data-posting-rule-preview>${escapeHtml(switchOnPreview(target))}</p></section>`,
             );
           }
           const member = postingRuleSubmission(target, submission);

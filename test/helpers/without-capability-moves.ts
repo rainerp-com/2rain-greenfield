@@ -1,3 +1,5 @@
+import { LEDGER_MAP_PUT_CAPABILITY } from '../../packages/canonical-model/src/open-item.js';
+
 /**
  * The composed application without the purchase order's declared capability
  * moves, gated writes, ordinary move arguments and delegated amendment (X30). Their reader tops the
@@ -7,6 +9,8 @@
  * declaration's own floor is proved in test/unit/x30-capability-moves.test.ts.
  * Stripping them is safe here: no approval is declared in these bases, so the
  * single state writer never needs them.
+ * Nor is the act that says which account is used in it (RULE-ACCOUNT-1): its reader
+ * is MAPPED_POSTING_OPERATION_READER, which test/compiler/document-posting.test.ts proves.
  */
 export function withoutCapabilityMoves<T>(authored: T): T {
   const source = authored as Record<string, unknown>;
@@ -25,7 +29,11 @@ export function withoutCapabilityMoves<T>(authored: T): T {
       },
     ),
   }));
-  const operations = source.operations as Record<string, unknown>[];
+  const operations = (source.operations as Record<string, unknown>[]).filter(
+    (operation) =>
+      (operation.effect as { capability?: { targetId: string } }).capability
+        ?.targetId !== LEDGER_MAP_PUT_CAPABILITY,
+  );
   const operationsWithArguments = new Set(
     operations.flatMap((operation) => {
       const effect = operation.effect as {

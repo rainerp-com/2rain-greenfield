@@ -166,6 +166,7 @@ function errands() {
       },
       {
         kind: 'addPostingRule',
+        switchedOn: true,
         schemaVersion: 'v6',
         entity: CLAIM,
         lineRelation: `${NS}:relation.${CLAIM_TYPE}_lines_parent`,

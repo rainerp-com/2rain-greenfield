@@ -321,7 +321,7 @@ const NO_RECORD = [
     outside_sessions outside_sites
     erasing_counters erasing_nights erasing_notes erasing_outside erasing_rules
     erasing_settings erasing_told
-    paper_openings pick_list_sources
+    paper_openings pick_list_sources posting_rule_switches
     open_item_number_counters progress_chain_releases ready_before_boundaries
     receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts

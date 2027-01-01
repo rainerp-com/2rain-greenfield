@@ -1,10 +1,17 @@
 import type { PoolClient } from 'pg';
 import {
+  booksOtherwise,
   currencySentence,
+  dayInWords,
+  ruleBooksWords,
+  withoutAmount,
   worthChanged,
   worthWords,
   type CurrencyWorth,
+  type RuleBooks,
 } from '../../canonical-model/src/currency-words.js';
+import { accountKindLabel } from '../../canonical-model/src/account-kinds.js';
+import { buttonNamed } from '../../canonical-model/src/button-words.js';
 import {
   booksUnsaid,
   firstDayWords,
@@ -115,8 +122,8 @@ export class PostingRuleRefusal extends Error {
   }
 }
 
-const roleName = (id: string) =>
-  (id.split('.').at(-1) ?? id).replaceAll('_', ' ');
+const kindName = (roleId: string) =>
+  accountKindLabel(roleId.split('.').at(-1) ?? roleId);
 
 /** The plain sentence for a kernel refusal (never a code alone). */
 export function postingRuleRefusalMessage(
@@ -144,8 +151,31 @@ export function postingRuleRefusalMessage(
       return 'The application changed while this step was taken. Read the record again and retry.';
     case 'postingRule.negativeAmount':
       return `An amount this step posts is negative (${detail}). Correct it: a posting rule never moves a negative amount to the other side.`;
-    case 'postingRule.roleUnmapped':
-      return `The company has no account designated for ${roleName(detail)}. Designate one in the books before taking this step.`;
+    // RULE-ACCOUNT-1: what is missing, or which there are to choose between.
+    case 'postingRule.roleUnmapped': {
+      const [kind = '', currency] = detail.split('|');
+      return `The company has no active account for “${kindName(kind)}”${currency ? ` that takes ${currency}` : ''}. Add one in the books, or switch one on, then take this step again. Nothing was booked.`;
+    }
+    case 'postingRule.roleAmbiguous': {
+      const [kind = '', many = '', ...which] = detail.split('|');
+      const more =
+        Number(many) > 5 ? ` and ${String(Number(many) - 5)} more` : '';
+      return `The company has ${many} active accounts for “${kindName(kind)}”: ${which.join('|')}${more}. Say which one is used with ${buttonNamed('nameAccount')}, or switch off the others, then take this step again. Nothing was booked.`;
+    }
+    case 'postingRule.roleSetAside':
+      return `The only account for “${kindName(detail)}” is set aside for amounts between your own companies, so this step does not take it by itself. Say that it is used with ${buttonNamed('nameAccount')}, or add another and say that one. Nothing was booked.`;
+    case 'postingRule.namedOff': {
+      const [kind = '', ...account] = detail.split('|');
+      return `Account ${account.join('|')} is the one that is used for “${kindName(kind)}”, and it is switched off. Switch it on again, or say another with ${buttonNamed('nameAccount')}, then take this step again. Nothing was booked.`;
+    }
+    // RULE-ACCOUNT-1: a rule of before, which nobody switched on; or a record
+    // from before somebody did.
+    case 'postingRule.still':
+      return 'This step books by a rule that has never booked, and nobody has switched it on yet. Whoever may change that rule can do it in Customize, where the record type posts to the books: “This rule has never booked. Switch it on?”. Nothing was booked.';
+    case 'postingRule.beforeSwitchedOn': {
+      const [since = '', dated = ''] = detail.split('|');
+      return `This record is dated ${dayInWords(dated)}, and the rule of this step was switched on on ${dayInWords(since)}. It never books an earlier day. Nothing was booked.`;
+    }
     case 'postingRule.forwardDate':
       return 'The date is after today: the books do not post a future date.';
     case 'postingRule.dateChanged':
@@ -174,6 +204,8 @@ export function postingRuleRefusalMessage(
       return 'An account designated for this posting is not of its role. Correct the designation in the books.';
     case 'ledger.controlRoleRefused':
       return 'A posting rule may not post a customer or supplier account.';
+    case 'ledger.originClaimRequired':
+      return 'An account of this posting is written by the stock of the company alone, so a step cannot book on it. Somebody who sets up the books has to say which other account is used. Nothing was booked.';
     case 'ledger.costObjectUnavailable':
     case 'ledger.dimensionUnavailable':
       return 'A line names a cost object or dimension this company cannot post to.';
@@ -229,24 +261,33 @@ export async function postRuleStep(
     if (/^(postingRule|ledger|bank|fixedAsset)\.[A-Za-z]+/u.test(message))
       throw new PostingRuleRefusal(
         message.split(':')[0]!,
-        // Without a first day it cannot be done, whatever else is missing: an
-        // account, a rate or a date. Only a stale page is worth another try.
-        day &&
-          booksUnsaid(day) &&
-          !/^(?:ledger\.staleRelease|postingRule\.recordChanged)/u.test(message)
-          ? firstDayWords('firstDay.step', day)
-          : postingRuleRefusalMessage(message, write, day),
+        refusalWords(message, write, day),
       );
     throw error;
   }
 }
 
+/** A refusal in words, for this person. Without a first day it cannot be done,
+ * whatever else is missing: an account, a rate or a date. Only a stale page is
+ * worth another try. */
+const refusalWords = (
+  message: string,
+  write: PostingRuleWrite,
+  day: FirstDay | null,
+): string =>
+  day &&
+  booksUnsaid(day) &&
+  !/^(?:ledger\.staleRelease|postingRule\.recordChanged)/u.test(message)
+    ? firstDayWords('firstDay.step', day)
+    : postingRuleRefusalMessage(message, write, day);
+
 /** What the step fills in, by field; null once it stands in the record. */
 export type StepAnswered = Readonly<Record<string, unknown>> | null;
 
-/** CURRENCY-1: read before the yes to a step a rule posts on: the rate and what
- * it books at home, or the refusal the step would meet; null in home money.
- * `amount` is false for who may not see a figure the rule adds up. */
+/** CURRENCY-1, RULE-ACCOUNT-1: read before the yes to a step a rule posts on: the day, the
+ * accounts and the amounts it books, and in another currency the rate and the worth at home;
+ * or the refusal the step would meet. Null where it has nothing to book. `amount` is false for
+ * who may not see a figure the rule adds up. `abroad`: only what is in another currency. */
 export async function ruleWorthWords(
   client: PoolClient,
   releaseId: string,
@@ -254,6 +295,7 @@ export async function ruleWorthWords(
   recordId: string,
   amount: boolean,
   answers: StepAnswered = null,
+  abroad = false,
 ): Promise<string | null> {
   const told = await ruleWorthOf(
     client,
@@ -262,21 +304,30 @@ export async function ruleWorthWords(
     recordId,
     answers,
   );
-  return told && told[amount ? 0 : 1]!;
+  return told && !(abroad && told.home) ? told.said[amount ? 0 : 1] : null;
 }
-/** The same sentence with its amount, and as it is said to who may not see it. */
+type RuleTold = RuleBooks &
+  Partial<Omit<CurrencyWorth, 'rateId'>> & { readonly rateId?: string };
+/** The same sentence with its amounts, and as it is said to who may not see them. */
 async function ruleWorthOf(
   client: PoolClient,
   releaseId: string,
   operationId: string,
   recordId: string,
   answers: StepAnswered = null,
-): Promise<readonly [string, string] | null> {
+): Promise<{
+  readonly said: readonly [string, string];
+  readonly home: boolean;
+} | null> {
   const told = (
     await client.query<{
       told:
-        | (CurrencyWorth & { readonly paper: string })
-        | { readonly refused: string }
+        | RuleTold
+        | {
+            readonly refused: string;
+            readonly home: boolean;
+            readonly type: string;
+          }
         | null;
     }>('SELECT platform.posting_rule_worth_read($1,$2,$3,$4) AS told', [
       releaseId,
@@ -287,18 +338,30 @@ async function ruleWorthOf(
   ).rows[0]!.told;
   if (!told) return null;
   if ('refused' in told) {
-    const why = postingRuleRefusalMessage(told.refused);
-    return [why, why];
+    const why = refusalWords(
+      told.refused,
+      'post',
+      await firstDayOfRecord(client, releaseId, told.type, recordId),
+    );
+    return { said: [why, why], home: told.home };
   }
-  return [
-    `Booked as ${worthWords(told.paper, told)}`,
-    `This is booked in ${told.paper} at ${told.rate} of ${told.day}, and in ${told.currency} beside it.`,
-  ];
+  const books = ruleBooksWords(told);
+  return told.rateId === undefined
+    ? { said: books, home: true }
+    : {
+        said: [
+          `Booked as ${worthWords(told.paper, told as RuleTold & CurrencyWorth)} ${books[0]}`,
+          `This is booked in ${told.paper} at ${told.rate!} of ${told.day!}, and in ${told.currency!} beside it. ${books[1]}`,
+        ],
+        home: false,
+      };
 }
 
-/** CURRENCY-1: after the entry is written, in its transaction, where its writer keeps every
- * rate of the company as it is until the end: a person's yes holds for the sentence they
- * read and for no other, and without one nobody read it. */
+/** CURRENCY-1, RULE-ACCOUNT-1: after the entry is written, in its transaction, where its
+ * writer keeps every rate and account of the company as it is until the end. What is compared
+ * is told from the lines of that entry: a person's yes holds for the sentence they read and
+ * for no other. In another currency somebody has to have read it; in the money of the books a
+ * door with nobody at it goes on as before. */
 export async function requireRuleWorthRead(
   client: PoolClient,
   releaseId: string,
@@ -307,17 +370,20 @@ export async function requireRuleWorthRead(
   seen: string | undefined,
 ): Promise<void> {
   const booked = await ruleWorthOf(client, releaseId, operationId, recordId);
-  if (!booked || booked.includes(seen ?? '')) return;
-  throw seen === undefined
-    ? new PostingRuleRefusal(
-        'postingRule.worthUnread',
-        'This step books an amount in another currency, and nobody read its rate and what it is worth. Open the record, press the step there and read it first. Nothing was booked.',
-      )
-    : new PostingRuleRefusal(
-        'postingRule.worthChanged',
-        // The amount only to who read one before.
-        worthChanged([booked[seen.startsWith('Booked as') ? 0 : 1]]),
-      );
+  if (seen === undefined) {
+    if (!booked || booked.home) return;
+    throw new PostingRuleRefusal(
+      'postingRule.worthUnread',
+      'This step books an amount in another currency, and nobody read its rate and what it is worth. Open the record, press the step there and read it first. Nothing was booked.',
+    );
+  }
+  if (!booked || booked.said.includes(seen)) return;
+  // The amount only to who read one before.
+  const now = booked.said[withoutAmount(seen) ? 1 : 0];
+  throw new PostingRuleRefusal(
+    'postingRule.worthChanged',
+    booked.home ? booksOtherwise(now) : worthChanged([now]),
+  );
 }
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];

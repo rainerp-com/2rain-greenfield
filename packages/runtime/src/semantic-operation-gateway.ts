@@ -1118,8 +1118,8 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
-  /** CURRENCY-1: what a posting rule books at home on this step, in the sentence that
-   * `previewMoveWarnings` says; null where there is none. */
+  /** CURRENCY-1, RULE-ACCOUNT-1: what a posting rule books on this step, in the sentence
+   * that `previewMoveWarnings` says; null where there is none. */
   previewRuleWorth?(request: {
     readonly view: IssuedRequestRuntimeView;
     readonly context: TrustedRequestContext;
@@ -1129,6 +1129,8 @@ export interface SemanticOperationExecutor {
     readonly amount: boolean;
     /** What the step itself fills in, by field. */
     readonly answers?: StepAnswersGiven;
+    /** Only what nobody may book unread: an amount in another currency. */
+    readonly abroad?: boolean;
   }): Promise<string | null>;
   /** CREDIT-LIMIT-2: the figures of a move that lets a record through. */
   previewCreditFigures?(request: {
@@ -3772,10 +3774,12 @@ export class SemanticOperationGateway {
   }
 
   /**
-   * CURRENCY-1: what a posting rule books at home on this step, or why the books would refuse
-   * it: the sentence of `previewMoveWarnings`, by itself. A door that asks for a yes shows it
-   * and sends it back as `RULE_WORTH_SEEN`; the writer books nothing else. Null where no rule
-   * posts on it, or in the money of the books. `answers`: what the step fills in; it is in the
+   * CURRENCY-1, RULE-ACCOUNT-1: what a posting rule books on this step, by day, account and
+   * amount, and its worth at home, or why the books would refuse it: the sentence of
+   * `previewMoveWarnings`, by itself. A door that asks for a yes shows it and sends it back as
+   * `RULE_WORTH_SEEN`; the writer books nothing else. Null where no rule posts on it, or it
+   * has nothing to book. With `abroad` also null in the money of the books: for a door with
+   * nobody at it, where only a rate that somebody has to read keeps the step back. `answers`: what the step fills in; it is in the
    * record when the entry is written, so the worth is that of the record with it.
    */
   async previewRuleWorth(
@@ -3784,6 +3788,7 @@ export class SemanticOperationGateway {
     recordId: string,
     company: string | null,
     answers?: StepAnswersGiven,
+    abroad = false,
   ): Promise<string | null> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -3815,6 +3820,7 @@ export class SemanticOperationGateway {
         await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company!])
       ).length,
       ...(answers && { answers }),
+      ...(abroad && { abroad }),
     });
   }
 

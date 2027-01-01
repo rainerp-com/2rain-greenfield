@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
+import { dayInWords } from '../../packages/canonical-model/src/currency-words.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   boardTargets,
@@ -171,6 +172,7 @@ const hold = (label: string, asks: readonly string[], more: Json[] = []) => {
     ...more,
     {
       kind: 'addPostingRule',
+      switchedOn: true,
       schemaVersion: 'v6',
       entity: id('entity', ''),
       postStep: id('transition', '_keep'),
@@ -582,7 +584,7 @@ test(
         async () => {
           const right = await kept(day);
           assert.deepEqual(await forfeit(right), [
-            `Booked as USD 40.00 at 1.35 of ${day}: CAD 54.00.`,
+            `Booked as USD 40.00 at 1.35 of ${day}: CAD 54.00. This step books on ${dayInWords(day)}: USD 40.00 to 2300 2300 (debit), USD 40.00 to 4900 4900 (credit).`,
           ]);
           // Past its page nobody read it: refused, as a journal is.
           const at = await entries();
@@ -1405,9 +1407,11 @@ test(
               return seen;
             };
             const seen = await read();
-            assert.equal(
-              seen.does.worth,
-              `Booked as USD 40.00 at 1.35 of ${day}: CAD 54.00.`,
+            assert.ok(
+              seen.does.worth?.startsWith(
+                `Booked as USD 40.00 at 1.35 of ${day}: CAD 54.00. This step books on ${dayInWords(day)}: `,
+              ),
+              String(seen.does.worth),
             );
             // The page says it.
             const page = await as(async (view) => {

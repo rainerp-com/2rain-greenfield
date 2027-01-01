@@ -763,6 +763,9 @@ interface PlanStep {
   /** BOOKING-EDGES-1: what the owner wants a person warned of before this
    * move, as it was when the plan was shown; empty when there is nothing. */
   readonly warnings?: readonly string[];
+  /** RULE-ACCOUNT-1: what a posting rule books on this move in the money of the
+   * books, as the card says it. It is told, and holds nobody up. */
+  readonly ruleBooks?: string;
   /** GREEN-TAG-1: the record this step also opens and its first moves, with
    * the words the person reads: the yes covers exactly these. */
   readonly opening?: ConfirmedOpening & { readonly sentence: string };
@@ -4841,13 +4844,14 @@ export class OperationsAgentSession {
     return { noun: roleNoun(words, kinds) };
   }
 
-  /** CURRENCY-1: what a posting rule books on this step in another currency, with what
-   * the plan fills in; null in the money of the books. */
+  /** CURRENCY-1, RULE-ACCOUNT-1: what a posting rule books on this step, with what the
+   * plan fills in. `abroad`: null in the money of the books. */
   #ruleWorth(
     view: RequestRuntimeView,
     operation: RegisteredOperationDefinition,
     recordId: string,
     answers: unknown,
+    abroad = false,
   ): Promise<string | null> {
     return this.#options.runtime.operationGateway.previewRuleWorth(
       view,
@@ -4855,6 +4859,7 @@ export class OperationsAgentSession {
       recordId,
       this.#options.companyId,
       answers as never,
+      abroad,
     );
   }
 
@@ -5356,15 +5361,25 @@ export class OperationsAgentSession {
           !step.act &&
           (warnsBeforeMove(catalog.operations, step.operation) ||
             readyBeforePress(view, step.operation.operationId));
-        // CURRENCY-1: what a posting rule books in another currency; in the money
-        // of the books there is nothing to read.
+        // CURRENCY-1, RULE-ACCOUNT-1: what a posting rule books, by day, account and
+        // amount, and in another currency its worth.
         const worth =
           !step.bulk && known && catalog.postsByRule(step.operation)
             ? await this.#ruleWorth(view, step.operation, known, step.arguments)
             : null;
+        const abroad =
+          worth !== null &&
+          (await this.#ruleWorth(
+            view,
+            step.operation,
+            known!,
+            step.arguments,
+            true,
+          )) !== null;
         if (said || moves || worth !== null)
           steps[index] = {
             ...step,
+            ...(worth !== null && !abroad && { ruleBooks: worth }),
             warnings: [
               ...new Set([
                 ...(said ?? []),
@@ -5376,7 +5391,7 @@ export class OperationsAgentSession {
                       step.arguments,
                     )
                   : []),
-                ...(worth === null ? [] : [worth]),
+                ...(abroad ? [worth] : []),
               ]),
             ],
           };
@@ -5591,6 +5606,7 @@ export class OperationsAgentSession {
                   ),
               ...(step.opening ? [step.opening.sentence] : []),
               ...(step.books ? [step.books.says] : []),
+              ...(step.ruleBooks ? [step.ruleBooks] : []),
               ...(step.own ? [choiceWords(step.own)] : []),
               ...(divided.has(step.step)
                 ? [divided.get(step.step)!.sentence]
@@ -8102,11 +8118,25 @@ export class OperationsAgentSession {
                   step.arguments,
                 )
               : null;
+          // RULE-ACCOUNT-1: in the money of the books it is what the card said, or
+          // nothing where the card had none to say: of a record that an earlier step
+          // of the plan made, and of a job.
+          const mustRead =
+            worth !== null &&
+            worth !== step.ruleBooks &&
+            (step.ruleBooks !== undefined ||
+              (await this.#ruleWorth(
+                view,
+                step.operation,
+                recordId,
+                step.arguments,
+                true,
+              )) !== null);
           if (worth !== null) operationInput[RULE_WORTH_SEEN] = worth;
           const warns =
             warnsBeforeMove(now.operations, step.operation) ||
             readyBeforePress(view, step.operation.operationId);
-          if (warns || worth !== null) {
+          if (warns || mustRead) {
             const unread = [
               ...new Set([
                 ...(warns
@@ -8117,7 +8147,7 @@ export class OperationsAgentSession {
                       step.arguments,
                     )
                   : []),
-                ...(worth === null ? [] : [worth]),
+                ...(mustRead ? [worth] : []),
               ]),
             ].filter((one) => !step.warnings?.includes(one));
             if (unread.length) {
@@ -10359,6 +10389,7 @@ function planDigest(
           ...(step.uses ? { uses: step.uses } : {}),
           ...(step.proposed ? { proposed: step.proposed } : {}),
           ...(step.warnings ? { warnings: step.warnings } : {}),
+          ...(step.ruleBooks ? { ruleBooks: step.ruleBooks } : {}),
           ...(step.opening ? { opening: step.opening } : {}),
           ...(step.returns ? { returns: step.returns } : {}),
           values: step.values ?? null,

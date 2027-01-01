@@ -32,9 +32,9 @@
     {
       "name": "g12-s3-recoverable-component",
       "claim": "Positive input recovery needs a qualified component binding.",
-      "file": "db/migrations/0455_tax_boxes.sql",
-      "original": "      IF account IS NULL AND leg.qualifier IS NULL THEN",
-      "replacement": "      IF account IS NULL AND leg.role_id='northstar.ledger:role.tax_recoverable' THEN\n        SELECT b.account_id INTO account FROM platform.ledger_account_bindings b\n          WHERE (b.tenant_id,b.environment_id,b.company_id,b.role_id)=(t,e,company,leg.role_id) AND b.qualifier IS NULL\n          AND (b.currency_code=currency OR b.currency_code IS NULL) ORDER BY b.currency_code NULLS LAST LIMIT 1; END IF;\n      IF account IS NULL AND leg.qualifier IS NULL THEN",
+      "file": "db/migrations/0523_rule_account.sql",
+      "original": "      AND b.qualifier IS NOT DISTINCT FROM component\n",
+      "replacement": "      AND b.qualifier IS NOT DISTINCT FROM CASE WHEN EXISTS (SELECT FROM platform.ledger_account_bindings x WHERE (x.tenant_id, x.environment_id, x.company_id, x.role_id, x.qualifier) = (t, e, company, kind, component)) OR kind <> 'northstar.ledger:role.tax_recoverable' THEN component END\n",
       "test": {
         "files": ["test/postgres/open-item-payable-posting.test.ts"]
       },
