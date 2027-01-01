@@ -140,10 +140,14 @@ export function liveChangeWords(
     );
     if (wasRetired(rule) || !now || !wasRetired(now)) return [];
     const moves = actionsOf(next);
-    const called = (step: unknown) =>
-      `“${moves.get(String(step))?.label ?? 'its step'}”`;
+    const post = moves.get(String(rule.postStepId));
+    const reverse = moves.get(String(rule.reverseStepId));
+    const correction =
+      reverse && reverse.entityId === rule.sourceTypeId
+        ? `You can still use “${reverse.label}” to reverse an individual entry.`
+        : 'This rule has no reverse step.';
     return [
-      `${called(rule.postStepId)} on ${name(String(rule.sourceTypeId))} stops posting new entries today. Existing entries stay in the books. You can still use ${called(rule.reverseStepId)} to reverse an individual entry.`,
+      `“${post?.label ?? 'its step'}” on ${name(String(rule.sourceTypeId))} stops posting new entries today. Existing entries stay in the books. ${correction}`,
     ];
   });
   return [

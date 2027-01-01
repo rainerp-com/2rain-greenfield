@@ -17,6 +17,7 @@ import {
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
+import { liveChangeWords } from '../../packages/customization/src/live-change-words.js';
 import {
   onLive,
   type LiveEdit,
@@ -530,6 +531,50 @@ test('a posting rule ends only where it is the one that stands', () => {
     /holds money, stock or a signature/u,
   );
   assert.equal(text(one.upgraded()), text(one.stored()));
+});
+
+test('ending a posting rule offers only the reverse step that it has', () => {
+  const design = {
+    entities: [{ entityId: ZORBLE, label: 'Zorbles' }],
+    stateMachines: [
+      {
+        entity: { targetId: ZORBLE },
+        transitions: [
+          { transitionId: 'pay', label: 'Pay' },
+          { transitionId: 'undo', label: 'Undo' },
+        ],
+      },
+    ],
+  };
+  const review = (reverseStepId?: string) => {
+    const rule = {
+      ruleId: 'booking',
+      sourceTypeId: ZORBLE,
+      postStepId: 'pay',
+      ...(reverseStepId && { reverseStepId }),
+    };
+    return liveChangeWords(
+      {
+        kind: 'declareLiveChange',
+        of: '00000000-0000-4000-8000-000000000018',
+        names: { of: 'Adds a posting rule', does: 'ends' },
+      },
+      { ...design, postingRules: [rule] },
+      { ...design, postingRules: [{ ...rule, retired: true }] },
+    )[1];
+  };
+  const words =
+    '“Pay” on Zorbles stops posting new entries today. Existing entries stay in the books. ';
+  assert.equal(
+    review(),
+    words + 'This rule has no reverse step.',
+    'a rule without a reverse step promised one',
+  );
+  assert.equal(
+    review('undo'),
+    words + 'You can still use “Undo” to reverse an individual entry.',
+    'the review lost the actual way back',
+  );
 });
 
 test('one that wrote nothing is refused, never called ended', () => {

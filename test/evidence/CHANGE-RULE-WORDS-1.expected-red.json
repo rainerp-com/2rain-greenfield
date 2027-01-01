@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "CHANGE-RULE-WORDS-1",
+  "entries": [
+    {
+      "name": "change-rule-no-reverse",
+      "claim": "A rule without a reverse step must never offer an action for undoing its entries.",
+      "file": "packages/customization/src/live-change-words.ts",
+      "original": "const reverse = moves.get(String(rule.reverseStepId));",
+      "replacement": "const reverse = moves.get(String(rule.reverseStepId)) ?? post;",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"],
+        "namePattern": "ending a posting rule offers only"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "ending a posting rule offers only the reverse step that it has",
+          "expected": "a rule without a reverse step promised one"
+        }
+      ]
+    }
+  ]
+}
