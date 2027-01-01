@@ -204,7 +204,7 @@
     {
       "name": "upgrade-blocks-while-it-can-run",
       "claim": "Step 3: a failed upgrade counts as waiting while one of its approvals can still run. The mutant stops counting it at once; another plan is staged beside a go-live an operator can still run.",
-      "file": "db/migrations/0223_storage_reviews_on.sql",
+      "file": "db/migrations/0505_answers_signed.sql",
       "original": "                OR (a.expires_at>clock_timestamp()\n",
       "replacement": "                OR (false\n",
       "test": {

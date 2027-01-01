@@ -13,6 +13,7 @@ import {
   type SemanticQueryRequestEnvelope,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { NO_OTHER_CURRENCIES } from '../helpers/books-design.js';
 import {
   choosePicks,
   managerIsOwner,
@@ -357,6 +358,9 @@ test(
           );
         });
       },
+      // Every part of the books fills the page of the company: the one this
+      // test is not about makes room for its buttons.
+      [NO_OTHER_CURRENCIES],
     );
   },
 );

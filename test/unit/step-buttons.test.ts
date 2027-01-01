@@ -380,6 +380,7 @@ test('a list that comes ready brings its buttons, beside its rows and over the t
     [kilns, PROGRAM_SOURCES.apps, ['list', ...Array<string>(6).fill('row')]],
     [kilns, PROGRAM_SOURCES.did, ['row', 'each']],
     [kilns, PROGRAM_SOURCES.unusual, ['row']],
+    [kilns, PROGRAM_SOURCES.yeses, ['list', 'list', 'row']],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
@@ -523,6 +524,7 @@ for (const source of [
   PROGRAM_SOURCES.apps,
   PROGRAM_SOURCES.did,
   PROGRAM_SOURCES.unusual,
+  PROGRAM_SOURCES.yeses,
 ])
   DESIGNS.push(
     applied(

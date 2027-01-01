@@ -2,6 +2,7 @@
 
 Status: BUILT
 CI tier: pull request
+**Since then:** `declareEnginePart` has the owner's yes of 31 December 2026 for these six parts. See [OPEN-FOUR-1](OPEN-FOUR-1.md).
 Branch `packet/PART-OPEN-1` from main 19cfb859f3 (batches 293 to 295). Critical: rights. The review that BOOKS-PARTS-1 asked for before `declareEnginePart` opens.
 
 ## For the owner

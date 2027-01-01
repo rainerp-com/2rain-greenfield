@@ -896,6 +896,7 @@
               "second": true
             },
             "label": "This week: Customer invoices",
+            "view": "This week",
             "since": {
               "field": "Document date",
               "days": 7
@@ -915,6 +916,7 @@
               "step": "supplier-bills"
             },
             "label": "This week: Supplier bills",
+            "view": "This week",
             "since": {
               "field": "Document date",
               "days": 7
@@ -943,6 +945,7 @@
               "step": "sales-orders"
             },
             "label": "Open: Sales orders",
+            "view": "Open",
             "stage": "Open",
             "columns": ["Name", "Customer", "Status"]
           },
@@ -952,6 +955,7 @@
               "step": "purchase-orders"
             },
             "label": "Open: Purchase orders",
+            "view": "Open",
             "stage": "Open",
             "columns": ["Name", "Supplier", "Status"]
           },
@@ -962,6 +966,7 @@
               "second": true
             },
             "label": "Unpaid: Customer invoices",
+            "view": "Unpaid",
             "stage": "Open",
             "columns": [
               "Name",
@@ -979,6 +984,7 @@
               "second": true
             },
             "label": "Paid in part: Customer invoices",
+            "view": "Paid in part",
             "stage": "Partially settled",
             "columns": [
               "Name",
@@ -995,6 +1001,7 @@
               "step": "supplier-bills"
             },
             "label": "Unpaid: Supplier bills",
+            "view": "Unpaid",
             "stage": "Open",
             "columns": [
               "Name",
@@ -1011,6 +1018,7 @@
               "step": "supplier-bills"
             },
             "label": "Paid in part: Supplier bills",
+            "view": "Paid in part",
             "stage": "Partially settled",
             "columns": [
               "Name",

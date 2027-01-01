@@ -3,6 +3,7 @@ import {
   isTransitionGuard,
   type BoundFormulaValidation,
 } from '../../canonical-model/src/formula-validation-bindings.js';
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 
 import {
@@ -15,6 +16,7 @@ import {
   proveJointValidationWitnesses,
   runsOnEdit,
   satisfiesValidations,
+  type FixedOnce,
   type JointValidationWitnesses,
   type ValidationRelatedValues,
   type ValidationWitness,
@@ -37,6 +39,8 @@ export const FORMULA_RULE_PAYLOAD_VERSION =
   'northstar.formula-rule-payload/v1' as const;
 const FORMULA_RULE_IR_DOMAIN = 'northstar.formula-rule-ir/v1';
 const VERIFICATION_BUSINESS_DATE = '2026-06-15';
+/** How many records an example of an edit may start from. */
+const MOST_BEFORE = 8;
 
 type ProvedWitnesses = Extract<JointValidationWitnesses, { status: 'proved' }>;
 
@@ -236,6 +240,10 @@ export function compileLiteralFormulaRules(
         ways ? [...ways.keys()] : type.options.map(({ optionId }) => optionId),
       );
     }
+  // REAL-FAULTS-1: no edit writes these, so no example of one changes them.
+  const fixedOnce: FixedOnce = new Set(
+    (revision.createOnlyFields ?? []).map(({ fieldId }) => fieldId as string),
+  );
   const witnesses: ProvedWitnesses[] = [];
   for (const entityBindings of byEntity.values()) {
     const made = synthesizeLiteralRows(
@@ -348,6 +356,7 @@ export function compileLiteralFormulaRules(
           creates,
           updates,
           tried,
+          fixedOnce,
           fixture,
         );
         if (result.status === 'proved') {
@@ -366,10 +375,14 @@ export function compileLiteralFormulaRules(
       // records, so every example is still executed exactly as proved.
       const linked = related.filter(Boolean);
       if (linked.length === 0) return false;
-      const result = proveInvocations(entityBindings, creates, updates, tried, [
-        ...linked,
-        emptyLinks(linked[0]!),
-      ]);
+      const result = proveInvocations(
+        entityBindings,
+        creates,
+        updates,
+        tried,
+        fixedOnce,
+        [...linked, emptyLinks(linked[0]!)],
+      );
       return result.status === 'proved' && keep(result.witnesses, tried);
     };
     const always = entityBindings.find(({ rule }) =>
@@ -551,6 +564,7 @@ function proveInvocations(
   creates: readonly string[],
   updates: readonly string[],
   rows: readonly ValidationWitness['values'][],
+  fixedOnce: FixedOnce,
   relatedValues?: ValidationRelatedValues | readonly ValidationRelatedValues[],
 ):
   | Extract<FormulaValidationPlan, { status: 'refused' }>
@@ -596,44 +610,77 @@ function proveInvocations(
         'The compiler could not synthesize a valid fixture for this record type.',
     };
   for (const operationId of updates) {
-    // No edit runs a rule about links alone, so none is tried.
+    // No edit runs a rule about links alone, or about what is fixed once, so
+    // none is tried.
     if (
       !bindings.some(
         (binding) =>
           binding.rule.boundOperationIds.includes(operationId) &&
-          runsOnEdit(binding),
+          runsOnEdit(binding, fixedOnce),
       )
     )
       continue;
+    /** REAL-FAULTS-1: before an edit the record holds the same in its fixed
+     * boxes, so each example starts from records that differ in the others. */
+    const fixed = [
+      ...new Set(
+        bindings.flatMap(({ watchedFields }) =>
+          Object.keys(watchedFields).filter((id) => fixedOnce.has(id)),
+        ),
+      ),
+    ];
+    const kept = (values: ValidationWitness['values']) =>
+      canonicalize(fixed.map((id) => values[id] ?? null));
+    const passes = (
+      values: ValidationWitness['values'],
+      related: ValidationRelatedValues | undefined,
+    ) =>
+      satisfiesValidations(
+        {
+          operationId,
+          kind: 'create',
+          businessDate: VERIFICATION_BUSINESS_DATE,
+        },
+        bindings.map((binding) => ({
+          ...binding,
+          rule: { ...binding.rule, boundOperationIds: [operationId] },
+        })),
+        { values, ...(related && { relatedValues: related }) },
+      );
+    // Each record is judged once for each linked one, however many boxes.
+    const alike = new Map(
+      fixed.length
+        ? fixtureList.map((related) => [
+            related,
+            Map.groupBy(
+              rows.filter((values) => passes(values, related)),
+              kept,
+            ),
+          ])
+        : [],
+    );
     const proof = proveJointValidationWitnesses(
       { operationId, kind: 'update', businessDate: VERIFICATION_BUSINESS_DATE },
       bindings,
       candidates.flatMap((candidate) => {
+        if (fixed.length)
+          return (
+            alike.get(candidate.relatedValues)?.get(kept(candidate.values)) ??
+            []
+          )
+            .filter((values) => values !== candidate.values)
+            .slice(0, MOST_BEFORE)
+            .map((prior) => ({ ...candidate, previousValues: prior }));
         if (!mixed) return [{ ...candidate, previousValues }];
         // BUILTIN-LINKS-2: with examples on different linked records, the
         // prior record is one that passes the rules on the example's own
         // linked record, so the verifier can create it before the update.
         const prior = rows.find((values) =>
-          satisfiesValidations(
-            {
-              operationId,
-              kind: 'create',
-              businessDate: VERIFICATION_BUSINESS_DATE,
-            },
-            bindings.map((binding) => ({
-              ...binding,
-              rule: { ...binding.rule, boundOperationIds: [operationId] },
-            })),
-            {
-              values,
-              ...(candidate.relatedValues && {
-                relatedValues: candidate.relatedValues,
-              }),
-            },
-          ),
+          passes(values, candidate.relatedValues),
         );
         return prior ? [{ ...candidate, previousValues: prior }] : [];
       }),
+      fixedOnce,
     );
     if (proof.status === 'unproved') {
       // FORMULAS-1: where one value alone passes ([Code] = "x"), no edit of it

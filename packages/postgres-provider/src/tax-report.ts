@@ -14,6 +14,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { firstDayOf } from './first-day.js';
 import { readPostingCoverage } from './ledger-posting-coverage.js';
 import { formatMinor } from './ledger-statement-read.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
@@ -235,6 +236,8 @@ export type TaxReportAnswer =
       readonly kind:
         | 'unavailable'
         | 'booksNotStarted'
+        /** The same, told to who may not set up the books. */
+        | 'notYet'
         | 'badDate'
         | 'wrongDays'
         | 'tooManyRows'
@@ -401,6 +404,14 @@ export function createTaxReportGateway({
       await client.query("SELECT set_config('statement_timeout',$1,true)", [
         String(REPORT_READER_POLICY.statementMs),
       ]);
+      // BOOKS-WORDS-1: also who may not read the books hears nothing of them.
+      const day = await firstDayOf(client, company);
+      if (!day.begun)
+        return {
+          report: { kind: day.setsUp ? 'booksNotStarted' : 'notYet' },
+          parsed: null,
+          coverage: null,
+        };
       const report = (
         await client.query<{ answer: unknown }>(
           'SELECT platform.tax_report_page($1,$2,$3,$4,$5,$6,$7,$8,$9) AS answer',
@@ -440,7 +451,7 @@ export function createTaxReportGateway({
         .safeParse(raw.report);
       if (narrow.success) return narrow.data;
       const refused = z
-        .object({ kind: z.enum(['booksNotStarted', 'wrongDays']) })
+        .object({ kind: z.enum(['booksNotStarted', 'notYet', 'wrongDays']) })
         .safeParse(raw.report);
       if (refused.success) return { kind: refused.data.kind };
       return { kind: raw.report === null ? 'unavailable' : 'failed' };

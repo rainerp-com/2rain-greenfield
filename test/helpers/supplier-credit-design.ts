@@ -31,6 +31,19 @@ import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.j
 import { installableRelease } from './combined-business.js';
 import { rentalApplication } from './line-totals-fixture.js';
 
+/** The record types of this company, by their local names. */
+export const T = {
+  order: 'custom_purchase_orders',
+  receipt: 'custom_goods_receipts',
+  bill: 'custom_supplier_bills',
+  payment: 'custom_supplier_payments',
+  sent: 'custom_sent_back_to_supplier',
+  again: 'custom_taken_in_again',
+  credit: 'custom_supplier_credit',
+  plain: 'custom_agreed_credit',
+  sale: 'custom_sales_orders',
+} as const;
+
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
 export const PRICE_DIFFERENCE = 'northstar.ledger:role.purchase_price_variance';

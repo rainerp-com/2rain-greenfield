@@ -6,3 +6,6 @@
  */
 export const isDatabaseSetting = (key: string): boolean =>
   /DATABASE_URL$/u.test(key) || /^PG[A-Z]+$/u.test(key);
+
+/** What libpq and node-postgres read from an account's home without a setting. */
+export const LIBPQ_HOME_FILES = ['.pgpass', '.pg_service.conf'] as const;

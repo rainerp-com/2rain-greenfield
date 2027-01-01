@@ -666,10 +666,11 @@ export type OpenAccountsAnswer =
       readonly zone: string;
       readonly bands: readonly { bandId: string; label: string }[];
       readonly ageing: readonly Omit<AgeingCurrency, 'netUnits'>[];
-      /** Null when one counterparty was asked for: it has no account of its own. */
+      /** Null when one counterparty was asked for, which has no account of its own,
+       * and in a company without a first day of its books. */
       readonly ledger:
         | null
-        | { readonly kind: 'notReadable' | 'notStarted' | 'beforeBooks' }
+        | { readonly kind: 'notReadable' | 'beforeBooks' }
         | {
             readonly kind: 'compared';
             readonly rows: readonly LedgerAgreement[];

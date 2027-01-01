@@ -40,8 +40,8 @@ export async function readFileText(
   if (format === null) return { kind: 'none', why: 'unknown' };
   if (bytes.length > FILE_TEXT_LIMITS.fileBytes)
     return { kind: 'none', why: 'tooLarge' };
-  // A photo has no words of its own: the whole of it is unseen until a reader
-  // of pictures is allowed (owner question read-scans-and-photos).
+  // A photo has no words of its own: what is printed on it is read later, from
+  // the picture (file-picture-read.ts).
   if (format === 'picture')
     return {
       kind: 'read',
