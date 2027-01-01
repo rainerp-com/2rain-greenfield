@@ -73,7 +73,8 @@ export const CAME_SO_FAR = value(WISHED, {
   relationId: relation(`${CAME}_of`),
   aggregandFieldId: field(`${CAME}_came`),
 });
-/** ... and a figure made of that one and of a number of the line. */
+/** ... and a figure made of that one and of a number of the line; it has no
+ * value while that number is empty. */
 export const DONE_WITH = value(WISHED, {
   kind: 'derivedTotal',
   label: 'Done with',
@@ -83,7 +84,6 @@ export const DONE_WITH = value(WISHED, {
     left: { kind: 'value', label: 'Came so far' },
     right: { kind: 'field', fieldId: field(`${WISHED}_lost`) },
   },
-  absentAs: [{ fieldId: field(`${WISHED}_lost`), value: '0' }],
   scale: 2,
 });
 

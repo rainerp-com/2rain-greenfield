@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "packet": "COPY-LEFT-1",
+  "entries": [
+    {
+      "name": "cl-rest-taken-twice",
+      "claim": "Wrong quantity: two presses at once never both take the rest; what each line has is read again under the key of the source.",
+      "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
+      "original": "for (const [source, lines] of have ?? [])",
+      "replacement": "for (const [source, lines] of (have ?? new Map()).size < 0 ? have! : [])",
+      "kills": [
+        {
+          "file": "test/postgres/copy-left-press.test.ts",
+          "name": "presses at once never both take the rest",
+          "expected": "two presses at once both took the rest"
+        },
+        {
+          "file": "test/postgres/copy-left-press.test.ts",
+          "name": "a button copies what is left and never more",
+          "expected": "subtest"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/copy-left-press.test.ts"]
+      }
+    },
+    {
+      "name": "cl-figure-told",
+      "claim": "Wider right: who may not see all that a figure counts is refused, and told no number.",
+      "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
+      "original": "  for (const { fromRelationId, shortfall } of lists) {\n    const { entity",
+      "replacement": "  for (const { fromRelationId, shortfall } of lists.slice(lists.length)) {\n    const { entity",
+      "kills": [
+        {
+          "file": "test/postgres/copy-left-press.test.ts",
+          "name": "who may not see all that came is refused and told no number",
+          "expected": "Missing expected rejection|a figure was told"
+        },
+        {
+          "file": "test/postgres/copy-left-press.test.ts",
+          "name": "a button copies what is left and never more",
+          "expected": "subtest"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/copy-left-press.test.ts"]
+      }
+    },
+    {
+      "name": "cl-no-value-is-nothing",
+      "claim": "Wrong quantity: a figure that has no value is refused, never taken for nothing.",
+      "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
+      "original": "if (figures && asks && values[known] === null && !strange.has(source))",
+      "replacement": "if (figures && asks && values[known] === undefined && !strange.has(source))",
+      "kills": [
+        {
+          "file": "test/postgres/copy-left-press.test.ts",
+          "name": "a figure without a value is never taken for nothing",
+          "expected": "taken for nothing"
+        },
+        {
+          "file": "test/postgres/copy-left-press.test.ts",
+          "name": "a button copies what is left and never more",
+          "expected": "subtest"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/copy-left-press.test.ts"]
+      }
+    },
+    {
+      "name": "cl-stored-reader-forgotten",
+      "claim": "Stale amount: a total that a saved value reads is not changed while records hold that value.",
+      "file": "packages/postgres-provider/src/derived-value-admission.ts",
+      "original": "    rowsOf(key).some((rule) => [...made].some((id) => reads(rule, id))),",
+      "replacement": "    rowsOf(key).some((rule) => [...made].some((id) => reads(rule, id) && false)),",
+      "kills": [
+        {
+          "file": "test/unit/copy-left.test.ts",
+          "name": "a total worked out at the look goes live over records; one a saved value reads does not",
+          "expected": "deep-equal"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/copy-left.test.ts"]
+      }
+    }
+  ]
+}

@@ -217,6 +217,15 @@ is that word; the approver reads the sentence. Only a declaration that BEGINS, o
 other side of the change is admitted by it. Gaps b and c stand for everything else: a declaration without the word, a
 changed formula, a total, a priced line and a catalog price are refused while records exist. No backfill is run.
 
+### Amendment COPY-LEFT-1 (2027-01-01): gaps b and c for a total that is worked out when it is looked at
+
+No record holds an `onRead` total, so none can be stale: the first look after the change goes live counts the records that
+were there before it. Adding, changing or taking off such a total is therefore admitted while records exist. It is refused
+as before where a stored rule (a derived decimal, a resolved value, a create-only field) reads it, by itself or through
+other figures, in the release it leaves or the one it goes to. Every stored computation stays refused; Customize now says
+so while the change is drafted, and approval and the swap ask again. The maximum of a line table's total is asked when a
+line is added, as before: a record that has more lines already keeps them and takes no further one.
+
 ### Stored totals (s3): no revision bump
 
 A stored total is written WITHOUT bumping the header's revision. The revision is the header's edit token. A bump on every

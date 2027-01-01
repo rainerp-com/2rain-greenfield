@@ -257,6 +257,7 @@ export const reachabilityProducers = [
     'test/unit/approval-steps-form.test.ts',
     'test/unit/formula-rule.test.ts',
     'test/unit/ask-from-list.test.ts',
+    'test/unit/stage-and-button.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -334,6 +335,7 @@ export const reachabilityProducers = [
     'test/unit/tax-boxes.test.ts',
     'test/unit/mail-outlook.test.ts',
     'test/unit/paper-lines.test.ts',
+    'test/unit/copy-left.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
