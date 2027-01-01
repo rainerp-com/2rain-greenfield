@@ -21,6 +21,8 @@ import {
   bookingStem,
   ownerBookingsIds,
 } from './booking-slot.js';
+import { slug } from '../../canonical-model/src/record-field.js';
+import { draftResourceRowsRevision } from './resource-rows-revision.js';
 
 /**
  * X17-S4 slice 4b.1 (docs/design-notes/X17-S4.md §2): `declareBookingSet`,
@@ -435,10 +437,19 @@ export const BookingSetDraft = z
   .strictObject({
     kind: z.literal('declareBookingSet'),
     bookingSet: SetAct.optional(),
-    /** The same, as one listed choice of the form (`bookingSetSays`). */
+    /** The same, as one listed choice of the form (`bookingSetSays`), or
+     * `NEW_SET` with the record type, the name and the roles in their order. */
     say: z.string().max(2_000).optional(),
+    owner: id.optional(),
+    setName: z.string().trim().max(120).optional(),
+    roles: z.array(id).max(BOOKING_SET_MAX).optional(),
   })
   .refine((one) => (one.bookingSet === undefined) !== (one.say === undefined));
+/** BOOKING-SET-FORM-1: what the form says where a new set is made. */
+export const NEW_SET = 'new';
+/** The roles of one record type that can be booked together. */
+export const rolesForSet = ({ roles }: BookingSetTarget) =>
+  roles.filter(({ fulfilment }) => fulfilment !== 'tracked');
 
 /** What a set says beside its roles. */
 interface SetSays {
@@ -491,6 +502,53 @@ export function bookingSetSays({
         ];
       }),
     ]);
+}
+/**
+ * BOOKING-SET-FORM-1: a new set from its form, and before it the calendar that
+ * shows its roles where none does yet: a set is refused without one. Null where
+ * the form asks for something else. The roles are those this person was offered.
+ */
+export function newBookingSet(
+  design: () => Readonly<Row>,
+  targets: readonly BookingSetTarget[],
+  input: unknown,
+): unknown[] | null {
+  const { say, owner, setName, roles = [] } = BookingSetDraft.parse(input);
+  if (say !== NEW_SET) return null;
+  const offer = targets.find(({ entityId }) => entityId === owner);
+  if (!offer) throw new Error('Choose the record type that books.');
+  if (!setName) throw new Error('Give the set a name.');
+  const offered = rolesForSet(offer).map(({ slotId }) => slotId);
+  if (roles.length < 2 || roles.some((slotId) => !offered.includes(slotId)))
+    throw new Error('Choose two or more of the listed roles.');
+  const key = slug(setName).slice(0, 40);
+  const source = design();
+  const set = draftBookingSet(source, {
+    kind: 'declareBookingSet',
+    bookingSet: {
+      action: 'declare',
+      ownerEntityId: offer.entityId,
+      // A name in another script, or that begins with a number, has a key too.
+      setKey:
+        BOOKING_SLOT_ROLE.test(key) && /[a-z]/iu.test(setName)
+          ? key
+          : 'set_' +
+            createHash('sha256').update(setName).digest('hex').slice(0, 12),
+      setLabel: setName,
+      slotIds: roles,
+    },
+  });
+  return covered(source as unknown as Catalog, offer.entityId, roles)
+    ? [set]
+    : [
+        draftResourceRowsRevision(source, {
+          kind: 'addCalendarResourceRowsRevision',
+          label: setName,
+          entity: offer.entityId,
+          slotIds: roles,
+        }),
+        set,
+      ];
 }
 /** What `say` or `bookingSet` asks for. */
 export function bookingSetAct(input: unknown): SetAct {

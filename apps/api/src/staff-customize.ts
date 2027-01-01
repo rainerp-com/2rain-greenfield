@@ -127,7 +127,8 @@ const NEW_TYPE = [
  * (PART-OPEN-1), and the ticked buttons of acts that were opened by their own
  * names (OPEN-FOUR-1: “Fit in” on two types of work), and a type that is made
  * bookable with its first booking, or a new type with its links, lines and stages
- * (OPEN-MORE-1), each of them open by itself. A staff role stays with its own
+ * (OPEN-MORE-1), or a new set of bookings with the calendar that shows it
+ * (BOOKING-SET-FORM-1), each of them open by itself. A staff role stays with its own
  * form, which counts who would lose something.
  */
 export function openReviewKinds(
@@ -145,6 +146,8 @@ export function openReviewKinds(
       ...STAFF_ACTS_OPENABLE,
       'declareBookableResource',
       'declareBookingSlot',
+      'addCalendarResourceRowsRevision',
+      'declareBookingSet',
       ...NEW_TYPE,
     ].filter((kind) => opened.has(kind)),
   };
@@ -819,6 +822,12 @@ export function staffCustomize(
           return notOpen(PARTS_STAY);
         return offered(
           await drafting.draftStaffPreview(input, author, generation, signal),
+        );
+      },
+      liveDesign: (actor) => {
+        required(actor);
+        return Promise.resolve(
+          read.definition as unknown as Readonly<Record<string, unknown>>,
         );
       },
       async reviewChange(patchId, actor) {

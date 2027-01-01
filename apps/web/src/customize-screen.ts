@@ -1046,6 +1046,11 @@ export interface CustomizeScreenService extends UpgradeAnswering {
     signal: AbortSignal | undefined,
     actor: TrustedRequestContext | undefined,
   ): Promise<DraftOutcome>;
+  /** BOOKING-SET-FORM-1: the design that is live, for a form whose change is
+   * worked out of more than what is offered (`fromDesign`). */
+  liveDesign?(
+    actor?: TrustedRequestContext,
+  ): Promise<Readonly<Record<string, unknown>>>;
   /** SIGN-SLOT-CUSTOMIZE S2/S3 (§5.4): invitations a publish would end. */
   liveSignInvitationCount?(
     actor?: TrustedRequestContext,
@@ -1579,6 +1584,10 @@ export async function renderCustomizeScreen(
           const declared = changeKindDescriptor(submission.kind);
           if (declared?.builder.fields) {
             const targets = (await loadTargets()) as ServiceTargets;
+            // Nothing of it is shown: the change is asked what it names, as ever.
+            const design = declared.builder.fromDesign
+              ? await service.liveDesign?.(actor)
+              : undefined;
             const members =
               declared.kind === 'declareEnginePart' && submission.keep
                 ? partsKept(targets).map(({ part, page, show }) => ({
@@ -1591,6 +1600,7 @@ export async function renderCustomizeScreen(
                     declared,
                     changeKindSubmission(declared, targets, submission),
                     targets,
+                    design && (() => design),
                   );
             if (!members.length)
               return failure('No button of a page has to be kept any more.');
@@ -12669,8 +12679,8 @@ export function renderChangeKindForm(
       if (field.control === 'places' && typeof field.places === 'function')
         return placesControl(field.name, field.places(offer));
       if (field.control === 'ordered') {
-        return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
-          { length: placesOf(field) },
+        return `<fieldset${waiting(field)}><legend>${h(field.label)}</legend>${Array.from(
+          { length: placesOf(field, offer) },
           (_, at) =>
             `<label>${String(at + 1)}. <select name="${h(`${field.name}:${String(at + 1)}`)}"><option value="">Nothing</option>${options
               .map(
@@ -12689,13 +12699,13 @@ export function renderChangeKindForm(
           .join('')}</select></label>`;
       if (field.control === 'texts')
         return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
-          { length: placesOf(field) },
+          { length: placesOf(field, offer) },
           (_, at) =>
             `<label>${String(at + 1)}. <textarea name="${h(`${field.name}:${String(at + 1)}`)}"${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(ticked[at] ?? '')}</textarea></label>`,
         ).join('')}</fieldset>`;
       if (field.control === 'groups') {
         const standing = field.groups?.(offer) ?? [];
-        return Array.from({ length: placesOf(field) }, (_, at) => {
+        return Array.from({ length: placesOf(field, offer) }, (_, at) => {
           const boxes = (field.of ?? []).map((box) => {
             const name = h(`${field.name}:${String(at + 1)}:${box.name}`);
             const value = standing[at]
@@ -12717,7 +12727,7 @@ export function renderChangeKindForm(
       }
       if (field.control === 'textarea')
         return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(stands)}</textarea></label>`;
-      return `<label>${h(field.label)} <input name="${h(field.name)}"${stands ? ` value="${h(stands)}"` : ''}${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
+      return `<label${waiting(field)}>${h(field.label)} <input name="${h(field.name)}"${stands ? ` value="${h(stands)}"` : ''}${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
     })
     .join('');
   const seen = descriptor.builder.seeHref?.(offer);

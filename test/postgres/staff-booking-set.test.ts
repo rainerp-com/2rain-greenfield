@@ -1,0 +1,311 @@
+// postgres-suite: postgres-910 (estimate 200 s)
+/**
+ * BOOKING-SET-FORM-1, in the real sign-in and by forms alone: an owner lets one
+ * record book another, for a type nothing booked before, makes the set of what
+ * is booked together with the calendar it chooses on, says that its times can be
+ * changed, puts “Book the new times” on the page and presses it. Who may not
+ * change the application makes no set. The record types are made up.
+ */
+import '../helpers/use-shipped-design.js';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { resolveTypedEntry } from '../../packages/canonical-model/src/date-time-field.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { releaseOf } from '../helpers/clocks-fixture.js';
+import { pressOnPage } from '../helpers/engine-press.js';
+import {
+  bookedSet,
+  datesFollow,
+  FLIM,
+  link,
+  NORP,
+  QUAX,
+  SET,
+} from '../helpers/place-plan-bookings.js';
+import {
+  MADE_UP,
+  names,
+  placed,
+  placePlan,
+  placeTypes,
+} from '../helpers/place-plan-fixture.js';
+import { moment, pinned } from '../helpers/place-plan-world.js';
+import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { nobody, visitAs } from '../helpers/staff-colleague.js';
+import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
+import {
+  CUSTOMIZE,
+  NOT_OPEN,
+  signedInOwnerOf,
+} from '../helpers/staff-engine-part.js';
+import {
+  customizeForm,
+  optionsOf,
+  pageOf,
+  pageSays,
+  type Visit,
+} from '../helpers/staff-forms.js';
+import { anotherApprover } from '../helpers/staff-other-approver.js';
+import { sessionFor } from '../helpers/staff-preview-client.js';
+import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+
+type Row = Record<string, unknown>;
+const N = 'northstar.app:';
+const n = names(MADE_UP);
+const [STOP, TRIP, THING, WHO] = [
+  'custom_zorbs',
+  'custom_flims',
+  'custom_flims_things',
+  'custom_norps',
+] as const;
+const DRAFTED = /data-customize-result="drafted"/u;
+const KIND = 'declareBookingSet';
+
+/** What goes out and who goes along; one thing is booked, and no set is there. */
+const initial = () => {
+  const shipped = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Row;
+  const [type, things, , quax] = bookedSet;
+  const authored: Row = {
+    ...placed(shipped, [
+      ...placeTypes(MADE_UP),
+      type,
+      things,
+      quax,
+      datesFollow(QUAX),
+      placePlan(MADE_UP, { books: [`${link('Quax')} ${QUAX}`] }),
+    ]),
+    package: shipped.package,
+  };
+  return { authored, compiled: releaseOf(authored) };
+};
+
+test(
+  'a signed-in owner makes a set of bookings by its form, and books it for new times',
+  { timeout: 900_000 },
+  async () => {
+    await withStaffBrowser(
+      async (f) => {
+        const who = await signedInOwnerOf(f);
+        const { company } = f;
+        const draft = (
+          form: Record<string, string>,
+          visit: Visit = who.visit,
+        ) => visit(CUSTOMIZE, { action: 'draft', ...form });
+        const publish = async (form: Record<string, string>) => {
+          const drafted = await draft(form);
+          assert.match(drafted.html, DRAFTED, pageSays(drafted.html));
+          await who.live(drafted.html);
+          await who.signInAgain();
+          return pageSays(drafted.html, 20_000);
+        };
+        await who.installer(
+          'open-kinds',
+          'bookNewTimes',
+          'addCalendarResourceRowsRevision',
+        );
+
+        // 1. One record may book another, made bookable in the same press.
+        await publish({
+          kind: 'declareBookingSlot',
+          bookOwner: FLIM,
+          bookResource: `${N}entity.${WHO}`,
+          roleLabel: 'Norp',
+          lateDays: '0',
+        });
+
+        // 2. The set, by its form: as many places as there are roles.
+        const form = await customizeForm(who.visit, KIND, /^Flims: /u);
+        const roles = optionsOf(form.html, 'roles:2');
+        assert.deepEqual(Object.keys(roles).sort(), [
+          'Norp',
+          'Nothing',
+          'Quax',
+        ]);
+        assert.doesNotMatch(form.html, /name="roles:3"/u);
+        const says = optionsOf(form.html, 'say');
+        const typed = {
+          ...form.typed,
+          say: says['A new set: book several together']!,
+          setName: 'Whole',
+          'roles:1': roles.Quax!,
+          'roles:2': roles.Norp!,
+        };
+        assert.ok(typed.say, Object.keys(says).join('; '));
+        const colleague = await anotherApprover(
+          f.pool,
+          { tenantId: f.realm.tenantId, environmentId: f.realm.environmentId },
+          'Colleague',
+        );
+        for (const visit of [
+          visitAs(f, await sessionFor(f, colleague)),
+          nobody(f),
+        ])
+          assert.doesNotMatch(
+            (await draft(typed, visit)).html,
+            DRAFTED,
+            'a set was made without the right',
+          );
+        // Its calendar has a word of its own: without it the press is refused.
+        await who.installer('close-kinds', 'addCalendarResourceRowsRevision');
+        assert.match((await draft(typed)).html, NOT_OPEN);
+        await who.installer('open-kinds', 'addCalendarResourceRowsRevision');
+        assert.match(await publish(typed), /Whole/u);
+
+        // 3. All it books can be moved together.
+        const now = await customizeForm(who.visit, KIND, /^Flims: /u);
+        const times = Object.entries(optionsOf(now.html, 'say')).find(
+          ([label]) => /times of all it books can be changed/u.test(label),
+        );
+        assert.ok(times, pageSays(now.html));
+        await publish({ ...now.typed, say: times[1] });
+
+        // 4. The button, from its box on the same page.
+        const box =
+          /<input type="checkbox" name="(add:[^"]+)" value="yes"> [^<]*? — Book the new times \(/u.exec(
+            (await who.visit(CUSTOMIZE)).html,
+          )?.[1];
+        assert.ok(box, 'no box for “Book the new times”');
+        await publish({
+          kind: 'addPopupActionRevision',
+          addButtons: 'yes',
+          [box]: 'yes',
+        });
+
+        // 5. What goes out is held with who goes along; its work takes longer.
+        const handle = await sessionFor(f, who.owner);
+        const { create, invoke } = await staffStockCommands(f, handle);
+        const { entry, queryGateway } = await staffDocumentGateway(f, handle);
+        const make = (type: string, values: Row, links = {}) =>
+          create(type, values as Record<string, string>, links);
+        const revisionOf = async (type: string, recordId: string) =>
+          (
+            await entry.run({}, (view) =>
+              queryGateway.invoke(view, {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: `${N}query.${type}_get`,
+                arguments: {
+                  recordId,
+                  [`${N}parameter.${type}_get_legal_entity_scope`]: company,
+                },
+              }),
+            )
+          ).records[0]!.revision;
+        const { rows: calendars } = await f.pool.query<{
+          id: string;
+          version: number;
+          zone: string;
+          day: string;
+        }>(
+          `SELECT c.calendar_id AS id, c.version, v.time_zone AS zone,
+                  to_char((clock_timestamp() AT TIME ZONE v.time_zone)::date + 5, 'YYYY-MM-DD') AS day
+             FROM north_star_internal.business_calendar_at($1,$2,$3,clock_timestamp()) c
+             JOIN platform.business_calendar_versions v USING (calendar_id, version)`,
+          [f.realm.tenantId, f.realm.environmentId, company],
+        );
+        const { id, version, zone, day } = calendars[0]!;
+        const at = (clock: string) => {
+          const found = resolveTypedEntry(`${day}T${clock}`, zone);
+          assert.equal(found.status, 'resolved');
+          return (found as { instant: string }).instant;
+        };
+        const quax = await make(THING, {
+          name: 'Q',
+          carries: '10',
+          empty: '1',
+          pulls: '1000',
+          whole: '1000',
+        });
+        const norp = await make(WHO, { name: 'Ann' });
+        const flim = await make(
+          TRIP,
+          {
+            name: 'North',
+            leaves: moment(`${day}T07:00`),
+            home_by: moment(`${day}T09:30`),
+            base: pinned(0),
+          },
+          { quax },
+        );
+        const plonk = await make('custom_plonks', {
+          name: 'Plonk',
+          own_weight: '1',
+        });
+        const zorb = await make(
+          STOP,
+          {
+            name: 'A',
+            turn: '1',
+            takes: '15',
+            what: n.does('Wib'),
+            up_front: true,
+            where: pinned(100),
+          },
+          { goes_with: flim, thing: plonk },
+        );
+        const revision = await revisionOf(TRIP, flim);
+        await invoke(SET.operationIds.hold!.split(':operation.')[1]!, {
+          recordId: flim,
+          expectedRevision: revision,
+          arguments: {
+            companyId: company,
+            calendar: { id, version },
+            members: [
+              [QUAX, quax],
+              [NORP, norp],
+            ].map(([slot, resourceId]) => ({
+              operationId: `${slot!.replace(':slot.', ':operation.')}_hold`,
+              recordId: flim,
+              expectedOwnerRevision: revision,
+              resourceId,
+              quantity: '1',
+              interval: {
+                kind: 'time',
+                start: `${day}T07:00`,
+                end: `${day}T09:30`,
+              },
+              reviewed: { start: at('07:00'), end: at('09:30') },
+            })),
+          },
+        } as unknown as ImmutableJsonValue);
+        const hours = async () =>
+          (
+            await f.pool.query<{ hours: string }>(
+              `SELECT to_char(lower(c.agreed_interval) AT TIME ZONE $2, 'HH24:MI') || '-' || to_char(upper(c.agreed_interval) AT TIME ZONE $2, 'HH24:MI') AS hours
+                 FROM platform.booking_commitments c JOIN platform.booking_owner_cursors o USING (owner_key)
+                WHERE o.record_id=$1 AND c.state IN ('hold','confirmed') ORDER BY 1`,
+              [flim, zone],
+            )
+          ).rows.map((one) => one.hours);
+        assert.deepEqual(await hours(), ['07:00-09:30', '07:00-09:30']);
+        await invoke(`${STOP}_update`, {
+          recordId: zorb,
+          expectedRevision: await revisionOf(STOP, zorb),
+          patch: { [n.stop('Takes')]: '45' },
+        });
+
+        // 6. Pressed by a person who reads it first: both are booked anew.
+        const page = pageOf(TRIP, company, { record: flim });
+        const button =
+          /data-action-id="([^"]+)"[^>]*>Book the new times</u.exec(
+            (await who.visit(page)).html,
+          )?.[1];
+        assert.ok(button, pageSays((await who.visit(page)).html));
+        const { done } = await pressOnPage(
+          (sent) => who.visit(page, sent as Record<string, string>),
+          button,
+          {},
+        );
+        const after = await hours();
+        assert.equal(after.length, 2, pageSays(done.html));
+        assert.equal(after[0], after[1], 'one was moved without the other');
+        assert.notEqual(after[0], '07:00-09:30', pageSays(done.html));
+      },
+      { drafts: true, customize: {}, sticky: () => true, initial: initial() },
+    );
+  },
+);

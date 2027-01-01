@@ -5189,6 +5189,13 @@ export class PostgresCustomizationService {
     return (await this.#targetsAndDefinition(actor)).targets;
   }
 
+  /** BOOKING-SET-FORM-1: the live design those targets are offered of. */
+  async liveDesign(
+    actor?: TrustedRequestContext,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return (await this.#targetsAndDefinition(actor)).definition;
+  }
+
   /** FORMULAS-1: the company's day, as a record page and a rule have it. */
   async today(actor?: TrustedRequestContext): Promise<string | undefined> {
     const context = await this.#context(actor);
