@@ -324,6 +324,11 @@
           "file": "test/postgres/money-asks-deposit.test.ts",
           "name": "work that a void left as not to be billed is worth nothing for a deposit",
           "expected": "waived work was worth a deposit"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a waived extra keeps its own price when two kinds of line have the same ID",
+          "expected": "a different type supplied the amount waived"
         }
       ]
     },
