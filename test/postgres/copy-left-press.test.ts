@@ -20,6 +20,8 @@ import {
   field,
   id,
   nextCrate,
+  relation,
+  value,
   WISH,
   WISHED,
 } from '../helpers/copy-left-design.js';
@@ -28,6 +30,12 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import {
+  entity,
+  technicianRole,
+  TECHNICIAN,
+} from '../helpers/role-reads-fixture.js';
+import { roleReadsWorld } from '../helpers/role-reads-world.js';
 
 const PRESS = 'custom_wish_crate_generate';
 const plain = (value: unknown) =>
@@ -228,4 +236,87 @@ test('a button copies what is left and never more', { timeout: 600_000 }, (t) =>
     },
     LINEAGE_INSTALL_VOLUME,
   ),
+);
+
+// A figure may count a type that the button neither reads from nor makes; then
+// Customize has nothing to refuse, and the press is where it is asked.
+const PARCEL = 'custom_parcel';
+const link = (from: string, label: string, to: string) => ({
+  kind: 'addLink',
+  entity: entity(from),
+  label,
+  target: entity(to),
+  required: false,
+});
+test(
+  'who sees only their own of what is counted is refused and told no number',
+  { timeout: 600_000 },
+  async () => {
+    const w = await roleReadsWorld(
+      'copy-left-own',
+      ...DESIGN,
+      {
+        kind: 'addRecordType',
+        label: 'Parcel',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Held', type: 'decimal', scale: 2, required: true },
+        ],
+      },
+      link(PARCEL, 'Of', WISHED),
+      link(PARCEL, 'Bringer', 'party'),
+      value(WISHED, {
+        kind: 'total',
+        label: 'In parcels',
+        relationId: relation(`${PARCEL}_of`),
+        aggregandFieldId: field(`${PARCEL}_held`),
+      }),
+      nextCrate('in_parcels'),
+      technicianRole,
+      {
+        kind: 'declareRoleReads',
+        roleKey: TECHNICIAN,
+        entity: entity(PARCEL),
+        hiddenFields: [],
+        ownBy: relation(`${PARCEL}_bringer`),
+      },
+    );
+    try {
+      const wish = await w.made(WISH, { name: 'Spring' });
+      const line = await w.made(
+        WISHED,
+        { line_number: '1', kite: 'Red', wanted: '20' },
+        { parent: wish },
+      );
+      const bringers = [await w.link(w.ana), await w.link(w.ben)];
+      for (const [k, held] of ['9', '3'].entries())
+        await w.made(
+          PARCEL,
+          { name: 'By hand', held },
+          { of: line, bringer: bringers[k]! },
+        );
+      const press = (who: typeof w.ana) =>
+        w.said(w.act(who, WISH, 'crate_generate', wish));
+      const crates = async () => (await w.list(w.ana, CRATE)).records.length;
+      assert.equal((await w.list(w.ben, PARCEL)).records.length, 1);
+      assert.match(
+        JSON.stringify(await press(w.ben)),
+        /you may not see all that it counts/u,
+        'a figure was told to somebody who sees only their own of what it counts',
+      );
+      assert.equal(await crates(), 0);
+      // Ana sees both parcels: eight are left.
+      const pressed = JSON.stringify(await press(w.ana));
+      assert.equal(await crates(), 1, pressed);
+      assert.deepEqual(
+        (await w.list(w.ana, CAME)).records.map((row) =>
+          plain(row.values[field(`${CAME}_came`)]),
+        ),
+        ['8'],
+      );
+    } finally {
+      await w.close();
+    }
+  },
 );

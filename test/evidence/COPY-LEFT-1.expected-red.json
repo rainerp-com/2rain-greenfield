@@ -30,6 +30,11 @@
           "file": "test/postgres/copy-left-press.test.ts",
           "name": "who may not see all that came is refused and told no number",
           "expected": "Missing expected rejection|a figure was told"
+        },
+        {
+          "file": "test/postgres/copy-left-press.test.ts",
+          "name": "who sees only their own of what is counted is refused and told no number",
+          "expected": "a figure was told"
         }
       ],
       "test": {
