@@ -48,6 +48,10 @@ const longestFirst = (files, estimates) =>
       cost(b, estimates) - cost(a, estimates) || (a < b ? -1 : a > b ? 1 : 0),
   );
 
+// A test of the real rendering deadline needs the runner to itself, just
+// like compile-perf. A new file or a repack must keep that separation.
+const solo = 'test/unit/row-paper-share.test.ts';
+
 function lightest(loads) {
   let best = 0;
   for (let index = 1; index < loads.length; index += 1)
@@ -63,9 +67,21 @@ function lightest(loads) {
 export function placeNewFiles(parts, newFiles, estimates) {
   if (parts.length === 0) throw new Error('no unit part to place files in');
   const next = parts.map((files) => [...files]);
-  const loads = next.map((files) => partLoad(files, estimates));
+  const loads = next.map((files) =>
+    files.includes(solo) ? Infinity : partLoad(files, estimates),
+  );
+  if (newFiles.includes(solo)) {
+    const index = next.findLastIndex((files) => !files.length);
+    if (index === -1)
+      throw new Error('the timed renderer needs an empty unit part');
+    next[index].push(solo);
+    loads[index] = Infinity;
+  }
   for (const file of longestFirst(newFiles, estimates)) {
+    if (file === solo) continue;
     const index = lightest(loads);
+    if (loads[index] === Infinity)
+      throw new Error('no unit part beside the timed renderer');
     next[index].push(file);
     loads[index] += cost(file, estimates);
   }
@@ -92,6 +108,8 @@ export function partProblems(parts, discovered) {
       seen.set(file, [...(seen.get(file) ?? []), index + 1]);
   });
   const problems = [];
+  if (parts.some((part) => part.includes(solo) && part.length !== 1))
+    problems.push('UNIT_PART_SHARED: the timed renderer must run alone');
   for (const file of discovered)
     if (!seen.has(file))
       problems.push(`UNIT_PART_MISSING: ${file} runs in no unit part`);
