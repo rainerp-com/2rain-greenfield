@@ -137,6 +137,8 @@ import {
 } from '../../canonical-model/src/stock-cost.js';
 import { lockFinishedRecord } from './document-stock-finish.js';
 import { openingItem, stockDifferenceSentence } from './stock-difference.js';
+import { leavingUnpriced } from './stock-waits.js';
+import { NO_CALENDAR } from '../../canonical-model/src/calendar-words.js';
 import {
   bringsGoodsIn,
   stockBackDays,
@@ -14413,6 +14415,10 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'Return outstanding shipments and release held postings for these items before reversing the receipt.',
   'stockAccounting.deliveredCost':
     'Goods that go straight to the customer leave at exactly what they came at, in the step that receives them. Read the arrival again and confirm it again.',
+  // WORDS-PLAIN: the entry of an arrival, by the books' own word for it.
+  'ledger.beforeBooksStart':
+    "That day is before the day this company's books start, so its stock cannot move then. Nothing was changed. Choose the day the books start, or a later one.",
+  INVENTORY_TENANT_CALENDAR_UNDECLARED: NO_CALENDAR,
   'stockAccounting.costHoldRefused':
     'Enter the actual unit cost and one known currency for every line before receiving into the books.',
   'stockAccounting.partialReversal':
@@ -14497,6 +14503,8 @@ export function translateInventoryPostingError(error: unknown): unknown {
     );
   }
   const named = String(postgresErrorProperty(error, 'message'));
+  const leaving = leavingUnpriced(error);
+  if (leaving) return leaving;
   // INTERCO-STOCK-1: its caller knows both companies and says it in words.
   if (
     code === 'P0001' &&
@@ -14536,8 +14544,10 @@ export function translateInventoryPostingError(error: unknown): unknown {
           : openingItem(named)
             ? { reason: 'openingItem', itemId: openingItem(named)! }
             : // BOOKING-TIMES-1: a stated time the booking page answers itself.
-              postgresErrorProperty(error, 'message') ===
-                'stockAccounting.beforeBooks'
+              [
+                  'stockAccounting.beforeBooks',
+                  'ledger.beforeBooksStart',
+                ].includes(named)
               ? { reason: 'beforeBooks' }
               : {},
     );

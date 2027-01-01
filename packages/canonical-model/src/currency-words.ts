@@ -182,13 +182,32 @@ export const RULE_WORTH_SEEN = 'ruleWorthSeen';
 export const worthChanged = (now: readonly string[]): string =>
   `What this is worth in the currency of the books changed since you read it, so nothing was booked. It is now: ${now.join(' ')} Look again.`;
 
+/** What a refusal tells, in its order. A name that a company gives may hold a
+ * comma, and what stands beside it never does; so it takes all that is left. */
+const NAME_FIRST = /^([\s\S]*), ([^,]*), ([^,]*)$/u;
+const NAMED: Readonly<Record<string, RegExp>> = {
+  accountCurrency: NAME_FIRST,
+  accountHolds: NAME_FIRST,
+  cashMovedNeeded: NAME_FIRST,
+  accountSaysNone: /^([\s\S]+)$/u,
+  notOwnMoney: /^([\s\S]+)$/u,
+  currencyKept: /^([^,]*), ([\s\S]*)$/u,
+  closeCurrencyDue: /^([^,]*), ([^,]*), ([\s\S]*), ([^,]*)$/u,
+};
+const figures = (code: string, told: string): readonly string[] =>
+  Object.hasOwn(NAMED, code)
+    ? (NAMED[code]!.exec(told)?.slice(1) ?? [])
+    : told
+      ? told.split(', ')
+      : [];
+
 const CODE = /^ledger\.([A-Za-z]+)(?:: ([\s\S]*))?$/u;
 
 /** By the message of a refusal, with or without its figures. */
 export function currencySentence(message: string): string | null {
   const [, code = '', told = ''] = CODE.exec(message.trim()) ?? [];
   return Object.hasOwn(SENTENCES, code)
-    ? SENTENCES[code]!(told ? told.split(', ') : [])
+    ? SENTENCES[code]!(figures(code, told))
     : null;
 }
 export const CURRENCY_REFUSALS: readonly string[] = Object.freeze(

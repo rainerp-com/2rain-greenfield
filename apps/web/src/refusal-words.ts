@@ -12,6 +12,7 @@
  * red. No value of a refusal is ever shown, but the last closed day.
  */
 import { FIRST_DAY_STAYS } from '../../../packages/postgres-provider/src/books-refused.js';
+import { NO_CALENDAR } from '../../../packages/canonical-model/src/calendar-words.js';
 import {
   CURRENCY_REFUSALS,
   currencySentence,
@@ -38,6 +39,7 @@ import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-
 import { readySetSentence } from '../../../packages/runtime/src/ready-set-words.js';
 import { recordCodeSentence } from '../../../packages/runtime/src/record-codes.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
+import { carriedRefusal } from '../../../packages/runtime/src/operation-fault.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 import { timeClockSentence } from './time-clock.js';
@@ -239,7 +241,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     timeClock: 'invalidEntriesBinding',
     workLog: 'invalidEntriesBinding',
     codes:
-      'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID LOGIC_BLOCK_OUTPUT_TOO_LARGE MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
+      'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID LOGIC_BLOCK_OUTPUT_TOO_LARGE MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
   },
   check: {
     agent: 'clock isolation kept',
@@ -365,8 +367,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Opening amounts are booked on the day before the books start. Use that day.',
   'ledger.openingNotYet':
     'A journal of the kind Opening is not posted by this button. The balances of the day before the books start come in as a list: “Balances when the books start”, on the list of journals, once Customize has added it.',
-  'ledger.calendarUnavailable':
-    'This company has no business calendar, so nobody can say which day it is there. An owner sets one up first.',
+  'ledger.calendarUnavailable': NO_CALENDAR,
   'ledger.accountInactive':
     'One of the accounts is switched off. Switch it on, or choose another one.',
   'ledger.accountKindFixed':
@@ -777,8 +778,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'recognition.creditOtherCustomer': `That invoice is for another customer. ${CREDIT}`,
   'recognition.creditStands':
     'A credit note shortened the months of this invoice. Void that credit note first.',
-  'recognition.dateUnavailable':
-    'This company has no business calendar for that day. An owner sets one up first.',
+  'recognition.dateUnavailable': NO_CALENDAR,
   'recognition.earlierPeriodOpen':
     'An earlier month is not booked yet. Book the months in their order.',
   'recognition.earlyMonth':
@@ -1480,8 +1480,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Another record already has this value, and it can be used only once. Type another one, or open that record.',
   MODULE_VALIDATION_OPERAND_UNREADABLE:
     'A rule of this record reads something you may not see. Ask somebody who may see it.',
-  DATE_TIME_CALENDAR_REQUIRED:
-    'This company has no business calendar, and this time needs one. An owner sets one up first.',
+  DATE_TIME_CALENDAR_REQUIRED: NO_CALENDAR,
   DATE_TIME_COMPANY_REQUIRED: 'Choose the company first, then the time.',
   DATE_TIME_ZONE_INVALID:
     'A time was sent in another time zone than this company’s. Enter it again.',
@@ -1729,8 +1728,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This time zone is not known. Choose one from the list.',
   'calendar.tooFarAtOnce':
     'This moves the clock by a whole day at once, so a day would be left out or come back. Change the time zone first, and the hour of the day from a later day on.',
-  'calendar.undeclared':
-    'This company has no business calendar. An owner sets one up in Settings first.',
+  'calendar.undeclared': NO_CALENDAR,
+  INVENTORY_TENANT_CALENDAR_UNDECLARED: NO_CALENDAR,
   'calendar.versionOutOfOrder':
     'A later change of this calendar stands already. Choose a day after it.',
   'companySetup.notLive':
@@ -2343,9 +2342,11 @@ export function refusalWords(error: unknown): RefusalWords | null {
     at instanceof Error && depth < DEPTH;
     at = at.cause, depth += 1
   ) {
-    const sentence = currencySentence(at.message);
-    if (sentence)
-      return { code: CODE.exec(at.message)![1]!, sentence, certain: true };
+    for (const told of [at.message, carriedRefusal(at)]) {
+      const sentence = told === undefined ? null : currencySentence(told);
+      if (sentence)
+        return { code: CODE.exec(told!)![1]!, sentence, certain: true };
+    }
   }
   for (
     let at: unknown = error, depth = 0;
@@ -2369,6 +2370,8 @@ export function refusalWords(error: unknown): RefusalWords | null {
     )
       return { code: carried, sentence: at.message, certain: true };
     const codes = [
+      // WORDS-PLAIN: what a layer replaced it with says nothing of the reason.
+      carriedRefusal(at),
       CODE.exec(at.message)?.[1],
       typeof carried === 'string' ? carried : undefined,
     ];
@@ -2376,7 +2379,7 @@ export function refusalWords(error: unknown): RefusalWords | null {
       if (code === undefined) continue;
       const closed = code === 'ledger.closedBooks';
       const own = closed
-        ? closedBooksSentence(at.message)
+        ? (closedBooksSentence(at.message) ?? closedBooksSentence(code))
         : // ACCRUE-1: the check at the Post says what came, to who may read it.
           code === 'noBillYet.notNow' && at.message.startsWith(`${code}: `)
           ? at.message.slice(code.length + 2)

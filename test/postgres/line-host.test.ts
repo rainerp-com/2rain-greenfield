@@ -14,6 +14,7 @@ import {
   isRecordLine,
   lineRemovalWords,
 } from '../../apps/web/src/surface-composition.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
@@ -466,6 +467,15 @@ test('a line of another company never adds to a record', async () => {
   assert.equal(Object.hasOwn(shown.values, JOB_LINES), false);
 });
 
+/** WORDS-PLAIN: as it was archived when nothing asked for its clock. */
+const putAwayBefore = async (w: TimeWorld, type: string, id: string) => {
+  const { rowCount } = await w.admin.query(
+    `UPDATE north_star_module.${physicalNameFor('table', `${NS}:entity.${type}`)} SET archived_at=clock_timestamp() WHERE record_id=$1`,
+    [id],
+  );
+  assert.equal(rowCount, 1);
+};
+
 test('clocking out still works on an archived line of an archived record, and no new clock starts there', async () => {
   const { w, at } = await world();
   const job = await w.record(JOB, 'J-ARCHIVED');
@@ -479,8 +489,14 @@ test('clocking out still works on an archived line of an archived record, and no
     /record has active dependent records/u,
     'a record was archived over its live line',
   );
-  assert.equal((await archive(w, TASK, line)).outcome, 'succeeded');
-  assert.equal((await archive(w, JOB, job)).outcome, 'succeeded');
+  // WORDS-PLAIN: nor is the line put away under the two who work on it.
+  await assert.rejects(archive(w, TASK, line), {
+    message:
+      'Ana Ruiz and Ben Okafor are still clocked in on this record. Each of them clocks out first. If they no longer can, whoever may change the application adds “Correct time” for these records in Customize, and whoever is then named for it ends that clock. Then it can be archived. Nothing was changed.',
+  });
+  // Put away before that was asked.
+  await putAwayBefore(w, TASK, line);
+  await putAwayBefore(w, JOB, job);
   await at(15);
   const out = await w.clockOut(w.ana, TASK, line, String(byTask.entryId), 1);
   assert.equal(out.seconds, 900, 'a person was locked into a clock');
@@ -548,8 +564,8 @@ test('a record waits for whoever is clocked in on a line of it: Close, and an ac
     ),
   );
   await w.clockOut(w.ben, TASK, other, String(ben.entryId), 1);
-  // A line that is removed meanwhile still has its clock.
-  await archive(w, TASK, line);
+  // A line that was removed under it still has its clock.
+  await putAwayBefore(w, TASK, line);
   assert.ok(await press(w, job, 'pause'), 'a removed line hides its clock');
   assert.ok(await press(w, job, 'close'));
   await w.clockOut(w.ana, TASK, line, String(entry.entryId), 1);

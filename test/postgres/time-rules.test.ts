@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { NS } from '../agent/agent-world.js';
 import {
   CORRECT_PERMISSION,
@@ -112,11 +113,12 @@ test('who may no longer open the record can always stop; the time says it is to 
   await w.clock('2025-03-05T13:30:00Z');
   const firing = await w.record(FIRING, 'Archived meanwhile');
   const { entryId } = await w.clockIn(w.ben, FIRING, firing);
-  const { revision } = await w.world.read(FIRING, firing);
-  await w.invoke('manager', `${FIRING}_archive`, {
-    recordId: firing,
-    expectedRevision: Number(revision),
-  });
+  // One put away before WORDS-PLAIN, when nothing asked for its clock.
+  const { rowCount } = await w.admin.query(
+    `UPDATE north_star_module.${physicalNameFor('table', `${NS}:entity.${FIRING}`)} SET archived_at=clock_timestamp() WHERE record_id=$1`,
+    [firing],
+  );
+  assert.equal(rowCount, 1);
   await w.clock('2025-03-05T14:30:00Z');
   const bar = await s.send(w.ben, '/?timeClock=clockOut', {
     entryId: String(entryId),

@@ -10,6 +10,8 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { finishWorld, FINISHED, IDS } from '../helpers/finish-world.js';
+import { JOB, ns } from '../helpers/part-for-record-designs.js';
+import { saidOf } from '../helpers/page-says.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
@@ -63,6 +65,43 @@ test(
                 w.runtime.operationMediation.issueInvocation(view, 'UI'),
               ),
             );
+
+          await t.test(
+            'WORDS-PLAIN: the button that makes a finish names the boxes that are empty',
+            async () => {
+              const make = (record: string) =>
+                w.press(
+                  `${ns}operation.${JOB}_${FINISHED.slice('custom_'.length)}_generate`,
+                  {
+                    recordId: record,
+                    expectedRevision: 1,
+                  },
+                );
+              const job = async (
+                values: Record<string, string>,
+                links: Record<string, string>,
+              ) =>
+                (
+                  await w.world.create(
+                    JOB,
+                    { name: 'Job 0', ...values },
+                    { customer: w.customer, location: w.main, ...links },
+                  )
+                ).recordId;
+              const two = await saidOf(make(await job({}, {})));
+              const one = await saidOf(make(await job({}, { makes: frame })));
+              t.diagnostic(two);
+              t.diagnostic(one);
+              assert.match(
+                two,
+                /: “[^”]+” and “[^”]+” are empty on this record, and the line that it makes is filled from them\. Nothing was made\. Fill them in first, then press again\.$/u,
+              );
+              assert.match(
+                one,
+                /: “[^”]+” is empty on this record, and the line that it makes is filled from it\. Nothing was made\. Fill it in first, then press again\.$/u,
+              );
+            },
+          );
 
           await t.test('no cost, another item, before the parts', async () => {
             const job = await w.making('Job 1', frame, '2', [[set, '2']]);

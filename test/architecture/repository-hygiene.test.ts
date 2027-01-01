@@ -759,6 +759,7 @@ const suiteDefinitions = [
       'test/unit/staff-drafting-setting.test.ts',
       'test/unit/staff-housekeeping.test.ts',
       'test/unit/staff-names.test.ts',
+      'test/unit/staff-people-check.test.ts',
       'test/unit/staff-programs.test.ts',
       'test/unit/staff-provider-key.test.ts',
       'test/unit/staff-review-kinds.test.ts',

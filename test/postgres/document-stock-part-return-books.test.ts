@@ -11,7 +11,10 @@ import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import { NO_CALENDAR } from '../../packages/canonical-model/src/calendar-words.js';
+import { saidOf } from '../helpers/page-says.js';
 import { partReturns } from '../helpers/part-return-world.js';
+import { withoutCalendar } from '../helpers/without-calendar.js';
 
 const quantityRefusal = (sentence: string) => (error: unknown) => {
   assert.equal(
@@ -220,6 +223,48 @@ test(
           }
           assert.equal((await p.returns(slip))[0]!.outcome, 'held');
         });
+
+        await t.test(
+          'WORDS-PLAIN: goods that leave while something of them waits are told what waits, and what helps',
+          async () => {
+            const slip = await p.slipOf('5', [['9', '5']]);
+            const closed = (value: string) =>
+              setClosedThroughAsOwner(
+                pool,
+                `UPDATE platform.ledger_companies SET closed_through=${value} WHERE company_id=$1`,
+                [COMPANY],
+              );
+            await closed('current_date+1');
+            try {
+              await p.putBack(slip, '1');
+            } finally {
+              await closed('NULL');
+            }
+            const refused = await saidOf(p.take(slip.item, '1'));
+            t.diagnostic(refused);
+            assert.match(
+              refused,
+              /^Part \d+ \(PART-\d+\): .+ still waits for the books, so what these goods cost is not booked yet and they cannot leave\. Nothing was changed\. Ask whoever looks after the application to release it into the books, then do this again\. Typing a cost here does not help\.$/u,
+            );
+            assert.doesNotMatch(refused, /INVENTORY_|Enter the actual/u);
+            const other = await p.slipOf('1', [['2', '5']]);
+            assert.ok(other.id, 'goods of another item were kept as well');
+          },
+        );
+
+        await t.test(
+          'WORDS-PLAIN: without a time zone nothing is taken, and the reason is read',
+          async () => {
+            const item = await p.newItem();
+            await p.receive(item, [['2', '5']]);
+            const refused = await withoutCalendar(pool, () =>
+              saidOf(p.take(item, '1')),
+            );
+            t.diagnostic(refused);
+            assert.equal(refused, NO_CALENDAR);
+            await p.take(item, '1');
+          },
+        );
 
         await t.test(
           'part comes back from an archived job, at the same cents and on that job',

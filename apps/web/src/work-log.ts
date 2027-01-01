@@ -7,6 +7,7 @@
  * zone); the client has no clock and no formatting rules. Entry text is
  * always escaped by the caller and shown as text (W11, W29).
  */
+import { NO_CALENDAR } from '../../../packages/canonical-model/src/calendar-words.js';
 import type { WorkLogReadRow } from '../../../packages/canonical-model/src/work-log.js';
 
 /** The viewer's display name, resolved on the server for the signed-in person. */
@@ -98,7 +99,7 @@ export function workLogSentence(
     case 'workLog.textTooLong':
       return 'Keep an entry under 4,000 characters, or add a second entry.';
     case 'workLog.calendarMissing':
-      return 'This company has no business calendar. An owner sets one in Settings before entries can be recorded.';
+      return NO_CALENDAR;
     case 'workLog.notPermitted':
       return `${context.name ?? 'You'} cannot add to this ${type}'s work log.`;
     case 'workLog.rulesUndeclared':

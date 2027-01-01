@@ -717,8 +717,8 @@ async function takeLinesOut(
   const archived = quoted(binding.line.archive.archivedAtColumn);
   for (const line of left) {
     await client.query(
-      'SELECT north_star_internal.require_record_archivable($1,$2)',
-      [binding.line.entityId, idOf(line)],
+      'SELECT north_star_internal.require_record_archivable($1,$2,$3)',
+      [binding.line.entityId, idOf(line), count.legalEntityId],
     );
     await assertNoActiveDependents(
       client,

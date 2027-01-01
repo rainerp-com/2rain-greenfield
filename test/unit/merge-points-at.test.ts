@@ -417,6 +417,22 @@ test('every table has an answer to what a merge does with it', () => {
   ]);
 });
 
+test('WORDS-PLAIN: whatever puts a record away asks for its running clock', () => {
+  const asks = 'PERFORM north_star_internal.require_clocks_stopped(';
+  // The archive and the merge ask in one function, before the line that only a
+  // merge passes; the lines a bill lets go are asked by the bill.
+  const archive = lastFunctionText(
+    'north_star_internal.require_record_archivable',
+  );
+  assert.ok(
+    archive.indexOf(asks) > 0 &&
+      archive.indexOf(asks) < archive.indexOf('IS DISTINCT FROM record::text'),
+  );
+  const lines = lastFunctionText('platform.open_item_supply_lines');
+  assert.ok(lines.indexOf(asks) > 0);
+  assert.ok(lines.indexOf(asks) < lines.indexOf('SET released_at'));
+});
+
 test('what says it is asked is named where it is read', () => {
   // The live body: the last migration that states the function whole, with what
   // later ones changed in it.

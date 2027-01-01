@@ -61,24 +61,35 @@ export const customerOfLines = (
 
 /** The lines of whatever invoice type a rule drafted onto when they were made. */
 const draftLineTypes = (operation: unknown, storage: Storage) =>
-  invoiceTypesOf(operation, '').flatMap(
-    ({ item }) =>
-      storage.entities.find((e) => e.entityId === item.lines!.entityId) ?? [],
-  );
+  invoiceTypesOf(operation, '').flatMap(({ item }) => {
+    const type = storage.entities.find(
+      (e) => e.entityId === item.lines!.entityId,
+    );
+    const parent = storage.relations.find(
+      (r) => r.relationId === item.lines!.relationId,
+    );
+    return type?.legalEntity &&
+      parent &&
+      parent.sourceEntityId === type.entityId &&
+      parent.targetEntityId === item.entityId
+      ? [{ type, parent: identifier(parent.relationColumn.physicalName) }]
+      : [];
+  });
 
 /** Its lines on drafts, each with the draft; the database's own answer. */
 const drafted = async (
   client: PoolClient,
   entityId: string,
   recordId: string,
+  company: string,
 ) =>
   (
     await client.query<{ line_id: string; item_id: string }>(
       `SELECT i.line_id::text, s.item_id::text
          FROM north_star_internal.open_item_line_invoiced($1,$2) i
          JOIN platform.open_item_supplied_state(ARRAY(SELECT line_id FROM north_star_internal.open_item_line_invoiced($1,$2))) s USING (line_id)
-        WHERE NOT i.issued AND s.supplier=$3 ORDER BY 2,1`,
-      [entityId, recordId, BILLING_GENERATE_CAPABILITY],
+        WHERE NOT i.issued AND s.supplier=$3 AND s.legal_entity_id=$4 ORDER BY 2,1`,
+      [entityId, recordId, BILLING_GENERATE_CAPABILITY, company],
     )
   ).rows;
 
@@ -96,6 +107,7 @@ export async function holdBilledLine(
   scope: { readonly tenantId: string; readonly environmentId: string },
   entityId: string,
   recordId: string,
+  selected?: string | null,
 ): Promise<() => Promise<void>> {
   const none = () => Promise.resolve();
   const plan = ruleOf(payloads.surface, storage, entityId);
@@ -105,11 +117,14 @@ export async function holdBilledLine(
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ record: string; company: string }>(
       `SELECT ${identifier(table.parent)}::text AS record, ${identifier(table.entity.legalEntity!.column)}::text AS company
-         FROM ${fulfillmentTable(table.entity)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-      [...at, recordId],
+         FROM ${fulfillmentTable(table.entity)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+           AND ($4::uuid IS NULL OR ${identifier(table.entity.legalEntity!.column)}=$4)`,
+      [...at, recordId, selected ?? null],
     ),
   );
   if (!rows[0]) return none;
+  if (rows.length !== 1) throw new Error('openItem.supplyTargetChanged');
+  const company = rows[0].company;
   const { generateOperationId, documentEntityId } = plan.bindings!.drafts!;
   await client.query(
     'SELECT * FROM platform.billing_coverage_lock($1,$2,$3,$4)',
@@ -125,26 +140,70 @@ export async function holdBilledLine(
   );
   // Generate, which alone puts lines of this record on a draft or takes them
   // off, waits for the coverage; so these are all of them until the end.
-  const lines = await drafted(client, entityId, recordId);
+  const lines = await drafted(client, entityId, recordId, company);
   if (!lines.length) return none;
-  for (const type of draftLineTypes(payloads.operation, storage))
-    await withModuleRuntimeRole(client, () =>
-      client.query(
-        `SELECT 1 FROM ${fulfillmentTable(type)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
-          ORDER BY record_id FOR NO KEY UPDATE`,
-        [...at, lines.map((row) => row.line_id)],
-      ),
-    );
+  await lockedDraftLines(
+    client,
+    payloads.operation,
+    storage,
+    scope,
+    company,
+    lines,
+  );
   return async () => {
     if (invoices)
       await withModuleRuntimeRole(client, () =>
         client.query(
-          `SELECT 1 FROM ${fulfillmentTable(invoices)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+          `SELECT 1 FROM ${fulfillmentTable(invoices)} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=ANY($4::uuid[])
             ORDER BY record_id FOR SHARE`,
-          [...at, [...new Set(lines.map((row) => row.item_id))]],
+          [...at, company, [...new Set(lines.map((row) => row.item_id))]],
         ),
       );
   };
+}
+
+// A rule may have drafted onto a different kind of invoice before it changed.
+// Match each line to its actual draft in its own company before putting it away.
+async function lockedDraftLines(
+  client: PoolClient,
+  operation: unknown,
+  storage: Storage,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  company: string,
+  lines: readonly { readonly line_id: string; readonly item_id: string }[],
+) {
+  const held = new Map<string, string[]>();
+  const seen = new Set<string>();
+  for (const { type, parent } of draftLineTypes(operation, storage)) {
+    const table = fulfillmentTable(type);
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${table}
+          WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3
+            AND (record_id,${parent}) IN (SELECT * FROM unnest($4::uuid[], $5::uuid[]))
+          ORDER BY record_id FOR NO KEY UPDATE`,
+        [
+          scope.tenantId,
+          scope.environmentId,
+          company,
+          lines.map((one) => one.line_id),
+          lines.map((one) => one.item_id),
+        ],
+      ),
+    );
+    if (!rows.length) continue;
+    for (const { id } of rows) {
+      if (seen.has(id)) throw new Error('openItem.supplyTargetChanged');
+      seen.add(id);
+    }
+    held.set(
+      table,
+      rows.map((row) => row.id),
+    );
+  }
+  if (seen.size !== lines.length)
+    throw new Error('openItem.supplyTargetChanged');
+  return held;
 }
 
 /** After the receipt of the removal: its lines come off their drafts and are
@@ -156,19 +215,29 @@ export async function takeOffDrafts(
   scope: { readonly tenantId: string; readonly environmentId: string },
   entityId: string,
   recordId: string,
+  company: string | undefined,
   by: { readonly operationId: string; readonly requestKey: string },
 ): Promise<void> {
   const plan = ruleOf(payloads.surface, storage, entityId);
   if (!plan) return;
-  const lines = await drafted(client, entityId, recordId);
+  if (!company) throw new Error('openItem.supplyTargetChanged');
+  const lines = await drafted(client, entityId, recordId, company);
   if (!lines.length) return;
   const ids = lines.map((row) => row.line_id);
-  for (const type of draftLineTypes(payloads.operation, storage))
+  const held = await lockedDraftLines(
+    client,
+    payloads.operation,
+    storage,
+    scope,
+    company,
+    lines,
+  );
+  for (const [table, keys] of held)
     await withModuleRuntimeRole(client, () =>
       client.query(
-        `UPDATE ${fulfillmentTable(type)} SET archived_at=clock_timestamp(), revision=revision+1
-          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[]) AND archived_at IS NULL`,
-        [scope.tenantId, scope.environmentId, ids],
+        `UPDATE ${table} SET archived_at=clock_timestamp(), revision=revision+1
+          WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=ANY($4::uuid[]) AND archived_at IS NULL`,
+        [scope.tenantId, scope.environmentId, company, keys],
       ),
     );
   await client.query(

@@ -753,6 +753,13 @@ import {
 import { linkRestsNow } from './link-rests.js';
 import { ownClockOuts } from './record-finish.js';
 import {
+  CLOCK_RUNS,
+  clockedIn,
+  clockRunsOnPiece,
+  clockRunsSentence,
+  timeRight,
+} from './running-clocks.js';
+import {
   asRuntime,
   factCatalogs,
   outagesOfRecord,
@@ -4302,6 +4309,7 @@ export class PostgresModuleRuntimeInterpreter
                 context,
                 own.entityId,
                 own.recordId,
+                company,
               )
             : none;
           await client.query('SELECT platform.lock_record_allocations($1,$2)', [
@@ -4524,20 +4532,31 @@ export class PostgresModuleRuntimeInterpreter
         try {
           await withModuleRuntimeRole(client, () =>
             client.query(
-              'SELECT north_star_internal.require_record_archivable($1,$2)',
-              [piece.entityId, piece.recordId],
+              'SELECT north_star_internal.require_record_archivable($1,$2,$3)',
+              [piece.entityId, piece.recordId, company ?? null],
             ),
           );
           await client.query('RELEASE SAVEPOINT piece_bookings');
         } catch (error) {
-          if (
-            !(error instanceof Error) ||
-            error.message !== 'booking.activeAllocation'
-          )
+          const why = error instanceof Error ? error.message : '';
+          if (why !== 'booking.activeAllocation' && why !== CLOCK_RUNS)
             throw error;
           await client.query('ROLLBACK TO SAVEPOINT piece_bookings');
           refuse(
-            `${words!} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
+            why === CLOCK_RUNS
+              ? clockRunsOnPiece(
+                  view,
+                  piece.entityId,
+                  await clockedIn(
+                    client,
+                    view,
+                    piece.entityId,
+                    piece.recordId,
+                    company ?? null,
+                  ),
+                  words!,
+                )
+              : `${words!} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
           );
         }
         made.push({ ...piece, archive: archive.operationId, words: words! });
@@ -7417,6 +7436,7 @@ export class PostgresModuleRuntimeInterpreter
                     request.context,
                     currentEntity.entityId,
                     parsedInput.recordId,
+                    parsedInput.editCompany,
                     {
                       operationId: request.definition.operationId,
                       requestKey: request.idempotencyKey,
@@ -7506,6 +7526,7 @@ export class PostgresModuleRuntimeInterpreter
                     request.context,
                     request.definition.effect.entity.targetId,
                     parsedInput.recordId,
+                    request.recordCompanyId,
                   );
                 await client.query(
                   'SELECT platform.lock_record_allocations($1,$2)',
@@ -17550,12 +17571,39 @@ async function prepareMutationBody(
     const own = verifying
       ? []
       : await recordHours(client, entity.entityId, input.recordId, null);
+    // WORDS-PLAIN: whose clock runs is read after the refusal, where people
+    // clock in at all.
+    const clocked =
+      !verifying && timeRight(request.view, entity.entityId) !== undefined;
+    if (clocked) await client.query('SAVEPOINT archive_asked');
     await client
-      .query('SELECT north_star_internal.require_record_archivable($1,$2)', [
+      .query('SELECT north_star_internal.require_record_archivable($1,$2,$3)', [
         entity.entityId,
         input.recordId,
+        input.editCompany ?? null,
       ])
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
+        if (error instanceof Error && error.message === CLOCK_RUNS) {
+          if (clocked)
+            await client.query('ROLLBACK TO SAVEPOINT archive_asked');
+          throw failure(
+            'MODULE_ARCHIVE_BOOKED',
+            clockRunsSentence(
+              request.view,
+              entity.entityId,
+              clocked
+                ? await clockedIn(
+                    client,
+                    request.view,
+                    entity.entityId,
+                    input.recordId,
+                    input.editCompany ?? null,
+                  )
+                : null,
+            ),
+            entity.entityId,
+          );
+        }
         // KIND-COUNT-1: a kind and its things belong together until they are parted.
         const ofKind =
           error instanceof Error &&
@@ -17588,6 +17636,7 @@ async function prepareMutationBody(
           entity.entityId,
         );
       });
+    if (clocked) await client.query('RELEASE SAVEPOINT archive_asked');
   }
   if (prior.revision !== input.expectedRevision) {
     throw failure(

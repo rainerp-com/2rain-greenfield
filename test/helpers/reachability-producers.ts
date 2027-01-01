@@ -195,6 +195,7 @@ export const reachabilityProducers = [
     'test/unit/config-check.test.ts',
     'test/unit/config-papers.test.ts',
     'test/unit/parts-away.test.ts',
+    'test/unit/form-musts.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -267,6 +268,7 @@ export const reachabilityProducers = [
     'test/unit/config-flow-cure.test.ts',
     'test/unit/config-later.test.ts',
     'test/unit/config-stock-guards.test.ts',
+    'test/unit/staff-people-check.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -514,6 +516,7 @@ export const reachabilityProducers = [
     'test/unit/config-clock.test.ts',
     'test/unit/config-flow.test.ts',
     'test/unit/config-ledger.test.ts',
+    'test/unit/code-ring-states.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -758,6 +761,7 @@ export const reachabilityProducers = [
     'test/unit/config-ordinary.test.ts',
     'test/unit/parts-away-read.test.ts',
     'test/unit/config-rows.test.ts',
+    'test/unit/setup-findings.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

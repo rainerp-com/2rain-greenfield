@@ -319,6 +319,24 @@ function workflowSites(
   return sites;
 }
 
+/**
+ * WORDS-PLAIN: for the person who builds the workflow, by the line they wrote.
+ * `arguments` as a name in what is given to an act is what that act asks a
+ * person for: whoever says yes fills it in, and no workflow does.
+ */
+function notInAWorkflow(node: ts.Node, file: ts.SourceFile): string {
+  const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
+  const found = node.getText(file).split('\n', 1)[0]!.slice(0, 80);
+  const { parent } = node;
+  return ts.isIdentifier(node) &&
+    node.text === 'arguments' &&
+    (ts.isPropertyAssignment(parent) ||
+      ts.isShorthandPropertyAssignment(parent)) &&
+    parent.name === node
+    ? `Line ${String(line)} of the workflow fills in “arguments”. What an action asks for is filled in by the person who says yes to it, never by a workflow. Take “arguments” out of that line.`
+    : `Line ${String(line)} of the workflow uses “${found}”, which no workflow may use: it does only what its own steps offer. Take it out, or use a step instead.`;
+}
+
 function lintWorkflowBody(
   node: ts.Node,
   file: ts.SourceFile,
@@ -374,9 +392,7 @@ function lintWorkflowBody(
       ts.isStringLiteralLike(node.expression) &&
       forbiddenNames.has(node.expression.text))
   ) {
-    throw new Error(
-      `Workflow uses forbidden syntax: ${node.getText(file).slice(0, 80)}`,
-    );
+    throw new Error(notInAWorkflow(node, file));
   }
   ts.forEachChild(node, (child) => lintWorkflowBody(child, file, version));
 }

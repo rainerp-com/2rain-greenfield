@@ -353,6 +353,7 @@ async function databaseGuard(
   client: PoolClient,
   entityId: string,
   recordId: string,
+  company: string | null,
 ): Promise<readonly MergeGuard[]> {
   await client.query("SELECT set_config('north_star.merging_record',$1,true)", [
     recordId,
@@ -360,8 +361,8 @@ async function databaseGuard(
   await client.query('SAVEPOINT merge_guard');
   try {
     await client.query(
-      'SELECT north_star_internal.require_record_archivable($1,$2)',
-      [entityId, recordId],
+      'SELECT north_star_internal.require_record_archivable($1,$2,$3)',
+      [entityId, recordId, company],
     );
     await client.query('RELEASE SAVEPOINT merge_guard');
     return [];
@@ -601,7 +602,12 @@ async function readPlan(
       : [],
     guards: judged
       ? [
-          ...(await databaseGuard(client, entity.entityId, pair.duplicateId)),
+          ...(await databaseGuard(
+            client,
+            entity.entityId,
+            pair.duplicateId,
+            duplicate!.company,
+          )),
           ...(await proofGuard(client, entity.entityId, pair.duplicateId)),
           ...(await ownCompanyGuard(client, entity.entityId, pair.duplicateId)),
           ...stock!.guards,

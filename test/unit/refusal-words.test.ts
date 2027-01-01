@@ -43,6 +43,31 @@ test('closed books name the last closed day, and nothing else a refusal carries 
     );
 });
 
+test('WORDS-PLAIN: the name of an account may hold a comma', () => {
+  assert.equal(
+    refusalSentence(
+      raised('ledger.accountCurrency: 1010 Bank, main street, USD, CAD'),
+    ),
+    'Account 1010 Bank, main street is in USD and takes no CAD. Choose an account in CAD, or say the currency of a new one first.',
+  );
+  assert.equal(
+    refusalSentence(raised('ledger.accountSaysNone: 5000 Tea, coffee')),
+    'Account 5000 Tea, coffee says no currency: only a bank account, a till, money on its way to the bank or a loan does.',
+  );
+  assert.equal(
+    refusalSentence(
+      raised(
+        'ledger.closeCurrencyDue: USD, 120.00, 1010 Bank, main street, 2026-01-31',
+      ),
+    ),
+    'USD 120.00 on account 1010 Bank, main street is not at the rate of 31 January 2026 yet. Work out open amounts through 31 January 2026 first.',
+  );
+  assert.equal(
+    refusalSentence(raised('ledger.accountCurrency')),
+    'That account is in another currency. Choose one in the currency of this entry.',
+  );
+});
+
 test('a code nobody listed keeps the cautious words', () => {
   for (const unknown of [
     raised('ledger.neverHeardOf'),
