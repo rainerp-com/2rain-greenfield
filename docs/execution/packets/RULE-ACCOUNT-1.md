@@ -1,6 +1,6 @@
 # RULE-ACCOUNT-1: a company's own booking rule finds its account
 
-Status: CODE FINAL (closed in the real sign-in; an independent read and the full run are owed)
+Status: STOP (handed over on the owner's word, 1 January 2027; the cure is written, its gates are not finished)
 CI tier: pull request
 **For the owner.** A company could make a rule that books ("when a canal toll is paid, cost against what we owe"), and it could never book: it asked for an account that was *named* for its kind, and no page let anybody name one. Now it finds its account as a bill does.
 - **An example.** One account for costs, 6000: a toll of 40 books there, as the bill for rope does. A second one, 6010, comes: both stop and book nothing. The rule now says *"The company has 2 active accounts for “Costs”: 6000 Rent, 6010 Moorings. Say which one is used ..."*. Somebody presses the new button, picks 6010, and the toll that waited goes there.
@@ -8,7 +8,7 @@ CI tier: pull request
 - **Closed in the real sign-in until your yes: the button "Say which account is used".** What would open: whoever may add accounts today could also say which of several is used, for bills and rules from then on. No new right. Making such a rule is closed there as well, as before.
 - **For your yes, one new function the application may call:** `ledger_account_name_read`. It only reads what stands before that press, for whoever may set up the books of that company.
 
-Branch `packet/RULE-ACCOUNT-1` from b058cad449. Critical: money. Migration 0512 (provisional). No table, right, login or reader. One release more, appended (one operation more).
+Branch `packet/RULE-ACCOUNT-1` from b058cad449. Critical: money. Migration 0512 (provisional). One table that no login reads or writes, `posting_rule_switches` (since the cure). No right, login or reader. One release more, appended (one operation more).
 **RULE ZERO. Which blocks make this, and can a company build the same?** The button block and the register of parts: a company puts the button on any page, words it, takes it off. Tested on made-up types (canal toll, bridge fee, harbour logs). No page by hand.
 
 ## Seen first, by the pages alone (part 1)
@@ -48,3 +48,13 @@ First day, accounts 6000, 2300 and 2000, a toll and a bill of 40: the bill booke
 - **SAY-LEDGER** states that a rule needs a *named* account. At the join: an active one is enough; new codes `postingRule.roleAmbiguous`, `postingRule.roleSetAside`; its words "no account designated for" are gone.
 - **Names put in by hand:** taken out of `posting-rule-step` and `posting-rule-customize-form`, which hid this. Still in other test files where an only account would do (such as `ticked-moves`, `currency-said`, `card-posting-types`): they pass, and hide nothing now.
 - `postgres-976` is 30 s over its budget at the base already (`pack-postgres-shards --check`); not touched.
+
+## The cure, as it stood at the stop (1 January 2027; the text above is of before it)
+- **Written:** must 1, must 2 (refused, `ledger.nameSplits`), both shoulds, a rule of before stays still (`switchedOn`, `posting_rule_awake`, `posting_rule_switches`), and the sentence before the yes. Batch 307 at b8caa12979 is merged.
+- **The sentence for the toll of 40.00:** "This step books on 10 June 2026: CAD 40.00 to 6000 No 6000 (debit), CAD 40.00 to 2300 No 2300 (credit)." Who may not see amounts reads: "This step books on 10 June 2026 to 6000 No 6000 (debit), 2300 No 2300 (credit). You may not see the amount."
+- **The number stays 0512 here:** the runner refuses a gap and this tree ends at 0511. The join makes it 0515.
+- **0498 to 0511:** no file there names `open_item_post_account_plan`, `posting_rule_step`, `ledger_apply_map_put` or `posting_rule_worth_read` (searched). The words of the first day by BOOKS-WORDS-1 in `posting-rule-step.ts` are still there.
+- **Filed, pressed on the base b8caa12979:** first day, 6000, 1000, 2000; bill 40.00; add 2010 (payable); switch 2000 off; pay 40.00. Booked 1000 C and 2010 D: 2000 keeps 40.00 owed, 2010 stands 40.00 the other way. So it is today; not cured here. With 2010 only added and 2000 still on, the payment is refused (`ledger.ambiguousRole`) and nothing splits.
+- **Ran green at 67e3fbcfeb:** `pnpm typecheck`, eslint and prettier on touched files, `regen-shared --check`, the four `rule-account*` files (27 passes). `check-expected-red.sh` was red there on `b301-row-worth-unsaid`; it follows its line now and the check is green (10,415).
+- **Ran green with that control cured:** 10 PostgreSQL files: `open-item-issue-apply`, `customer-statements`, `posting-rule-customize-form`, `linked-step-return`, `docgen-bill`, `workflow-engine-transition`, `count-speed`, `step-posting-books`, `staff-receipt-payable`, `books-parts-older`; and 21 of 205 chosen unit, compiler and integration files.
+- **Not run on the cure by this session:** `pnpm build`, `test/architecture`, `migrations` and the other PostgreSQL files that name what is touched (among them `posting-rule-step`, `currency-said`, `batch-301-rules-abroad`, `row-make*`, `open-item-*-posting`), the other unit files, and every control red: the nine in `RULE-ACCOUNT-1.expected-red.json`, the three older ones that point into 0512, and `b301-row-worth-unsaid`. This record is not yet rewritten as the order asks.
