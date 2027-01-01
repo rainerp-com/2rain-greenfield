@@ -196,16 +196,18 @@ test('the check reads the mark: a box that may stay empty without a word is told
     const { types, hints } = checkConfig(designOf([cask(), code(block)]));
     return [
       types.get(entity('cask')),
-      hints.filter(
-        ({ kind, story }) => kind === 'fillIn' && story.includes('“Wood”'),
-      ).length,
+      hints
+        .filter(
+          ({ kind, story }) => kind === 'fillIn' && story.includes('“Wood”'),
+        )
+        .map(({ subject }) => subject),
     ];
   };
   const held = program('a', [WOOD], GRADE, ['low']);
-  assert.deepEqual(unmarked(held), ['holds', 0]);
-  // Asked for only while another box is empty: no form can mark it always.
+  assert.deepEqual(unmarked(held), ['holds', []]);
+  // Only creation can run this default. Editing a blank Grade never does.
   ((held.uses as Row[])[0]!.sets as Row[])[0]!.when = 'whenEmpty';
-  assert.deepEqual(unmarked(held), ['holds', 2]);
+  assert.deepEqual(unmarked(held), ['holds', [operation('cask_create')]]);
   // And of one that states nothing it is not known what it does.
   assert.equal(unmarked(program('a', [WOOD], GRADE, null))[0], 'notKnown');
 });
@@ -681,11 +683,12 @@ test('an answer that a day of the calendar ends is stated as just that, and neve
     assert.equal(workflowStatesProblem(mixed, call), null);
 });
 
-test('the check reads what a workflow states that it fills in', () => {
-  const withRun = (states?: unknown) => {
+test('the check reads what a workflow states that it fills in', async () => {
+  const withRun = (states?: { waits: unknown[] }, block?: Row) => {
     const design = designOf([
       cask({ label: 'Cooper', type: 'text', required: true }),
       type('Order'),
+      ...(block ? [code(block)] : []),
     ]);
     design.workflows = [
       {
@@ -701,9 +704,25 @@ test('the check reads what a workflow states that it fills in', () => {
         },
       },
     ];
-    return checkConfig(design).findings.filter(
+    const findings = checkConfig(design).findings.filter(
       ({ subject }) => subject === 'makes-casks',
     );
+    // The values and choices in the body remain unknown, even after the
+    // workflow states every box. Check that separately from each operation.
+    const body = findings.filter(({ block }) => block === 'workflow run');
+    assert.deepEqual(
+      body.map(({ answer }) => answer),
+      ['notKnown'],
+    );
+    if (states) {
+      assert.match(body[0]!.story, /which values it puts into a new record/u);
+      assert.doesNotMatch(body[0]!.story, /in no declaration/u);
+      assert.equal(
+        body[0]!.story.includes('business calendar'),
+        states.waits.length > 0,
+      );
+    } else assert.match(body[0]!.story, /in no declaration/u);
+    return findings.filter(({ block }) => block !== 'workflow run');
   };
   const name = field('cask_name');
   const cooper = field('cask_cooper');
@@ -716,8 +735,49 @@ test('the check reads what a workflow states that it fills in', () => {
     /What it puts in stands in its own code/u,
   );
   assert.deepEqual(withRun(fills([name, cooper])), []);
+  assert.deepEqual(
+    withRun({ ...fills([name, cooper]), waits: [{ for: 'day' }] }),
+    [],
+  );
   const [never] = withRun(fills([name]));
   assert.equal(never?.answer, 'doesNotHold');
   assert.match(never.story, /needs “Cooper”, and states that it never fills/u);
   assert.equal(withRun(fills([name], [cooper]))[0]?.answer, 'notKnown');
+
+  // This program reads Wood only to supply a missing Grade. Ask the same
+  // save that a workflow uses, with and without the stated Grade.
+  const block = program('default', [WOOD], GRADE, ['low']);
+  ((block.uses as Row[])[0]!.sets as Row[])[0]!.when = 'whenEmpty';
+  const bound = logicBlocksUsedOn(
+    designOf([cask(), code(block)]) as never,
+    entity('cask'),
+  );
+  const save = (submitted: Row) =>
+    applyLogicBlockUses({
+      bound,
+      create: true,
+      submitted,
+      prior: null,
+      values: submitted,
+      hasColumn: () => true,
+      targetProblem: () => null,
+      evaluate: async () =>
+        assert.fail('the default should be skipped or missing its input'),
+    });
+  assert.deepEqual(await save({ [GRADE]: 'given' }), {});
+  await assert.rejects(save({}), /Wood/u);
+  assert.deepEqual(
+    withRun(fills([name, cooper, GRADE]), block),
+    [],
+    'a supplied grade was said to need the default',
+  );
+  const [possible] = withRun(fills([name, cooper], [GRADE]), block);
+  assert.equal(possible?.answer, 'notKnown');
+  assert.match(possible.story, /may need “Wood”/u);
+  const [required] = withRun(fills([name, cooper]), block);
+  assert.equal(required?.answer, 'doesNotHold');
+  assert.match(required.story, /needs “Wood”/u);
+  const [independent] = withRun(fills([name, GRADE]), block);
+  assert.equal(independent?.answer, 'doesNotHold');
+  assert.match(independent.story, /needs “Cooper”/u);
 });

@@ -1346,8 +1346,8 @@ const noBox = (design: unknown, type: string, fieldId: string) => {
  * do by itself, and what of an act it puts before a person. What it asks when it
  * starts is asked of the record that starts it (`Runs.needs`); one that a clock or
  * an email starts has none, so an act of its own stands for that, and so does one
- * for each yes that it asks for. What its own code puts in, reads and waits for stands in no
- * declaration, and is “not known”.
+ * for each yes that it asks for. The workflow may state its fields and waits.
+ * The values and the path its code takes on each run remain unknown.
  *
  * `G` is `packages/postgres-provider/src/workflow-gateway.ts`, `R` is
  * `packages/canonical-model/src/workflow-rests.ts`.
@@ -1363,6 +1363,10 @@ function statedWorkflow(
   const trigger = triggerOf(one);
   const type = startsOn(trigger);
   const grants = one.grants as Json;
+  const declared = grants.states !== undefined;
+  const calendarWait = rows(grants.states, 'waits').some(
+    (wait) => wait.for === 'day' || wait.untilDay === true,
+  );
   const does = ids(grants.operations);
   /** Workflows that make a record which may start this one, by a value of it;
    * the check follows only those that start with the record or its stage. */
@@ -1529,6 +1533,30 @@ function statedWorkflow(
       return op && (target((op.effect as Json).entity) || undefined);
     }),
   ].filter((id): id is string => id !== undefined);
+  const questions = [
+    ...(does.length
+      ? [
+          declared
+            ? 'which values it puts into a new record'
+            : 'what it puts into a new record, which has to have every must of it and pass its checks',
+          'whether it asks for a yes first, which only somebody who approves releases can give',
+        ]
+      : []),
+    ...(ids(grants.queries).length || grants.reads
+      ? [
+          'what it reads, which the workflow and whoever approved it have to be allowed',
+        ]
+      : []),
+    ...(proposes.length ? ['on which record it proposes something'] : []),
+    ...(again.length
+      ? [
+          `whether what ${again.map((other) => `“${String(other.workflowId)}”`).join(' and ')} makes starts it again`,
+        ]
+      : []),
+  ];
+  const why = declared
+    ? `The workflow “${workflowId}” states which boxes it fills in and what it may wait for. Its code still decides ${questions.length ? `${questions.join(', ')}, and ` : ''}which steps it takes on each run.`
+    : `What the workflow “${workflowId}” does stands in its own code and in no declaration: ${[...questions, 'for what it waits: for a day it needs the business calendar of the company, and stops without one'].join('; ')}.`;
   return {
     acts: [...acts, ...said],
     starts: onRecord ? needs : [],
@@ -1548,26 +1576,9 @@ function statedWorkflow(
         block: 'workflow run',
         subject: workflowId,
         ...(types.length ? { entityIds: [...new Set(types)] } : {}),
-        why: `What the workflow “${workflowId}” does stands in its own code and in no declaration: ${[
-          ...(does.length
-            ? [
-                'what it puts into a new record, which has to have every must of it and pass its checks',
-                'whether it asks for a yes first, which only somebody who approves releases can give',
-              ]
-            : []),
-          ...(ids(grants.queries).length || grants.reads
-            ? [
-                'what it reads, which the workflow and whoever approved it have to be allowed',
-              ]
-            : []),
-          ...(proposes.length ? ['on which record it proposes something'] : []),
-          ...(again.length
-            ? [
-                `whether what ${again.map((other) => `“${String(other.workflowId)}”`).join(' and ')} makes starts it again`,
-              ]
-            : []),
-          'for what it waits: for a day it needs the business calendar of the company, and stops without one',
-        ].join('; ')}.`,
+        why: calendarWait
+          ? `${why} A wait for a day needs the company’s business calendar and stops without one.`
+          : why,
       },
     ],
   };
@@ -1600,7 +1611,8 @@ registerConfigBlock({
     takenOff: { by: ['saveWorkflow'] },
   },
   reads: {
-    workflows: `workflowId grants(operations proposes queries reads)
+    workflows: `workflowId grants(operations proposes queries reads
+        states(waits(for=answer|day|record|time untilDay)))
       trigger:recordCreated(recordTypeId)
       trigger:recordTransitioned(recordTypeId toStateId fromStateId)
       trigger:conditionOnRecord(recordTypeId)

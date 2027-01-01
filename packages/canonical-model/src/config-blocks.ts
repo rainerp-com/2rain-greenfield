@@ -2713,7 +2713,12 @@ registerConfigBlock({
                   { kind: 'filled', value: String(input.fieldId) },
                   `Make “${fieldLabel(design, String(input.fieldId))}” a must on the form, or let “${String(block.label)}” work without it.`,
                 ),
-                ...(spare ? { sometimes: true as const } : {}),
+                ...(spare && {
+                  sometimes: true as const,
+                  whenAnyBlank: rows(use, 'sets').map((set) =>
+                    String(set.fieldId),
+                  ),
+                }),
               },
             });
         }
