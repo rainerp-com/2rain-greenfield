@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "packet": "WIRE-1",
+  "entries": [
+    {
+      "name": "wire-same-code-other-box",
+      "claim": "A refusal code for one value cannot cover another.",
+      "file": "packages/canonical-model/src/act-behavior.ts",
+      "original": "expected?.value !== observed.value || expected.code !== observed.code",
+      "replacement": "expected?.code !== observed.code",
+      "test": {
+        "files": ["test/unit/act-behavior.test.ts"],
+        "namePattern": "a press has to agree with this choice, this box and this refusal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/act-behavior.test.ts",
+          "name": "a press has to agree with this choice, this box and this refusal",
+          "expected": "the same refusal was accepted for a different box"
+        }
+      ]
+    },
+    {
+      "name": "wire-missing-declaration",
+      "claim": "The selected action must declare the exact missing answer even when several answers share a refusal.",
+      "file": "packages/canonical-model/src/config-blocks-books.ts",
+      "original": "needs: button.asks\n    .filter(({ optional }) => !optional)",
+      "replacement": "needs: button.asks\n    .filter(({ optional }) => !optional).slice(1)",
+      "test": {
+        "files": ["test/postgres/wire-act.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/wire-act.proof.ts",
+          "name": "the gateway asks for setup and each missing answer on the selected action",
+          "expected": "refused ledger_account_put code without a matching declaration"
+        }
+      ]
+    }
+  ]
+}
