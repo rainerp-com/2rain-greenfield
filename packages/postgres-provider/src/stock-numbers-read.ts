@@ -378,13 +378,22 @@ function onePageNumbers(
      * began to follow their item as it does now. */
     async backAs(
       view: RequestRuntimeView,
-      where: { readonly company: string; readonly lineIds: readonly string[] },
+      where: {
+        readonly company: string;
+        readonly slip: { readonly entityId: string; readonly recordId: string };
+        readonly lineIds: readonly string[];
+      },
     ): Promise<ReadonlyMap<string, 'batch' | 'unit'>> {
       const storage = await storageOf(pool, view);
       const found = new Map<string, 'batch' | 'unit'>();
       if (!where.lineIds.length || !numbersKnown(storage)) return found;
       return moduleRead(pool, view, async (client) => {
-        const moved = await linesMoved(client, where.company, where.lineIds);
+        const moved = await linesMoved(
+          client,
+          where.company,
+          where.slip,
+          where.lineIds,
+        );
         const followed = await itemFollowed(
           client,
           storage,

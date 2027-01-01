@@ -1117,7 +1117,7 @@ function resolveDraft(
 
 interface ReturnedLine {
   /** PARTS-2: the number it comes in under, where it left under another answer. */
-  readonly comesAs?: string;
+  readonly comesAs?: { readonly number: string; readonly lineEntityId: string };
   readonly id: string;
   readonly number: string;
   readonly unit: string;
@@ -1213,6 +1213,7 @@ async function returnedLines(
     ? await linesMoved(
         client,
         company,
+        { entityId: slip.entityId, recordId: original },
         changed.map((row) => row.id),
       )
     : new Map<string, never>();
@@ -1228,7 +1229,8 @@ async function returnedLines(
         : refuse(
             `Line ${row.number}: its item is not followed by number any more, so it comes back without one. Leave the number empty.`,
           );
-    if (given !== null) return { comesAs: given };
+    if (given !== null)
+      return { comesAs: { number: given, lineEntityId: slipLineEntityId } };
     return refuse(
       mode === 'unit'
         ? `Line ${row.number} went out before its item was followed by serial number. Give the number of the piece that comes back.`
@@ -1452,8 +1454,15 @@ async function draftPutBack(
       );
       if (part.comesAs !== undefined)
         await client.query(
-          'SELECT north_star_internal.stock_back_number_set($1,$2,$3,$4)',
-          [company, slipId, part.id, part.comesAs],
+          'SELECT north_star_internal.stock_back_number_set($1,$2,$3,$4,$5,$6)',
+          [
+            company,
+            back.entityId,
+            slipId,
+            part.comesAs.lineEntityId,
+            part.id,
+            part.comesAs.number,
+          ],
         );
     }
     await recordCreations(client, line, company, made);

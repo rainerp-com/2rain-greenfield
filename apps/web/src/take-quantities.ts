@@ -190,6 +190,7 @@ export async function offerTakeQuantities(
         slip.status === 'ready' &&
         (await stockNumbers?.backAs?.(view as never, {
           company,
+          slip: record,
           lineIds: slip.lines
             .filter((line) => decimalUnits(line.stillOut) > 0n)
             .map((line) => line.lineId),

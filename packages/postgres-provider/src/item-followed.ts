@@ -215,6 +215,7 @@ export function numberBack(
 export async function linesMoved(
   client: Pick<PoolClient, 'query'>,
   company: string,
+  slip: { readonly entityId: string; readonly recordId: string },
   lines: readonly string[],
 ): Promise<
   ReadonlyMap<string, { readonly at: string; readonly item: string }>
@@ -225,8 +226,8 @@ export async function linesMoved(
     at: string;
   }>(
     `SELECT line::text, item::text, to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
-       FROM north_star_internal.stock_lines_moved($1::uuid, $2::uuid[])`,
-    [company, lines],
+       FROM north_star_internal.stock_lines_moved($1::uuid, $2::text, $3::uuid, $4::uuid[])`,
+    [company, slip.entityId, slip.recordId, lines],
   );
   return new Map(rows.map(({ line, ...moved }) => [line, moved]));
 }

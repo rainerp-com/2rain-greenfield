@@ -60,7 +60,11 @@ export interface StockNumbersGateway {
    * followed their item as it does now, and how it does: they need a number. */
   readonly backAs?: (
     view: never,
-    where: { readonly company: string; readonly lineIds: readonly string[] },
+    where: {
+      readonly company: string;
+      readonly slip: { readonly entityId: string; readonly recordId: string };
+      readonly lineIds: readonly string[];
+    },
   ) => Promise<ReadonlyMap<string, 'batch' | 'unit'>>;
   /** Of the numbers typed for an item that comes in, those there already. */
   readonly inStock?: (

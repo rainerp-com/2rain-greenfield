@@ -5,7 +5,9 @@
  * record type is one that an owner built; the parts are made up.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { escapeIdentifier, type Pool } from 'pg';
 
 import {
   offerTakeQuantities,
@@ -14,7 +16,18 @@ import {
 } from '../../apps/web/src/take-quantities.js';
 import type { SurfaceComposition } from '../../packages/canonical-model/src/index.js';
 import { slipStockPositionRead } from '../../packages/postgres-provider/src/line-stock-position-read.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  documentStockBinding,
+  readDocumentStock,
+} from '../../packages/postgres-provider/src/document-stock.js';
+import { linesMoved } from '../../packages/postgres-provider/src/item-followed.js';
+import { storageOf } from '../../packages/postgres-provider/src/release-payload.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   adjusted,
@@ -28,6 +41,7 @@ import {
   NS,
   prepareLineStockWorld,
   SLIP,
+  SLIP_LINES,
   TAKE,
 } from '../helpers/line-stock-world.js';
 import {
@@ -188,8 +202,12 @@ test(
             await said(putBack(before, '1')),
             /went out before its item was followed by batch.*Batch not known/u,
           );
-          await confirmBack(
-            w.succeeded(await putBack(before, '1', 'L-1')).recordId,
+          const firstBack = w.succeeded(
+            await putBack(before, '1', 'L-1'),
+          ).recordId;
+          await confirmBack(firstBack);
+          await w.app.runtime.entry.run(MANAGER, (view) =>
+            sameIds(pool, view, before, firstBack, wax),
           );
           await confirmBack(
             w.succeeded(await putBack(before, '2', 'Batch not known')).recordId,
@@ -264,3 +282,140 @@ test(
       LINEAGE_INSTALL_VOLUME,
     ),
 );
+
+/** In a rolled-back fixture two document types use the same IDs, and a second
+ * company has the same movement IDs with a different time and number. */
+async function sameIds(
+  pool: Pool,
+  view: RequestRuntimeView,
+  before: { slip: string; line: string },
+  firstBack: string,
+  wax: string,
+) {
+  const ctx = trustedContextForRequestRuntimeView(view);
+  const storage = await storageOf(pool, view);
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (op) =>
+      op.operationId ===
+      `${NS}operation.custom_repair_order_lines_stock_return_put_back`,
+  )!;
+  assert.ok('documentPosting' in operation);
+  const binding = documentStockBinding(storage, operation);
+  const { movement, number } = binding.movementNumber!;
+  const other = randomUUID();
+  const later = '2099-12-31T10:00:00Z';
+  const answer = binding.header.entityId;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+      [ctx.tenantId, ctx.environmentId, ctx.principalId],
+    );
+    const moved = (entityId: string, recordId = before.slip) =>
+      linesMoved(client, COMPANY, { entityId, recordId }, [before.line]);
+    assert.equal((await moved(SLIP)).get(before.line)?.item, wax);
+    assert.equal(
+      (await moved('other:entity.slip')).size,
+      0,
+      'a line from another slip type was returned',
+    );
+    assert.equal(
+      (await moved(SLIP, randomUUID())).size,
+      0,
+      'a line from another slip was returned',
+    );
+
+    // As in the stock history tests, copy just the stored rows that the
+    // reader asks about. Restore the triggers before exercising the reader.
+    const copy = async (table: string, match: string, changes: object) => {
+      const { rows } = await client.query<{ names: string }>(
+        "SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS names FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' AND attidentity=''",
+        [table],
+      );
+      const { names } = rows[0]!;
+      return (
+        await client.query(
+          `INSERT INTO ${table}(${names}) SELECT ${names} FROM (
+          SELECT (jsonb_populate_record(o,$1::jsonb)).* FROM ${table} o WHERE ${match}) copies`,
+          [JSON.stringify(changes), COMPANY, before.slip, firstBack],
+        )
+      ).rowCount;
+    };
+    await client.query("SET LOCAL session_replication_role='replica'");
+    assert.equal(
+      await copy(
+        `north_star_module.${escapeIdentifier(movement.physicalTableName)}`,
+        'o.legal_entity_id=$2 AND o.record_id IN (SELECT movement_id FROM platform.inventory_movement_facts WHERE company_id=$2 AND source_record_id IN ($3,$4))',
+        {
+          legal_entity_id: randomUUID(),
+          [number]: 'ANOTHER',
+          [movement.factStorage!.fieldColumns.recordedAt]: later,
+        },
+      ),
+      2,
+    );
+    assert.equal(
+      await copy(
+        'platform.inventory_movement_facts',
+        'o.company_id=$2 AND o.source_record_id=$3 AND o.source_record_id<>$4',
+        {
+          movement_id: randomUUID(),
+          transaction_id: randomUUID(),
+          source_entity_id: 'other:entity.slip',
+          source_line_entity_id: 'other:entity.line',
+          item_id: other,
+          recorded_at: later,
+        },
+      ),
+      1,
+    );
+    await client.query("SET LOCAL session_replication_role='origin'");
+    await client.query('SET LOCAL ROLE north_star_module_runtime');
+    assert.equal(
+      (await moved('other:entity.slip')).get(before.line)?.item,
+      other,
+    );
+    assert.equal((await moved(SLIP)).get(before.line)?.item, wax);
+    const given = async (header: string, line: string) =>
+      (
+        await client.query<{ number: string; movement: string | null }>(
+          'SELECT number,movement FROM north_star_internal.stock_back_numbers($1,$2,$3,$4)',
+          [COMPANY, header, firstBack, line],
+        )
+      ).rows;
+    for (const [header, line] of [
+      ['other:entity.return', SLIP_LINES],
+      [answer, 'other:entity.line'],
+    ] as const) {
+      await client.query(
+        'SELECT north_star_internal.stock_back_number_set($1,$2,$3,$4,$5,$6)',
+        [COMPANY, header, firstBack, line, before.line, 'ANOTHER'],
+      );
+      assert.deepEqual(await given(header, line), [
+        { number: 'ANOTHER', movement: null },
+      ]);
+    }
+    const own = await given(answer, SLIP_LINES);
+    assert.equal(own.length, 1);
+    assert.ok(own[0]!.movement);
+    assert.equal(own[0]!.number, 'L-1');
+    const image = await readDocumentStock(
+      client,
+      ctx,
+      binding,
+      COMPANY,
+      firstBack,
+      false,
+    );
+    assert.deepEqual(
+      image.lines.map((l) => [l.id, l.trackingNumber]),
+      [[before.line, 'L-1']],
+    );
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}

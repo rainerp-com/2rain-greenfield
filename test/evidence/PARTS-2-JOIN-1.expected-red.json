@@ -3,6 +3,23 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-return-slip-type",
+      "claim": "The same line ID on a different slip type cannot supply a different item or time for a return.",
+      "file": "db/migrations/0515_item_followed.sql",
+      "original": "AND m.source_entity_id=slip_type AND m.source_record_id=slip",
+      "replacement": "AND m.source_record_id=slip",
+      "test": {
+        "files": ["test/postgres/item-followed-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-back.test.ts",
+          "name": "PARTS-2-FOLLOWED: a return across a start names a number, across an end it has none",
+          "expected": "a line from another slip type was returned"
+        }
+      ]
+    },
+    {
       "name": "p2j-word-in-one-company",
       "claim": "A query selecting several companies discloses and compares only fields available in all of them.",
       "file": "packages/runtime/src/part-reads.ts",

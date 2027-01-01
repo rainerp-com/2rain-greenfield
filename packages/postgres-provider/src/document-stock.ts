@@ -417,10 +417,11 @@ async function underItsNumber<
     moved: string | null;
   }>(
     `SELECT s.line::text, s.number, m.${q(kept.number)} AS moved
-       FROM north_star_internal.stock_back_numbers($1::uuid, $2::uuid) s
+       FROM north_star_internal.stock_back_numbers($1::uuid, $2::text, $3::uuid, $4::text) s
        LEFT JOIN ${table(kept.movement)} m
-         ON (m.tenant_id,m.environment_id,m.record_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),s.movement)`,
-    [company, record],
+         ON (m.tenant_id,m.environment_id,m.${q(kept.movement.legalEntity!.column)},m.record_id)=
+            (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),$1,s.movement)`,
+    [company, b.header.entityId, record, b.line.entityId],
   );
   const given = new Map(said.map((one) => [one.line, one]));
   return rows.map((row) => {
@@ -549,7 +550,7 @@ export async function readDocumentStock(
       AND h.archived_at IS NULL AND h.${q(original.state)}=$6
     LEFT JOIN ${table(b.line)} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.record_id)=(h.tenant_id,h.environment_id,h.legal_entity_id,f.source_line_id)
       AND f.source_line_entity_id=$7
-    ${b.movementNumber ? `LEFT JOIN ${table(b.movementNumber.movement)} m ON (m.tenant_id,m.environment_id,m.record_id)=(h.tenant_id,h.environment_id,f.movement_id)` : ''}
+    ${b.movementNumber ? `LEFT JOIN ${table(b.movementNumber.movement)} m ON (m.tenant_id,m.environment_id,m.${q(b.movementNumber.movement.legalEntity!.column)},m.record_id)=(h.tenant_id,h.environment_id,h.legal_entity_id,f.movement_id)` : ''}
     ${named}
     ${targetJoin(b.item.target, 'i', 'f.item_id', true)}
     ${targetJoin(b.location.target, 'p', named ? 'coalesce(named.place,f.location_id)' : 'f.location_id', true)}
