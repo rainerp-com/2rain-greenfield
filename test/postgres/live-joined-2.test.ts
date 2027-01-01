@@ -1,4 +1,4 @@
-// postgres-suite: postgres-965 (estimate 200 s)
+// postgres-suite: postgres-966 (estimate 300 s)
 /** CHANGE-JOIN-1: snell, trosk and fresk of the twelve chains (`live-joined-chains`). */
 import test from 'node:test';
 
