@@ -68,7 +68,12 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       kind: 'addDerivedValue',
       schemaVersion: 'v6',
       entity: type(orders),
-      value: { kind: 'createOnly', fieldId: field(orders, 'Currency') },
+      value: {
+        kind: 'createOnly',
+        fieldId: field(orders, 'Currency'),
+        // COPY-LEFT-1: a company that has records takes the step as well.
+        savedRecords: 'keep',
+      },
     },
   } as const;
   const paper = <const T extends object>(

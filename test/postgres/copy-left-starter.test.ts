@@ -2,8 +2,9 @@
 /**
  * COPY-LEFT-1 on PostgreSQL: ways of working of the starter that a company
  * takes later, when it has orders and arrivals already. "The bill comes first"
- * brings no value that is worked out and written, "Billed and open" brings
- * totals: both go live over the records that are there.
+ * brings no value that is worked out and written; "List price" and "Billed and
+ * open" bring a starting price, totals and a currency that stays. All go live
+ * over the records that are there.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -37,13 +38,13 @@ test(
       'copy-left-starter',
       async ({ connection }) => {
         const shop = company(SHOP);
-        const take = (id: string) => {
-          const set = shop.draft([
-            {
+        const take = (...ids: readonly string[]) => {
+          const set = shop.draft(
+            ids.map((id) => ({
               step: id,
               ...starterNames(SHOP.steps.find((one) => one.id === id)!),
-            },
-          ]);
+            })),
+          );
           assert.ok('change' in set, JSON.stringify(set));
           shop.put(set.change);
           return set.change;
@@ -108,9 +109,12 @@ test(
               { name: 'First order', currency: 'CAD' },
               { location, customer: party },
             );
-            for (const id of ['bill-first', 'billed-and-open']) {
+            for (const ids of [
+              ['bill-first'],
+              ['list-price', 'billed-and-open'],
+            ]) {
               const drafted = await opened.service.draft(
-                take(id),
+                take(...ids),
                 'visualBuilder',
               );
               assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));

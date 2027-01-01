@@ -22,7 +22,7 @@ Branch `packet/COPY-LEFT-1`, on `packet/BATCH-307` 67912e75b1. No migration, tab
    - `seesWhatIsLeft` reads one line as the person before anything is said. Withheld, or over the person's own records alone: refused.
 2. **Stage and button.** Readers of the live design carry the field that a stage is kept in. `extendLifecycle` left it there with the old stages, and the button's check then met two versions of it. It is taken out when a stage is added and made anew, as `put-away.ts` does.
 3. **Totals on records.** ADR-0094 refused every change of a total while records exist. No record holds a total that is worked out at the look, so nothing can be stale. Refused as before where a value written at saving reads it, through any number of figures (`heldByARecord`). Amendment in the ADR.
-   - The handoff's suspicion about "The bill comes first" is not so: it adds no worked-out value. "Billed and open" was the one that failed, and goes live now. "List price" writes a price at saving and is refused at the draft.
+   - The handoff's suspicion about "The bill comes first" is not so: it adds no worked-out value, and goes live over arrivals. "List price" and "Billed and open" failed in a company with orders: for the totals, and because both fix the currency of an order when it is made. They say now that saved records keep theirs, so all three go live.
 
 ## Critical, for the read
 Quantities into stock papers (1); which changes may go live over records (`derived-value-admission.ts`, asked by approval and by the swap) (3); what a refusal tells (1).
