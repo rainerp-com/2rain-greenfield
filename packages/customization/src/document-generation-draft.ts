@@ -22,7 +22,7 @@ import {
 import { DOCGEN_MORE_LISTS } from '../../canonical-model/src/document-generation-schema.js';
 import {
   shortfallLink,
-  shortfallTotalProblem,
+  shortfallTotalChecker,
   workedOutTotals,
 } from '../../canonical-model/src/shortfall-total.js';
 import { noteUnreadOffer } from './unread-offers.js';
@@ -327,6 +327,7 @@ export function documentGenerationTargets(
     return [];
   }
   if (def.languageVersion !== 'v6') return [];
+  const problemFor = shortfallTotalChecker(def);
   const entities = new Map(
     rows(source, 'entities').map((e) => [String(e.entityId), e]),
   );
@@ -548,7 +549,7 @@ export function documentGenerationTargets(
           ? figures
               .filter(
                 ({ fieldId }) =>
-                  shortfallTotalProblem(def, fromLines, fieldId, {
+                  problemFor(fromLines, fieldId, {
                     label: c.toLabel,
                     fieldType: field.fieldType,
                   }) === null,

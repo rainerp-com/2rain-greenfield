@@ -1,6 +1,6 @@
 # COPY-LEFT-1 copies the remaining quantity into a new draft
 
-Status: READY FOR JOIN
+Status: BUILT. Further read of the unit repair follows.
 CI tier: pull request
 - A button creates a record with the amount each line still needs. Order 20 and receive 12. If every new arrival counts immediately, the next draft receives 8. Press again and nothing is made.
 - The press reads a total of linked records or a figure made from totals. A missing value stops the press. Someone who cannot see everything the figure counts gets no number, line reference or hint that the value is missing.
@@ -58,3 +58,10 @@ CI tier: pull request
   {"path": "packages/postgres-provider/src/derived-value-admission.ts", "name": "heldByARecord"}
  ]}
 ```
+
+## Units of a calculated result
+
+For 20 kg ordered and 12 received, the fraction received is 0.60. It cannot
+be subtracted from 20 kg. Both the form and the change check the unit the
+compiler gives the whole calculation. A count has no unit either. The example
+failed before the repair. All five copy cases passed with it in place.
