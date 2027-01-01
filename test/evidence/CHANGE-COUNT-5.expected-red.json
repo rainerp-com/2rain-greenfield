@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "CHANGE-COUNT-5",
+  "entries": [
+    {
+      "name": "change-reserved-owner",
+      "claim": "A record and line with the same IDs in another type do not inherit the original hold.",
+      "file": "db/migrations/0519_change_reserved_work.sql",
+      "original": "count(*) FILTER (WHERE w.record_type=$7)",
+      "replacement": "count(*)",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "a live hold needs its own typed move, line and balance",
+          "expected": "a different record type inherited the hold"
+        }
+      ]
+    },
+    {
+      "name": "change-reserved-move",
+      "claim": "A live reservation must still name the record which placed it.",
+      "file": "db/migrations/0519_change_reserved_work.sql",
+      "original": "AND d.record_id=a.held AND d.invocation_outcome='SUCCEEDED'",
+      "replacement": "AND d.invocation_outcome='SUCCEEDED'",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "a live hold needs its own typed move, line and balance",
+          "expected": "a different holder replaced the original move"
+        }
+      ]
+    },
+    {
+      "name": "change-reserved-line",
+      "claim": "The line must still belong to the holder even when parts, place and quantity are identical.",
+      "file": "db/migrations/0519_change_reserved_work.sql",
+      "original": "AND l.%14$I=h.record_id",
+      "replacement": "AND l.%14$I IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "a live hold needs its own typed move, line and balance",
+          "expected": "a line from another record supplied a count"
+        }
+      ]
+    },
+    {
+      "name": "change-reserved-remaining",
+      "claim": "An active hold and the stored remaining quantity must agree exactly.",
+      "file": "db/migrations/0519_change_reserved_work.sql",
+      "original": "AND r.qty>0 AND r.qty=b.remaining AND r.unit=b.unit",
+      "replacement": "AND r.qty>0 AND b.remaining>0 AND r.unit=b.unit",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "a live hold needs its own typed move, line and balance",
+          "expected": "a hold with a different remaining quantity supplied a count"
+        }
+      ]
+    },
+    {
+      "name": "change-reserved-released",
+      "claim": "The company's posted slip closes its released hold.",
+      "file": "db/migrations/0519_change_reserved_work.sql",
+      "original": "AND (r.state IS DISTINCT FROM $5 OR b.remaining IS DISTINCT FROM 0)",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "the slip takes what the hold kept, and the kernel confirms it",
+          "expected": "a released hold still counted after the take"
+        }
+      ]
+    },
+    {
+      "name": "change-reserved-company",
+      "claim": "A company with no live holds has its own zero even when a different company holds the same item.",
+      "file": "db/migrations/0519_change_reserved_work.sql",
+      "original": "WHERE (r.tenant_id,r.environment_id,r.legal_entity_id)=($1,$2,$3)",
+      "replacement": "WHERE (r.tenant_id,r.environment_id)=($1,$2)",
+      "test": {
+        "files": ["test/postgres/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "another company's order cannot hold this company's stock at the same place",
+          "expected": "a different company inherited the hold"
+        }
+      ]
+    }
+  ]
+}

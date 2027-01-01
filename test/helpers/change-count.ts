@@ -174,21 +174,26 @@ export async function stockCount(
     line: string;
     take: string;
   },
+  what: 'taken' | 'reserved' = 'taken',
 ) {
+  const reader =
+    what === 'taken'
+      ? 'north_star_internal.change_stock_work'
+      : 'north_star_internal.change_reserved_work';
   await withoutGrants(
     pool,
-    'north_star_internal.change_stock_work(uuid,uuid,uuid,uuid,bigint,text,text,text,text)',
+    `${reader}(uuid,uuid,uuid,uuid,bigint,text,text,text,text)`,
   );
   const current = await livePointer(pool, scope);
   const count = async (
     overrides: Partial<typeof scope & typeof current & { what: string }> = {},
     client: Pick<Pool, 'query'> = pool,
   ) => {
-    const q = { what: 'taken', ...scope, ...current, ...overrides };
+    const q = { what, ...scope, ...current, ...overrides };
     const {
       rows: [result],
     } = await client.query<{ many: string | null }>(
-      'SELECT north_star_internal.change_stock_work($1,$2,$3,$4,$5,$6,$7,$8,$9)::text AS many',
+      `SELECT ${reader}($1,$2,$3,$4,$5,$6,$7,$8,$9)::text AS many`,
       [
         q.tenant,
         q.environment,
@@ -212,7 +217,7 @@ export async function stockCount(
     { entity: scope.line },
     { line: scope.entity },
     { take: '' },
-    { what: 'reserved' },
+    { what: what === 'taken' ? 'reserved' : 'taken' },
   ])
     assert.equal(
       await count(wrong),

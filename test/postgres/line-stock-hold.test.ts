@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
+import { stockCount } from '../helpers/change-count.js';
 import { ent, fld, rel } from '../helpers/line-stock-fixture.js';
 import { prepareLineStockWorld } from '../helpers/line-stock-world.js';
 import {
@@ -213,8 +214,9 @@ test(
             name: string,
             qty: string,
             company: string = COMPANY,
+            ids?: { recordId: string; lineId: string },
           ) => {
-            const recordId = randomUUID();
+            const recordId = ids?.recordId ?? randomUUID();
             w.succeeded(
               await w.world.invoke('custom_customer_order_create', {
                 recordId,
@@ -223,7 +225,7 @@ test(
                 relations: {},
               }),
             );
-            const lineId = randomUUID();
+            const lineId = ids?.lineId ?? randomUUID();
             w.succeeded(
               await w.world.invoke('custom_customer_order_lines_create', {
                 recordId: lineId,
@@ -249,6 +251,31 @@ test(
             { description: 'Labour', qty: '1.5', item: w.labour },
             { description: 'Shop supplies', qty: '1' },
           ]);
+          // Both the record and its first line have namesakes with the
+          // same item and place. Only the job goes through a holding move.
+          await customer('CO-TWIN', '6', COMPANY, {
+            recordId: job.recordId,
+            lineId: job.lineIds[0]!,
+          });
+          const scope = {
+            tenant: w.app.runtime.identity.tenantId,
+            environment: w.app.runtime.identity.environmentId,
+            company: COMPANY,
+          };
+          const reserved = (local: string) =>
+            stockCount(
+              pool,
+              {
+                ...scope,
+                entity: ent(local),
+                line: ent(local + '_lines'),
+                take: op(local + '_lines_stock_draft_take'),
+              },
+              'reserved',
+            );
+          const jobs = await reserved('repair_order');
+          const orders = await reserved('customer_order');
+          const beforeMove = await jobs();
 
           await t.test(
             'the job holds its stocked line at the chosen step, never before, on the supplied reservation row',
@@ -287,6 +314,83 @@ test(
             },
           );
 
+          await t.test(
+            'a live hold needs its own typed move, line and balance',
+            async () => {
+              assert.equal(
+                beforeMove,
+                0n,
+                'an order with no hold already counted',
+              );
+              assert.equal(await jobs(), 1n, 'a live hold was missed');
+              assert.equal(
+                await orders(),
+                0n,
+                'a different record type inherited the hold',
+              );
+              const [placed] = await live(job.recordId);
+              assert.ok(placed);
+              const other = await w.order('JOB-2', [
+                { description: 'Hose', qty: '6', item: w.item },
+              ]);
+              // The second record has the same parts, place and quantity.
+              // Neither its line nor the pair may replace what held these.
+              const after = async (sql: string, values: string[] = []) => {
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  const changed = await client.query(sql, [
+                    scope.tenant,
+                    scope.environment,
+                    scope.company,
+                    placed.id,
+                    ...values,
+                  ]);
+                  assert.equal(changed.rowCount, 1);
+                  return await jobs({}, client);
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
+              };
+              const holder = w.column(RESERVATION, rf('held_for_record'));
+              const line = w.column(RESERVATION, rf('held_for_line'));
+              const key =
+                '(tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)';
+              assert.equal(
+                await after(
+                  `UPDATE ${w.table(RESERVATION)} SET ${holder}=$5,${line}=$6 WHERE ${key}`,
+                  [other.recordId, other.lineIds[0]!],
+                ),
+                null,
+                'a different holder replaced the original move',
+              );
+              assert.equal(
+                await after(
+                  `UPDATE ${w.table(RESERVATION)} SET ${line}=$5 WHERE ${key}`,
+                  [other.lineIds[0]!],
+                ),
+                null,
+                'a line from another record supplied a count',
+              );
+              const remaining = w.column(
+                BALANCE,
+                rf('balance_remaining_quantity'),
+              );
+              const reservation = w.relation(
+                NS + ':relation.reservation_balance_reservation',
+              );
+              assert.equal(
+                await after(
+                  `UPDATE ${w.table(BALANCE)} SET ${remaining}=3
+                   WHERE (tenant_id,environment_id,legal_entity_id,${reservation})=($1,$2,$3,$4)`,
+                ),
+                null,
+                'a hold with a different remaining quantity supplied a count',
+              );
+              assert.equal(await jobs(), 1n);
+            },
+          );
           const big = await customer('CO-1', '5');
           await t.test(
             'a customer order is not held at Quote, and cannot hold more than is free after the job',
@@ -387,6 +491,11 @@ test(
               w.succeeded(await w.post(await w.review(slip.id)));
               assert.deepEqual(await live(job.recordId), []);
               assert.equal(await w.onHand(), 4);
+              assert.equal(
+                await jobs(),
+                0n,
+                'a released hold still counted after the take',
+              );
             },
           );
 
@@ -417,6 +526,11 @@ test(
               assert.deepEqual(
                 (await live(mine.recordId)).map((h) => [h.company, h.quantity]),
                 [[COMPANY, '4']],
+              );
+              assert.equal(
+                await orders({ company: other }),
+                0n,
+                'a different company inherited the hold',
               );
             },
           );
