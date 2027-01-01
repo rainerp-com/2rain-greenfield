@@ -100,7 +100,12 @@ export async function creditBench(
   const credit = async (
     invoice: { id: string },
     taken: readonly (readonly [string, string])[],
-    extra: { party?: string; day?: string; currency?: string } = {},
+    extra: {
+      party?: string;
+      day?: string;
+      currency?: string;
+      recordId?: string;
+    } = {},
   ) => {
     const id = await b.create(
       CREDIT,
@@ -111,6 +116,7 @@ export async function creditBench(
         ...(extra.currency && { currency: extra.currency }),
       },
       { customer: extra.party ?? customer, invoice: invoice.id },
+      extra.recordId,
     );
     for (const [at, [billed, amount]] of taken.entries())
       await line(

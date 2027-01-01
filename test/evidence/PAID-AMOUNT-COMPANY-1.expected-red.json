@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "PAID-AMOUNT-COMPANY-1",
+  "entries": [
+    {
+      "name": "paid-company-child",
+      "claim": "Only a child of the job in its own company can lead to a paid bill.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "const scope = billedRowsIn(child, company, recordId);",
+      "replacement": "const scope = { where: HERE, values: [recordId] };",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a child from another company lent its payment"
+        }
+      ]
+    },
+    {
+      "name": "paid-company-use",
+      "claim": "An application cannot move its payment between companies.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "AND used.legal_entity_id=$2 AND EXISTS (SELECT 1 ${active})",
+      "replacement": "AND EXISTS (SELECT 1 ${active})",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a foreign application paid the bill"
+        }
+      ]
+    },
+    {
+      "name": "paid-company-source",
+      "claim": "The source of the payment belongs to the company of the bill.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "AND note.legal_entity_id=$2 AND note.archived_at IS NULL",
+      "replacement": "AND note.archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a payment in another company still counted"
+        }
+      ]
+    },
+    {
+      "name": "paid-company-removed",
+      "claim": "A payment must still be in use to count towards the job.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "AND note.legal_entity_id=$2 AND note.archived_at IS NULL",
+      "replacement": "AND note.legal_entity_id=$2",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a removed payment still counted"
+        }
+      ]
+    },
+    {
+      "name": "paid-company-supply",
+      "claim": "The bill has to belong to a supply of this company.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "WHERE s.legal_entity_id=$2 AND NOT s.released",
+      "replacement": "WHERE $2::uuid IS NOT NULL AND NOT s.released",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a supply in another company linked the bill"
+        }
+      ]
+    },
+    {
+      "name": "paid-company-line",
+      "claim": "A line of another company adds nothing to the payment of a job.",
+      "file": "packages/postgres-provider/src/paid-amount-fact.ts",
+      "original": "AND ${identifier(line.legalEntity.column)}=$2",
+      "replacement": "AND $2::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a foreign line increased the part of the payment still standing"
+        }
+      ]
+    },
+    {
+      "name": "paid-company-paper",
+      "claim": "A supply with two matching typed papers cannot establish what was paid.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "if (!issued && paper !== null) continue;",
+      "replacement": "if (!issued || !paper) continue;",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a credit and a bill with matching IDs were treated as one paper"
+        }
+      ]
+    }
+  ]
+}

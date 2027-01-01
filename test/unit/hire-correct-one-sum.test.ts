@@ -115,7 +115,12 @@ const standingIn = (w: World, earlier: boolean) => {
   return {
     ...addedUp(
       lines.map((l) => ({ ...l, cents: String(l.cents) })),
-      credits.map((c) => ({ ...c, cents: BigInt(c.cents) })),
+      credits.map((c) => ({
+        ...c,
+        entityId: 'credit',
+        recordId: c.number,
+        cents: BigInt(c.cents),
+      })),
       new Set(lines.filter((l) => 'charge' in l.by).map((l) => l.line)),
     ),
     loose: loose.map((c) => ({ ...c, cents: String(c.cents) })),

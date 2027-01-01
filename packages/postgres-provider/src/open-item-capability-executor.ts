@@ -8,6 +8,7 @@ import {
 import { assertRecordStateMove } from './record-state-move.js';
 import { createHash, randomUUID } from 'node:crypto';
 
+import { creditsBeforeBooks } from './billing-credited.js';
 import { absentColumns, cellsSql } from './absent-row.js';
 import type { PoolClient } from 'pg';
 
@@ -189,7 +190,7 @@ import {
   decimalUnits,
   unitsDecimal,
 } from '../../canonical-model/src/line-stock.js';
-import { invoiceTypesOf, recordNumbers } from './docgen-open-drafts.js';
+import { invoiceTypesOf, suppliedNumbers } from './docgen-open-drafts.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import {
   addsCostsToStock,
@@ -2954,61 +2955,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
   }
 
-  /**
-   * The credits already taken off an invoice, for a review whose plan does not
-   * list them because the books have not started. What limits a credit stays
-   * the database's own count (`open_item_invoice_credits`, 0241).
-   */
-  async #creditsOnInvoice(
-    client: PoolClient,
-    context: IssueReviewRequest['context'],
-    credits: NonNullable<OpenItemTypeBinding['credits']>,
-    company: string,
-    invoice: string,
-    own: string,
-  ): Promise<CountedCredit[]> {
-    const found = new Map<string, CountedCredit>();
-    const scope = [context.tenantId, context.environmentId, company, invoice];
-    type Taken = { record: string; amount: string };
-    for (const creditor of credits.creditors) {
-      const head = this.#storage.entity(creditor.entityId);
-      const line = this.#storage.entity(creditor.lines.entityId);
-      const { rows } = await client.query<Taken>(
-        `SELECT h.record_id::text AS record, sum(l.${this.#storage.column(line, creditor.lines.amountFieldId)})::text AS amount
-           FROM ${this.#storage.table(head)} h JOIN ${this.#storage.table(line)} l
-             ON (l.tenant_id,l.environment_id,l.${this.#storage.relation(line, creditor.lines.relationId)})
-               =(h.tenant_id,h.environment_id,h.record_id)
-          WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${this.#storage.company(head)}=$3
-            AND h.${this.#storage.relation(head, creditor.invoiceRelationId)}=$4 AND h.record_id<>$5
-            AND h.${this.#storage.column(head, creditor.stateFieldId)} = ANY($6)
-            AND h.archived_at IS NULL AND l.archived_at IS NULL GROUP BY 1 ORDER BY 1`,
-        [...scope, own, creditor.live],
-      );
-      for (const row of rows)
-        found.set(row.record, { entity: creditor.entityId, ...row });
-    }
-    const lined = new Set(found.keys());
-    for (const { application, credit } of credits.uses) {
-      const entity = this.#storage.entity(application.entityId);
-      const source = this.#storage.relation(
-        entity,
-        application.sourceRelationId,
-      );
-      const { rows } = await client.query<Taken>(
-        `SELECT ${source}::text AS record, sum(${this.#storage.column(entity, application.amountFieldId)})::text AS amount
-           FROM ${this.#storage.table(entity)}
-          WHERE tenant_id=$1 AND environment_id=$2 AND ${this.#storage.company(entity)}=$3
-            AND ${this.#storage.relation(entity, application.targetRelationId)}=$4
-            AND ${source}<>$5 AND archived_at IS NULL GROUP BY 1 ORDER BY 1`,
-        [...scope, own],
-      );
-      for (const row of rows)
-        if (!lined.has(row.record))
-          found.set(row.record, { entity: credit.entityId, ...row });
-    }
-    return [...found.values()];
-  }
-
   /** PART-FOR-JOB-1: a line whose goods cost its record at their take. */
   async #costedTwice(
     client: PoolClient,
@@ -3748,13 +3694,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   : creditFreesSentence(currency, plan.creditedClaims ?? []),
               used:
                 plan.otherCredits ??
-                (await this.#creditsOnInvoice(
+                (await creditsBeforeBooks(
                   client,
-                  context,
+                  this.#storage.target,
+                  {
+                    tenantId: context.tenantId,
+                    environmentId: context.environmentId,
+                    company: owner,
+                  },
                   credits,
-                  owner,
                   invoice,
-                  recordId,
+                  { entity: item.binding.entityId, record: recordId },
                 )),
               unused: await this.#unusedCredits(
                 client,
@@ -5788,8 +5738,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const records = rows.flatMap((row) => row.sources[0]?.recordId ?? []);
     const others = async () =>
       (
-        await client.query<{ record: string; item: string; issued: boolean }>(
-          `SELECT record_id::text AS record, item_id::text AS item, issued
+        await client.query<{
+          record: string;
+          id: string;
+          item: string;
+          issued: boolean;
+        }>(
+          `SELECT record_id::text AS record, line_id::text AS id, item_id::text AS item, issued
              FROM platform.open_item_billed_twice($1,$2::text[]) WHERE line_id <> ALL($3::uuid[])`,
           [company, records, rows.map((row) => row.line_id)],
         )
@@ -5805,26 +5760,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         [[tenantId, environmentId, record].join(':')],
       );
     const found = [];
-    for (const { record, item, issued } of await others()) {
-      if (!issued) continue;
+    const issued = (await others()).filter((one) => one.issued);
+    const papers = await suppliedNumbers(
+      client,
+      this.#storage.target,
+      invoiceTypesOf(request.view.projections.operation.payload, ''),
+      { ...request.context, company },
+      issued,
+    );
+    for (const { record, id } of issued) {
       const row = rows.find((one) => one.sources[0]?.recordId === record);
       if (!row) continue;
-      let bill: { bill: string; billType?: string } = { bill: 'another bill' };
-      for (const type of invoiceTypesOf(
-        request.view.projections.operation.payload,
-        '',
-      )) {
-        const number = (
-          await recordNumbers(
-            client,
-            this.#storage.target,
-            [type],
-            { ...request.context, company },
-            [item],
-          )
-        ).get(item);
-        if (number) bill = { bill: number, billType: type.item.entityId };
-      }
+      const paper = papers.get(id);
+      const bill = paper?.number
+        ? { bill: paper.number, billType: paper.entityId }
+        : { bill: 'another bill' };
       found.push({ row, bill });
     }
     return found;

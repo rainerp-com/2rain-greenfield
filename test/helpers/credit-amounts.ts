@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { probeCreditReview } from './credit-review.js';
 
 const use = (entityId: string, source: string) => ({
   application: {
@@ -11,7 +12,7 @@ const use = (entityId: string, source: string) => ({
     targetRelationId: 'invoice',
     amountFieldId: 'amount',
   },
-  credit: { entityId: source },
+  credit: { entityId: source, numberFieldId: 'number' },
 });
 
 export const amountUses = [
@@ -196,6 +197,7 @@ export async function probeCreditAmounts(client: PoolClient, p: Papers) {
     'the second application of a single source was lost',
   );
   await refuses(/openItemPost\.creditOverInvoice: CAD 35 60/u);
+  await probeCreditReview(client, p);
   await client.query(
     'UPDATE north_star_module.probe_first_use SET archived_at=now() WHERE legal_entity_id=$1 AND credit_id=$2',
     [owner, credit],

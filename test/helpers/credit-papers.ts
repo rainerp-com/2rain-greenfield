@@ -21,6 +21,8 @@ interface Scope {
 export async function paperRelease(client: PoolClient, scope: Scope) {
   const bill = {
     entityId: 'bill',
+    numberFieldId: 'number',
+    states: { open: 'issued', partiallySettled: 'partial', settled: 'settled' },
     stateFieldId: 'state',
     live: ['issued'],
     currencyFieldId: 'currency',
@@ -46,6 +48,7 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
     invoiceRelationId: 'invoice',
     lineRelationId: 'line',
     stateFieldId: 'state',
+    numberFieldId: 'number',
     live: ['issued'],
   };
   const otherBill = {
@@ -60,6 +63,7 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
   };
   const item = {
     ...credit,
+    states: { draft: 'draft' },
     posting: { documentDateFieldId: 'day' },
     currencyFieldId: 'currency',
     stateFieldId: 'state',
@@ -103,37 +107,45 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
       ...amountUses.map((use) => use.application.entityId),
     ].map((entityId) => ({
       entityId,
+      recordIdentity: { column: 'record_id' },
+      archive: { archivedAtColumn: 'archived_at' },
       legalEntity: { column: 'legal_entity_id' },
       physicalTableName: 'probe_' + entityId,
-      columns: ['amount', 'state', 'quantity', 'currency', 'total', 'day'].map(
-        (name) => ({
-          canonicalFieldId: name,
-          physicalName: name,
-        }),
-      ),
+      columns: [
+        'amount',
+        'state',
+        'quantity',
+        'currency',
+        'total',
+        'day',
+        'number',
+      ].map((name) => ({
+        canonicalFieldId: name,
+        physicalName: name,
+      })),
     })),
     relations: [
-      ['bill_line', 'bill'],
-      ['credit', 'invoice'],
-      ['credit_line', 'credit'],
-      ['credit_line', 'line'],
-      ['alt_bill_line', 'bill'],
-      ['alt_credit', 'invoice'],
-      ['alt_credit_line', 'credit'],
-      ['alt_credit_line', 'line'],
-      ['credit', 'party'],
-      ['bill', 'party'],
-      ...amountUses.flatMap(({ application }) => [
-        [application.entityId, 'credit'],
-        [application.entityId, 'invoice'],
+      ['bill_line', 'bill', 'bill'],
+      ['credit', 'invoice', 'bill'],
+      ['credit_line', 'credit', 'credit'],
+      ['credit_line', 'line', 'bill_line'],
+      ['alt_bill_line', 'bill', 'alt_bill'],
+      ['alt_credit', 'invoice', 'bill'],
+      ['alt_credit_line', 'credit', 'alt_credit'],
+      ['alt_credit_line', 'line', 'bill_line'],
+      ['bill', 'party', 'party'],
+      ['credit', 'party', 'party'],
+      ...amountUses.flatMap(({ application, credit }) => [
+        [application.entityId, 'credit', credit.entityId],
+        [application.entityId, 'invoice', 'bill'],
       ]),
-    ].map(([sourceEntityId, relationId]) => ({
+    ].map(([sourceEntityId, relationId, targetEntityId]) => ({
       sourceEntityId,
       relationId,
+      targetEntityId,
       ...(sourceEntityId === 'credit_line' &&
         relationId === 'credit' && {
           ownership: 'parentScopedChild',
-          targetEntityId: 'credit',
         }),
       relationColumn: { physicalName: relationId + '_id' },
     })),

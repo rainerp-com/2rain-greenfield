@@ -99,10 +99,15 @@ export async function suppliedBills(
     const lines = storage.entities.find(
       (e) => e.entityId === item.lines!.entityId,
     )!;
-    const parent = identifier(
-      storage.relations.find((r) => r.relationId === item.lines!.relationId)!
-        .relationColumn.physicalName,
+    const [relation, more] = storage.relations.filter(
+      (r) =>
+        r.relationId === item.lines!.relationId &&
+        r.sourceEntityId === lines.entityId &&
+        r.targetEntityId === header.entityId,
     );
+    if (!relation || more)
+      throw new Error('A supplied line needs one matching parent link.');
+    const parent = identifier(relation.relationColumn.physicalName);
     const { rows } = await client.query<{
       id: string;
       bill: string;
@@ -280,8 +285,8 @@ export const unmeasuredOf = ({ credits }: Pick<CreditedRow, 'credits'>) =>
   credits.filter((c) => c.quantity === null);
 
 /**
- * The numbers of those credits, looked up only in the kinds of credit note in
- * `types`: the caller names those the person may read, lines included.
+ * A claim has the credit ID but no type. Check uniqueness among all credit
+ * types, and read a number only where the person may read the note and lines.
  */
 export const creditNumbers = (
   client: PoolClient,
@@ -289,6 +294,7 @@ export const creditNumbers = (
   types: readonly OpenItemIssueBinding[],
   scope: Scope & { readonly company: string },
   credits: readonly Pick<ClaimCredit, 'credit'>[],
+  readable: readonly OpenItemIssueBinding[],
 ): Promise<ReadonlyMap<string, string>> =>
   recordNumbers(
     client,
@@ -296,6 +302,7 @@ export const creditNumbers = (
     types,
     scope,
     credits.map(({ credit }) => credit),
+    new Set(readable.map(({ item }) => item.entityId)),
   );
 
 /** The same for any kind of numbered bill or credit note in `types`. */
@@ -305,10 +312,14 @@ export async function recordNumbers(
   types: readonly OpenItemIssueBinding[],
   scope: Scope & { readonly company: string },
   records: readonly string[],
+  readable?: ReadonlySet<string>,
 ): Promise<ReadonlyMap<string, string>> {
   const numbers = new Map<string, string>();
-  if (!records.length) return numbers;
-  for (const { item } of types) {
+  if (!records.length || readable?.size === 0) return numbers;
+  const seen = new Set<string>();
+  for (const item of new Map(
+    types.map(({ item }) => [item.entityId, item]),
+  ).values()) {
     const entity = storage.entities.find((e) => e.entityId === item.entityId);
     const number = entity?.columns.find(
       (c) => c.canonicalFieldId === item.numberFieldId,
@@ -316,17 +327,100 @@ export async function recordNumbers(
     if (!entity?.legalEntity || !number)
       throw new Error(`credits: storage is missing ${item.entityId}`);
     const owner = identifier(entity.legalEntity.column);
+    const value =
+      readable && !readable.has(item.entityId) ? 'NULL' : identifier(number);
     const { rows } = await withModuleRuntimeRole(client, () =>
       client.query<{ id: string; number: string | null }>(
-        `SELECT record_id::text AS id, ${identifier(number)}::text AS number
+        `SELECT record_id::text AS id, ${value}::text AS number
            FROM ${fulfillmentTable(entity)}
           WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[]) AND ${owner}=$4`,
         [scope.tenantId, scope.environmentId, records, scope.company],
       ),
     );
-    for (const row of rows) if (row.number) numbers.set(row.id, row.number);
+    for (const row of rows) {
+      if (seen.has(row.id)) numbers.delete(row.id);
+      else if (row.number) numbers.set(row.id, row.number);
+      seen.add(row.id);
+    }
   }
   return numbers;
+}
+
+/** The source lookup predates company filters. Match its active claim to
+ * the stored company before either the stock or credit figures use it. */
+export async function stockBillLines(
+  client: PoolClient,
+  company: string,
+  source: string,
+  lineIds: readonly string[],
+  except: readonly string[] = [],
+) {
+  const { rows } = await client.query<{ line: string; bill: string }>(
+    `WITH linked AS (
+       SELECT l.id, s.line_id, s.item_id FROM unnest($1::uuid[]) l(id)
+         CROSS JOIN LATERAL platform.open_item_supplied_by_source($2, l.id) s
+        WHERE s.line_id <> ALL ($3::uuid[])
+     )
+     SELECT id::text AS line, line_id::text AS bill FROM linked
+       JOIN platform.open_item_supplied_state(ARRAY(SELECT line_id FROM linked)) s
+         USING (line_id,item_id)
+      WHERE s.legal_entity_id=$4 AND NOT s.released`,
+    [lineIds, source, except, company],
+  );
+  return rows;
+}
+
+/** Match a number to the actual invoice type via its supplied line. A
+ * second type may have a header with the very same ID. */
+export async function suppliedNumbers(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  types: readonly OpenItemIssueBinding[],
+  scope: Scope & { readonly company: string },
+  claims: readonly { readonly id: string; readonly item: string }[],
+  readable?: ReadonlySet<string>,
+  numbered: ReadonlySet<string> | undefined = readable,
+) {
+  const found = new Map<
+    string,
+    { entityId: string; number: string | undefined }
+  >();
+  if (!claims.length) return found;
+  const papers = await withModuleRuntimeRole(client, () =>
+    suppliedBills(
+      client,
+      storage,
+      types,
+      scope.company,
+      claims.map(({ id }) => id),
+    ),
+  );
+  for (const type of types) {
+    const entityId = type.item.entityId;
+    if (readable && !readable.has(entityId)) continue;
+    const matching = claims.filter(({ id, item }) => {
+      const paper = papers.get(id);
+      return (
+        paper?.live &&
+        paper.itemId === item &&
+        paper.binding.item.entityId === entityId
+      );
+    });
+    if (!matching.length) continue;
+    const numbers =
+      numbered && !numbered.has(entityId)
+        ? undefined
+        : await recordNumbers(
+            client,
+            storage,
+            [type],
+            scope,
+            matching.map(({ item }) => item),
+          );
+    for (const { id, item } of matching)
+      found.set(id, { entityId, number: numbers?.get(item) });
+  }
+  return found;
 }
 
 /** Of these bill lines, those a live credit note takes something back of. */
@@ -336,22 +430,41 @@ export async function creditedBillLines(
   types: readonly OpenItemIssueBinding[],
   scope: Scope,
   company: string,
-  lineIds: readonly string[],
+  papers: Awaited<ReturnType<typeof suppliedBills>>,
 ): Promise<ReadonlySet<string>> {
   const found = new Set<string>();
-  if (!lineIds.length) return found;
   const at = new LineStockStorage(storage);
   for (const { item } of types) {
     if (!item.credits || !item.lines) continue;
+    const invoice = item.credits.invoice;
+    const lineIds = [...papers].flatMap(([id, paper]) =>
+      paper?.live &&
+      paper.binding.item.entityId === invoice.entityId &&
+      paper.binding.item.lines?.entityId === invoice.lines.entityId
+        ? [id]
+        : [],
+    );
+    if (!lineIds.length) continue;
     const head = at.entity(item.entityId);
     const line = at.entity(item.lines.entityId);
-    const bill = at.relation(line, item.credits.lineRelationId);
+    const bill = at.relation(
+      line,
+      item.credits.lineRelationId,
+      invoice.lines.entityId,
+    );
+    const header = at.relation(
+      head,
+      item.credits.invoiceRelationId,
+      invoice.entityId,
+    );
+    const parent = at.relation(line, item.lines.relationId, item.entityId);
     const { rows } = await withModuleRuntimeRole(client, () =>
-      client.query<{ bill: string }>(
-        `SELECT DISTINCT l.${bill}::text AS bill
+      client.query<{ bill: string; invoice: string }>(
+        `SELECT DISTINCT l.${bill}::text AS bill, h.${header}::text AS invoice
            FROM ${at.table(line)} l JOIN ${at.table(head)} h
              ON (h.tenant_id, h.environment_id, h.${at.id(head)})
-              = (l.tenant_id, l.environment_id, l.${at.relation(line, item.lines!.relationId)})
+              = (l.tenant_id, l.environment_id, l.${parent})
+            AND l.${at.company(line)} = h.${at.company(head)}
           WHERE l.tenant_id=$1 AND l.environment_id=$2 AND h.${at.company(head)}=$3::uuid
             AND l.${bill} = ANY($4::uuid[]) AND h.${at.column(head, item.stateFieldId)} = ANY($5)
             AND l.${at.archived(line)} IS NULL AND h.${at.archived(head)} IS NULL`,
@@ -364,7 +477,8 @@ export async function creditedBillLines(
         ],
       ),
     );
-    for (const row of rows) found.add(row.bill);
+    for (const row of rows)
+      if (papers.get(row.bill)?.itemId === row.invoice) found.add(row.bill);
   }
   return found;
 }
@@ -396,49 +510,44 @@ export async function draftWords(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   { item }: OpenItemIssueBinding,
-  scope: Scope,
+  scope: Scope & { readonly company: string },
   draftId: string,
 ): Promise<string> {
   const missing = (id: string): never => {
     throw new Error(`open drafts: storage is missing ${id}`);
   };
-  const entityOf = (id: string) =>
-    storage.entities.find((e) => e.entityId === id) ?? missing(id);
-  const column = (entity: ReturnType<typeof entityOf>, fieldId: string) =>
-    identifier(
-      entity.columns.find((c) => c.canonicalFieldId === fieldId)
-        ?.physicalName ?? missing(fieldId),
-    );
-  const document = entityOf(item.entityId);
+  const at = new LineStockStorage(storage);
+  const document = at.entity(item.entityId);
   const lines = item.lines ?? missing(item.entityId);
-  const lineEntity = entityOf(lines.entityId);
-  const parent =
-    storage.relations.find((x) => x.relationId === lines.relationId)
-      ?.relationColumn.physicalName ?? missing(lines.relationId);
+  const lineEntity = at.entity(lines.entityId);
+  const parent = at.relation(lineEntity, lines.relationId, item.entityId);
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{
       number: string | null;
       currency: string | null;
       total: string;
     }>(
-      `SELECT h.${column(document, item.numberFieldId)}::text AS number,
-              h.${column(document, item.currencyFieldId)}::text AS currency,
-              (SELECT coalesce(sum(l.${column(lineEntity, lines.amountFieldId)}),0)::numeric(38,2)::text
+      `SELECT h.${at.column(document, item.numberFieldId)}::text AS number,
+              h.${at.column(document, item.currencyFieldId)}::text AS currency,
+              (SELECT coalesce(sum(l.${at.column(lineEntity, lines.amountFieldId)}),0)::numeric(38,2)::text
                  FROM ${fulfillmentTable(lineEntity)} l
                 WHERE l.tenant_id=h.tenant_id AND l.environment_id=h.environment_id
-                  AND l.${identifier(parent)}=h.record_id AND l.archived_at IS NULL) AS total
+                  AND l.${at.company(lineEntity)}=h.${at.company(document)}
+                  AND l.${parent}=h.record_id AND l.archived_at IS NULL) AS total
          FROM ${fulfillmentTable(document)} h
-        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3`,
-      [scope.tenantId, scope.environmentId, draftId],
+        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3
+          AND h.${at.company(document)}=$4 AND h.archived_at IS NULL`,
+      [scope.tenantId, scope.environmentId, draftId, scope.company],
     ),
   );
   const row = rows[0];
-  const named = row?.number || null;
+  if (!row) return 'another draft';
+  const named = row.number || null;
   const kind = item.entityId
     .slice(item.entityId.indexOf(':entity.') + 8)
     .replace(/^custom_/u, '')
     .replace(/_/gu, ' ');
-  return `the draft ${kind} ${named ? `“${named}” ` : ''}of ${row?.currency ?? ''} ${row?.total ?? '0.00'}${named ? '' : ' (it has no number yet)'}`;
+  return `the draft ${kind} ${named ? `“${named}” ` : ''}of ${row.currency ?? ''} ${row.total}${named ? '' : ' (it has no number yet)'}`;
 }
 
 /** The supplied lines of one record that no Issue has taken yet, by any of its
@@ -800,7 +909,13 @@ export async function heldByOtherTypes(
         ? 'a kind of bill this application no longer has (bring that kind back in Customize to issue it or to remove the line)'
         : row.issued
           ? (number ?? 'another bill')
-          : await draftWords(client, storage, binding, scope, row.item_id),
+          : await draftWords(
+              client,
+              storage,
+              binding,
+              { ...scope, company },
+              row.item_id,
+            ),
       reads: binding ? draftReads(binding) : [],
     });
   }

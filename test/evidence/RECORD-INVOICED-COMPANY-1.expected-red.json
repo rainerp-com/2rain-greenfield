@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "RECORD-INVOICED-COMPANY-1",
+  "entries": [
+    {
+      "name": "margin-company-bill",
+      "claim": "A foreign supply to the same record cannot change the bill lines counted locally.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "WHERE s.legal_entity_id=$2 AND NOT s.released\n              ORDER BY c.",
+      "replacement": "WHERE NOT s.released\n              ORDER BY c.",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "a foreign supply changed the margin links"
+        }
+      ]
+    },
+    {
+      "name": "margin-company-sources",
+      "claim": "Only the local papers contribute sources or their count.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "WHERE s.legal_entity_id=$2 AND NOT s.released\n                ORDER BY 1, 2",
+      "replacement": "WHERE $2::uuid IS NOT NULL AND NOT s.released\n                ORDER BY 1, 2",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "a foreign supply changed which sources were shown"
+        }
+      ]
+    },
+    {
+      "name": "margin-company-credit",
+      "claim": "A credit line names the same bill as its credit.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "wanted.get(row.of)?.itemId === row.invoice",
+      "replacement": "wanted.has(row.of)",
+      "test": {
+        "files": ["test/postgres/sections-job-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-job-credits.test.ts",
+          "name": "a credit of 100.00 on 600.00 not posted to the job: 287.50, void 387.50, in full -212.50",
+          "expected": "a credit with another parent reduced the margin"
+        }
+      ]
+    },
+    {
+      "name": "margin-company-typed",
+      "claim": "A bill does not show the sources of a different invoice type with the same ID.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "if (!paper.live || paper.binding.item.entityId !== invoice.entityId)",
+      "replacement": "if (!paper.live)",
+      "test": {
+        "files": ["test/postgres/sections-job-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-job-credits.test.ts",
+          "name": "600.00 posted to the job is billed once: 387.50",
+          "expected": "a namesake invoice contributed sources or changed the count"
+        }
+      ]
+    },
+    {
+      "name": "margin-company-type",
+      "claim": "An invoice on a margin is selected by its type as well as its ID.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "        const item = types.find((one) => one.entityId === entityId);\n        if (!item) return unavailable();\n        const row = await readRecord(queries, view, company, {\n          entityId,\n          recordId: itemId,\n        });\n        if (!row) return unavailable();",
+      "replacement": "        let found: [OpenItemTypeBinding, SemanticRecordDto] | null = null;\n        for (const candidate of types) {\n          const answer = await readRecord(queries, view, company, {\n            entityId: candidate.entityId,\n            recordId: itemId,\n          });\n          if (!answer) continue;\n          found = [candidate, answer];\n          break;\n        }\n        if (!found) return unavailable();\n        const [item, row] = found;",
+      "test": {
+        "files": ["test/postgres/sections-job-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-job-credits.test.ts",
+          "name": "600.00 posted to the job is billed once: 387.50",
+          "expected": "the margin chose a different type with the same bill ID"
+        }
+      ]
+    },
+    {
+      "name": "margin-company-pair",
+      "claim": "An ambiguous supply leaves the margin unavailable instead of claiming no bill.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "const supplied = await links.linesOf(view, company, record);",
+      "replacement": "const supplied = await links.linesOf(view, company, record).catch(() => []);",
+      "test": {
+        "files": ["test/postgres/sections-job-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-job-credits.test.ts",
+          "name": "600.00 posted to the job is billed once: 387.50",
+          "expected": "the margin chose between two identical supplied pairs"
+        }
+      ]
+    }
+  ]
+}
