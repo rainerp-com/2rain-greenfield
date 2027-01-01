@@ -22,8 +22,12 @@ Which blocks make this? None new: Customize itself and the blocks that are there
 - Both type checks passed, before the last edits of `action-asks.test.ts` and `declare-follower-customize.test.ts`. eslint and prettier on the files of the cures.
 - On 0cbc111a22, BEFORE the cures, PostgreSQL: `live-change-posting`, `-must`, `-kept`, `-upgrade`, `-stands`, `older-may-lack-app`.
 
+## RED on 11233472a5, PostgreSQL, not cured
+- `older-may-lack`, test 1 (“only new records”): “Say which part of that change stands in another form.” The test gives a set another form without `member`, which CHANGE-1 asks for. It looks like the test has to say `member: 0`; not tried. The second test did not finish.
+- `older-may-lack-asked` (new), test 1: the link is set by a plain call, and the program refuses that: “changed only on the page of the record, where a person reads what changes with it and says yes”. The test has to go by the page's own way. So it is NOT shown on PostgreSQL that an older record that is asked for its link can be given it. The restore test did not finish.
+
 ## Not tested
-- **`older-may-lack-asked.test.ts` (new) never ran to its end:** the link that is chosen and the restore are not shown on PostgreSQL. `older-may-lack` and `older-may-lack-ways` were broken off by the stop as well; that is no finding.
+- `older-may-lack-ways` was broken off by the stop; its first test (form, file, button) had passed.
 - On the cured tree: every other `live-change*`, `older-may-lack*`, `action-asks*`, `under-way-kept`, `live-chance-records`, `signed-move` on PostgreSQL.
 - `b267-finished-goods-wait-worker` was pointed at the line as it stands now and was not run.
 - `test/architecture`, the other unit files, `regen-shared --check` (regenerated, not checked), `pnpm build`, the schema snapshot after the change in 0513, a browser.
