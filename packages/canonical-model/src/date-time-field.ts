@@ -479,6 +479,8 @@ const ADMITTED = new Set([
   // ADR-0050: these positions enter a whole typed value on the moved record.
   'stateMachines.transitions.argumentFields.targetId',
   'stateMachines.transitions.approval.argumentFields.targetId',
+  // CHANGE-ACT: whether such a value is there at all, never when it is.
+  'stateMachines.transitions.conditions.fieldId',
   'documentTemplateRevisions.layout.fieldId',
   'documentTemplateRevisions.layout.columns.fieldId',
   // PAPERS-LINKED-1: a linked record's own date-time, printed or ordered by.

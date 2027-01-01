@@ -17,13 +17,13 @@ Branch `packet/CHANGE-MUST` from 0f28da3051. RUN = tried here, READ = read in th
 - **One question**, `mustBeGiven` (`older-may-lack.ts`): is a new record asked for it. Some 110 places ask it now: contracts of a create, forms, files, buttons, bills, outside forms, and engines that need a box to stay empty.
 - **A new record** is asked at the one insert, by the design and not by the column (`insertRecord`, `asksNew` of the storage target). An engine with an insert of its own names its rows to `recordCreations`, and there they are looked at (`musts-asked.ts`).
 - **An older one:** `whenEdited` is asked in an edit by a person, a step, an app; never in an action, an archive, or what the program works out again. What is there is never emptied, box or link.
-- **It goes** when the same box is said to be a must without the word (`musts-swap.ts`, 0512): in the switch, after the live pointer is locked, the table is locked and what lacks a value is counted, archived ones and every company's too. Not counted: the records with which a go-live tries a design and which it leaves archived; found by RUN. They are known by proof: everything ever written of them was written under a release that had not been live.
+- **It goes** when the same box is said to be a must without the word (`musts-swap.ts`, 0513): in the switch, after the live pointer is locked, the table is locked and what lacks a value is counted, archived ones and every company's too. Not counted: the records with which a go-live tries a design and which it leaves archived; found by RUN. They are known by proof: everything ever written of them was written under a release that had not been live.
 - **Links:** the column keeps allowing empty; `sameButForAsking` is the one rule by which the planner and the storage take two claims that differ in asking alone.
 
 ## The readers
 `test/architecture/must-readers.test.ts` finds every line that reads it, in the program and the database, and is red for a new one that does not say what it takes it for (`test/fixtures/must-readers.json`). 158 trust “every record has it”: right with the mark. Shown in words by a test: a total over days, a budget, an outside form.
 
-- **In the real sign-in** the kinds that make a box or a link are open, so this word of theirs is closed: alone and in a set, in the worker and in the database (0512, `STAFF_PARTS_CLOSED`).
+- **In the real sign-in** the kinds that make a box or a link are open, so this word of theirs is closed: alone and in a set, in the worker and in the database (0513, `STAFF_PARTS_CLOSED`).
 
 ## What CHANGE-BUILD-1 has to call
 - `markOlder(design, live, answer)` in `withLiveEdits`, on the design with the other form, instead of writing `askedOfOld` (gone from the language). It marks what is a must there and was none in `live`, and gives the IDs. No answer and something to mark: ask, as today.
@@ -54,7 +54,7 @@ Both type checks; eslint, prettier on all touched files; `regen-shared --check`;
 
 ## Decisions, one line each
 - `olderRecords` is not offered by the forms of Customize yet: the question belongs to CHANGE-BUILD-1's page. The assistant can fill it in.
-- Migration 0512 and reader rung 423 are provisional.
+- Migration 0513 and reader rung 424 are provisional.
 
 ## Known, not closed
 - **A step back** to a design that says “every record has it”, over records that lack it since, is never refused (accepted rule), so a total there leaves them out unsaid. It is so today, without this lane. Cure: the page before the press says the number (`under-way.ts`); it needs its own look.

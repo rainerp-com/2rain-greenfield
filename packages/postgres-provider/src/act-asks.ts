@@ -7,13 +7,17 @@ import {
   askedHere,
   type AskedKind,
 } from '../../canonical-model/src/asked-fields.js';
+import { mustFillOf } from '../../canonical-model/src/move-condition.js';
 import type { StepAsk } from '../../canonical-model/src/step-catalog.js';
 import { approvalFieldWords } from '../../runtime/src/approval-card.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  askedLinksOf,
+  type RegisteredOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
 import type { StepAnswers, StepChoice } from './step-engines.js';
 
 type Field = NonNullable<
@@ -77,12 +81,36 @@ export function actAsks(
   view: Pick<RequestRuntimeView, 'projections'>,
   definition: RegisteredOperationDefinition | undefined,
 ): readonly ActAsk[] | null {
-  const found: ActAsk[] = [];
+  // CHANGE-ACT: a link that has to be filled in is filled in on the record.
+  if (
+    askedLinksOf(definition?.effect).some(
+      ({ otherwise }) => otherwise === 'refuse',
+    )
+  )
+    return null;
+  return (
+    fieldAsks(view, definition)?.map(({ kind: _kind, ...ask }) => {
+      void _kind;
+      return ask;
+    }) ?? null
+  );
+}
+
+/** The fields alone, each with its kind. `also`: kinds for which whoever asks has
+ * a box of its own. */
+export function fieldAsks(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  definition: RegisteredOperationDefinition | undefined,
+  also: ReadonlySet<string> = new Set(),
+): readonly (ActAsk & { readonly kind: string })[] | null {
+  const found: (ActAsk & { readonly kind: string })[] = [];
+  const must = mustFillOf(definition?.effect);
   // What the pages call a field and each of its choices.
   const words = approvalFieldWords(view as never);
   for (const field of askedFields(definition)) {
     const { allowedTexts, bounds, enumOptionIds, fieldId, fieldKind } = field;
-    if (!askedHere(fieldKind)) return null;
+    const here = askedHere(fieldKind);
+    if (!here && !also.has(fieldKind)) return null;
     const choices = allowedTexts
       ? allowedTexts.map((text) => ({ id: text, label: text }))
       : fieldKind === 'enumFieldType'
@@ -93,11 +121,12 @@ export function actAsks(
         : undefined;
     found.push({
       fieldId,
+      kind: fieldKind,
       ask: {
         id: '',
         label: `${words(fieldId)}${measuredIn(view, fieldId)}`,
-        type: allowedTexts ? 'choice' : TYPE[fieldKind],
-        required: field.required,
+        type: allowedTexts ? 'choice' : here ? TYPE[fieldKind] : 'text',
+        required: field.required || must.has(fieldId),
         starts: 'empty',
         ...(bounds.maximumLength !== null && {
           maximumLength: bounds.maximumLength,

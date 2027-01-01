@@ -169,6 +169,55 @@ test('the database closes inside a set what it closes alone', async (t) => {
         assert.equal(await waits(set({ slots: [] })), false);
       });
 
+      await t.test('what an action that is there asks for', async () => {
+        const said = async (part: object) =>
+          (
+            await client.query<{ closed: boolean }>(
+              'SELECT north_star_internal.staff_member_closed_part($1) AS closed',
+              [
+                JSON.stringify({
+                  kind: 'extendLifecycle',
+                  states: [],
+                  transitions: [],
+                  ...part,
+                }),
+              ],
+            )
+          ).rows[0]!.closed;
+        assert.equal(await said({}), false);
+        assert.equal(
+          await said({ asking: [{ action: 'Fire', asks: [] }] }),
+          true,
+          'CHANGE-ACT what a live action asks for is open',
+        );
+        assert.equal(
+          await said({ transitions: [{ label: 'Fire', mustFill: ['x'] }] }),
+          true,
+          'CHANGE-ACT that it has to be filled in is open',
+        );
+        for (const part of [
+          { asking: [{ action: 'Fire', asks: [] }] },
+          { transitions: [{ label: 'Fire', mustFill: ['x'] }] },
+        ])
+          assert.equal(
+            (
+              await client.query<{ said: boolean }>(
+                'SELECT north_star_internal.staff_part_waits($1,$2,$3) AS said',
+                [
+                  tenant,
+                  environment,
+                  JSON.stringify({
+                    kind: 'changeSet',
+                    patches: [{ kind: 'extendLifecycle', ...part }],
+                  }),
+                ],
+              )
+            ).rows[0]!.said,
+            true,
+            'CHANGE-ACT what a live action asks for is open in a set',
+          );
+      });
+
       await t.test('files that go along, alone', async () => {
         const said = async (target: object) =>
           (

@@ -149,7 +149,11 @@ import {
   storedActionSentence,
   storedStepPlace,
 } from './step-list-words.js';
-import { lifecycleActionSentence } from './lifecycle-action.js';
+import {
+  actionAskingSentence,
+  askingOf,
+  lifecycleActionSentence,
+} from './lifecycle-action.js';
 import {
   slotLossesSentence,
   slotLossesStopped,
@@ -170,6 +174,8 @@ import { slotKindChangeSentences } from './booking-slot-kind.js';
 import { slotPauseChangeSentences } from './booking-slot-pause.js';
 import { slotMomentsChangeSentences } from './booking-slot-moments.js';
 import { slotStopChangeSentences } from './booking-slot-stop.js';
+import { tickActionsOf } from '../../canonical-model/src/tick-actions.js';
+import { tickedButtonOffers } from './ticked-button.js';
 import { relationLabels } from './relation-labels.js';
 import { factOffers, factWords, whenThenSentence } from './when-then.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
@@ -5677,15 +5683,57 @@ function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
   ];
 }
 
+/** CHANGE-ACT: a button for ticked rows was agreed to with what its action asked
+ * for then, so it rests until somebody saves it again. */
+function restingButtons(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  transitionId: string,
+): string {
+  const operationId = (to.operations ?? []).find(
+    (op) =>
+      op.lifecycle !== 'retired' &&
+      ((op.effect as Json | undefined)?.transition as Json | undefined)
+        ?.targetId === transitionId,
+  )?.operationId;
+  const buttons = (def: DiffDefinition, resting: boolean) =>
+    tickedButtonOffers(def).flatMap(({ page, existing }) =>
+      existing.flatMap(({ revision: { label, target }, idle }) =>
+        target.kind === 'tickedRows' &&
+        target.operationId === operationId &&
+        (idle !== null) === resting
+          ? [`“${label.text}” on “${page}”`]
+          : [],
+      ),
+    );
+  if (
+    !tickActionsOf(from).some((one) => one.target.operationId === operationId)
+  )
+    return '';
+  const worked = new Set(buttons(from, false));
+  const now = buttons(to, true).filter((one) => worked.has(one));
+  return now.length
+    ? ` The button for ticked rows ${now.join(' and ')} rests from then on: open it in Customize and save it again, and it asks for this too.`
+    : '';
+}
+
 /** LOST-UNIT-1B: an added action that asks for fields, or that shares a right
  * instead of getting its own: who may press it is named authority. An action
  * with neither reads as it always did. */
 function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
-  const known = new Set(
+  const known = new Map(
     (from.stateMachines ?? []).flatMap((machine) =>
-      (machine.transitions as Json[]).map((t) => String(t.transitionId)),
+      (machine.transitions as Json[]).map(
+        (t) => [String(t.transitionId), t] as const,
+      ),
     ),
   );
+  const links = relationLabels(to);
+  const nameOf = (id: string) =>
+    String(
+      [...to.fields, ...from.fields].find((field) => field.fieldId === id)
+        ?.label ?? links(id),
+    );
   return (to.stateMachines ?? []).flatMap((machine) => {
     if (machine.lifecycle === 'retired') return [];
     const entity = String((machine.entity as Json).targetId);
@@ -5697,7 +5745,27 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
       );
     return (machine.transitions as Json[]).flatMap((t) => {
       const id = String(t.transitionId);
-      if (known.has(id) || t.approval) return [];
+      const was = known.get(id);
+      // CHANGE-ACT: an action that is there asks for something else.
+      if (was) {
+        const said = actionAskingSentence(
+          String(
+            to.entities.find((one) => one.entityId === entity)?.label ?? entity,
+          ),
+          String(t.label),
+          nameOf,
+          askingOf(was),
+          askingOf(t),
+          Boolean(was.approval && t.approval),
+        );
+        const rest = said ? restingButtons(from, to, id) : '';
+        // An approval that comes, goes or asks for values says it itself.
+        return said && Boolean(was.approval) === Boolean(t.approval)
+          ? [said + rest]
+          : [];
+      }
+      if (t.approval) return [];
+      const asking = askingOf(t);
       const right = String((t.permission as Json | undefined)?.targetId);
       const shares = (to.operations ?? []).some(
         (op) =>
@@ -5707,7 +5775,7 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
             entity &&
           (op.permission as Json | undefined)?.targetId === right,
       );
-      if (!t.argumentFields && !shares) return [];
+      if (!asking.asks.length && !shares) return [];
       return [
         lifecycleActionSentence(
           {
@@ -5715,18 +5783,13 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
               to.entities.find((one) => one.entityId === entity)?.label ??
                 entity,
             ),
-            fields: to.fields.map((field) => ({
-              id: String(field.fieldId),
-              label: String(field.label),
-            })),
+            fields: asking.asks.map((id) => ({ id, label: nameOf(id) })),
           },
           {
             label: String(t.label),
             from: stateLabel(t.fromState),
             to: stateLabel(t.toState),
-            asks: ((t.argumentFields ?? []) as Json[]).map((field) =>
-              String(field.targetId),
-            ),
+            ...asking,
             ...(shares ? { right } : {}),
           },
         ),

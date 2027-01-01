@@ -27,7 +27,7 @@ export const olderRecords = {
 };
 /** A runtime below this rung would let a new record go without what is asked.
  * Provisional: renumbered at merge. */
-export const OLDER_MAY_LACK_OPERATION_READER = 423;
+export const OLDER_MAY_LACK_OPERATION_READER = 424;
 
 /** A field or a link of a design, as far as this asks it. */
 export interface Asked {

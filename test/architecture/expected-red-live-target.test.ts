@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3344;
+const CLASSIFIED = 3345;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -855,6 +855,8 @@ const PINNED_UNCLASSIFIED = [
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
   'changed-terms-told-to-nobody', // DO block (0509 changes staff_apply_decision in place; run red, nothing later restates it)
+  // CHANGE-ACT: a row of the live text of `staff_member_closed_part`, put in place by its migration.
+  'change-act-asking-closed',
   'code-flow-signed-in-rows-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'company-set-up-grant', // GRANT EXECUTE of a function of 0502, granted once and never again
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)

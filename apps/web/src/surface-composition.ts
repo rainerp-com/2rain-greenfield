@@ -4521,7 +4521,7 @@ export function renderCompositionChildren(
     );
     rail.push(
       `<section class="composition-rail__group" data-requests-taken-back><h3>Taken back</h3>${data.takenBack
-        .map(({ operationId, at, hadYes }) => {
+        .map(({ operationId, at, hadYes, changed }) => {
           const action = operations.find(
             (one) =>
               one.operationId === operationId && one.lifecycle === 'active',
@@ -4539,6 +4539,7 @@ export function renderCompositionChildren(
                 : null,
               companyMomentWords(at, data.companyZone ?? null),
               hadYes,
+              changed,
             ),
           )}</p>`;
         })

@@ -21,13 +21,17 @@ export type { CountedSort } from '../../customization/src/parts-that-run.js';
 const many = (count: number, one: string, more: string) =>
   `${String(count)} ${count === 1 ? one : more}`;
 
+/** CHANGE-ACT: `asks`: a request for a yes to an action that asks for something
+ * else in the next design. It is taken back, and stops nothing. */
+type ToldSort = CountedSort | 'asks';
+
 type Told = Pick<PartThatRuns, 'label' | 'corrected'> | undefined;
 const of = (part: Told, before = ' of ') =>
   part ? `${before}“${part.label}”` : '';
 
 const WORDS: Readonly<
   Record<
-    CountedSort,
+    ToldSort,
     {
       readonly now: (count: number, part: Told) => string;
       /** A design without the act that ends it does not go live. */
@@ -65,10 +69,17 @@ const WORDS: Readonly<
       `and that needs none any more. ${one ? 'It is' : 'They are'} taken back when this goes live, by this change and not by a person; whoever asked reads it on the record.`,
     until: '',
   },
+  asks: {
+    now: (count, part) =>
+      `${many(count, 'request waits', 'requests wait')} for a yes${of(part, ' to ')}`,
+    end: (_, one) =>
+      `and that asks for something else then. ${one ? 'It is' : 'They are'} taken back when this goes live, never counted as given; whoever asked reads on the record what changed, and asks again.`,
+    until: '',
+  },
 });
 
 export const underWayWords = (
-  sort: CountedSort,
+  sort: ToldSort,
   count: number,
   part?: Told,
 ): string => {
@@ -77,14 +88,14 @@ export const underWayWords = (
 };
 /** The same where it can still be ended: it stops nothing. */
 export const goesOnWords = (
-  sort: CountedSort,
+  sort: ToldSort,
   count: number,
   part?: Told,
 ): string =>
   `${WORDS[sort].now(count, part)}. That stays as it is and can be ended as before.`;
 /** The same before a step back, which goes through all the same. */
-const untilWords = (sort: CountedSort, count: number, part: Told): string =>
-  sort === 'approval'
+const untilWords = (sort: ToldSort, count: number, part: Told): string =>
+  sort === 'approval' || sort === 'asks'
     ? underWayWords(sort, count, part)
     : `${WORDS[sort].now(count, part)} ${WORDS[sort].until} until the newer version is live again.`;
 
@@ -93,16 +104,20 @@ export interface UnderWay {
   readonly part: string;
   readonly many: number | string;
 }
+type ToldRow = Omit<UnderWay, 'sort'> & { readonly sort: ToldSort };
 const said = (
-  rows: readonly UnderWay[],
+  rows: readonly ToldRow[],
   parts: readonly PartThatRuns[],
-  words: (sort: CountedSort, count: number, part: Told) => string,
+  words: (sort: ToldSort, count: number, part: Told) => string,
 ) =>
   rows.map(({ sort, part, many: count }) =>
     words(
       sort,
       Number(count),
-      parts.find((one) => one.sort === sort && one.id === part),
+      parts.find(
+        (one) =>
+          one.sort === (sort === 'asks' ? 'approval' : sort) && one.id === part,
+      ),
     ),
   );
 
@@ -147,7 +162,7 @@ export async function underWayBefore(
     runtime,
     context,
     (client) =>
-      client.query<UnderWay & { release: string; back: boolean }>(
+      client.query<ToldRow & { release: string; back: boolean }>(
         'SELECT release::text, sort, part, many, back FROM platform.under_way_before($1::uuid[])',
         [next],
       ),
@@ -162,7 +177,9 @@ export async function underWayBefore(
         release,
         {
           says: said(own, live, back ? untilWords : underWayWords),
-          refused: !back && own.some(({ sort }) => sort !== 'approval'),
+          refused:
+            !back &&
+            own.some(({ sort }) => sort !== 'approval' && sort !== 'asks'),
         },
       ];
     }),

@@ -8,6 +8,9 @@ import { lockedStatesOf } from '../../../canonical-model/src/locked-stages.js';
 import { lockedStageProblem } from '../locked-stages.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { openedStagesProblem } from '../../../canonical-model/src/opened-stages.js';
+import { laterLinks } from '../../../canonical-model/src/link-later.js';
+import { MAX_MOVE_CONDITIONS } from '../../../canonical-model/src/move-condition.js';
+import { givenValuesOf } from '../../../canonical-model/src/record-fact.js';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { receiveLifecycleStock } from './lifecycle-receive.js';
 import { sendLifecycleStockBack } from './lifecycle-send-back.js';
@@ -20,6 +23,7 @@ import {
 import { countLifecycleLines } from './progress.js';
 import { ownerBookingsIds } from '../booking-slot.js';
 import { joinItemFlowStates } from './item-flow.js';
+import { judgedBeforeAsked, JUDGED_BEFORE, nameOf } from './asked-judged.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { MAXIMUM_LIFECYCLE_TRANSITIONS, unsupported } from '../patch.js';
 import { stagesComeBack } from '../put-away.js';
@@ -205,6 +209,14 @@ function extendLifecycleShape(
     const booked = cancelMarkProblem(authored, patch.entity);
     return booked ? refusal('CUSTOMIZE_TARGET_NOT_FOUND', booked) : null;
   }
+  if (patch.asking) {
+    if (patch.states.length + patch.transitions.length > 0)
+      return unsupported(
+        'saying what actions ask for while adding states or actions',
+        'Say what an existing action asks for in a change of its own; a new action says it itself.',
+      );
+    return declareAsking(authored, machine, patch.asking);
+  }
   if (
     patch.transitions.length > 0 &&
     lineStockMintedEntities(authored).has(patch.entity)
@@ -283,24 +295,15 @@ function extendLifecycleShape(
     );
   // LOST-UNIT-1B: what an action asks is a stored field of its own record, and a
   // right it shares is one of the same record type that a person has to have.
-  for (const { label: name, asks = [], right } of patch.transitions) {
-    if (
-      new Set(asks).size !== asks.length ||
-      asks.some(
-        (fieldId) =>
-          !list(authored, 'fields').some(
-            (field) =>
-              field.fieldId === fieldId &&
-              field.lifecycle !== 'retired' &&
-              (field.entity as Json).targetId === patch.entity &&
-              !field.numbering,
-          ),
-      )
-    )
-      return refusal(
-        'CUSTOMIZE_TARGET_NOT_FOUND',
-        `“${name}” can ask only for fields of its own record that a person fills in.`,
-      );
+  for (const { label: name, asks, mustFill, right } of patch.transitions) {
+    if (asks || mustFill) {
+      const wrong = askingProblem(authored, patch.entity, {
+        action: name,
+        asks: asks ?? [],
+        ...(mustFill && { mustFill }),
+      });
+      if (wrong) return wrong;
+    }
     const shared =
       right === undefined
         ? undefined
@@ -364,11 +367,7 @@ function extendLifecycleShape(
     const permissionId =
       transition.right ?? id('permission', `_action_${name}`);
     transitions.push({
-      ...(transition.asks && {
-        argumentFields: transition.asks.map((fieldId) =>
-          reference('fieldReference', fieldId),
-        ),
-      }),
+      ...askedInDesign(authored, transition),
       fromState: reference(
         'stateReference',
         stateIdOf.get(slug(transition.from))!,
@@ -530,6 +529,214 @@ function declareMeanings(
     else delete transition.meaning;
   }
   return null;
+}
+
+interface Asking {
+  readonly asks?: readonly string[] | undefined;
+  readonly mustFill?: readonly string[] | undefined;
+}
+const isLinkOf = (authored: Json, id: string) =>
+  list(authored, 'relations').some((one) => one.relationId === id);
+
+/** LOST-UNIT-1B: what an action asks is a stored field of its own record that a
+ * person fills in; CHANGE-ACT: or a link of it that may be filled in later. */
+function askingProblem(
+  authored: Json,
+  entityId: string,
+  { action, asks, mustFill = [] }: Asking & { readonly action: string },
+): Outcome | null {
+  const ids = asks ?? [];
+  const links = ids.filter((id) => isLinkOf(authored, id));
+  if (
+    new Set(ids).size !== ids.length ||
+    ids.some(
+      (id) =>
+        !links.includes(id) &&
+        !list(authored, 'fields').some(
+          (field) =>
+            field.fieldId === id &&
+            field.lifecycle !== 'retired' &&
+            (field.entity as Json).targetId === entityId &&
+            !field.numbering,
+        ),
+    )
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `“${action}” can ask only for fields of its own record that a person fills in.`,
+    );
+  if (
+    new Set(mustFill).size !== mustFill.length ||
+    mustFill.some((id) => !ids.includes(id))
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `What has to be filled in with “${action}” is something that “${action}” asks for.`,
+    );
+  const own = new Set(
+    givenValuesOf(authored, entityId).map(({ fieldId }) => fieldId),
+  );
+  const made = mustFill.find((id) => !links.includes(id) && !own.has(id));
+  if (made)
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `“${nameOf(authored, made)}” is worked out or comes with the application, so “${action}” cannot say that a person has to fill it in.`,
+    );
+  const later = new Set(
+    laterLinks(authored)
+      .filter((one) => one.entityId === entityId)
+      .map(({ relationId }) => relationId),
+  );
+  const closed = links.find((id) => !later.has(id));
+  return closed
+    ? refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `“${action}” can ask for “${nameOf(authored, closed)}” once that link may be filled in on a saved record. Say that it may be changed later first.`,
+      )
+    : null;
+}
+/** CHANGE-ACT: a field stands in `argumentFields`, as ever; that it has to be
+ * filled in, and a link, among what the action looks at. */
+function askedInDesign(authored: Json, { asks = [], mustFill = [] }: Asking) {
+  const links = asks.filter((id) => isLinkOf(authored, id));
+  const fields = asks.filter((id) => !links.includes(id));
+  const conditions = [
+    ...fields
+      .filter((id) => mustFill.includes(id))
+      .map((fieldId) => ({ kind: 'textGiven', fieldId, otherwise: 'refuse' })),
+    ...links.map((fieldId) => ({
+      kind: 'textGiven',
+      fieldId,
+      asks: true,
+      otherwise: mustFill.includes(fieldId) ? 'refuse' : 'warn',
+    })),
+  ];
+  return {
+    ...(fields.length && {
+      argumentFields: fields.map((targetId) => ({
+        kind: 'fieldReference',
+        schemaVersion: version,
+        targetId,
+      })),
+    }),
+    ...(conditions.length && { conditions }),
+  };
+}
+
+/**
+ * CHANGE-ACT: what existing actions ask for from today, all of it. A check of an
+ * earlier change that one of these has to be filled in says the same thing as
+ * the word here, so this word is the one that counts for what the action asked
+ * or asks; checks on anything else stand. One that is asked of some records only
+ * stays as it is while the action goes on asking.
+ */
+function declareAsking(
+  authored: Json,
+  machine: Json,
+  asking: readonly (Asking & { readonly action: string })[],
+): Outcome | null {
+  const entityId = targetOf(machine.entity)!;
+  if (lineStockMintedEntities(authored).has(entityId))
+    return refusal(
+      'CUSTOMIZE_LINE_STOCK_INVALID',
+      'Parts slips are made ready only by Take.',
+    );
+  const seen = new Set<string>();
+  let changed = false;
+  for (const one of asking) {
+    const { action, asks = [], mustFill = [] } = one;
+    if (seen.has(slug(action)))
+      return refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        `Say once what “${action}” asks for.`,
+      );
+    seen.add(slug(action));
+    const transition = (machine.transitions as Json[]).find(
+      (t) => slug(String(t.label)) === slug(action),
+    );
+    if (!transition)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        MOVE_KIND_SENTENCES.noAction(action),
+      );
+    const wrong = askingProblem(authored, entityId, one);
+    if (wrong) return wrong;
+    const before = JSON.stringify(transition);
+    const approval = transition.approval as Json | undefined;
+    const links = asks.filter((id) => isLinkOf(authored, id));
+    // The yes is given to the record as it is, and a link moves the record.
+    if (approval && links.length)
+      return unsupported(
+        'asking for a link with an action that needs a yes',
+        `“${action}” needs a yes first, and the yes is given to the record with its links as they are. Ask for “${nameOf(authored, links[0]!)}” with an action before it.`,
+      );
+    // One place holds them: beside the approval, where that has them already.
+    const holder = approval?.argumentFields ? approval : transition;
+    const had = ((transition.conditions ?? []) as Json[]).slice();
+    const asked = new Set([
+      ...((holder.argumentFields ?? []) as Json[]).map((ref) =>
+        String(ref.targetId),
+      ),
+      ...asks,
+    ]);
+    // What it asked, or wanted filled in, before this is left as it stood.
+    const askedBefore = ((holder.argumentFields ?? []) as Json[]).map((ref) =>
+      String(ref.targetId),
+    );
+    const judged = judgedBeforeAsked(
+      authored,
+      String(transition.transitionId),
+      asks.filter(
+        (id) =>
+          !links.includes(id) &&
+          (!askedBefore.includes(id) ||
+            (mustFill.includes(id) &&
+              !had.some((c) => c.kind === 'textGiven' && c.fieldId === id))),
+      ),
+    );
+    if (judged)
+      return unsupported(
+        'asking for a value that a rule on the action looks at',
+        JUDGED_BEFORE(action, nameOf(authored, judged.fieldId), judged.message),
+      );
+    const made = askedInDesign(authored, one);
+    const partly = had.find(
+      (c) =>
+        c.kind === 'textGiven' &&
+        c.askedWhen !== undefined &&
+        asks.includes(String(c.fieldId)),
+    );
+    if (partly && mustFill.includes(String(partly.fieldId)))
+      return unsupported(
+        'a value that has to be filled in on some records and on all',
+        `“${action}” wants “${nameOf(authored, String(partly.fieldId))}” filled in only on some records. Take that check off first, or leave it as it is.`,
+      );
+    const conditions = [
+      ...had.filter(
+        (c) =>
+          c.kind !== 'textGiven' ||
+          (!c.asks && !asked.has(String(c.fieldId))) ||
+          c === partly,
+      ),
+      ...(made.conditions || []),
+    ];
+    if (conditions.length > MAX_MOVE_CONDITIONS)
+      return unsupported(
+        'an action that looks at more than twelve things',
+        `“${action}” looks at ${String(conditions.length)} things with this, and may look at ${String(MAX_MOVE_CONDITIONS)}.`,
+      );
+    if (conditions.length) transition.conditions = conditions;
+    else delete transition.conditions;
+    if (made.argumentFields) holder.argumentFields = made.argumentFields;
+    else delete holder.argumentFields;
+    changed ||= JSON.stringify(transition) !== before;
+  }
+  return changed
+    ? null
+    : unsupported(
+        'a change that changes nothing',
+        'These actions ask for exactly this already.',
+      );
 }
 
 const targetOf = (value: unknown): string | undefined =>

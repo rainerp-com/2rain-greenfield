@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "CHANGE-ACT",
+  "entries": [
+    {
+      "name": "change-act-old-yes-goes",
+      "file": "db/migrations/0512_asks_otherwise.sql",
+      "claim": "A yes that was given to an action as it was is never counted as given to an action that asks for something else: it is taken back with the change, for whoever approved never saw what is asked now.",
+      "original": "       AND a.approval_kind='move' AND a.operation_id=ANY(asks); END IF;\n",
+      "replacement": "       AND a.approval_kind='move' AND false AND a.operation_id=ANY(asks); END IF;\n",
+      "test": {
+        "files": ["test/postgres/action-asks-waiting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/action-asks-waiting.test.ts",
+          "name": "a request that waits, and a yes nobody used, are taken back where the action asks otherwise",
+          "expected": "PENDING open"
+        }
+      ]
+    },
+    {
+      "name": "change-act-link-only-empty",
+      "file": "packages/postgres-provider/src/link-change.ts",
+      "claim": "An action that asks for a link fills in an empty one alone: it never points a record that names somebody at somebody else, which is a right of its own.",
+      "original": "  return change.found?.from ? 'other' : done;\n",
+      "replacement": "  return done;\n",
+      "test": {
+        "files": ["test/postgres/action-asks-links.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/action-asks-links.test.ts",
+          "name": "a live action asks for a link, demands it, and sets it with itself or not at all",
+          "expected": "names another one already"
+        }
+      ]
+    },
+    {
+      "name": "change-act-asking-closed",
+      "file": "db/migrations/0512_asks_otherwise.sql",
+      "claim": "In the real sign-in nobody changes what a live action asks for until that has a review of its own.",
+      "original": "      ('extendLifecycle','$.**.mustFill'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "what an action that is there asks for",
+          "expected": "CHANGE-ACT that it has to be filled in is open"
+        }
+      ]
+    }
+  ]
+}

@@ -358,6 +358,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" name="${BOOKS_STEP}" value="change">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="make">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="stop">': 1,
+    // CHANGE-ACT: looks a link up on the form of an action.
+    '<button class="secondary-action" type="submit" name="${FIND_LINK}" value': 1,
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
