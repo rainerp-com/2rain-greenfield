@@ -5323,6 +5323,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     company: string,
   ): Promise<string[]> {
     const { item: binding } = issue;
+    // A type without a line table cannot own supplies. A bill in the
+    // same company can have this header ID and supplies of its own.
+    if (!binding.lines) return [];
     const rows = await client.query<{
       line_id: string;
       line_revision: string;
@@ -5350,7 +5353,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       [String(header.record_id), company],
     );
     if (!rows.rows.length) return [];
-    const lineEntity = this.#storage.entity(binding.lines!.entityId);
+    const lineEntity = this.#storage.entity(binding.lines.entityId);
     const names = await namesOfLines(
       client,
       request,

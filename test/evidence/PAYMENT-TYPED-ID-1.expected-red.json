@@ -3,6 +3,23 @@
   "packet": "PAYMENT-TYPED-ID-1",
   "entries": [
     {
+      "name": "payment-id-supplied",
+      "claim": "A payment with no lines is still issued when its ID also belongs to a bill with supplied lines.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    if (!binding.lines) return [];\n    const rows = await client.query<{\n      line_id: string;\n      line_revision: string;",
+      "replacement": "    const rows = await client.query<{\n      line_id: string;\n      line_revision: string;",
+      "test": {
+        "files": ["test/postgres/payment-typed-id.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-typed-id.proof.ts",
+          "name": "a payment on two bills and its removal use the right ends",
+          "expected": "an invoice with supplied lines stopped a payment with the same ID"
+        }
+      ]
+    },
+    {
       "name": "payment-id-applied",
       "claim": "Each bill is checked against its own live ledger even if its ID equals the payment ID.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",

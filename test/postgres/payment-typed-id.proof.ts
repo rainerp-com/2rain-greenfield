@@ -41,11 +41,16 @@ test(
             };
             const first = await bill('8');
             const other = await bill('7');
-            const payment = await w.receive(
+            const receiving = w.receive(
               '20',
               w.customer,
               same ? first : undefined,
             );
+            await assert.doesNotReject(
+              receiving,
+              'an invoice with supplied lines stopped a payment with the same ID',
+            );
+            const payment = await receiving;
             assert.equal(payment === first, same);
             const now = () =>
               Promise.all([
