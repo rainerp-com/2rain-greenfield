@@ -61,20 +61,9 @@ const design = {
   ]),
   package: baseAuthored().package,
 };
-const releaseOf = (away: boolean, byCompany: boolean) =>
+const releaseOf = (away: boolean) =>
   rentalApplication(
-    (byCompany
-      ? without(
-          design,
-          registerEnginePart({
-            ...PARTS[0]!,
-            partId: 'made.up:part.local_weight',
-            width: 'company',
-          }),
-        )
-      : away
-        ? without(design, ...PARTS)
-        : design) as never,
+    (away ? without(design, ...PARTS) : design) as never,
     customPermissionBindings(design),
   );
 
@@ -95,6 +84,32 @@ for (const scope of ['there', 'away', 'by company'])
         },
       ],
       async (app) => {
+        if (byCompany) {
+          // A first change from the whole design needs an explicit owner
+          // choice. Give only the owner the company list used at approval.
+          const { partId: part } = registerEnginePart({
+            ...PARTS[0]!,
+            partId: 'made.up:part.local_weight',
+            width: 'company',
+          });
+          const readers = await app.role([
+            [`${NS}permission.legal_entity_read`, `${NS}entity.legal_entity`],
+          ]);
+          await app.member(app.owner, readers, null);
+          await app.goLive({
+            kind: 'declareEnginePart',
+            part,
+            show: true,
+            companies: [{ company: app.company, state: 'chosen' }],
+          });
+          const { rows } = await app.pool.query<{ state: string }>(
+            `SELECT state FROM platform.part_rows
+              WHERE (tenant_id, environment_id, company_id, part) = ($1,$2,$3,$4)
+                AND thing_id IS NULL ORDER BY change_no DESC LIMIT 1`,
+            [app.tenant, app.environment, app.company, part],
+          );
+          assert.equal(rows[0]?.state, 'chosen');
+        }
         if ((await app.choose()) === 'needsPasskey') await app.sign();
         const table = await app.tableOf('custom_zibbet');
         const column = (name: string) => physicalNameFor('column', field(name));
@@ -202,8 +217,8 @@ for (const scope of ['there', 'away', 'by company'])
 
         if (byCompany) {
           const countBefore = await count();
-          // This engine box is still in the release. There is no choice
-          // to begin it in this company. Even a direct write has to use
+          // This engine box is still in the release. Its company
+          // has chosen it for later. Even a direct write has to use
           // its automatic value, although the app was never offered it.
           await assert.rejects(
             directCreate(withWeight),
@@ -341,6 +356,6 @@ for (const scope of ['there', 'away', 'by company'])
           { name: 'Cedar across town' },
         ]);
       },
-      releaseOf(away, byCompany),
+      releaseOf(away),
     );
   });
