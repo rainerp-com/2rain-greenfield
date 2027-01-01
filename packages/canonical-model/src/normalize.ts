@@ -495,6 +495,8 @@ function normalizeParsed(
               ...(workflow.grants.reads && {
                 reads: sortedStrings(workflow.grants.reads),
               }),
+              // RING-1: sorted already; its schema admits no other order.
+              ...(workflow.grants.states && { states: workflow.grants.states }),
               ...(workflow.grants.papers && {
                 papers: workflow.grants.papers
                   .map((one) => ({ ...one, fills: sortedStrings(one.fills) }))

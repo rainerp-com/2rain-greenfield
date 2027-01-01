@@ -119,6 +119,10 @@ test(
           });
 
           let stated = '';
+          const narrower = () => ({
+            ...(JSON.parse(stated) as object),
+            answers: { grade: { kind: 'oneOf', values: ['large', 'small'] } },
+          });
           await t.test('one press proposes, and records nothing', async () => {
             const before = (await service.status()).patches.length;
             const proposed = await service.proposeCodeRing(block);
@@ -129,10 +133,7 @@ test(
           });
 
           await t.test('agreed and narrower, it is held to it', async () => {
-            const ring = {
-              ...(JSON.parse(stated) as object),
-              answers: { grade: { kind: 'oneOf', values: ['large', 'small'] } },
-            };
+            const ring = narrower();
             const draft = await service.draft(
               { kind: 'saveLogicBlock', block: { ...block, ring } },
               'visualBuilder',
@@ -149,20 +150,27 @@ test(
             await assert.rejects(gradeOf(''), held);
           });
 
-          await t.test('another change beside it, then back', async () => {
-            await desk.publish({
-              kind: 'addField',
-              entity: CASK,
-              field: { label: 'Note', type: 'text' },
-            });
-            await assert.rejects(gradeOf('stray'), held);
-            // Two steps back: the release in which the program stated nothing.
-            for (const expected of [held, null]) {
+          await t.test(
+            'a step back, forward again, and another change',
+            async () => {
+              // The release before: the program stated nothing, and goes on so.
               assert.equal((await service.rollback()).status, 'rolledBack');
-              if (expected) await assert.rejects(gradeOf('stray'), expected);
-              else assert.equal(await gradeOf('stray'), 'enormous');
-            }
-          });
+              assert.equal(await gradeOf('stray'), 'enormous');
+              await desk.publish({
+                kind: 'saveLogicBlock',
+                block: { ...block, ring: narrower() },
+              });
+              await assert.rejects(gradeOf('stray'), held);
+              // The stored ring is read again with the next change of the design.
+              await desk.publish({
+                kind: 'addField',
+                entity: CASK,
+                field: { label: 'Note', type: 'text' },
+              });
+              await assert.rejects(gradeOf('stray'), held);
+              assert.equal(await gradeOf('oak'), 'large');
+            },
+          );
 
           await t.test('taken off, the box is a person’s again', async () => {
             await desk.publish({
@@ -180,7 +188,7 @@ test(
               const last = async (outing: string) =>
                 (await desk.runs(outing)).at(-1)!;
               const long = await at.back('Before', '310');
-              assert.equal((await last(long.outing)).status, 'SLEEPING');
+              assert.equal((await last(long.outing)).status, 'WAITING');
 
               const draft = await service.proposeWorkflowStates('naps');
               assert.ok(draft.status === 'drafted', JSON.stringify(draft));
@@ -194,7 +202,7 @@ test(
                 'activated',
               );
               const short = await at.back('Short', '260');
-              assert.equal((await last(short.outing)).status, 'SLEEPING');
+              assert.equal((await last(short.outing)).status, 'WAITING');
               const broke = await last((await at.back('Long', '310')).outing);
               assert.deepEqual(
                 [broke.status, broke.reason],

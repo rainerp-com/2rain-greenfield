@@ -492,6 +492,29 @@ test('RING-1: a workflow is held to what it states, in its examples and at every
       error instanceof WorkflowGuestError &&
       /longer than the 2 days it states/u.test(error.message),
   );
+  // The statement stands in the release itself, and the approver reads it.
+  const saved = levySaved();
+  const withStates = {
+    ...saved,
+    workflow: {
+      ...saved.workflow,
+      grants: { ...saved.workflow.grants, states },
+    },
+  };
+  const [plain, stated] = [saved, withStates].map((change) => {
+    const { application } = parseCompiledApplication(
+      flowRelease([change]).compiled,
+    );
+    return JSON.parse(
+      new TextDecoder().decode(application.normalizedDefinitionBytes),
+    ) as { workflows: { grants: { states?: unknown } }[] };
+  });
+  assert.deepEqual(stated!.workflows[0]!.grants.states, states);
+  assert.ok(!('states' in plain!.workflows[0]!.grants));
+  assert.match(
+    renderReleaseDiff(plain as never, stated as never),
+    /it waits for an answer, until it comes; a change of a record, until it comes; time to pass, at most 3 days at once/u,
+  );
   const [operations, queries] = [
     view.projections.operation.payload,
     view.projections.query.payload,
