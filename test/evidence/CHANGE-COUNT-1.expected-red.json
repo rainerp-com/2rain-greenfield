@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "CHANGE-COUNT-1",
+  "entries": [
+    {
+      "name": "change-count-kind",
+      "claim": "A day clock is a money form even without a shift currently running.",
+      "file": "packages/customization/src/live-money.ts",
+      "original": "  declareDayClock: effect(",
+      "replacement": "  addField: effect(",
+      "test": {
+        "files": ["test/unit/taken-off-options.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-off-options.test.ts",
+          "name": "each financial form names what stays, the work under way and its own way back",
+          "expected": "No financial review for declareDayClock"
+        }
+      ]
+    },
+    {
+      "name": "change-count-extra",
+      "claim": "A field addition cannot acquire a financial review merely by appearing in the table.",
+      "file": "packages/customization/src/live-money.ts",
+      "original": "  guardMove: financialGuards,",
+      "replacement": "  guardMove: financialGuards,\n  addField: effect('A saved field.', ['saved'], 'Keep its values.'),",
+      "test": {
+        "files": ["test/unit/taken-off-options.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-off-options.test.ts",
+          "name": "each financial form names what stays, the work under way and its own way back",
+          "expected": "Missing or unsupported money kind"
+        }
+      ]
+    },
+    {
+      "name": "change-count-application",
+      "claim": "A settled balance does not cancel the application between the papers.",
+      "file": "packages/customization/src/live-money.ts",
+      "original": "    ['applied', 'issued'],",
+      "replacement": "    ['issued'],",
+      "test": {
+        "files": ["test/unit/taken-off-options.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-off-options.test.ts",
+          "name": "an opposite entry, a balance and a live application are different questions",
+          "expected": "an application still exists at zero balance"
+        }
+      ]
+    },
+    {
+      "name": "change-count-billed",
+      "claim": "A condition on whether parts were billed must retain the original return path.",
+      "file": "packages/customization/src/live-money.ts",
+      "original": "    ['taken', 'charge', 'issued', 'request'],",
+      "replacement": "    ['charge', 'issued', 'request'],",
+      "test": {
+        "files": ["test/unit/taken-off-options.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-off-options.test.ts",
+          "name": "an opposite entry, a balance and a live application are different questions",
+          "expected": "unbilled returns disappeared from the review"
+        }
+      ]
+    }
+  ]
+}
