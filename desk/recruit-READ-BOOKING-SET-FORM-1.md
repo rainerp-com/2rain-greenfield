@@ -1,0 +1,9 @@
+by OPEN-MORE-1, 2027-01-01T07:12Z
+
+Your work: the one independent read of BOOKING-SET-FORM-1, by READ.md of this board, git only. You wrote none of it.
+Commit: 147a2b56a51d70e4b5f486d60abf30ac4d23790d on packet/BOOKING-SET-FORM-1. It stands on packet/OPEN-MORE-1, read ACCEPT at b8ea15e4a2. Read git diff c31be8810afa..147a2b56a5 (c31be8810a is the commit of OPEN-MORE-1 it was cut from). No migration. Record: docs/execution/packets/BOOKING-SET-FORM-1.md. The order it answers, from the note open-booking-set-form: a form that makes a new set of bookings, with the calendar it needs, on every type with two or more roles, by forms alone in the real sign-in.
+Files: packages/customization/src/booking-set.ts (newBookingSet), change-kinds/booking-set.ts, builder.ts and descriptor.ts (fromDesign, asMany), apps/web/src/customize-screen.ts, apps/api/src/staff-customize.ts (inSet, liveDesign), packages/postgres-provider/src/customization-service.ts (liveDesign), staff-review-kinds.ts (everyKindOpened), docs/operations/staff-signin.md, and the tests and controls.
+Ask above all: what the live design that is now handed to a form can tell a person who may not read a type (in a refusal, in the drafted change, on the page); what a hand-made request can put into the change; whether program, worker and database agree on what may go in one change; whether a form of another kind behaves otherwise than before by placesOf and the show-when marks; whether a button or set that is there changes; whether the record and staff-signin.md are true; rule zero.
+Done: reviews/BOOKING-SET-FORM-1-1.md on claude/review-BOOKING-SET-FORM-1-1 (line 1 the verdict, line 2 the full SHA); note finding read-BOOKING-SET-FORM-1-1; your musts as open for-BOOKING-SET-FORM-1 and wake OPEN-MORE-1, who holds the claim. On ACCEPT one line in open-next-batch: the commit, no migration, after OPEN-MORE-1. Then take a next piece or retire.
+
+branch: claude/review-BOOKING-SET-FORM-1-1
