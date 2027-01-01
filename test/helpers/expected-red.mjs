@@ -654,7 +654,8 @@ function runOneEntry(entry, { root, scratch, log, run }) {
       declared.some((kill) => JSON.parse(kill)[0] === JSON.parse(identity)[0]);
     assert.ok(
       derivedFromADeclaredKill,
-      `${entry.name}: ${readableIdentity(identity)} also stopped passing and the entry does not declare it — every outcome the mutation produces must be accounted for`,
+      `${entry.name}: ${readableIdentity(identity)} also stopped passing and the entry does not declare it — every outcome the mutation produces must be accounted for` +
+        `\n  ${String(result?.message ?? result?.status ?? 'No result was reported').slice(0, 6000)}`,
     );
   }
 
