@@ -181,6 +181,11 @@ function readOf(rule: PressedRule, values: Values): RuleRead {
   const readable: Record<string, unknown> = {};
   const read: { label: string; value: string }[] = [];
   for (const { port, fieldId, decimals, link } of rule.use.inputs) {
+    // RING-1: what a rule never stated it does not get to read.
+    if (rule.block.ring && !rule.block.ring.reads.includes(fieldId))
+      throw new CompanyRuleStop(
+        `“${rule.block.label}” reads something that it does not state. Nothing was done. The owner can mend it or take it off, in Customize.`,
+      );
     if (link) {
       const filled = values[fieldId] === true;
       readable[port] = filled;
