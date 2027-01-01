@@ -163,7 +163,7 @@ for (const away of [false, true])
             [{ [field('weight')]: '1' }, edits, 'Weight', 'Weights', 'weight'],
             [{ [field('wind')]: GALE }, edits, 'Gale', 'Gales', 'wind'],
           ] as const)
-            for (const path of ['do', 'ask']) {
+            for (const path of ['do', 'ask'] as const) {
               const told = await send(
                 asked ? values : named('Dogwood', values),
                 asked ?? undefined,

@@ -1267,7 +1267,10 @@ async function readStockCount(
 
 /** PARTS-1: what a line of a count is held to. */
 const lineAbsent = (
-  binding: StockCountBinding,
+  binding: {
+    readonly storage: StorageTargetPayloadV1;
+    readonly line: StorageEntityTarget;
+  },
   request: RegisteredCapabilityOperationExecutionRequest,
 ) =>
   absentColumns(

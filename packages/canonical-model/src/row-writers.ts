@@ -13,6 +13,7 @@
  * its acts. An engine that is not known here is held to write what it acts on.
  */
 import { lineStockMintedEntities } from './line-stock.js';
+import moduleWriters from './module-wide-writers.json' with { type: 'json' };
 import { active, rows, target } from './record-fact.js';
 import { isCompanyEntity } from './role-choices.js';
 
@@ -43,13 +44,13 @@ const THROUGH_THE_WALL: ReadonlySet<string> = new Set([
   'northstar.worklog',
 ]);
 
-/** And those whose rows are held to what is not there (`absent-row.ts`). */
-const HELD_TO_IT: ReadonlySet<string> = new Set([
-  'northstar.inventory',
+/** And those whose rows are held to what is not there (`absent-row.ts`). The first
+ * are the engines of ours that state what they do in the list beside this file; a
+ * test holds which these are, so that a new one is ruled on and never slips in. */
+export const HELD_TO_IT: ReadonlySet<string> = new Set([
+  ...Object.values(moduleWriters).map((id) => id.split(':')[0]!),
   'northstar.openitem',
-  'northstar.purchasing',
   'northstar.returns',
-  'northstar.sales',
   'northstar.settlement',
 ]);
 

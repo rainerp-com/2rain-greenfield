@@ -56,7 +56,7 @@
     },
     {
       "name": "parts1-app-writes-nothing-of-it",
-      "claim": "On a new record an app writes nothing into a box that is away: the database has only the boxes with a filler on its list, so it refuses even if the program that answers forgets to.",
+      "claim": "On a new record an app writes nothing into a box that is away: the database has only the boxes with a filler on its list, so it refuses even if the program that answers forgets to. (Without it the database takes the row, and only the audit of this test stops it.)",
       "file": "packages/canonical-model/src/parts-away.ts",
       "original": "      'fill' in box && box.fill && box.entityId === entityId\n",
       "replacement": "      'fieldId' in box && box.entityId === entityId\n",
@@ -68,7 +68,7 @@
         {
           "file": "test/postgres/parts-away-program.test.ts",
           "name": "an app, with the parts away",
-          "expected": "Missing expected rejection"
+          "expected": "wrote without an audit row"
         }
       ]
     }

@@ -10534,16 +10534,12 @@ async function assertCompanionIdentitiesPersisted(
         projection,
       ),
       verified(
-        requiredField(binding.transaction, 'inventory_transaction_reason_code')
-          .name,
+        reasonColumn('code'),
         row.companionReasonCode === reasons[reasonColumn('code')],
         projection,
       ),
       verified(
-        requiredField(
-          binding.transaction,
-          'inventory_transaction_reason_narrative',
-        ).name,
+        reasonColumn('narrative'),
         row.companionReasonNarrative === reasons[reasonColumn('narrative')],
         projection,
       ),

@@ -19,6 +19,7 @@ import {
   stillNamed,
 } from '../../packages/canonical-model/src/parts-away.js';
 import {
+  HELD_TO_IT,
   ROW_WRITERS,
   writersOf,
   type RowWriterKey,
@@ -552,6 +553,15 @@ test('whoever stores a record by an INSERT of its own stands on the closed list'
   found.delete('module-runtime-interpreter.ts');
   found.delete('posting-rows.ts');
   const listed = new Map<string, number>();
+  // Each of these holds its rows; a new engine is looked at before it stands here.
+  assert.deepEqual([...HELD_TO_IT].sort(), [
+    'northstar.inventory',
+    'northstar.openitem',
+    'northstar.purchasing',
+    'northstar.returns',
+    'northstar.sales',
+    'northstar.settlement',
+  ]);
   const text = new Map(sources(PROVIDER));
   for (const [key, files] of Object.entries(STATEMENTS)) {
     const { asks } = ROW_WRITERS[key as RowWriterKey];
