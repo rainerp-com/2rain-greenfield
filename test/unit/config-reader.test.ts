@@ -669,15 +669,19 @@ test('limit: more answers of programs together than are followed', () => {
         ),
       ),
     ]),
-    codeRings: [
-      {
-        ...{ logicBlockId: 'grades', refuses: [] },
+  };
+  (design as Row).logicBlocks = ((design as Row).logicBlocks as Row[]).map(
+    (block) => ({
+      ...block,
+      ring: {
+        ...{ reads: [field('cask_litres')], needs: [field('cask_litres')] },
+        ...{ refuses: [], asksYes: false },
         answers: Object.fromEntries(
           ports.map((port) => [port, { kind: 'oneOf', values: answers }]),
         ),
       },
-    ],
-  };
+    }),
+  );
   assert.ok(unknown(design, 'cask', 'cask_create'));
 });
 

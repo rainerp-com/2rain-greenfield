@@ -4,6 +4,12 @@ import type {
   LogicBlockUse,
 } from '@north-star/canonical-model';
 
+import {
+  BUSY_WORDS,
+  caughtWords,
+  heldToItsRing,
+  neededWords,
+} from './code-ring-held.js';
 import type { LogicBlockEvaluation } from './logic-block-runtime.js';
 
 /**
@@ -34,12 +40,19 @@ export interface LogicBlockFieldShape {
 export interface LogicBlockDefinitionSlice {
   readonly logicBlocks?: readonly LogicBlockDefinition[];
   readonly fields?: readonly LogicBlockFieldShape[];
+  /** RING-1: what each record type a program in a ring is used on is called. */
+  readonly entities?: readonly {
+    readonly entityId: string;
+    readonly label?: string;
+  }[];
 }
 
 export type LogicBlockUseRefusalCode =
   | 'MODULE_LOGIC_BLOCK_REFUSED'
   | 'MODULE_LOGIC_VALUE_INVALID'
-  | 'MODULE_LOGIC_GUARD_REFUSED';
+  | 'MODULE_LOGIC_GUARD_REFUSED'
+  // RING-1: its sentence holds labels and words of the design, never a value.
+  | 'MODULE_LOGIC_RING_REFUSED';
 
 export class LogicBlockUseRefusal extends Error {
   constructor(
@@ -56,6 +69,8 @@ export interface LogicBlockBound {
   readonly block: LogicBlockDefinition;
   readonly use: LogicBlockUse;
   readonly fields: ReadonlyMap<string, LogicBlockFieldShape>;
+  /** RING-1: what the record type is called, for a program in a ring. */
+  readonly type?: string;
 }
 
 /** The approved calculations used on `entityId`, in definition (ID) order. A
@@ -72,11 +87,14 @@ export function logicBlocksUsedOn(
       )
       .map((field) => [field.fieldId, field] as const),
   );
+  const type = definition.entities?.find(
+    (one) => one.entityId === entityId,
+  )?.label;
   const bound: LogicBlockBound[] = [];
   for (const block of definition.logicBlocks ?? [])
     for (const use of block.uses ?? [])
       if (use.entityId === entityId && !use.proposes)
-        bound.push({ block, use, fields });
+        bound.push({ block, use, fields, ...(type && { type }) });
   return bound;
 }
 
@@ -238,6 +256,13 @@ function storesSame(
   return (text === '-0' ? '0' : text) === next;
 }
 
+type Tail<All extends readonly unknown[]> = All extends readonly [
+  unknown,
+  ...infer Rest,
+]
+  ? Rest
+  : never;
+
 function empty(value: unknown): boolean {
   return value === undefined || value === null || value === '';
 }
@@ -269,7 +294,14 @@ export async function applyLogicBlockUses(input: {
 }): Promise<Record<string, string | boolean>> {
   const values: Record<string, unknown> = { ...input.values };
   const added: Record<string, string | boolean> = {};
-  for (const { block, use, fields } of input.bound) {
+  for (const { block, use, fields, type } of input.bound) {
+    const { ring } = block;
+    const caught = (...at: Tail<Parameters<typeof caughtWords>>) =>
+      new LogicBlockUseRefusal(
+        'MODULE_LOGIC_RING_REFUSED',
+        caughtWords(block, ...at),
+        null,
+      );
     const field = (fieldId: string) => {
       const found = fields.get(fieldId);
       if (!found || !input.hasColumn(fieldId))
@@ -289,7 +321,19 @@ export async function applyLogicBlockUses(input: {
     const readable: Record<string, unknown> = {};
     for (const binding of use.inputs) {
       const port = block.inputs.find(({ key }) => key === binding.port)!;
+      // RING-1: what it never stated it does not get to read.
+      if (ring && !ring.reads.includes(binding.fieldId))
+        throw caught('readsUnstated');
       const source = field(binding.fieldId);
+      if (
+        ring?.needs.includes(binding.fieldId) &&
+        empty(values[binding.fieldId])
+      )
+        throw new LogicBlockUseRefusal(
+          'MODULE_LOGIC_RING_REFUSED',
+          neededWords(block, source.label ?? port.label, type),
+          binding.fieldId,
+        );
       const read = readPort(
         port,
         source,
@@ -305,6 +349,28 @@ export async function applyLogicBlockUses(input: {
       readable[binding.port] = read.value;
     }
     const evaluation = await input.evaluate(block, readable);
+    if (ring) {
+      const held = heldToItsRing(block, use, ring, evaluation);
+      if (held.kind === 'busy')
+        throw new LogicBlockUseRefusal(
+          'MODULE_LOGIC_RING_REFUSED',
+          BUSY_WORDS,
+          null,
+        );
+      if (held.kind === 'caught') throw caught(held.at, held.port);
+      if (held.kind === 'saidNo') {
+        const { says, helps } = held.refusal;
+        const here =
+          helps.kind === 'change'
+            ? helps.fieldIds.find((id) => fields.has(id))
+            : undefined;
+        throw new LogicBlockUseRefusal(
+          'MODULE_LOGIC_RING_REFUSED',
+          says,
+          here ?? null,
+        );
+      }
+    }
     if (evaluation.status !== 'evaluated')
       throw new LogicBlockUseRefusal(
         'MODULE_LOGIC_BLOCK_REFUSED',
@@ -358,7 +424,9 @@ export async function applyLogicBlockUses(input: {
       )
         throw new LogicBlockUseRefusal(
           'MODULE_LOGIC_VALUE_INVALID',
-          `The calculation “${block.label}” gave ${port.label} a value that is empty, but ${target.label ? `“${target.label}”` : set.fieldId} must be filled.`,
+          ring
+            ? caughtWords(block, 'emptiesAMust', set.port)
+            : `The calculation “${block.label}” gave ${port.label} a value that is empty, but ${target.label ? `“${target.label}”` : set.fieldId} must be filled.`,
           set.fieldId,
         );
       added[set.fieldId] = stored.value;

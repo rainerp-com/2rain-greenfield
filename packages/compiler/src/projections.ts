@@ -39,6 +39,7 @@ import {
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { releasedAloneActs } from '../../canonical-model/src/app-alone.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
+import { neededByCode } from '../../canonical-model/src/code-ring.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
   bindNoBillYet,
@@ -2647,6 +2648,9 @@ function operationCatalogPayload(
     (restriction) => restriction.operationId,
   );
   const ownLines = ownLineRoles(original);
+  // RING-1: the boxes that a program in a ring has to have, marked in the one
+  // contract that forms, files, programs and the assistant read.
+  const neededBy = neededByCode(original);
   const alone = releasedAloneActs(original);
   return {
     kind: 'operationCatalogPayload',
@@ -2844,6 +2848,7 @@ function operationCatalogPayload(
                         headerDependents:
                           lineTotals.headerDependents?.get(entityId),
                         protectedIds: openItems.protectedFields.get(entityId),
+                        neededBy,
                       }
                     : {},
                   args?.fieldIds,
@@ -4877,6 +4882,8 @@ function operationInputContract(
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
     readonly quantityEntries?: readonly QuantityEntry[];
     readonly protectedIds?: ReadonlySet<string> | undefined;
+    /** RING-1: the boxes a program has to have, each with its name. */
+    readonly neededBy?: ReadonlyMap<string, string>;
   },
   moveArgumentFields?: readonly string[],
 ) {
@@ -4923,6 +4930,13 @@ function operationInputContract(
       !startEvidence.has(field.fieldId) &&
       !lineTotals.protectedIds?.has(field.fieldId),
   );
+  // RING-1: no must of the design, and a program has to have it. Not where the
+  // platform looks it up itself, nor on a move: the record may hold it already.
+  const neededOnly = (field: (typeof allFields)[number]): boolean =>
+    lineTotals.neededBy?.has(field.fieldId) === true &&
+    !moveArgumentFields &&
+    field.presence !== 'required' &&
+    !lineTotals.resolved?.some((r) => r.fieldId === field.fieldId);
   // A number assigned at issue (OPEN-ITEM-1) is the core's, never a create's.
   const assignedFields = allFields.flatMap((field) => {
     const declared = numberingOf(field);
@@ -5009,6 +5023,9 @@ function operationInputContract(
       : {}),
     fields: writesFields
       ? fields.map((field) => ({
+          ...(neededOnly(field) && {
+            neededBy: lineTotals.neededBy!.get(field.fieldId)!,
+          }),
           bounds: {
             maximumLength:
               field.fieldType.kind === 'textFieldType'
@@ -5033,8 +5050,9 @@ function operationInputContract(
             ? 'unicodeCaseFoldNoCompatibilityNormalization'
             : 'none',
           required:
-            field.presence === 'required' &&
-            !lineTotals.resolved?.some((r) => r.fieldId === field.fieldId),
+            (field.presence === 'required' &&
+              !lineTotals.resolved?.some((r) => r.fieldId === field.fieldId)) ||
+            neededOnly(field),
           temporal:
             field.fieldType.kind === 'dateFieldType'
               ? {

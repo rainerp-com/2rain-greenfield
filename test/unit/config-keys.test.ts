@@ -531,13 +531,23 @@ function everyKey(): Row {
       })),
     },
   });
-  put('codeRings', {
-    ...{ logicBlockId: 'another', refuses: [] },
-    answers: { length: { kind: 'oneOf', values: ['a'] } },
-  });
+  const readsOf = (block: Json) => {
+    const [use] = rows(block, 'uses');
+    const reads = rows(use, 'inputs').map(({ fieldId }) => String(fieldId));
+    return { ...{ reads, needs: reads }, asksYes: false };
+  };
+  rows(other, 'outputs').push({ key: 'note', label: 'Note', type: 'text' });
+  other.ring = {
+    ...{ ...readsOf(other), refuses: [] },
+    answers: {
+      length: { kind: 'oneOf', values: ['a'] },
+      note: { kind: 'text', most: 9, empty: true },
+    },
+  };
   rows(rows(wick, 'uses')[0], 'sets')[0]!.decimals = 2;
-  put('codeRings', {
-    ...{ logicBlockId: wick!.logicBlockId, reasonPort: 'why' },
+  rows(wick, 'outputs').push({ key: 'why', label: 'Why not', type: 'text' });
+  wick!.ring = {
+    ...{ ...readsOf(wick!), reasonPort: 'why' },
     answers: {
       length: { kind: 'between', least: 0, most: 9 },
     },
@@ -551,6 +561,18 @@ function everyKey(): Row {
         helps: { kind: 'change', fieldIds: [field('wick_hours')] },
       },
     ],
+  };
+  // RING-1: a workflow that states what it fills in, and for what it waits.
+  const starts = operation('wick_create');
+  put('workflows', {
+    ...{ workflowId: 'states-itself', trigger: 'goodsReceiptPosted' },
+    grants: {
+      ...{ operations: [starts], proposes: [] },
+      states: {
+        fills: [{ act: starts, always: [], perhaps: [field('wick_hours')] }],
+        waits: [{ for: 'answer', atMostDays: 3 }],
+      },
+    },
   });
   return design;
 }

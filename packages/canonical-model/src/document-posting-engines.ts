@@ -388,6 +388,7 @@ import {
   COMPANY_RULE_OPERATION_READER,
   declaresCompanyRule,
 } from './company-rule.js';
+import { CODE_RING_OPERATION_READER, declaresCodeRing } from './code-ring.js';
 import { mergedSteps } from './merged-steps.js';
 import {
   declaresApprovedLinkedStep,
@@ -779,6 +780,9 @@ export function postingOperationReaderFloors(
   // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
   // asking the rule.
   if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);
+  // RING-1: a runtime below that rung would run a program and not hold it to
+  // what it states, nor mark the boxes it has to have.
+  if (declaresCodeRing(design)) declared.push(CODE_RING_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);

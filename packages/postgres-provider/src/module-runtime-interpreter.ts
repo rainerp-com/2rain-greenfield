@@ -34211,6 +34211,7 @@ async function pinnedLogicBlockDefinition(
   const parsed = JSON.parse(Buffer.from(bytes).toString('utf8')) as {
     logicBlocks?: LogicBlockDefinition[];
     fields?: LogicBlockFieldShape[];
+    entities?: { entityId: string; label?: string }[];
     relations?: { relationId?: unknown; label?: unknown }[];
   };
   const fieldLabels = new Map<string, string>();
@@ -34237,6 +34238,11 @@ async function pinnedLogicBlockDefinition(
           fields: (parsed.fields ?? []).filter((field) =>
             used.has(field.entity.targetId),
           ),
+          ...(blocks.some(({ ring }) => ring) && {
+            entities: (parsed.entities ?? []).filter(({ entityId }) =>
+              used.has(entityId),
+            ),
+          }),
         })
       : NO_BLOCKS,
     fieldLabels,
@@ -34777,6 +34783,9 @@ function validateMutationInput(
       if (
         field.required &&
         !Object.hasOwn(input.patch, field.fieldId) &&
+        // RING-1: a box that only a program needs is asked for where the
+        // program runs, on the final values and in words (`code-ring-held.ts`).
+        field.neededBy === undefined &&
         !contract.quantityEntries?.some(
           (b) =>
             b.fieldId === field.fieldId &&
@@ -34796,6 +34805,7 @@ function validateMutationInput(
       const value = input.patch[field.fieldId];
       if (
         field.required &&
+        field.neededBy === undefined &&
         field.fieldKind === 'textFieldType' &&
         typeof value === 'string' &&
         value.trim() === ''

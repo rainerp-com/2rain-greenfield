@@ -2250,7 +2250,12 @@ export function refusalWords(error: unknown): RefusalWords | null {
       return { code: carried, sentence: why, certain: true };
     // LOGIC-MUST-1: what a company's calculation gave and its field cannot
     // take. The sentence holds labels and limits of the design, never a value.
-    if (carried === 'MODULE_LOGIC_VALUE_INVALID' && at.message)
+    // RING-1: nor does what a program in its ring is refused for, or says.
+    if (
+      (carried === 'MODULE_LOGIC_VALUE_INVALID' ||
+        carried === 'MODULE_LOGIC_RING_REFUSED') &&
+      at.message
+    )
       return { code: carried, sentence: at.message, certain: true };
     const codes = [
       CODE.exec(at.message)?.[1],

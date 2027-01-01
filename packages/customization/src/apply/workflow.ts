@@ -260,7 +260,8 @@ export function saveLogicBlock(
 
 /**
  * COMPANY-RULES-1: takes a company rule off, CODE-READ-1 a query, and
- * CODE-SCREEN-1 a drawing: its view is a table again. The last block takes the optional
+ * CODE-SCREEN-1 a drawing: its view is a table again. RING-1: and a calculation;
+ * what it filled in stays, and its boxes are a person's from then on. The last block takes the optional
  * part with it, so the definition is byte for byte what it was before.
  */
 export function removeCompanyRule(
@@ -272,10 +273,10 @@ export function removeCompanyRule(
   const rule = blocks.find(
     ({ logicBlockId }) => logicBlockId === patch.logicBlockId,
   );
-  if (!rule || !(isCompanyRule(rule) || looksUp(rule) || isDrawing(rule)))
+  if (!rule)
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
-      `There is no company rule, query or drawing ${patch.logicBlockId}.`,
+      `There is no company rule, query, drawing or calculation ${patch.logicBlockId}.`,
     );
   const left = blocks.filter((block) => block !== rule);
   if (left.length) authored.logicBlocks = left as unknown as Json[];

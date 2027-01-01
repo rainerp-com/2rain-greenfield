@@ -51,8 +51,14 @@ import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { operandsOf } from './config-condition.js';
 import { linksKeptAfterArchive } from './kept-records.js';
 import { blockedStatesOf } from './record-hold.js';
-import { codeRingProblem, type CodeRing } from './code-ring.js';
+import {
+  codeQuarrels,
+  codeRingProblem,
+  neededByCode,
+  type CodeRing,
+} from './code-ring.js';
 import type { LogicBlockDefinition } from './logic-block.js';
+import { waitsEnd, type WorkflowStates } from './workflow-ring.js';
 import { guardRefusesState } from './document-posting.js';
 
 /** What is refused without it; on the own record, where nothing else is said. */
@@ -398,6 +404,7 @@ registerConfigBlock({
   },
   states: (design): Statement => {
     const kept = keptFields(design);
+    const needed = neededByCode(design);
     const narrowed = narrowings(design);
     const createOnly = new Set(
       rows(design, 'createOnlyFields').map((one) => String(one.fieldId)),
@@ -448,7 +455,9 @@ registerConfigBlock({
                 )
                 .map((f) => ({
                   value: String(f.fieldId),
-                  must: f.presence === 'required',
+                  // RING-1: or a program says so, and then the form marks it.
+                  must:
+                    f.presence === 'required' || needed.has(String(f.fieldId)),
                 })),
               ...(links.get(entityId) ?? [])
                 // An edit never takes a link: `parseMutationInput` gives it none.
@@ -2346,7 +2355,9 @@ registerConfigBlock({
     ...SAME('saveWorkflow'),
   },
   reads: {
-    workflows: `workflowId grants(operations proposes)
+    workflows: `workflowId
+      grants(operations proposes states(fills(act always perhaps)
+        waits(for=answer|day|record|time atMostDays)))
       trigger:recordCreated(recordTypeId)
       trigger:recordTransitioned(recordTypeId toStateId)`,
   },
@@ -2377,6 +2388,7 @@ registerConfigBlock({
       const grants = one.grants as {
         operations: string[];
         proposes?: string[];
+        states?: WorkflowStates;
       };
       const at = typeof trigger === 'string' ? undefined : trigger;
       return {
@@ -2394,18 +2406,25 @@ registerConfigBlock({
               : { other: at ? String(at.kind) : String(trigger) },
         does: grants.operations,
         proposes: grants.proposes ?? [],
+        ...(grants.states && { fills: grants.states.fills }),
         decides: true,
       };
     }),
     open: rows(design, 'workflows')
       .filter((one) => (one.grants as Json).proposes !== undefined)
+      // RING-1: one that states its waits, and every one of them ends.
+      .filter((one) => {
+        const states = (one.grants as Json).states as
+          WorkflowStates | undefined;
+        return !states || !waitsEnd(states);
+      })
       .map((one) => ({
         block: 'workflow',
         subject: String(one.workflowId),
         entityIds: [String((one.trigger as Json).recordTypeId ?? '')].filter(
           Boolean,
         ),
-        why: `The workflow “${String(one.workflowId)}” may wait for an answer; for how long stands in its own code and in no declaration.`,
+        why: `The workflow “${String(one.workflowId)}” may wait for an answer; ${(one.grants as Json).states ? 'it states that it goes on waiting until there is one' : 'for how long stands in its own code and in no declaration'}.`,
       })),
   }),
 });
@@ -2501,10 +2520,10 @@ registerConfigBlock({
       inputs(key optional) outputs(key type)
       uses(entityId inputs(port fieldId link=filled)
         sets(port fieldId decimals when=always|whenEmpty)
-        proposes(transitionId position steps(port step(${STEP_READS}))))`,
-    // What programs state, until the piece RING gives it a place.
-    codeRings: `logicBlockId answers(*(kind=between|oneOf|yesNo least most values))
-      reasonPort refuses(reason says helps:act(actId) helps:change(fieldIds))`,
+        proposes(transitionId position steps(port step(${STEP_READS}))))
+      ring(reads needs answers(*(kind=between|day|oneOf|text|yesNo least most values empty))
+        reasonPort refuses(reason says helps:act(actId) helps:change(fieldIds))
+        asksYes)`,
   },
   quiet: {
     'what the program is, and how it was tried': {
@@ -2559,9 +2578,7 @@ registerConfigBlock({
               ),
             });
         }
-        const ring = (rows(design, 'codeRings') as unknown as CodeRing[]).find(
-          (one) => one.logicBlockId === block.logicBlockId,
-        );
+        const ring = block.ring as unknown as CodeRing | undefined;
         for (const set of rows(use, 'sets')) {
           const said = ring?.answers[String(set.port)];
           keeps.push({
@@ -2624,6 +2641,27 @@ registerConfigBlock({
                 'Show that field on the form, or name another way to help.',
               );
       }
+    for (const { fieldId, entityId, first, second, kind } of codeQuarrels(
+      design,
+    )) {
+      const box = `“${fieldLabel(design, fieldId)}”`;
+      const why =
+        kind === 'both'
+          ? `“${first}” and “${second}” both give ${box} a value at every save, and not the same one: only what “${second}” says is kept`
+          : `“${first}” may leave ${box} empty, and “${second}” cannot do without it`;
+      for (const actId of writersOf(design, entityId))
+        needs.push({
+          actId,
+          need: needOf(
+            'own code',
+            `two programs want different things of ${box}`,
+            { kind: 'never', why },
+            kind === 'both'
+              ? `Let only one of them fill in ${box}.`
+              : `Let “${first}” always answer, or “${second}” work without it.`,
+          ),
+        });
+    }
     return { needs, keeps, open };
   },
 });

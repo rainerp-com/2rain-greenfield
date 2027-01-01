@@ -403,6 +403,7 @@ import {
   workflowRestsLine,
 } from '../../canonical-model/src/workflow-rests.js';
 import { readName } from '../../canonical-model/src/company-query.js';
+import { statesWords } from '../../canonical-model/src/workflow-ring.js';
 import { unshownFlowTypes } from '../../canonical-model/src/workflow-sources.js';
 
 /**
@@ -2343,6 +2344,21 @@ export function renderReleaseDiff(input: {
               .join(
                 '; ',
               )}. It does none of these itself: each waits until a person who may do it reads it and says yes.`,
+          ]
+        : []),
+      ...(workflow.grants.states
+        ? [
+            statesWords(workflow.grants.states, (id) =>
+              String(
+                [
+                  ...to.fields.map((one) => [one.fieldId, one.label]),
+                  ...(to.operations ?? []).map((one) => [
+                    one.operationId,
+                    one.label,
+                  ]),
+                ].find(([key]) => key === id)?.[1] ?? id,
+              ),
+            ),
           ]
         : []),
       ...unshownFlowTypes(to, workflow).map((typeId) => {

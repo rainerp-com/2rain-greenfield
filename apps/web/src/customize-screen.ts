@@ -786,6 +786,8 @@ interface LiveWorkflow {
     readonly operations: readonly string[];
     readonly proposes?: readonly string[] | undefined;
     readonly reads?: readonly string[] | undefined;
+    /** RING-1: what it fills in and waits for, where it states that. */
+    readonly states?: unknown;
   };
   /** CODE-FLOW-1: why nothing starts it in the live version. */
   readonly rests?: string;
@@ -1082,6 +1084,16 @@ export interface CustomizeScreenService extends UpgradeAnswering {
     block: unknown,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockCheckView>;
+  /** RING-1: what a program could state about itself; nothing is recorded. */
+  proposeCodeRing?(
+    block: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<{ readonly ring: string; readonly gave: string } | string>;
+  /** RING-1: drafts a live workflow with what it did in its examples stated. */
+  proposeWorkflowStates?(
+    workflowId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome>;
   /** CODE-READ-1: the query a recorded change holds. */
   recordedQuery?(
     patchId: string,
@@ -1131,7 +1143,9 @@ export async function renderCustomizeScreen(
   const submission: CustomizeScreenSubmission | null =
     posted?.takeOff && !posted.action
       ? { action: 'draft', kind: 'saveWorkflow', takeOff: posted.takeOff }
-      : posted;
+      : posted?.stateWorkflow && !posted.action
+        ? { action: 'draft', stateWorkflow: posted.stateWorkflow }
+        : posted;
   const page = renderPage.bind(null, stylesheetHref);
   const drafted = async (outcome: DraftOutcome, preview = '') =>
     renderDraft(
@@ -1491,6 +1505,16 @@ export async function renderCustomizeScreen(
             await service.draft(change, 'visualBuilder', undefined, actor),
           );
         }
+        // RING-1: a live workflow as it is, with what it does stated.
+        if (submission.stateWorkflow !== undefined)
+          return service.proposeWorkflowStates
+            ? await drafted(
+                await service.proposeWorkflowStates(
+                  submission.stateWorkflow,
+                  actor,
+                ),
+              )
+            : failure('Stating what a workflow does is not set up here.');
         // CODE-READ-1: a query is taken off as any change is made.
         if (submission.kind === 'removeCompanyRule')
           return await drafted(
@@ -1512,6 +1536,26 @@ export async function renderCustomizeScreen(
               'Add a calculation',
               logicBlockEditor(submission, undefined, member) + backLink(),
             );
+          // RING-1: a proposal in the form; the person reads it and drafts it.
+          if (submission.intent === 'state') {
+            const proposed = service.proposeCodeRing
+              ? await service.proposeCodeRing(
+                  { ...member.block, ring: undefined },
+                  actor,
+                )
+              : 'Proposing what it states is not set up here.';
+            return page(
+              'Add a calculation',
+              (typeof proposed === 'string'
+                ? logicBlockEditor(submission, undefined, proposed)
+                : logicBlockEditor(
+                    { ...submission, ring: proposed.ring },
+                    undefined,
+                    undefined,
+                    `<section class="panel" aria-label="What it could state" data-ring-proposal><p role="status">A proposal for “What it states” stands in its box below. Nothing is saved yet. Make it narrower where you know more, then draft the calculation.</p><p>In its examples and in a few more runs it gave: ${escapeHtml(proposed.gave)}.</p></section>`,
+                  )) + backLink(),
+            );
+          }
           if (submission.intent === 'check' || submission.intent === 'try') {
             if (!service.checkLogicBlock)
               return failure('Running examples is not set up here.');
@@ -4233,12 +4277,12 @@ export function renderCustomizeUnavailable(
 
 /** CODE-FLOW-1: the cards above are read only; what takes one off is here. */
 const workflowsOff = (workflows: readonly LiveWorkflow[]): string =>
-  `<section data-customize-workflows-off class="panel"><h2>Take a workflow off</h2><p class="hint">Nothing starts it any more. What it did stays, and you read the change before it goes live.</p>${customizeTable(
+  `<section data-customize-workflows-off class="panel"><h2>Take a workflow off</h2><p class="hint">Nothing starts it any more. What it did stays, and you read the change before it goes live. “Propose what it states” drafts it as it is, with what it fills in and waits for written beside it; from then on the system holds it to that.</p>${customizeTable(
     ['Workflow', ''],
-    workflows.map(({ workflowId }) => ({
+    workflows.map(({ workflowId, grants }) => ({
       cells: [
         escapeHtml(workflowId.replaceAll('-', ' ')),
-        `<form method="post"><button class="secondary-action" name="takeOff" value="${escapeHtml(workflowId)}">Take it off</button></form>`,
+        `${grants.states ? '' : `<form method="post"><button class="secondary-action" name="stateWorkflow" value="${escapeHtml(workflowId)}">Propose what it states</button></form> `}<form method="post"><button class="secondary-action" name="takeOff" value="${escapeHtml(workflowId)}">Take it off</button></form>`,
       ],
     })),
   )}</section>`;
@@ -4951,9 +4995,8 @@ function logicBlockSelector({
     .map(({ logicBlockId, label, looksUp }) => {
       const at = `/?customize&amp;logicBlock=${encodeURIComponent(logicBlockId)}`;
       return `<li data-program="${escapeHtml(logicBlockId)}">${escapeHtml(label)} (${looksUp ? 'query' : 'calculation'})${idlePrograms.includes(logicBlockId) ? ` <strong data-program-idle>Idle: ${escapeHtml(COMPANY_CODE_WORDS.idle)}</strong>` : ''} <a href="${at}">Open</a> <a href="${at}&amp;copy">Copy</a>${
-        looksUp
-          ? ` <form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="removeCompanyRule"><input type="hidden" name="logicBlockId" value="${escapeHtml(logicBlockId)}"><button>Take off</button></form>`
-          : ''
+        // RING-1: and a calculation; who reads that one broke finds it here.
+        ` <form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="removeCompanyRule"><input type="hidden" name="logicBlockId" value="${escapeHtml(logicBlockId)}"><button>Take off</button></form>`
       }</li>`;
     })
     .join('');
@@ -11962,6 +12005,7 @@ const EMPTY: LogicBlockForm = {
   uses: '',
   draws: '',
   looksUp: '',
+  ring: '',
 };
 
 /** CODE-READ-1: what a trial gives: rows as the person sees them, or why not. */
@@ -12060,7 +12104,7 @@ export function logicBlockEditor(
     problem
       ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
       : ''
-  }${check ? results(check) : ''}${trial}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9\\-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved; a rule of an action may also read whether a link is filled in: the link's ID as fieldId, with link "filled") <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><label>What it looks up (optional JSON, for a query: the lists it reads, with their columns and what narrows them; the questions it asks and how each starts; and what each column of its rows is. It reads as the person who asks, and changes nothing. Invent the examples: they are part of the design and travel with a copy.) <textarea name="looksUp" rows="8" spellcheck="false">${field('looksUp')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button name="intent" value="try">Try it with your records</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
+  }${check ? results(check) : ''}${trial}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9\\-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved; a rule of an action may also read whether a link is filled in: the link's ID as fieldId, with link "filled") <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><label>What it looks up (optional JSON, for a query: the lists it reads, with their columns and what narrows them; the questions it asks and how each starts; and what each column of its rows is. It reads as the person who asks, and changes nothing. Invent the examples: they are part of the design and travel with a copy.) <textarea name="looksUp" rows="8" spellcheck="false">${field('looksUp')}</textarea></label><label>What it states (optional JSON: the fields it reads and those it needs, all that each output may be, every reason for a no with what helps then, and whether it asks for a yes. The system holds it to that every time it runs: another answer is not taken and nothing is saved. A field it needs is marked on every form. Without this it runs as it is, and what it may do is not known.) <textarea name="ring" rows="8" spellcheck="false">${field('ring')}</textarea></label><p><button name="intent" value="state">Propose what it states</button> <button name="intent" value="check">Run examples</button> <button name="intent" value="try">Try it with your records</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
 }
 
 function drawingEditor(
