@@ -1,4 +1,4 @@
-// postgres-suite: postgres-847 (estimate 20 s)
+// postgres-suite: postgres-698 (estimate 20 s)
 /**
  * CASH-BASIS-1: every way an entry is posted has one answer to the question when
  * its income and costs count. The ways are read out of the database itself: the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-847 (estimate 152 s)
+// postgres-suite: postgres-908 (estimate 152 s)
 /**
  * CASH-BASIS-1: money that comes before its paper, by the real presses. A deposit
  * of a customer and money paid ahead to a supplier stand under their own name

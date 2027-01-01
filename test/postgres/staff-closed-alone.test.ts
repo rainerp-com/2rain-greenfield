@@ -1,4 +1,4 @@
-// postgres-suite: postgres-962 (estimate 150 s)
+// postgres-suite: postgres-873 (estimate 150 s)
 /**
  * READ-CHANGE-MUST: a part of a change that waits for a review of its own is
  * closed in the real sign-in when it comes alone, as it is in a set: also of the

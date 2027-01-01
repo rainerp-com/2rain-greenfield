@@ -1,4 +1,4 @@
-// postgres-suite: postgres-652 (estimate 200 s)
+// postgres-suite: postgres-898 (estimate 200 s)
 /**
  * CODE-SCREEN-1 on PostgreSQL, through the served pages: a drawing gets the
  * rows its reader may read, and what is kept from them is said and never

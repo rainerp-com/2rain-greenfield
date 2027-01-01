@@ -854,9 +854,9 @@ const PINNED_UNCLASSIFIED = [
   'c6-without-a-page', // DO block (0483 changes outside_sorted in place; nothing later restates it)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
-  'changed-terms-told-to-nobody', // DO block (0509 changes staff_apply_decision in place; run red, nothing later restates it)
   // CHANGE-ACT: a row of the live text of `staff_member_closed_part`, put in place by its migration.
   'change-act-asking-closed',
+  'changed-terms-told-to-nobody', // DO block (0509 changes staff_apply_decision in place; run red, nothing later restates it)
   'code-flow-signed-in-rows-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'company-set-up-grant', // GRANT EXECUTE of a function of 0502, granted once and never again
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
@@ -881,6 +881,7 @@ const PINNED_UNCLASSIFIED = [
   'history-order-given-by-the-database', // ADD COLUMN identity (0298 stored_order; nothing later alters it)
   'intercompany-binding-storage-own-company', // unnamed FOREIGN KEY (0185 ledger_intercompany_accounts; no later migration drops or replaces it)
   'intercompany-explicit-only', // DO-block UPDATE (0201 intercompany engine grant rows explicit-only; nothing later rewrites them)
+  'join-closed-alone-database', // DO block (0513, the two lines it puts into staff_change_admitted; run red, nothing later restates it)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-777 (estimate 180 s)
+// postgres-suite: postgres-757 (estimate 180 s)
 /**
  * ROLE-PDF-1: papers that were made before the design changed. A price that is
  * hidden from a role today closes the older papers that print it, to that role

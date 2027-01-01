@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 300 s)
+// postgres-suite: postgres-909 (estimate 300 s)
 /**
  * CHANGE-1: an earlier change ends from today, or stands in another
  * form from today, through Customize, the compiler, a go-live and a press, on

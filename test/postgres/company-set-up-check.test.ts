@@ -1,4 +1,4 @@
-// postgres-suite: postgres-904 (estimate 200 s)
+// postgres-suite: postgres-898 (estimate 200 s)
 /**
  * COMPANY-2, part 1: our own check of a version makes companies that are
  * nobody's. They get no row of the stock engine: not when the check runs, not

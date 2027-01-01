@@ -1,4 +1,4 @@
-// postgres-suite: postgres-922 (estimate 210 s)
+// postgres-suite: postgres-876 (estimate 210 s)
 /**
  * CHANGE-ACT in a real browser: the page of an action that asks shows a box for
  * each thing it asks for, marks what has to be filled in, and says under the box

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-922 (estimate 170 s)
+// postgres-suite: postgres-914 (estimate 170 s)
 /**
  * CHANGE-1: a box that is live becomes a must, of new records only or of old
  * ones when they are edited, on a record type that no code names.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-961 (estimate 145 s)
+// postgres-suite: postgres-873 (estimate 145 s)
 /**
  * CHANGE-MUST: a workflow of the company's own that was written before a box
  * became a must makes no record without it: it rests, and says so.

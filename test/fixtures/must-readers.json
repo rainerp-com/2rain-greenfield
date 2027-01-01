@@ -146,6 +146,9 @@
   "db/migrations/0486_erasing_rules.sql": {
     "own": 1
   },
+  "db/migrations/0498_standing_yes.sql": {
+    "own": 2
+  },
   "packages/canonical-model/src/approval-lines.ts": {
     "every": 1
   },
@@ -217,7 +220,7 @@
     "every": 1
   },
   "packages/canonical-model/src/older-may-lack.ts": {
-    "change": 10
+    "change": 11
   },
   "packages/canonical-model/src/open-document-source.ts": {
     "every": 1
@@ -454,11 +457,11 @@
   "packages/customization/src/linked-document-draft.ts": {
     "every": 4
   },
-  "packages/customization/src/live-change.ts": {
-    "change": 2
-  },
   "packages/customization/src/made-totals-draft.ts": {
     "every": 1
+  },
+  "packages/customization/src/menu-suggestion.ts": {
+    "change": 1
   },
   "packages/customization/src/move-approval-draft.ts": {
     "own": 4
@@ -590,7 +593,7 @@
     "stored": 2
   },
   "packages/postgres-provider/src/link-change-gateway.ts": {
-    "stored": 1
+    "stored": 2
   },
   "packages/postgres-provider/src/match-papers.ts": {
     "stored": 2

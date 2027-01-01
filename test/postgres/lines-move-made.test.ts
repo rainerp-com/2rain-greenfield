@@ -1,4 +1,4 @@
-// postgres-suite: postgres-757 (estimate 120 s)
+// postgres-suite: postgres-761 (estimate 120 s)
 /**
  * LINES-MOVE-1 on PostgreSQL: a record that a button made keeps its source
  * while lines that left it stand on another one, so nothing is made twice.

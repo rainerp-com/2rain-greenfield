@@ -1,4 +1,4 @@
-// postgres-suite: postgres-967 (estimate 400 s)
+// postgres-suite: postgres-915 (estimate 400 s)
 /** CHANGE-JOIN-1: glorp, wemble and crint of the twelve chains (`live-joined-chains`). */
 import test from 'node:test';
 

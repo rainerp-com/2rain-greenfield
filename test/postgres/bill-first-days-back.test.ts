@@ -1,4 +1,4 @@
-// postgres-suite: postgres-747 (estimate 200 s)
+// postgres-suite: postgres-904 (estimate 200 s)
 /**
  * BILL-FIRST-1 on PostgreSQL: a company says itself how many days back stock may
  * be dated, for all of its record types and for one. The posting kernel asks it

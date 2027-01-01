@@ -1,4 +1,4 @@
-// postgres-suite: postgres-954 (estimate 250 s)
+// postgres-suite: postgres-910 (estimate 250 s)
 /**
  * CHANGE-JOIN-1 (READ-CHANGE-MUST): an older record that is asked for its link in
  * an edit can be given it by whoever edits it; and what a go-live only tried does

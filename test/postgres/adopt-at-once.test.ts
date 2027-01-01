@@ -1,4 +1,4 @@
-// postgres-suite: postgres-907 (estimate 150 s)
+// postgres-suite: postgres-635 (estimate 150 s)
 /**
  * ADOPT-1 on PostgreSQL: a group enters while, in the same moment, a use is put
  * on, a use is taken off, a paper is made void, the same group is pressed again,

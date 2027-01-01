@@ -1,4 +1,4 @@
-// postgres-suite: postgres-908 (estimate 60 s)
+// postgres-suite: postgres-652 (estimate 60 s)
 /**
  * PROGRAMS-ROLE-1: a list that all companies share is read by a workflow only by
  * the mark for exactly that list on its role for programs, beside the read, and

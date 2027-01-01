@@ -1,4 +1,4 @@
-// postgres-suite: postgres-963 (estimate 300 s)
+// postgres-suite: postgres-869 (estimate 300 s)
 /**
  * CHANGE-1: designs made by chance on a live company, with records
  * (`live-chance-records.ts`). Two of them stand here; `LIVE_DESIGNS=1,2,20`

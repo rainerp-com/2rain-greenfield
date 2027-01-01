@@ -1,4 +1,4 @@
-// postgres-suite: postgres-962 (estimate 140 s)
+// postgres-suite: postgres-847 (estimate 140 s)
 /**
  * CHANGE-1 on PostgreSQL: what ended, or stands in another form, stays so on a
  * newer version of ours, which asks nobody about it; and what ended before

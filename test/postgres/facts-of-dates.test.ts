@@ -1,4 +1,4 @@
-// postgres-suite: postgres-744 (estimate 200 s)
+// postgres-suite: postgres-774 (estimate 200 s)
 /**
  * FACTS-OF-DATES-1 on PostgreSQL: a generator is out from 3 June to 20 July.
  * 1 month, 2 weeks and 3 days allow 264 hours; 280 used are 16 over. A

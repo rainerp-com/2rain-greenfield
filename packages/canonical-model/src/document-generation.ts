@@ -1919,7 +1919,8 @@ function workedOutProblem(
     const required = def.fields.find(
       (f) =>
         isActive(f) &&
-        f.presence === 'required' &&
+        // CHANGE-MUST: a line that is made here is a new record.
+        mustBeGiven(f) &&
         f.entity.targetId === docLines.entityId &&
         !filled.has(f.fieldId),
     );

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-905 (estimate 160 s)
+// postgres-suite: postgres-698 (estimate 160 s)
 /**
  * ROAD-SIGNED-1: a new version of ours goes live and is taken back the same way as a
  * change: the owner asks for it, and somebody else reads it and approves it.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-896 (estimate 90 s)
+// postgres-suite: postgres-686 (estimate 90 s)
 /**
  * SHOP-PLAN-3 with many records, within the page's time: 1,000 jobs with five
  * links each, 200 pieces of work with a place to stand after them, and ten

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-770 (estimate 200 s)
+// postgres-suite: postgres-771 (estimate 200 s)
 /**
  * LINES-FOLLOW-1, parts 1 and 3, on PostgreSQL, for a repair and for a sale
  * from the shelf: a hold follows its line, and the lines of one record help
