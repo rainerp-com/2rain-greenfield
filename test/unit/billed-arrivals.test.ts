@@ -232,6 +232,17 @@ test('another price is told with both figures and what it comes to', () => {
     'Wool: 3 EA, received at CAD 1.005 each, billed at CAD 1.00, CAD 3.00 for the line. The difference is CAD 0.02 less.',
   );
   assert.equal(price({ price: '1.0050', amount: '3.02' }), null);
+  // What is owed is the line's amount, whatever the typed price says.
+  const ten = { quantity: '10', cost: '5', price: '5' };
+  assert.equal(
+    price({ ...ten, amount: '150' }),
+    'Wool: 10 EA, received at CAD 5.00 each, billed at CAD 5.00, CAD 150.00 for the line. The difference is CAD 100.00 more.',
+    'BILL-TWICE-CURE price: three times the amount is not told',
+  );
+  assert.equal(
+    price({ ...ten, quantity: '6', price: '6', amount: '30' }),
+    'Wool: 6 EA, received at CAD 5.00 each, billed at CAD 6.00, CAD 30.00 for the line.',
+  );
   assert.equal(
     price({ price: '9', currency: 'USD', amount: '27' }),
     'Wool: 3 EA, received at CAD 1.005 each, billed at USD 9.00, USD 27.00 for the line.',

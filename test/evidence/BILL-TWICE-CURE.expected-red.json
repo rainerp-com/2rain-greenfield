@@ -37,6 +37,23 @@
       ]
     },
     {
+      "name": "btc-price-from-amount",
+      "claim": "The difference in price is told from the amount that is owed (three times the price goes out at a typed price that looks right, and nobody is told).",
+      "file": "packages/postgres-provider/src/billed-price.ts",
+      "original": "const billed = minorOf(exact(line.amount) * 10n ** 18n);",
+      "replacement": "const billed = minorOf(exact(line.quantity) * exact(line.price));",
+      "test": {
+        "files": ["test/unit/billed-arrivals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-arrivals.test.ts",
+          "name": "another price is told with both figures and what it comes to",
+          "expected": "BILL-TWICE-CURE price: three times the amount is not told"
+        }
+      ]
+    },
+    {
       "name": "btc-credit-counts",
       "claim": "Goods the supplier credited by quantity are not billed any more (the page of the delivery would ask for a credit that is there).",
       "file": "packages/postgres-provider/src/billed-arrivals.ts",
