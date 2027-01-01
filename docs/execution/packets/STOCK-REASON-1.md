@@ -13,7 +13,7 @@ Branch `packet/STOCK-REASON-1` from 9c49ff9a46, with the cures of `packet/STOCK-
 
 ## The switch
 - `0512` (provisional; `0498` until batch 307 came in): `stock_reason_set(company, ask)` and `stock_reasons_shown()`, for the pages' login (`north_star_runtime`) alone. The seat is `stock_tracking_owner` (0244, 0245). Who and when: one more part, `correctionReason`, in `stock_part_switches` (0306), whose rows are only added.
-- **The trap.** `provision_inventory_scope` no longer compares this one setting; every other one is compared as before. So the installer's word is only how a new company begins (`composition-root.ts`: `codeOnly`).
+- **The trap.** `provision_inventory_scope` no longer compares this one setting; every other one is compared as before. So the installer's word is only how a customer’s first company begins (`composition-root.ts`: `codeOnly`).
 - **The lock** is the row of the live version, taken alone as a go-live does. A posting shares it before it reads the setting and until it ends. The switch waits two seconds, then says "Somebody is saving right now". One effect: for that moment all writes of the customer wait.
 - The signed-in Customize page had no way to the settings of stock at all; it has one now.
 - **Two unit tests of the base were red** (`ai-warns`, `link-set-later`): the two buttons stood on no list of who may post, and one that posts must stop at a warning a company wrote. They stop now, in words; no design with such a warning on a stock document was tried (NOT CHECKED). `workflow-answers.ts`, missing on one list, is added too.
@@ -41,7 +41,7 @@ Reason is still wanted, without a mark, at Post: the kernel always wants a code.
 
 ## Proof (PostgreSQL 16, Node 22.24.0, not the pinned 22.22.2)
 - `stock-reason` (11 parts), `stock-reason-versions` (start, an older installer, upgrade, a change, back), `staff-stock-reason` and `staff-stock-buttons` (real sign-in, over HTTP).
-- Controls, each red for its own reason and restored: `stock-reason-only-the-owner`, `-one-company-alone`, `-never-under-a-posting`, `stock-buttons-open-two-acts-alone`; `calendar-set-opens-no-other-act` now names `0499`, which holds that line.
+- Controls, each red for its own reason and restored: `stock-reason-only-the-owner`, `-one-company-alone`, `-never-under-a-posting`, `stock-buttons-open-two-acts-alone`; `calendar-set-opens-no-other-act` now names `0513`, which holds that line.
 - PostgreSQL, 58 files, 0 failed: those that name the setting, the set-up, the switches or the opening, and `stock-add`, `stock-add-books`, `migrations`, `write-fence`. Some ran before the merge of the cure and the last wording of the buttons' own file; the files of this packet and of STOCK-ADD-1 ran after.
 - 223 unit, agent and compiler files that name what is touched: green, once two old commits that this clone lacked were fetched. Both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red.sh` (10,301 entries), the picture of the database: green.
 - `test/architecture`, all files. Red, the same count STOCK-ADD-1 names for the base: `ci-checkout` 2, `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 4, `test-reachability` 1 (shard `postgres-976`, not of this packet).

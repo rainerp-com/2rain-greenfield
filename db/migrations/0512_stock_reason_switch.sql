@@ -12,7 +12,7 @@ ALTER TABLE platform.stock_part_switches ADD CONSTRAINT stock_part_switches_part
   CHECK (part IN ('lotExpiry','pickList','correctionReason'));
 
 -- The set-up compares every stored setting with what the installer asks for, at each start and after each change of version.
--- This one is the company's own to choose, so the installer's word is only how a new company begins.
+-- This one is the company's own to choose, so the installer's word is only how a customer's first company begins; 0502 copies it for a further one.
 DO $do$ DECLARE said text; was constant text := $a$
        AND configuration.adjustment_reason_requirement = requested_adjustment_reason_requirement$a$; BEGIN
   said := pg_catalog.pg_get_functiondef('platform.provision_inventory_scope(uuid,uuid,uuid,text,text,text,time,text,smallint,text,integer,text,text,text,text,text,numeric,numeric,numeric,numeric,numeric)'::regprocedure);

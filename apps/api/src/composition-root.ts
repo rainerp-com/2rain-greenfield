@@ -175,7 +175,7 @@ export interface ComposedApplicationSeedReceipt {
  */
 export const COMPOSED_APPLICATION_INVENTORY_SCOPE = Object.freeze({
   adjustmentApprovalThreshold: null,
-  // STOCK-REASON-1: how a new company begins. Its owner may choose otherwise, so
+  // STOCK-REASON-1: how a customer’s first company begins. Its owner may choose otherwise, so
   // this one is not compared with what is stored.
   adjustmentReasonRequirement: 'codeOnly',
   businessDayBoundary: '00:00:00',
