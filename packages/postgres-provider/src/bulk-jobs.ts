@@ -96,6 +96,11 @@ import {
 } from './record-writer-transaction.js';
 import { storageOf } from './release-payload.js';
 import {
+  countOlderFill,
+  type OlderFill,
+  type OlderFillPreview,
+} from './older-fill.js';
+import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
@@ -499,13 +504,20 @@ export class BulkJobs {
     private readonly operations: Pick<
       SemanticOperationGateway,
       | 'invoke'
+      | 'previewEligibility'
       | 'prepareIssueConfirmation'
       | 'previewMoveWarnings'
       | 'previewMoveStop'
       | 'previewWords'
       | 'previewRuleWorth'
     >,
-    private readonly queries: Pick<SemanticQueryGateway, 'invoke'>,
+    private readonly queries: Pick<
+      SemanticQueryGateway,
+      | 'invoke'
+      | 'previewEligibility'
+      | 'previewOwnRecordsOnly'
+      | 'previewWithheldFields'
+    >,
     private readonly mediation: Pick<
       SemanticOperationMediationAuthority,
       'issueInvocation' | 'issueOrdinaryGrant'
@@ -523,6 +535,24 @@ export class BulkJobs {
       companyId: string,
     ) => Promise<readonly AiLimit[]>,
   ) {}
+
+  /** Closed proof for CHANGE-FILL-1. This only counts. A write must be
+   * reviewed afresh, even when these numbers have not changed. */
+  previewOlderFill(
+    view: RequestRuntimeView,
+    ask: OlderFill,
+  ): Promise<OlderFillPreview> {
+    return this.snapshot(() =>
+      countOlderFill(
+        this.pool,
+        view,
+        ask,
+        this.queries,
+        this.operations,
+        mayGoTogether,
+      ),
+    );
+  }
 
   #file: BulkDoer | null = null;
   /** EXCEL-IN-1: who does the jobs whose records are the rows of a file. */
