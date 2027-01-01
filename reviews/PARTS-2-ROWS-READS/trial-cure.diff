@@ -1,0 +1,85 @@
+diff --git a/apps/web/src/component-registry.ts b/apps/web/src/component-registry.ts
+index b52318fd9..8c0bc2914 100644
+--- a/apps/web/src/component-registry.ts
++++ b/apps/web/src/component-registry.ts
+@@ -1,3 +1,4 @@
++import { boxesAway } from '../../../packages/runtime/src/part-reads.js';
+ import {
+   EVERY_FILE,
+   filesTakenHere,
+@@ -8421,7 +8422,10 @@ function renderRelationFreeze(
+     ),
+   );
+   const label = (id: string) => escapeHtml(fieldLabel(id, entityId));
+-  const fixed = relations.filter(({ relationId }) => !changes.has(relationId));
++  const notThere = boxesAway(context.view, context.legalEntitySelection ?? []);
++  const fixed = relations.filter(
++    ({ relationId }) => !changes.has(relationId) && !notThere.has(relationId),
++  );
+   const page = relatedSurface(context, 'record');
+   const record = recordFrom(context.data);
+   const later =
+diff --git a/apps/web/src/surface-runtime.ts b/apps/web/src/surface-runtime.ts
+index 21a2ff650..05f288fd5 100644
+--- a/apps/web/src/surface-runtime.ts
++++ b/apps/web/src/surface-runtime.ts
+@@ -16765,7 +16765,10 @@ async function loadRelationPickers(
+   const pickers: SurfaceRelationPicker[] = [];
+   const { tickPress, beside } = selection.selected;
+   if (tickPress?.stop) return Object.freeze({ pickers, status: 'ready' });
++  const notThere = boxesAway(view, legalEntitySelection);
+   for (const relation of authority.relationInputs) {
++    // TRIAL OF THE READER: no box, no list to choose from.
++    if (notThere.has(relation.relationId)) continue;
+     // ROLE-SHARED-2: an absent link is left out before its list is read.
+     if (tickPress && relation.relationId !== tickPress.relationId) continue;
+     // NEW-BESIDE-1: nor a link the small form does not ask.
+diff --git a/packages/runtime/src/semantic-query-gateway.ts b/packages/runtime/src/semantic-query-gateway.ts
+index 15ca7fa3a..d74a0d0c2 100644
+--- a/packages/runtime/src/semantic-query-gateway.ts
++++ b/packages/runtime/src/semantic-query-gateway.ts
+@@ -2121,7 +2121,7 @@ export class SemanticQueryGateway {
+       })) === true;
+     return {
+       view,
+-      sources: this.reportSources(),
++      sources: sourcesHere(this.reportSources(), view, company),
+       mayReport: (queryId) => this.previewReport(view, queryId, company),
+       mayWhole: async (queryId) => {
+         const report = await this.#authorizeReport(
+@@ -3811,6 +3811,35 @@ function companiesAsked(
+   return ids.every((id) => typeof id === 'string') ? (ids as string[]) : [];
+ }
+ 
++/** TRIAL OF THE READER: the sources without the columns of what is not there. */
++function sourcesHere<T extends object | null>(
++  index: T,
++  view: object,
++  company: string,
++): T {
++  const away = boxesAway(view, [company]);
++  if (!index || !away.size) return index;
++  const cut = (source: unknown) =>
++    source && typeof source === 'object' && 'columns' in source
++      ? {
++          ...source,
++          columns: (source.columns as { columnId: string; rests?: { queryIds?: readonly string[] } }[]).filter(
++            ({ columnId, rests }) =>
++              ![...away].some((id) => columnId.includes(id.split(':')[1]!)) &&
++              !rests?.queryIds?.some((id) => isAway(view, 'reads', id, [company])),
++          ),
++        }
++      : source;
++  return new Proxy(index, {
++    get: (of, key) => {
++      const value: unknown = Reflect.get(of, key, of);
++      if (typeof value === 'function')
++        return (...given: unknown[]) => cut((value as (...all: unknown[]) => unknown).apply(of, given));
++      return Array.isArray(value) ? value.map(cut) : value;
++    },
++  });
++}
++
+ /** PARTS-2: a list goes by no link that the company does not have; a field is
+  * unknown to the query by then. The name behind such a link, which every page asks
+  * for with its columns, is left out of the answer. */
