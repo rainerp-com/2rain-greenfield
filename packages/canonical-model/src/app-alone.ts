@@ -17,7 +17,7 @@
  */
 import { z } from 'zod';
 
-import { absentFills, designInUse } from './parts-away.js';
+import { absentFills, designInUse, companyBoxIds } from './parts-away.js';
 import {
   fieldIsWorkedWith,
   linkIsMoreThanAName,
@@ -438,6 +438,7 @@ export const AloneActSchema = z.strictObject({
 export function aloneActs(whole: unknown): ReadonlyMap<string, AloneAct> {
   // PARTS-1: nobody sets a box that was put away.
   const design = designInUse(whole);
+  const byCompany = companyBoxIds(whole);
   const operations = rowsOf(design, 'operations');
   const fields = rowsOf(design, 'fields');
   const relations = rowsOf(design, 'relations');
@@ -662,6 +663,7 @@ export function aloneActs(whole: unknown): ReadonlyMap<string, AloneAct> {
 
     const mayWrite = (field: Row): boolean => {
       const id = String(field.fieldId);
+      if (byCompany.has(id)) return false;
       if (
         field.numbering !== undefined ||
         severalColumns.has(id) ||
@@ -690,7 +692,11 @@ export function aloneActs(whole: unknown): ReadonlyMap<string, AloneAct> {
     const of = fields.filter(({ entity }) => target(entity) === entityId);
     const may = of.filter(mayWrite).map(({ fieldId }) => String(fieldId));
     const links = relations
-      .filter(({ sourceEntity }) => target(sourceEntity) === entityId)
+      .filter(
+        ({ sourceEntity, relationId }) =>
+          target(sourceEntity) === entityId &&
+          !byCompany.has(String(relationId)),
+      )
       .map(({ relationId }) => String(relationId));
     const mayLink = makes
       ? links.filter(

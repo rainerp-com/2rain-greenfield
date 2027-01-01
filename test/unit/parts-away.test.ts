@@ -4,6 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { registerEnginePart } from '../../packages/canonical-model/src/engine-parts.js';
+import { aloneActs } from '../../packages/canonical-model/src/app-alone.js';
 
 import { layoutCommand } from '../../packages/customization/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
@@ -23,6 +25,8 @@ import {
   absentInputs,
   designInUse,
   PARTS_AWAY_OPERATION_READER,
+  PART_STATEMENT_OPERATION_READER,
+  partsAwayProblem,
   parseAbsentInputs,
   stillNamed,
   usedOf,
@@ -467,5 +471,211 @@ test('a field that shows only for an answer follows the filler', () => {
       ),
     ),
     undefined,
+  );
+});
+
+// STATEMENT: members are registered only in this test process.
+test('a part for one company keeps its boxes in the release and its exact finishing acts in the design', () => {
+  const create = N + 'operation.custom_kite_stand_create';
+  const update = N + 'operation.custom_kite_stand_update';
+  const part = registerEnginePart({
+    ...kitePart('Kit', {
+      boxes: () => [{ fieldId: box('care') }, { relationId: LINK }],
+    }),
+    width: 'company',
+    acts: [create, update],
+    finishes: [update],
+    stops: ['kit.limit'],
+  });
+  const placed = without(design, part);
+  assert.deepEqual(placed.partsAway[0], {
+    partId: part.partId,
+    label: 'Kit',
+    width: 'company',
+    acts: [create, update],
+    finishes: [update],
+    stops: ['kit.limit'],
+    boxes: [
+      { fieldId: box('care'), entityId: STAND },
+      { relationId: LINK, entityId: STAND },
+    ],
+    choices: [],
+  });
+  assert.equal(designInUse(placed), placed);
+  assert.deepEqual(absentInputs(placed, STAND), []);
+  assert.deepEqual(absentFills(placed, STAND), []);
+  const released = compiled(placed);
+  assert.equal(
+    familyOf(released, 'operation-catalog').requiredRuntimeCapability
+      .minimumVersion,
+    PART_STATEMENT_OPERATION_READER,
+  );
+  assert.equal(
+    familyOf(released, 'storage-target').semanticDigest,
+    familyOf(whole, 'storage-target').semanticDigest,
+  );
+  assert.ok(J(catalogue(released, 'query-catalog')).includes(box('care')));
+  const ordinary = aloneActs(design);
+  assert.ok(
+    ordinary.get(update)?.fields.includes(box('care')),
+    JSON.stringify([ordinary.get(create), ordinary.get(update)]),
+  );
+  const alone = aloneActs(placed);
+  for (const id of [create, update]) {
+    assert.ok(
+      !alone.get(id)?.fields.includes(box('care')),
+      'an outside writer was offered a company field',
+    );
+    assert.ok(!alone.get(id)?.links.includes(LINK));
+  }
+  const entry = placed.partsAway[0]!;
+  const changed = (more: object) => ({
+    ...placed,
+    partsAway: [{ ...entry, ...more }],
+  });
+  assert.throws(() => said(changed({ stops: [] })), /CANON_SCHEMA_INVALID/u);
+  assert.match(
+    partsAwayProblem(changed({ finishes: [create] }), () => undefined)?.rule ??
+      '',
+    /differs from/u,
+    'the design promoted a starting act into a finish',
+  );
+  for (const more of [
+    { acts: [create] },
+    { finishes: [create] },
+    { boxes: [] },
+    { stops: ['another.limit'] },
+    { width: 'item' },
+  ]) {
+    assert.match(
+      said(changed(more)),
+      /differs from what its engine offers|does not offer it at this scope/u,
+    );
+  }
+  assert.match(
+    said(changed({ partId: 'made.up:part.unknown' })),
+    /its engine does not offer/u,
+  );
+});
+
+test('a shared box needs both parts or either, as both declared', () => {
+  for (const [how, names, field] of [
+    ['and', ['Paint', 'Labels'], 'notes'],
+    ['or', ['Scales', 'Sizes'], 'height'],
+  ] as const) {
+    const id = box(field);
+    const parts = names.map((name, i) =>
+      registerEnginePart(
+        kitePart(name, {
+          boxes: () => [
+            {
+              fieldId: id,
+              [how]: 'made.up:part.' + names[1 - i]!.toLowerCase(),
+            },
+          ],
+        }),
+      ),
+    );
+    for (const part of parts) {
+      const just = without(design, part);
+      assert.equal(
+        absentInputs(just, STAND).length,
+        how === 'and' ? 1 : 0,
+        'one part was put away',
+      );
+      assert.equal(others(designInUse(just)) === others(design), how === 'or');
+    }
+    const both = without(design, ...parts);
+    assert.equal(
+      absentInputs(both, STAND).length,
+      1,
+      'the writer hears of one box once',
+    );
+    assert.ok(!others(designInUse(both)).includes(id));
+    assert.equal(
+      partsAwayProblem(both, () => undefined),
+      null,
+    );
+    const stripped = {
+      ...both,
+      partsAway: [
+        { ...both.partsAway[0]!, boxes: [{ fieldId: id, entityId: STAND }] },
+      ],
+    };
+    assert.match(
+      partsAwayProblem(stripped, () => undefined)?.rule ?? '',
+      /differs from what its engine offers/u,
+    );
+    const crooked = {
+      ...both,
+      partsAway: both.partsAway.map((entry, i) =>
+        i ? { ...entry, boxes: [] } : entry,
+      ),
+    };
+    assert.match(
+      partsAwayProblem(crooked, () => undefined)?.rule ?? '',
+      /other part leaves out|differs from/u,
+    );
+  }
+});
+
+test('only a registered item answer is approved, and shared values need a company-aware reader', () => {
+  const item = registerEnginePart({
+    ...kitePart('Clips', {}),
+    width: 'item',
+    answers: { question: 'held.by', is: 'clip' },
+  });
+  const said = without(design, item);
+  assert.deepEqual(said.partsAway[0]?.answers, item.answers);
+  assert.equal(
+    partsAwayProblem(said, () => undefined),
+    null,
+  );
+  assert.match(
+    partsAwayProblem(
+      {
+        ...said,
+        partsAway: [
+          {
+            ...said.partsAway[0]!,
+            answers: { question: 'held.by', is: 'rope' },
+          },
+        ],
+      },
+      () => undefined,
+    )?.rule ?? '',
+    /differs from/u,
+  );
+  const stand = {
+    ...design,
+    entities: (design.entities as Row[]).map((row) =>
+      row.entityId === STAND ? { ...row, companyOwnership: 'shared' } : row,
+    ),
+  };
+  const shared = registerEnginePart({
+    ...kitePart('Measure', {
+      boxes: () => [{ fieldId: box('weight'), readByEngine: true }],
+    }),
+    width: 'company',
+  });
+  assert.equal(
+    partsAwayProblem(without(design, shared), () => undefined),
+    null,
+  );
+  assert.match(
+    partsAwayProblem(without(stand, shared), () => undefined)?.rule ?? '',
+    /shared value is read without asking which company/u,
+    'a shared automatic reader escaped the company check',
+  );
+  const open = registerEnginePart({
+    ...kitePart('Returns', {}),
+    width: 'company',
+    acts: [N + 'operation.custom_kite_maker_create'],
+    finishes: [N + 'operation.custom_kite_maker_create'],
+    open: 'made.up:source.unavailable',
+  });
+  assert.match(
+    partsAwayProblem(without(design, open), () => undefined)?.rule ?? '',
+    /no source lists what is open/u,
   );
 });

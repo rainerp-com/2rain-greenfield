@@ -4,6 +4,7 @@
  * its compiled operation contracts, preconditions, state machines, relations
  * and field declarations. No id, namespace or name decides a class.
  */
+import { companyBoxIds } from '../../canonical-model/src/parts-away.js';
 import type {
   LifecycleCondition,
   OperationReversibility,
@@ -187,7 +188,9 @@ export function deriveReversibility(
         : [],
     ),
   );
-  const consumed = new Set<string>();
+  // A field whose answer depends on the company cannot be promised an
+  // unconditional restore by a program reading the release alone.
+  const consumed = companyBoxIds(release);
   const namedFields = (tree: unknown): void => {
     if (typeof tree === 'string') {
       if (fields.has(tree)) consumed.add(tree);

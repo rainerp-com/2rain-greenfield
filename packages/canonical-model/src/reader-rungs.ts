@@ -137,7 +137,10 @@ import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
 import { ASKED_SHORT_OPERATION_READER } from './asked-short.js';
 import { NO_BILL_YET_OPERATION_READER } from './no-bill-yet.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
-import { PARTS_AWAY_OPERATION_READER } from './parts-away.js';
+import {
+  PARTS_AWAY_OPERATION_READER,
+  PART_STATEMENT_OPERATION_READER,
+} from './parts-away.js';
 import { PLACED_THINGS_AGENT_READER } from './placed-things.js';
 import { READY_SETS_AGENT_READER } from './ready-set.js';
 import { OWN_COMPANY_BILLS_OPERATION_READER } from './own-company-bills.js';
@@ -852,6 +855,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   RECORD_TREE_OPERATION_READER,
   ROLE_TREE_OPERATION_READER,
   PARTS_AWAY_OPERATION_READER,
+  PART_STATEMENT_OPERATION_READER,
   READY_BEFORE_OPERATION_READER,
   FILE_IMPORT_DESIGN_OPERATION_READER,
   FILE_IMPORT_LINES_OPERATION_READER,

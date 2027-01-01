@@ -492,7 +492,12 @@ import {
   papersBesideRoleReads,
   sendsBesideOwnRecords,
 } from './role-reads.js';
-import { hasPartsAway, PARTS_AWAY_OPERATION_READER } from './parts-away.js';
+import {
+  hasPartsAway,
+  PARTS_AWAY_OPERATION_READER,
+  hasPartStatement,
+  PART_STATEMENT_OPERATION_READER,
+} from './parts-away.js';
 import { ROLE_TREE_OPERATION_READER } from './role-reads-schema.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
@@ -1014,6 +1019,8 @@ export function postingOperationReaderFloors(
   if (ownPassesDown(revision)) declared.push(ROLE_TREE_OPERATION_READER);
   // PARTS-1: a lower runtime does not know that a write is told what is away.
   if (hasPartsAway(revision)) declared.push(PARTS_AWAY_OPERATION_READER);
+  if (hasPartStatement(revision))
+    declared.push(PART_STATEMENT_OPERATION_READER);
   // CLOSE-LIST-1: a runtime below this rung would let the press through.
   if (declaresReadyBefore(revision))
     declared.push(READY_BEFORE_OPERATION_READER);

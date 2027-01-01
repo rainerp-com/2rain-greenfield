@@ -34,11 +34,24 @@ export const AbsentInputSchema = z.union([
 ]);
 export type AbsentInput = z.infer<typeof AbsentInputSchema>;
 
+const identifiers = z.array(text.max(180)).min(1).max(MOST);
 export const partsAwaySchemas = (id: z.ZodType<string>) => ({
   partsAway: z
     .array(
       z.strictObject({
         partId: id,
+        // The approved design, read directly by part_things at the switch.
+        // A design-wide part needs none of these keys.
+        width: z.enum(['design', 'company', 'item']).optional(),
+        acts: identifiers.optional(),
+        finishes: identifiers.optional(),
+        reads: identifiers.optional(),
+        pages: identifiers.optional(),
+        stops: identifiers.optional(),
+        open: text.max(180).optional(),
+        answers: z
+          .strictObject({ question: text.max(180), is: text.max(180) })
+          .optional(),
         /** As the register calls it on that day: what a refusal names. */
         label: z.string().trim().min(1).max(80),
         /** A box is a field, or a link to another record. Which record an empty
@@ -50,8 +63,15 @@ export const partsAwaySchemas = (id: z.ZodType<string>) => ({
                 fieldId: id,
                 entityId: id,
                 fill: PartFillSchema.optional(),
+                and: id.optional(),
+                or: id.optional(),
               }),
-              z.strictObject({ relationId: id, entityId: id }),
+              z.strictObject({
+                relationId: id,
+                entityId: id,
+                and: id.optional(),
+                or: id.optional(),
+              }),
             ]),
           )
           .max(MOST),
