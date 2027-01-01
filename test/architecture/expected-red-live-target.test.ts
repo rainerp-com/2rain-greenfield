@@ -925,10 +925,12 @@ const PINNED_UNCLASSIFIED = [
   'supplier-return-grant-row-implied', // INSERT seed (0234 capability_engine_grants; no later migration rewrites the row)
   'sy1-a-paper-of-another-day', // DO-block text (0514 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
   'sy1-a-payment-is-for-this-document', // DO-block text (0514 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
+  'sy1-a-refund-is-no-bill', // DO-block text (0514 puts it into standing_act_never; nothing later restates it); read by hand, and run red
   'sy1-an-issue-names-its-use', // DO-block text (0514 puts it into the guard of the open-item grants; nothing later restates it); read by hand, and run red
   'sy1-finished-goods-stay-a-persons', // DO-block text (0512 puts it into standing_act_never; nothing later restates it); read by hand, and run red
   'sy1-one-post-carries-two-acts', // DO-block text (0514 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
   'sy1-the-grant-names-its-use', // DO-block text (0512 puts it into the guard of the inventory grants; nothing later restates it); read by hand, and run red
+  'sy1-what-starts-when-it-is-paid', // DO-block text (0514 puts it into standing_act_parts; nothing later restates it); read by hand, and run red
   't1-rights-no-wider', // INSERT seed (0296 capability_engine_grants; no later migration rewrites the rows)
   'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0213 runtime log_parameter_max_length; nothing later resets it)
   'tax-forced-rls', // DO-block dynamic SQL (0072)

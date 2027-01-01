@@ -503,6 +503,57 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "sy1-a-refund-is-no-bill",
+      "claim": "A bill is plain only where the accounts behind it are on a list. Without it a refund in cash goes out under the word for the books, with the one for paying shut.",
+      "file": "db/migrations/0514_standing_yes_books.sql",
+      "original": "        WHERE g->>'openItemEntityId'=type AND coalesce(r.id,'')<>ALL (",
+      "replacement": "        WHERE false AND coalesce(r.id,'')<>ALL (",
+      "test": {
+        "files": ["test/postgres/standing-yes-judge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-judge.test.ts",
+          "name": "a paper is issued only where it is a plain bill, and an act of an engine only where its engine was read",
+          "expected": "custom_refund"
+        }
+      ]
+    },
+    {
+      "name": "sy1-what-starts-when-it-is-paid",
+      "claim": "What starts when a document is settled is told and signed. Without it a payment writes to a supplier and nobody was told.",
+      "file": "db/migrations/0514_standing_yes_books.sql",
+      "original": "LATERAL (VALUES (i#>>'{states,settled}','into'),",
+      "replacement": "LATERAL (VALUES (NULL,'into'),",
+      "test": {
+        "files": ["test/postgres/standing-yes-judge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-judge.test.ts",
+          "name": "what the company asks of a payment, and what starts when a document is paid, is part of what is signed",
+          "expected": "a workflow starts when a record comes there"
+        }
+      ]
+    },
+    {
+      "name": "sy1-what-was-taken-is-what-is-done",
+      "claim": "The version of a paper that a program took is the one it issues. Without it 80.00 is taken and the 95.00 that somebody saves meanwhile is issued.",
+      "file": "packages/postgres-provider/src/standing-yes.ts",
+      "original": "      .expectedRevision !== revision\n",
+      "replacement": "      .expectedRevision === null\n",
+      "test": {
+        "files": ["test/postgres/standing-yes-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-books.test.ts",
+          "name": "a bill is issued by itself up to what was signed, and a person has the rest",
+          "expected": "Somebody changed its record"
+        }
+      ]
     }
   ]
 }
