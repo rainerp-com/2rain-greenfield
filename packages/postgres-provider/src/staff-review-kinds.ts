@@ -311,9 +311,16 @@ export function isReviewedPart(partId: string): boolean {
   const known = Object.hasOwn(REVIEWED_PARTS, partId)
     ? REVIEWED_PARTS[partId]!
     : undefined;
-  const { acts = [], lists = [], boxes, choices } = enginePart(partId) ?? {};
+  const {
+    acts = [],
+    lists = [],
+    boxes,
+    choices,
+    width,
+  } = enginePart(partId) ?? {};
   return (
     !!known &&
+    (width ?? 'design') === 'design' &&
     // PARTS-1: no part with boxes or answers was reviewed yet.
     !boxes &&
     !choices &&
@@ -407,7 +414,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=removePart',
     ],
     // PARTS-1: boxes and answers that go with a part, or are back with it.
-    declareEnginePart: ['away', 'back'],
+    declareEnginePart: ['away', 'back', 'companies', 'companyReview'],
     // BUTTON-ACTS-1: a button that starts an engine's action.
     // TICK-ACT-1: one action on several rows with one yes.
     // SCAN-1: and one that a scan starts.

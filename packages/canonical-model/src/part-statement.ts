@@ -169,6 +169,13 @@ export function statementProblem(
             active(entity) &&
             entity.companyOwnership === 'entityOwned',
         );
+        // The calculation and the checks of a save remain in the live
+        // design. Neither may read or set a box hidden in one company.
+        if (owned && (readsFromAnother(design, id) || needed(id)))
+          return refuse(
+            'a calculation or another part of the design still needs this company box',
+            id,
+          );
         if (!owned) {
           const own = part
             .boxes?.(design)

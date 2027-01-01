@@ -44,7 +44,11 @@ import type { Pool, PoolClient } from 'pg';
 import { beginCreditLimits } from './credit-limit-zero.js';
 import { partsGoLive } from './part-rows.js';
 import { assertNoLiveRowsUnderSwap } from './derived-value-admission.js';
-import { assertPartsAwayHold } from './part-away-count.js';
+import {
+  assertPartsAwayHold,
+  PartStillHeldRefusal,
+  REVIEW_MOVED,
+} from './part-away-count.js';
 import { assertStoredTreesFit } from './record-tree-swap.js';
 import {
   atIsolation,
@@ -1045,7 +1049,13 @@ export class PostgresReleaseActivationService {
           record.target_release_id,
         );
         // PARTS-2: what each part consists of now, and which companies have it.
-        await partsGoLive(client);
+        try {
+          await partsGoLive(client);
+        } catch (error) {
+          if (error instanceof Error && error.message === 'part.reviewChanged')
+            throw new PartStillHeldRefusal(REVIEW_MOVED);
+          throw error;
+        }
         // And how each company follows its items, once.
         await client.query('SELECT north_star_internal.stock_followed_carry()');
         return {

@@ -1,7 +1,7 @@
 /**
  * PARTS-2, slice 1: the application with two own companies and two record types made
- * up here, "Kite" (shared by both, a thing) and "Kite loan". No design can say yet
- * that a part is of one company (slice 5), so `goLive` puts such a design live by
+ * up here, "Kite" (shared by both, a thing) and "Kite loan". To test what even
+ * a malformed approval can do, `goLive` puts such a design live by
  * hand: a copy of the live release with these entries in `partsAway`, its approval
  * with this change, and the switch, and then asks the database as the switch does.
  */
@@ -305,7 +305,40 @@ async function open(connection: pg.ClientConfig, pool: pg.Pool, kites: number) {
                 release_id: release,
               });
           }
-          const bytes = Buffer.from(JSON.stringify(change));
+          // Supply the same count the owner saw, unless this test already
+          // brought one from before a concurrent write.
+          const reviewed = async (
+            one: Record<string, unknown>,
+          ): Promise<Record<string, unknown>> => {
+            if (one.kind === 'changeSet' && Array.isArray(one.patches)) {
+              const patches: Record<string, unknown>[] = [];
+              for (const item of one.patches)
+                patches.push(await reviewed(item));
+              return { ...one, patches };
+            }
+            if (
+              one.kind !== 'declareEnginePart' ||
+              !one.companies ||
+              one.writes
+            )
+              return one;
+            const part = asked.parts?.find(
+              (entry) => 'partId' in entry && entry.partId === one.part,
+            );
+            const source = part && 'open' in part ? part.open : null;
+            const { rows: checked } = await client.query<{ review: string }>(
+              "SELECT north_star_internal.part_company_review($1,$2,$3,$4,$5)->>'review' AS review",
+              [
+                scope.tenantId,
+                scope.environmentId,
+                live.release_id,
+                one.part,
+                source,
+              ],
+            );
+            return { ...one, writes: { companyReview: checked[0]!.review } };
+          };
+          const bytes = Buffer.from(JSON.stringify(await reviewed(change)));
           const patch = randomUUID();
           await copy(
             client,

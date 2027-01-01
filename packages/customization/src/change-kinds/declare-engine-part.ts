@@ -36,6 +36,14 @@ export interface EnginePartOffer {
   readonly part: string;
   readonly page?: string;
   readonly show: boolean;
+  /** Offered by the owner service only. Absence means the earlier question
+   * of a page, never an implicit choice of every company. */
+  readonly byCompany?: true;
+  readonly companies?: readonly {
+    readonly company: string;
+    readonly label: string;
+    readonly state: 'begun' | 'chosen' | 'ending' | null;
+  }[];
   readonly label: string;
   readonly about: string;
   /** Sources whose ready list is made with it. */
@@ -50,6 +58,17 @@ export const EnginePartInput = z.strictObject({
   part: draftId,
   page: draftId.optional(),
   show: z.boolean(),
+  /** Complete selection. Omitted companies which had it may finish. No
+   * selection key at all is the earlier, whole-design question. */
+  companies: z
+    .array(
+      z.strictObject({
+        company: z.string().uuid(),
+        state: z.enum(['chosen', 'begun']),
+      }),
+    )
+    .max(512)
+    .optional(),
 });
 /** What the assistant says beside it: what the person named that no part does
  * yet, in their words. It is told to them and is no part of the change. */
@@ -73,6 +92,11 @@ export const EnginePartPatch = EnginePartInput.extend({
       things: z.array(draftId).max(64),
       away: partAwaySchema(draftId).optional(),
       back: z.literal(true).optional(),
+      /** Compared with a fresh count under the switch lock. */
+      companyReview: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/u)
+        .optional(),
     })
     .optional(),
 });
@@ -85,35 +109,37 @@ export function enginePartOffers(
 ): EnginePartOffer[] {
   const reads = new PartReads(definition, catalogue);
   const inTasks = partsInTasks(definition);
-  return enginePartPages(reads).flatMap(({ part, page }) =>
-    [true, false].flatMap((show) => {
-      const asked = {
-        part: part.partId,
-        ...(page && { page: page.surfaceId }),
-        show,
-      };
-      const plan = enginePartPlan(definition, asked, reads);
-      // PARTS-1: boxes that something still needs are offered all the same: who
-      // presses it reads what needs them.
-      const asks =
-        typeof plan !== 'string' ||
-        (!show && !part.acts?.length && partGoesAway(definition, part));
-      return !asks
-        ? []
-        : [
-            {
-              ...asked,
-              label: `${part.label}${page ? `: ${page.label}` : ''} (${show ? 'add it' : 'take it off'})`,
-              about: part.about,
-              make: typeof plan === 'string' ? [] : plan.make,
-              ...(show &&
-                inTasks.some(
-                  (one) => one.part === part && one.page === page?.surfaceId,
-                ) && { keeps: true as const }),
-            },
-          ];
-    }),
-  );
+  return enginePartPages(reads)
+    .filter(({ part }) => (part.width ?? 'design') === 'design')
+    .flatMap(({ part, page }) =>
+      [true, false].flatMap((show) => {
+        const asked = {
+          part: part.partId,
+          ...(page && { page: page.surfaceId }),
+          show,
+        };
+        const plan = enginePartPlan(definition, asked, reads);
+        // PARTS-1: boxes that something still needs are offered all the same: who
+        // presses it reads what needs them.
+        const asks =
+          typeof plan !== 'string' ||
+          (!show && !part.acts?.length && partGoesAway(definition, part));
+        return !asks
+          ? []
+          : [
+              {
+                ...asked,
+                label: `${part.label}${page ? `: ${page.label}` : ''} (${show ? 'add it' : 'take it off'})`,
+                about: part.about,
+                make: typeof plan === 'string' ? [] : plan.make,
+                ...(show &&
+                  inTasks.some(
+                    (one) => one.part === part && one.page === page?.surfaceId,
+                  ) && { keeps: true as const }),
+              },
+            ];
+      }),
+    );
 }
 
 /** What the assistant is told of them: each part once, with the pages it can
@@ -285,6 +311,8 @@ export const enginePartKind = defineChangeKind({
             things: [...plan.things],
             ...(plan.away && { away: plan.away as never }),
             ...(plan.back && { back: true }),
+            ...(asked.companies &&
+              prior?.companyReview && { companyReview: prior.companyReview }),
           },
         };
   },
@@ -300,6 +328,7 @@ export const enginePartKind = defineChangeKind({
     toMembers: ({ input, local }) => {
       const { later: _later, ...asked } = EnginePartDraft.parse(input);
       void _later;
+      if (asked.companies) return [asked];
       const targets: CustomizationTargets = local();
       const offer = targets.enginePartOffers?.find(
         ({ part, page, show }) =>

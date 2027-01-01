@@ -292,12 +292,17 @@ import {
 import { storedStructureCycle } from './structure-read.js';
 import { RecordTreeStoredRefusal } from './record-tree-swap.js';
 import {
+  companyPartOffers,
+  companyQuestion,
+  decideCompanyPart,
+  REVIEW_MOVED,
   countPartsAway,
   partReadProblem,
   partsAwayCounted,
   PartStillHeldRefusal,
 } from './part-away-count.js';
 import { designInUse } from '../../canonical-model/src/parts-away.js';
+import { partsHaveWidth } from '../../canonical-model/src/engine-parts.js';
 import {
   comesBackAlone,
   newBoxOfAwayPart,
@@ -5391,6 +5396,29 @@ export class PostgresCustomizationService {
   }
 
   /** What a change may target on the live release (plan §10.6 rules). */
+  async companyPart(
+    input: Parameters<typeof decideCompanyPart>[4],
+    actor?: TrustedRequestContext,
+  ) {
+    const context = await this.#context(actor);
+    if (!partsHaveWidth() || isStaffRequest(context))
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD',
+        'The owner must choose the parts of a company.',
+      );
+    const pointer = await this.#livePointer(context);
+    const live = parseNormalizedApplicationPackageJson(
+      (await this.#loadRelease(context, pointer.releaseId))
+        .normalizedDefinitionBytes,
+    );
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        decideCompanyPart(client, context, pointer.releaseId, live, input),
+    ).catch(refuseOnLiveRows);
+  }
+
   async targets(actor?: TrustedRequestContext): Promise<CustomizationTargets> {
     return (await this.#targetsAndDefinition(actor)).targets;
   }
@@ -5655,8 +5683,20 @@ export class PostgresCustomizationService {
             ]),
           ])
         : new Set();
+    const byCompany =
+      partsHaveWidth() && !isStaffRequest(context)
+        ? await withTrustedRequestTransaction(
+            this.connection.runtimePool,
+            context,
+            (client) =>
+              companyPartOffers(client, context, pointer.releaseId, definition),
+          )
+        : [];
     const available = {
       ...targets,
+      ...(byCompany.length && {
+        enginePartOffers: [...(targets.enginePartOffers ?? []), ...byCompany],
+      }),
       // BUTTON-ACTS-1: a button of an engine's action gives nobody a right, and
       // who designs may not hold it (Correct time is held by name only): the
       // press asks for it.
@@ -11700,7 +11740,9 @@ export class PostgresCustomizationService {
     const members = patch.kind === 'changeSet' ? patch.patches : [patch];
     if (
       !members.some(
-        (one) => one.kind === 'declareEnginePart' && one.writes?.away,
+        (one) =>
+          one.kind === 'declareEnginePart' &&
+          (one.writes?.away || one.writes?.back),
       )
     )
       return;
@@ -11710,7 +11752,28 @@ export class PostgresCustomizationService {
     const unread = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
-      (client) => partReadProblem(client, context, live, patch),
+      async (client) => {
+        const problem = await partReadProblem(client, context, live, patch);
+        if (problem) return problem;
+        for (const member of patch.kind === 'changeSet'
+          ? patch.patches
+          : [patch]) {
+          if (member.kind !== 'declareEnginePart' || !member.companies)
+            continue;
+          const answer = await companyQuestion(
+            client,
+            active.releaseId,
+            member.part,
+            member.writes?.away?.open,
+          );
+          if (answer.review !== member.writes?.companyReview)
+            throw new CustomizationServiceRefusal(
+              'CUSTOMIZE_PART_STILL_HELD',
+              REVIEW_MOVED,
+            );
+        }
+        return null;
+      },
     );
     if (unread)
       throw new CustomizationServiceRefusal(
@@ -11826,7 +11889,9 @@ export class PostgresCustomizationService {
     const members = change.kind === 'changeSet' ? change.patches : [change];
     if (
       !members.some(
-        (one) => one.kind === 'declareEnginePart' && one.writes?.away,
+        (one) =>
+          one.kind === 'declareEnginePart' &&
+          (one.writes?.away || one.writes?.back),
       )
     )
       return { change };

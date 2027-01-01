@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3414;
+const CLASSIFIED = 3419;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -826,6 +826,7 @@ const PINNED_UNCLASSIFIED = [
   'a6-files-closed-in-sets', // DO block (0473, the same for staff_part_waits)
   'a6-store-not-counted', // DO block (0484, what carry_record_files asks of the room; nothing later restates it)
   'a6-undo-over-added-file', // DO block (0473 changes press_touched in place; nothing later restates it)
+  'adopt-mismatched-attempt', // Migration 0537 inserts the consent's attempt in the live open_item_adopt_groups function.
   'adopt-rule-once-for-a-group', // DO block (0521 puts the check into ledger_adopts_complete; nothing later restates it)
   'answers-row-asks-again', // DO block (0511 changes staff_upgrade_maker in place; run red, nothing later restates it)
   'answers-sender-approves', // DO block (0511, the same for staff_release_target)
@@ -902,6 +903,7 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
+  'p2b-open-changed', // Migration 0538 adds a second count to part_go_live. No later migration restates it.
   // PARTS-2-JOIN-1: each read by hand, and run red. 0533 puts a clause into three functions
   // that stand; nothing later restates them.
   'p2j-equipment-old-number',

@@ -1114,6 +1114,17 @@ export interface CustomizeScreenService extends UpgradeAnswering, SetUpTelling {
   ): Promise<ActivationOutcome>;
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
+  /** A company of a part already approved. The real staff sign-in has no
+   * such action until a registration and its use have been reviewed. */
+  companyPart?(
+    input: {
+      part: string;
+      company: string;
+      becomes: 'begun' | 'ending';
+      review?: string;
+    },
+    actor?: TrustedRequestContext,
+  ): Promise<{ message: string; review?: string }>;
   /** FORMULAS-1: the company's day, for a sample that asks TODAY. */
   today?(actor?: TrustedRequestContext): Promise<string | undefined>;
   workflows?(actor?: TrustedRequestContext): Promise<readonly LiveWorkflow[]>;
@@ -1556,6 +1567,34 @@ export async function renderCustomizeScreen(
       return page('Customize', await overview(service, loadTargets, actor));
     }
     switch (submission.action) {
+      case 'companyPart': {
+        const { part, company, becomes, review } = submission;
+        if (
+          !service.companyPart ||
+          !part ||
+          !company ||
+          (becomes !== 'begun' && becomes !== 'ending')
+        )
+          throw new Error('Open the parts of the company again.');
+        const result = await service.companyPart(
+          { part, company, becomes, ...(review !== undefined && { review }) },
+          actor,
+        );
+        const h = escapeHtml;
+        const yes = result.review
+          ? companyPartButton(
+              part,
+              company,
+              becomes,
+              'Yes, change this company',
+              result.review,
+            )
+          : '';
+        return page(
+          'Parts of a company',
+          `<p>${h(result.message)}</p>${yes}<p><a href="/?customize">Back to Customize</a></p>`,
+        );
+      }
       case 'draft':
         // BANK-RULES-1: a change that what was done calls for, as it was shown.
         // It is parsed, checked and drafted like one from any form.
@@ -12886,6 +12925,42 @@ export function renderChangeKindForm(
   const h = escapeHtml;
   const hidden = (key: string, value: string) =>
     `<input type="hidden" name="${h(key)}" value="${h(value)}">`;
+  const byCompany =
+    descriptor.kind === 'declareEnginePart'
+      ? (offer as OfferedPart)
+      : undefined;
+  if (byCompany?.companies?.length) {
+    const choices = byCompany.companies
+      .map(({ company, label, state }) => {
+        const selected =
+          state === 'begun' ? 'begun' : state === 'chosen' ? 'chosen' : 'away';
+        const options = [
+          ['begun', 'Have it now'],
+          ['chosen', 'Choose it for later'],
+          ['away', 'Leave it out'],
+        ]
+          .map(
+            ([value, words]) =>
+              `<option value="${value!}"${value === selected ? ' selected' : ''}>${words!}</option>`,
+          )
+          .join('');
+        return `<label>${h(label)} <select name="partCompany:${h(company)}">${options}</select></label>`;
+      })
+      .join('');
+    const alone = byCompany.byCompany
+      ? byCompany.companies
+          .map(({ company, label, state }) =>
+            companyPartButton(
+              byCompany.part,
+              company,
+              state === 'begun' ? 'ending' : 'begun',
+              `${state === 'begun' ? 'End' : 'Begin'} in ${label}`,
+            ),
+          )
+          .join('')
+      : '';
+    return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<fieldset><legend>${h(name)}</legend><p>Choose every company that will have this part. Work that is already open can still be finished where the part ends.</p>${choices}<button class="primary-action">Draft change</button></fieldset></form>${alone ? `<h2>Change just one company</h2><p>Check the open work before you decide. No new version is needed.</p>${alone}` : ''}`;
+  }
   const waiting = (field: (typeof fields)[number]) =>
     field.when
       ? ` data-show-when="${h(field.when.field)}" data-show-values="${h(JSON.stringify([field.when.value]))}"`
@@ -12970,6 +13045,19 @@ export function renderChangeKindForm(
   return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${see}${note ? `<p data-offer-note>${h(note)}</p>` : ''}${controls}<button class="primary-action">Draft change</button></form>`;
 }
 
+type OfferedPart = NonNullable<ServiceTargets['enginePartOffers']>[number];
+function companyPartButton(
+  part: string,
+  company: string,
+  becomes: 'begun' | 'ending',
+  label: string,
+  review?: string,
+) {
+  const hidden = (key: string, value: string) =>
+    `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`;
+  return `<form method="post">${hidden('action', 'companyPart')}${hidden('part', part)}${hidden('company', company)}${hidden('becomes', becomes)}${review ? hidden('review', review) : ''}<button type="submit">${escapeHtml(label)}</button></form>`;
+}
+
 /** The drafter input a submitted declarative form stands for. */
 export function changeKindSubmission(
   descriptor: AnyChangeKindDescriptor,
@@ -12982,5 +13070,32 @@ export function changeKindSubmission(
     canonicalizeAndHash(offer).contentHash !== form.source
   )
     throw new Error('The record type changed. Reopen the form.');
+  if (descriptor.kind === 'declareEnginePart') {
+    const part = offer as OfferedPart;
+    if (part.companies) {
+      const keys = new Set(
+        part.companies.map(({ company }) => 'partCompany:' + company),
+      );
+      if (
+        Object.keys(form).some(
+          (key) => key.startsWith('partCompany:') && !keys.has(key),
+        )
+      )
+        throw new Error('Choose from the current companies.');
+      const companies = part.companies.flatMap(({ company }) => {
+        const state = form['partCompany:' + company];
+        if (state === 'away') return [];
+        if (state !== 'begun' && state !== 'chosen')
+          throw new Error('Choose once for every company.');
+        return [{ company, state }];
+      });
+      return {
+        kind: descriptor.kind,
+        part: part.part,
+        show: companies.length > 0,
+        companies,
+      };
+    }
+  }
   return changeKindFormInput(descriptor, offer, form);
 }

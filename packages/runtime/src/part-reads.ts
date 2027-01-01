@@ -45,23 +45,16 @@ export interface PartsOfRequest {
     readonly company: string;
     readonly part: string;
     readonly state: string;
+    readonly open?: boolean;
   }[];
   /** The companies in which this person has a role; null is every one. */
   readonly mine: readonly string[] | null;
 }
 
-/** Whether something of a part that is ending is still open in a company. */
-type StillOpen = 'yes' | 'no' | 'notKnown';
-/**
- * The place where that is answered: for one company, never by the rights of the
- * person, and yes where it cannot be read. Nothing answers it yet, so a part that
- * is ending stays visible.
- */
-const stillOpen = (): StillOpen => 'notKnown';
-
 const KINDS = ['reads', 'pages', 'boxes'] as const;
 export type PartThing = (typeof KINDS)[number];
 interface Stands {
+  readonly request: PartsOfRequest;
   readonly of: ReadonlyMap<string, readonly PartThings[]>;
   readonly both: ReadonlySet<string>;
   readonly there: ReadonlySet<string>;
@@ -162,10 +155,12 @@ export function bindParts(
       }
   }
   const there = parts.rows.filter(
-    ({ state }) =>
-      state === 'there' || (state === 'ending' && stillOpen() !== 'no'),
+    // The database asks for one company. Missing or unreadable stays visible.
+    ({ state, open }) =>
+      state === 'there' || (state === 'ending' && open !== false),
   );
   known.set(view, {
+    request: parts,
     of,
     both,
     there: new Set(
@@ -177,6 +172,11 @@ export function bindParts(
     seen: parts.seen,
   });
 }
+/** The writer asks about the original rows, including an ending which an
+ * empty list no longer shows. Only the trusted issuer can bind a view. */
+export const partsForWrite = (view: object): PartsOfRequest | undefined =>
+  known.get(view)?.request;
+
 /** Whether anything is of one company here; without it nobody need ask. */
 export const hasParts = (view: object): boolean => known.has(view);
 /** A view made from another one goes on with what that request saw. */

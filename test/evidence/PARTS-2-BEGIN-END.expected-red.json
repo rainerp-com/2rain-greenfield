@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "PARTS-2-BEGIN-END",
+  "entries": [
+    {
+      "name": "p2b-weight-on-ending",
+      "claim": "A new record during an ending gets the fixed value even while edits and a finishing press can supply a different value.",
+      "file": "packages/postgres-provider/src/part-write-boxes.ts",
+      "original": "(writes === 'edit' ||",
+      "replacement": "(['edit','new'].includes(writes) ||",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "a new record keeps the company filler during an ending and a finishing press can supply its own"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a new record keeps the company filler during an ending and a finishing press can supply its own",
+          "expected": "a new record while ending lost its fixed weight"
+        }
+      ]
+    },
+    {
+      "name": "p2b-stale-form",
+      "claim": "A change of the part while a form is open must refuse this write behind its fence.",
+      "file": "packages/postgres-provider/src/part-write-boxes.ts",
+      "original": "rows[0]?.seen !== states.seen",
+      "replacement": "!rows[0]?.seen",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "a new record keeps the company filler during an ending and a finishing press can supply its own"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a new record keeps the company filler during an ending and a finishing press can supply its own",
+          "expected": "an older picture got past the write fence"
+        }
+      ]
+    },
+    {
+      "name": "p2b-open-changed",
+      "claim": "Open work in a company omitted from a stock or money part must be counted again before the switch.",
+      "file": "db/migrations/0538_part_company_review.sql",
+      "original": "THEN RAISE EXCEPTION 'part.reviewChanged'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/part-go-live.test.ts"],
+        "namePattern": "a go-live and the parts of a company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "new work in an omitted company makes the switch ask again",
+          "expected": "the switch kept an out-of-date count of open work"
+        }
+      ]
+    },
+    {
+      "name": "p2b-count-company",
+      "claim": "Open work is counted in its own company only.",
+      "file": "db/migrations/0538_part_company_review.sql",
+      "original": "WHERE (tenant_id,environment_id,%3$I)=($1,$2,$3) AND %4$I IS NULL LIMIT $4",
+      "replacement": "WHERE (tenant_id,environment_id)=($1,$2) AND $3 IS NOT NULL AND %4$I IS NULL LIMIT $4",
+      "test": {
+        "files": ["test/postgres/part-go-live.test.ts"],
+        "namePattern": "a go-live and the parts of a company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "new work in an omitted company makes the switch ask again",
+          "expected": "another company counted the loan"
+        }
+      ]
+    },
+    {
+      "name": "p2b-approved-company",
+      "claim": "A start belongs to an explicitly approved company only.",
+      "file": "db/migrations/0512_part_rows.sql",
+      "original": "CASE WHEN n.wanted IS NOT NULL THEN CASE WHEN n.state='begun'",
+      "replacement": "CASE WHEN n.wanted IS NULL THEN 'begun' WHEN n.wanted IS NOT NULL THEN CASE WHEN n.state='begun'",
+      "test": {
+        "files": ["test/postgres/part-go-live.test.ts"],
+        "namePattern": "a go-live and the parts of a company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "only for Tidewater: Harbour had it until now, so there it is ending",
+          "expected": "the switch began a part in a company outside the approval"
+        }
+      ]
+    },
+    {
+      "name": "p2b-new-company",
+      "claim": "Making a new company gives it no part row without an owner decision.",
+      "file": "db/migrations/0502_company_set_up.sql",
+      "original": "  RETURN CASE WHEN north_star_internal.company_stock_begin(t, e, company) THEN ARRAY['stock']",
+      "replacement": "  INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,state,from_day,door,principal_id,changed_at) VALUES(t,e,company,'made.up:part.first','begun',current_date,'owner',current_setting('north_star.principal_id',true)::uuid,clock_timestamp());\n  RETURN CASE WHEN north_star_internal.company_stock_begin(t, e, company) THEN ARRAY['stock']",
+      "test": {
+        "files": ["test/postgres/part-go-live.test.ts"],
+        "namePattern": "a go-live and the parts of a company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "a go-live and the parts of a company",
+          "expected": "a new company was given a part before its owner chose one"
+        }
+      ]
+    },
+    {
+      "name": "p2b-issued-choice",
+      "claim": "A posted company must belong to this issued selection.",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "(key) => key.startsWith('partCompany:') && !keys.has(key),",
+      "replacement": "(key) => key.startsWith('partCompany:') && false,",
+      "test": {
+        "files": ["test/unit/part-put-away.test.ts"],
+        "namePattern": "the owner chooses every company on the issued form and a new company is not inferred"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-put-away.test.ts",
+          "name": "the owner chooses every company on the issued form and a new company is not inferred",
+          "expected": "a company outside the issued form was accepted"
+        }
+      ]
+    },
+    {
+      "name": "p2b-empty-ending",
+      "claim": "An ending stops showing on the page only when that company has no open work.",
+      "file": "packages/runtime/src/part-reads.ts",
+      "original": "(state === 'ending' && open !== false)",
+      "replacement": "(state === 'ending')",
+      "test": {
+        "files": ["test/unit/part-reads.test.ts"],
+        "namePattern": "an empty ending goes off the page without taking a press away"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-reads.test.ts",
+          "name": "an empty ending goes off the page without taking a press away",
+          "expected": "a page kept an ending with nothing open"
+        }
+      ]
+    },
+    {
+      "name": "p2b-owner-lock",
+      "claim": "The owner confirmation rechecks work behind the locked live release before writing one company.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "if (review !== undefined) await aloneWithParts(client);",
+      "replacement": "if (review !== undefined) await Promise.resolve();",
+      "test": {
+        "files": ["test/unit/part-put-away.test.ts"],
+        "namePattern": "an owner decision checks permission, the exact company and open count after the lock"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-put-away.test.ts",
+          "name": "an owner decision checks permission, the exact company and open count after the lock",
+          "expected": "a decision counted open work before locking the release"
+        }
+      ]
+    },
+    {
+      "name": "p2b-first-choice",
+      "claim": "Choosing later for the first time does not become a beginning in the review.",
+      "file": "db/migrations/0538_part_company_review.sql",
+      "original": "'ifChosen',CASE WHEN stored='begun' THEN 'begun' ELSE 'chosen' END",
+      "replacement": "'ifChosen',CASE WHEN stored='begun' OR was_design THEN 'begun' ELSE 'chosen' END",
+      "test": {
+        "files": ["test/postgres/part-go-live.test.ts"],
+        "namePattern": "a go-live and the parts of a company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "choosing a part for later for the first time is shown as waiting",
+          "expected": "the review turned a first choice into a beginning"
+        }
+      ]
+    },
+    {
+      "name": "p2b-box-calculation",
+      "claim": "A company box may never feed or be filled by a calculation that ignores that company's choice.",
+      "file": "packages/canonical-model/src/part-statement.ts",
+      "original": "if (owned && (readsFromAnother(design, id) || needed(id)))",
+      "replacement": "if (owned && readsFromAnother(design, id))",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "an owned company box cannot feed or be set by a calculation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "an owned company box cannot feed or be set by a calculation",
+          "expected": "a calculation was allowed to overwrite an absent filler"
+        }
+      ]
+    },
+    {
+      "name": "p2b-program-company",
+      "claim": "A direct program create cannot omit a mandatory automatic value for its own company.",
+      "file": "db/migrations/0538_part_company_review.sql",
+      "original": "given->entry.id IS DISTINCT FROM entry.fill->'value'",
+      "replacement": "given ? entry.id AND given->entry.id IS DISTINCT FROM entry.fill->'value'",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "an app, with the parts by company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts by company",
+          "expected": "a program omitted the company filler"
+        }
+      ]
+    }
+  ]
+}

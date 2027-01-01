@@ -9,14 +9,18 @@
  * `part_boxes_held` (0512) does each count, so the page and the switch cannot
  * differ. It says how many and which, never what they hold.
  */
+import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { addPartRow, aloneWithParts } from './part-rows.js';
 
 import {
   enginePart,
+  engineParts,
   type EnginePart,
 } from '../../canonical-model/src/engine-parts.js';
 import {
   boxId,
+  ofOneCompany,
   partsAwayOf,
   type BoxAway,
   type PartAway,
@@ -35,6 +39,9 @@ import {
   type CustomizationPatch,
 } from '../../customization/src/index.js';
 import { boxWords } from '../../customization/src/part-away-words.js';
+import type { EnginePartOffer } from '../../customization/src/change-kinds/declare-engine-part.js';
+import { recordSourceList } from '../../canonical-model/src/record-source-id.js';
+import { companyQueryId } from './document-company-brand.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 
@@ -68,6 +75,10 @@ const textOf = (fill: PartFill | undefined): string | null =>
   fill === undefined ? null : String(fill.value);
 const isCounted = (box: BoxAway) =>
   box.oneValue === true || ('fill' in box && box.fill !== undefined);
+// A fixed value for new records in a company without the part says
+// nothing about existing rows. Keep the stricter check for engine reads.
+const heldEverywhere = (part: PartAway, box: BoxAway) =>
+  ofOneCompany(part) ? box.oneValue === true : isCounted(box);
 const askOf = (box: BoxAway): Ask => ({
   box: boxId(box),
   holds: 'other',
@@ -116,9 +127,11 @@ export async function assertPartsAwayHold(
   const before = partsAwayOf(designOf(liveReleaseId));
   // What is away already with the same filler: no record got another one since.
   const was = new Set(
-    before.flatMap(({ boxes, choices }) => [
-      ...boxes.filter(isCounted).map((box) => JSON.stringify(askOf(box))),
-      ...choices.map(({ optionId }) => optionId),
+    before.flatMap((part) => [
+      ...part.boxes
+        .filter((box) => heldEverywhere(part, box))
+        .map((box) => JSON.stringify(askOf(box))),
+      ...part.choices.map(({ optionId }) => optionId),
     ]),
   );
   const retired = new Set(
@@ -130,7 +143,7 @@ export async function assertPartsAwayHold(
   );
   const asks = partsAwayOf(next).flatMap((part) => [
     ...part.boxes
-      .filter((box) => isCounted(box) && !retired.has(boxId(box)))
+      .filter((box) => heldEverywhere(part, box) && !retired.has(boxId(box)))
       .map((box) => ({ part, ask: askOf(box) }))
       .filter(({ ask }) => !was.has(JSON.stringify(ask))),
     ...answersOf(part)
@@ -291,8 +304,19 @@ export async function partReadProblem(
   for (const member of change.kind === 'changeSet'
     ? change.patches
     : [change]) {
+    if (
+      member.kind === 'declareEnginePart' &&
+      member.writes?.back &&
+      partsAwayOf(live).some(
+        (one) => one.partId === member.part && ofOneCompany(one),
+      ) &&
+      !(await mayChooseCompanies(client, scope, live))
+    )
+      return OWNER_NEEDED;
     if (member.kind !== 'declareEnginePart' || !member.writes?.away) continue;
     const part = member.writes.away;
+    if (member.companies && !(await mayChooseCompanies(client, scope, live)))
+      return OWNER_NEEDED;
     for (const entityId of [
       ...together(design, part.boxes)
         .filter((group) => group.some(isCounted))
@@ -315,6 +339,7 @@ async function named(
   live: unknown,
   entityId: string,
   { many: count, few }: Held,
+  company?: string,
 ): Promise<string> {
   const words = boxWords(live);
   const type = words.type(entityId);
@@ -330,9 +355,15 @@ async function named(
           `SELECT min(r.${physicalNameFor('column', called)}::text) AS name, bool_or(r.archived_at IS NOT NULL) AS gone
              FROM north_star_module.${physicalNameFor('table', entityId)} r
             WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.record_id = ANY($3::uuid[])
+            ${company ? 'AND r.legal_entity_id=$4::uuid AND r.archived_at IS NULL' : ''}
             GROUP BY r.record_id HAVING count(*) = 1
             ORDER BY gone, name`,
-          [scope.tenantId, scope.environmentId, few],
+          [
+            scope.tenantId,
+            scope.environmentId,
+            few,
+            ...(company ? [company] : []),
+          ],
         ),
       )
     : { rows: [] };
@@ -524,6 +555,10 @@ export async function countPartsAway(
   const counted: (typeof members)[number][] = [];
   try {
     for (const member of members) {
+      if (member.kind === 'declareEnginePart' && member.writes?.back) {
+        const problem = await partReadProblem(client, scope, live, member);
+        if (problem) return { refused: problem };
+      }
       if (member.kind !== 'declareEnginePart' || !member.writes?.away) {
         counted.push(member);
         continue;
@@ -536,6 +571,41 @@ export async function countPartsAway(
       // same grouping we are about to count, with the rights of the live release.
       const unread = await partReadProblem(client, scope, live, member, design);
       if (unread) return { refused: unread };
+      if (member.companies) {
+        const question = await companyQuestion(
+          client,
+          releaseId,
+          member.part,
+          member.writes.away.open,
+        );
+        if (
+          member.companies.some(
+            ({ company }) =>
+              !question.companies.some(
+                (one) => one.active && one.company === company.toLowerCase(),
+              ),
+          )
+        )
+          return {
+            refused: 'Choose only companies in use. Open the list again.',
+          };
+        if (
+          counted.some(
+            (one) =>
+              one.kind === 'declareEnginePart' &&
+              one.part === member.part &&
+              one.companies,
+          )
+        )
+          return {
+            refused: 'Choose the companies of this part once in a change.',
+          };
+        counted.push({
+          ...member,
+          writes: { ...member.writes, companyReview: question.review },
+        });
+        continue;
+      }
       const away = await countedEntry(
         client,
         scope,
@@ -615,6 +685,51 @@ export async function partsAwayCounted(
     ? change.patches
     : [change]) {
     if (member.kind !== 'declareEnginePart') continue;
+    if (member.companies && member.writes?.away) {
+      if (!(await mayChooseCompanies(client, scope, live))) return OWNER_NEEDED;
+      const part = member.writes.away;
+      const question = await companyQuestion(
+        client,
+        releaseId,
+        member.part,
+        part.open,
+      );
+      if (question.review !== member.writes.companyReview) return REVIEW_MOVED;
+      said.push(
+        `“${part.label}” by company. Where it ends, nothing new starts and open work can still be finished.`,
+      );
+      const source = part.open && recordSourceList(part.open);
+      const query =
+        source &&
+        target(
+          rows(live, 'surfaces').find((surface) => surface.surfaceId === source)
+            ?.dataSource,
+        );
+      const entity =
+        query &&
+        target(
+          rows(live, 'queries').find((one) => one.queryId === query)
+            ?.sourceEntity,
+        );
+      for (const one of question.companies) {
+        const keep = member.companies.find(
+          ({ company }) => company.toLowerCase() === one.company,
+        );
+        const next = keep
+          ? keep.state === 'chosen' && one.ifChosen === 'chosen'
+            ? 'chosen, waiting to begin'
+            : 'begun'
+          : one.ifOmitted;
+        const open =
+          one.many && entity && (await readsEvery(client, scope, live, entity))
+            ? await named(client, scope, live, entity, one, one.company)
+            : String(one.many);
+        said.push(
+          `“${one.label}” will be ${next}.${part.open ? ` Open here: ${open}.` : ''}`,
+        );
+      }
+      continue;
+    }
     const had = partsAwayOf(live).find(({ partId }) => partId === member.part);
     if (member.writes?.away)
       await tell(
@@ -644,4 +759,176 @@ export async function partsAwayCounted(
     }
   }
   return said.length ? said.join(' ') : null;
+}
+
+const OWNER_NEEDED =
+  'The owner who can read the companies must choose where this part belongs.';
+export const REVIEW_MOVED =
+  'The companies or their open work changed. Nothing was changed. Open the list again and review the new figures.';
+interface PartCompany extends Held {
+  readonly company: string;
+  readonly label: string;
+  readonly active: boolean;
+  readonly state: 'chosen' | 'begun' | 'ending' | null;
+  readonly ifChosen: 'chosen' | 'begun';
+  readonly ifOmitted: 'ending' | 'away';
+}
+interface PartQuestion {
+  readonly companies: readonly PartCompany[];
+  readonly review: string;
+}
+
+/** Company names, even the name of one which is archived, belong only in a
+ * review for someone who can read every company. The owner's seat is checked
+ * separately by the database, including when a previously issued form returns. */
+async function mayChooseCompanies(
+  client: Query,
+  scope: TrustedRequestContext,
+  live: unknown,
+): Promise<boolean> {
+  const entity = target(
+    rows(live, 'queries').find(
+      (one) => one.queryId === companyQueryId && active(one),
+    )?.sourceEntity,
+  );
+  if (!entity || !(await readsEvery(client, scope, live, entity))) return false;
+  const { rows: owners } = await client.query<{ owner: boolean }>(
+    'SELECT platform.stock_tracking_owner() AS owner',
+  );
+  return owners[0]?.owner === true;
+}
+
+export async function companyQuestion(
+  client: Query,
+  releaseId: string,
+  part: string,
+  source?: string,
+): Promise<PartQuestion> {
+  const { rows: asked } = await client.query<{ answer: PartQuestion }>(
+    'SELECT box::jsonb AS answer FROM north_star_internal.part_boxes_held($1,$2::jsonb)',
+    [
+      releaseId,
+      JSON.stringify([{ box: part, holds: 'partInCompanies', source }]),
+    ],
+  );
+  const answer = asked[0]?.answer;
+  if (
+    asked.length !== 1 ||
+    !answer ||
+    !Array.isArray(answer.companies) ||
+    !/^[0-9a-f]{64}$/u.test(answer.review)
+  )
+    throw new Error('The companies of the part could not be checked');
+  return answer;
+}
+
+/** Only the active companies and the present choice go to the form. Counts
+ * and record IDs stay on the server. A change never invents a company. */
+export async function companyPartOffers(
+  client: Query,
+  scope: TrustedRequestContext,
+  releaseId: string,
+  live: unknown,
+): Promise<EnginePartOffer[]> {
+  if (!(await mayChooseCompanies(client, scope, live))) return [];
+  const offers: EnginePartOffer[] = [];
+  for (const part of engineParts()) {
+    if ((part.width ?? 'design') === 'design') continue;
+    const question = await companyQuestion(client, releaseId, part.partId);
+    const companies = question.companies
+      .filter(({ active }) => active)
+      .map(({ company, label, state }) => ({ company, label, state }));
+    if (companies.length)
+      offers.push({
+        part: part.partId,
+        show: true,
+        make: [],
+        label: `${part.label} by company`,
+        about: part.about,
+        companies,
+        ...(partsAwayOf(live).some(
+          (one) => one.partId === part.partId && ofOneCompany(one),
+        ) && { byCompany: true as const }),
+      });
+  }
+  return offers;
+}
+
+/** One change of an already approved part, without a release. The owner
+ * first reads what would happen. The yes takes the release row alone before
+ * reading the same question again and writing that one company's answer. */
+export async function decideCompanyPart(
+  client: PoolClient,
+  scope: TrustedRequestContext,
+  releaseId: string,
+  live: unknown,
+  input: {
+    readonly part: string;
+    readonly company: string;
+    readonly becomes: 'begun' | 'ending';
+    readonly review?: string;
+  },
+): Promise<{ message: string; review?: string }> {
+  const { part: partId, company, becomes, review } = input;
+  const part = partsAwayOf(live).find(
+    (one) => one.partId === partId && ofOneCompany(one),
+  );
+  if (
+    !part ||
+    !enginePart(partId) ||
+    !['begun', 'ending'].includes(becomes) ||
+    !(await mayChooseCompanies(client, scope, live))
+  )
+    throw new PartStillHeldRefusal(OWNER_NEEDED);
+  if (review !== undefined) await aloneWithParts(client);
+  const question = await companyQuestion(client, releaseId, partId, part.open);
+  const one = question.companies.find(
+    (row) => row.company === company && row.active,
+  );
+  if (!one) throw new PartStillHeldRefusal(REVIEW_MOVED);
+  const current = createHash('sha256')
+    .update(
+      JSON.stringify([releaseId, partId, company, becomes, question.review]),
+    )
+    .digest('hex');
+  if (review !== undefined) {
+    if (current !== review) throw new PartStillHeldRefusal(REVIEW_MOVED);
+    await addPartRow(client, { company, part: partId, becomes });
+    return {
+      message: `“${part.label}” ${becomes === 'begun' ? 'has begun' : 'is ending'} in “${one.label}”.`,
+    };
+  }
+  if (
+    becomes === 'begun'
+      ? one.state === 'begun'
+      : one.state !== 'begun' && one.state !== 'chosen'
+  )
+    throw new PartStillHeldRefusal(REVIEW_MOVED);
+  const source = part.open && recordSourceList(part.open);
+  const query =
+    source &&
+    target(
+      rows(live, 'surfaces').find((surface) => surface.surfaceId === source)
+        ?.dataSource,
+    );
+  const entity =
+    query &&
+    target(
+      rows(live, 'queries').find((item) => item.queryId === query)
+        ?.sourceEntity,
+    );
+  const open =
+    one.many && entity && (await readsEvery(client, scope, live, entity))
+      ? await named(client, scope, live, entity, one, one.company)
+      : String(one.many);
+  const what = becomes === 'begun' ? 'Begin' : 'End';
+  const stays =
+    becomes === 'ending'
+      ? ' Nothing new starts. Work already open can still be finished.'
+      : '';
+  const present = part.open ? ` Open here: ${open}.` : '';
+  return {
+    review: current,
+    message: `${what} “${part.label}” in “${one.label}”?${present}${stays} Only this company changes.`,
+  };
 }
