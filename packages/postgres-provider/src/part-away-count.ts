@@ -164,16 +164,11 @@ export async function assertPartsAwayHold(
   await limit(limits.rows[0]!.was);
   const at = found.findIndex(({ many }) => many > 0);
   if (at < 0) return;
-  const { part, ask } = asks[at]!;
-  const words = boxWords(next);
-  // No record is named and nothing said of what it holds: whoever reads this may
-  // not be one who may read the record.
+  const { part } = asks[at]!;
+  // Switching (including rollback) is a different decision from looking
+  // at a draft. A switch has no current proof of the caller's record reads.
   throw new PartStillHeldRefusal(
-    `“${part.label}” cannot be away: ${many(found[at]!.many, 'record holds', 'records hold')} ${
-      ask.holds === 'this'
-        ? `“${words.value(ask.box, String(ask.value))}” in “${words.box(ask.box)}” now.`
-        : `${ask.value === null ? 'something' : 'something else'} in “${words.box(ask.box)}” now.`
-    } Nothing was changed. In Customize, put “${part.label}” away again to see what has to be done first.`,
+    `“${part.label}” cannot be away. The records no longer agree with this change. Nothing was changed. In Customize, put “${part.label}” away again to see what has to be done first.`,
   );
 }
 const many = (count: number, one: string, more: string) =>
@@ -274,6 +269,42 @@ export async function readsEvery(
     ],
   );
   return found[0]!.all;
+}
+
+/**
+ * A value copied into a design is visible in its signed review text.
+ * Check before comparing a candidate, and again before showing that text.
+ * An answer that is held is itself record data, even without a name or count.
+ */
+export async function partReadProblem(
+  client: Query,
+  scope: TrustedRequestContext,
+  live: unknown,
+  change: CustomizationPatch,
+): Promise<string | null> {
+  const words = boxWords(live);
+  const types = new Set(
+    rows(live, 'entities').map(({ entityId }) => String(entityId)),
+  );
+  const checked = new Set<string>();
+  for (const member of change.kind === 'changeSet'
+    ? change.patches
+    : [change]) {
+    if (member.kind !== 'declareEnginePart' || !member.writes?.away) continue;
+    const part = member.writes.away;
+    for (const entityId of [
+      ...together(live, part.boxes)
+        .filter((group) => group.some(isCounted))
+        .flatMap((group) => group.map((box) => box.entityId)),
+      ...part.choices.map(({ fieldId }) => words.typeOf(fieldId)),
+    ]) {
+      if (!types.has(entityId) || checked.has(entityId)) continue;
+      if (!(await readsEvery(client, scope, live, entityId)))
+        return `To put this part away, you need to see every box on every “${words.type(entityId)}” in every company. Ask someone who can, or keep “${part.label}”.`;
+      checked.add(entityId);
+    }
+  }
+  return null;
 }
 
 /** Records by the name their lists call them, for whoever may read them. */
@@ -382,16 +413,6 @@ async function countedEntry(
   const settled = new Map<string, BoxAway>();
   for (const group of together(design, fresh)) {
     if (!group.some(isCounted)) continue;
-    // A value put into the design will be visible in the draft and to its
-    // reviewers. Require the full read before even comparing a proposed
-    // filler, across every type that would contribute to the same answer.
-    for (const entityId of new Set(
-      group.filter((box) => inUse.has(boxId(box))).map((box) => box.entityId),
-    ))
-      if (!(await readsEvery(client, scope, live, entityId)))
-        throw refuse(
-          `To put this part away, you need to see every box on every “${words.type(entityId)}” in every company. Ask someone who can, or keep “${away.label}”.`,
-        );
     const fills = [
       ...new Set(
         group.flatMap((box) =>
@@ -499,6 +520,8 @@ export async function countPartsAway(
   { readonly change: CustomizationPatch } | { readonly refused: string }
 > {
   const members = change.kind === 'changeSet' ? change.patches : [change];
+  const unread = await partReadProblem(client, scope, live, change);
+  if (unread) return { refused: unread };
   const counted: (typeof members)[number][] = [];
   try {
     for (const member of members) {
@@ -561,7 +584,13 @@ export async function partsAwayCounted(
     holds: 'other' | 'this',
     sentence: (box: string, records: string, one: boolean) => string,
   ) => {
-    const known = boxes.filter((box) => there.has(boxId(box)));
+    const known: BoxAway[] = [];
+    for (const box of boxes)
+      if (
+        there.has(boxId(box)) &&
+        (await readsEvery(client, scope, live, box.entityId))
+      )
+        known.push(box);
     const found = await held(
       client,
       releaseId,
@@ -570,12 +599,11 @@ export async function partsAwayCounted(
     for (const [at, { many: count }] of found.entries())
       if (count) {
         const box = known[at]!;
-        const all = await readsEvery(client, scope, live, box.entityId);
         said.push(
           `“${part.label}”: ${sentence(
             words.box(boxId(box)),
-            all ? many(count, 'record', 'records') : 'some records',
-            all && count === 1,
+            many(count, 'record', 'records'),
+            count === 1,
           )}`,
         );
       }

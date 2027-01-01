@@ -271,6 +271,10 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
         await t.test(
           'a shared value is not a proposed filler for someone without the read',
           async () => {
+            const yes = await drafted(press(SIZES, false));
+            const tips = await drafted(press(TIPS, false));
+            assert.match(yes.renderedDiff, /“3” in “Height”/u);
+            assert.match(tips.issuedBefore!, /1 record holds/u);
             const { tenantId, environmentId } = app.runtime.identity;
             const key = [
               tenantId,
@@ -297,6 +301,24 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
                 /every box on every “Kite stand” in every company/u,
               );
               assert.doesNotMatch(made.message, /Alpha|Bravo|“3”/u);
+              const answer = await refusedDraft(press(GALES, false));
+              assert.match(answer, /every box on every “Kite stand”/u);
+              assert.doesNotMatch(answer, /“Gale”|“Wind”/u);
+              const previous = await refusalOf(
+                service.reviewChange(yes.patchId),
+              );
+              assert.match(
+                previous,
+                /^CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD/u,
+                'an old draft showed the inferred filler',
+              );
+              assert.doesNotMatch(previous, /“3”/u);
+              const before = await service.reviewChange(tips.patchId);
+              assert.equal(
+                before.issuedBefore,
+                undefined,
+                'a hidden count was still reported',
+              );
             } finally {
               await pool.query(
                 `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
@@ -396,9 +418,13 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
             assert.match(said, STILL);
             assert.match(
               said,
-              /“Sizes” cannot be away: 1 record holds something else in “Height” now/u,
+              /“Sizes” cannot be away\. The records no longer agree with this change/u,
             );
-            assert.doesNotMatch(said, /Bravo|“5”/u, 'it tells of a record');
+            assert.doesNotMatch(
+              said,
+              /Bravo|“5”|Height|\d+ records?/u,
+              'it tells of a record',
+            );
             assert.equal(await live(), before);
             // The same for an archived one.
             bravo = await moved(bravo, 'archive');

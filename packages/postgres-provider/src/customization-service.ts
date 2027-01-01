@@ -279,6 +279,7 @@ import { storedStructureCycle } from './structure-read.js';
 import { RecordTreeStoredRefusal } from './record-tree-swap.js';
 import {
   countPartsAway,
+  partReadProblem,
   partsAwayCounted,
   PartStillHeldRefusal,
 } from './part-away-count.js';
@@ -7000,6 +7001,7 @@ export class PostgresCustomizationService {
         candidate,
       }),
     );
+    if (patch) await this.#requirePartReads(context, active, patch);
     const before = patch && (await this.#issuedBefore(context, active, patch));
     return {
       status: 'drafted' as const,
@@ -9106,6 +9108,13 @@ export class PostgresCustomizationService {
             status: 'prepared' as const,
             preparationId: existing.rows[0].preparation_id,
           };
+      }
+      if (
+        'kind' in record &&
+        (record.kind === 'declareEnginePart' || record.kind === 'changeSet')
+      ) {
+        const [patch] = await this.#readPatches(context, [record]);
+        if (patch) await this.#requirePartReads(context, active, patch);
       }
       const { parent, candidate } = upgrade
         ? await this.#reproduceUpgrade(context, active, upgrade)
@@ -11352,6 +11361,35 @@ export class PostgresCustomizationService {
       )),
       pointer,
     };
+  }
+
+  /** Do not show a previously inferred value to someone who has lost the
+   * read. The approval stays bound to its original text. */
+  async #requirePartReads(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    patch: CustomizationPatch,
+  ) {
+    const members = patch.kind === 'changeSet' ? patch.patches : [patch];
+    if (
+      !members.some(
+        (one) => one.kind === 'declareEnginePart' && one.writes?.away,
+      )
+    )
+      return;
+    const live = parseNormalizedApplicationPackageJson(
+      (await this.#live(context, active)).normalizedDefinitionBytes,
+    );
+    const unread = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => partReadProblem(client, context, live, patch),
+    );
+    if (unread)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD',
+        unread,
+      );
   }
 
   /** BILL-CONTROL-1: told beside the change, never part of what is signed. */

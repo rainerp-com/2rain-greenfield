@@ -101,8 +101,8 @@
       "name": "parts1-private-filler",
       "claim": "A person without the whole read cannot discover the common value through a proposal.",
       "file": "packages/postgres-provider/src/part-away-count.ts",
-      "original": "if (!(await readsEvery(client, scope, live, entityId)))\n        throw refuse(",
-      "replacement": "if (false)\n        throw refuse(",
+      "original": "  if (unread) return { refused: unread };",
+      "replacement": "  if (false && unread) return { refused: unread };",
       "test": {
         "files": ["test/postgres/part-put-away.test.ts"]
       },
@@ -145,6 +145,23 @@
           "file": "test/postgres/part-put-away.test.ts",
           "name": "records are named only to who reads every one, in every company",
           "expected": "wrong resource"
+        }
+      ]
+    },
+    {
+      "name": "parts1-current-review-read",
+      "claim": "A previously drafted value stays out of a review after the read is revoked.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (patch) await this.#requirePartReads(context, active, patch);\n    const before = patch &&",
+      "replacement": "    const before = patch &&",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "a shared value is not a proposed filler for someone without the read",
+          "expected": "an old draft showed the inferred filler"
         }
       ]
     }
