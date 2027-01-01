@@ -330,7 +330,7 @@
       "name": "b301-row-worth-unsaid",
       "claim": "What a rule for rows books in another currency is read with its rate before the yes, and many rows at once leave it. The mutant says nothing.",
       "file": "packages/postgres-provider/src/row-make.ts",
-      "original": "          if (worth) looked.push({ warnings: [worth] });\n",
+      "original": "          if (worth && !kept) looked.push({ warnings: [worth] });\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/batch-301-rules-abroad.test.ts"]
