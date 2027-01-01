@@ -165,7 +165,7 @@ export function renumberMigrations({ root, base, check = false }) {
     });
   }
   lines.push(
-    `regenerate ${SNAPSHOTS.join(' and ')} from CI (AGENTS.md §5): gh workflow run evidence.yml --ref main -f mode=snapshots -f ref=<full sha>`,
+    `regenerate ${SNAPSHOTS.join(' and ')} from CI (AGENTS.md §5): gh workflow run evidence.yml --ref <your-branch> -f mode=snapshots -f ref=<full sha>`,
   );
   if (planMigrationRenumber({ root, base }).renames.length !== 0) {
     throw new Error('renumber-migrations: not idempotent after apply');

@@ -51,7 +51,7 @@ case "$1 $2" in
     id=$(( $(wc -l < "$BOT_STATE/dispatches") + 1 ))
     conclusion=success
     if [[ $3 == evidence.yml ]]; then
-      [[ $ref == main && $7 == mode=snapshots &&
+      [[ $ref == ${branch} && $7 == mode=snapshots &&
          $9 == "ref=$(git --git-dir="$BOT_ORIGIN" rev-parse refs/heads/${branch})" ]]
       title=Snapshots
     else
