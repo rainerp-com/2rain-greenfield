@@ -14855,7 +14855,13 @@ async function postedRuleOf(
       if (
         prior &&
         isPostedState(rule, prior.values[rule.stateFieldId]) &&
-        (await endedRuleHolds(client, rule, entity, prior.recordId, null))
+        (await endedRuleHolds(
+          client,
+          rule,
+          entity,
+          prior.recordId,
+          input.editCompany ?? writerCompany(entity, input),
+        ))
       )
         return rule;
       continue;
@@ -14890,9 +14896,11 @@ async function postedRuleOf(
           WHERE tenant_id = north_star_internal.trusted_tenant_id()
             AND environment_id = north_star_internal.trusted_environment_id()
             AND ${quoted(entity.recordIdentity.column)} = $1
-            ${editCompanyClause(entity, lineValues, input.editCompany)}`,
+            ${editCompanyClause(entity, lineValues, company ?? undefined)}`,
         lineValues,
       );
+      if (row.rows.length > 1)
+        throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
       const value = row.rows[0]?.document_id;
       documentId = typeof value === 'string' ? value : null;
       const owner = row.rows[0]?.owner;
@@ -14950,18 +14958,14 @@ async function endedRuleHolds(
 ): Promise<boolean> {
   if (rule.postingRule !== true || rule.retired !== true) return true;
   if (rule.ruleId === undefined || !document.legalEntity) return false;
-  // The stored row's company when the caller has not read it (the header).
+  // Prefer the owner selected by the write. An unpinned internal read
+  // must still identify exactly one owner before asking the ledger.
+  const owner =
+    company ??
+    (await readRecordCompany(client, document, recordId, { unlocked: true }));
   const found = await client.query<QueryResultRow>(
-    company === null
-      ? `SELECT north_star_internal.posting_rule_holds(${quoted(document.legalEntity.column)}, $2, $1, $3) AS holds
-           FROM north_star_module.${quoted(document.physicalTableName)}
-          WHERE tenant_id = north_star_internal.trusted_tenant_id()
-            AND environment_id = north_star_internal.trusted_environment_id()
-            AND ${quoted(document.recordIdentity.column)} = $1`
-      : 'SELECT north_star_internal.posting_rule_holds($4::uuid, $2, $1::uuid, $3) AS holds',
-    company === null
-      ? [recordId, document.entityId, rule.ruleId]
-      : [recordId, document.entityId, rule.ruleId, company],
+    'SELECT north_star_internal.posting_rule_holds($4::uuid, $2, $1::uuid, $3) AS holds',
+    [recordId, document.entityId, rule.ruleId, owner],
   );
   return found.rows[0]?.holds === true;
 }
