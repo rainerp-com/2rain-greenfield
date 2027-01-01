@@ -596,7 +596,10 @@ export function olderPapersEngine(options: {
       : null;
   };
   const reviewedList: NonNullable<StepEngine['reviewedList']> = {
-    may: async (view, company) => (await rightsInSet(view, company)) !== null,
+    async may(view, company, types) {
+      const rights = await rightsInSet(view, company);
+      return !!rights && types.every((type) => rights.mayRead.has(type));
+    },
     async read(view, company, answers, requestKey) {
       const rights = await rightsInSet(view, company);
       if (!rights) return refused('notAllowed');
@@ -698,6 +701,39 @@ export function olderPapersEngine(options: {
         ...agreed,
         arguments: { ...agreed.arguments, accounts },
       });
+      const papers = agreed.arguments.groups;
+      const review = {
+        types: [...rights.labels.keys()],
+        checks: [
+          {
+            digest: paperMark(agreed.arguments.booksStart),
+            changed: 'The first day changed.',
+          },
+          {
+            digest: paperMark(
+              papers.map((group) =>
+                group.map(({ entity, record }) => [entity, record]),
+              ),
+            ),
+            changed: 'The list of older papers changed.',
+          },
+          {
+            digest: paperMark(accounts),
+            changed: 'An account or the rate for it changed.',
+          },
+          {
+            digest: paperMark(
+              papers.flat().map(({ total, left }) => [total, left]),
+            ),
+            changed: 'An amount on an older paper changed.',
+          },
+          { digest: paperMark(papers), changed: 'A paper has been edited.' },
+          {
+            digest: paperMark(agreed.expectedRevision),
+            changed: 'The company has been edited.',
+          },
+        ],
+      };
       const parts = await partsOf(
         pool,
         queryGateway,
@@ -714,10 +750,11 @@ export function olderPapersEngine(options: {
         amount: debit(one, one.left),
       }));
       if (!requestKey || !approvalKey)
-        return { kind: 'review', digest, parts, coming };
+        return { kind: 'review', digest, parts, coming, review };
       return {
         kind: 'review',
         digest,
+        review,
         parts,
         coming,
         async run() {

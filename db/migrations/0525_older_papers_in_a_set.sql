@@ -3,11 +3,7 @@
 -- grant's attempt. The consume trigger in 0105 compares it to the caller
 -- and still rejects a different attempt, mode, company actor or context.
 -- No new function or right. Preserve the guards of 0506 and 0521.
-DO $migration$
-DECLARE
-  body text;
-  pair text[];
-BEGIN
+DO $migration$ DECLARE body text; pair text[]; BEGIN
   body := pg_catalog.pg_get_functiondef(
     'platform.open_item_adopt_groups(uuid,integer[],uuid,bigint,text,uuid,text,text)'::regprocedure);
   FOREACH pair SLICE 1 IN ARRAY ARRAY[
@@ -26,10 +22,6 @@ BEGIN
     UPDATE platform.open_item_approval_grants a SET consumed_at']
   ] LOOP
     IF length(body) - length(replace(body, pair[1], '')) IS DISTINCT FROM length(pair[1]) THEN
-      RAISE EXCEPTION 'Older papers in a set cannot locate the original grant binding';
-    END IF;
-    body := replace(body, pair[1], pair[2]);
-  END LOOP;
-  EXECUTE body;
-END
-$migration$;
+      RAISE EXCEPTION 'Older papers in a set cannot locate the original grant binding'; END IF;
+    body := replace(body, pair[1], pair[2]); END LOOP;
+  EXECUTE body; END $migration$;

@@ -7,7 +7,12 @@ import { START_WITH_OLDER_PAPERS } from '../../packages/domain/src/starters/star
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { withOlderPapersAct } from '../helpers/older-papers-act.js';
-import { INVOICE, PAYMENT, START } from '../helpers/older-papers-world.js';
+import {
+  BILL,
+  INVOICE,
+  PAYMENT,
+  START,
+} from '../helpers/older-papers-world.js';
 import {
   readySetPages,
   readySetWorld,
@@ -184,7 +189,9 @@ test(
                 );
               assert.match(
                 again.text,
-                /Review the set again/u,
+                some
+                  ? /The list of older papers changed\. Review the set again/u
+                  : /Review the set again/u,
                 again.text.slice(0, 1500),
               );
             }
@@ -283,6 +290,43 @@ test(
             );
             await w.stands(at, 4800, 'the right attempt could not resume');
             assert.equal(await yeses(at), 1);
+          },
+        );
+        await t.test(
+          'the saved set never tells a bill to someone who lost that right',
+          async () => {
+            const at = await w.company('YARD');
+            const id = await w.paper(at, BILL, party, '654.78');
+            const seen = await review(at, {
+              'accounts.0.code': '2000',
+              'accounts.0.kind': 'payable',
+              'accounts.0.name': 'Suppliers',
+            });
+            assert.equal(seen.status, 200, seen.text.slice(0, 1400));
+            await finish(at, seen);
+            await w.warden('buyer', at);
+            await w.as('manager', async (view) => {
+              const review = w.engineFor(w.everything).reviewedList!;
+              assert.ok(await review.may(view, at, [BILL]));
+              assert.equal(
+                await review.may(view, at, [
+                  BILL,
+                  'northstar.app:entity.custom_removed_paper',
+                ]),
+                false,
+                'a vanished type was ignored in an old review',
+              );
+            });
+            const other = await pages.at(own.setId, at, 'buyer').open();
+            assert.equal(
+              other.status,
+              403,
+              'a reader missing a kind opened the stored review',
+            );
+            assert.doesNotMatch(other.html, /654\.78/u);
+            assert.ok(!other.html.includes(id));
+            const opener = await setFor(at).open();
+            assert.match(opener.text, /654\.78/u);
           },
         );
         await t.test(

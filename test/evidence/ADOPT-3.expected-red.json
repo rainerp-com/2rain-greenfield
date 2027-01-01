@@ -63,6 +63,21 @@
       ]
     },
     {
+      "name": "adopt-stored-type-removed",
+      "claim": "An older review cannot reopen when a contributing kind has disappeared.",
+      "file": "packages/postgres-provider/src/older-papers-step.ts",
+      "original": "types.every((type) => rights.mayRead.has(type))",
+      "replacement": "types.every(() => true)",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "the saved set never tells a bill to someone who lost that right",
+          "expected": "a vanished type was ignored in an old review"
+        }
+      ]
+    },
+    {
       "name": "adopt-same-debt-in-the-set",
       "claim": "The yes must stop when a debt on a paper is included in balances too.",
       "file": "packages/postgres-provider/src/older-papers-step.ts",

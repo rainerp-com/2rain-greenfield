@@ -102,6 +102,7 @@ import {
   wrongAnswer,
   type StepComing,
   type StepEngines,
+  type StepListReview,
   type StepPart,
   type StepStood,
   type StepThing,
@@ -132,6 +133,7 @@ interface KeptStep {
   readonly act: SetActKind;
   readonly answers: SetAnswers;
   readonly list?: KeptList;
+  readonly review?: StepListReview;
   readonly operation: string;
   /** The right of the act: whoever reads this step later is asked for it too,
    * also when the act is no longer in the set. */
@@ -684,17 +686,31 @@ export function createReadySetGateway(options: {
           ],
     );
     // The act's own whole right too: a role of one company, a hidden record.
-    for (const kind of kinds)
+    for (const kind of kinds) {
+      if (lacking.includes(kind)) continue;
+      const engine = engines.of(kind);
+      if (buttonEntry(kind)?.inSet?.reviewedList) {
+        const types = did.flatMap((one) =>
+          one.act === kind ? (one.review?.types ?? []) : [],
+        );
+        if (
+          !found.has(kind) ||
+          !(await engine?.reviewedList?.may(view, company, types))
+        ) {
+          lacking.push(kind);
+          continue;
+        }
+      }
       if (
         found.has(kind) &&
-        !lacking.includes(kind) &&
-        (!(await engines
-          .of(kind)
-          ?.may(view, thing(company), withCompany(kind, company, {}))) ||
-          (buttonEntry(kind)?.inSet?.reviewedList &&
-            !(await engines.of(kind)?.reviewedList?.may(view, company))))
+        !(await engine?.may(
+          view,
+          thing(company),
+          withCompany(kind, company, {}),
+        ))
       )
         lacking.push(kind);
+    }
     // The same of each page of a list, as the page itself asks: the books want
     // rights of their own beside that of the operation.
     for (const { entityId, page, stepId } of set.lists ?? []) {
@@ -1079,7 +1095,7 @@ export function createReadySetGateway(options: {
     for (;;) {
       const said = new Map<
         string,
-        Pick<KeptStep, 'digest' | 'parts' | 'list'>
+        Pick<KeptStep, 'digest' | 'parts' | 'list' | 'review'>
       >();
       const asks = new Map<string, FileImportState>();
       /** What the lists so far put where; null once one could not be tried. */
@@ -1153,6 +1169,7 @@ export function createReadySetGateway(options: {
                 } else {
                   said.set(step.key, {
                     digest: seen.digest,
+                    review: seen.review,
                     parts: seen.parts,
                   });
                   if (coming) coming = [...coming, ...seen.coming];
@@ -1452,7 +1469,7 @@ export function createReadySetGateway(options: {
     const standing = stored.run?.standing ?? [];
     const kept = (
       step: Wanted,
-      told: Pick<KeptStep, 'digest' | 'parts' | 'list'>,
+      told: Pick<KeptStep, 'digest' | 'parts' | 'list' | 'review'>,
     ): KeptStep => ({
       ...step,
       ...operations.get(pressedBy(step))!,
@@ -2067,11 +2084,19 @@ export function createReadySetGateway(options: {
                       seen.kind !== 'review' ||
                       seen.digest !== step.digest ||
                       !seen.run
-                    )
+                    ) {
+                      const change =
+                        seen.kind === 'nothing'
+                          ? 'The records are no longer waiting.'
+                          : (seen.review.checks.find(
+                              (check, i) =>
+                                check.digest !== step.review?.checks[i]?.digest,
+                            )?.changed ?? 'The list has changed.');
                       throw new Stopped(
                         step.key,
-                        'The day, records, amounts or accounts have changed. Review the set again.',
+                        `${change} Review the set again.`,
                       );
+                    }
                     const did = await seen.run();
                     if (typeof did !== 'string')
                       throw new Stopped(

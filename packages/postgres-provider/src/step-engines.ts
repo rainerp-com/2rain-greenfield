@@ -534,13 +534,26 @@ export interface StepHeldAgainst {
   /** What takes the rest of a list that was typed; null where nobody can say. */
   readonly rest: string | null;
 }
+/** Stored with a set's review. The type IDs are needed to check the
+ * original rights even if a later design drops a type from the list. */
+export interface StepListReview {
+  readonly types: readonly string[];
+  readonly checks: readonly {
+    readonly digest: string;
+    readonly changed: string;
+  }[];
+}
 export interface StepEngine {
   readonly kind: string;
   /** A list the act itself reads after the earlier steps of a set.
    * Review has no request key and cannot write. Only the last receipt
    * counts as completion, even when a list takes several presses. */
   readonly reviewedList?: {
-    may(view: RequestRuntimeView, company: string): Promise<boolean>;
+    may(
+      view: RequestRuntimeView,
+      company: string,
+      types: readonly string[],
+    ): Promise<boolean>;
     read(
       view: RequestRuntimeView,
       company: string,
@@ -552,6 +565,7 @@ export interface StepEngine {
       | {
           readonly kind: 'review';
           readonly digest: string;
+          readonly review: StepListReview;
           readonly parts: readonly StepPart[];
           readonly coming: readonly StepComing[];
           readonly run?: () => Promise<'more' | 'done' | StepRefused>;
