@@ -190,7 +190,7 @@ import {
   decimalUnits,
   unitsDecimal,
 } from '../../canonical-model/src/line-stock.js';
-import { invoiceTypesOf, recordNumbers } from './docgen-open-drafts.js';
+import { invoiceTypesOf, suppliedNumbers } from './docgen-open-drafts.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import {
   addsCostsToStock,
@@ -5738,8 +5738,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const records = rows.flatMap((row) => row.sources[0]?.recordId ?? []);
     const others = async () =>
       (
-        await client.query<{ record: string; item: string; issued: boolean }>(
-          `SELECT record_id::text AS record, item_id::text AS item, issued
+        await client.query<{
+          record: string;
+          id: string;
+          item: string;
+          issued: boolean;
+        }>(
+          `SELECT record_id::text AS record, line_id::text AS id, item_id::text AS item, issued
              FROM platform.open_item_billed_twice($1,$2::text[]) WHERE line_id <> ALL($3::uuid[])`,
           [company, records, rows.map((row) => row.line_id)],
         )
@@ -5755,26 +5760,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         [[tenantId, environmentId, record].join(':')],
       );
     const found = [];
-    for (const { record, item, issued } of await others()) {
-      if (!issued) continue;
+    const issued = (await others()).filter((one) => one.issued);
+    const papers = await suppliedNumbers(
+      client,
+      this.#storage.target,
+      invoiceTypesOf(request.view.projections.operation.payload, ''),
+      { ...request.context, company },
+      issued,
+    );
+    for (const { record, id } of issued) {
       const row = rows.find((one) => one.sources[0]?.recordId === record);
       if (!row) continue;
-      let bill: { bill: string; billType?: string } = { bill: 'another bill' };
-      for (const type of invoiceTypesOf(
-        request.view.projections.operation.payload,
-        '',
-      )) {
-        const number = (
-          await recordNumbers(
-            client,
-            this.#storage.target,
-            [type],
-            { ...request.context, company },
-            [item],
-          )
-        ).get(item);
-        if (number) bill = { bill: number, billType: type.item.entityId };
-      }
+      const paper = papers.get(id);
+      const bill = paper?.number
+        ? { bill: paper.number, billType: paper.entityId }
+        : { bill: 'another bill' };
       found.push({ row, bill });
     }
     return found;

@@ -139,6 +139,8 @@ export async function probeCreditReview(client: PoolClient, p: Review) {
        ($1,$2,$3,gen_random_uuid(),now(),$6,$5,13)`,
     [tenant, environment, owner, archived, bill, credit],
   );
+  const { probeOpenDraftRead } = await import('./open-draft-read.js');
+  await probeOpenDraftRead(client, scope, other, storage, invoice, note);
   await client.query('SET LOCAL SESSION AUTHORIZATION north_star_runtime');
   const onClient = <T>(run: (c: PoolClient) => Promise<T>) => run(client);
   const before = (record: string) =>
