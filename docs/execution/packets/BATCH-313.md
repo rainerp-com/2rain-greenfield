@@ -39,7 +39,7 @@ opened, no tax treatment is decided, and nothing posts or pays by itself.
 | CREDIT-FREED-COMPANY-1, CREDIT-AMOUNT-TYPED-1 | ACCEPT at f4ec48f9d7 | 0544, 0547 |
 | PAYMENT-EARNED-DATE-1, PAYMENT-TARGET-COMPANY-1 | ACCEPT at f4ec48f9d7 | 0545, 0546 |
 | OPEN-DRAFT-COMPANY-1 with its five pieces | ACCEPT at 918e9f4d90 | None |
-| BILL-AGAIN-COMPANY-1 | Pending | 0548 |
+| BILL-AGAIN-COMPANY-1 | ACCEPT at 0a017f73d7 | 0548 |
 
 ## Database and access
 
@@ -59,7 +59,7 @@ No new table, login, role or business permission.
 
 ## Known and left open
 
-- Two types of bill with one ID in one company: a void of one also marks the other's work as not to be billed again. It bills nothing twice, but a credit on the other bill could be refused or come out too low.
+- Two types of bill with one ID in one company: a void of one also marks the other's work as not to be billed again. A credit on the other bill could come out too low, and its goods could be billed once more when they come back without a credit and go out again. Older than this batch.
 - Before the books start, the review of a credit shows earlier credits without their tax. The database counts the tax and sets the limit.
 - A bill whose type is gone from the release stops a payment check or a deposit. It could name that bill.
 

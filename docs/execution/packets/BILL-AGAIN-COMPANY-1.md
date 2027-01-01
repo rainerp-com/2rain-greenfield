@@ -1,6 +1,6 @@
 # BILL-AGAIN-COMPANY-1: "Bill it again" frees only its own bill
 
-Status: BUILT, independent read and hosted controls pending
+Status: BUILT, independent read ACCEPT at 0a017f73d7
 CI tier: pull request
 
 ## For the owner
@@ -42,9 +42,18 @@ touch. It adds no block, page, button, right or record type and names none.
 
 - `open_item_lines_let_go` cannot tell two types with one ID in one company
   apart, because the stored line does not hold its type. The charged line of
-  the other type then reads as left unbilled. It is never billed twice, but a
-  credit on it could be refused or come out too low. The deposit check asks
-  for the type itself and is not touched by this.
+  the other type then reads as left unbilled. A credit on it could be refused
+  or come out too low. Goods on it that came back without a credit and went
+  out again could be billed once more. This is older than 0548, which closes
+  it between companies. The deposit check asks for the type itself.
+- Marking a paper as sent and sending it by e-mail are guarded when the press
+  is prepared. Their own functions (0243, 0284) still find the paper by its ID
+  alone. A removed paper of another company could make them refuse.
+- "Bill it again" does not compare the company it was checked for with the
+  company of the void. They differ only if our bill is removed and put back
+  between the two while another company holds a live one.
+- A void that was already kept for the wrong company is not put right.
+  "Bill it again" then answers that the bill is missing.
 - A void is stored once per type and ID. Two companies cannot both record a
   void for the same type and ID. The second is refused.
 
@@ -66,7 +75,8 @@ touch. It adds no block, page, button, right or record type and names none.
   of the customer's turn. The program refuses before either could matter.
 
 A first independent read said REJECT at 0ee128e543, for the company of the
-void and for the press with two live bills. Both are closed here.
+void and for the press with two live bills. Both are closed here. A second
+read, by someone who wrote none of it, says ACCEPT at 0a017f73d7 with no must.
 
 ## Test it yourself
 
