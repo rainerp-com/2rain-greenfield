@@ -9915,10 +9915,10 @@ export class SemanticOperationGateway {
           'the reviewed edit does not match its record',
         );
       const recordCompanyId =
+        edit ||
         (definition.effect.kind === 'transitionStateEffect' &&
           definition.effect.approval) ||
-        definition.effect.kind === 'setRelationEffect' ||
-        edit
+        definition.effect.kind === 'setRelationEffect'
           ? invocation.recordCompanyId
           : undefined;
       // ROLE-SHARED-1: only the press itself, and the company's own page behind

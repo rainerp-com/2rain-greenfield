@@ -16282,8 +16282,8 @@ async function readRecordCompany(
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
-        AND ${quoted(entity.recordIdentity.column)} = $1
         AND ($2::uuid IS NULL OR ${quoted(entity.legalEntity!.column)} = $2)
+        AND ${quoted(entity.recordIdentity.column)} = $1
       ${unlocked ? '' : 'FOR NO KEY UPDATE'}`,
     [recordId, pinnedCompany ?? null],
   );
