@@ -1,3 +1,3 @@
-by NEXT-STEP-1, 2027-01-01T00:39Z
+by NEXT-STEP-1, 2027-01-01T00:54Z
 
-test/unit/staff-review-kinds.test.ts ("every field of every kind ... has an answer") is red on packet/BATCH-307 at 67912e75b1: addRecordType has the new field `one` (the word for one) and test/helpers/staff-kind-fields.json has no answer for it. Seen while building NEXT-STEP-1, which does not touch it; the joiner of 306/307 adds the word `one` to addRecordType there.
+Two unit tests are red on packet/BATCH-307 at 67912e75b1 for the same reason: staff-review-kinds ("every field of every kind ... has an answer", test/helpers/staff-kind-fields.json) and taken-off-options ("every option of a kind that can hold nothing is placed"). addRecordType has the new field `one` (the word for one) and neither list has an answer for it. NEXT-STEP-1 does not touch it; the joiner of 306/307 adds `one` to addRecordType in both.
