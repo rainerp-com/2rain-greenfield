@@ -647,6 +647,9 @@ export interface Person {
   readonly roles: readonly {
     readonly roleKey: string;
     readonly companies: readonly string[] | 'all';
+    /** PEOPLE-1: what this version actually holds. Omit only when reasoning
+     * about a role as designed. An empty list gives no right. */
+    readonly permissionIds?: readonly string[];
   }[];
 }
 /** One company of the owner, as far as the check has to know it. */

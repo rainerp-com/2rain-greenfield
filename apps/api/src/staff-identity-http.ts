@@ -4,6 +4,7 @@ import type {
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { scoped } from './staff-identity.js';
+import type { staffPeopleCheck } from './staff-people-check.js';
 import {
   ContactRequestRefused,
   parseContactChoice,
@@ -300,6 +301,7 @@ form.addEventListener('submit',async event=>{
         if(result.links){const p=document.createElement('p');p.setAttribute('data-open-links','');p.textContent=result.links;preview.append(p);}
         if(result.counted){const p=document.createElement('p');p.setAttribute('data-outside-counted','');p.textContent=result.counted;preview.append(p);}
         if(result.off){const p=document.createElement('p');p.setAttribute('data-outside-off','');p.textContent=result.off;preview.append(p);}
+        for(const words of result.staffWarnings||[]){const p=document.createElement('p');p.setAttribute('data-staff-warning','');p.textContent=words;preview.append(p);}
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
         paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
@@ -351,6 +353,10 @@ form.addEventListener('submit',async event=>{
     if(action==='link-record'||action==='unlink-record'){const words=await linkWords(action);said=undefined;Object.assign(fields,words);}
     const invite=action==='decision'?null:fragment.get('invite');
     const options=await post('/begin',{...fields,action,invite,binding:fragment.get('binding')});
+    if(options.staffWarnings){
+      if(!window.confirm(options.staffWarnings.join('\\n\\n')+'\\n\\nContinue to your passkey?'))return;
+      delete options.staffWarnings;
+    }
     const credential=invite
       ? await navigator.credentials.create({publicKey:PublicKeyCredential.parseCreationOptionsFromJSON(options)})
       : await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
@@ -405,6 +411,8 @@ export function identityHandler(
   identity: StaffIdentity,
   trustedIngress: readonly string[] = [],
   contactChannelKey?: Buffer,
+  // PEOPLE-1. No reader in staff-main. Only the isolated proof supplies it.
+  checkPeople?: ReturnType<typeof staffPeopleCheck>,
 ) {
   const sourceOf = clientAddress(trustedIngress);
   const r = identity.realm;
@@ -491,6 +499,14 @@ export function identityHandler(
               .join('');
           // SOLE-GIVER-1: what people gave themselves, and the way to it.
           if (url.pathname === '/staff' || url.pathname === '/decisions') {
+            if (account.owner && checkPeople) {
+              const warnings = await checkPeople(session, { kind: 'present' });
+              details += warnings
+                .map(
+                  (words) => `<p data-staff-warning>${escapeHtml(words)}</p>`,
+                )
+                .join('');
+            }
             const { offered, given } = await identity.selfGiven(session);
             details += given
               .map(
@@ -721,27 +737,45 @@ export function identityHandler(
       if (url.pathname === '/review' || url.pathname === '/choices') {
         const identityCookie = cookieValue(req.headers.cookie, idCookie);
         check(identityCookie);
-        json(
-          res,
-          url.pathname === '/choices'
-            ? await identity.choices(
-                identityCookie,
-                input.search ?? '',
-                input.after ?? '',
-              )
-            : await identity.reviewInWords(input, identityCookie),
-        );
+        if (url.pathname === '/choices') {
+          json(
+            res,
+            await identity.choices(
+              identityCookie,
+              input.search ?? '',
+              input.after ?? '',
+            ),
+          );
+        } else {
+          const reviewed = await identity.reviewInWords(input, identityCookie);
+          const staffWarnings = await checkPeople?.(identityCookie, {
+            kind: 'review',
+            terms: reviewed.terms,
+          });
+          json(res, {
+            ...reviewed,
+            ...(staffWarnings?.length && { staffWarnings }),
+          });
+        }
         return;
       }
       if (url.pathname === '/begin') {
-        json(
-          res,
-          await identity.begin(
-            flow,
-            input,
-            cookieValue(req.headers.cookie, idCookie),
-          ),
-        );
+        const session = cookieValue(req.headers.cookie, idCookie);
+        const options = await identity.begin(flow, input, session);
+        const staffWarnings =
+          input.action === 'deactivate' &&
+          !input.invite &&
+          session &&
+          checkPeople
+            ? await checkPeople(session, {
+                kind: 'deactivate',
+                subject: input.subject,
+              })
+            : [];
+        json(res, {
+          ...options,
+          ...(staffWarnings.length && { staffWarnings }),
+        });
         return;
       }
       const previous = cookieValue(req.headers.cookie, idCookie);

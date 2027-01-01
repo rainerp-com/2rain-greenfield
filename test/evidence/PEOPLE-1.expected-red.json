@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "PEOPLE-1",
+  "entries": [
+    {
+      "name": "people-only-owner",
+      "claim": "A person outside the owner seat cannot ask about the staff.",
+      "file": "apps/api/src/staff-people-check.ts",
+      "original": "if (!owner) return [];",
+      "replacement": "if (!owner && !principal) return [];",
+      "test": {
+        "files": ["test/unit/staff-people-check.test.ts"],
+        "namePattern": "a closed or unauthorized review makes no read, and a hidden finding names nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-people-check.test.ts",
+          "name": "a closed or unauthorized review makes no read, and a hidden finding names nothing",
+          "expected": "a non-owner reached the staff check"
+        }
+      ]
+    },
+    {
+      "name": "people-hidden-work",
+      "claim": "No hidden action is named in the warning.",
+      "file": "apps/api/src/staff-people-check.ts",
+      "original": "(one) => hidden(at, one)",
+      "replacement": "() => false",
+      "test": {
+        "files": ["test/unit/staff-people-check.test.ts"],
+        "namePattern": "a closed or unauthorized review makes no read, and a hidden finding names nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-people-check.test.ts",
+          "name": "a closed or unauthorized review makes no read, and a hidden finding names nothing",
+          "expected": "the hidden action appeared in a staff warning"
+        }
+      ]
+    },
+    {
+      "name": "people-company-scoped",
+      "claim": "Another company cannot lend an approver to the affected company.",
+      "file": "packages/postgres-provider/src/staff-roster.ts",
+      "original": "one.roles.find((held) => held.company === id)",
+      "replacement": "one.roles[0]",
+      "test": {
+        "files": ["test/unit/staff-people-check.test.ts"],
+        "namePattern": "losing the last approver warns before revocation, while absent, and clears on reassignment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-people-check.test.ts",
+          "name": "losing the last approver warns before revocation, while absent, and clears on reassignment",
+          "expected": "the revocation did not warn about the work that would wait"
+        }
+      ]
+    },
+    {
+      "name": "people-matching-resource",
+      "claim": "A held role needs the approval on the right type of record.",
+      "file": "packages/postgres-provider/src/setup-people.ts",
+      "original": "resources.has(id) && resources.get(id) !== resource ? [] : [id]",
+      "replacement": "[id]",
+      "test": {
+        "files": ["test/unit/staff-people-check.test.ts"],
+        "namePattern": "a role change uses the reviewed rights and a held role uses its own version and resource"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-people-check.test.ts",
+          "name": "a role change uses the reviewed rights and a held role uses its own version and resource",
+          "expected": "a held version borrowed a right from the design"
+        }
+      ]
+    }
+  ]
+}

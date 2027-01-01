@@ -135,8 +135,12 @@ const told = (one: Finding): ToldFault => ({
 export function checkedSetUp(
   design: unknown,
   people?: CheckInput['people'],
+  companies?: CheckInput['companies'],
 ): CheckedSetUp {
-  const report = checkConfig(design, people ? { people } : {});
+  const report = checkConfig(design, {
+    ...(people && { people }),
+    ...(companies && { companies }),
+  });
   const labels = new Map(
     rows(design, 'entities')
       .filter(active)

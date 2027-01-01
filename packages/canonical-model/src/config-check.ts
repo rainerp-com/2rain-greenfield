@@ -91,6 +91,7 @@ import {
   type ResolvedOperand,
 } from './formula-validation.js';
 import { OWNER_SEAT_ROLE } from './time-clock.js';
+import { companyRoleKey } from './role-reads.js';
 
 export type Question =
   | 'what'
@@ -816,9 +817,18 @@ interface Worker {
   readonly name: string;
   readonly owner: boolean;
   readonly roleKeys: readonly string[];
+  /** Rights of each specific version, when supplied by the staff check. */
+  readonly held?: ReadonlyMap<string, ReadonlySet<string>>;
   /** As many people as are needed. */
   readonly many: boolean;
 }
+// Stored role exclusions apply to their exact version. In a design with no
+// stored version, a plain key still describes that role.
+const sameRole = (held: string, asked: string) =>
+  held === asked ||
+  companyRoleKey(held) === asked ||
+  companyRoleKey(asked) === held;
+
 class Rights {
   readonly #byName: ReadonlySet<string>;
   readonly #there: ReadonlySet<string>;
@@ -846,20 +856,28 @@ class Rights {
       ]),
     );
     this.who = people
-      ? people.map((one) => ({
-          name: one.name,
-          owner: one.seat === 'owner',
+      ? people.map((one) => {
           // A role is held in a company, and gives nothing in another one.
-          roleKeys: one.roles
-            .filter(
-              ({ companies }) =>
-                companies === 'all' ||
-                company === undefined ||
-                companies.includes(company),
-            )
-            .map(({ roleKey }) => roleKey),
-          many: false,
-        }))
+          const here = one.roles.filter(
+            ({ companies }) =>
+              companies === 'all' ||
+              company === undefined ||
+              companies.includes(company),
+          );
+          return {
+            name: one.name,
+            owner: one.seat === 'owner',
+            roleKeys: here.map(({ roleKey }) => roleKey),
+            held: new Map(
+              here.flatMap(({ roleKey, permissionIds }) =>
+                permissionIds === undefined
+                  ? []
+                  : [[roleKey, new Set(permissionIds)] as const],
+              ),
+            ),
+            many: false,
+          };
+        })
       : [
           { name: 'the owner', owner: true, roleKeys: [], many: false },
           ...roles.map((r) => ({
@@ -877,12 +895,13 @@ class Rights {
     const by = this.platform.get(permissionId) ?? permissionId;
     if (!this.#there.has(by)) return false;
     if (one.owner && !not.includes(OWNER_SEAT_ROLE)) return true;
-    return one.roleKeys.some(
-      (key) =>
-        !not.includes(key) &&
-        this.#roles.has(key) &&
-        selectionHolds(this.#roles.get(key)!, by, this.#byName),
-    );
+    return one.roleKeys.some((key) => {
+      if (not.some((other) => sameRole(key, other))) return false;
+      const held = one.held?.get(key);
+      if (held) return held.has(by);
+      const gives = this.#roles.get(companyRoleKey(key));
+      return gives !== undefined && selectionHolds(gives, by, this.#byName);
+    });
   }
   whoDoes(act: Act) {
     const { by } = act;
@@ -925,7 +944,7 @@ class Rights {
           ? one.owner
           : this.holds(one, permissionId) &&
             (approver.kind === 'anybody' ||
-              one.roleKeys.includes(approver.roleKey))),
+              one.roleKeys.some((key) => sameRole(key, approver.roleKey)))),
     );
   }
   /** For some asker, a person of its own for everybody's step: who they are. */
