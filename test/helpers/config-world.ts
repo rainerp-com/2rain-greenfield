@@ -822,6 +822,54 @@ export class ConfigDriver {
       return said.kind === 'changed' ? 'succeeded' : JSON.stringify(said);
     });
   }
+  /** A copy, by its ready-made button: what it asks for first is chosen, then it is
+   * read and said yes to. */
+  async copy(who: Run, entityId: string, recordId: string): Promise<string> {
+    const { stepButtons } = this.at.runtime;
+    const local = this.local(entityId);
+    const surfaceId = `northstar.app:surface.${local}_detail`;
+    const at = {
+      surfaceId,
+      actionId: String(
+        (this.design.surfaces as Row[])
+          .flatMap((page) =>
+            page.surfaceId === surfaceId
+              ? ((page.popupActions as Row[] | undefined) ?? [])
+              : [],
+          )
+          .find(({ target }) => (target as Row).action === 'copyRecord')
+          ?.actionId,
+      ),
+      ...{ company: COMPANY, recordId, rowId: null },
+    };
+    const requestKey = randomUUID();
+    return who(async (view) => {
+      let answers: Record<string, string> = {};
+      const read = () =>
+        stepButtons.read(
+          ...([view, at, { answers, search: {} }, false] as const),
+          ...([undefined, requestKey] as const),
+        );
+      let seen = await read();
+      if (seen?.kind === 'ask') {
+        answers = Object.fromEntries(
+          seen.asks.flatMap((one) =>
+            one.type === 'choice' ? [[one.id, one.choices![0]!.id]] : [],
+          ),
+        );
+        seen = await read();
+      }
+      if (seen?.kind !== 'review') return JSON.stringify(seen);
+      const said = await stepButtons.confirm(view, at, answers, {
+        ...{ digest: seen.digest, proof: seen.proof ?? null },
+        ...{ requestKey, carry: null },
+      });
+      return said?.kind === 'done' ? 'succeeded' : JSON.stringify(said);
+    }).catch(
+      (error: unknown) =>
+        `${String((error as { code?: string }).code)}: ${(error as Error).message}`,
+    );
+  }
   /** The lines of a fill, read and then added. */
   async fillLines(
     who: Run,

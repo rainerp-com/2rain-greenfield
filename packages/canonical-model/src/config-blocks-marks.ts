@@ -22,6 +22,7 @@ import {
   type Statement,
   type Want,
 } from './config-contract.js';
+import { linksKeptAfterArchive } from './kept-records.js';
 import { rows, type Json } from './record-fact.js';
 
 const text = (value: unknown) => String(value ?? '');
@@ -45,7 +46,9 @@ registerConfigBlock({
       counterRole(allowedRoleIds costObjectLink
         dimensionLinks(lineRelationId headerRelationId))`,
     openItems: 'entityId lifecycle issue(operationId) lines(relationId)',
-    relations: 'relationId targetEntity@ref required',
+    relations: `relationId targetEntity@ref required
+      archiveBehavior=restrict|retainReference`,
+    operations: 'effect:archiveRecordEffect(keeps(afterArchive))',
     entities: 'entityId label',
   },
   quiet: {
@@ -61,6 +64,7 @@ registerConfigBlock({
   },
   states: (design): Statement => {
     const needs: Needs = [];
+    const stay = linksKeptAfterArchive(design);
     for (const rule of live(design, 'openItemPostings')) {
       const item = live(design, 'openItems').find(
         (one) => one.entityId === rule.openItemEntityId,
@@ -95,17 +99,24 @@ registerConfigBlock({
       ];
       for (const { id, code, line } of marks) {
         const name = `the ${labelOf(design, linkTo(design, id))} that ${line ? 'a line' : 'it'} names`;
-        // `ledger_cost_target_sql`, `ledger_dimension_target_sql`: there, in the
-        // company, and not archived.
-        ask(
-          `ledger.${code}Unavailable`,
-          `${name} may not be put away`,
-          keptTo(design, [id], {
-            kind: 'limit',
-            values: line ? [] : [id],
-          }),
-          'Bring it back, or name another one.',
-        );
+        // `ledger_cost_target_sql`, `ledger_dimension_target_sql`: there, and not
+        // archived. Nobody gets there: what a line names is not put away
+        // (`MODULE_ARCHIVE_RESTRICTED`), and no link that a paper books by may be
+        // one that stays then (`CUSTOMIZE_KEPT_LINKS_INVALID`).
+        if (
+          stay.has(id) ||
+          rowOf(design, 'relations', 'relationId', id)?.archiveBehavior !==
+            'restrict'
+        )
+          ask(
+            `ledger.${code}Unavailable`,
+            `${name} may not be put away`,
+            {
+              kind: 'open',
+              why: `“${fieldLabel(design, id)}” stays when that record is put away, and then it is refused; whether it is put away is not followed.`,
+            },
+            'Bring it back, or name another one.',
+          );
         // What the paper itself names passes such a line by.
         if (!line || kinds.every((one) => RESULT.includes(one))) continue;
         const must =

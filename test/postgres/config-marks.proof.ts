@@ -33,9 +33,7 @@ import {
 const DAY = { document_date: '2026-06-01' };
 const ISSUE = operation('oil_bills_action_issue');
 const told: Readonly<Record<string, RegExp>> = {
-  'ledger.costObjectUnavailable': /names a record that is archived/u,
   'openItemPost.costObjectRole': /Only a line of income or cost can name/u,
-  'ledger.dimensionUnavailable': /place that is archived/u,
   'openItemPost.dimensionRole': /its amount is neither income nor cost/u,
 };
 const at = (
@@ -44,7 +42,7 @@ const at = (
   work: (desk: {
     books: ReturnType<typeof booksOf>;
     thing: (type: string) => Promise<string>;
-    away: (type: string, id: string) => Promise<void>;
+    away: (type: string, id: string) => Promise<string>;
     issue: (
       what: string,
       names: Readonly<Record<string, string>>,
@@ -99,14 +97,11 @@ const at = (
               `custom_${type}`,
               recordId,
             );
-            assert.equal(
-              await driver.invoke(
-                driver.owner(),
-                operation(`${type}_archive`),
-                { recordId, expectedRevision: revision },
-                false,
-              ),
-              'succeeded',
+            return driver.invoke(
+              driver.owner(),
+              operation(`${type}_archive`),
+              { recordId, expectedRevision: revision },
+              false,
             );
           },
           issue: async (what, names, code, { kind, bears, before } = {}) => {
@@ -147,7 +142,11 @@ const at = (
             await before?.();
             const said = await papers.press('oil_bills', 'issue', bill);
             t.diagnostic(`${what}: ${said}`);
-            if (code === null ? said !== 'succeeded' : !told[code]!.test(said))
+            if (
+              code === null
+                ? said !== 'succeeded'
+                : !said.includes(code) && !told[code]!.test(said)
+            )
               no.push(`${what}: ${said}`);
             else if (
               code !== null &&
@@ -188,47 +187,36 @@ const at = (
     );
     assert.deepEqual(no, []);
   });
-/** Both are put away after a line has named them. */
 void describe('what a line is booked for', { concurrency: 2 }, () => {
   at('Bills of costs', {}, async ({ books, thing, away, issue, ways }) => {
     const [house, pier] = [await thing('lighthouse'), await thing('pier')];
     const both = { lighthouse: house, pier };
     await ways('notBegun');
     await issue('named, no books', both, null);
-    const early = await thing('lighthouse');
-    await issue('put away, no books', { lighthouse: early }, null, {
-      before: () => away('lighthouse', early),
-    });
     await books.start('2026-01-01');
     for (const one of ['expense', 'payable', 'cash']) await books.account(one);
     await ways(BOOKS_BEGUN, ['expense'], ['payable'], ['cash']);
     await issue('named', both, null);
     await issue('nothing named', {}, null);
     await issue('named by the bill alone', {}, null, { bears: pier });
-    const gone = await thing('lighthouse');
-    await issue(
-      'its lighthouse put away',
-      { lighthouse: gone },
-      'ledger.costObjectUnavailable',
-      { before: () => away('lighthouse', gone) },
-    );
-    const lost = await thing('pier');
-    await issue(
-      'its pier put away',
-      { pier: lost },
-      'ledger.dimensionUnavailable',
-      { before: () => away('pier', lost) },
-    );
-    const last = await thing('pier');
-    await issue(
-      'the pier of the bill put away',
-      {},
-      'ledger.dimensionUnavailable',
-      {
-        bears: last,
-        before: () => away('pier', last),
-      },
-    );
+    // What a line, or the bill, names is not put away: so nobody gets there.
+    for (const [type, byBill] of [
+      ['lighthouse', false],
+      ['pier', false],
+      ['pier', true],
+    ] as const) {
+      const one = await thing(type);
+      await issue(
+        `its ${type} cannot be put away`,
+        byBill ? {} : { [type]: one },
+        null,
+        {
+          ...(byBill ? { bears: one } : {}),
+          before: async () =>
+            assert.match(await away(type, one), /MODULE_ARCHIVE_RESTRICTED/u),
+        },
+      );
+    }
   });
   at(
     'Bills that say what a line is',

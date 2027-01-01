@@ -34,6 +34,7 @@ import {
 import { oilCredits, oilPapers } from '../helpers/config-papers.js';
 import { ALONE, everyStart } from '../helpers/config-alone.js';
 import { ORDINARY, withButtons } from '../helpers/config-ordinary.js';
+import { marked } from '../helpers/config-marks.js';
 import { REST } from '../helpers/config-rest.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
@@ -574,6 +575,7 @@ test('what is read is named, and what is named as read is read', () => {
     PAIRS.find(({ key }) => key.startsWith('08'))!.right()[0],
     ...[...ORDINARY, ...REST].map(({ right }) => right()[0]),
     withButtons(),
+    marked(),
     ...[ALONE.buttonLines, ALONE.fillTable].map(({ wrong }) =>
       designOf(wrong.patches()),
     ),

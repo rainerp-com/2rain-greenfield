@@ -4,6 +4,7 @@
  * thing left out. Harbours, divers and lanterns; no code names their types.
  */
 import type { Row } from './company-rule-fixture.js';
+import { placeButtons } from './as-saved.js';
 import type { Ordinary } from './config-ordinary.js';
 import {
   compare,
@@ -265,6 +266,33 @@ const one = (
     ...(wrong ? { wrong: () => [wrong()] as const } : {}),
   };
 };
+/** A plan of a voyage is copied with its stops; `later`: a must came after the
+ * copy was set up, and it does not go along. */
+export const copied = (later = false): Row => {
+  const design = designOf([
+    type('Voyage plan', [box('Where to', 'text', MUST), box('Day', 'date')]),
+    lines('voyage_plan', 'Stops', [box('Stop', 'text', MUST), number('Hours')]),
+    {
+      ...{ kind: 'declareRecordCopy', entity: entity('voyage_plan') },
+      ...{ name: 'Again', starts: 'asTheyWere' },
+      along: [
+        ...[field('voyage_plan_name'), field('voyage_plan_where_to')],
+        ...[field('voyage_plan_lines_stop'), field('voyage_plan_lines_hours')],
+      ],
+    },
+    ...(later
+      ? [
+          {
+            ...{ kind: 'addField', entity: entity('voyage_plan') },
+            field: box('Master', 'text', MUST),
+          },
+        ]
+      : []),
+  ]);
+  placeButtons(['custom_voyage_plan', 'copyRecord'])(design);
+  return design;
+};
+
 export const REST: readonly Ordinary[] = [
   one(
     'R01 a record stands in one place of a tree',
@@ -343,5 +371,15 @@ export const REST: readonly Ordinary[] = [
     ['otherNames', 'stepDeadlines', 'companyBudget', 'erasings'],
     ['tide_row', 'bridge', 'bridge_name', 'repair', 'repair_lines'],
     onlyRead,
+  ),
+  one(
+    'R08 a copy of a record with its lines',
+    ['record copy'],
+    ['voyage_plan', 'voyage_plan_lines'],
+    () => copied(),
+    {
+      wrong: () => copied(true),
+      told: ['what', 'record', 'voyage_plan', /“Master”/u],
+    },
   ),
 ];

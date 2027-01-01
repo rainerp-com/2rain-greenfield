@@ -132,6 +132,8 @@ export async function pressWay(
       // Lines are added after somebody has read them.
       if (act.block === 'line fill')
         return driver.fillLines(who, act.actId, recordId);
+      if (act.block === 'record copy')
+        return driver.copy(who, act.entityId, recordId);
       const before = new Map<string, readonly string[]>();
       for (const made of Object.keys(step.makes ?? {}))
         before.set(made, await known(made));

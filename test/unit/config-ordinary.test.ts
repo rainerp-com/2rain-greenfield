@@ -13,6 +13,7 @@ import {
 import {
   designOf,
   entity,
+  id,
   link,
   operation,
   stages,
@@ -25,7 +26,9 @@ import {
   jobOfEachOil,
   priced,
 } from '../helpers/config-alone.js';
+import { placeButtons } from '../helpers/as-saved.js';
 import { ORDINARY } from '../helpers/config-ordinary.js';
+import { marked } from '../helpers/config-marks.js';
 import { REST } from '../helpers/config-rest.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 
@@ -107,9 +110,12 @@ test('each ordinary block: a design where all is there holds, and what is left o
           (one) =>
             one.question === question &&
             one.block === block &&
-            [operation(at), entity(at)].some((id) =>
-              one.subject.startsWith(id),
-            ) &&
+            [
+              operation(at),
+              entity(at),
+              id(`copy.custom_${at}`),
+              `copy ${id(`copy.custom_${at}`)}`,
+            ].some((of) => one.subject.startsWith(of)) &&
             story.test(one.story),
         ),
         JSON.stringify(
@@ -190,7 +196,6 @@ test('a looked-up must on a record that is made with no form open is never left 
   // What belongs to somebody else is “not known”, by its name.
   for (const [key, place] of [
     ['opens', 'operations.opens'],
-    ['copy', 'recordCopies'],
     ['file', 'fileImports'],
   ] as const)
     await t.test(ALONE[key].way, () => {
@@ -200,6 +205,20 @@ test('a looked-up must on a record that is made with no form open is never left 
         assert.ok(told.includes(place), told);
       }
     });
+  await t.test(ALONE.copy.way, () => {
+    const { right, wrong } = ALONE.copy;
+    const said = ({ patches, types }: typeof right, button = true) => {
+      const design = designOf(patches());
+      if (button) placeButtons([`custom_${types[1]!}`, 'copyRecord'])(design);
+      return of(design, types[1]!);
+    };
+    assert.equal(said(right).is, 'holds');
+    // Nobody can press what has no button.
+    assert.equal(said(wrong, false).is, 'holds');
+    const { is, told } = said(wrong);
+    assert.equal(is, 'notKnown');
+    assert.match(told, /each new .* needs “Price”.*may leave it empty/u);
+  });
   await t.test(ALONE.workflow.way, () => {
     for (const { types, patches } of Object.values(ALONE.workflow).filter(
       (one) => typeof one !== 'string',
@@ -270,5 +289,25 @@ test('a price that is asked for again with another link says that two may be equ
   assert.match(
     of(design, 'bell_b_visit').told,
     /“Ring”: “Note” is looked up again with another “How many”/u,
+  );
+});
+
+test('what a line of a bill is booked for: a record, and a name of the company', () => {
+  const ISSUE = operation('oil_bills_action_issue');
+  const sure = (design: Row) =>
+    checkConfig(design).findings.filter(
+      ({ subject, answer }) => subject === ISSUE && answer === 'doesNotHold',
+    );
+  assert.deepEqual(sure(marked()), []);
+  assert.deepEqual(sure(marked({ kinds: ['expense', 'fixed_asset'] })), []);
+  const [only, ...more] = sure(
+    marked({ sure: true, kinds: ['fixed_asset', 'prepaid_expense'] }),
+  );
+  assert.deepEqual([only?.block, more.length], ['named on a line', 0]);
+  assert.match(only!.story, /this paper books no income and no cost/u);
+  // A line may say a cost there, or name none.
+  assert.deepEqual(
+    sure(marked({ sure: true, kinds: ['expense', 'fixed_asset'] })),
+    [],
   );
 });
