@@ -244,6 +244,8 @@ async function companyOf(
     read,
     addLine,
     linesOf,
+    /** CHANGE-JOIN-1: to ask for a yes, and to give one. */
+    runtime,
     /** The upgrade this start prepared, when it runs a newer product. */
     upgrade: runtime.customizationUpgrade,
     at: [databaseUrl, database, tenantSlug] as const,

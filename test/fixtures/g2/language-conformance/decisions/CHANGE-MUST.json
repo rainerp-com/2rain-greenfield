@@ -9,6 +9,8 @@
     "authoredLanguage:$.relations[].olderMayLack",
     "authoredLanguage:$.relations[].olderMayLack.$presence",
     "loweredStorage:$.entities[].asksNew.$presence",
+    "loweredStorage:$.entities[].asksNew[].every",
+    "loweredStorage:$.entities[].asksNew[].every.$presence",
     "loweredStorage:$.entities[].asksNew[].of.$presence",
     "loweredStorage:$.entities[].asksNew[].whenEdited",
     "loweredStorage:$.entities[].asksNew[].whenEdited.$presence"

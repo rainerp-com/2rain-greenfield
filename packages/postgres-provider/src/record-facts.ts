@@ -1056,9 +1056,24 @@ const textFact: Answer<'textGiven'> = async ({
   storage,
   given,
   condition,
-}) => {
+}) =>
   // A link that is asked for and may stay empty.
-  if (condition.otherwise === 'warn') return null;
+  condition.otherwise === 'warn' ||
+  (await isGiven(client, storage, given, condition))
+    ? null
+    : tells(
+        MOVE_CONDITION_SENTENCES[condition.asked ? 'valueAsked' : 'textGiven'](
+          given.subject,
+          condition.fieldLabel,
+        ),
+        given.entityId,
+      );
+export async function isGiven(
+  client: PoolClient,
+  storage: Pick<StorageTargetPayloadV1, 'entities' | 'relations'>,
+  given: { readonly entityId: string; readonly recordId: string },
+  condition: Extract<CompiledMoveCondition, { kind: 'textGiven' }>,
+): Promise<boolean> {
   const own = storage.entities.find((e) => e.entityId === given.entityId);
   const column = condition.link
     ? storage.relations.find((one) => one.relationId === condition.fieldId)
@@ -1075,16 +1090,8 @@ const textFact: Answer<'textGiven'> = async ({
     [given.recordId],
   );
   const stands = rows[0]?.given ?? null;
-  return (condition.value ? stands !== null : showsText(stands))
-    ? null
-    : tells(
-        MOVE_CONDITION_SENTENCES[condition.asked ? 'valueAsked' : 'textGiven'](
-          given.subject,
-          condition.fieldLabel,
-        ),
-        given.entityId,
-      );
-};
+  return condition.value ? stands !== null : showsText(stands);
+}
 
 /** The reader of what remains is granted to the runtime login, not to the role
  * a record is written in; that role is taken up again before the next write. */

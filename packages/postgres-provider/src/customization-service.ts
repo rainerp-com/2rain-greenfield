@@ -94,6 +94,7 @@ import {
   readyFormMember,
   mayLoosenApproval,
   openedKinds,
+  holdsClosedPart,
   partWaits,
   reviewableWithoutStorage,
   staffReviewAdmits,
@@ -7929,6 +7930,8 @@ export class PostgresCustomizationService {
         // draft asked.
         if (
           (stored.kind === 'changeSet' ||
+            // CHANGE-MUST: a form that is open by itself, with a closed part.
+            holdsClosedPart(stored) ||
             !staffReviewAdmits(record, openedKinds(null))) &&
           (!everyKindOpened(stored, opened) ||
             newNamedApproverProblem(parentDefinition, candidateDefinition))

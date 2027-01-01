@@ -212,7 +212,7 @@ test(
           // use them, and the page of Customize said how many.
           const says = await saysBefore(asking([f('slip')], [f('slip')]));
           assert.deepEqual(says, [
-            '1 request waits for a yes to “Fire”, and that asks for something else then. It is taken back when this goes live, never counted as given; whoever asked reads on the record what changed, and asks again.',
+            '2 requests for a yes to “Fire” wait, or have a yes that nobody used yet, and that asks for something else then. They are taken back when this goes live, never counted as given; whoever asked reads on the record what changed, and asks again.',
           ]);
           assert.deepEqual(await open(waits), ['PENDING back']);
           assert.deepEqual(await open(given), ['APPROVED back']);

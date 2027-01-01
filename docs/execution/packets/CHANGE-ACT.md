@@ -3,7 +3,8 @@
 **What people who work today notice:** one box more at the press. Whoever had the page open keeps what they typed and is shown the new box. If two people press on one job, one closes it and the other reads that it is done already.
 **A yes from before is never used for something else.** If “Close” needs a yes, a request that waits, or a yes nobody used, is taken back at the go-live. Whoever asked reads on the job what changed, and asks again there. Customize says before the go-live how many wait.
 **What it does not do:** it fills in a link that is empty (say, the customer) and never swaps one that is there. An action that needs a yes cannot ask for a link.
-**In the real sign-in it stays closed** until you say yes to it, alone and inside a set of changes. Nobody gets a new right.
+**Who may write that box:** whoever may do “Close”, also over what is there already, without the right to edit the job. You read this before you approve it. Nobody gets another right.
+**In the real sign-in it stays closed** until you say yes to it, alone and inside a set of changes.
 
 # CHANGE-ACT — a live action asks one more thing, and a waiting yes is told
 

@@ -92,7 +92,7 @@ DECLARE stranded jsonb; asks text[]; at timestamptz := clock_timestamp(); BEGIN
   IF stranded IS NOT NULL THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;
   RETURN NULL; END $$;
 
--- 0480, for a page before a press: also how many requests wait for a yes to an action
+-- 0480, for a page before a press: also how many requests, waiting or with a yes that nobody used, are for an action
 -- that asks otherwise in the next design (`asks`). It stops nothing.
 CREATE OR REPLACE FUNCTION platform.under_way_before(next uuid[])
 RETURNS TABLE (release uuid,sort text,part text,many bigint,back boolean) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -106,7 +106,7 @@ DECLARE p platform.active_release_pointers; BEGIN
     FROM (SELECT DISTINCT u.id FROM unnest(next) u(id) WHERE u.id<>p.release_id) n
     CROSS JOIN LATERAL north_star_internal.asks_otherwise(p.tenant_id,p.environment_id,p.release_id,n.id) o
     CROSS JOIN LATERAL (SELECT count(*) AS many FROM platform.record_move_approvals a
-      WHERE (a.tenant_id,a.environment_id,a.operation_id,a.status)=(p.tenant_id,p.environment_id,o.part,'PENDING')
+      WHERE (a.tenant_id,a.environment_id,a.operation_id)=(p.tenant_id,p.environment_id,o.part) AND a.status IN ('PENDING','APPROVED')
         AND a.approval_kind='move' AND a.withdrawn_at IS NULL) w
    WHERE w.many>0 ORDER BY n.id,o.part; END $$;
 
@@ -143,6 +143,20 @@ $$;
 REVOKE ALL ON FUNCTION north_star_internal.without_words(jsonb),north_star_internal.release_asks(uuid,uuid,uuid),
   north_star_internal.asks_otherwise(uuid,uuid,uuid,uuid),north_star_internal.move_approvals_taken_back(text,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.move_approvals_taken_back(text,uuid,uuid) TO north_star_module_runtime;
+
+-- 0419: a yes that was given before the application changed counts for nothing, whatever changed. The record said so only
+-- where somebody was named to give it; it says so of every yes now. Changed in place; anything unexpected stops here.
+DO $do$ DECLARE said text; was CONSTANT text := $a$OR s.status <> 'APPROVED' OR s.approver_role IS NULL THEN NULL
+      WHEN (s.release, s.fence) IS DISTINCT FROM (p_release, p_fence) THEN 'release'
+$a$; becomes CONSTANT text := $b$OR s.status <> 'APPROVED' THEN NULL
+      WHEN (s.release, s.fence) IS DISTINCT FROM (p_release, p_fence) THEN 'release'
+      WHEN s.approver_role IS NULL THEN NULL
+$b$; BEGIN
+  said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_catalog.pg_proc p
+    WHERE p.pronamespace='north_star_internal'::regnamespace AND p.proname='move_approval_answers'));
+  IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN
+    RAISE EXCEPTION 'CHANGE-ACT: move_approval_answers is not the text this change was written for'; END IF;
+  EXECUTE replace(said, was, becomes); END $do$;
 
 -- In the real sign-in what an action that is there asks for, and that it has to be
 -- filled in, waits for a review of its own, as `asks` does (0347): alone, and inside a

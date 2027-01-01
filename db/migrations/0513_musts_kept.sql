@@ -29,7 +29,7 @@ $$;
 REVOKE ALL ON FUNCTION north_star_internal.only_tried(uuid, uuid, text, uuid) FROM PUBLIC;
 
 CREATE FUNCTION north_star_internal.musts_lacking(live uuid, next uuid, asked jsonb)
-RETURNS TABLE (id text, many bigint) LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+RETURNS TABLE (id text, many bigint, archived bigint) LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 -- An owner that row security would filter errors here rather than answering "no record lacks it".
 SET row_security = off SET jit = off AS $$
 DECLARE
@@ -45,10 +45,10 @@ DECLARE
     EXECUTE format('LOCK TABLE north_star_module.%I IN SHARE MODE', one->>'table'); END LOOP;
   FOR one IN SELECT value FROM jsonb_array_elements(asked) LOOP
     id := one->>'id';
-    EXECUTE format('SELECT count(*) FROM north_star_module.%I x WHERE (x.tenant_id, x.environment_id) = ($1, $2)
+    EXECUTE format('SELECT count(*), count(x.archived_at) FROM north_star_module.%I x WHERE (x.tenant_id, x.environment_id) = ($1, $2)
         AND (x.%I IS NULL OR x.%2$I::text !~ ''[^[:space:]]'')
         AND (x.archived_at IS NULL OR NOT north_star_internal.only_tried($1, $2, $3, x.record_id))',
-      one->>'table', one->>'column') INTO many USING t, e, one->>'type';
+      one->>'table', one->>'column') INTO many, archived USING t, e, one->>'type';
     IF many > 0 THEN RETURN NEXT; END IF; END LOOP; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.musts_lacking(uuid, uuid, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.musts_lacking(uuid, uuid, jsonb)
@@ -79,6 +79,12 @@ $a$, $b$      -- CHANGE-MUST: a box or a link of records in use that becomes a m
       ('addField','$.**.olderRecords'),
       ('addLink','$.**.olderRecords'),
       -- SELL-HOME-1: what may be sold or written off, and how its stock leaves.
+$b$),
+      -- What is open by itself is open only as far as no part of it is closed: every kind, and every closed part.
+      ('north_star_internal', 'staff_change_admitted', $a$    WHEN change->>'kind' IN ('saveStaffRole','requireApproval') THEN true
+    WHEN change->>'kind'='addField' AND channel='visualBuilder' THEN true
+$a$, $b$    WHEN (change->>'kind' IN ('saveStaffRole','requireApproval') OR (change->>'kind'='addField' AND channel='visualBuilder'))
+      AND NOT north_star_internal.staff_member_closed_part(change) THEN true
 $b$),
       ('north_star_internal', 'staff_part_waits', $a$    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$a$, $b$    -- CHANGE-MUST: nor a box or a link of records in use that becomes a must.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRecordType" || @.kind == "addLineTable" || @.kind == "addField" || @.kind == "addLink").**.olderRecords')

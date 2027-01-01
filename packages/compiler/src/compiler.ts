@@ -174,6 +174,7 @@ import {
   readyBeforeProblem,
 } from '../../canonical-model/src/ready-before.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { olderLinkProblem } from '../../canonical-model/src/older-link-later.js';
 import { olderMayLackProblem } from '../../canonical-model/src/older-may-lack.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
@@ -872,7 +873,8 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
-  const olderProblem = olderMayLackProblem(packageRevision);
+  const olderProblem =
+    olderMayLackProblem(packageRevision) ?? olderLinkProblem(packageRevision);
   if (olderProblem)
     return failure(
       [

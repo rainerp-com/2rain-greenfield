@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { same } from '../helpers/live-chance.js';
+import { DESIGN, same } from '../helpers/live-chance.js';
 import { asSeen, company, type LiveCompany } from '../helpers/live-company.js';
 import {
   entity,
@@ -16,7 +16,6 @@ import {
   life,
   type,
 } from '../helpers/record-follows-fixture.js';
-import { DESIGN } from '../helpers/small-design.js';
 
 const ZORBLE = entity('zorble');
 const NOTE = id('field', 'zorble_note');

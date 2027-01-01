@@ -116,20 +116,24 @@ export async function assertMustsFilled(
       : [];
   });
   if (!asked.length) return;
-  const { rows: lacking } = await client.query<{ id: string; many: string }>(
-    'SELECT id, many::text FROM north_star_internal.musts_lacking($1, $2, $3::jsonb)',
+  const { rows: lacking } = await client.query<{
+    id: string;
+    many: string;
+    archived: string;
+  }>(
+    'SELECT id, many::text, archived::text FROM north_star_internal.musts_lacking($1, $2, $3::jsonb)',
     [liveReleaseId, targetReleaseId, JSON.stringify(asked)],
   );
   if (!lacking.length) return;
   const links = relationLabels(next);
-  const said = lacking.map(({ id, many }) => {
+  const said = lacking.map(({ id, many, archived }) => {
     const one = come.find((of) => (of.fieldId ?? of.relationId) === id)!;
     const entityId = (one.entity ?? one.sourceEntity)!.targetId;
     const type =
       next.entities?.find((of) => of.entityId === entityId)?.label ?? entityId;
-    return `${many} ${many === '1' ? 'record' : 'records'} of “${type}” ${many === '1' ? 'has' : 'have'} nothing in “${one.label ?? links(id)}”.`;
+    return `${many} ${many === '1' ? 'record' : 'records'} of “${type}” ${many === '1' ? 'has' : 'have'} nothing in “${one.label ?? links(id)}”${archived === '0' ? '' : `, ${archived} of them in the archive`}.`;
   });
   throw new MustsLackingRefusal(
-    `Not every record has it yet. ${said.join(' ')} Fill it in on them, or say that older records may lack it, then try again. Nothing was changed.`,
+    `Not every record has it yet. ${said.join(' ')} Fill it in on them; some can stand in a company that you do not see. Or say that older records may lack it, then try again. Nothing was changed.`,
   );
 }

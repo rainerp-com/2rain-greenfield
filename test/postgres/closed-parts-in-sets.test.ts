@@ -19,6 +19,7 @@ import {
   STAFF_PARTS_OPENABLE,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import {
+  closedAlone,
   closedInSets,
   OPEN_IN_A_SET,
   OPENS_BY_NAME,
@@ -51,6 +52,16 @@ test('the database closes inside a set what it closes alone', async (t) => {
       await t.test('with nothing opened', async () => {
         assert.deepEqual(await taken(), Object.keys(OPEN_IN_A_SET).sort());
       });
+      // CHANGE-MUST: a kind that is open by itself is asked for them too.
+      const alone = async () => {
+        const names: string[] = [];
+        for (const { name, change } of closedAlone())
+          if (await admitted(change)) names.push(name);
+        return names.sort();
+      };
+      await t.test('alone, with nothing opened', async () => {
+        assert.deepEqual(await alone(), []);
+      });
 
       // Every row a later yes could write, the kinds that wait among them. The
       // sign-in the rows belong to is not needed for the question.
@@ -71,6 +82,9 @@ test('the database closes inside a set what it closes alone', async (t) => {
       );
       await client.query('RESET session_replication_role');
 
+      await t.test('alone, with everything opened', async () => {
+        assert.deepEqual(await alone(), []);
+      });
       await t.test('with everything opened', async () => {
         assert.deepEqual(
           await taken(),

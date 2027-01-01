@@ -240,6 +240,8 @@ export function actionAskingSentence(
   now: ReturnType<typeof askingOf>,
   /** It needs a yes first. */
   yes: boolean,
+  /** Of what it asks for: a link, which has a right of its own. */
+  isLink: (id: string) => boolean = () => false,
 ): string {
   const key = (one: ReturnType<typeof askingOf>) =>
     JSON.stringify([[...one.asks].sort(), [...one.mustFill].sort()]);
@@ -252,6 +254,7 @@ export function actionAskingSentence(
   };
   const gone = before.asks.filter((id) => !now.asks.includes(id));
   const free = now.asks.filter((id) => !now.mustFill.includes(id));
+  const written = now.asks.filter((id) => !isLink(id));
   return [
     now.asks.length
       ? `From today “${action}” on ${type} asks for ${said(now.asks)}.`
@@ -259,6 +262,12 @@ export function actionAskingSentence(
     ...(now.mustFill.length
       ? [
           `${said(now.mustFill)} ${now.mustFill.length > 1 ? 'have' : 'has'} to be filled in: without it “${action}” is refused, wherever it is made. What the record has already counts.`,
+        ]
+      : []),
+    // Who may write them is no less than who may do the action.
+    ...(written.length
+      ? [
+          `Whoever may do “${action}” writes ${said(written)} with it, also over what is there already, without the right to edit the record.`,
         ]
       : []),
     ...(free.length && now.mustFill.length

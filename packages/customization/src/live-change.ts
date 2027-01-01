@@ -11,6 +11,7 @@ import {
 } from '@north-star/canonical-model';
 
 import { canonicalize } from '../../canonical-model/src/index.js';
+import { olderLinkProblem } from '../../canonical-model/src/older-link-later.js';
 import {
   answerOlder,
   carryOlder,
@@ -315,6 +316,9 @@ export function workOutLiveChange(
       refused: `Records are there already that may have nothing in ${musts.map(({ label }) => `“${label}”`).join(', ')}. Say what is asked of them: nothing, or that it is filled in when one is edited next; or that every one has it, which is counted.`,
     };
   if (old) answerOlder(again, old, new Set(musts.map(({ id }) => id)));
+
+  const stuck = olderLinkProblem(again);
+  if (stuck) return { refused: stuck.message };
 
   // A later change wrote over all of it: it ends, and that one stands. But what
   // made no difference where it was made is not said to have ended.

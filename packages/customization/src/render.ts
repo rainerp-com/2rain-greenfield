@@ -3,7 +3,10 @@ import {
   whereButton,
 } from '../../canonical-model/src/button-words.js';
 import { serviceEndSentences } from './service-ends.js';
-import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
+import {
+  type Asked,
+  mustBeGiven,
+} from '../../canonical-model/src/older-may-lack.js';
 import type { FileLayout } from '../../canonical-model/src/file-layout.js';
 import { placesText } from './file-layout-text.js';
 import { AMOUNT_WORDS } from '../../canonical-model/src/amount-words.js';
@@ -3374,7 +3377,7 @@ export function renderReleaseDiff(input: {
     // A link added to a record type that already existed: its earlier
     // records keep the link empty and cannot be given it yet.
     const earlier = from.entities.some((entity) => entity.entityId === sourceId)
-      ? ` ${source} records created before this change keep it empty and cannot be given it yet.${
+      ? `${(relation as Asked).olderMayLack === undefined ? ` ${source} records created before this change keep it empty and cannot be given it yet.` : ''}${
           builtInExtension(sourceId)
             ? ` Going live checks the whole ${source} table of every company, however many records it has; saving there waits meanwhile.`
             : ''
@@ -5757,6 +5760,8 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
           askingOf(was),
           askingOf(t),
           Boolean(was.approval && t.approval),
+          (asked) =>
+            (to.relations ?? []).some(({ relationId }) => relationId === asked),
         );
         const rest = said ? restingButtons(from, to, id) : '';
         // An approval that comes, goes or asks for values says it itself.

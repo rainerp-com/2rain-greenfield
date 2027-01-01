@@ -3,6 +3,7 @@ import { changeMemberTitle } from '../change-member.js';
 import { recordLink } from '../../../canonical-model/src/record-expansion.js';
 import {
   asDeclared,
+  LINK_NOT_ASKED_LATER,
   MAXIMUM_LINE_RELATIONS,
 } from '@north-star/canonical-model';
 import type {
@@ -187,6 +188,12 @@ export function addLink(
     return unsupported(
       'an answer for older records without a must',
       'Say what is asked of older records only for a link that must be filled in.',
+    );
+  // A link that is new cannot be changed later yet.
+  if (patch.olderRecords === 'whenEdited')
+    return unsupported(
+      'asking an older record for a link that it cannot be given',
+      LINK_NOT_ASKED_LATER,
     );
   const entities = list(authored, 'entities');
   const source = entities.find((entity) => entity.entityId === patch.entity);

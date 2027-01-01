@@ -277,7 +277,7 @@ test('whoever approves it reads what changes, and once', () => {
   const now = { asks: [f('note'), f('day')], mustFill: [f('day')] };
   assert.equal(
     actionAskingSentence('Wug', 'Shut it', name, nothing, now, true),
-    'From today “Shut it” on Wug asks for “note” and “day”. “day” has to be filled in: without it “Shut it” is refused, wherever it is made. What the record has already counts. “note” may stay empty. Requests for a yes to “Shut it” that wait, and a yes that nobody used yet, are taken back when this goes live. Whoever asked reads it on the record and asks again.',
+    'From today “Shut it” on Wug asks for “note” and “day”. “day” has to be filled in: without it “Shut it” is refused, wherever it is made. What the record has already counts. Whoever may do “Shut it” writes “note” and “day” with it, also over what is there already, without the right to edit the record. “note” may stay empty. Requests for a yes to “Shut it” that wait, and a yes that nobody used yet, are taken back when this goes live. Whoever asked reads it on the record and asks again.',
   );
   assert.equal(
     actionAskingSentence('Wug', 'Shut it', name, now, nothing, false),

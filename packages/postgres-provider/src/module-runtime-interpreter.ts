@@ -1,5 +1,9 @@
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
-import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
+import { relationLabels } from '../../customization/src/relation-labels.js';
+import {
+  type Asked,
+  mustBeGiven,
+} from '../../canonical-model/src/older-may-lack.js';
 import { asksTogether, pageSetRead } from './charge-page.js';
 import {
   engineFigurePlan,
@@ -17633,6 +17637,20 @@ async function prepareMutationBody(
   // written.
   await refuseFrozenValueWrite(client, request, storage, entity, input, prior);
   if (kind === 'restoreRecordEffect' && prior.archivedAt !== null) {
+    // CHANGE-MUST: what every record has, one that comes back has too. What a
+    // go-live only tried was not counted, and stays in the archive without it.
+    for (const { id, of = id, physicalName, every } of entity.asksNew ?? [])
+      if (
+        every &&
+        holdsNothing(
+          await storedIn(client, entity, input.recordId, physicalName),
+        )
+      )
+        throw failure(
+          'MODULE_REQUIRED_FIELD_EMPTIED',
+          `Every record has something in “${frozenFieldLabel(storage, of)}”, and this one has nothing. So it stays in the archive, unless older records may lack it again.`,
+          of,
+        );
     await assertRestorableLineFill(client, storage, entity, input.recordId);
     // X5-DOCGEN-3 (I1, fix round finding 7): a raised record takes its line
     // back on restore, refused while the line has a live re-raise.
@@ -34353,6 +34371,15 @@ async function pinnedLogicBlockDefinition(
         String('fieldId' in shape ? shape.fieldId : shape.relationId),
         shape.label,
       );
+  // CHANGE-MUST: a link that is asked for is said by its name.
+  const marked = (parsed.relations ?? []).filter(
+    (one) => (one as Asked).olderMayLack !== undefined,
+  );
+  if (marked.length) {
+    const links = relationLabels(parsed);
+    for (const { relationId } of marked)
+      fieldLabels.set(relationId, links(relationId));
+  }
   const blocks = (parsed.logicBlocks ?? []).filter(
     (block) => block.uses?.length,
   );
