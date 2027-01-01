@@ -1,6 +1,6 @@
 # BOOKING-SET-FORM-1: a new set of bookings is made by a form
 
-Status: BUILT (gates green in lane; the independent read follows; full CI rides the batch)
+Status: BUILT (gates green in lane; two reads, the second ACCEPT at 16c63cad3c; full CI rides batch 310)
 CI tier: pull request
 Branch `packet/BOOKING-SET-FORM-1` from `packet/OPEN-MORE-1`. Critical: rights only by what a signed-in page may send. No migration, table, right, login or kind. The open note it answers: `open-booking-set-form`.
 
