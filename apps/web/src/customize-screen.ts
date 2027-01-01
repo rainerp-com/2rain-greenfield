@@ -4220,6 +4220,11 @@ export const SIGNED_IN_FORMS: Readonly<
     listedChangeKindForm(changeKindDescriptor('declareOtherNames')!, targets),
   declareLinkLater: (targets) =>
     listedChangeKindForm(changeKindDescriptor('declareLinkLater')!, targets),
+  declareChangeHistory: (targets) =>
+    listedChangeKindForm(
+      changeKindDescriptor('declareChangeHistory')!,
+      targets,
+    ),
   saveListView: savedViewPicker,
   // CALENDAR-SET-1: the acts of engines that open by a name of their own. Which
   // of them are open is asked where the forms are chosen, as for every row here.

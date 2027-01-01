@@ -128,6 +128,9 @@ const REVIEWED_KINDS = [
   // history says so. What bills, money, the books, bookings, stock or signatures
   // go by keeps its link once one of them stands (`link-rests.ts`).
   'declareLinkLater',
+  // HISTORY-1: it only shows, to whoever may open the record and read the field.
+  // What was asked for and not to be had (`of=askedShort`) stays closed.
+  'declareChangeHistory',
 ] as const;
 
 /**
@@ -139,6 +142,7 @@ const REVIEWED_KINDS = [
 export const STAFF_KINDS_OPEN_FROM_START: readonly string[] = Object.freeze([
   'declareOtherNames',
   'declareLinkLater',
+  'declareChangeHistory',
 ]);
 
 /**
@@ -162,7 +166,6 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingSet',
   'declareBookingSlot',
   'declareBudget',
-  'declareChangeHistory',
   'declareFarDates',
   // BANK-MATCH-1: what is booked with a match.
   'declareMatching',

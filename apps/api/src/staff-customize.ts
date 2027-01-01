@@ -646,9 +646,13 @@ export function staffCustomize(
       );
     const targets = async () => {
       const seen = withoutHidden(await source.targets(person), read.hidden);
-      // PART-OPEN-1: a part nobody reviewed for the real sign-in is not offered.
+      // PART-OPEN-1: a part nobody reviewed for the real sign-in is not offered,
+      // OPEN-MORE-1: nor to keep what was asked for and was not to be had.
       return {
         ...seen,
+        ...(seen.changeHistoryOffers && {
+          changeHistoryOffers: seen.changeHistoryOffers.filter(({ of }) => !of),
+        }),
         ...(seen.enginePartOffers && {
           enginePartOffers: seen.enginePartOffers.filter(({ part }) =>
             isReviewedPart(part),

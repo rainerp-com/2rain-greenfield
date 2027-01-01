@@ -12,7 +12,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       -- Other names of any record, and words that mean the same.
       'declareOtherNames',
       -- A link that may be changed on a saved record, by whoever may edit it.
-      'declareLinkLater'
+      'declareLinkLater',
+      -- "Changes" on the page of a record: who changed what, and when.
+      'declareChangeHistory'
     ])),
   opened AS (SELECT l.change_kind FROM latest l WHERE l.opened UNION SELECT s.change_kind FROM from_start s
       WHERE NOT EXISTS (SELECT FROM latest l WHERE l.change_kind=s.change_kind)),

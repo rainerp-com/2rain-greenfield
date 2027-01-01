@@ -444,7 +444,12 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
     arrangeLayout: 'arrange',
     saveListView: 'saveView',
   };
-  const LISTED = ['declareMenu', 'declareOtherNames', 'declareLinkLater'];
+  const LISTED = [
+    'declareMenu',
+    'declareOtherNames',
+    'declareLinkLater',
+    'declareChangeHistory',
+  ];
   for (const [kind, draw] of Object.entries(SIGNED_IN_FORMS)) {
     const html = draw(targets);
     const kinds = [...html.matchAll(/name="kind" value="([^"]+)"/gu)].map(

@@ -102,11 +102,22 @@ test('what is open from the first day is one list, the same in SQL, of reviewed 
   assert.deepEqual(list('from_start'), [...STAFF_KINDS_OPEN_FROM_START]);
   assert.deepEqual(
     [...STAFF_KINDS_OPEN_FROM_START],
-    ['declareOtherNames', 'declareLinkLater'],
+    ['declareOtherNames', 'declareLinkLater', 'declareChangeHistory'],
     'another kind from the first day: who said yes to it, and was it read?',
   );
   for (const kind of STAFF_KINDS_OPEN_FROM_START)
     assert.ok(STAFF_KINDS_OPENABLE.includes(kind), kind);
+});
+
+test('“Changes” opens without what was asked for and not to be had', () => {
+  const asks = (names: string[], member: object) =>
+    everyKindOpened(member as CustomizationPatch, openedKinds(names));
+  const changes = { kind: 'declareChangeHistory', show: true };
+  assert.equal(asks(['declareChangeHistory'], changes), true);
+  assert.equal(
+    asks(['declareChangeHistory'], { ...changes, of: 'askedShort' }),
+    false,
+  );
 });
 
 // CALENDAR-SET-1: an act of an engine that opens by its own name, and it alone.

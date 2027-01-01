@@ -205,6 +205,7 @@ corepack pnpm --filter @north-star/api staff open-kinds --ruling "owner, 31 Dece
 |---|---|
 | `declareOtherNames` | Other names for the records of any type, and one list of words that mean the same. Nobody gets a right by it: who may not open the names, or the record, finds nothing by them |
 | `declareLinkLater` | "May be changed later": a link of a saved record, such as what it stands in, is changed by whoever may edit that record. They read old and new first, and the history keeps both, who and when. It is refused once the record is billed, paid, booked, signed or in the books by that link, for as long as that stands |
+| `declareChangeHistory` | "Changes" on the page of a record: who changed what, when, from which value to which, also what was changed before. It shows only what the reader may open, and says when something is left out |
 
 **The three buttons for trips** appear on Customize only in a company whose application already has a work plan at a place and, for the first two, a set of bookings whose times can be changed together. Making those two is not open in the real sign-in yet, so opening the words for any other company shows nothing. Each button shows the old and the new plan first and writes after a person's yes; nobody is told by itself. The right "Change times of (the set)" is in the owner's seat and in no role until the company ticks it in one.
 
