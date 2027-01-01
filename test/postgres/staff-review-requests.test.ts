@@ -619,7 +619,7 @@ test('signed-in authors request reviews on the runtime login and only the staff 
         );
         await forgedRows.query(
           `INSERT INTO platform.release_verification_evidence
-           SELECT (jsonb_populate_record(v, jsonb_build_object('verification_evidence_id',r.verification_evidence_id,
+           SELECT (jsonb_populate_record(v, jsonb_build_object('verification_evidence_id',r.verification_evidence_id,'executed_evidence_id',r.verification_evidence_id,'executed_environment_id',v.environment_id,
              'release_root',r.content_hash,'created_by',$3::uuid))).*
              FROM platform.release_verification_evidence v
              JOIN platform.tenant_releases r ON r.release_id=$2

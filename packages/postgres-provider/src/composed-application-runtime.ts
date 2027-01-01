@@ -198,6 +198,7 @@ import {
   ReleaseVerificationIntegrityError,
   releaseVerificationBinding,
 } from './release-verification-service.js';
+import { trialPlace } from './trial-place.js';
 import { workerLogDetail } from './worker-log-detail.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import { AgentLimitsOfPerson, deedReceipt } from './agent-limits.js';
@@ -1438,6 +1439,7 @@ async function selectBootRelease(
     ) {
       await ensureReleaseAdmitted(
         runtimePool,
+        lockedConnectionAsPool(admin),
         runtimeContext,
         lineage[activeLineageIndex]!,
         releaseLineage[activeLineageIndex]!,
@@ -1468,6 +1470,7 @@ async function selectBootRelease(
       const targetIdentity = lineage[targetIndex]!;
       await ensureReleaseAdmitted(
         runtimePool,
+        lockedConnectionAsPool(admin),
         runtimeContext,
         targetIdentity,
         target,
@@ -1579,6 +1582,7 @@ async function selectBootRelease(
           if (!freshInstall || servingTarget) {
             await ensureReleaseAdmitted(
               runtimePool,
+              lockedConnectionAsPool(admin),
               runtimeContext,
               targetIdentity,
               target,
@@ -1623,6 +1627,7 @@ async function selectBootRelease(
           if (!freshInstall || servingTarget) {
             await ensureReleaseAdmitted(
               runtimePool,
+              lockedConnectionAsPool(admin),
               runtimeContext,
               targetIdentity,
               target,
@@ -2224,9 +2229,13 @@ export async function ensureScope(
     `INSERT INTO platform.environments (tenant_id, id, slug)
      VALUES ($1, $2, $3)
      ON CONFLICT (tenant_id, slug) DO UPDATE SET slug = EXCLUDED.slug
+       WHERE environments.trial_of IS NULL
      RETURNING id`,
     [tenantId, randomUUID(), environmentSlug],
   );
+  // PUBLISH-CLEAN-1: nothing starts in a trial place.
+  if (!environment.rows[0])
+    throw new TypeError(`environment ${environmentSlug} is a trial place`);
   const environmentId = required(
     environment.rows[0]?.id,
     'environment identity',
@@ -2946,6 +2955,8 @@ async function refuseReleaseFailingItsExamples(
 
 export async function ensureReleaseAdmitted(
   pool: pg.Pool,
+  /** The installer's login: it alone makes a trial place. */
+  installer: pg.Pool,
   context: TrustedRequestContext,
   identity: PersistedReleaseIdentity,
   release: ParsedRelease,
@@ -2963,11 +2974,15 @@ export async function ensureReleaseAdmitted(
     capabilityOperationExecutorFactories,
     workflowVerifierPool,
     writeInvariants,
-  ).executeSemanticCandidateAndPersist(context, {
-    compiledRelease: release.compiled,
-    evidenceId: identity.evidenceId,
-    releaseId: identity.releaseId,
-  });
+  ).executeInTrialPlace(
+    context,
+    {
+      compiledRelease: release.compiled,
+      evidenceId: identity.evidenceId,
+      releaseId: identity.releaseId,
+    },
+    await trialPlace(pool, installer, context, identity, release),
+  );
   await repository.registerTenantRelease(context, {
     appPackageRevisionId: identity.revisionId,
     compiledRelease: release.compiled,
@@ -2994,6 +3009,7 @@ export async function ensureReleaseAdmitted(
  */
 export async function admitReleaseVerifiedHere(
   pool: pg.Pool,
+  installer: pg.Pool,
   context: TrustedRequestContext,
   identity: PersistedReleaseIdentity,
   release: ParsedRelease,
@@ -3029,16 +3045,24 @@ export async function admitReleaseVerifiedHere(
       throw notReproduced();
   } else {
     let produced: string | undefined;
-    const stored = await verification.executeSemanticCandidateAndPersist(
+    const stored = await verification.executeInTrialPlace(
       context,
       {
         compiledRelease: release.compiled,
         evidenceId: identity.evidenceId,
         releaseId: identity.releaseId,
       },
+      await trialPlace(pool, installer, context, identity, release),
       async (executed) => {
         produced = executed.resultSetDigest;
         await witness.record(produced);
+      },
+      // PUBLISH-CLEAN-1: this worker's own result, cut before it was stored
+      // for the company. Anybody else's is refused.
+      async (digest) => {
+        if (digest !== (await witness.read())) return false;
+        produced = digest;
+        return true;
       },
     );
     // Evidence written by someone else between the read above and the

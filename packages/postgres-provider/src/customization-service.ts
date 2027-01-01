@@ -8231,6 +8231,7 @@ export class PostgresCustomizationService {
           request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere
         )(
           pool,
+          lockedConnectionAsPool(admin),
           context,
           identity,
           candidate,
@@ -9253,6 +9254,7 @@ export class PostgresCustomizationService {
       const admit = () =>
         ensureReleaseAdmitted(
           this.connection.runtimePool,
+          lockedConnectionAsPool(admin),
           context,
           identity,
           candidate,
@@ -9409,6 +9411,7 @@ export class PostgresCustomizationService {
         const admitHere = () =>
           admitReleaseVerifiedHere(
             this.connection.runtimePool,
+            lockedConnectionAsPool(admin),
             context,
             identity,
             candidate,

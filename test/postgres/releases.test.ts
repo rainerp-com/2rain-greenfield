@@ -69,7 +69,6 @@ import {
   ReleasePersistenceIntegrityError,
 } from '../../packages/postgres-provider/src/release-repository.js';
 import {
-  PostgresReleaseVerificationFederationService,
   PostgresReleaseVerificationService,
   ReleaseVerificationIntegrityError,
   releaseVerificationBinding,
@@ -949,18 +948,25 @@ test('durable verification evidence round-trips both partitions and refuses a co
         await t.test(
           'federation rewrites the exact partition through the durable writer',
           async () => {
-            const federated =
-              await new PostgresReleaseVerificationFederationService(
-                pool,
-              ).federate({
-                compiledRelease: vertical,
-                sourceEnvironmentId: contextA.environmentId,
-                sourceEvidenceId: staged.verificationEvidenceId,
-                sourceTenantId: contextA.tenantId,
-                targetContext: contextAPreview,
-                targetEvidenceId: federationTarget.verificationEvidenceId,
-                targetReleaseId: federatedReleaseId,
-              });
+            // PUBLISH-CLEAN-1: the proof names where it was made, which may be
+            // the trial place of its environment and nowhere else.
+            const adopt = () =>
+              verification.executeInTrialPlace(
+                contextAPreview,
+                {
+                  compiledRelease: vertical,
+                  evidenceId: federationTarget.verificationEvidenceId,
+                  releaseId: federatedReleaseId,
+                },
+                {
+                  context: contextA,
+                  evidenceId: staged.verificationEvidenceId,
+                  releaseId: partitionReleaseId,
+                },
+              );
+            await assert.rejects(adopt(), /trialPlace\.proofFromElsewhere/u);
+            await asTrialPlace(pool, contextA, contextAPreview);
+            const federated = await adopt();
             assert.equal(
               federated.schemaVersion,
               'northstar.verification-result-set/v2',
@@ -3461,3 +3467,24 @@ test('an unconstructible sibling create cannot derive formula evidence', async (
   );
   assert.equal(validateExecutedVerificationPlan(plan, stale).status, 'failed');
 });
+
+/** Makes one environment the trial place of another, past the rule that it is
+ * one from its first day: the fixture's environments stand already. */
+async function asTrialPlace(
+  pool: pg.Pool,
+  place: TrustedRequestContext,
+  of: TrustedRequestContext,
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL session_replication_role = replica');
+    await client.query(
+      'UPDATE platform.environments SET trial_of = $3 WHERE tenant_id = $1 AND id = $2',
+      [place.tenantId, place.environmentId, of.environmentId],
+    );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+}
