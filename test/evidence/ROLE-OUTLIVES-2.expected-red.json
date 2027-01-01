@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/role-outlives.test.ts",
           "name": "taken away while another owner’s yes is just going in, it stops what that yes gave",
-          "expected": "Taking the role from"
+          "expected": "nothing"
         }
       ]
     }

@@ -419,16 +419,40 @@ test(
                   targets: [given],
                   outcome: 'activate',
                 });
-                const waiting = async (count: number) => {
+                const waits = async (words: string) => {
                   for (let n = 0; n < 600; n += 1) {
-                    const now = await one<number>(
-                      `SELECT count(*)::integer AS v FROM pg_stat_activity
-                        WHERE datname=current_database() AND wait_event_type='Lock'`,
+                    const now = await one<boolean>(
+                      `SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname=current_database()
+                         AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND strpos(query,$1)>0) AS v`,
+                      words,
                     );
-                    if (now! >= count) return;
+                    if (now) return;
                     await sleep(50);
                   }
-                  assert.fail(`never ${String(count)} waiting`);
+                  assert.fail(`${words} never waited`);
+                };
+                // Past the page, which looks again by itself: as its login.
+                const takes = async () => {
+                  const other = await f.pool.connect();
+                  try {
+                    await other.query('BEGIN');
+                    await other.query(
+                      `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true), set_config('north_star.principal_id',$3,true)`,
+                      [...scope, who.owner],
+                    );
+                    await other.query('SET LOCAL ROLE north_star_runtime');
+                    const { rows } = await other.query<{ v: string }>(
+                      'SELECT platform.workflow_role_put($1,$2,NULL) AS v',
+                      [f.company, workflowId],
+                    );
+                    await other.query('COMMIT');
+                    return rows[0]!.v;
+                  } catch (error) {
+                    await other.query('ROLLBACK');
+                    throw error;
+                  } finally {
+                    other.release();
+                  }
                 };
                 // The yes stops half way: the choice is signed, the robot has nothing yet.
                 const held = await f.pool.connect();
@@ -438,12 +462,12 @@ test(
                     'LOCK TABLE platform.current_policy_memberships IN SHARE MODE',
                   );
                   const yes = applied(given);
-                  await waiting(1);
-                  const takes = press(TAKE_AWAY);
-                  await waiting(2);
+                  await waits('staff_');
+                  const taken = takes();
+                  await waits('workflow_role_put');
                   await held.query('COMMIT');
                   await yes;
-                  assert.match((await takes).said, /Taking the role from/u);
+                  assert.equal(await taken, 'needsPasskey');
                 } finally {
                   held.release();
                 }

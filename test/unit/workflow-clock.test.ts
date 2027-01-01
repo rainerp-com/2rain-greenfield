@@ -23,6 +23,8 @@ import {
   passes,
   WorkflowTryLater,
 } from '../../packages/postgres-provider/src/workflow-execution.js';
+import { CLOCK_SOURCE } from '../../packages/canonical-model/src/clock-source.js';
+import { buttonOffers } from '../../packages/canonical-model/src/step-catalog.js';
 import { workflowTriggerDrafterLines } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import {
   ERRAND,
@@ -158,4 +160,17 @@ test('every reason has its words; one that nobody listed is told, and goes on fo
     ],
   );
   assert.match(begunForGone('Eve'), /Eve, .*made twice/u);
+});
+
+test('a role can be taken away on the list of clocks also after the last workflow is gone', () => {
+  const list = { list: { source: { sourceId: CLOCK_SOURCE } } };
+  const offered = (design: object, act: 'giveWorkflowRole' | 'setClock') =>
+    [...buttonOffers(design).values()]
+      .flat()
+      .some(({ entry }) => entry.kind === act);
+  assert.equal(offered({ surfaces: [list] }, 'giveWorkflowRole'), true);
+  // There is nothing to set a clock for, and without the list no place for it.
+  assert.equal(offered({ surfaces: [list] }, 'setClock'), false);
+  assert.equal(offered({ surfaces: [] }, 'giveWorkflowRole'), false);
+  assert.equal(offered({ workflows: [{}] }, 'giveWorkflowRole'), true);
 });
