@@ -259,12 +259,43 @@ test('the register refuses a width while an act goes through a door that does no
     given('made.up:part.lending', { acts: [OWN], finishes: ['tryAgain'] }),
     /finishes by what is no act of it/u,
   );
+  const aside = 'made.up:part.aside';
+  const acts = [OWN];
+  const answers = { question: 'how.marked', is: 'striped' };
+  for (const more of [
+    { width: 'company', answers },
+    { width: 'design', answers },
+    { width: 'item', answers: { ...answers, is: 'none' } },
+    { width: 'item', answers: { ...answers, question: '' } },
+    { width: 'item' },
+    { width: 'unknown' },
+    { width: 'company', open: 'loans' },
+    { width: 'company', open: '', finishes: acts },
+    { width: 'company', finishes: [OWN, OWN] },
+    { width: 'company', stops: ['limit', 'limit'] },
+    { width: 'company', stops: [''] },
+  ])
+    assert.throws(
+      given(aside, { acts, ...more }),
+      /Engine part made\.up:part\.aside/u,
+      JSON.stringify(more),
+    );
   assert.equal(partsHaveWidth(), false, 'what was refused counts for nothing');
   // The same act in a part of the whole customer is as it always was.
   given('made.up:part.whole', { acts: ['repeat'] })();
   assert.equal(partsHaveWidth(), false);
   given('made.up:part.lending', { acts: [OWN], width: 'company' })();
   assert.equal(partsHaveWidth(), true);
+  given(aside, { width: 'item', answers })();
+  assert.throws(
+    given('made.up:part.second', { width: 'item', answers }),
+    /same answer as another part/u,
+  );
+  given('made.up:part.needed', { width: 'company', stops: ['limit'] })();
+  assert.throws(
+    given('made.up:part.more', { width: 'company', stops: ['limit'] }),
+    /condition that belongs to another part/u,
+  );
   assert.deepEqual(actsNotAsked([OWN, 'holdStock']), []);
 });
 

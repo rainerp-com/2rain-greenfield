@@ -62,6 +62,15 @@ export interface EnginePart {
   /** PARTS-2: its acts that END something. One that is not named here starts
    * something, so one that is forgotten is closed and never left open. */
   readonly finishes?: readonly string[];
+  /** A current source of what can still be finished in one company. */
+  readonly open?: string;
+  /** The answer this part supplies for a single item in a company. */
+  readonly answers?: {
+    readonly question: string;
+    readonly is: string;
+  };
+  /** The constraints checked by the engine when this part is present. */
+  readonly stops?: readonly string[];
   /** What stays, and what then waits, once it is taken off; read before the yes. */
   readonly takenOff: readonly string[];
   /** What of this design that is no part of it stops or changes with it, in whole
@@ -80,9 +89,17 @@ export interface EnginePart {
       };
 }
 
-export type PartBox =
+export type PartBox = (
   | { readonly fieldId: string; readonly fill?: PartFill }
-  | { readonly relationId: string };
+  | { readonly relationId: string }
+) & {
+  /** Two parts can share the same box. Each names the other and agrees
+   * whether both have to be there, or either is enough. */
+  readonly and?: string;
+  readonly or?: string;
+  /** Read directly by an engine, without going through a list or a form. */
+  readonly readByEngine?: true;
+};
 
 const parts = new Map<string, EnginePart>();
 let widths = 0;
@@ -90,14 +107,56 @@ const whole = (text: string) => /^\S.*[.!?]$/su.test(text);
 
 /** Why this part cannot be of one company alone: each act that some door does
  * without asking for the part, with why. */
-function widthProblem({ width = 'design', acts = [], clock }: EnginePart) {
+const named = (name: string) =>
+  typeof name === 'string' && /^\S{1,180}$/u.test(name);
+function widthProblem({
+  width = 'design',
+  acts = [],
+  clock,
+  finishes = [],
+  open,
+  answers,
+  stops = [],
+}: EnginePart) {
+  if (!['design', 'company', 'item'].includes(width))
+    return 'has no such width';
+  if (new Set(finishes).size !== finishes.length)
+    return 'names a finishing act twice';
+  if (open !== undefined && (!named(open) || !finishes.length))
+    return 'needs a source of open records and an act that finishes them';
+  if (answers !== undefined && width !== 'item')
+    return 'answers a question about an item but is not of an item';
+  if (new Set(stops).size !== stops.length || !stops.every(named))
+    return 'has an unnamed or repeated condition';
   if (width === 'design') return null;
   if (clock !== 'none')
     return `cannot be of one ${width}: what it does by the clock is not asked`;
   const [first] = actsNotAsked(acts);
-  return first
-    ? `cannot be of one ${width}: “${first.act}” is not asked for its part everywhere (${first.why})`
-    : null;
+  if (first)
+    return `cannot be of one ${width}: “${first.act}” is not asked for its part everywhere (${first.why})`;
+  if (width === 'item') {
+    if (
+      !answers ||
+      !named(answers.question) ||
+      !named(answers.is) ||
+      answers.is === 'none'
+    )
+      return 'has no usable answer for an item';
+    if (
+      [...parts.values()].some(
+        ({ answers: other }) =>
+          other?.question === answers.question && other.is === answers.is,
+      )
+    )
+      return 'gives the same answer as another part';
+  }
+  if (
+    [...parts.values()].some((part) =>
+      part.stops?.some((stop) => stops.includes(stop)),
+    )
+  )
+    return 'names a condition that belongs to another part';
+  return null;
 }
 /** Whether any part is there that one company may have and another not. While
  * there is none, no press asks and no statement is sent. */
@@ -127,7 +186,9 @@ export function registerEnginePart(part: EnginePart): EnginePart {
                 !part.pages &&
                 !part.statements &&
                 !part.boxes &&
-                !part.choices
+                !part.choices &&
+                !part.answers &&
+                !part.stops?.length
               ? 'has nothing in it'
               : !part.label.trim() ||
                   !part.takenOff.length ||
