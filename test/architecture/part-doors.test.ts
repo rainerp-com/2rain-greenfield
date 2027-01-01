@@ -67,6 +67,7 @@ function thatDo(does: RegExp): ReadonlySet<string> {
 }
 const writers = thatDo(WRITES);
 const sharers = thatDo(SHARES);
+const askers = thatDo(/\bpart_(?:press|required)\(/u);
 /** Whoever is no owner of the database: a trigger is called by nobody. */
 const callable = new Map<string, string>();
 {
@@ -143,7 +144,7 @@ test('what asks in SQL asks and shares the row of the live version', () => {
   assert.ok(asking.length);
   for (const name of asking)
     for (const one of named.get(name)!) {
-      assert.match(bodies.get(keyOf(one))!, /part_(?:press|required)\(/u, name);
+      assert.ok(askers.has(keyOf(one)), `${name} asks for no part`);
       assert.ok(sharers.has(keyOf(one)), `${name} shares no row`);
     }
 });

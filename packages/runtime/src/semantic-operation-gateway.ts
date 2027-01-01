@@ -5593,7 +5593,13 @@ export class SemanticOperationGateway {
       );
     known.set(at, all);
     const stands = await all;
-    return (typeof act === 'string' ? [act] : actsOfOperation(act)).every(
+    const operation =
+      typeof act === 'string'
+        ? readPinnedOperationCatalog(view).find(
+            ({ operationId }) => operationId === act,
+          )
+        : act;
+    return (operation ? actsOfOperation(operation) : [String(act)]).every(
       (one) => stands.has(one),
     );
   }

@@ -31,6 +31,7 @@ import {
 } from './standing-yes-terms.js';
 import { hundredths } from './standing-yes-words.js';
 import type {
+  ActStands,
   StepAnswers,
   StepDone,
   StepEngine,
@@ -130,8 +131,11 @@ const refusalOf = (error: unknown): StepRefused | null => {
 export function standingYesEngines({
   pool,
   signable,
+  stands,
 }: {
   readonly pool: Pool;
+  /** PARTS-2: whether no part keeps this act from being done in this company. */
+  readonly stands: ActStands;
   readonly signable: (releaseId: string) => Promise<SignableActs>;
 }): readonly StepEngine[] {
   const reading = <T extends object>(
@@ -237,11 +241,14 @@ export function standingYesEngines({
       signable(view.release.releaseId),
     ]);
     // Of every act that one of them prepares the database is asked, whatever this
-    // form could draw: what stays a person's is told, never left out.
+    // form could draw: what stays a person's is told, never left out. Only what is
+    // of a part that this company does not have, or that is ending, is not named.
     const shapes = new Map(design.acts.map((one) => [one.actId, one] as const));
-    const asked = [...new Set(askers.flatMap(({ acts }) => acts))].filter(
-      (actId) => !isEngineAct(actId),
-    );
+    const here = new Set<string>();
+    for (const actId of new Set(askers.flatMap(({ acts }) => acts)))
+      if (await stands(view, entryOfActId(actId)?.kind ?? actId, company))
+        here.add(actId);
+    const asked = [...here].filter((actId) => !isEngineAct(actId));
     const judged = new Map(
       asked.length
         ? (await judge(view, company, asked, false)).map(
@@ -260,6 +267,7 @@ export function standingYesEngines({
     const never: string[] = [];
     for (const { acts, asker, name } of askers)
       for (const actId of acts) {
+        if (!here.has(actId)) continue;
         const offer = judged.get(actId);
         const act = shapes.get(actId);
         const entry = isEngineAct(actId) ? entryOfActId(actId) : null;

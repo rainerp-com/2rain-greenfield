@@ -354,7 +354,11 @@ export async function standingYesWorld(
       desk.gateway.loadView(who.context),
     /** The form of “Let a program do something by itself”, as an owner opens it. */
     form: async () =>
-      standingYesEngines({ pool: runtimePool, signable: host.signable })
+      standingYesEngines({
+        pool: runtimePool,
+        signable: host.signable,
+        stands: () => Promise.resolve(true),
+      })
         .find(({ kind }) => kind === 'letProgramAct')!
         .read(
           await desk.gateway.loadView(owner.context),

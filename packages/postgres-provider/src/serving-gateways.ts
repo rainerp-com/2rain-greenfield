@@ -1591,6 +1591,8 @@ export function composeServingGateways(
       ...programAppEngines({ pool: runtimePool }),
       ...standingYesEngines({
         pool: runtimePool,
+        stands: (view, act, company) =>
+          operationGateway.actStands(view as never, act, company),
         signable: async (releaseId) =>
           (await servingFor(releaseId)).standingActs(),
       }),
