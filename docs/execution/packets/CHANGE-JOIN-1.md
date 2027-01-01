@@ -1,39 +1,33 @@
 # CHANGE-JOIN-1: the three slices of the live changes as one branch
 
-Status: STOP (stopped on 1 January 2027 on the owner's word, passed on by another session: the work is handed over)
+Status: STOP (stopped a second time on 1 January 2027, on the owner's order, passed on by another session)
 CI tier: pull request
-Branch `packet/CHANGE-JOIN-1`, on `packet/BATCH-307` at b8caa12979. Order: `lane-briefs/CHANGE-JOIN-1.md` on `claude/fit-brief`. Not JOINED, not CODE FINAL.
+Branch `packet/CHANGE-JOIN-1`. Not JOINED, not CODE FINAL. **The joined part ends at eca8ed85c9; the commit after it is slice 4, begun.** Order: `lane-briefs/CHANGE-JOIN-1.md` on `claude/fit-brief`.
 Which blocks make this? None new: Customize itself and the blocks that are there. No type, page or trade is named.
 
-## Done
-- **Joined:** CHANGE-1 (23f2d0a75b), CHANGE-MUST (77c865d22b), CHANGE-ACT (61cdb811b1). Migrations 0512 (CHANGE-ACT) and 0513 (CHANGE-MUST); reader rungs 423 and 424. What the records ask of each other is in deaaf63882; `live-joined.test.ts` tests it without a database.
-- **READ-CHANGE-MUST (REVISE), its three musts:**
-  1. A link is asked “when next edited” only where whoever edits the record can choose it (`older-links.ts`, asked when a change is saved and by the compiler). Refused too, my decision: chosen in some stages only, kept from a role that edits, or resting once the record is billed, booked or sent. The refusal calls the link by its name; the approver reads one sentence about older records, not two.
-  2. A closed part is closed alone as well, for every kind that needs no yes of its own: `staff_change_admitted` (changed in place in 0513) and `partWaits`.
-  3. A box that is asked in an edit cannot be hidden from a role that may edit.
-- **READ-CHANGE-ACT (REVISE), its two musts:** an action that waits for a signature asks for no link either; the approver reads who writes a box from today without the right to edit.
-- **Shoulds taken:** a record does not come back from the archive without what every record has (CHANGE-MUST 1); an action that asks for a link is no follower's “Call off” (CHANGE-ACT 1).
-- No new function, right, table or login.
+## The joined part, done
+- CHANGE-1, CHANGE-MUST, CHANGE-ACT on `packet/BATCH-307` at 955b5576ec. Migrations 0512 and 0513, rungs 423 and 424 (provisional).
+- **Eight musts of three readers cured.** CHANGE-MUST: a link is asked in an edit only where whoever edits can choose it (`older-links.ts`; refused too, my decision: in some stages only, kept from a role that edits, or resting once billed, booked or sent); a closed part is closed alone, in the database and the worker; a box that is asked is not hidden from who edits. CHANGE-ACT: a signed action asks for no link; the approver reads who writes the box. CHANGE-1-S1: a calculation that fills in a value holds money; no right comes back by an ending (`live-rights.ts`); “it wrote nothing” is not said where the play stopped.
+- From `recover/CHANGE-JOIN-1`: archived records are counted apart, a yes is not asked for while a must is empty, given yeses are counted too, the star in the edit form, names of links, and the **twelve chains** (`live-joined-1` to `-4`).
+- A line that a button makes is asked for the new must as well (`document-generation.ts`).
+- 60 test files of others changed their shard number (line 1), so that a run leaves 960 files; `scripts/pack-postgres-shards.mjs --repack` would do it with more moves.
 
 ## Run, and green
-- On 11233472a5, PostgreSQL: `closed-parts-in-sets` (10), `staff-closed-alone` (4).
-- Unit: `older-links` 8, `signed-move` 16, `declare-follower-customize` and `action-asks` 24. `older-may-lack`, `live-joined`, `live-change` and `closed-parts-kept` passed just before the last edits to tests.
-- Five controls red and restored: the three of `CHANGE-JOIN-1.expected-red.json`, `ch1-approval-goes`, `signed-move-approval-values`. `check-expected-red.sh` is OK at 002ef384e7.
-- Both type checks passed, before the last edits of `action-asks.test.ts` and `declare-follower-customize.test.ts`. eslint and prettier on the files of the cures.
-- On 0cbc111a22, BEFORE the cures, PostgreSQL: `live-change-posting`, `-must`, `-kept`, `-upgrade`, `-stands`, `older-may-lack-app`.
+- PostgreSQL on 16fb06df1a, 29 files: all `live-change*`, `older-may-lack*`, `action-asks*`, `live-joined-1` and `-3`, `live-chance-records`, `under-way-kept`, `signed-move`, `outside-form`, `program-app-ask`, `company-rule-setup`, `closed-parts-in-sets`, `staff-closed-alone`. `live-joined-2` and `-4` were red there, cured, and green on d00407c9f. `approval-steps-closed` green after its list was put in order.
+- Unit: `live-read-s1`, `live-joined`, `live-change`, `older-links`, `older-may-lack`, `action-asks`, `signed-move`, `taken-off-options`, `closed-parts-kept`, `lost-unit-design`, `declare-follower-customize`.
+- Both type checks before d00407c9f. `regen-shared --check`. The three pictures of the database were made again.
+- All 67 architecture files: my four reds are cured (the parts of `test-reachability` about shards, `must-readers`, `expected-red-live-target`). Red for this machine: `ci-checkout` (short history), `dependency-boundaries`, `repository-hygiene` 10, `test-lock-observability` (Docker, root).
+- Controls, before the merge of 307: the three of this lane, `ch1-approval-goes`, `signed-move-approval-values`.
 
-## RED on 11233472a5, PostgreSQL, not cured
-- `older-may-lack`, test 1 (“only new records”): “Say which part of that change stands in another form.” The test gives a set another form without `member`, which CHANGE-1 asks for. It looks like the test has to say `member: 0`; not tried. The second test did not finish.
-- `older-may-lack-asked` (new), test 1: the link is set by a plain call, and the program refuses that: “changed only on the page of the record, where a person reads what changes with it and says yes”. The test has to go by the page's own way. So it is NOT shown on PostgreSQL that an older record that is asked for its link can be given it. The restore test did not finish.
+## The joined part, not tested
+- **No type check since d00407c9f**, and nothing but the three architecture files since the change in `document-generation.ts`. `pnpm build` never.
+- The other unit files, among them `live-chance-1` to `-6` and `reworded-kinds-1` to `-4`, which the new rule about rights can touch. `check-expected-red.sh` since 9e27c5955. `b267-finished-goods-wait-worker` was not run.
+- Merging with PARTS-1-AWAY and PARTS-2-ROWS: tried without writing. In the program only “keep both sides” conflicts, in `customization-service.ts`, `release-activation-service.ts` and `refusal-words.ts`.
 
-## Not tested
-- `older-may-lack-ways` was broken off by the stop; its first test (form, file, button) had passed.
-- On the cured tree: every other `live-change*`, `older-may-lack*`, `action-asks*`, `under-way-kept`, `live-chance-records`, `signed-move` on PostgreSQL.
-- `b267-finished-goods-wait-worker` was pointed at the line as it stands now and was not run.
-- `test/architecture`, the other unit files, `regen-shared --check` (regenerated, not checked), `pnpm build`, the schema snapshot after the change in 0513, a browser.
+## Slice 4, begun
+- There: what stands on something that ends goes with it in one press and comes back with it, or stays without it (`live-less.ts`); words before the yes (`live-change-words.ts`), bound to the approval; the numbers beside them (`live-change-numbers.ts`); a page for each live change, from the list of changes (`customize-live-change.ts`). In the real sign-in nothing leads there.
+- Run: `live-with` (5, unit), before it was merged onto the joined part. **Not run:** the browser test of the five examples (`live-ends-page`, not once), type checks, the kinds' lists for the new words of the change, `regen-shared` for the two new test files.
+- Not built: “one value for all” that lack a box. No slice built the run that fills it in.
 
-## Not done
-- Part 3 of the order: the twelve chains across the three, on PostgreSQL. Part 4: keeping lines in files of our own was not checked against `packet/PARTS-1-AWAY` and `packet/PARTS-2-ROWS`.
-- Slice 4 of the design: nothing of it is begun.
-- The other shoulds of both readers. READ-CHANGE-1-S1 had pushed its tries and no verdict when this lane last fetched it.
-- 0513 and the numbers of the rungs are provisional.
+## Next
+Type checks and the unit files above on the joined part, `pnpm build`, then `JOINED`; then `live-ends-page` and the lists for slice 4.

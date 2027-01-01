@@ -345,7 +345,7 @@ function struck(chain: readonly Step[]): Struck[] {
       );
       continue;
     }
-    const { of, member, instead, leaves } = change as LiveChange;
+    const { of, member, instead, leaves, with: more } = change as LiveChange;
     // What it leaves behind stands there: it is taken off by its own way.
     if (leaves) {
       parts.set(
@@ -358,19 +358,22 @@ function struck(chain: readonly Step[]): Struck[] {
       );
       if (member !== undefined || leaves.length === 1) continue;
     }
-    const all = parts.get(of)!;
-    const about = chain.find((one) => one.id === of)!;
-    all.forEach((_, index) => {
-      if (member === undefined || member === index)
-        all[index] = instead
-          ? {
-              at: chain.indexOf(about),
-              said: chain.indexOf(step),
-              change: CustomizationPatchSchema.parse(instead),
-              was: { step: about, member: index },
-            }
-          : wayOn(all[index]);
-    });
+    // And what goes with it: written by the server, and struck off the same.
+    for (const one of [{ of, member, instead }, ...(more ?? [])]) {
+      const all = parts.get(one.of)!;
+      const about = chain.find(({ id: named }) => named === one.of)!;
+      all.forEach((_, index) => {
+        if (one.member === undefined || one.member === index)
+          all[index] = one.instead
+            ? {
+                at: chain.indexOf(about),
+                said: chain.indexOf(step),
+                change: CustomizationPatchSchema.parse(one.instead),
+                was: { step: about, member: index },
+              }
+            : wayOn(all[index]);
+      });
+    }
   }
   return [...parts.values()].flat().filter((one) => one !== null);
 }

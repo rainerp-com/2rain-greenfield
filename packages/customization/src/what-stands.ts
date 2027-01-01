@@ -82,6 +82,22 @@ export function whatStands(
     ),
   ];
 
+  /** The parts that a change says something of: those it is about, and those
+   * that go with them. */
+  const partsSaid = ({ of, member, instead, with: more = [] }: LiveChange) =>
+    [
+      { of, member, instead, own: true },
+      ...more.map((one) => ({ ...one, own: false })),
+    ].flatMap((said) => {
+      const at = numbers.get(said.of);
+      return (at === undefined ? [] : membersOf(chain[at]!)).flatMap(
+        (one, number) =>
+          said.member === undefined || said.member === number
+            ? [{ ...said, member: number, one }]
+            : [],
+      );
+    });
+
   /** Each part that is not as it was recorded, when there were `count`
    * changes; and what each ending leaves behind. */
   const at = (count: number) => {
@@ -118,20 +134,17 @@ export function whatStands(
         continue;
       }
       const left: Leaf[] = [];
-      const of = numbers.get(change.of);
-      for (const [member, one] of (of === undefined
-        ? []
-        : membersOf(chain[of]!)
-      ).entries()) {
-        if (change.member !== undefined && change.member !== member) continue;
-        const key = placeKey({ patchId: change.of, member });
+      for (const { of: patchId, member, one, instead, own } of partsSaid(
+        change,
+      )) {
+        const key = placeKey({ patchId, member });
         const stood = parts.has(key) ? parts.get(key)! : one;
         // An ending that ends is dealt with above.
         if (one.kind === 'declareLiveChange') continue;
-        if (change.instead) {
+        if (instead) {
           // The last thing that is said about a part counts, also where an
           // ending before it stands again.
-          parts.set(key, change.instead as Form);
+          parts.set(key, instead as Form);
           forms.set(key, { at: index, stood });
           behind.delete(key);
           for (const [earlier, of] of leaves)
@@ -142,7 +155,7 @@ export function whatStands(
           continue;
         }
         if (stood === null || behind.has(key)) continue;
-        const ends = change.leaves?.find((of) => of.member === member);
+        const ends = own && change.leaves?.find((of) => of.member === member);
         if (ends) {
           left.push({ key, form: ends.change as Form });
           behind.add(key);
