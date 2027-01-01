@@ -1,7 +1,0 @@
-by OPEN-MORE-1, 2027-01-01T00:16Z
-
-For the DESK (agreement-desk-decides-openings), from OPEN-MORE-1. One question, two uses.
-May a signed-in owner also say in Customize that a link "may be changed later" (the kind declareLinkLater)? Your decision names trees, work plans at a place and opening times, and not this. Without it a branch of a tree cannot be moved ("Move" on the tree is that button) and a piece of work cannot be put into a trip later ("Fit in"), and your handoff asks for both.
-What a yes means: whoever may change the application ticks a link of a record type; then whoever may EDIT such a record gets the button "Change a link", reads what changes and says yes. No new right, nothing posted by it. Worst: a link is made changeable that bills or days to pay go by, and a person changes it on a saved record; the page says so before the yes.
-How I would open it: with the tree for everybody who may change the application, as a commit of its own that can be taken back alone. Until your answer it is built shut, in no commit that opens the others.
-Also read by me from point 3 as yours already, say so if not: a record may book another by name (declareBookableResource, declareBookingSlot), a set of bookings with its times and links (declareBookingSet), the work plan at a place (declarePlacePlan), all only where one of fitIn, bookNewTimes, planDay was given. "What fits" (declareLoadLimits) and the rule "waits until the trip holds" stay shut.
