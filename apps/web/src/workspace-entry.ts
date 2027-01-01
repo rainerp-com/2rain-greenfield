@@ -39,6 +39,14 @@ export const rememberCompany = (view: RequestRuntimeView, company: string) => {
   companyOfPage.set(view, company);
   preferences.set(workspacePrincipalKey(view), company);
 };
+/** Whether the company list calls this company the main one. */
+export const isMainCompany = (
+  record: Pick<SemanticRecordDto, 'values'>,
+  companyEntityId: string,
+): boolean =>
+  record.values[
+    `${companyEntityId.replace(':entity.', ':field.')}_is_default`
+  ] === true;
 export async function workspaceList(
   view: RequestRuntimeView,
   gateway: SemanticQueryGateway,
@@ -109,13 +117,16 @@ export async function workspaceList(
  * The company an entry settles on (`authorizedSingleOrPreference`) once the
  * offered companies are known. An explicit company must be exactly one of
  * them. Without one, a surface that may default takes the only offered
- * company, else the one this person chose last while it is still offered.
+ * company, else the one this person chose last while it is still offered, else
+ * the one to fall back on, where the caller names one.
  */
 export function entryCompanyChoice(input: {
   readonly offered: readonly string[];
   readonly explicit: readonly string[];
   readonly preference: string | undefined;
   readonly mayDefault: boolean;
+  /** COMPANY-2: for a page that is opened to be read, never for a press. */
+  readonly fallback?: string | undefined;
 }): { readonly selected: string | null; readonly invalid: boolean } {
   const { offered, explicit, preference } = input;
   if (explicit.length)
@@ -128,7 +139,9 @@ export function entryCompanyChoice(input: {
     selected:
       offered.length === 1
         ? offered[0]!
-        : (offered.find((recordId) => recordId === preference) ?? null),
+        : (offered.find((recordId) => recordId === preference) ??
+          offered.find((recordId) => recordId === input.fallback) ??
+          null),
     invalid: false,
   };
 }
@@ -185,6 +198,13 @@ export async function resolveWorkspaceEntry(
   surface: CompiledSurfaceDefinition,
   url: URL,
   gateway: SemanticQueryGateway,
+  /**
+   * COMPANY-2: a page that is opened to be read. With several companies and
+   * none chosen yet it opens in the main one, else in the first this person may
+   * open, as a page that belongs to no list does. A press never asks for this:
+   * it is sent from a page that names its company, and is refused without one.
+   */
+  opening: { readonly toRead?: boolean } = {},
 ) {
   const policy = surface.workspace?.entry;
   const definition = registeredSemanticQueryFromPinnedView(
@@ -210,6 +230,13 @@ export async function resolveWorkspaceEntry(
     null,
   ).catch(() => []);
   const options: { recordId: string; label: string }[] = [];
+  const companies = registeredSemanticQueryFromPinnedView(
+    view,
+    policy.companyQueryId,
+  )?.sourceEntityId;
+  const main = candidates.find(
+    (record) => companies !== undefined && isMainCompany(record, companies),
+  )?.recordId;
   // CLOSED-WORDS-1: companies the person works in, where this page is not
   // theirs to open.
   const refused: string[] = [];
@@ -257,6 +284,12 @@ export async function resolveWorkspaceEntry(
     offered: options.map((option) => option.recordId),
     explicit,
     preference: preferences.get(key),
+    // A record every company shares opens without one, and asks for it itself.
+    fallback:
+      opening.toRead && !shared
+        ? (options.find(({ recordId }) => recordId === main) ?? options[0])
+            ?.recordId
+        : undefined,
     // Only workspace entry can default; existing documents and tasks require
     // pinned URLs. A record every company shares may: it is the same record
     // in each company, so the choice decides only whose sections it shows.

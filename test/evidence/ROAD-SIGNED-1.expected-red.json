@@ -1,0 +1,244 @@
+{
+  "version": 1,
+  "packet": "ROAD-SIGNED-1",
+  "entries": [
+    {
+      "name": "step-back-asker-approves",
+      "claim": "Whoever asked for a step back is its maker and does not approve it while somebody else can (release approved that should be refused).",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "  IF item->>'maker'<>p::text THEN RETURN item; END IF;",
+      "replacement": "  RETURN item;",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "whoever asked for it could approve it"
+        }
+      ]
+    },
+    {
+      "name": "step-back-row-asks-again",
+      "claim": "The row of the approval asks again whether its maker may approve it, whatever the caller sent (release approved that should be refused).",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "  IF row_.approving_human_id IS DISTINCT FROM asker THEN RETURN NULL; END IF;",
+      "replacement": "  RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "the row of the approval did not ask again"
+        }
+      ]
+    },
+    {
+      "name": "step-back-of-another-version",
+      "claim": "A step back is asked for from the version that is live, never from one that was read earlier.",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "  IF NOT FOUND OR (live.pointer_id,live.release_id,live.fence) IS DISTINCT FROM (pointer,release,fence) THEN",
+      "replacement": "  IF NOT FOUND THEN",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "an older version"
+        }
+      ]
+    },
+    {
+      "name": "step-back-right-comes-back",
+      "claim": "A right that would come back is asked of whoever asked, also after it was prepared (a wider grant).",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "    AND north_star_internal.staff_step_back_needs(p.tenant_id,p.environment_id,p.staff_step_back_by,\n      p.expected_release_id,p.target_release_id) IS NULL\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "a right comes back by somebody who does not hold it"
+        }
+      ]
+    },
+    {
+      "name": "step-back-worker-does-more",
+      "claim": "The staff worker puts up the one version that was asked for, with the evidence it was live by, and nothing else.",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "  IF receipt IS NOT NULL THEN\n    rc := jsonb_populate_record",
+      "replacement": "  IF false THEN\n    rc := jsonb_populate_record",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "another version"
+        }
+      ]
+    },
+    {
+      "name": "step-back-worker-names-another",
+      "claim": "Who asked is written by the database from the request, not by the worker, or the maker could be somebody else.",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "'staff_review_patch_id',q.patch_id,'staff_step_back_by',CASE WHEN q.kind='stepBack' THEN q.principal_id END)",
+      "replacement": "'staff_review_patch_id',q.patch_id,'staff_step_back_by',coalesce(preparation->'staff_step_back_by',to_jsonb(CASE WHEN q.kind='stepBack' THEN q.principal_id END)))",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "the worker said that somebody else asked"
+        }
+      ]
+    },
+    {
+      "name": "step-back-goes-live-unasked",
+      "claim": "Between the yes and the go-live a right can go: it is asked once more of whoever asked for the step back.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      if (needs)\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_NOT_APPROVED',\n          `whoever",
+      "replacement": "      if (needs === 'never')\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_NOT_APPROVED',\n          `whoever",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "the go-live did not ask again"
+        }
+      ]
+    },
+    {
+      "name": "changed-terms-told-to-nobody",
+      "claim": "A yes to terms that changed meanwhile ends with its reason: the person reads that nothing was approved, instead of waiting for a yes that is tried again and again.",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "IN ('reviewer','approver','workflow','customize','release')$b$)",
+      "replacement": "IN ('reviewer','approver','workflow')$b$)",
+      "test": {
+        "files": ["test/postgres/staff-step-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back.test.ts",
+          "name": "a sole owner takes the latest change back with their passkey, and what was typed is there again when it is added once more",
+          "expected": "a yes to terms that changed was not ended with its reason"
+        }
+      ]
+    },
+    {
+      "name": "step-back-rights-of-two-companies",
+      "claim": "What somebody holds in two companies is never put together to give a role both again (companies apart, a wider grant).",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "(m.legal_entity_id IS NULL OR m.legal_entity_id=scope.company)\n         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL AND g.permission_id=needed.id",
+      "replacement": "true\n         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL AND g.permission_id=needed.id",
+      "test": {
+        "files": ["test/postgres/staff-step-back-needs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-needs.test.ts",
+          "name": "a step back asks as much of whoever asks for it as a change that does the same",
+          "expected": "put together from two companies"
+        }
+      ]
+    },
+    {
+      "name": "step-back-shared-names",
+      "claim": "A role that sees the shared names is given nothing by somebody who does not see them (a wider grant).",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "         AND (NOT shared OR m.legal_entity_id IS NULL OR north_star_internal.staff_role_sees_shared_names(t,e,r.role_id))",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-step-back-needs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-needs.test.ts",
+          "name": "a step back asks as much of whoever asks for it as a change that does the same",
+          "expected": "a role that sees the shared names, by somebody who does not"
+        }
+      ]
+    },
+    {
+      "name": "step-back-what-a-tick-brings",
+      "claim": "What a tick of a role brings in the version that comes back is held by whoever asks (a wider grant).",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "        OR NOT north_star_internal.staff_choices_held(t,e,asker,d.earlier,wider.role)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-step-back-needs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-needs.test.ts",
+          "name": "a step back asks as much of whoever asks for it as a change that does the same",
+          "expected": "a tick that brings more, for a type that is there again"
+        }
+      ]
+    },
+    {
+      "name": "step-back-given-by-name-only",
+      "claim": "A right that is given by name only now does not come back to every full role by somebody who does not hold it (a wider grant).",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "    WHEN NOT north_star_internal.staff_holds_together(t,e,asker,opened.ids,false) THEN 'RIGHT_COMES_BACK'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-step-back-needs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-needs.test.ts",
+          "name": "a step back asks as much of whoever asks for it as a change that does the same",
+          "expected": "given by name only, and to everybody again"
+        }
+      ]
+    },
+    {
+      "name": "step-back-approval-is-the-owners",
+      "claim": "A step back that takes an approval away is asked for by the owner alone.",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "THEN 'OWNER_SEAT_REQUIRED' END\n    FROM seat,opened",
+      "replacement": "THEN NULL END\n    FROM seat,opened",
+      "test": {
+        "files": ["test/postgres/staff-step-back-needs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-needs.test.ts",
+          "name": "a step back asks as much of whoever asks for it as a change that does the same",
+          "expected": "an approval that goes"
+        }
+      ]
+    },
+    {
+      "name": "step-back-design-reviewer",
+      "claim": "Who only reviews designs decides no version of ours, and no way back from one (release approved that should be refused).",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "$b$  SELECT north_star_internal.staff_step_back_of_version(prep) OR EXISTS ($b$",
+      "replacement": "$b$  SELECT EXISTS ($b$",
+      "test": {
+        "files": ["test/postgres/staff-step-back-version.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-version.test.ts",
+          "name": "a second person approves the way back from a new version of ours",
+          "expected": "who reviews designs could decide the way back from a version of ours"
+        }
+      ]
+    }
+  ]
+}

@@ -9,27 +9,22 @@ import type { Pool, PoolConfig } from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { recordStaffKinds } from '../../apps/api/src/staff-open-kinds.js';
-import {
-  STOCK_COLUMNS as C,
-  STOCK_USED_SOURCE,
-} from '../../packages/canonical-model/src/stock-sources.js';
-import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import { STOCK_COLUMNS as C } from '../../packages/canonical-model/src/stock-sources.js';
 import {
   customPermissionBindings,
   deriveLineStockIds,
-  layoutCommand,
 } from '../../packages/customization/src/index.js';
-import { knownForPages } from '../../packages/customization/src/known-for-page.js';
 import type { StepPress } from '../../packages/postgres-provider/src/step-engines.js';
 import { COMPANY, type DemoActor } from '../agent/agent-world.js';
-import { placeButtons } from './as-saved.js';
-import { layoutOf } from './fill-form-fixture.js';
+import { oddDesign } from './goods-odd-design.js';
 import { engineGateway, N, placedButton } from './engine-press.js';
-import { finishDesign, finishSteps } from './finish-world.js';
+import { finishSteps } from './finish-world.js';
 import { rentalApplication } from './line-totals-fixture.js';
-import { changed, entity, JOB, type Json } from './part-for-record-designs.js';
+import { entity, JOB, type Json } from './part-for-record-designs.js';
 import { partForRecordStepsOf } from './part-for-record-world.js';
-import { readSourceView, readyList } from './source-lists.js';
+import { readSourceView } from './source-lists.js';
+
+export * from './goods-odd-design.js';
 
 export const STOCK = deriveLineStockIds(entity(`${JOB}_lines`));
 export const USED_LIST = `${N}surface.custom_goods_used_on_records_list`;
@@ -37,44 +32,6 @@ export const MARKS = {
   beyond: 'uses_beyond',
   cost: 'sets_work_cost',
 } as const;
-
-/** On the page of a job, both costs of what was used on it, side by side. */
-const onItsPage = (authored: Json) => {
-  const page = `${N}surface.${JOB}_detail`;
-  const known = knownForPages(
-    authored,
-    engineCatalogue(authored),
-  )((authored.surfaces as Json[]).find((one) => one.surfaceId === page)!);
-  return layoutCommand(
-    { ...layoutOf(authored, page, 'detail'), known },
-    {
-      action: 'addPart',
-      part: {
-        label: 'Goods used',
-        entries: [
-          {
-            source: STOCK_USED_SOURCE,
-            show: 'table',
-            columns: [
-              C.title,
-              C.quantity,
-              C.usedHow,
-              C.booksCost,
-              C.recordCost,
-              C.reason,
-            ].map((columnId) => ({ columnId })),
-          },
-        ],
-      },
-    },
-  );
-};
-
-export const oddDesign = (from: Json = finishDesign()): Json => {
-  const listed = changed(from, readyList(STOCK_USED_SOURCE)(from) as never);
-  placeButtons([JOB, 'useBeyond'])(listed as never);
-  return changed(listed, onItsPage(listed) as never);
-};
 
 /** A role of the company with these ticks alone, given to somebody. */
 export async function tick(

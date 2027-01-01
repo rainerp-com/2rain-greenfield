@@ -16,7 +16,7 @@ import {
   assistantSpending,
   AssistantSpendingStop,
 } from '../../packages/postgres-provider/src/assistant-spending.js';
-import { ASSISTANT_HELPED_SENTENCE } from '../../packages/postgres-provider/src/release-diff-binding.js';
+import { ASSISTANT_HELPED_SENTENCE } from '../../packages/postgres-provider/src/reviewed-text.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import {
   asSelection,

@@ -239,7 +239,7 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
         assert.deepEqual(
           [billPreview.summary, billPreview.rows],
           [
-            'Total CAD 20.00. Account map 0.',
+            'Total CAD 20.00.',
             [
               [
                 '2400 Accrued liabilities',
@@ -274,7 +274,7 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
         assert.deepEqual(
           [paymentPreview.summary, paymentPreview.rows],
           [
-            'Total CAD 20.00. Account map 0.',
+            'Total CAD 20.00.',
             [
               ['1000 Cash on hand', 'cash', '', '', '20.00'],
               ['2000 Accounts payable', 'payable', '', '20.00', ''],

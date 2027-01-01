@@ -472,6 +472,11 @@ test('Booking registers a bounded sweep and a failed job leaves the next worker 
     Pool.prototype,
     'query',
     async (sql: string, args: unknown[]) => {
+      // A company's programs are open here, as in every demo.
+      if (sql.includes('platform.programs_here()')) {
+        calls.push('the word');
+        return { rows: [{ open: true, signs: false }] };
+      }
       calls.push([sql, args]);
       throw new Error('sweep unavailable');
     },
@@ -496,6 +501,7 @@ test('Booking registers a bounded sweep and a failed job leaves the next worker 
   assert.deepEqual(calls, [
     ['SELECT platform.booking_sweep_due($1)', [16]],
     'reported',
+    'the word',
     'workflow',
   ]);
 });

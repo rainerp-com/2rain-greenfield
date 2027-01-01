@@ -9,7 +9,7 @@ import {
   type StaffAssistant,
 } from '../../apps/api/src/staff-assistant.js';
 import { assistantSpending } from '../../packages/postgres-provider/src/assistant-spending.js';
-import { ASSISTANT_HELPED_SENTENCE } from '../../packages/postgres-provider/src/release-diff-binding.js';
+import { ASSISTANT_HELPED_SENTENCE } from '../../packages/postgres-provider/src/reviewed-text.js';
 import { PLAIN_PRICES, setLimit, spent } from '../helpers/staff-chat-client.js';
 import { runStaffKindsCommand } from '../../apps/api/src/staff-open-kinds.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';

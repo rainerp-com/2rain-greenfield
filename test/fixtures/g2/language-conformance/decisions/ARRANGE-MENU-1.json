@@ -1,0 +1,11 @@
+{
+  "packet": "ARRANGE-MENU-1",
+  "rationale": {
+    "unobserved": "The menu as a company arranged it (ownMenu). No first-party package declares it, so the coverage packages do not observe it. arrangedMenu is the one place that reads it, for the compiler, the forms and the words; test/unit/declare-menu-customize.test.ts takes every option through apply, normalization, compilation, the refusals and the words, and test/postgres/arrange-menu-clicks.test.ts what it does on PostgreSQL. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.ownMenu.$presence",
+    "authoredLanguage:$.ownMenu.groups[].icon.$presence",
+    "authoredLanguage:$.ownMenu.schemaVersion"
+  ]
+}

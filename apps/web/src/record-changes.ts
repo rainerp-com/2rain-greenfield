@@ -33,6 +33,8 @@ function whoWords(who: ChangeAuthor): string {
         (who.assistant ? ' (with the assistant)' : '') +
         (who.askedBy === undefined ? '' : `, asked by the app ${who.askedBy}`)
       );
+    case 'standingYes':
+      return who.says;
     case 'app':
       return `The app ${who.name}`;
     case 'automatic':

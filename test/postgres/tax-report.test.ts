@@ -691,6 +691,10 @@ test(
                 [none.id],
               );
               assert.equal(await kind({ company: none.id }), 'booksNotStarted');
+              await pool.query(
+                "UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id='northstar.ledger:permission.books_configure'",
+              );
+              assert.equal(await kind({ company: none.id }), 'notYet');
             },
           );
         } finally {

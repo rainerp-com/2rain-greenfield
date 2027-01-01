@@ -771,7 +771,8 @@ export function createSourceListReader(options: {
             counted && elsewhere && untoldWords(elsewhere, counted.elsewhere),
             // LOT-TRACE-1: what it says of the words that were typed, such as
             // that it is not all: on the page, in the file and to the assistant.
-            ...((may.source.ownWords &&
+            // FILE-SEARCH-3: of every source that answers typed words.
+            ...((may.source.answersText &&
               prepared?.kind === 'rows' &&
               prepared.said) ||
               []),

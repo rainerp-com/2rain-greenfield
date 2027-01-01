@@ -153,23 +153,36 @@ function readWitnessOperand(
     : { status: 'absent' };
 }
 
+/** REAL-FAULTS-1: the boxes that no edit writes, for they are fixed once the
+ * record is made. */
+export type FixedOnce = ReadonlySet<string>;
+const NONE_FIXED: FixedOnce = new Set();
+
 /**
  * FACTS-OF-DATES-1: a rule about links alone is never run by an edit, which
  * changes no link: its own operation is the create and the change of the link.
+ * Nor is one about boxes alone that are fixed once.
  */
 export const runsOnEdit = (
   binding: Pick<BoundFormulaValidation, 'watchedFields'>,
-): boolean => Object.keys(binding.watchedFields).length > 0;
+  fixedOnce: FixedOnce = NONE_FIXED,
+): boolean =>
+  Object.keys(binding.watchedFields).some((id) => !fixedOnce.has(id));
 /** Whether an example that breaks the rule is owed. The stages an example can
- * be brought into may all be the ones a rule wants, so then it may have none. */
+ * be brought into may all be the ones a rule wants, so then it may have none.
+ * What is fixed once may keep an edit from ever breaking it. */
 export const owesViolation = (
   binding: Pick<
     BoundFormulaValidation,
     'watchedFields' | 'linkedStageRelationIds'
   >,
   kind: 'create' | 'update',
+  fixedOnce: FixedOnce = NONE_FIXED,
 ): boolean =>
-  !binding.linkedStageRelationIds && (kind === 'create' || runsOnEdit(binding));
+  !binding.linkedStageRelationIds &&
+  (kind === 'create' ||
+    (runsOnEdit(binding) &&
+      !Object.keys(binding.watchedFields).some((id) => fixedOnce.has(id))));
 
 function changesWatchedField(
   binding: BoundFormulaValidation,
@@ -214,6 +227,7 @@ export function proveJointValidationWitnesses(
   invocation: ValidationInvocation,
   bindings: readonly BoundFormulaValidation[],
   inputs: Iterable<SynthesizedInput>,
+  fixedOnce: FixedOnce = NONE_FIXED,
 ): JointValidationWitnesses {
   const applicable = bindings.filter((binding) =>
     binding.rule.boundOperationIds.includes(invocation.operationId),
@@ -238,7 +252,7 @@ export function proveJointValidationWitnesses(
       falseBindings.length === 0 &&
       applicable.every(
         (binding) =>
-          (invocation.kind === 'update' && !runsOnEdit(binding)) ||
+          (invocation.kind === 'update' && !runsOnEdit(binding, fixedOnce)) ||
           changesWatchedField(binding, witness),
       )
     )
@@ -269,7 +283,7 @@ export function proveJointValidationWitnesses(
     .filter(
       (binding) =>
         !satisfying ||
-        (owesViolation(binding, invocation.kind) &&
+        (owesViolation(binding, invocation.kind, fixedOnce) &&
           !violations.has(binding.rule.ruleId)),
     )
     .map(({ rule }) => rule.ruleId);

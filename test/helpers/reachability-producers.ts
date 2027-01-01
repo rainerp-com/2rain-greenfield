@@ -111,6 +111,7 @@ export const reachabilityProducers = [
     'test/unit/refused-goods.test.ts',
     'test/unit/config-booking-guards.test.ts',
     'test/unit/config-taken.test.ts',
+    'test/unit/lost-right-refused.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
@@ -407,6 +408,8 @@ export const reachabilityProducers = [
     'test/unit/line-stock-sets.test.ts',
     'test/unit/workflow-picture.test.ts',
     'test/unit/declare-menu-count-customize.test.ts',
+    'test/unit/declare-menu-customize.test.ts',
+    'test/unit/menu-suggestion.test.ts',
     'test/unit/agent-run-rights.test.ts',
     'test/unit/agent-task-list.test.ts',
     'test/unit/declare-engine-part-customize.test.ts',
@@ -499,6 +502,9 @@ export const reachabilityProducers = [
     'test/unit/config-clock.test.ts',
     'test/unit/config-booking.test.ts',
     'test/unit/config-flow-cure.test.ts',
+    'test/unit/fixed-once-examples.test.ts',
+    'test/unit/standing-acts.test.ts',
+    'test/unit/file-text-missed.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -581,6 +587,7 @@ export const reachabilityProducers = [
     'test/unit/customization-work-plan-waits.test.ts',
     'test/unit/upgrade-left-out-stays.test.ts',
     'test/unit/config-roads.test.ts',
+    'test/unit/standing-yes-reads.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -825,6 +832,10 @@ export const reachabilityProducers = [
     'test/unit/config-closed.test.ts',
     'test/unit/config-papers.test.ts',
     'test/unit/config-rows.test.ts',
+    'test/unit/reviewed-text.test.ts',
+    'test/unit/staff-programs.test.ts',
+    'test/unit/program-process.test.ts',
+    'test/unit/list-look.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

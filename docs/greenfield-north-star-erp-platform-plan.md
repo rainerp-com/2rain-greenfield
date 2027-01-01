@@ -2217,6 +2217,16 @@ with posting or approval authority. New or wider permissions, rules that act wit
 watching, posting without a person's yes, network access and tax each need the owner's
 own decision.
 
+A standing yes (owner, 30 December 2026: "Free, with limits. Companies tick what code
+does alone, money included, with amount limits.") is the owner's own decision for one
+act of one program, and takes nothing away from the sentence above: new or wider
+permissions, network access and tax are never covered by one, and each still needs a
+decision of its own. The owner of a company signs beforehand which program may do which
+act on which type, how many a day, up to what for one and for a day. The act is then
+done at once by the same transaction a person's press runs; whatever is not covered
+waits for a person. ADR-0073 holds the rules. It is built for changing and making
+records, and closed in a signed-in store.
+
 ### 10.5 First whole-module proof
 
 The first generated module after launch should be **Goods Receipt Inspection**:

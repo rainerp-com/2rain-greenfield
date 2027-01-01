@@ -5,7 +5,9 @@ knows a page, never a private wire between an engine and a block. If no block ca
 make it, build the block first. It is the first section of `AGENTS.md`, it wins over
 every brief, and only the owner can allow an exception. Code that AI or a
 customer writes for one company, in the sandbox and through the shared safe actions, is
-always allowed where it is needed, within the limits of plan 10.4: it only proposes.
+always allowed where it is needed, within the limits of plan 10.4: it proposes, and does
+by itself only what the company's owner signed for beforehand, up to a limit (built,
+closed in the real sign-in).
 What we ship never draws a page, list, form or button with it. Our own ready-made modules use the same blocks,
 engines and sandbox, and nothing a company cannot use.
 

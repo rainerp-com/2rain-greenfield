@@ -1,5 +1,6 @@
 import { readFile, open } from 'node:fs/promises';
 import { createPrivateKey } from 'node:crypto';
+import { homedir } from 'node:os';
 import {
   ContactIdentity,
   ContactInvitations,
@@ -12,6 +13,7 @@ import {
   compiledReleaseDirectoryFrom,
 } from '../../web/scripts/compiled-release-files.js';
 import { companyCodeRunsIn } from '../../../packages/postgres-provider/src/company-code-place.js';
+import { ProgramProcessRefusal } from './program-process.js';
 import { StaffServicesRefusal } from './staff-services.js';
 import { takeProviderSettings } from './provider-settings.js';
 import { contactHandler } from './contact-http.js';
@@ -147,9 +149,25 @@ async function main() {
         )
       : 'nowhere',
   );
-  if (mode === 'site') {
-    const { runSite } = await import('./staff-services.js');
-    await runSite();
+  if (mode === 'site' || mode === 'door') {
+    const { runApart } = await import('./staff-services.js');
+    await runApart(mode);
+    return;
+  }
+  if (mode === 'answer') {
+    // PROGRAMS-APPS-SIGNED-1: before any setting of the realm: it is told none
+    // of them, and has no login beside its own.
+    const { assertAlone, programSetting } =
+      await import('./program-process.js');
+    // With the keys that were taken out above: they were within its reach.
+    assertAlone(mode, { ...process.env, ...provider });
+    programSetting(mode, process.env, 'PROGRAM_ANSWER_SOCKET');
+    await databaseSetting('PROGRAM_ANSWER_DATABASE_URL');
+    const { startAnswer } = await import('./answer-main.js');
+    const { stop } = await startAnswer(process.env);
+    process.stdout.write('PROGRAM_ANSWER_STARTED\n');
+    for (const signal of ['SIGINT', 'SIGTERM'] as const)
+      process.once(signal, () => void stop());
     return;
   }
   if (mode === 'scanner') {
@@ -160,6 +178,22 @@ async function main() {
       setting('DOCUMENT_CLAMD_SOCKET'),
       setting('DOCUMENT_SCANNER_POLICY_REVISION'),
     );
+    return;
+  }
+  if (mode === 'files') {
+    // FILE-SEARCH-1: it listens to nobody, and is told no setting of the realm.
+    const { fileReaderSettings, runFileReader } =
+      await import('./staff-file-reader.js');
+    const { assertSeparateWorkerAccount } = await import('./staff-services.js');
+    // Started by itself it asks what the supervisor asks of its account.
+    assertSeparateWorkerAccount(
+      ['files'],
+      process.env,
+      process.env.HOME ?? homedir(),
+    );
+    const settings = fileReaderSettings(process.env);
+    await databaseSetting('NORTH_STAR_FILE_TEXT_DATABASE_URL');
+    await runFileReader(settings);
     return;
   }
   const realm: StaffRealm = {
@@ -271,6 +305,27 @@ async function main() {
     await runErasingCommand(mode, realm, process.argv.slice(3), () =>
       databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
     );
+    return;
+  }
+  if (mode === 'programs') {
+    // PROGRAMS-SIGNED-1: a company's workflows, closed until the database says
+    // otherwise (`code_open('programs')`). No setting here opens them.
+    const { openStaffPrograms } = await import('./staff-programs.js');
+    const programs = await openStaffPrograms({
+      realm,
+      workerDatabaseUrl: await databaseSetting(
+        'STAFF_PROGRAMS_WORKER_DATABASE_URL',
+      ),
+      runtimeDatabaseUrl: await databaseSetting(
+        'STAFF_PROGRAMS_RUNTIME_DATABASE_URL',
+      ),
+      report: (line) => process.stderr.write(line + '\n'),
+    });
+    await new Promise<void>((resolve) => {
+      for (const signal of ['SIGINT', 'SIGTERM'] as const)
+        process.once(signal, () => resolve());
+    });
+    await programs.close();
     return;
   }
   if (mode === 'decisions' || mode === 'activate') {
@@ -887,6 +942,7 @@ void main().catch((error: unknown) => {
     error instanceof ZoneDataOutOfDate ||
       // CODE-ROOM-1: which wall is missing, or what is in its reach.
       (error instanceof Error && error.name === 'RoomWallsMissing') ||
+      error instanceof ProgramProcessRefusal ||
       error instanceof CompiledReleaseRefusal ||
       error instanceof StaffServicesRefusal
       ? `${error.message}\n`

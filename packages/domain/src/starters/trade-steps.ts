@@ -99,16 +99,26 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
   /** One stage of a list, as a saved view and its number on Today. */
   const card = <const T extends object>(
     on: T,
-    label: string,
+    view: string,
+    list: string,
     stage: string,
     columns: readonly string[],
-  ) => ({ form: 'card', on, label, stage, columns }) as const;
-  /** What is dated in the last days, the same way. */
-  const week = <const T extends object>(on: T, label: string) =>
+  ) =>
     ({
       form: 'card',
       on,
-      label,
+      label: `${view}: ${list}`,
+      view,
+      stage,
+      columns,
+    }) as const;
+  /** What is dated in the last days, the same way. */
+  const week = <const T extends object>(on: T, list: string) =>
+    ({
+      form: 'card',
+      on,
+      label: `This week: ${list}`,
+      view: 'This week',
       since: { field: 'Document date', days: 7 },
       columns: OWED,
     }) as const;
@@ -450,10 +460,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       name: 'What came in and went out this week',
       about: `Two numbers on Today, each opening its list: ${sell.invoices} and ${bill.name} with a document date of today or the last 7 days.`,
       needs: [sell.step, bill.step],
-      parts: [
-        week(invoices, `This week: ${sell.invoices}`),
-        week(bills, `This week: ${bill.name}`),
-      ],
+      parts: [week(invoices, sell.invoices), week(bills, bill.name)],
     },
     {
       id: 'today',
@@ -462,25 +469,26 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       about: `Six numbers on Today, each opening its list: open ${sell.name}, open ${buy.name}, and what is unpaid and paid in part of ${sell.invoices} and ${bill.name}.`,
       needs: [buy.step, sell.step, bill.step],
       parts: [
-        card(orders, `Open: ${sell.name}`, OPEN, [
+        card(orders, 'Open', sell.name, OPEN, [
           'Name',
           sell.customer,
           'Status',
         ]),
-        card(purchases, `Open: ${buy.name}`, OPEN, [
+        card(purchases, 'Open', buy.name, OPEN, [
           'Name',
           buy.supplier,
           'Status',
         ]),
-        card(invoices, `Unpaid: ${sell.invoices}`, OPEN, OWED),
+        card(invoices, 'Unpaid', sell.invoices, OPEN, OWED),
         card(
           invoices,
-          `Paid in part: ${sell.invoices}`,
+          'Paid in part',
+          sell.invoices,
           'Partially settled',
           OWED,
         ),
-        card(bills, `Unpaid: ${bill.name}`, OPEN, OWED),
-        card(bills, `Paid in part: ${bill.name}`, 'Partially settled', OWED),
+        card(bills, 'Unpaid', bill.name, OPEN, OWED),
+        card(bills, 'Paid in part', bill.name, 'Partially settled', OWED),
       ],
     },
   ] as const;
