@@ -34371,7 +34371,7 @@ async function pinnedLogicBlockDefinition(
   if (marked.length) {
     const links = relationLabels(parsed);
     for (const { relationId } of marked)
-      fieldLabels.set(relationId, links(relationId));
+      fieldLabels.set(String(relationId), links(String(relationId)));
   }
   const blocks = (parsed.logicBlocks ?? []).filter(
     (block) => block.uses?.length,

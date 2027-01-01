@@ -1070,7 +1070,7 @@ const textFact: Answer<'textGiven'> = async ({
       );
 export async function isGiven(
   client: PoolClient,
-  storage: Pick<StorageTargetPayloadV1, 'entities' | 'relations'>,
+  storage: Storage,
   given: { readonly entityId: string; readonly recordId: string },
   condition: Extract<CompiledMoveCondition, { kind: 'textGiven' }>,
 ): Promise<boolean> {
