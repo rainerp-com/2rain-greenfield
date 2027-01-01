@@ -2391,6 +2391,7 @@ export class PostgresCustomizationService {
                 { compiledRelease: release.compiled, releaseId },
                 findings,
                 records,
+                place !== context,
               );
               delete reasons[releaseId];
               break;

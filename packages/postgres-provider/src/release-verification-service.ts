@@ -921,6 +921,7 @@ export class PostgresReleaseVerificationService {
           beforePersist,
           trialOf,
         ),
+      trialOf !== undefined,
     );
     // Review H1: reached only once the probe cleanup has succeeded.
     return persist();
@@ -941,6 +942,8 @@ export class PostgresReleaseVerificationService {
     >,
     findings: LeftoverFindings,
     records: readonly LeftoverRecord[],
+    /** `context` is a trial place, which has no pointer. */
+    trialPlace = false,
   ): Promise<readonly LeftoverRecord[]> {
     const actorIssuer = verificationActorIssuer();
     return this.#withCandidateExecutor(
@@ -955,6 +958,7 @@ export class PostgresReleaseVerificationService {
         executor.beginRetryAttempt();
         return executor.archiveLeftoverProbeRecords(findings, records);
       },
+      trialPlace,
     );
   }
 
@@ -968,6 +972,7 @@ export class PostgresReleaseVerificationService {
       executor: SemanticVerificationExecutor,
       view: IssuedRequestRuntimeView,
     ) => Promise<TResult>,
+    trialPlace = false,
   ): Promise<TResult> {
     return this.#withCandidateExecutor(
       context,
@@ -983,6 +988,7 @@ export class PostgresReleaseVerificationService {
           },
           () => executor.archiveProbeRecords(),
         ),
+      trialPlace,
     );
   }
 
@@ -999,6 +1005,7 @@ export class PostgresReleaseVerificationService {
       executor: SemanticVerificationExecutor,
       view: IssuedRequestRuntimeView,
     ) => Promise<TResult>,
+    trialPlace = false,
   ): Promise<TResult> {
     const policy = this.#candidatePolicy(command.compiledRelease);
     const mediation = capabilityMediationAuthority(
@@ -1037,6 +1044,7 @@ export class PostgresReleaseVerificationService {
       command.compiledRelease,
       command.releaseId,
       policy,
+      trialPlace,
     );
     return entry.run({}, (view) => {
       const executor = new SemanticVerificationExecutor(
@@ -1836,6 +1844,7 @@ function candidateEntry(
   compiled: CompileSuccess,
   releaseId: MintedUuid,
   policy: CurrentPolicyGateway,
+  trialPlace = false,
 ) {
   return new AuthenticatedRequestRuntimeEntryAdapter(
     new AuthenticatedRequestEntryAdapter(async () => ({
@@ -1843,7 +1852,7 @@ function candidateEntry(
       principalId: context.principalId,
       tenantId: context.tenantId,
     })),
-    new CandidateDefinitionLoader(pool, compiled, releaseId),
+    new CandidateDefinitionLoader(pool, compiled, releaseId, trialPlace),
     policy,
   );
 }
@@ -1882,6 +1891,7 @@ class CandidateDefinitionLoader implements RequestRuntimeDefinitionLoader {
     private readonly pool: Pool,
     private readonly compiled: CompileSuccess,
     private readonly releaseId: MintedUuid,
+    private readonly trialPlace: boolean,
   ) {}
 
   async load(
@@ -1902,9 +1912,16 @@ class CandidateDefinitionLoader implements RequestRuntimeDefinitionLoader {
         );
         const row = result.rows[0];
         // Every environment has a pointer but a trial place (0513). The one
-        // named here is nowhere, so whatever asks for the live version by it
+        // named there is nowhere, so whatever asks for the live version by it
         // is refused.
-        if (!row) return { fence: 0, pointerId: context.environmentId };
+        if (!row && this.trialPlace)
+          return { fence: 0, pointerId: context.environmentId };
+        if (!row) {
+          throw failure(
+            'VERIFICATION_POINTER_MISSING',
+            'candidate verification requires an initialized release pointer',
+          );
+        }
         return { fence: Number(row.fence), pointerId: row.pointer_id };
       },
     );

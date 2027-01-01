@@ -41,7 +41,7 @@ test(
             port: 0,
             seedProfile: 'distributor',
           });
-        let app = await start();
+        const app = await start();
         const opened = await openCustomizeService({
           databaseUrl,
           tenantSlug: label,

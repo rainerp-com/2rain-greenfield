@@ -595,6 +595,11 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
       );
       assert.deepEqual(checks, [], 'the scenarios ran again');
       assert.equal((await preparations(between.patchId)).length, 1);
+      // A person may have three changes waiting; this one makes room again.
+      assert.equal(
+        await review.drafting.withdrawStaffReview(between.patchId, owner),
+        true,
+      );
       const unproven = await betweenProofs('recovery-between-foreign');
       await pool.query(
         `UPDATE platform.staff_worker_evidence_witness
