@@ -1449,18 +1449,19 @@ const ListButtonMember = PopupRevisionSchema.extend({
 /** NEXT-STEP-1: what comes next on a page that has no look of its own yet, so a
  * ready-made set says it of its own record types. Colours, sizes and rules are
  * read by themselves. */
-const NextStepMember = PresentationRevisionPatchSchema.omit({
-  labels: true,
-  menus: true,
-  states: true,
-}).extend({
-  predecessor: z.null(),
-  status: z.literal('active'),
-  toneRules: z.array(z.never()).max(0),
-  sizing: z.array(z.never()).max(0),
-  density: z.null(),
-  viewDensity: z.array(z.never()).max(0),
-});
+const NextStepMember = PresentationRevisionPatchSchema.refine(
+  (look) =>
+    look.predecessor === null &&
+    look.status === 'active' &&
+    !look.toneRules.length &&
+    !look.sizing.length &&
+    !look.viewDensity.length &&
+    look.density === null &&
+    look.labels === undefined &&
+    look.menus === undefined &&
+    look.states === undefined,
+  'In a set a page says only what comes next, and only one without a look of its own.',
+);
 const ChangeSetMemberSchema = z.discriminatedUnion('kind', [
   ...ChangeMemberSchema.options,
   SignedMoveMember,

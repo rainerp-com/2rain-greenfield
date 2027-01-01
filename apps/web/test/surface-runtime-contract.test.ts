@@ -2919,6 +2919,31 @@ test('progressive record commands share the permitted next move, bounded header 
       terminal.title + terminal.bar,
       /data-next-operation=|data-operation-id=/u,
     );
+    // NEXT-STEP-1: without a choice of the company, a move that only ends the
+    // record is not marked while anything else can be done there; alone it is.
+    const ends = (name: string) => {
+      const at = operations.findIndex((one) => one.label === name);
+      const one = operations[at]!;
+      operations[at] = {
+        ...one,
+        transition: { ...one.transition!, ends: true },
+      };
+    };
+    ends('Rent out');
+    assert.match(
+      (await render('Available')).title,
+      /data-next-operation="northstar\.fixture:operation\.send_to_repair"/u,
+    );
+    const others = ['Send to repair', 'Inspect', 'Service'];
+    assert.doesNotMatch(
+      (await render('Available', others)).title,
+      /data-next-operation=/u,
+      'Retire and Block stand there too',
+    );
+    assert.match(
+      (await render('Available', [...others, 'Retire', 'Block'])).title,
+      /data-next-operation="northstar\.fixture:operation\.rent_out"/u,
+    );
     const declared = detail('Service');
     assert.match(
       (await render('Available', [], declared)).title,
