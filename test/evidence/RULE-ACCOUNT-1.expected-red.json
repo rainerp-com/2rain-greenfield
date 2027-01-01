@@ -195,8 +195,8 @@
       "name": "rule-account-other-than-read",
       "claim": "A yes to what a step books holds for the accounts, the day and the amounts that were read, and for no others.",
       "file": "packages/postgres-provider/src/posting-rule-step.ts",
-      "original": "  if (!booked || booked.said.includes(seen)) return;",
-      "replacement": "  if (!booked || seen !== undefined) return;",
+      "original": "  if (mayReadAmount && now === seen) return;",
+      "replacement": "  if (seen !== undefined) return;",
       "test": {
         "files": ["test/postgres/rule-account.test.ts"],
         "namePattern": "a rule of a company finds its account as a paper does"
@@ -206,6 +206,78 @@
           "file": "test/postgres/rule-account.test.ts",
           "name": "switched off between the reading and the press: nothing is booked, and nothing is lost",
           "expected": "it was booked on an account that nobody read"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-preview-company",
+      "claim": "The account and amount preview are of the company in which the press and its reader were checked.",
+      "file": "db/migrations/0523_rule_account.sql",
+      "original": "h.record_id = $3 AND h.legal_entity_id = $4 AND h.archived_at IS NULL",
+      "replacement": "h.record_id = $3 AND h.archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/rule-account.test.ts"],
+        "namePattern": "one record ID in two companies keeps the accounts and amount rights apart"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rule-account.test.ts",
+          "name": "one record ID in two companies keeps the accounts and amount rights apart",
+          "expected": "a preview mixed the companies of the same record ID"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-step-company",
+      "claim": "A posting or reverse step cannot use a record this transaction touched in another company.",
+      "file": "db/migrations/0523_rule_account.sql",
+      "original": "record_id=$3 AND h.legal_entity_id=$4 AND archived_at IS NULL",
+      "replacement": "record_id=$3 AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "the step used an unselected company"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-guard-company",
+      "claim": "An edit guard checks the held entry on this company’s record, even when another has its ID.",
+      "file": "db/migrations/0523_rule_account.sql",
+      "original": "record_id=$3 AND h.legal_entity_id=$4 FOR SHARE",
+      "replacement": "record_id=$3 FOR SHARE",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "named step"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "the edit guard mixed up companies"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-refusal-amount",
+      "claim": "A stale or invented confirmation cannot reveal amounts hidden at the press.",
+      "file": "packages/postgres-provider/src/posting-rule-step.ts",
+      "original": "  const now = booked.said[mayReadAmount ? 0 : 1];",
+      "replacement": "  const now = booked.said[0];",
+      "test": {
+        "files": ["test/unit/record-move-after.test.ts"],
+        "namePattern": "the posting and its receipt use the locked company and the right at the press"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-move-after.test.ts",
+          "name": "the posting and its receipt use the locked company and the right at the press",
+          "expected": "an old or invented answer disclosed the amount"
         }
       ]
     }

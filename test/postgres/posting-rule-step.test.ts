@@ -372,12 +372,13 @@ async function setUp(
     record: string,
     release = pointer.release,
     entity = DEPOSIT,
+    company: string | null = COMPANY,
   ): Promise<string> => {
     await db.query('SAVEPOINT kernel_step');
     try {
       const result = await db.query<{ answer: { status?: string } | null }>(
-        'SELECT platform.posting_rule_step($1,$2,$3,$4) AS answer',
-        [release, entity, transition, record],
+        'SELECT platform.posting_rule_step($1,$2,$3,$4,$5) AS answer',
+        [release, entity, transition, record, company],
       );
       await db.query('RELEASE SAVEPOINT kernel_step');
       return String(result.rows[0]!.answer?.status);
@@ -620,6 +621,64 @@ test(
             /^ledger\.invalidEntry/u,
             'a rule post was written as a mirror',
           );
+        });
+
+        // The ID and xmin alone do not prove which company was written.
+        await inKernel(async (db) => {
+          await touch(db, kept);
+          for (const company of [null, second])
+            assert.match(
+              await kernelStep(
+                db,
+                forfeit,
+                kept,
+                pointer.release,
+                DEPOSIT,
+                company,
+              ),
+              /^postingRule\.recordChanged/u,
+              'the step used an unselected company',
+            );
+        });
+        // Both companies have a live record with the same ID. Only one
+        // holds an entry. The edit guard and the reverse must agree.
+        const other = await depositIn(second, '75');
+        await inKernel(async (db) => {
+          const shadow = await db.query(
+            `UPDATE north_star_module.${depositStorage.table} SET record_id = $1
+             WHERE legal_entity_id = $2 AND record_id = $3`,
+            [kept, second, other],
+          );
+          assert.equal(shadow.rowCount, 1);
+          await touch(db, kept, { [depositStorage.kept]: '160' });
+          assert.match(
+            await kernelStep(db, null, kept),
+            /^postingRule\.recordPosted/u,
+            'the edit guard mixed up companies',
+          );
+          assert.equal(
+            await kernelStep(db, null, kept, pointer.release, DEPOSIT, second),
+            'open',
+            'the edit guard mixed up companies',
+          );
+          await touch(db, kept, {
+            [depositStorage.state]: stateId('deposit_held'),
+          });
+          const reverse = stepId('deposit_restore');
+          assert.equal(
+            await kernelStep(
+              db,
+              reverse,
+              kept,
+              pointer.release,
+              DEPOSIT,
+              second,
+            ),
+            'nothing',
+            'the reversal found an entry in another company',
+          );
+          assert.equal(await kernelStep(db, reverse, kept), 'posted');
+          assert.equal((await entries(db, kept)).length, 2);
         });
 
         // 4. The reverse step writes the kernel's exact mirror, dated as

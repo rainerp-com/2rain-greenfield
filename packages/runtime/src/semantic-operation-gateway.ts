@@ -735,6 +735,8 @@ export type AuthorizeRecordCompany = (
 ) => Promise<string>;
 
 export interface SemanticOperationExecutionRequest {
+  /** Recheck the right to see the figures for the company locked by the write. */
+  readonly mayReadRuleAmount?: (company: string) => Promise<boolean>;
   readonly authorizeResolvedOverride?: (
     permissionId: string,
     company: string | null,
@@ -1125,6 +1127,7 @@ export interface SemanticOperationExecutor {
     readonly context: TrustedRequestContext;
     readonly definition: SemanticOperationExecutionRequest['definition'];
     readonly recordId: string;
+    readonly company: string;
     /** False for who may not see one of the figures it adds up. */
     readonly amount: boolean;
     /** What the step itself fills in, by field. */
@@ -3805,6 +3808,7 @@ export class SemanticOperationGateway {
           )
         : null;
     if (
+      !company ||
       !reads ||
       !this.executor?.previewRuleWorth ||
       (await this.previewTaskEligibility(view, [operationId], company)) !==
@@ -3816,8 +3820,9 @@ export class SemanticOperationGateway {
       context: trustedContextForRequestRuntimeView(view),
       definition: definition as SemanticOperationExecutionRequest['definition'],
       recordId,
+      company,
       amount: !(
-        await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company!])
+        await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company])
       ).length,
       ...(answers && { answers }),
       ...(abroad && { abroad }),
@@ -9890,6 +9895,22 @@ export class SemanticOperationGateway {
       );
       const commonExecution = {
         ...(unseen.size ? { emptiedUnseen: unseen } : {}),
+        mayReadRuleAmount: async (company: string) => {
+          if (definition.effect.kind !== 'transitionStateEffect') return false;
+          const reads = readsOfPostingStep(
+            view.projections.query.payload,
+            definition.effect.entity.targetId,
+            definition.effect.transition.targetId,
+          );
+          return (
+            !!reads &&
+            !(
+              await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [
+                company,
+              ])
+            ).length
+          );
+        },
         authorizeResolvedOverride: async (
           permissionId: string,
           company: string | null,

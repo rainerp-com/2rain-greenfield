@@ -4773,11 +4773,13 @@ export class PostgresModuleRuntimeInterpreter
       // says it, or why the books would refuse it.
       const worth =
         request.booksByRule &&
+        request.company &&
         (await ruleWorthWords(
           client,
           request.view.release.releaseId,
           request.definition.operationId,
           request.recordId,
+          request.company,
           request.booksByRule.amount,
           await this.#asAnswered(
             client,
@@ -5005,6 +5007,7 @@ export class PostgresModuleRuntimeInterpreter
         request.view.release.releaseId,
         request.definition.operationId,
         request.recordId,
+        request.company,
         request.amount,
         await this.#asAnswered(client, request, null, request.answers),
         request.abroad,
@@ -5024,19 +5027,28 @@ export class PostgresModuleRuntimeInterpreter
       readonly context: TrustedRequestContext;
       readonly definition: SemanticOperationExecutionRequest['definition'];
       readonly recordId: string;
+      readonly company: string | null;
     },
     known: StorageTargetPayloadV1 | null,
     answers: Readonly<Record<string, ImmutableJsonValue>> | undefined,
   ): Promise<Readonly<Record<string, ImmutableJsonValue>> | null> {
-    const { view, recordId } = request;
-    if (!answers || !Object.keys(answers).length) return null;
+    const { view, recordId, company } = request;
+    if (!company || !answers || !Object.keys(answers).length) return null;
     const definition =
       request.definition as RegisteredTransitionOperationDefinition;
     const storage =
       known ?? (await this.#loadPinnedStorageTarget(client, request));
     const entity = requiredEntity(storage, definition.effect.entity.targetId);
     return withModuleRuntimeRole(client, async () => {
-      const prior = await loadRawRecord(client, entity, recordId, false, []);
+      const prior = await loadRawRecord(
+        client,
+        entity,
+        recordId,
+        false,
+        [],
+        false,
+        company,
+      );
       if (!prior) return null;
       try {
         const { input } = await deriveStoredDecimals(
@@ -5045,11 +5057,18 @@ export class PostgresModuleRuntimeInterpreter
           entity,
           definition,
           view,
-          parseMutationInput(
-            definition,
-            { recordId, expectedRevision: prior.revision, arguments: answers },
-            view.projections.surface.payload,
-          ),
+          {
+            ...parseMutationInput(
+              definition,
+              {
+                recordId,
+                expectedRevision: prior.revision,
+                arguments: answers,
+              },
+              view.projections.surface.payload,
+            ),
+            editCompany: company,
+          },
           prior,
         );
         return input.patch;
@@ -6133,9 +6152,23 @@ export class PostgresModuleRuntimeInterpreter
               entityId: currentEntity.entityId,
               recordId: parsedInput.recordId,
               companyOwned: Boolean(currentEntity.legalEntity),
+              company:
+                parsedInput.editCompany ??
+                writerCompany(currentEntity, parsedInput),
               verifying: verifier,
               ...((request.channel === 'UI' || request.channel === 'AGENT') && {
-                read: { worth: ruleWorthSeenIn(request.input) },
+                read: {
+                  worth: ruleWorthSeenIn(request.input),
+                  mayReadAmount: (company: string) =>
+                    withRecordCompanyPolicyClient(
+                      this.pool,
+                      client,
+                      request.context,
+                      () =>
+                        request.mayReadRuleAmount?.(company) ??
+                        Promise.resolve(false),
+                    ),
+                },
               }),
             });
             assertOperationSystemInputStorageContract(
@@ -8702,6 +8735,7 @@ export class PostgresModuleRuntimeInterpreter
       entityId: entity.entityId,
       recordId,
       companyOwned: Boolean(entity.legalEntity),
+      company,
       verifying: this.#documentNumbers === 'verificationSentinel',
     });
     assertOperationSystemInputStorageContract(
@@ -16796,6 +16830,7 @@ async function prepareMutationOnClient(
         storage,
         entity,
         {
+          company: writtenIn,
           effectKind: as?.effectKind ?? effect.kind,
           transitionId:
             effect.kind === 'transitionStateEffect'

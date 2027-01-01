@@ -33,6 +33,79 @@ const OWED = ['2300', 'other_current_liability'] as const;
 const PAYABLE = ['2000', 'payable'] as const;
 
 test(
+  'one record ID in two companies keeps the accounts and amount rights apart',
+  { timeout: 900_000 },
+  async () => {
+    await withMonthlyBooks(
+      'rule-account-company',
+      [...TOLLS, ...FEES, supplierTypes()],
+      async (w) => {
+        const r = ruleAccountWorld(w);
+        const here = await r.company('SUN');
+        const there = await r.company('MOON');
+        for (const c of [here, there]) {
+          await c.begins();
+          await c.account(...EXPENSE);
+          await c.account(c === here ? '2300' : '2399', OWED[1]);
+        }
+        const same = await there.toll('81.37');
+        await here.toll('23.45', 'CAD', TOLL, DAY, same);
+        const single = await there.toll('92.41');
+        const readHere =
+          'This step books on 10 June 2026: CAD 23.45 to 6000 No 6000 (debit), CAD 23.45 to 2300 No 2300 (credit).';
+        const readThere =
+          'This step books on 10 June 2026: CAD 81.37 to 6000 No 6000 (debit), CAD 81.37 to 2399 No 2399 (credit).';
+        assert.deepEqual(
+          [await here.reads(same), await there.reads(same)],
+          [readHere, readThere],
+          'a preview mixed the companies of the same record ID',
+        );
+        await assert.rejects(here.reads(single), /ledger\.unavailable/u);
+        // The same decisions as two roles would give, kept separate all the
+        // way through the function that reads the books.
+        const person = await w.app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) => Promise.resolve(view.principalId),
+        );
+        const db = await w.pool.connect();
+        try {
+          await db.query('BEGIN');
+          await db.query(
+            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+            [w.tenantId, w.environmentId, person],
+          );
+          await db.query('SET LOCAL ROLE north_star_runtime');
+          const read = (company: string, amount: boolean) =>
+            ruleWorthWords(
+              db,
+              w.releaseId,
+              `${NS}:operation.${TOLL}_action_book`,
+              same,
+              company,
+              amount,
+            );
+          assert.equal(await read(here.companyId, true), readHere);
+          assert.equal(
+            await read(there.companyId, false),
+            'This step books on 10 June 2026 to 6000 No 6000 (debit), 2399 No 2399 (credit). You may not see the amount.',
+          );
+          assert.equal(await read(there.companyId, true), readThere);
+          assert.equal(
+            await read(here.companyId, false),
+            'This step books on 10 June 2026 to 6000 No 6000 (debit), 2300 No 2300 (credit). You may not see the amount.',
+          );
+        } finally {
+          await db.query('ROLLBACK');
+          db.release();
+        }
+        assert.equal(await here.entries(), 0);
+        assert.equal(await there.entries(), 0);
+      },
+    );
+  },
+);
+
+test(
   'a rule of a company finds its account as a paper does',
   { timeout: 900_000 },
   async (t) => {
@@ -123,6 +196,7 @@ test(
                 w.releaseId,
                 `${NS}:operation.${TOLL}_action_book`,
                 next,
+                c.companyId,
                 false,
               );
             } finally {
