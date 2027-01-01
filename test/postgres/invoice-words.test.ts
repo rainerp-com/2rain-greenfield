@@ -446,6 +446,70 @@ test(
           );
 
           await t.test(
+            'Issue needs its own invoice line and its own source in this company',
+            async () => {
+              const order = await w.order('Company proof', [
+                { product: w.chair, amount: '40' },
+              ]);
+              const { documentId } = await w.press(order);
+              await w.update('invoice', documentId, { document_date: w.day });
+              const confirmed = await w.reviewed(documentId, '40');
+              const [line] = await w.lines(documentId);
+              const away = randomUUID();
+              // Isolated fixture only. Leave the identical ID, revision and
+              // amount elsewhere with no matching record here. The real
+              // gateway gets the very same confirmation on every attempt.
+              const place = async (
+                local: string,
+                record: string,
+                from: string,
+                to: string,
+              ) => {
+                const fixture = await pool.connect();
+                try {
+                  await fixture.query('BEGIN');
+                  await fixture.query(
+                    "SET LOCAL session_replication_role='replica'",
+                  );
+                  const moved = await fixture.query(
+                    `UPDATE ${table(local)} SET legal_entity_id=$1
+                      WHERE tenant_id=$2 AND environment_id=$3 AND record_id=$4 AND legal_entity_id=$5`,
+                    [to, w.scope[0], w.scope[1], record, from],
+                  );
+                  assert.equal(moved.rowCount, 1);
+                  await fixture.query('COMMIT');
+                } catch (error) {
+                  await fixture.query('ROLLBACK');
+                  throw error;
+                } finally {
+                  fixture.release();
+                }
+              };
+              await place('invoice_lines', line!.id, COMPANY, away);
+              try {
+                assert.match(
+                  await w.issueAs(confirmed),
+                  /^openItem\.linesChanged/u,
+                  'another company supplied the invoice amount',
+                );
+              } finally {
+                await place('invoice_lines', line!.id, away, COMPANY);
+              }
+              await place('order_lines', order.lines[0]!, COMPANY, away);
+              try {
+                assert.match(
+                  await w.issueAs(confirmed),
+                  /^openItem\.lineSourceChanged/u,
+                  'a foreign source supported an invoice here',
+                );
+              } finally {
+                await place('order_lines', order.lines[0]!, away, COMPANY);
+              }
+              assert.equal(await w.issueAs(confirmed), 'succeeded');
+            },
+          );
+
+          await t.test(
             'an amount changed by hand is refused in words; the button puts it back',
             async () => {
               const order = await w.order('Order 2', [

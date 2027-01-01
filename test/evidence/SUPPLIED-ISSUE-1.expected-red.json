@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "SUPPLIED-ISSUE-1",
+  "entries": [
+    {
+      "name": "supplied-issue-company-line",
+      "claim": "Issue cannot use a line that has the same parent and revision in another company.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "AND ${this.#storage.company(lineEntity)}=$4 AND archived_at IS NULL",
+      "replacement": "AND $4::uuid IS NOT NULL AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Issue needs its own invoice line and its own source in this company",
+          "expected": "another company supplied the invoice amount"
+        }
+      ]
+    },
+    {
+      "name": "supplied-issue-company-source",
+      "claim": "A matching source line and revision in another company cannot support an invoice here.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "${entity.legalEntity ? `AND ${quote(entity.legalEntity.column)}=$4` : ''}\n              FOR SHARE",
+      "replacement": "${entity.legalEntity ? 'AND $4::uuid IS NOT NULL' : ''}\n              FOR SHARE",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Issue needs its own invoice line and its own source in this company",
+          "expected": "a foreign source supported an invoice here"
+        }
+      ]
+    }
+  ]
+}
