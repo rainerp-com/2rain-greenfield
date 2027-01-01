@@ -226,15 +226,18 @@ test(
           { ...live, ...extra },
           {
             entityId: entity('crates'),
-            derivedStateFields: [
-              { fieldId: NS + ':derived_state_field.machine.custom_crates' },
-            ],
+            derivedStateFields: [],
           },
           question.fieldId,
           question.operationId,
           question.queryId,
         );
       assert.deepEqual(uses({}), earlier.readers);
+      assert.equal(
+        uses({ stateMachines: [] }),
+        null,
+        'a choice with no machine passed as a stage',
+      );
       // A relationship can cause work even when the patch is a single text field.
       for (const extra of [
         { workflows: [{ trigger: { recordTypeId: entity('crates') } }] },

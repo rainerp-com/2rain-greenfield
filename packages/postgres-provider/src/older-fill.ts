@@ -264,7 +264,13 @@ export async function countOlderFill(
     !target ||
     target.physicalName !== asks[0]!.physicalName ||
     !target.nullable ||
-    (proof && !proof.checked(entity)) ||
+    (proof &&
+      (!proof.checked(entity) ||
+        entity.columns.some(
+          (column) =>
+            column.fieldContract.fieldKind === 'enumFieldType' &&
+            !visible(column.canonicalFieldId),
+        ))) ||
     entity.derivedStateFields.some(({ fieldId: id }) => !visible(id))
   )
     return unavailable;
