@@ -17,7 +17,8 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
  * The release that posted says what was frozen (migration 0559), by the same
  * two derivations as the release in force (`frozenValueIds`,
  * `postedAmountRules`). It holds a record only while that entry stands: after
- * the reverse step, or when today's rule posts again, today's design decides.
+ * the reverse step today's design decides, and what today's rule posts again
+ * is held by what today's rule reads.
  */
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
@@ -25,8 +26,9 @@ type Client = Pick<PoolClient, 'query'>;
 
 export interface WriteOfPosted {
   readonly kind: string;
-  /** Of a move: the field that holds the stage it changes. */
+  /** Of a move: the field that holds the stage, and the stage it leaves. */
   readonly stateFieldId?: string;
+  readonly fromStateId?: string;
   readonly recordId: string;
   readonly patch: Readonly<Record<string, unknown>>;
   readonly relations: Readonly<Record<string, string>>;
@@ -44,6 +46,8 @@ interface Scope {
   readonly environmentId: string;
   readonly releaseId: string;
   readonly fence: string | number;
+  /** The posting rules in force or ended: their steps are the kernel's. */
+  readonly rules: readonly unknown[];
 }
 
 /** What one release froze, for the records one of its rules posted. */
@@ -67,10 +71,19 @@ const keep = <T>(all: Map<string, T>, key: string, value: T): T => {
   return value;
 };
 
+/** One entry that stands over what is written. `then` null: nobody can say
+ * which release made it, so its record and its lines are held whole. */
+interface Over {
+  /** The link by which the record belongs to what was posted; null: itself. */
+  readonly link: StorageTargetPayloadV1['relations'][number] | null;
+  readonly type: string;
+  readonly then: Then | null;
+}
+
 /**
- * The field or link that this write would change although an entry that still
- * stands was made from it, or null. `proved: false`: nobody can say which
- * release made the entry, so its record and its lines are held whole.
+ * What this write would change although an entry that still stands was made
+ * from it, or null. `leaves`: it takes the record out of the stage it was
+ * posted in, by a step that books nothing since the rule is not there now.
  */
 export async function changesWhatWasPosted(
   client: Client,
@@ -78,7 +91,77 @@ export async function changesWhatWasPosted(
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   write: WriteOfPosted,
-): Promise<{ readonly subject: string; readonly proved: boolean } | null> {
+): Promise<{
+  readonly subject: string;
+  readonly proved: boolean;
+  readonly leaves?: true;
+} | null> {
+  for (const over of await standingOver(
+    client,
+    scope,
+    storage,
+    entity,
+    write,
+  )) {
+    const { link, then } = over;
+    const proved = then !== null;
+    if (
+      link === null &&
+      write.kind === 'transitionStateEffect' &&
+      write.stateFieldId !== undefined &&
+      leavesUnbooked(scope.rules, over, write)
+    )
+      return { subject: write.stateFieldId, proved, leaves: true };
+    const subject = subjectOf(
+      entity,
+      write,
+      (id) => !then || then.frozen.has(id),
+      link !== null && proved,
+    );
+    if (subject) return { subject, proved };
+  }
+  return null;
+}
+
+/** Whether an entry stands over the record, so that what the platform works
+ * out on it stays as it was posted. */
+export const standsPosted = async (
+  ...asked: Parameters<typeof standingOver>
+): Promise<boolean> => (await standingOver(...asked)).length > 0;
+
+/** The kernel reverses, or refuses, a step out of the posted stage only under
+ * a rule of this type that posts into the same stage. */
+function leavesUnbooked(
+  rules: readonly unknown[],
+  { type, then }: Over,
+  { stateFieldId, fromStateId }: WriteOfPosted,
+): boolean {
+  const posts = (rule: unknown) => {
+    const {
+      sourceTypeId,
+      stateFieldId: field,
+      post,
+    } = rule as {
+      readonly sourceTypeId?: unknown;
+      readonly stateFieldId?: unknown;
+      readonly post?: { readonly toStateId?: unknown };
+    };
+    return (
+      sourceTypeId === type &&
+      field === stateFieldId &&
+      post?.toStateId === fromStateId
+    );
+  };
+  return (!then || then.rules.some(posts)) && !rules.some(posts);
+}
+
+async function standingOver(
+  client: Client,
+  scope: Scope,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  write: WriteOfPosted,
+): Promise<readonly Over[]> {
   const at = [scope.tenantId, scope.environmentId].join('/');
   const now = [at, scope.releaseId, scope.fence].join('/');
   const types =
@@ -94,19 +177,19 @@ export async function changesWhatWasPosted(
         ).rows[0]!.types,
       ),
     );
-  if (!types.size) return null;
+  if (!types.size) return [];
   const links = storage.relations.filter(
     (link) =>
       link.sourceEntityId === entity.entityId && types.has(link.targetEntityId),
   );
   const own = write.prior !== null && types.has(entity.entityId);
-  if (!own && !links.length) return null;
+  if (!own && !links.length) return [];
 
   const stored =
     write.prior === null
       ? { company: write.company, targets: links.map(() => []) }
       : await storedLinks(client, entity, links, write);
-  if (!stored) return null;
+  if (!stored) return [];
   /** The documents this record is, or belongs or moves to. */
   const documents: {
     readonly type: string;
@@ -122,42 +205,37 @@ export async function changesWhatWasPosted(
       if (id !== null)
         documents.push({ type: link.targetEntityId, id: lower(id), link });
   });
-  if (!documents.length) return null;
+  if (!documents.length) return [];
 
   const { rows: standing } = await client.query<{
     entity: string;
     record: string;
     released: string | null;
   }>(
-    'SELECT entity, record::text, released::text FROM north_star_internal.posting_rule_standing($1::uuid,$2::uuid[])',
-    [stored.company, [...new Set(documents.map(({ id }) => id))]],
+    'SELECT entity, record::text, released::text FROM north_star_internal.posting_rule_standing($1::uuid,$2::text[],$3::uuid[])',
+    [
+      stored.company,
+      [...new Set(documents.map(({ type }) => type))],
+      [...new Set(documents.map(({ id }) => id))],
+    ],
   );
+  const over: Over[] = [];
   for (const { type, id, link } of documents)
     for (const entry of standing) {
       if (entry.entity !== type || entry.record !== lower(id)) continue;
-      // Today's guard has asked the same of the release in force.
-      if (entry.released === scope.releaseId) continue;
       const then =
         entry.released === null
           ? null
           : await thenOf(client, at, entry.released, type);
-      if (then === null) {
-        if (link && link.ownership !== 'parentScopedChild') continue;
-        const subject = subjectOf(entity, write, () => true, false);
-        if (subject) return { subject, proved: false };
-        continue;
-      }
-      if (link && !linksHeld(then, entity.entityId).has(link.relationId))
-        continue;
-      const subject = subjectOf(
-        entity,
-        write,
-        (fieldId) => then.frozen.has(fieldId),
-        link !== null,
-      );
-      if (subject) return { subject, proved: true };
+      // A record that only links to a posted one is none of its lines.
+      const belongs =
+        link === null ||
+        (then
+          ? linksHeld(then, entity.entityId).has(link.relationId)
+          : link.ownership === 'parentScopedChild');
+      if (belongs) over.push({ link, type, then });
     }
-  return null;
+  return over;
 }
 
 const lower = (id: string) => id.toLowerCase();
@@ -167,8 +245,7 @@ function subjectOf(
   entity: StorageEntity,
   { kind, patch, prior, relations, linkSet, stateFieldId }: WriteOfPosted,
   frozen: (id: string) => boolean,
-  /** A line's stage can decide whether a total counts it. The document's own
-   * is moved by its steps, which the kernel answers for. */
+  /** A line's stage can decide whether a total counts it. */
   staged: boolean,
 ): string | null {
   if (

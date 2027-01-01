@@ -143,6 +143,7 @@ export function documentsReadIt(kept: KeptAtEnd, next: Json): boolean {
   }
   return [
     ...rows(next, 'openItems'),
+    ...rows(next, 'documentTaxes'),
     ...rows(next, 'operations')
       .filter(active)
       .flatMap(({ documentPosting, openItem }) => [documentPosting, openItem]),

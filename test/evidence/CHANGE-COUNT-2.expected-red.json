@@ -69,6 +69,23 @@
           "expected": "an unknown scope or endpoint was counted"
         }
       ]
+    },
+    {
+      "name": "change-paper-away",
+      "claim": "A paper put away while something is owed on it gives no answer, never a smaller number.",
+      "file": "db/migrations/0554_change_open_work.sql",
+      "original": "          WHEN p.away AND p.state IN ($4->>'open',$4->>'partiallySettled') THEN false\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "counts distinguish open papers from live applications in each company",
+          "expected": "an unpaid paper that was put away was not missed"
+        }
+      ]
     }
   ]
 }

@@ -10,26 +10,34 @@
 -- They answer about the trusted tenant and environment alone, with record
 -- types, record IDs, releases and design. No amount, account, day or person.
 
--- Which record types ever had an entry of a posting rule: one step of the
--- index for each, never a walk through the journal.
-CREATE INDEX ledger_entries_rule_posts ON platform.ledger_entries
-  (tenant_id, environment_id, source_type_id) WHERE reason_code = 'postingRule.post';
+-- The record writer asks them as the module role, and as the login that
+-- answers an outside program (0469). That login is told nothing but while a
+-- call of it is live, and of the entries only those of that call's company
+-- (`part_scope`, 0528). Without a live call it is refused, never told "none".
 
+-- Which record types an entry of a posting rule was ever made for: one step
+-- of ledger_entries_posting_rule_key for each, never a walk through the journal.
 CREATE FUNCTION north_star_internal.posting_rule_types()
-RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  WITH RECURSIVE known(type) AS (
-    SELECT min(x.source_type_id) FROM platform.ledger_entries x
-     WHERE (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
-       AND x.reason_code='postingRule.post'
+RETURNS text[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE known text[]; BEGIN
+  IF NOT EXISTS (SELECT FROM north_star_internal.part_scope()) THEN
+    RAISE EXCEPTION 'program.notCalling' USING ERRCODE='42501'; END IF;
+  WITH RECURSIVE books AS (
+    SELECT c.tenant_id,c.environment_id,c.company_id FROM platform.ledger_companies c
+     WHERE (c.tenant_id,c.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+  ), made AS (
+    SELECT b.*,NULL::text AS type,0 AS step FROM books b
     UNION ALL
-    SELECT (SELECT min(x.source_type_id) FROM platform.ledger_entries x
-             WHERE (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
-               AND x.reason_code='postingRule.post' AND x.source_type_id>known.type)
-      FROM known WHERE known.type IS NOT NULL
-  ) SELECT coalesce(array_agg(type) FILTER (WHERE type IS NOT NULL),'{}') FROM known
-$$;
+    SELECT m.tenant_id,m.environment_id,m.company_id,(
+        SELECT min(x.source_type_id) FROM platform.ledger_entries x
+         WHERE (x.tenant_id,x.environment_id,x.company_id)=(m.tenant_id,m.environment_id,m.company_id)
+           AND x.entry_kind='posting' AND x.reason_code IN ('postingRule.post','postingRule.reverse')
+           AND x.source_type_id>coalesce(m.type,'')),m.step+1
+      FROM made m WHERE m.step=0 OR m.type IS NOT NULL
+  ) SELECT coalesce(array_agg(DISTINCT type) FILTER (WHERE type IS NOT NULL),'{}') INTO known FROM made;
+  RETURN known; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.posting_rule_types() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.posting_rule_types() TO north_star_module_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.posting_rule_types() TO north_star_module_runtime,north_star_program;
 
 -- The entries that stand for these records, one row for each rule that holds
 -- one, and the release each was posted under. "Stands" is the rule of
@@ -38,7 +46,7 @@ GRANT EXECUTE ON FUNCTION north_star_internal.posting_rule_types() TO north_star
 -- caller holds the record whole. An entry of this same transaction was made
 -- under the release in force and has no receipt yet, so it is left to the
 -- guard of today. A company that is not known is asked of them all.
-CREATE FUNCTION north_star_internal.posting_rule_standing(company uuid, records uuid[])
+CREATE FUNCTION north_star_internal.posting_rule_standing(company uuid, entities text[], records uuid[])
 RETURNS TABLE(entity text, record uuid, released uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT held.source_type_id, held.record_id,
@@ -49,24 +57,25 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
              AND d.invocation_outcome='SUCCEEDED')
     FROM (
       SELECT DISTINCT ON (x.company_id,x.source_type_id,x.record_id,x.rule_id) x.*
-        FROM platform.ledger_companies c
+        FROM north_star_internal.part_scope() s
+        JOIN platform.ledger_companies c ON (c.tenant_id,c.environment_id)=(s.t,s.e)
         JOIN platform.ledger_entries x USING (tenant_id,environment_id,company_id)
-       WHERE (c.tenant_id,c.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+       WHERE (s.only_in IS NULL OR c.company_id=s.only_in)
          AND (posting_rule_standing.company IS NULL OR c.company_id=posting_rule_standing.company)
-         AND x.record_id=ANY(records)
+         AND x.source_type_id=ANY(entities) AND x.record_id=ANY(records)
          AND x.entry_kind='posting' AND x.reason_code IN ('postingRule.post','postingRule.reverse')
        ORDER BY x.company_id,x.source_type_id,x.record_id,x.rule_id,x.source_line_set_version DESC
     ) held
    WHERE held.reason_code='postingRule.post'
      AND held.written_xact IS DISTINCT FROM pg_current_xact_id_if_assigned()
 $$;
-REVOKE ALL ON FUNCTION north_star_internal.posting_rule_standing(uuid,uuid[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.posting_rule_standing(uuid,uuid[]) TO north_star_module_runtime;
+REVOKE ALL ON FUNCTION north_star_internal.posting_rule_standing(uuid,text[],uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.posting_rule_standing(uuid,text[],uuid[]) TO north_star_module_runtime,north_star_program;
 
 -- What that release read to post this record type: its rule, and everything a
 -- number is worked out from there (stored formulas and totals as they were
--- compiled, and the calculations in use). The module role already reads the
--- same of the release in force. NULL where the release had no rule in force
+-- compiled, and the calculations in use). Who asks already reads the same of
+-- the release in force. NULL where the release had no rule in force
 -- on the type, which proves nothing about the entry.
 CREATE FUNCTION north_star_internal.posting_rule_then(released uuid, entity text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -94,7 +103,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog,
       'uses',coalesce((SELECT jsonb_agg(jsonb_build_object('entityId',u->'entityId','inputs',u->'inputs','sets',coalesce(u->'sets','[]')))
           FROM design, jsonb_array_elements(CASE WHEN jsonb_typeof(blocks)='array' THEN blocks ELSE '[]' END) b,
                jsonb_array_elements(CASE WHEN jsonb_typeof(b->'uses')='array' THEN b->'uses' ELSE '[]' END) u),'[]'))
-    FROM design WHERE EXISTS (SELECT FROM rule)
+    FROM design WHERE EXISTS (SELECT FROM rule) AND EXISTS (SELECT FROM north_star_internal.part_scope())
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.posting_rule_then(uuid,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.posting_rule_then(uuid,text) TO north_star_module_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.posting_rule_then(uuid,text) TO north_star_module_runtime,north_star_program;

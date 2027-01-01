@@ -202,7 +202,7 @@ import {
   requirePostingRuleUnlocked,
   ruleWorthWords,
 } from './posting-rule-step.js';
-import { changesWhatWasPosted } from './posting-rule-then.js';
+import { changesWhatWasPosted, standsPosted } from './posting-rule-then.js';
 import { mergeFieldChanges, recordMoveAfter } from './record-move-after.js';
 import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import {
@@ -13846,14 +13846,22 @@ async function deriveStoredDecimals(
   // UNIVERSAL-CALCULATIONS-2 (d): a posted or issued document (or a line of
   // one) never has a stored amount recalculated; a write that would change
   // one is refused by name after the write's own checks.
-  const postedBy = await postedRuleOf(
-    client,
-    storage,
-    entity,
-    input,
-    prior,
-    postedRulesFor(view, entity.entityId),
-  );
+  // CHANGE-RULE-THEN-1: nor while an entry of an earlier rule stands over it.
+  const postedBy =
+    (await postedRuleOf(
+      client,
+      storage,
+      entity,
+      input,
+      prior,
+      postedRulesFor(view, entity.entityId),
+    )) ??
+    ((await standsPosted(
+      client,
+      ...askedOfEntries({ view, definition }, storage, entity, input, prior),
+    ))
+      ? POSTED_BEFORE
+      : undefined);
   const posted = postedBy !== undefined;
   // X12: the pinned order is the evaluation order; each derived value reads
   // the values before it as this write leaves them, never their prior value.
@@ -14839,6 +14847,11 @@ async function documentIsPosted(
  * posting rule holds stays as it was posted; the refusal speaks of the
  * posting rule, not of a posted or issued document.
  */
+const POSTED_BEFORE: PostedAmountRule = Object.freeze({
+  relationId: null,
+  stateFieldId: '',
+  postingRule: true,
+});
 const POSTING_RULE_FORMULA_SENTENCE =
   'This record is posted. Take its reverse step before changing it. (Its posting rule keeps its stored formulas as they were when it posted.)';
 
@@ -14991,43 +15004,88 @@ async function refuseFrozenValueWrite(
   prior: RawRecord | null,
 ): Promise<void> {
   await refuseFrozenToday(client, request, storage, entity, input, prior);
-  // CHANGE-RULE-THEN-1: then by what the release that posted had frozen.
-  const effect = request.definition.effect as {
+  await refuseWhatWasPosted(client, request, storage, entity, input, prior);
+}
+
+/** CHANGE-RULE-THEN-1: what a write is to the entries that stand. */
+function askedOfEntries(
+  {
+    view,
+    definition,
+  }: {
+    readonly view: SemanticOperationExecutionRequest['view'];
+    readonly definition: { readonly effect: { readonly kind: string } };
+  },
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+) {
+  const effect = definition.effect as {
     readonly kind: string;
     readonly stateFieldId?: string;
+    readonly fromStateId?: string;
   };
-  const then = await changesWhatWasPosted(
-    client,
+  // LINES-MOVE-1: the parent a line goes to stands beside its edit.
+  const move = activeLineMoving({
+    entityId: entity.entityId,
+    recordId: input.recordId,
+    effectKind: effect.kind,
+  });
+  const linkSet = move
+    ? { relationId: move.relationId, target: move.to }
+    : input.linkSet;
+  return [
     {
-      tenantId: request.context.tenantId,
-      environmentId: request.context.environmentId,
-      releaseId: request.view.release.releaseId,
-      fence: request.view.pointer.fence,
+      tenantId: view.tenantId,
+      environmentId: view.environmentId,
+      releaseId: view.release.releaseId,
+      fence: view.pointer.fence,
+      rules: pinnedPostingRules(view).rules,
     },
     storage,
     entity,
     {
       kind: effect.kind,
-      ...(effect.kind === 'transitionStateEffect' &&
-        effect.stateFieldId && { stateFieldId: effect.stateFieldId }),
+      ...(effect.kind === 'transitionStateEffect' && {
+        ...(effect.stateFieldId && { stateFieldId: effect.stateFieldId }),
+        ...(effect.fromStateId && { fromStateId: effect.fromStateId }),
+      }),
       recordId: input.recordId,
       patch: input.patch,
       relations: input.relations,
-      ...(input.linkSet && { linkSet: input.linkSet }),
+      ...(linkSet && { linkSet }),
       prior: prior?.values ?? null,
       company: input.editCompany ?? writerCompany(entity, input),
     },
+  ] as const;
+}
+
+/** CHANGE-RULE-THEN-1: by what the release that posted had frozen. */
+async function refuseWhatWasPosted(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+): Promise<void> {
+  const then = await changesWhatWasPosted(
+    client,
+    ...askedOfEntries(request, storage, entity, input, prior),
   );
-  if (then)
-    throw failure(
-      'MODULE_POSTING_RULE_REFUSED',
-      `This record is posted. Take its reverse step before changing it. (${
-        then.proved
-          ? `“${frozenFieldLabel(storage, then.subject)}” was read when it was posted.`
-          : 'How it was posted cannot be read, so all of it is kept.'
-      })`,
-      then.subject,
-    );
+  if (!then) return;
+  throw failure(
+    'MODULE_POSTING_RULE_REFUSED',
+    then.leaves
+      ? 'This record is posted, and the rule that posted it is not in your application now, so this step would leave the books as they are. Bring the rule back first, then take the reverse step.'
+      : `This record is posted. Take its reverse step before changing it. (${
+          then.proved
+            ? `“${frozenFieldLabel(storage, then.subject)}” was read when it was posted.`
+            : 'How it was posted cannot be read, so all of it is kept.'
+        })`,
+    then.subject,
+  );
 }
 
 /** The same by the design in force: its posted stages, and what it reads. */
@@ -22038,6 +22096,7 @@ async function prepareLinkSet(
   // as unavailable), a set to the stored value writes nothing.
   if ((priorLink?.toLowerCase() ?? null) === (target?.toLowerCase() ?? null))
     throw linkSetRefusal('unchanged', relation.relationId);
+  await refuseWhatWasPosted(client, request, storage, entity, input, prior);
   // LINK-SET-LATER S3: does something really stand on it? Asked with the
   // record's row held, so nothing is made, billed, shipped or booked beside it.
   if (later && change) {

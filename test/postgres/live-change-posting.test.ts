@@ -426,7 +426,11 @@ test(
               );
               // A real revision 2 receipt for the same ID but a different
               // company must not displace the first company's posting.
-              assert.equal(await edit(other, recordId, 1), 'succeeded');
+              assert.equal(
+                await edit(other, recordId, 1),
+                'succeeded',
+                'an entry of one company held its namesake in another',
+              );
               assert.match(
                 await edit(COMPANY),
                 /Kept.*is read by its posting rule/u,
@@ -476,12 +480,6 @@ test(
                 'succeeded',
                 'a different transaction with the same record and revision stopped an unrelated edit',
               );
-              // Its namesake in the other company was never posted.
-              assert.equal(
-                await edit(other),
-                'succeeded',
-                'an entry of one company held its namesake in another',
-              );
               // Ask as the test owner with deliberately incomplete evidence.
               // No entry or receipt is changed and neither login can ask.
               const proof = await trusted(
@@ -494,6 +492,7 @@ test(
                     WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id)=($1,$2,$3,$4)
                       AND rule->>'ruleId'=x.rule_id
                  ) SELECT
+                    north_star_internal.posting_rule_source(entry, candidate)#>>'{legs,0,amount,fieldId}' AS amount,
                     north_star_internal.posting_rule_source(
                       jsonb_populate_record(entry,'{"written_xact":"0"}'), candidate) IS NULL AS missing,
                     north_star_internal.posting_rule_source(
@@ -507,10 +506,17 @@ test(
                    FROM proof`,
                 [tenant, environment, COMPANY, recordId],
               );
+              // The kernel's own check, behind the guard that refuses first.
+              assert.equal(
+                proof[0]?.amount,
+                deposit('kept'),
+                'the earlier entry was checked against the rule of today',
+              );
               assert.deepEqual(
                 proof,
                 [
                   {
+                    amount: deposit('kept'),
                     missing: true,
                     crossed: true,
                     moved: true,

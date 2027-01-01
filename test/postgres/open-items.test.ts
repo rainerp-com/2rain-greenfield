@@ -1251,6 +1251,32 @@ async function run(
         papers + 1n,
         'an unpaid paper was missed',
       );
+      // No door puts an unpaid paper away. Should one stand so, nobody can say
+      // what is still owed, and zero would be a lie.
+      const away = async (archived: 'now()' | 'NULL') => {
+        const db = await pool.connect();
+        try {
+          await db.query('BEGIN');
+          await db.query('SET LOCAL session_replication_role = replica');
+          const { rowCount } = await db.query(
+            `UPDATE ${physical(NOTE).table} SET archived_at = ${archived}
+              WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+            [tenant, environment, target],
+          );
+          assert.equal(rowCount, 1);
+          await db.query('COMMIT');
+        } finally {
+          db.release();
+        }
+      };
+      await away('now()');
+      assert.equal(
+        await count(owed),
+        null,
+        'an unpaid paper that was put away was not missed',
+      );
+      await away('NULL');
+      assert.equal(await count(owed), papers + 1n);
       const paidBy = await issuedReceipt('30.00');
       assert.equal(
         await apply(paidBy, [{ target, amount: '30.00' }]),

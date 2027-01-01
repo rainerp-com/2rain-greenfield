@@ -6,14 +6,31 @@
       "name": "posted-then-asked",
       "claim": "Before every write the release that posted is asked what it had frozen, so that a release taken back does not free the lines behind an entry.",
       "file": "packages/postgres-provider/src/posting-rule-then.ts",
-      "original": "  if (!types.size) return null;",
-      "replacement": "  if (types.size >= 0) return null;",
-      "test": { "files": ["test/postgres/posting-rule-then.test.ts"] },
+      "original": "  if (!types.size) return [];",
+      "replacement": "  if (types.size >= 0) return [];",
+      "test": {
+        "files": ["test/postgres/posting-rule-then.test.ts"]
+      },
       "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a release without the rule",
+          "expected": "a step back that books nothing was let through"
+        },
         {
           "file": "test/postgres/posting-rule-then.test.ts",
           "name": "a release that is taken back",
           "expected": "a line changed under its entry after the release was taken back"
+        },
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a rule that is replaced",
+          "expected": "a line changed under its entry after the rule was replaced"
+        },
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a calculation that ended",
+          "expected": "the hours behind a posted cost changed after their calculation ended"
         }
       ]
     },
@@ -23,12 +40,29 @@
       "file": "db/migrations/0559_posting_rule_then.sql",
       "original": "   WHERE held.reason_code='postingRule.post'\n     AND",
       "replacement": "   WHERE",
-      "test": { "files": ["test/postgres/posting-rule-then.test.ts"] },
+      "test": {
+        "files": ["test/postgres/posting-rule-then.test.ts"]
+      },
       "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a release without the rule",
+          "expected": "an entry that was reversed still held the line"
+        },
         {
           "file": "test/postgres/posting-rule-then.test.ts",
           "name": "a release that is taken back",
           "expected": "an entry that was reversed still held the line"
+        },
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a rule that is replaced",
+          "expected": "an entry that was reversed still held the line"
+        },
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a calculation that ended",
+          "expected": "an entry that was reversed still held the hours"
         }
       ]
     },
@@ -38,8 +72,25 @@
       "file": "packages/postgres-provider/src/posting-rule-then.ts",
       "original": "    frozen: frozenValueIds(catalog, said.uses, said.rules),",
       "replacement": "    frozen: frozenValueIds([], said.uses, said.rules),",
-      "test": { "files": ["test/postgres/posting-rule-then.test.ts"] },
+      "test": {
+        "files": ["test/postgres/posting-rule-then.test.ts"]
+      },
       "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a release without the rule",
+          "expected": "a line changed under its entry without any rule"
+        },
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a release that is taken back",
+          "expected": "a line changed under its entry after the release was taken back"
+        },
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a rule that is replaced",
+          "expected": "a line changed under its entry after the rule was replaced"
+        },
         {
           "file": "test/postgres/posting-rule-then.test.ts",
           "name": "a calculation that ended",
@@ -53,7 +104,9 @@
       "file": "db/migrations/0559_posting_rule_then.sql",
       "original": "         AND (posting_rule_standing.company IS NULL OR c.company_id=posting_rule_standing.company)",
       "replacement": "         AND (posting_rule_standing.company IS NULL OR posting_rule_standing.company IS NOT NULL)",
-      "test": { "files": ["test/postgres/live-change-posting.test.ts"] },
+      "test": {
+        "files": ["test/postgres/live-change-posting.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/live-change-posting.test.ts",
@@ -68,12 +121,65 @@
       "file": "packages/customization/src/live-kept.ts",
       "original": "      if (names(from, made)) for (const id of to) made.add(id);",
       "replacement": "      if (false && names(from, made)) for (const id of to) made.add(id);",
-      "test": { "files": ["test/unit/live-read-s1.test.ts"] },
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/live-read-s1.test.ts",
           "name": "a calculation that an issued or posted paper takes an amount from stays",
           "expected": "a formula between the two hid the calculation"
+        }
+      ]
+    },
+    {
+      "name": "posted-then-leaves",
+      "claim": "While no rule of the type is there, no step takes a posted record out of its stage without a reversal in the books.",
+      "file": "packages/postgres-provider/src/posting-rule-then.ts",
+      "original": "  return (!then || then.rules.some(posts)) && !rules.some(posts);",
+      "replacement": "  return (!then || then.rules.some(posts)) && rules.some(posts) && false;",
+      "test": {
+        "files": ["test/postgres/posting-rule-then.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a release without the rule",
+          "expected": "a step back that books nothing was let through"
+        }
+      ]
+    },
+    {
+      "name": "posted-then-link",
+      "claim": "A link that a posted amount was worked out through does not change on its own page either.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    throw linkSetRefusal('unchanged', relation.relationId);\n  await refuseWhatWasPosted(client, request, storage, entity, input, prior);",
+      "replacement": "    throw linkSetRefusal('unchanged', relation.relationId);",
+      "test": {
+        "files": ["test/postgres/posting-rule-then.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a calculation that ended",
+          "expected": "the worker behind a posted cost changed after the calculation ended"
+        }
+      ]
+    },
+    {
+      "name": "posted-then-moved",
+      "claim": "A line does not leave a posted record for another one by the action that moves lines.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    ? { relationId: move.relationId, target: move.to }",
+      "replacement": "    ? input.linkSet",
+      "test": {
+        "files": ["test/postgres/posting-rule-then.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a release without the rule",
+          "expected": "a line left the record that was posted with it"
         }
       ]
     }
