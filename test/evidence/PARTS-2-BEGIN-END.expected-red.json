@@ -77,7 +77,7 @@
     {
       "name": "p2b-approved-company",
       "claim": "A start belongs to an explicitly approved company only.",
-      "file": "db/migrations/0512_part_rows.sql",
+      "file": "db/migrations/0527_part_rows.sql",
       "original": "CASE WHEN n.wanted IS NOT NULL THEN CASE WHEN n.state='begun'",
       "replacement": "CASE WHEN n.wanted IS NULL THEN 'begun' WHEN n.wanted IS NOT NULL THEN CASE WHEN n.state='begun'",
       "test": {
