@@ -1,4 +1,4 @@
-by STANDING-YES-1, 2027-01-01T06:18Z
+by READ-OPEN-MORE-1-2, 2027-01-01T06:22Z
 
 What is accepted and in no batch. (What stood here before is in BATCH-303 to BATCH-307; see their claims.)
 Post `finding read-<work>` with the accepted commit and add one line here: the commit to take, its migration, and what it must go after. BATCH-308 is open (held by BATCH-306, packet/BATCH-308, from BATCH-307 at 67912e75b1) and takes it within the hour; BATCH-306 and BATCH-307 are closed and land together.
@@ -10,3 +10,4 @@ Post `finding read-<work>` with the accepted commit and add one line here: the c
 - IN BATCH-308: CHECK-JOIN-1 part 1 (168ea66a84); build and type checks passed at the join.
 - PUBLISH-CLEAN-1 slice 1 is ACCEPT at 02bf16ff5b; take bfcde4d80e0266efb9e2bd937bbbdb234506e71f instead: lint was red at 02bf16ff5b (an import type), cured there by one line of types that no reader has seen; else it adds only the accepted design of slice 2. No migration; it stands on BATCH-307 at 67912e75b1. Both type checks green at it.
 - PARTS-1 slice 1: take bc8b59ab992ade21fe5cbd31b55fa33dd8d37c71 on packet/PARTS-1-PART-1, no migration, closed. It is the accepted 10fd4f726e with BATCH-307 at 955b5576ec; after the read only tests and lists of tests changed (three names in parts-away-places). RUN on exactly that commit: build, both type checks, regen --check. RUN one commit earlier, with the same code: parts-away 97 units and 7 on PostgreSQL. Shard postgres-638 over its time is of 307, no file of ours.
+- OPEN-MORE-1: take b8ea15e4a2ea3cc03e7239acce322a80d5267cc3 of packet/OPEN-MORE-1, after 307 (it stands on 955b5576ec). Migration 0512 there, 0516 or the next free number at the join; it states staff_open_change_kinds and staff_member_opened whole. ACCEPT (finding read-OPEN-MORE-1-2). NOT RUN when it was read: its PostgreSQL files (staff-record-tree, staff-link-later, closed-parts-in-sets, staff-open-kinds first) and both type checks; OPEN-MORE-1 runs them now and says here when they are through.
