@@ -259,7 +259,7 @@ test(
                 assert.equal(await w.entriesOf(at), 5);
                 for (const day of days) await owed(at, day);
                 // Money of today goes on an old bill now: 120.50 less 15.50.
-                await w.paper(at, PAYMENT, ash, '15.50', { day: FIRST });
+                await w.paper(at, PAYMENT, ash, '15.5', { day: FIRST });
                 assert.deepEqual(await w.all(at, 'receivable'), {
                   papers: 10_500,
                   account: 10_500,
