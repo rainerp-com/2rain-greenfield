@@ -5672,7 +5672,10 @@ export class PostgresCustomizationService {
 
   /** GATE-1: what in the set-up does not fit, of a recorded change or, with none,
    * of the live design. It warns, and stops nothing. */
-  async setupFindings(patchId: string | null, actor?: TrustedRequestContext) {
+  async setupFindings(
+    patchId: string | null,
+    actor?: TrustedRequestContext,
+  ): ReturnType<SetupFindings> {
     const context = await this.#context(actor);
     if (patchId !== null && !/^[0-9a-f-]{36}$/u.test(patchId)) return null;
     this.#findings ??= setupFindingsOf(this.connection.runtimePool);
