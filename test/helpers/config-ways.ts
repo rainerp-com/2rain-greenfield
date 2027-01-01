@@ -12,7 +12,7 @@ import type { WayStep } from '../../packages/canonical-model/src/config-walk.js'
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { hireBase, type Row } from './company-rule-fixture.js';
-import type { ConfigDriver, ConfigWorld } from './config-world.js';
+import type { ConfigDriver, ConfigWorld, Run } from './config-world.js';
 
 type Values = Record<string, ImmutableJsonValue>;
 
@@ -21,6 +21,13 @@ export async function pressWay(
   at: ConfigWorld,
   driver: ConfigDriver,
   way: readonly WayStep[],
+  /** What an act of an engine takes that stands in no box of its record; nothing:
+   * it is pressed like any other. */
+  beside?: (
+    step: WayStep,
+    recordId: string,
+    who: Run,
+  ) => Promise<string | undefined>,
 ): Promise<string | null> {
   // Two types may be called the same, such as the lines of two papers.
   const records = new Map<string, string>();
@@ -37,6 +44,8 @@ export async function pressWay(
     const who = at.people.get(by)!;
     const values: Values = {};
     for (const [id, value] of Object.entries(step.values)) {
+      // Of the act alone, and in no box of the record: `beside` gives it.
+      if (id.includes(' ')) continue;
       const given = driver.value(id, value === true ? undefined : value);
       if (given !== undefined) values[id] = given;
     }
@@ -65,6 +74,8 @@ export async function pressWay(
         );
       }
       const recordId = records.get(key(entityId, record))!;
+      const apart = await beside?.(step, recordId, who);
+      if (apart !== undefined) return apart;
       const [link] = Object.entries(links);
       if (link)
         return driver.setLink(
