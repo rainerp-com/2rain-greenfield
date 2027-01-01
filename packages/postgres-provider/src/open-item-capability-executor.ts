@@ -1367,13 +1367,29 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             const ends = isOpenItemIssueApply(binding)
               ? binding.apply
               : binding;
-            const targets = await stored(
-              this.#storage.item(ends.target),
-              applications.map((line) => line.target),
+            // The source has one stored owner. Count each requested target
+            // once in that company. A namesake elsewhere neither satisfies
+            // a missing target nor makes this company's own bill ambiguous.
+            const target = this.#storage.item(ends.target);
+            const { rows: targets } = await client.query<{ owned: number }>(
+              `SELECT count(*) FILTER (WHERE ${target.company}=$4)::int AS owned
+                 FROM ${target.table}
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+                  AND archived_at IS NULL
+                GROUP BY record_id`,
+              [
+                request.context.tenantId,
+                request.context.environmentId,
+                applications.map((line) => line.target),
+                owner[0]!,
+              ],
             );
-            if (targets.length !== applications.length)
+            if (
+              targets.length !== applications.length ||
+              targets.some(({ owned }) => owned > 1)
+            )
               return refused('openItem.recordMissing');
-            if (targets.some((value) => value !== owner[0]))
+            if (targets.some(({ owned }) => owned !== 1))
               return refused('openItem.companyMismatch');
           }
           if (isOpenItemTargetIssue(binding) && sourceEnd) {
