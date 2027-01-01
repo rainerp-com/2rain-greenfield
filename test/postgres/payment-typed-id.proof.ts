@@ -102,11 +102,15 @@ test(
               undone,
               before.map((row) => ({ ...row, revision: row.revision + 2 })),
             );
-            await w.press(
-              `${PAYMENT}_action_void`,
-              await w.onRecord(PAYMENT, payment, {
-                reason: 'Returned payment',
-              }),
+            await assert.doesNotReject(
+              async () =>
+                w.press(
+                  `${PAYMENT}_action_void`,
+                  await w.onRecord(PAYMENT, payment, {
+                    reason: 'Returned payment',
+                  }),
+                ),
+              'a bill with the same ID stopped the void of the payment',
             );
             assert.deepEqual(
               await billed(),
