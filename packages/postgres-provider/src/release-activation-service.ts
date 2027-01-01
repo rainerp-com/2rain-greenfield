@@ -738,6 +738,12 @@ export class PostgresReleaseActivationService {
         // cycle forms and the pointer is the last non-business lock.
         await lockApproverAccount(client, context, record.approving_human_id);
         const epoch = await lockAuthorityEpoch(client, context.tenantId);
+        // PARTS-2: before the pointer the gate with one queue (0519), or people who
+        // press without a pause keep a swap out. It orders and protects nothing: a
+        // swap that did not get it in time goes on to the pointer as before.
+        await client.query(
+          'SELECT north_star_internal.version_gate_alone(2000)',
+        );
         const locked = await lockPointerForReconciliation(client, context);
         // BATCH-250C fix round 2 (review D3): the record was read before this
         // lock. The staff worker's settle holds the pointer while it expires a
