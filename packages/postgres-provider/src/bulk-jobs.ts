@@ -96,6 +96,7 @@ import {
 } from './record-writer-transaction.js';
 import { storageOf } from './release-payload.js';
 import { OlderFillRuns } from './older-fill-run.js';
+import type { FillApproval } from './older-fill-store.js';
 import {
   countOlderFill,
   NoFillPerson,
@@ -536,6 +537,7 @@ export class BulkJobs {
       view: RequestRuntimeView,
       companyId: string,
     ) => Promise<readonly AiLimit[]>,
+    fillApproval?: FillApproval,
   ) {
     this.olderFill = new OlderFillRuns(
       pool,
@@ -544,6 +546,7 @@ export class BulkJobs {
       mediation,
       snapshot,
       mayGoTogether,
+      fillApproval,
     );
   }
 

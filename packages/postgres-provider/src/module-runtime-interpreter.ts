@@ -16459,8 +16459,8 @@ function companyScopedTargetColumn(
 
 /**
  * Hold the ownership row through policy, idempotency replay and the write.
- * One query reads and locks every row with this record ID in the tenant and
- * environment; the owner is selected in code (X30 merge ruling 1.2(a)):
+ * An unpinned query locks every row with this record ID in the tenant and
+ * environment. A pin limits the lock to that company (X30 merge ruling 1.2(a)).
  *  1. a pinned company (the stored approval's company, or the digested
  *     recordCompanyId) selects that company's row only, never falling back;
  *  2. an unpinned update (otherOwners given) takes the unique live row when
@@ -16489,9 +16489,10 @@ async function readRecordCompany(
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
+        AND ($2::uuid IS NULL OR ${quoted(entity.legalEntity!.column)} = $2)
         AND ${quoted(entity.recordIdentity.column)} = $1
       ${unlocked ? '' : 'FOR NO KEY UPDATE'}`,
-    [recordId],
+    [recordId, pinnedCompany ?? null],
   );
   if (pinnedCompany != null) {
     const pinned = result.rows.filter((row) => row.owner === pinnedCompany);

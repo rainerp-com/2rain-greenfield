@@ -145,6 +145,42 @@
           "expected": "a new grant revived the earlier review"
         }
       ]
+    },
+    {
+      "name": "fill-run-stage",
+      "claim": "Only a choice identified by its own state machine can stand for a stage.",
+      "file": "packages/postgres-provider/src/older-fill-readers.ts",
+      "original": "!stages.has(field.fieldId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a choice with no machine passed as a stage"
+        }
+      ]
+    },
+    {
+      "name": "fill-run-company",
+      "claim": "An approved child edit binds the reviewed company in the ordinary input digest.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "recordCompanyId\n            ? { input: request.input, recordCompanyId }",
+      "replacement": "recordCompanyId && !edit\n            ? { input: request.input, recordCompanyId }",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "the ordinary receipt lost the selected company"
+        }
+      ]
     }
   ]
 }

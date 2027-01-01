@@ -1,8 +1,8 @@
 /**
- * CHANGE-FILL-2. A closed run for one person and one company. Review and
- * progress live only on this server. No queued work, background continuation
- * or jobs a person can find on a page. A restart requires another review.
- * Each committed edit keeps its ordinary durable receipt and history.
+ * CHANGE-FILL-2/3. A closed run for one person and one company. No queue,
+ * background continuation or jobs a person can find on a page. By default
+ * everything except business receipts lives on this server. Only an explicit
+ * confirmation with a private ticket store can be resumed on another one.
  */
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -31,6 +31,17 @@ import {
   type OlderFillPreview,
 } from './older-fill.js';
 import { readersOfOlderFill } from './older-fill-readers.js';
+import {
+  approveFill,
+  fillInput,
+  isStoredFillRefusal,
+  markFill,
+  openFill,
+  takeFill,
+  type FillApproval,
+  type FillPosition,
+  type FillStorage,
+} from './older-fill-store.js';
 import {
   commitRecordWrites,
   recordWriterRequestKey,
@@ -62,14 +73,18 @@ export interface OlderFillProgress {
 type Row = { readonly recordId: string; readonly revision: number };
 interface Review {
   readonly scope: string;
+  readonly epoch: string;
   readonly seen: OlderFillReview;
   readonly entity: FillEntity;
   job?: OlderFillJob;
+  confirming?: Promise<OlderFillJob>;
 }
 interface Run {
   readonly review: Review;
   readonly id: string;
   readonly rows: readonly Row[];
+  readonly stored?: FillStorage;
+  readonly total: number;
   busy: boolean;
   applied: number;
   skipped: number;
@@ -106,6 +121,7 @@ export class OlderFillRuns {
     private readonly plain: (
       operation: RegisteredOperationDefinition,
     ) => boolean,
+    private readonly approval?: FillApproval,
   ) {}
 
   #scan(view: RequestRuntimeView, question: OlderFill, gather: boolean) {
@@ -146,7 +162,7 @@ export class OlderFillRuns {
       );
       const { entity, readers } = selected;
       return counts.status === 'counted' && entity && readers
-        ? { counts, entity, readers, rows }
+        ? { counts, entity, readers, rows, design }
         : null;
     });
   }
@@ -178,6 +194,7 @@ export class OlderFillRuns {
     });
     this.#reviews.set(seen, {
       scope: scopeOf(view),
+      epoch: view.entryPolicyVersion,
       seen,
       entity: scan.entity,
     });
@@ -195,6 +212,11 @@ export class OlderFillRuns {
     return (
       hidden !== null &&
       !hidden.has(question.fieldId) &&
+      !review.entity.columns.some(
+        (column) =>
+          column.fieldContract.fieldKind === 'enumFieldType' &&
+          hidden.has(column.canonicalFieldId),
+      ) &&
       !review.entity.derivedStateFields.some((one) => hidden.has(one.fieldId))
     );
   }
@@ -232,7 +254,12 @@ export class OlderFillRuns {
     seen: OlderFillReview,
   ): Promise<OlderFillJob | No> {
     const review = this.#reviews.get(seen);
-    if (!review || review.scope !== scopeOf(view) || !personFilling(view))
+    if (
+      !review ||
+      review.confirming ||
+      review.scope !== scopeOf(view) ||
+      !personFilling(view)
+    )
       return unavailable;
     // Someone else cannot cancel this person's work. Once the actual
     // person loses access, a later grant requires another review.
@@ -251,7 +278,7 @@ export class OlderFillRuns {
         ))
       )
         return this.#retire(review);
-      if (!this.#reviews.has(seen)) return unavailable;
+      if (!this.#reviews.has(seen) || review.confirming) return unavailable;
       // A racing start can have finished during either read. Assignment is
       // synchronous. No second job can be made for this server-held review.
       if (review.job) return review.job;
@@ -262,6 +289,7 @@ export class OlderFillRuns {
         review,
         id: randomUUID(),
         rows: fresh.rows,
+        total: fresh.rows.length,
         busy: false,
         applied: 0,
         skipped: 0,
@@ -274,6 +302,177 @@ export class OlderFillRuns {
         error instanceof SemanticOperationPolicyDeniedError
       )
         return this.#retire(review);
+      throw error;
+    }
+  }
+
+  #restore(
+    review: Review,
+    stored: FillStorage,
+    position: FillPosition,
+  ): OlderFillJob {
+    const job: OlderFillJob = Object.freeze({ status: 'started' });
+    this.#jobs.set(job, {
+      review,
+      stored,
+      id: stored.id,
+      rows: [],
+      busy: false,
+      ...position,
+    });
+    review.job = job;
+    return job;
+  }
+
+  // Unlike the process-only start, confirmation needs a private host
+  // capable of keeping an opaque ticket through a lost COMMIT reply.
+  async confirm(
+    view: RequestRuntimeView,
+    seen: OlderFillReview,
+    keep: (ticket: Buffer) => Promise<void>,
+  ): Promise<OlderFillJob | No> {
+    const review = this.#reviews.get(seen);
+    const issuer = this.approval;
+    if (
+      !issuer ||
+      !review ||
+      !personFilling(view) ||
+      review.scope !== scopeOf(view)
+    )
+      return unavailable;
+    try {
+      const currentRights = await this.#allowed(view, review);
+      if (review.epoch !== view.entryPolicyVersion || !currentRights)
+        throw new StopFill();
+      const transaction = <T>(work: (client: PoolClient) => Promise<T>) =>
+        withTrustedRequestTransaction(
+          this.pool,
+          trustedContextForRequestRuntimeView(view),
+          async (client) => {
+            if (
+              !(await this.#hold(client, view, seen.question.company)) ||
+              !this.#reviews.has(seen)
+            )
+              throw new StopFill();
+            return work(client);
+          },
+        );
+      if (review.confirming) {
+        const job = await review.confirming;
+        const stored = this.#jobs.get(job)?.stored;
+        if (!stored) throw new StopFill();
+        await transaction((client) => takeFill(client, stored, 0));
+        return job;
+      }
+      if (review.job) return unavailable;
+      // Assign before the first await in this caller. A competing explicit
+      // confirmation rechecks the same job. It cannot issue a second grant.
+      review.confirming = (async () => {
+        const scan = await this.#scan(view, seen.question, true);
+        if (
+          !scan ||
+          scan.counts.review !== seen.counts.review ||
+          scan.rows.length !== seen.counts.eligible ||
+          !this.#reviews.has(seen) ||
+          review.job
+        )
+          throw new StopFill();
+        const approved = await approveFill(
+          issuer,
+          view,
+          seen.question,
+          scan.entity.entityId,
+          scan.readers,
+          scan.rows,
+          scan.design,
+          seen.counts.review,
+          keep,
+        );
+        await transaction((client) => approved.start(client));
+        if (!this.#reviews.has(seen)) throw new StopFill();
+        return this.#restore(review, approved.store, {
+          total: scan.rows.length,
+          applied: 0,
+          skipped: 0,
+        });
+      })();
+      return await review.confirming;
+    } catch (error) {
+      this.#retire(review);
+      if (
+        error instanceof StopFill ||
+        error instanceof NoFillPerson ||
+        isStoredFillRefusal(error) ||
+        error instanceof SemanticOperationPolicyDeniedError ||
+        isBusinessWriteFenceRefusal(error)
+      )
+        return unavailable;
+      throw error;
+    }
+  }
+
+  // A restart presents the original ticket and exact question. The fresh
+  // read proves this person may still see the whole list and answer. No
+  // scanned row can be substituted for a changed or missing approved one.
+  async resume(
+    view: RequestRuntimeView,
+    ask: OlderFill,
+    ticket: Buffer,
+  ): Promise<OlderFillJob | No> {
+    if (!this.approval || !personFilling(view)) return unavailable;
+    const saved = Buffer.from(ticket);
+    const { company, queryId, fieldId, operationId, value } = ask;
+    const question = Object.freeze({
+      company,
+      queryId,
+      fieldId,
+      operationId,
+      value,
+    });
+    try {
+      const scan = await this.#scan(view, question, true);
+      if (!scan) return unavailable;
+      const stored = openFill(
+        view,
+        question,
+        scan.entity.entityId,
+        scan.readers,
+        scan.rows,
+        saved,
+      );
+      const { position } = await withTrustedRequestTransaction(
+        this.pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) => {
+          if (!(await this.#hold(client, view, company))) throw new StopFill();
+          return takeFill(client, stored, 0);
+        },
+      );
+      if (!position) return unavailable;
+      return this.#restore(
+        {
+          scope: scopeOf(view),
+          epoch: view.entryPolicyVersion,
+          entity: scan.entity,
+          seen: {
+            status: 'reviewed',
+            question,
+            readers: scan.readers,
+            counts: scan.counts,
+          },
+        },
+        stored,
+        position,
+      );
+    } catch (error) {
+      if (
+        error instanceof StopFill ||
+        error instanceof NoFillPerson ||
+        isStoredFillRefusal(error) ||
+        error instanceof SemanticOperationPolicyDeniedError ||
+        isBusinessWriteFenceRefusal(error)
+      )
+        return unavailable;
       throw error;
     }
   }
@@ -294,7 +493,9 @@ export class OlderFillRuns {
     try {
       if (!(await this.#allowed(view, run.review))) throw new StopFill();
       const at = run.applied + run.skipped;
-      const row = run.rows[at];
+      const stored = run.stored;
+      if (stored && run.review.epoch !== view.entryPolicyVersion)
+        throw new StopFill();
       const saved = await commitRecordWrites(
         this.pool,
         trustedContextForRequestRuntimeView(view),
@@ -309,7 +510,15 @@ export class OlderFillRuns {
             !this.#jobs.has(job)
           )
             throw new StopFill();
-          if (!row) return false;
+          const taken = stored
+            ? await takeFill(client, stored, at === run.total ? 0 : at + 1)
+            : undefined;
+          if (taken?.position) return taken.position;
+          const row = taken?.row ?? run.rows[at];
+          if (!row) {
+            if (stored) throw new StopFill();
+            return false;
+          }
           const { recordId, revision } = row;
           const { entity, seen } = run.review;
           const { operationId, company, fieldId, value } = seen.question;
@@ -322,30 +531,32 @@ export class OlderFillRuns {
               recordId,
               revision,
             ))
-          )
+          ) {
+            if (stored) throw new StopFill();
             return false;
-          const result = await withRecordWriterChildRequest(view, (child) =>
-            this.operations.invoke(
-              child as never,
-              {
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                operationId,
-                input: {
-                  recordId,
-                  expectedRevision: revision,
-                  patch: { [fieldId]: value },
+          }
+          const result = await withRecordWriterChildRequest(
+            view,
+            (child) =>
+              this.operations.invoke(
+                child as never,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId,
+                  input: fillInput(row, seen.question),
+                  idempotencyKey: recordWriterRequestKey(
+                    'commit',
+                    run.id,
+                    1,
+                    at + 1,
+                    1,
+                  ),
+                  confirmationGrant: null,
                 },
-                idempotencyKey: recordWriterRequestKey(
-                  'commit',
-                  run.id,
-                  1,
-                  at + 1,
-                  1,
-                ),
-                confirmationGrant: null,
-              },
-              this.mediation.issueInvocation(child as never, 'UI', company),
-            ),
+                this.mediation.issueInvocation(child as never, 'UI', company),
+              ),
+            'each',
+            { company, operationId, recordId },
           );
           if (
             result.outcome !== 'succeeded' ||
@@ -356,16 +567,20 @@ export class OlderFillRuns {
             result.readBack.values[fieldId] !== value
           )
             throw new StopFill();
+          if (stored)
+            return markFill(client, stored, at + 1, result.trust.invocationId);
           return true;
         },
       );
-      if (row) {
+      if (typeof saved === 'object') {
+        run.applied = saved.applied;
+        run.skipped = saved.skipped;
+      } else if (run.rows[at]) {
         if (saved) run.applied++;
         else run.skipped++;
       }
       return {
-        status:
-          run.applied + run.skipped === run.rows.length ? 'done' : 'working',
+        status: run.applied + run.skipped === run.total ? 'done' : 'working',
         applied: run.applied,
         skipped: run.skipped,
       };
@@ -374,6 +589,7 @@ export class OlderFillRuns {
       if (
         error instanceof NoFillPerson ||
         error instanceof StopFill ||
+        isStoredFillRefusal(error) ||
         error instanceof SemanticOperationPolicyDeniedError ||
         isBusinessWriteFenceRefusal(error)
       )

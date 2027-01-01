@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import pg from 'pg';
 
 import { trustedContext } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { restoredRightsProblem } from '../../packages/postgres-provider/src/live-change-rights.js';
@@ -40,6 +41,9 @@ test(
         tenantSlug,
         reviewLiveRights: true,
       });
+      const runtime = new URL(databaseUrl);
+      runtime.username = 'north_star_runtime';
+      const pool = new pg.Pool({ connectionString: runtime.href });
       try {
         const existing = await admin.query<{
           tenant_id: string;
@@ -79,7 +83,7 @@ test(
           principalId,
         });
         const canGive = () =>
-          withTrustedRequestTransaction(admin, person, (client) =>
+          withTrustedRequestTransaction(pool, person, (client) =>
             restoredRightsProblem(client, person, {
               sentence: 'The desk would gain a right.',
               grants: [read, create].map((permission) => ({
@@ -154,6 +158,7 @@ test(
           [read, create].toSorted(),
         );
       } finally {
+        await pool.end();
         await close();
       }
     }),

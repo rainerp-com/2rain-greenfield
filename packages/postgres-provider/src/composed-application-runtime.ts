@@ -209,6 +209,7 @@ import { workerLogDetail } from './worker-log-detail.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import { AgentLimitsOfPerson, deedReceipt } from './agent-limits.js';
 import { BulkJobs } from './bulk-jobs.js';
+import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import { AgentRunsOfPerson } from './agent-run-store.js';
 import type { WorkflowScope } from './workflow-consumer.js';
 import {
@@ -995,6 +996,7 @@ export async function createComposedApplicationRuntime(
               trustedContextForRequestRuntimeView(view),
               companyId,
             ).list(),
+          postgresConfirmationGrantStore(runtimePool, approvalPool),
         )
       : null;
     // UPGRADE-REPAIR-1: behind the open door, and no longer than it is open.

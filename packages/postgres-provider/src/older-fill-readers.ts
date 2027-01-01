@@ -55,12 +55,29 @@ export function readersOfOlderFill(
   const { entityId } = entity;
   const ids = new Set([entityId]);
   const stages = new Set(entity.derivedStateFields.map((one) => one.fieldId));
+  // From v5 the compiler stores a stage as an ordinary enum column.
+  // Its own active machine identifies it in the verified definition.
+  for (const machine of rows(definition.stateMachines)) {
+    const state = machine.stateField;
+    if (
+      machine.kind === 'stateMachineDefinition' &&
+      machine.lifecycle === 'active' &&
+      target(machine.entity) === entityId &&
+      object(state) &&
+      state.kind === 'derivedStateField' &&
+      state.valueKind === 'stateId' &&
+      typeof state.fieldId === 'string'
+    )
+      stages.add(state.fieldId);
+  }
   for (const field of rows(definition.fields)) {
     if (target(field.entity) !== entityId) continue;
     if (
       typeof field.fieldId !== 'string' ||
       !object(field.fieldType) ||
-      (!stages.has(field.fieldId) && field.fieldType.kind !== 'textFieldType')
+      (field.fieldType.kind !== 'textFieldType' &&
+        (field.fieldType.kind !== 'enumFieldType' ||
+          !stages.has(field.fieldId)))
     )
       return null;
     ids.add(field.fieldId);
