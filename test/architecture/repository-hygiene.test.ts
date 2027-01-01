@@ -707,6 +707,7 @@ const suiteDefinitions = [
       'test/unit/send-step.test.ts',
       'test/unit/settled-plan.test.ts',
       'test/unit/setup-check.test.ts',
+      'test/unit/setup-findings.test.ts',
       'test/unit/several-units-forms.test.ts',
       'test/unit/several-units-twice.test.ts',
       'test/unit/several-units.test.ts',

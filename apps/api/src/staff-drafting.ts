@@ -15,6 +15,7 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 import type { StaffCustomizeSource } from './staff-customize.js';
+import { SETUP_CHECK_TOLD } from './staff-setup-check.js';
 import type { readStaffRelease } from './staff-publisher.js';
 
 /** The drafting methods the ERP listener composes (STAFF-DRAFTS-1). */
@@ -115,7 +116,11 @@ export async function openStaffDraftingService(
    * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): false leaves changes
    * that add storage out of Send for review (`STAFF_ERP_DRAFTING=no-storage`).
    */
-  options: { readonly storageReviews?: boolean } = {},
+  options: {
+    readonly storageReviews?: boolean;
+    /** GATE-1: whether signed-in people read what does not fit in a set-up. */
+    readonly setupCheck?: boolean;
+  } = {},
 ): Promise<{
   drafting: StaffDrafting;
   /** SIGNIN-PAGE-1: what the signed-in Customize page reads and drafts by. */
@@ -202,6 +207,11 @@ export async function openStaffDraftingService(
         targets: (...args) => service.targets(...args),
         today: (...args) => service.today(...args),
         staffOpenedKinds: (...args) => service.staffOpenedKinds(...args),
+        // It waits in no queue of ours: nothing is compiled for it.
+        ...((options.setupCheck ?? SETUP_CHECK_TOLD) && {
+          setupFindings: (...args: Parameters<typeof service.setupFindings>) =>
+            service.setupFindings(...args),
+        }),
         reviewChange: (...args) =>
           compile<Awaited<ReturnType<StaffCustomizeSource['reviewChange']>>>(
             () => service.reviewChange(...args),
