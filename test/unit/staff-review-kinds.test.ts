@@ -109,11 +109,18 @@ test('one act behind a button opens by its name, the same in SQL, and nothing el
         : { kind: 'changeSet', patches: members }) as CustomizationPatch,
       openedKinds(names),
     );
-  // OPEN-FOUR-1: each of the four by its own name, and by no other's.
+  // OPEN-FOUR-1: each of the six by its own name, and by no other's.
   assert.deepEqual(
     [...STAFF_ACTS_OPENABLE],
-    ['setCalendar', 'fitIn', 'bookNewTimes', 'planDay'],
-    'another act: has the owner said yes to it by name?',
+    [
+      'setCalendar',
+      'fitIn',
+      'bookNewTimes',
+      'planDay',
+      'addStock',
+      'takeOffStock',
+    ],
+    'another act: who said yes to it by name?',
   );
   for (const act of STAFF_ACTS_OPENABLE) {
     const name = [act];
@@ -126,6 +133,7 @@ test('one act behind a button opens by its name, the same in SQL, and nothing el
     );
     for (const other of [
       button('addAiLimit'),
+      button('countLine'),
       ...STAFF_ACTS_OPENABLE.filter((one) => one !== act).map((one) =>
         button(one),
       ),

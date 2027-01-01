@@ -1,3 +1,4 @@
+import { STOCK_SETTINGS_LINKS } from './stock-tracking-settings.js';
 import {
   EVERY_FILE,
   filesTakenHere,
@@ -5596,7 +5597,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (data.fieldPreview.page
           ? '<a href="/?customize">All your changes</a> · '
           : '') +
-        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
+        '<a href="/?customize=activation">Go-live settings</a> · ' +
+        STOCK_SETTINGS_LINKS +
+        '</p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped

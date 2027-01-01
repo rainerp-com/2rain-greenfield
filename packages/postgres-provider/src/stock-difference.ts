@@ -41,7 +41,7 @@ import { getOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { stockInBooks } from './record-merge-carry.js';
 import { reservedFor, reservedForWords } from './reserved-unit-refusal.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import { withinPress } from './record-writer-transaction.js';
 import { LEDGER_STOCK_SETUP_CAPABILITY_ID } from './stock-setup-review.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 
@@ -157,7 +157,7 @@ const inBooks = (
   request: Pick<TaskStepPreviewRequest, 'context'>,
   company: string,
 ) =>
-  withTrustedRequestTransaction(context.pool, request.context, (client) =>
+  withinPress(context.pool, request.context, (client) =>
     withModuleRuntimeRole(client, () => stockInBooks(client, company)),
   );
 export const companyKeepsStockInBooks = inBooks;
@@ -188,19 +188,16 @@ export async function firstStockWords(
     )
   )
     return null;
-  return withTrustedRequestTransaction(
-    context.pool,
-    request.context,
-    (client) =>
-      withModuleRuntimeRole(client, async () => {
-        if (await stockInBooks(client, company)) return null;
-        const { rows } = await client.query<{ moved: boolean }>(
-          `SELECT EXISTS (SELECT FROM north_star_module.${escapeIdentifier(movement.physicalTableName)}
+  return withinPress(context.pool, request.context, (client) =>
+    withModuleRuntimeRole(client, async () => {
+      if (await stockInBooks(client, company)) return null;
+      const { rows } = await client.query<{ moved: boolean }>(
+        `SELECT EXISTS (SELECT FROM north_star_module.${escapeIdentifier(movement.physicalTableName)}
              WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)) AS moved`,
-          [request.context.tenantId, request.context.environmentId, company],
-        );
-        return rows[0]!.moved ? null : FIRST_STOCK;
-      }),
+        [request.context.tenantId, request.context.environmentId, company],
+      );
+      return rows[0]!.moved ? null : FIRST_STOCK;
+    }),
   );
 }
 
@@ -213,7 +210,7 @@ export const stockOpeningAt = (
   company: string,
   source: string | null,
 ): Promise<string | null> =>
-  withTrustedRequestTransaction(
+  withinPress(
     context.pool,
     request.context,
     async (client) =>
@@ -413,7 +410,7 @@ export async function previewDifference(
     stated: Readonly<Record<string, StatedStockCost>>,
     lines = document.lines,
   ) =>
-    withTrustedRequestTransaction(
+    withinPress(
       context.pool,
       request.context,
       async (client) =>
@@ -540,7 +537,7 @@ export async function previewDifference(
   const less = different.some((l) => l.quantity.startsWith('-'));
   const more = different.some((l) => !l.quantity.startsWith('-'));
   const countedZone = document.countedAt
-    ? await withTrustedRequestTransaction(
+    ? await withinPress(
         context.pool,
         request.context,
         async (client) =>
@@ -685,7 +682,7 @@ export function stockDifferenceRead(
   async function booking(
     ...[view, company, entityId, recordId]: Page
   ): Promise<readonly string[]> {
-    const booked = await withTrustedRequestTransaction(
+    const booked = await withinPress(
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) =>

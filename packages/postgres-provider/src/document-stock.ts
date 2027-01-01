@@ -333,7 +333,7 @@ export function landed(
     : image;
 }
 /** The one status whose stock is offered; every other one holds it back. */
-const OFFERED_STATUS = 'location_status_usable';
+export const OFFERED_STATUS = 'location_status_usable';
 /** Goods that come back to another place must not be offered from there. */
 export async function requireHeldBackPlace(
   client: PoolClient,

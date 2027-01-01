@@ -187,6 +187,7 @@ It prints what it opened, the database login that did it, and everything that is
 | Word | What it opens | Whose yes, and when |
 |---|---|---|
 | `setCalendar` | The button "Set the time zone and the start of the day", for an owner of the business alone | the owner, 31 December 2026 |
+| `addStock`, `takeOffStock` | The buttons "Add" and "Take off" on a page the company chooses: whoever may post stock already corrects it with a number | the desk, for the owner, 31 December 2026 |
 | `moreFiles` | Files of Word, Excel, text and CSV; up to 100 MB a file and 2 GiB a company. Only where the server has that room: see `staff file-room` | the owner, 31 December 2026 |
 | `declareEnginePart` | An owner adds our ready parts to a page and takes them off: Books, Bank, Stock in the books, Fixed assets, Income and costs over time, Between own companies, with the buttons they had on that day. A seventh part, and a part that got a new button since, stay closed by themselves | the owner, 31 December 2026 |
 | `declareMenu` | An owner arranges the menu: groups, their names and order, and which lists and pages have no link. No right changes: whoever may open a list still opens and finds it, and nobody can take the way back to Customize off | the desk, 31 December 2026, by the owner's word of that day |

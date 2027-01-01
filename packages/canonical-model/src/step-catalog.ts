@@ -266,6 +266,8 @@ export type StepEngineKind =
   | 'costsBack'
   | 'becomeEquipment'
   | 'backToStock'
+  | 'addStock'
+  | 'takeOffStock'
   | 'draftNoBillYet'
   | 'answerNoBillYet'
   | 'sayNoBillYet'
@@ -1803,6 +1805,124 @@ const unitsInStock = (index: DesignIndex): readonly StepOffer[] => {
     operationIds: [operationId, ...moves.operationIds],
   }));
 };
+/**
+ * STOCK-ADD-1: goods are put in or taken off by hand. Every ask is a must, and
+ * is drawn only while it has more than one possible answer: its engine closes
+ * the others and fills them in (`stock-correct-step.ts`). The button says which
+ * way, so no sign, and no "from" or "to", is asked.
+ */
+const correctsStock = (
+  kind: 'addStock' | 'takeOffStock',
+  label: string,
+  does: string,
+  undo: StepKind,
+): StepCatalogEntry =>
+  engine(kind, ['record', 'figures'], {
+    notAStep: 'a person says how many',
+    onlyByYes: 'posts',
+    also: ['movesStock'],
+    button: {
+      version: 1,
+      on: 'record',
+      label,
+      does: `${does} It asks for the number, and for nothing that has one possible answer: the one place, the unit of the product and today are filled in. The rights, the closed days and the rules of the company are those of an ordinary stock document, which it makes and posts.`,
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'item',
+          label: 'Product',
+          type: 'record',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'number',
+          label: 'Lot or serial number',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 80,
+          after: 'item',
+        },
+        {
+          id: 'quantity',
+          label: 'How many',
+          type: 'quantity',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'place',
+          label: 'Place',
+          type: 'record',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'reason',
+          label: 'Reason',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          written: true,
+        },
+        {
+          id: 'happened',
+          label: 'What happened',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 500,
+        },
+        {
+          id: 'cost',
+          label: 'What one costs',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 40,
+        },
+      ],
+      anywhere: true,
+      offered: {
+        byDesign: (index) => {
+          const { operationIds } = makesMoves(index) ?? {};
+          return operationIds
+            ? index
+                .part('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds,
+                }))
+            : [];
+        },
+      },
+      company: { ask: 'company' },
+      reads: [
+        'which product, where, and how many are there now and then',
+        'what it books, where the company keeps its stock in the books',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You do not have the right to correct the stock of this company.',
+        changed:
+          'Something changed since you looked. Look again, then confirm. Nothing was changed.',
+        refused: 'This cannot be done as it stands. Nothing was changed.',
+      },
+      again: 'A second press of the same form changes nothing.',
+      undo: { entry: undo },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  });
 const EQUIPMENT_REFUSALS = {
   ...BUTTON_REFUSALS,
   notAllowed:
@@ -7464,6 +7584,18 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  addStock: correctsStock(
+    'addStock',
+    'Add',
+    'It puts goods into stock.',
+    'takeOffStock',
+  ),
+  takeOffStock: correctsStock(
+    'takeOffStock',
+    'Take off',
+    'It takes goods off the stock.',
+    'addStock',
+  ),
   // WEAR-1: another way of wear, for one asset or for what is new on an account.
   chooseWear: engine('chooseWear', ['record', 'figures'], {
     notAStep: 'a person reads what each month becomes',

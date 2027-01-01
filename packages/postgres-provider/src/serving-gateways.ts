@@ -186,6 +186,7 @@ import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
 import { ownEquipmentEngines } from './own-equipment-step.js';
+import { stockCorrectEngines } from './stock-correct-step.js';
 import { ownCompanyBillEngines } from './own-company-bill-step.js';
 import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
 import { mergeDuplicateEngine } from './record-merge-action.js';
@@ -1653,6 +1654,7 @@ export function composeServingGateways(
     }),
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownEquipmentEngines(stockActs),
+    ...stockCorrectEngines({ ...stockActs, operationGateway, receipts }),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
     ...noBillYetEngines({
       ...acting,

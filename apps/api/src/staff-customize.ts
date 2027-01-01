@@ -117,7 +117,8 @@ export interface OpenReviewKinds {
  * kind may be a member of a set here, but for the two presses this page has that
  * make several changes of one kind: every part whose buttons a page has
  * (PART-OPEN-1), and the ticked buttons of acts that were opened by their own
- * names (OPEN-FOUR-1: “Fit in” on two types of work). A staff role stays with its own form, which counts who would lose
+ * names (OPEN-FOUR-1: “Fit in” on two types of work; STOCK-REASON-1: one
+ * button on several pages). A staff role stays with its own form, which counts who would lose
  * something.
  */
 export function openReviewKinds(

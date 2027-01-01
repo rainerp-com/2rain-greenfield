@@ -802,6 +802,20 @@ export function mayJoinRecordWrite(
   );
 }
 
+/**
+ * STOCK-ADD-1: a transaction of an engine's own, which inside a press that is
+ * under way is a part of that press instead: it then reads what the press has
+ * written and nobody else can see yet. Outside one nothing differs.
+ */
+export const withinPress = <T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  run: (client: PoolClient) => Promise<T>,
+): Promise<T> =>
+  insideRecordWrite()
+    ? withRecordRead(pool, context, run)
+    : withTrustedRequestTransaction(pool, context, run);
+
 export type RecordWriterMode = 'commit' | 'rehearsal';
 
 /** Each (job revision, row, step) is stable across retries in one mode. A
