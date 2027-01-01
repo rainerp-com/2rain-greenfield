@@ -502,9 +502,9 @@ input::placeholder,textarea::placeholder{color:var(--muted)}
 .form-empty-intent>label{margin-top:4px}
 .form-field__required::after{content:" *" / ""}
 /* STAR-1: whatever page asks: a box that has to be filled in is marked, where its
-   words carry no mark of their own. The box itself says it aloud. */
-label:has(>:is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea)[required]):not(:has(.form-field__required),.editor-create__fields *){position:relative}
-label:has(>:is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea)[required]):not(:has(.form-field__required),.editor-create__fields *)::after{content:"*" / "";position:absolute;inset-block-start:0;inset-inline-end:-.65em}
+   words carry no mark of their own. The box itself says it aloud. The mark
+   stands where the words begin, and lifts nothing above what is beside it. */
+label:has(>:is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea)[required]):not(:has(.form-field__required),.editor-create__fields *)::before{content:"*" / "";position:absolute;margin-inline-start:-.65em;pointer-events:none}
 .form-legend{margin:12px 0 0;color:var(--muted);font-size:var(--t-small)}
 .form-field__hint{margin:0;color:var(--muted);font-size:var(--t-small)}
 .form-fill{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
