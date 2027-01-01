@@ -9,7 +9,7 @@
  * One install, self-contained subtests: each creates its own records.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
 
 import { escapeIdentifier, type Pool } from 'pg';
@@ -21,6 +21,8 @@ import {
   type OpenItemOperationBinding,
 } from '../../packages/canonical-model/src/index.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { draftTimeEntries } from '../../packages/customization/src/time-clock.js';
+import { TIME_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/time-clock.js';
 import type { PostgresCapabilityOperationExecutorContext } from '../../packages/postgres-provider/src/capability-operation-executor-factory.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
@@ -61,6 +63,7 @@ import {
   note,
   noteValidation,
   openItemApplication,
+  openItemCustomized,
   REFUSED_NOTE_NAME,
   openItemAuthored,
   receipt,
@@ -98,13 +101,19 @@ test(
           capabilityOperationExecutorFactories: [
             INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
             RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+            TIME_CAPABILITY_EXECUTOR_FACTORY,
             ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
           ],
           // Slice 3: the role is declared by the Customize members (the same
           // compiled release as the hand-declared role; unit-proved), with a
           // fee-note validation rule beside it.
           compiledApplication: openItemApplication({
-            customize: [noteValidation],
+            customize: [
+              noteValidation,
+              ...draftTimeEntries(openItemCustomized().authored as never, {
+                entityId: APPLICATION,
+              }),
+            ],
           }),
           databaseUrl,
           inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
@@ -1347,6 +1356,138 @@ async function run(
         [issued.total, issued.balance, issued.state],
         ['10.00', '10.00', 'open'],
       );
+    },
+  );
+
+  await t.test(
+    'taking a payment off a paper waits only for clocks on those lines in that company',
+    async () => {
+      const settings = await pool.query(
+        'SELECT 1 FROM platform.currency_setups WHERE tenant_id=$1 AND environment_id=$2',
+        [tenant, environment],
+      );
+      assert.equal(settings.rowCount, 0, 'exercise the home-currency return');
+      const target = await issuedNote('100.00');
+      const payment = await issuedReceipt('50.00');
+      const busy = randomUUID();
+      const free = randomUUID();
+      for (const [applicationId, amount] of [
+        [busy, '30.00'],
+        [free, '20.00'],
+      ] as const)
+        assert.equal(
+          await applyLines('receipt', payment, [
+            { applicationId, target, amount },
+          ]),
+          'succeeded',
+        );
+      // Clock-in asks for the signed-in person's current worker link.
+      const principal = await runtime.entry.run(
+        MANAGER,
+        async (view) => view.principalId,
+      );
+      const worker = randomUUID();
+      assert.equal(
+        await outcome(
+          world.invoke('party_create', {
+            recordId: worker,
+            values: {
+              [`${NS}field.party_name`]: 'Payment clerk',
+              [`${NS}field.party_number`]: `W-${worker.slice(0, 8)}`,
+            },
+            relations: {},
+          }),
+        ),
+        'succeeded',
+      );
+      assert.equal(
+        await outcome(
+          world.invoke('party_role_create', {
+            recordId: randomUUID(),
+            values: {
+              [`${NS}field.party_role_kind`]: `${NS}option.worker`,
+              [`${NS}field.party_role_status`]: `${NS}option.active`,
+            },
+            relations: { [`${NS}relation.party_role_party`]: worker },
+          }),
+        ),
+        'succeeded',
+      );
+      await pool.query(
+        `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+         VALUES($1,$2,$3,$4,'Payment clerk','attended','active') ON CONFLICT DO NOTHING`,
+        [tenant, environment, principal, randomBytes(32)],
+      );
+      await pool.query(
+        `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
+         VALUES($1,$2,$3,$4,$5,$3)`,
+        [tenant, environment, principal, `${NS}entity.party`, worker],
+      );
+      const clock = await world.invoke('custom_receipt_application_clock_in', {
+        recordId: busy,
+      });
+      assert.equal(clock.outcome, 'succeeded', JSON.stringify(clock));
+      const { entryId } = clock.capabilityResult as { entryId: string };
+      assert.ok(entryId);
+      assert.match(
+        await unapply('receipt', payment, [free, busy]),
+        /merge\.runningClock/u,
+        'the running clock let a payment line be archived',
+      );
+      assert.equal((await stored('receipt', payment)).applied, '50.00');
+      assert.equal((await stored('fee_note', target)).applied, '50.00');
+      assert.equal(await appliedSum(APPLICATION_TARGET, target), '50.00');
+
+      // The same UUID on a different type is not this payment line.
+      const otherType = await draftCredit(['10.00']);
+      assert.equal(await issueCredit(otherType, '10.00'), 'succeeded');
+      assert.equal(
+        await applyLines('credit_note', otherType, [
+          { applicationId: busy, target, amount: '10.00' },
+        ]),
+        'succeeded',
+      );
+      assert.equal(
+        await unapply('credit_note', otherType, [busy]),
+        'succeeded',
+      );
+
+      // The primary key also permits this ID in a second company. Keep both
+      // real lines and their clocks distinct, including the archive itself.
+      const elsewhere = await draftNote(['15.00'], { company: companyB });
+      assert.equal(await issueNote(elsewhere, '15.00'), 'succeeded');
+      const foreign = await draftReceipt('15.00', { company: companyB });
+      assert.equal(await issueReceipt(foreign, '15.00'), 'succeeded');
+      assert.equal(
+        await applyLines('receipt', foreign, [
+          { applicationId: busy, target: elsewhere, amount: '15.00' },
+        ]),
+        'succeeded',
+      );
+      assert.equal(
+        await unapply('receipt', foreign, [busy]),
+        'succeeded',
+        'another company was mistaken for the clocked payment line',
+      );
+      assert.equal((await stored('receipt', foreign)).applied, '0.00');
+      assert.equal(await unapply('receipt', payment, [free]), 'succeeded');
+      assert.equal(await appliedSum(APPLICATION_TARGET, target), '30.00');
+      assert.match(
+        await unapply('receipt', payment, [busy]),
+        /merge\.runningClock/u,
+      );
+      assert.equal(
+        await outcome(
+          world.invoke('custom_receipt_application_clock_out', {
+            recordId: busy,
+            arguments: { entryId, entryRevision: 1 },
+          }),
+        ),
+        'succeeded',
+      );
+      assert.equal(await unapply('receipt', payment, [busy]), 'succeeded');
+      assert.equal((await stored('receipt', payment)).applied, '0.00');
+      assert.equal((await stored('fee_note', target)).applied, '0.00');
     },
   );
 

@@ -24,6 +24,7 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import { isWriteOff } from '../../canonical-model/src/write-off.js';
 import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
+import { CLOCK_RUNS, clockRunsSentence } from './running-clocks.js';
 import { taxAnswers } from './tax-answers.js';
 import { billProofs, proofWords } from './tax-proofs.js';
 import {
@@ -1290,13 +1291,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       async (client) => {
         if (!joined) await client.query('SET TRANSACTION READ ONLY');
         const resolved = await withModuleRuntimeRole(client, async () => {
-          const stored = async (item: ItemStorage, ids: readonly string[]) =>
+          const stored = async (
+            item: ItemStorage,
+            ids: readonly string[],
+            company?: string,
+          ) =>
             (
               await client.query<{ company: string }>(
                 `SELECT ${item.company}::text AS company FROM ${item.table}
                   WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
-                    AND archived_at IS NULL`,
-                [request.context.tenantId, request.context.environmentId, ids],
+                    AND archived_at IS NULL${company ? ` AND ${item.company}=$4` : ''}`,
+                [
+                  request.context.tenantId,
+                  request.context.environmentId,
+                  ids,
+                  ...(company ? [company] : []),
+                ],
               )
             ).rows.map((row) => row.company);
           const owner = await stored(this.#storage.item(source), [recordId]);
@@ -1314,11 +1324,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                         ${lines.target}::text AS target
                    FROM ${lines.table}
                   WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
-                    AND archived_at IS NULL`,
+                    AND ${lines.company}=$4 AND archived_at IS NULL`,
                 [
                   request.context.tenantId,
                   request.context.environmentId,
                   unapplied,
+                  owner[0]!,
                 ],
               )
             ).rows;
@@ -1330,6 +1341,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             const companies = await stored(
               this.#storage.item(binding.target),
               targets,
+              owner[0]!,
             );
             if (companies.length !== targets.length)
               return refused('openItem.recordMissing');
@@ -2090,7 +2102,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<string | null> {
     const { scale } = binding.item;
     const sum = (ledger: OpenItemLedger) =>
-      this.#ledgerSum(client, request, ledger, recordId, scale);
+      this.#ledgerSum(
+        client,
+        request,
+        ledger,
+        recordId,
+        scale,
+        String(row[unquote(item.company)]),
+      );
     const applied = await sum(binding.ledger);
     if (applied === 0n) return null;
     // A payment or a credit is the source of its application lines.
@@ -2128,6 +2147,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     ledger: OpenItemLedger,
     recordId: string,
     scale: number,
+    company: string,
   ): Promise<bigint> {
     let sum = 0n;
     for (const entry of ledger) {
@@ -2137,8 +2157,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
            FROM north_star_module.${quote(entity.physicalTableName)}
           WHERE tenant_id=$1 AND environment_id=$2
             AND ${this.#storage.relation(entity, entry.relationId)}=$3
-            AND archived_at IS NULL`,
-        [request.context.tenantId, request.context.environmentId, recordId],
+            AND ${quote(entity.legalEntity!.column)}=$4 AND archived_at IS NULL`,
+        [
+          request.context.tenantId,
+          request.context.environmentId,
+          recordId,
+          company,
+        ],
       );
       const value = units(result.rows[0]?.sum ?? null, scale);
       if (value === null) return refused('openItem.appliedDiverged');
@@ -2254,19 +2279,32 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     item: ItemStorage,
     ledger: OpenItemLedger,
     recordId: string,
+    company: string,
   ): Promise<void> {
     const scale = item.binding.scale;
     const stored = await client.query<{ applied: string | null }>(
       `SELECT ${item.column(item.binding.appliedFieldId)}::text AS applied
          FROM ${item.table}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-      [request.context.tenantId, request.context.environmentId, recordId],
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        recordId,
+        company,
+      ],
     );
     const applied = units(stored.rows[0]?.applied ?? null, scale);
     if (
       applied === null ||
       applied !==
-        (await this.#ledgerSum(client, request, ledger, recordId, scale))
+        (await this.#ledgerSum(
+          client,
+          request,
+          ledger,
+          recordId,
+          scale,
+          company,
+        ))
     )
       return refused('openItem.appliedDiverged');
   }
@@ -5966,6 +6004,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             ? binding.sourceLedger
             : binding.targetLedger,
           update.id,
+          prepared.company,
         );
       return {
         revision: sourceRevision,
@@ -6276,6 +6315,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           binding.ledger,
           prepared.recordId,
           scale,
+          prepared.company,
         )) !== 0n
       )
         return refused('openItem.applied');
@@ -6399,8 +6439,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   ${lines.amount}::text AS amount, archived_at IS NOT NULL AS archived
              FROM ${lines.table}
             WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+              AND ${lines.company}=$4
             ORDER BY record_id${lock ? ' FOR NO KEY UPDATE' : ''}`,
-          [...scope, prepared.unapplied],
+          [...scope, prepared.unapplied, prepared.company],
         )
       ).rows;
     const taken = await withModuleRuntimeRole(client, async () => {
@@ -6435,7 +6476,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // Under the item locks: each line still live, of this source, in this
       // company, naming a target that is locked.
       const moved = new Map<string, bigint>();
-      for (const line of await read(true)) {
+      const locked = await read(true);
+      if (locked.length !== prepared.unapplied.length)
+        return refused('openItem.recordChanged');
+      for (const line of locked) {
         if (line.archived) return refused('openItem.alreadyUnapplied');
         if (line.source !== prepared.recordId)
           return refused('openItem.applicationMismatch');
@@ -6452,8 +6496,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       const archived = await client.query(
         `UPDATE ${lines.table} SET archived_at=clock_timestamp(), revision=revision+1
           WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
-            AND archived_at IS NULL`,
-        [...scope, prepared.unapplied],
+            AND ${lines.company}=$4 AND ${lines.source}=$5 AND archived_at IS NULL`,
+        [...scope, prepared.unapplied, prepared.company, prepared.recordId],
       );
       if (archived.rowCount !== prepared.unapplied.length)
         return refused('openItem.alreadyUnapplied');
@@ -6525,6 +6569,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             ? binding.sourceLedger
             : binding.targetLedger,
           id,
+          prepared.company,
         );
       return {
         revision: sourceRevision,
@@ -6536,7 +6581,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         },
       };
     });
-    await this.#settle(client, request, grant);
+    // The settlement writer checks the exact archived rows under their locks.
+    // The right to take a payment off a paper says nothing about whose time it is.
+    await this.#settle(client, request, grant).catch((error: unknown) => {
+      if (error instanceof Error && error.message === CLOCK_RUNS)
+        return refusedInWords(
+          CLOCK_RUNS,
+          clockRunsSentence(request.view, binding.application.entityId, null),
+        );
+      throw error;
+    });
     return taken;
   }
 }
