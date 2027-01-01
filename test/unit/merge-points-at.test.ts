@@ -65,8 +65,6 @@ const ASKED: Answers = {
     record_holds`),
   'what a price rule charged and can still charge: `chargesSoFar`': words(`
     billing_charge_sets billing_service_coverage`),
-  'a number given at a return belongs to that return and the original line, not to the item being merged. Both papers keep their lines':
-    words('stock_back_numbers'),
   'stock and its cost, which moves with the part: `readMergeStock`': words(`
     inventory_cost_components inventory_movement_facts`),
   'goods that went to another own company: both documents are posted, and taking them back is refused in words once the part is merged away':
@@ -93,6 +91,8 @@ const ASKED: Answers = {
 
 /** Keeps the name it had: why nothing is owed on it. */
 const HISTORY: Answers = {
+  'a number given at a return belongs to that return and the original line, not to the item being merged. Both papers keep their lines':
+    words('stock_back_numbers'),
   'earlier versions of an entry, whose head is asked': words(
     'time_entry_revisions',
   ),
