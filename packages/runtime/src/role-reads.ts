@@ -1,4 +1,5 @@
 import { namesField } from '../../canonical-model/src/item-costs.js';
+import { startingValueFields } from '../../canonical-model/src/starting-value-schema.js';
 import {
   ROLE_READS_POLICY_INPUT_KIND,
   companyRoleKey,
@@ -52,7 +53,87 @@ export function roleReadsOfView(
     : entries;
 }
 
-const extended = new WeakMap<object, readonly CompiledRoleRead[]>();
+const extended = new WeakMap<
+  object,
+  {
+    readonly sources: readonly unknown[];
+    readonly rows: readonly CompiledRoleRead[];
+  }
+>();
+
+type Field = { readonly fieldId: string };
+type FieldOwner = Field & { readonly entityId: string };
+
+/**
+ * Follow a hidden value to the record that shows each answer. A copy can
+ * lead to a formula on a linked record and a total on a third record. Each
+ * has its own readers. Never infer the type from the spelling of an ID.
+ */
+function ownersOf(
+  view: RequestRuntimeView,
+  former: readonly FieldOwner[],
+): ReadonlyMap<string, string | null> {
+  const owners = new Map<string, string | null>();
+  const note = (entityId: string | undefined, fieldId: string) => {
+    if (!entityId || !fieldId) return;
+    const before = owners.get(fieldId);
+    owners.set(
+      fieldId,
+      before === undefined || before === entityId ? entityId : null,
+    );
+  };
+  for (const field of former) note(field.entityId, field.fieldId);
+  for (const start of view.formerStarts ?? [])
+    for (const id of startingValueFields(start)) note(start.entityId, id);
+  const { query, operation, formulaRule } = view.projections;
+  const { queries = [] } = query.payload as {
+    readonly queries?: readonly {
+      readonly sourceEntityId: string;
+      readonly selections?: readonly Field[];
+      readonly rollups?: readonly Field[];
+      readonly derivedTotals?: readonly Field[];
+    }[];
+  };
+  for (const q of queries) {
+    for (const field of q.selections ?? [])
+      note(q.sourceEntityId, field.fieldId);
+    for (const field of q.rollups ?? []) note(q.sourceEntityId, field.fieldId);
+    for (const field of q.derivedTotals ?? [])
+      note(q.sourceEntityId, field.fieldId);
+  }
+  const { operations = [] } = operation.payload as {
+    readonly operations?: readonly {
+      readonly effect?: { readonly entity?: { readonly targetId?: string } };
+      readonly inputContract?: {
+        readonly fields?: readonly Field[];
+        readonly derivedFields?: readonly Field[];
+        readonly resolvedValues?: readonly Parameters<
+          typeof startingValueFields
+        >[0][];
+      };
+    }[];
+  };
+  for (const op of operations) {
+    const entityId = op.effect?.entity?.targetId;
+    for (const field of op.inputContract?.fields ?? [])
+      note(entityId, field.fieldId);
+    for (const field of op.inputContract?.derivedFields ?? [])
+      note(entityId, field.fieldId);
+    for (const rule of op.inputContract?.resolvedValues ?? [])
+      for (const id of startingValueFields(rule)) note(entityId, id);
+  }
+  const display = formulaRule?.payload as
+    | {
+        readonly calculatedFields?: readonly {
+          readonly declaration: FieldOwner;
+        }[];
+      }
+    | undefined;
+  for (const { declaration } of display?.calculatedFields ?? [])
+    note(declaration.entityId, declaration.fieldId);
+  return owners;
+}
+
 /**
  * A value that started from a hidden field under a rule of an older release
  * is still stored, with its evidence, and so is what a step or a button of one
@@ -62,14 +143,27 @@ const extended = new WeakMap<object, readonly CompiledRoleRead[]>();
 function withFormer(
   view: RequestRuntimeView,
   key: object,
-  former: readonly { readonly entityId: string }[],
+  former: readonly FieldOwner[],
   entries: readonly CompiledRoleRead[],
 ): readonly CompiledRoleRead[] {
+  // A rollback or a second release can share some earlier rows. The
+  // projection deciding who reads each answer has to match as well.
+  const sources = [
+    view.projections.query.payload,
+    view.projections.operation.payload,
+    view.projections.surface.payload,
+    view.projections.formulaRule?.payload,
+    view.formerStarts,
+    view.formerCopies,
+    view.formerUnread,
+  ];
   const before = extended.get(key);
-  if (before) return before;
+  if (before && before.sources.every((part, index) => part === sources[index]))
+    return before.rows;
   const all = new Map<string, CompiledRoleRead>(
     entries.map((one) => [`${one.roleKey} ${one.entityId}`, one]),
   );
+  let owners: ReturnType<typeof ownersOf> | undefined;
   for (const roleKey of new Set(entries.map((one) => one.roleKey))) {
     const mine = entries.filter((one) => one.roleKey === roleKey);
     const known = new Set(mine.flatMap(({ hiddenFieldIds }) => hiddenFieldIds));
@@ -85,11 +179,20 @@ function withFormer(
         new Set(mine.flatMap(({ shownFieldIds = [] }) => shownFieldIds)),
       ),
     );
-    const more = [...hidden].filter((id) => !known.has(id));
-    // What is added up from them elsewhere is judged by the type they are on.
-    for (const entityId of new Set(
-      more.length ? former.map((one) => one.entityId) : [],
-    )) {
+    const added = new Map<string, string[]>();
+    for (const fieldId of hidden) {
+      if (known.has(fieldId)) continue;
+      owners ??= ownersOf(view, former);
+      const owner = owners.get(fieldId);
+      if (!owner)
+        throw new Error(
+          'The record type of a protected field could not be verified.',
+        );
+      const ids = added.get(owner) ?? [];
+      ids.push(fieldId);
+      added.set(owner, ids);
+    }
+    for (const [entityId, more] of added) {
       const at = `${roleKey} ${entityId}`;
       const entry = all.get(at) ?? {
         roleKey,
@@ -104,7 +207,7 @@ function withFormer(
     }
   }
   const found = Object.freeze([...all.values()]);
-  extended.set(key, found);
+  extended.set(key, { sources, rows: found });
   return found;
 }
 

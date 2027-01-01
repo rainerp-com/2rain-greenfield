@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "packet": "CHANGE-VALUE-OWNERS-1",
+  "entries": [
+    {
+      "name": "change-owner-linked",
+      "claim": "Only readers of the actual target can lift its mask, even when earlier sources belong to other types.",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "for (const [entityId, more] of added) {",
+      "replacement": "for (const entityId of new Set(former.map((field) => field.entityId))) { const more = [...added.values()].flat();",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "a second reader of the linked site cannot reveal a bill made from a hidden value",
+          "expected": "reading the site alone revealed the bill"
+        },
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "earlier lookups protect their own evidence and totals on a different record type",
+          "expected": "a release with another copy hid an unrelated record type"
+        }
+      ]
+    },
+    {
+      "name": "change-owner-conflict",
+      "claim": "Conflicting ownership of a protected field refuses the read.",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "before === undefined || before === entityId ? entityId : null",
+      "replacement": "before ?? entityId",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "a different release must verify the owner of a protected value again",
+          "expected": "a conflicting release borrowed an earlier record type"
+        }
+      ]
+    },
+    {
+      "name": "change-owner-reuse",
+      "claim": "A release cannot reuse masks from another projection or different history.",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "before && before.sources.every((part, index) => part === sources[index])",
+      "replacement": "before",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "a different release must verify the owner of a protected value again",
+          "expected": "a conflicting release borrowed an earlier record type"
+        }
+      ]
+    }
+  ]
+}
