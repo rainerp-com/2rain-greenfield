@@ -1,0 +1,67 @@
+diff --git a/packages/postgres-provider/src/books-start-read.ts b/packages/postgres-provider/src/books-start-read.ts
+index c782b0da8..4d43b1120 100644
+--- a/packages/postgres-provider/src/books-start-read.ts
++++ b/packages/postgres-provider/src/books-start-read.ts
+@@ -80,7 +80,7 @@ registerEngineSourceReader({
+             : rows,
+         // The list says how many more there are; that this is not all of them is
+         // known to whoever goes by its being empty.
+-        ...(unseen > 0 && { partly: true as const }),
++        partly: unseen > 0,
+       };
+     })();
+   },
+diff --git a/packages/postgres-provider/src/engine-source-list.ts b/packages/postgres-provider/src/engine-source-list.ts
+index 1d715e329..6c6694499 100644
+--- a/packages/postgres-provider/src/engine-source-list.ts
++++ b/packages/postgres-provider/src/engine-source-list.ts
+@@ -370,6 +370,7 @@ export function createSourceListReader(options: {
+           : narrowsTo(source, asked.entityId);
+       /** The engine itself could not tell a part of it. */
+       let untold = false as boolean;
++      let whole = false;
+       let said: readonly string[] | undefined;
+       const storage = await options.storage(view.release.releaseId);
+       if ((!by && asked.entityId !== undefined) || !storage)
+@@ -464,6 +465,7 @@ export function createSourceListReader(options: {
+               throw new SourceListRefusal('SOURCE_LIST_REFUSED', relation.why);
+             }
+             said = relation.said;
++            whole = relation.kind === 'rows' && relation.partly === false;
+             untold =
+               relation.kind === 'rows' &&
+               (relation.partly === true ||
+@@ -554,7 +556,7 @@ export function createSourceListReader(options: {
+           values: { ...one.values, ...late.get(one.rowId) },
+         })),
+         more: rows.length > most,
+-        leftOut: partIds.length < source.parts.length,
++        leftOut: !whole && partIds.length < source.parts.length,
+         ...(untold && { leftOut: true }),
+         ...(said?.length && { said }),
+         ...(reaches && { reaches }),
+diff --git a/packages/postgres-provider/src/engine-source-reads.ts b/packages/postgres-provider/src/engine-source-reads.ts
+index d0d230302..a24cf9e97 100644
+--- a/packages/postgres-provider/src/engine-source-reads.ts
++++ b/packages/postgres-provider/src/engine-source-reads.ts
+@@ -116,7 +116,7 @@ interface Said {
+   readonly said?: readonly string[];
+   /** It could not tell all: a part of it goes by what is not this person's to
+    * see. That is said, never what. */
+-  readonly partly?: true;
++  readonly partly?: boolean;
+ }
+ 
+ export type EngineRelation =
+diff --git a/packages/postgres-provider/src/ready-set-run.ts b/packages/postgres-provider/src/ready-set-run.ts
+index 607af135c..7e5bc2db3 100644
+--- a/packages/postgres-provider/src/ready-set-run.ts
++++ b/packages/postgres-provider/src/ready-set-run.ts
+@@ -2134,6 +2134,7 @@ export function createReadySetGateway(options: {
+         company,
+         most: 1,
+       });
++      if (read?.beside?.length) return unless.says;
+       if (!read || read.leftOut)
+         return 'It cannot be told just now whether this may be begun here. Look again in a moment.';
+       return read.rows.length ? unless.says : null;
