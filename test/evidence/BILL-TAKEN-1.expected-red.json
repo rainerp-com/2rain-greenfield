@@ -1068,8 +1068,8 @@
       "name": "taken-credit-not-over-quantity",
       "file": "db/migrations/0543_credit_freed_company.sql",
       "claim": "A credit never takes back a greater quantity than the bill line was billed for, less what other credits took: both the review and the issue ask this one figure.",
-      "original": "      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3),",
-      "replacement": "      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3) - 1000,",
+      "original": "      s.quantity, s.amount_minor, prior.quantity, prior.amount_minor",
+      "replacement": "      s.quantity, s.amount_minor, prior.quantity - 1000, prior.amount_minor",
       "test": {
         "files": ["test/postgres/bill-taken-credits.test.ts"]
       },

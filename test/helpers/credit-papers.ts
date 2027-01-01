@@ -1,6 +1,6 @@
 /** A small released catalog for the direct SQL boundary in taken-claims.
- * Only setup writes past deferred receipt links. Every question and action
- * in the probe runs with the application's actual runtime grants. */
+ * Only setup writes past deferred receipt links. All public operations use the
+ * application's runtime grants. Admin reads check internal figures. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -41,12 +41,22 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
     stateFieldId: 'state',
     live: ['issued'],
   };
+  const otherBill = {
+    ...bill,
+    entityId: 'alt_bill',
+    lines: { ...bill.lines, entityId: 'alt_bill_line' },
+  };
+  const otherCredit = {
+    ...creditor,
+    entityId: 'alt_credit',
+    lines: { ...credit.lines, entityId: 'alt_credit_line' },
+  };
   const item = {
     ...credit,
     credits: {
       ...creditor,
       invoice: bill,
-      creditors: [creditor],
+      creditors: [creditor, otherCredit],
       quantityFieldId: 'quantity',
     },
   };
@@ -56,25 +66,45 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
       { operationId: CASH, openItem: { item: { entityId: 'cash' } } },
       { operationId: CREDIT, openItem: { issue: { item } } },
       { operationId: VOID, openItem: { item } },
+      {
+        operationId: 'northstar.app:operation.issue_alt_bill',
+        openItem: { item: otherBill },
+      },
+      {
+        operationId: 'northstar.app:operation.issue_alt_credit',
+        openItem: { item: otherCredit },
+      },
     ],
   };
   const storage = {
-    entities: ['cash', 'bill', 'bill_line', 'credit', 'credit_line'].map(
-      (entityId) => ({
-        entityId,
-        legalEntity: { column: 'legal_entity_id' },
-        physicalTableName: 'probe_' + entityId,
-        columns: ['amount', 'state', 'quantity'].map((name) => ({
-          canonicalFieldId: name,
-          physicalName: name,
-        })),
-      }),
-    ),
+    entities: [
+      'cash',
+      'bill',
+      'bill_line',
+      'credit',
+      'credit_line',
+      'alt_bill',
+      'alt_bill_line',
+      'alt_credit',
+      'alt_credit_line',
+    ].map((entityId) => ({
+      entityId,
+      legalEntity: { column: 'legal_entity_id' },
+      physicalTableName: 'probe_' + entityId,
+      columns: ['amount', 'state', 'quantity'].map((name) => ({
+        canonicalFieldId: name,
+        physicalName: name,
+      })),
+    })),
     relations: [
       ['bill_line', 'bill'],
       ['credit', 'invoice'],
       ['credit_line', 'credit'],
       ['credit_line', 'line'],
+      ['alt_bill_line', 'bill'],
+      ['alt_credit', 'invoice'],
+      ['alt_credit_line', 'credit'],
+      ['alt_credit_line', 'line'],
     ].map(([sourceEntityId, relationId]) => ({
       sourceEntityId,
       relationId,
@@ -87,7 +117,11 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
     CREATE TABLE north_star_module.probe_cash (LIKE north_star_module.probe_bill INCLUDING INDEXES);
     CREATE TABLE north_star_module.probe_bill_line (LIKE north_star_module.probe_bill INCLUDING INDEXES,bill_id uuid,amount numeric);
     CREATE TABLE north_star_module.probe_credit (LIKE north_star_module.probe_bill INCLUDING INDEXES,invoice_id uuid,state text);
-    CREATE TABLE north_star_module.probe_credit_line (LIKE north_star_module.probe_bill INCLUDING INDEXES,credit_id uuid,line_id uuid,amount numeric,quantity numeric)`);
+    CREATE TABLE north_star_module.probe_credit_line (LIKE north_star_module.probe_bill INCLUDING INDEXES,credit_id uuid,line_id uuid,amount numeric,quantity numeric);
+    CREATE TABLE north_star_module.probe_alt_bill (LIKE north_star_module.probe_bill INCLUDING INDEXES);
+    CREATE TABLE north_star_module.probe_alt_bill_line (LIKE north_star_module.probe_bill_line INCLUDING INDEXES);
+    CREATE TABLE north_star_module.probe_alt_credit (LIKE north_star_module.probe_credit INCLUDING INDEXES);
+    CREATE TABLE north_star_module.probe_alt_credit_line (LIKE north_star_module.probe_credit_line INCLUDING INDEXES)`);
   for (const [family, document] of [
     ['operation-catalog', catalog],
     ['storage-target', storage],
@@ -152,6 +186,7 @@ export async function probeCreditCompany(
   owner: string,
   other: string,
   slip: string,
+  returnHalf: () => Promise<unknown>,
 ) {
   const { tenant, environment, release, principal } = scope;
   const bill = randomUUID(),
@@ -204,7 +239,13 @@ export async function probeCreditCompany(
       earlier,
     ],
   );
-  const supply = (held: string, id: string, paper: string, claim: boolean) =>
+  const supply = (
+    held: string,
+    id: string,
+    paper: string,
+    claim: boolean,
+    slipId = slip,
+  ) =>
     client.query(
       `INSERT INTO platform.open_item_supplied_lines(tenant_id,environment_id,legal_entity_id,item_id,
       line_id,line_revision,counterparty_id,currency,supplier,supply_key,sources,invocation_id,consume_once,
@@ -219,7 +260,7 @@ export async function probeCreditCompany(
         principal,
         id,
         JSON.stringify([{ entityId: 'probe', recordId: origin, revision: 1 }]),
-        ...(claim ? [slip, origin, 1, 10000] : [null, null, null, null]),
+        ...(claim ? [slipId, origin, 1, 10000] : [null, null, null, null]),
       ],
     );
   await supply(owner, line, bill, true);
@@ -287,6 +328,108 @@ export async function probeCreditCompany(
         ).rows,
     );
   assert.deepEqual(await due(), [], 'another company’s amount freed the bill');
+
+  // Another credit type in this company has the same header ID and a
+  // different line ID. It already took back half of the one billed unit.
+  const siblingLine = randomUUID();
+  await client.query('SAVEPOINT sibling');
+  await client.query(
+    "INSERT INTO north_star_module.probe_alt_credit VALUES ($1,$2,$3,$4,NULL,$5,'issued')",
+    [tenant, environment, owner, credit, bill],
+  );
+  await client.query(
+    'INSERT INTO north_star_module.probe_alt_credit_line VALUES ($1,$2,$3,$4,NULL,$5,$6,40,0.5)',
+    [tenant, environment, owner, siblingLine, credit, line],
+  );
+  await client.query(
+    `INSERT INTO platform.open_item_credited_claims(tenant_id,environment_id,legal_entity_id,credit_id,
+    credit_line_id,line_id,quantity,amount_minor,beside) VALUES ($1,$2,$3,$4,$5,$6,0.5,4000,ARRAY[$6::uuid])`,
+    [tenant, environment, owner, credit, siblingLine, line],
+  );
+  assert.deepEqual(
+    await due(),
+    [{ line_id: line, earlier: '40' }],
+    'the other credit type lost its 40',
+  );
+  const typedIssue = await paperGrant(
+    client,
+    scope,
+    CREDIT,
+    credit,
+    true,
+    line,
+  );
+  await client.query('SAVEPOINT too_much');
+  await assert.rejects(
+    mark(typedIssue, credit, []),
+    /openItemPost.creditOverQuantity: 0\.5 1/u,
+    'the same unit was credited by two types',
+  );
+  await client.query('ROLLBACK TO SAVEPOINT too_much');
+  await client.query(
+    'UPDATE north_star_module.probe_credit_line SET quantity=0.5 WHERE record_id=$1',
+    [ownCreditLine],
+  );
+  await mark(typedIssue, credit, []);
+  const otherClaim = await client.query(
+    'SELECT 1 FROM platform.open_item_credited_claims WHERE credit_line_id=$1',
+    [otherCreditLine],
+  );
+  assert.equal(
+    otherClaim.rowCount,
+    0,
+    'an issue claimed the other company’s quantity',
+  );
+  // Verify both prior figures used to rebuild the posting plan after the
+  // current claim was inserted. This read is private to the database owner.
+  const figures = await client.query<{ qty: string; minor: string }>(
+    `SELECT trim_scale(c.earlier)::text AS qty,c.earlier_minor::text AS minor
+      FROM north_star_internal.open_item_note_of($1,$2) n
+      CROSS JOIN LATERAL north_star_internal.open_item_credit_claims(n.note,n.storage,$3,$4) c`,
+    [release, CREDIT, credit, owner],
+  );
+  assert.deepEqual(
+    figures.rows,
+    [{ qty: '0.5', minor: '4000' }],
+    'posting lost the other type or counted itself',
+  );
+  await returnHalf();
+  await supply(owner, randomUUID(), randomUUID(), true, randomUUID());
+  const typedVoid = await paperGrant(client, scope, VOID, credit, false);
+  await assert.doesNotReject(
+    mark(typedVoid, credit, null),
+    'void forgot a half unit already credited by the other type',
+  );
+  const stillClaimed = await client.query<{ credit_line_id: string }>(
+    'SELECT credit_line_id FROM platform.open_item_credited_claims WHERE line_id=$1 AND released_at IS NULL',
+    [line],
+  );
+  assert.deepEqual(
+    stillClaimed.rows,
+    [{ credit_line_id: siblingLine }],
+    'void took away a different credit type',
+  );
+  await client.query('ROLLBACK TO SAVEPOINT sibling');
+
+  const twinBill = async (paper: string, child: string) => {
+    await client.query(
+      'INSERT INTO north_star_module.probe_alt_bill VALUES ($1,$2,$3,$4,NULL)',
+      [tenant, environment, owner, paper],
+    );
+    await client.query(
+      'INSERT INTO north_star_module.probe_alt_bill_line VALUES ($1,$2,$3,$4,NULL,$5,100)',
+      [tenant, environment, owner, child, paper],
+    );
+  };
+  await client.query('SAVEPOINT ambiguous_billed_pair');
+  await twinBill(bill, line);
+  const ambiguous = await paperGrant(client, scope, CREDIT, credit, true, line);
+  await assert.rejects(
+    mark(ambiguous, credit, []),
+    /openItem.lineSourceChanged/u,
+    'a credit claimed an ambiguous bill line',
+  );
+  await client.query('ROLLBACK TO SAVEPOINT ambiguous_billed_pair');
   await client.query(
     'UPDATE north_star_module.probe_credit_line SET amount=100 WHERE record_id=$1',
     [ownCreditLine],
@@ -426,15 +569,32 @@ export async function probeCreditCompany(
     "UPDATE north_star_module.probe_credit SET state='void' WHERE record_id=$1 AND legal_entity_id=$2",
     [credit, owner],
   );
-  const restoring = asRuntime(
-    async () =>
-      (
-        await client.query<{ n: number }>(
-          'SELECT platform.open_item_credit_take_back($1,$2) AS n',
-          [voided, credit],
-        )
-      ).rows,
+  const restore = () =>
+    asRuntime(
+      async () =>
+        (
+          await client.query<{ n: number }>(
+            'SELECT platform.open_item_credit_take_back($1,$2) AS n',
+            [voided, credit],
+          )
+        ).rows,
+    );
+  // The old type is archived, but the exact same pair is live on a
+  // second type. The preview and the write must both leave it alone.
+  await client.query('SAVEPOINT live_replacement');
+  await twinBill(later, replacement);
+  assert.deepEqual(
+    await since(owner),
+    [{ line_id: replacement, gone: false }],
+    'a live replacement of another type disappeared',
   );
+  await assert.rejects(
+    restore(),
+    /openItem.creditVoidBilledAgain/u,
+    'a void released a live replacement of another type',
+  );
+  await client.query('ROLLBACK TO SAVEPOINT live_replacement');
+  const restoring = restore();
   await assert.doesNotReject(
     restoring,
     'a foreign free mark stopped the approved restoration',

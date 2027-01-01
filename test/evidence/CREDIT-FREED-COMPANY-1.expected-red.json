@@ -126,7 +126,7 @@
       "claim": "Voiding the credit releases only its own quantity claim.",
       "file": "db/migrations/0543_credit_freed_company.sql",
       "original": "UPDATE platform.open_item_credited_claims c SET released_at = clock_timestamp()\n      WHERE note ? 'credits' AND (c.tenant_id, c.environment_id, c.legal_entity_id, c.credit_id) = (tenant, environment, held, item)\n          AND c.credit_line_id = ANY(owned) AND c.released_at IS NULL;",
-      "replacement": "UPDATE platform.open_item_credited_claims c SET released_at = clock_timestamp()\n      WHERE (c.tenant_id, c.environment_id, c.credit_id) = (tenant, environment, item) AND c.released_at IS NULL;",
+      "replacement": "UPDATE platform.open_item_credited_claims c SET released_at = clock_timestamp()\n      WHERE (c.tenant_id, c.environment_id, c.credit_id) = (tenant, environment, item) AND (c.legal_entity_id<>held OR c.credit_line_id=ANY(owned)) AND c.released_at IS NULL;",
       "test": {
         "files": ["test/postgres/taken-claims.test.ts"]
       },
@@ -152,6 +152,108 @@
           "file": "test/postgres/taken-claims.test.ts",
           "name": "the bill, its credit and the next draft stay in their company",
           "expected": "a foreign free mark stopped the approved restoration"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-sibling",
+      "claim": "Another type has already credited half a unit. One more unit cannot be credited on this line.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "coalesce(sum(p.quantity) FILTER (WHERE p.credit_id=credit),0)",
+      "replacement": "0",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "the same unit was credited by two types"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-minor",
+      "claim": "Posting keeps the amount of the other credit type and excludes the current credit’s own amount.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "coalesce(sum(p.amount_minor),0)::bigint",
+      "replacement": "coalesce(sum(p.amount_minor) FILTER (WHERE p.credit_id<>credit),0)::bigint",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "posting lost the other type or counted itself"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-void-sibling",
+      "claim": "The half unit credited on another type still counts when deciding whether a void can proceed.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "s.quantity - (SELECT prior.quantity FROM north_star_internal.open_item_credited_before(\n            s.line_id,item,held,owned) prior) > o.quantity_out",
+      "replacement": "s.quantity - north_star_internal.open_item_credited(s.line_id,item) > o.quantity_out",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "void forgot a half unit already credited by the other type"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-void-claim",
+      "claim": "A void releases no quantity claimed under a different type in the same company.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "UPDATE platform.open_item_credited_claims c SET released_at = clock_timestamp()\n      WHERE note ? 'credits' AND (c.tenant_id, c.environment_id, c.legal_entity_id, c.credit_id) = (tenant, environment, held, item)\n          AND c.credit_line_id = ANY(owned) AND c.released_at IS NULL;",
+      "replacement": "UPDATE platform.open_item_credited_claims c SET released_at = clock_timestamp()\n      WHERE note ? 'credits' AND (c.tenant_id, c.environment_id, c.legal_entity_id, c.credit_id) = (tenant, environment, held, item)\n          AND c.released_at IS NULL;",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "void took away a different credit type"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-typed-bill",
+      "claim": "The quantity writer refuses an ambiguous bill and line pair, even if invoked without the earlier review.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "PERFORM north_star_internal.open_item_credit_named(note,storage,item,held,g.release_id);",
+      "replacement": "PERFORM 1;",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a credit claimed an ambiguous bill line"
+        }
+      ]
+    },
+    {
+      "name": "freed-company-replacement",
+      "claim": "An archived pair and a live replacement of a different type still count as billed.",
+      "file": "db/migrations/0543_credit_freed_company.sql",
+      "original": "IF gone AND north_star_internal.open_item_other_lines(",
+      "replacement": "IF false AND north_star_internal.open_item_other_lines(",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a live replacement of another type disappeared"
         }
       ]
     }
