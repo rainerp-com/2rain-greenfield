@@ -14,10 +14,10 @@ import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediat
 import type { ModelAdapter } from '../../packages/operations-agent/src/model.js';
 import { RunTalk } from '../../packages/operations-agent/src/run-talk.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { BUSINESS_CALENDAR } from '../agent/agent-world.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
 import { assistantOf } from '../helpers/books-hands-world.js';
 import {
+  BOOKS_CALENDAR,
   firstOf,
   NS,
   withMonthlyBooks,
@@ -459,7 +459,7 @@ test(
                 workerPool,
                 cookies: ['northstar-demo-actor=manager'],
                 immediateEdits: firstPartyImmediateEdits(),
-                businessCalendar: BUSINESS_CALENDAR,
+                businessCalendar: BOOKS_CALENDAR,
                 model: () => Promise.resolve(takesBack),
                 pollMilliseconds: 20,
               });
