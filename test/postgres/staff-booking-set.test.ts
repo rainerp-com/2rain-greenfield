@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 200 s)
+// postgres-suite: postgres-911 (estimate 200 s)
 /**
  * BOOKING-SET-FORM-1, in the real sign-in and by forms alone: an owner lets one
  * record book another, for a type nothing booked before, makes the set of what
@@ -18,7 +18,6 @@ import { releaseOf } from '../helpers/clocks-fixture.js';
 import { pressOnPage } from '../helpers/engine-press.js';
 import {
   bookedSet,
-  datesFollow,
   FLIM,
   link,
   NORP,
@@ -42,6 +41,7 @@ import {
   signedInOwnerOf,
 } from '../helpers/staff-engine-part.js';
 import {
+  asServed,
   customizeForm,
   optionsOf,
   pageOf,
@@ -64,20 +64,16 @@ const [STOP, TRIP, THING, WHO] = [
 const DRAFTED = /data-customize-result="drafted"/u;
 const KIND = 'declareBookingSet';
 
-/** What goes out and who goes along; one thing is booked, and no set is there. */
+/** What goes out and who goes along, with a work plan; nothing is booked yet. */
 const initial = () => {
   const shipped = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
-  const [type, things, , quax] = bookedSet;
   const authored: Row = {
     ...placed(shipped, [
       ...placeTypes(MADE_UP),
-      type,
-      things,
-      quax,
-      datesFollow(QUAX),
-      placePlan(MADE_UP, { books: [`${link('Quax')} ${QUAX}`] }),
+      bookedSet[0],
+      placePlan(MADE_UP),
     ]),
     package: shipped.package,
   };
@@ -109,14 +105,27 @@ test(
           'addCalendarResourceRowsRevision',
         );
 
-        // 1. One record may book another, made bookable in the same press.
-        await publish({
-          kind: 'declareBookingSlot',
-          bookOwner: FLIM,
-          bookResource: `${N}entity.${WHO}`,
-          roleLabel: 'Norp',
-          lateDays: '0',
-        });
+        // 1. One record may book another, made bookable in the same press; and
+        // the work plan says which link names what is booked.
+        for (const [roleLabel, type] of [
+          ['Quax', THING],
+          ['Norp', WHO],
+        ] as const)
+          await publish({
+            kind: 'declareBookingSlot',
+            bookOwner: FLIM,
+            bookResource: `${N}entity.${type}`,
+            roleLabel,
+            lateDays: '0',
+          });
+        const plan = await customizeForm(
+          who.visit,
+          'declarePlacePlan',
+          /^Zorbs, gone to by its “Goes with”/u,
+        );
+        const books = `books:${link('Quax')} ${QUAX}`;
+        assert.ok(plan.html.includes(`name="${books}"`), pageSays(plan.html));
+        await publish({ ...asServed(plan.html), [books]: 'yes' });
 
         // 2. The set, by its form: as many places as there are roles.
         const form = await customizeForm(who.visit, KIND, /^Flims: /u);

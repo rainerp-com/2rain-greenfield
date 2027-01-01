@@ -101,6 +101,36 @@ test('ticked buttons of acts that were opened go in one set, and with nothing el
     assert.equal(may(act('fitIn'), other), false, JSON.stringify(other));
 });
 
+// BOOKING-SET-FORM-1: a new set of bookings comes with the calendar that shows it.
+test('a new set of bookings goes with its calendar where both are open, and says no more', () => {
+  const calendar = { kind: 'addCalendarResourceRowsRevision' };
+  const booked = (choices: object = {}) => ({
+    kind: 'declareBookingSet',
+    choices,
+  });
+  const may = (words: string[], ...patches: unknown[]) =>
+    changeIsOpen(
+      { kind: 'changeSet', patches } as unknown as CustomizationPatch,
+      openReviewKinds(new Set(words)),
+      'byPerson',
+    );
+  const both = [calendar.kind, 'declareBookingSet', 'bookNewTimes'];
+  assert.equal(may(both, calendar, booked()), true);
+  for (const word of both.slice(0, 2))
+    assert.equal(
+      may(
+        both.filter((one) => one !== word),
+        calendar,
+        booked(),
+      ),
+      false,
+      `open without ${word}`,
+    );
+  // That its times change is said alone, and nothing else goes along.
+  assert.equal(may(both, calendar, booked({ times: true })), false);
+  assert.equal(may([...both, 'addField'], calendar, booked(), field), false);
+});
+
 // PART-OPEN-1: "Keep these buttons" adds every part a page has, in one set.
 test('a set of parts of engines is open once that kind is, and with nothing else in it', () => {
   const part = (more: object = {}) => ({

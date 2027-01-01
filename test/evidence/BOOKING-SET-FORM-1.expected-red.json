@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "BOOKING-SET-FORM-1",
+  "entries": [
+    {
+      "name": "bsf1-only-the-roles-that-were-offered",
+      "claim": "A new set of bookings made by its form holds the roles this person was offered and no other one that a hand-made request names.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "roles.length < 2 || roles.some((slotId) => !offered.includes(slotId))",
+      "replacement": "roles.length < 2 || !offered",
+      "test": {
+        "files": ["test/unit/booking-set-times-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-set-times-customize.test.ts",
+          "name": "a new set is made by its form, with the calendar that shows it",
+          "expected": "listed roles"
+        }
+      ]
+    },
+    {
+      "name": "bsf1-times-are-said-alone",
+      "claim": "In the real sign-in a change that makes a set of bookings with its calendar cannot also say that its times may be changed.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(change.kind === 'changeSet' || !isSetOfTrips(member, opened))",
+      "replacement": "!isSetOfTrips(member, opened)",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "a new set of bookings goes with its calendar where both are open, and says no more",
+          "expected": "true !== false"
+        }
+      ]
+    }
+  ]
+}
