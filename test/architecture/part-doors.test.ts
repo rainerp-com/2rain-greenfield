@@ -197,6 +197,11 @@ test('the ways in say what is being done, and every writer asks', () => {
     ['request-context.ts', 'settleParts'],
   ] as const)
     assert.match(code(`${P}/${path}`), new RegExp(`await ${asked}\\(`, 'u'));
+  // Trials share the request transaction. Only execution on a trial release
+  // can suspend the press check and it still runs on the trial's own records.
+  const trial = code(`${P}/release-verification-service.ts`);
+  assert.match(trial, /withTrustedRequestTransaction\(/u);
+  assert.match(trial, /tryingOut\(\(\) => run\(executor, view\)\)/u);
   // Nobody takes the fence past the one function that asks.
   assert.deepEqual(having(/hold_business_write_fence/u), [
     `${P}/write-fence.ts`,
@@ -300,10 +305,22 @@ test('the register refuses a width while an act goes through a door that does no
 });
 
 test('no part of ours has a width yet, so nothing is asked of anybody', () => {
-  assert.deepEqual(
-    sources.filter((path) =>
-      /width: '(?:company|item)'\s*[,}]/u.test(code(path)),
-    ),
-    [],
+  // A setting can ask for a choice in each company. Count each such
+  // declaration by its setting, even when two occur in the same file.
+  // A part with a width, including one added in these files, fails the test.
+  const found = sources.flatMap((path) =>
+    [
+      ...code(path).matchAll(
+        /\bwidth:\s*['"](company|item)['"]\s*[,}](?:\s*setting:\s*(\w+))?/gu,
+      ),
+    ].map(([, width, setting]) => [path, width, setting]),
   );
+  const where = 'packages/canonical-model/src/config-blocks-';
+  assert.deepEqual(found.sort(), [
+    [`${where}books.ts`, 'company', 'BOOKS_SETTING'],
+    [`${where}goods.ts`, 'company', 'NUMBERS_SETTING'],
+    [`${where}goods.ts`, 'company', 'STOCK_SETTING'],
+    [`${where}papers.ts`, 'company', 'BOOKS_SETTING'],
+    [`${where}papers.ts`, 'company', 'CURRENCY_SETTING'],
+  ]);
 });
