@@ -525,6 +525,24 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
         const [line] = await w.linesOf(`${BILL}_lines`, draft);
         const [back] = await w.linesOf(`${CREDIT}_lines`, note);
         const id = line!.recordId;
+        const sources = (type: string) =>
+          w.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              w.app.runtime.unbilledLines.sources(view, w.company, {
+                entityId: entity(type),
+                recordId: draft,
+              }),
+          );
+        assert.ok(
+          (await sources(BILL)).records.length,
+          'the matching bill lost its sources',
+        );
+        assert.deepEqual(
+          (await sources(CREDIT)).records,
+          [],
+          'a second type showed the sources of the bill',
+        );
         await withBillingTwins(
           w,
           [

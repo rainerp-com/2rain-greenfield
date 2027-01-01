@@ -66,6 +66,7 @@ import {
   firstStageOf,
   liveStagesIn,
 } from './first-stage.js';
+import { suppliedBills } from './docgen-open-drafts.js';
 import { billKeyPrefix } from './docgen-bill.js';
 import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
@@ -190,6 +191,7 @@ async function hasTypedLine(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   lines: { readonly entityId: string; readonly relationId: string },
+  company: string,
   invoiceId: string,
   supplied: readonly string[],
 ): Promise<boolean> {
@@ -198,14 +200,16 @@ async function hasTypedLine(
     (x) =>
       x.relationId === lines.relationId && x.sourceEntityId === lines.entityId,
   );
-  if (!entity || !parent) throw new Error('The release has no such lines');
+  if (!entity?.legalEntity || !parent)
+    throw new Error('The release has no such lines');
+  const owner = identifier(entity.legalEntity.column);
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ typed: boolean }>(
       `SELECT EXISTS (SELECT FROM ${fulfillmentTable(entity)}
          WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
            AND ${identifier(parent.relationColumn.physicalName)}=$3
-           AND record_id<>ALL($4::uuid[])) AS typed`,
-      [view.tenantId, view.environmentId, invoiceId, [...supplied]],
+           AND record_id<>ALL($4::uuid[]) AND ${owner}=$5) AS typed`,
+      [view.tenantId, view.environmentId, invoiceId, [...supplied], company],
     ),
   );
   return rows[0]!.typed;
@@ -246,7 +250,7 @@ async function billedNow(
        FROM items i
       CROSS JOIN LATERAL platform.open_item_supplied_of(i.item_id) o
       CROSS JOIN LATERAL platform.open_item_supplied_fences(i.item_id) f
-      WHERE f.line_id = o.line_id AND NOT o.released
+      WHERE f.line_id = o.line_id AND NOT o.released AND o.legal_entity_id=$2
         AND o.line_id IN (SELECT line_id FROM mine)
       ORDER BY 2, 1`,
     [
@@ -1573,7 +1577,10 @@ export function unbilledLinesRead(
           if (
             [...now.values()].some(
               (line) =>
-                line.documentDraft && !line.documentArchived && !line.archived,
+                line.company === company &&
+                line.documentDraft &&
+                !line.documentArchived &&
+                !line.archived,
             )
           )
             found.push(operationId);
@@ -1690,14 +1697,33 @@ export function unbilledLinesRead(
                   o.counterparty_id::text, o.currency
              FROM platform.open_item_supplied_of($1) o
              JOIN platform.open_item_supplied_fences($1) f USING (line_id)
-            WHERE NOT o.released`,
-          [invoice.recordId],
+            WHERE NOT o.released AND o.legal_entity_id=$2`,
+          [invoice.recordId, company],
         );
-        if (!rows.length)
-          return { records: [], typed: false, readdressed: false };
-        const item = invoiceTypes(view).find(
+        const types = invoiceTypes(view);
+        const item = types.find(
           (issue) => issue.item.entityId === invoice.entityId,
         )?.item;
+        if (!rows.length || !item)
+          return { records: [], typed: false, readdressed: false };
+        // Earlier claims did not store their document type. A matching ID
+        // on another kind of bill must not show that bill's sources here.
+        const bills = await withModuleRuntimeRole(client, () =>
+          suppliedBills(
+            client,
+            storage,
+            types,
+            company,
+            rows.map(({ line_id }) => line_id),
+          ),
+        );
+        if (
+          rows.some(
+            ({ line_id }) =>
+              bills.get(line_id)?.binding.item.entityId !== invoice.entityId,
+          )
+        )
+          return { records: [], typed: false, readdressed: false };
         const changed = new Set(
           (refused ? await asDrafted(client, view, storage, company, rows) : [])
             .filter((row) => !row.on)
@@ -1709,12 +1735,13 @@ export function unbilledLinesRead(
         >();
         for (const row of rows) {
           const { entityId, recordId } = billedFrom(row);
-          const of = records.get(recordId) ?? {
+          const key = `${entityId} ${recordId}`;
+          const of = records.get(key) ?? {
             entityId,
             recordId,
             lines: new Map<string, SuppliedHold | null>(),
           };
-          records.set(recordId, of);
+          records.set(key, of);
           of.lines.set(row.line_id, row.hold);
         }
         const clocks = parsePinnedOperationCatalog(
@@ -1782,6 +1809,7 @@ export function unbilledLinesRead(
                     client,
                     view,
                     storage,
+                    company,
                     entityId,
                     [recordId],
                     [stageField],
@@ -1800,6 +1828,7 @@ export function unbilledLinesRead(
                   client,
                   view,
                   storage,
+                  company,
                   item.entityId,
                   [invoice.recordId],
                   [item.counterpartyRelationId, item.currencyFieldId],
@@ -1815,6 +1844,7 @@ export function unbilledLinesRead(
               view,
               storage,
               item.lines,
+              company,
               invoice.recordId,
               rows.map((row) => row.line_id),
             )),
