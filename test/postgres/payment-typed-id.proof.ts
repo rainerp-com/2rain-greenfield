@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import { BILL, HELD, JOB, PAYMENT } from '../helpers/money-asks-design.js';
 import { withMoneyWorld } from '../helpers/money-asks-world.js';
 import { field } from '../helpers/proof-names.js';
@@ -41,10 +42,25 @@ test(
             };
             const first = await bill('8');
             const other = await bill('7');
+            // The payment predates the work. Only the bill earns its revenue.
+            const paid = '2024-02-01';
+            const billed = async () =>
+              (
+                await w.pool.query<{ line: string }>(
+                  `SELECT s.line_id AS line FROM platform.open_item_supplied_lines s
+                   WHERE s.legal_entity_id=$1 AND s.item_id=$2
+                     AND s.issued_at IS NOT NULL AND s.released_at IS NULL
+                     AND s.earned_through > $3::date`,
+                  [COMPANY, first, paid],
+                )
+              ).rows;
+            const work = await billed();
+            assert.equal(work.length, 1);
             const receiving = w.receive(
               '20',
               w.customer,
               same ? first : undefined,
+              paid,
             );
             await assert.doesNotReject(
               receiving,
@@ -86,6 +102,18 @@ test(
               undone,
               before.map((row) => ({ ...row, revision: row.revision + 2 })),
             );
+            await w.press(
+              `${PAYMENT}_action_void`,
+              await w.onRecord(PAYMENT, payment, {
+                reason: 'Returned payment',
+              }),
+            );
+            assert.deepEqual(
+              await billed(),
+              work,
+              'voiding the payment released the billed work',
+            );
+            assert.deepEqual(await figures(BILL, first), undone[1]);
             return { before, after, undone };
           };
           const normal = await onTwo(false);
