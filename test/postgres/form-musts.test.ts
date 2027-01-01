@@ -242,8 +242,15 @@ test(
                 body: sent,
                 redirect: 'manual',
               });
-              t.diagnostic(
-                `its form, with another name: ${String(saved.status)} ${picture(await saved.text()).slice(0, 400)} sent ${[...sent.keys()].join()}`,
+              assert.equal(saved.status, 200);
+              const after = (await world.read(
+                'custom_oil_order',
+                order,
+              )) as unknown as { values: Record<string, unknown> };
+              assert.equal(
+                after.values[at('field', 'oil_order_name')],
+                'Third',
+                picture(await saved.text()),
               );
             },
           );
