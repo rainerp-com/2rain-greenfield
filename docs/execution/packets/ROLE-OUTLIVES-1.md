@@ -1,6 +1,6 @@
 # ROLE-OUTLIVES-1: the role of a workflow that was taken off is seen, used by nobody, and taken away
 
-Status: DRAFT (STOPPED on 1 January 2027, handed over; not read by anybody)
+Status: BUILT (not read yet)
 CI tier: pull request
 Branch `packet/ROLE-OUTLIVES-1` from `packet/BATCH-307` at 67912e75b1. Critical: who may do what, one migration. From should 1 and 2 of `reviews/PROGRAMS-ROLE-1-1.md`.
 
@@ -17,6 +17,8 @@ Branch `packet/ROLE-OUTLIVES-1` from `packet/BATCH-307` at 67912e75b1. Critical:
 - **A role that waited for its passkey when the workflow went is dropped**, so that nobody signs it for another one.
 - **One that rests keeps its role**, and is on the list now too ("This workflow rests, and keeps its role"). So is one that something starts now that takes no role (a clock, an email, a file): its role stood there unseen as well.
 
+- **Who takes away a role that nothing works with reads that on the page to sign**, and not that the workflow stops: where it was taken off, and where a clock, an email or a file starts it now and it runs on.
+- The review of a workflow says that a later version keeps the role, and that one left behind counts for nothing.
 - **The list stays after the last workflow is taken off.** The source "Clocks" was there only while a design had a workflow; now also while a company has a list over it. Without one, Customize offers it as before.
 
 ## Decided
@@ -24,20 +26,15 @@ Branch `packet/ROLE-OUTLIVES-1` from `packet/BATCH-307` at 67912e75b1. Critical:
 - **Changed in place, also into something quite different, it keeps its role**, as today: the page of the yes says that a later version works with the same role. The line is whether a version went live without it.
 - **The robot keeps the role until an owner takes it away**, as the handoff asks; the go-live takes no right by itself. It is held back by the question that the worker asks before every step.
 - **While the old role is there, a program under that ID that needs no right stands still too.** Safe, and its row says what to do.
+- `workflow_role_terms` takes the release pointer first, as the go-live does, so that the two never wait for each other in a ring.
 - The go-live asks the design and not `workflow_definitions`: one that rests has no row there.
 
-## Checked (Node 22.24.0, PostgreSQL 16 in the sandbox)
-Done, on BATCH-307 at b8caa12979 (the cures of a34ccc2432 were merged after these runs, except where it says so):
-- Green: `role-outlives` (5 steps), `programs-role` (11), `programs-role-shared` (6), `pnpm build`, eslint on the touched files, `regen-shared --check`. With the cures: the types of the rest, the naming check.
-- Each control was put in by hand, once, and was red: `counts-for-no-other` (steps 3, 4), `shared-only-by-the-mark` (steps 3, 4), `shared-no-act` ("the mark opens no act", 'ALLOW' !== 'DENY'), `nothing-beyond-the-approver` (`programs-role`: "it adds nothing to who approved the live version"; `-shared`: "nor what whoever approved it may not read").
-- `is-listed` was red with its OLDER text, in steps 1, 2, 3, 5. The text now in the manifest is narrower and was not run; its two `kills` are expected, not seen.
-
-Not done:
-- `kills` is still empty for `nothing-beyond-the-approver` and `shared-no-act`; fill in what stands above. `expected-red.mjs` itself ran on none of the five.
-- The PostgreSQL types were not shown: out of memory at 5 GB, and stopped in the second run at 8 GB.
-- Ten unit files that name these sources were cut off by a time limit of mine: no result. Not run: the other unit suites, architecture, `programs-signed`, the clock tests, `standing-authority`, `books-hands-walk`, and everything again with the cures in.
-- `check-records.sh` cannot run in this clone (no old history).
-- No independent read, and not offered to BATCH-308.
+## Checked (Node 22.24.0, PostgreSQL 16 in the sandbox)- At 849cb8134, on BATCH-307 at 955b5576ec: `pnpm build` and both type checks, eslint, the naming check, `regen-shared --check`. Both schema snapshots were written again from all 512 migrations.
+- `role-outlives` (6 steps, one of them by clicking in Chromium and signed with a passkey), `programs-role`, `programs-role-shared`.
+- Neighbours: `programs-signed`, `workflow-clock`, `staff-step-back`, `standing-authority`, `erasing-columns`, `books-hands-walk`, `program-door`, `program-apps-signed`, `staff-workflow-decision`. Fourteen unit files and `design-writes` that name these sources, `workflow-flow`, `workflow-host`: 406 tests.
+- **Six controls, each run by `expected-red.mjs`, red for its reason and green again**: three of this work, and the three that should 2 missed (the approver, the mark, the act).
+- Ten architecture files. Red in them and not of it: four that need the real Docker (`docker ps failed`).
+- **Not run:** the whole suites; `check-records.sh` (this clone has no old history).
 
 ## For the joiner
 - **The migration is 0512 here, because numbers have to follow each other; 0512 to 0514 are kept for STANDING-YES-1, so it becomes 0515 or later.** It goes after 0510. It changes `workflow_roles_fixed`, `workflow_role_put` and `workflow_role_terms` in place and states `workflow_role_gone` and `workflow_role_standing` whole, all five of 0510 and of nobody else.
