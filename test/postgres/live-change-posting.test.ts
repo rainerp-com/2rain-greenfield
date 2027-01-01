@@ -15,8 +15,11 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
+  basePatches,
+  deposit,
   endedTotalPatches,
   endedTotalRule,
+  forfeitMember,
 } from '../helpers/posting-rule-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -42,10 +45,21 @@ test(
         try {
           const { service } = opened;
           const world = worldOver(app.runtime, String(connection.database));
+          const setUpMembers = [
+            ...endedTotalPatches,
+            endedTotalRule()[0],
+            ...basePatches.filter(
+              (p) =>
+                (p.kind === 'addRecordType' && p.label === 'Deposit') ||
+                (p.kind === 'declareLifecycle' &&
+                  p.entity === forfeitMember.entity),
+            ),
+            forfeitMember,
+          ];
           const setUp = await service.draft(
             {
               kind: 'changeSet',
-              patches: [...endedTotalPatches, endedTotalRule()[0]],
+              patches: setUpMembers,
             } as never,
             'declarativeEditor',
           );
@@ -227,6 +241,114 @@ test(
             assert.equal(await ticketStep('post'), 'succeeded');
             assert.equal((await ticketJournal()).length, 2);
           });
+          await t.test(
+            'the ended rule holds only the company that actually posted',
+            async () => {
+              const recordId = randomUUID();
+              const other = randomUUID();
+              const run = async (
+                company: string,
+                operation: string,
+                body: Record<string, Parameters<typeof world.invoke>[1]>,
+              ) =>
+                world
+                  .invoke(
+                    'custom_deposit_' + operation,
+                    { ...body, recordId },
+                    { recordCompanyId: company },
+                  )
+                  .then(
+                    (result) =>
+                      result.outcome === 'succeeded'
+                        ? 'succeeded'
+                        : JSON.stringify(result),
+                    (error: unknown) => String((error as Error).message),
+                  );
+              const create = async (company: string) =>
+                assert.equal(
+                  await run(company, 'create', {
+                    legalEntityId: company,
+                    relations: {},
+                    values: {
+                      [deposit('name')]: 'Security',
+                      [deposit('currency')]: 'CAD',
+                      [deposit('received_on')]: '2026-12-12',
+                      [deposit('kept')]: '30',
+                      [deposit('amount')]: '30',
+                    },
+                  }),
+                  'succeeded',
+                );
+              await create(COMPANY);
+              assert.equal(
+                await run(COMPANY, 'action_forfeit', { expectedRevision: 1 }),
+                'succeeded',
+              );
+              const end = await service.draft(
+                {
+                  kind: 'declareLiveChange',
+                  of: setUp.patchId,
+                  member: setUpMembers.length - 1,
+                } as never,
+                'declarativeEditor',
+              );
+              assert.ok(end.status === 'drafted', JSON.stringify(end));
+              await service.approve(end.patchId);
+              assert.equal(
+                (await service.activate(end.patchId)).status,
+                'activated',
+              );
+
+              const made = await world.invoke('legal_entity_create', {
+                recordId: other,
+                relations: {},
+                values: {
+                  [`${ns}field.legal_entity_name`]: 'Second company',
+                  [`${ns}field.legal_entity_code`]: 'HOLD2',
+                  [`${ns}field.legal_entity_is_default`]: false,
+                  [`${ns}field.legal_entity_status`]: `${ns}option.legal_entity_status_active`,
+                },
+              });
+              assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+              await trusted(
+                'SELECT north_star_internal.ledger_provision_company($1)',
+                [other],
+              );
+              await trusted(
+                'SELECT north_star_internal.ledger_set_books_start($1,$2)',
+                [other, '2026-01-01'],
+              );
+              await create(other);
+              assert.equal(
+                await run(other, 'action_forfeit', { expectedRevision: 1 }),
+                'succeeded',
+              );
+              const edit = (company: string) =>
+                run(company, 'update', {
+                  expectedRevision: 2,
+                  patch: { [deposit('kept')]: '31' },
+                });
+              assert.equal(
+                await edit(other),
+                'succeeded',
+                'a valid edit lost its selected company after the rule ended',
+              );
+              assert.match(
+                await edit(COMPANY),
+                /Kept.*is read by its posting rule/u,
+                'the posted owner lost its field hold',
+              );
+              assert.deepEqual(
+                (
+                  await pool.query(
+                    'SELECT company_id,reason_code FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
+                    [tenant, environment, recordId],
+                  )
+                ).rows,
+                [{ company_id: COMPANY, reason_code: 'postingRule.post' }],
+              );
+            },
+          );
         } finally {
           await opened.close();
           await app.close();
