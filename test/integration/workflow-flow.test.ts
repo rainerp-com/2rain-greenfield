@@ -14,7 +14,14 @@ import {
 } from '../../packages/canonical-model/src/workflow-flow.js';
 import { WorkflowDefinitionSchema } from '../../packages/canonical-model/src/schemas.js';
 import { workflowGrantReaderFloor } from '../../packages/canonical-model/src/workflow-trigger-events.js';
-import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
+import {
+  WORKFLOW_PROPOSES_SURFACE_READER,
+  WORKFLOW_STATES_SURFACE_READER,
+} from '../../packages/canonical-model/src/workflows.js';
+import {
+  proposedStates,
+  type WorkflowStates,
+} from '../../packages/canonical-model/src/workflow-ring.js';
 import { workflowSdkBindingDigest } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
@@ -40,7 +47,10 @@ import { actWords } from '../../packages/customization/src/workflow-start-words.
 import { verifyWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
 import { renderWorkflowReview } from '../../packages/postgres-provider/src/workflow-review.js';
-import { InMemoryWorkflowRun } from '../../packages/postgres-provider/src/workflow-run.js';
+import {
+  InMemoryWorkflowRun,
+  WorkflowGuestError,
+} from '../../packages/postgres-provider/src/workflow-run.js';
 import {
   generateWorkflowSdk,
   type WorkflowEvent,
@@ -415,6 +425,84 @@ test('without the grant nothing of it is there, and nothing that was there chang
   assert.equal(
     workflowGrantReaderFloor([{ grants: older }, { grants }]),
     WORKFLOW_PROPOSES_SURFACE_READER,
+  );
+});
+
+test('RING-1: a workflow is held to what it states, in its examples and at every run', async () => {
+  const effects = [read('260.00'), ...proposals, ...waits(done, declined)];
+  const states = proposedStates([effects.map(({ call }) => call)]);
+  assert.deepEqual(states, {
+    fills: [],
+    waits: [
+      { for: 'answer' },
+      { for: 'record' },
+      { for: 'time', atMostDays: 3 },
+    ],
+  });
+  const stating = (more: WorkflowStates) => ({ ...grants, states: more });
+  const held = (more: WorkflowStates) =>
+    verifyWorkflowBundle(
+      view,
+      stating(more),
+      { body, fixtures: [{ event, effects }] } as never,
+      {},
+      trigger as never,
+    );
+  const run = await held(states);
+  assert.equal(run.journals[0]!.length, 5);
+  // The calls a body may write are the same, so runs that are open go on.
+  assert.equal(run.sdk.declarations, sdk.declarations);
+  const shorter: WorkflowStates = {
+    ...states,
+    waits: [
+      { for: 'answer' },
+      { for: 'record' },
+      { for: 'time', atMostDays: 2 },
+    ],
+  };
+  await assert.rejects(held(shorter), /longer than the 2 days it states/u);
+  await assert.rejects(
+    held({ ...states, waits: [{ for: 'answer' }] }),
+    /waits for time to pass and does not state it/u,
+  );
+  // At a run: the very program that passed, under a statement it breaks.
+  const compiled = (more: WorkflowStates) => ({
+    executable: run.executable,
+    sdk: generateWorkflowSdk(
+      view,
+      stating(more),
+      undefined,
+      undefined,
+      trigger as never,
+    ),
+  });
+  const until = async (more: WorkflowStates) => {
+    const one = new InMemoryWorkflowRun(compiled(more) as never, event);
+    for (const { result } of effects) {
+      const step = await one.step();
+      if (step.kind !== 'call') return step.kind;
+      one.recordResult(step, result as never);
+    }
+    return (await one.step()).kind;
+  };
+  assert.equal(await until(states), 'done');
+  await assert.rejects(
+    until(shorter),
+    (error: unknown) =>
+      error instanceof WorkflowGuestError &&
+      /longer than the 2 days it states/u.test(error.message),
+  );
+  const [operations, queries] = [
+    view.projections.operation.payload,
+    view.projections.query.payload,
+  ];
+  assert.notEqual(
+    workflowSdkBindingDigest(grants as never, operations, queries),
+    workflowSdkBindingDigest(stating(states) as never, operations, queries),
+  );
+  assert.equal(
+    workflowGrantReaderFloor([{ grants }, { grants: stating(states) }]),
+    WORKFLOW_STATES_SURFACE_READER,
   );
 });
 

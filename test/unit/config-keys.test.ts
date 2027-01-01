@@ -531,12 +531,15 @@ function everyKey(): Row {
       })),
     },
   });
-  const readsOf = (block: Json) => {
+  const readsOf = (block: Row) => {
     const [use] = rows(block, 'uses');
     const reads = rows(use, 'inputs').map(({ fieldId }) => String(fieldId));
     return { ...{ reads, needs: reads }, asksYes: false };
   };
   rows(other, 'outputs').push({ key: 'note', label: 'Note', type: 'text' });
+  rows(rows(other, 'uses')[0], 'sets').push({
+    ...{ port: 'note', fieldId: field('wick_name'), when: 'always' },
+  });
   other.ring = {
     ...{ ...readsOf(other), refuses: [] },
     answers: {
