@@ -55,9 +55,9 @@ const applied = (on: Row, ...members: readonly unknown[]): Row => {
   assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
   return outcome.authored as Row;
 };
-const refusal = (on: Row, member: unknown): string => {
+const refusal = (on: Row, member: unknown, why?: string): string => {
   const outcome = put(on, member);
-  assert.notEqual(outcome.status, 'applied');
+  assert.notEqual(outcome.status, 'applied', why);
   return (outcome as { message: string }).message;
 };
 const design = applied(base, ...DESIGN);
@@ -146,6 +146,71 @@ test('what cannot say it is refused in words', () => {
   assert.match(
     refusal(more, nextCrate('lost', 'came', 'came_so_far')),
     /stored numbers|stored quantity/u,
+  );
+});
+
+test('a difference in kg needs a quantity in kg, even on a single press', () => {
+  const weighed = applied(
+    base,
+    ...TYPES.map((patch) =>
+      'fields' in patch && patch.kind === 'addLineTable' && patch.fields
+        ? {
+            ...patch,
+            fields: patch.fields.map((one) =>
+              ['Wanted', 'Came', 'Lost'].includes(one.label)
+                ? { ...one, type: 'quantity', unit: 'kg' }
+                : one,
+            ),
+          }
+        : patch,
+    ),
+    CAME_SO_FAR,
+    DONE_WITH,
+    value(WISHED, {
+      kind: 'total',
+      label: 'Crate lines',
+      operator: 'count',
+      relationId: relation(`${CAME}_of`),
+    }),
+    value(WISHED, {
+      kind: 'derivedTotal',
+      label: 'Share received',
+      expression: {
+        kind: 'arithmetic',
+        operator: 'divide',
+        left: { kind: 'value', label: 'Came so far' },
+        right: { kind: 'field', fieldId: field(`${WISHED}_wanted`) },
+      },
+      scale: 2,
+    }),
+  );
+  for (const have of ['came_so_far', 'done_with'])
+    applied(weighed, nextCrate(have));
+  for (const have of ['share_received', 'crate_lines']) {
+    const copy = nextCrate(have);
+    copy.target.repeat = 'once';
+    assert.match(
+      refusal(weighed, copy, 'a unitless figure was accepted as kg'),
+      /different units/u,
+      have,
+    );
+  }
+  assert.match(
+    refusal(weighed, nextCrate('share_received')),
+    /different units/u,
+  );
+  const offer = customizationTargets(
+    weighed as never,
+  ).documentGenerations!.find(
+    (one) =>
+      one.source === id('entity', WISH) && one.entity === id('entity', CRATE),
+  );
+  const into = offer!.lineTables[0]!.short!.find(
+    (one) => one.id === field(`${CAME}_came`),
+  )!;
+  assert.deepEqual(
+    into.totals?.map(({ label }) => label),
+    ['Came so far', 'Done with'],
   );
 });
 

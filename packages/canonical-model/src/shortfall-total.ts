@@ -1,4 +1,8 @@
-import { derivedOperandIds, termReadsToday } from './line-totals.js';
+import {
+  bindLineTotals,
+  derivedOperandIds,
+  termReadsToday,
+} from './line-totals.js';
 import type { DerivedTerm } from './line-totals-schema.js';
 import { recordReadQuery } from './record-read-query.js';
 
@@ -65,11 +69,32 @@ export const workedOutTotals = (
 
 /** Why this figure cannot say what a line has, for a difference that goes into
  * `into`; null when it can. */
-export function shortfallTotalProblem(
+export function shortfallTotalChecker(
+  design: Parameters<typeof bindLineTotals>[0],
+) {
+  // The form offers several figures for each destination. Bind once per
+  // design being checked, and only if a computed figure is actually used.
+  let bound: ReturnType<typeof bindLineTotals> | undefined;
+  return (lineEntityId: string, fieldId: string, into: Destination) =>
+    check(
+      design,
+      lineEntityId,
+      fieldId,
+      into,
+      () => (bound ??= bindLineTotals(design)),
+    );
+}
+
+interface Destination {
+  readonly label: string;
+  readonly fieldType: unknown;
+}
+function check(
   design: Design,
   lineEntityId: string,
   fieldId: string,
-  into: { readonly label: string; readonly fieldType: unknown },
+  into: Destination,
+  bind: () => ReturnType<typeof bindLineTotals>,
 ): string | null {
   const field = (id: string) =>
     (design.fields as readonly FieldRow[]).find(
@@ -94,7 +119,12 @@ export function shortfallTotalProblem(
     totals.get(fieldId)?.label ?? derived.get(fieldId)?.label ?? fieldId;
   const target = into.fieldType as Typed;
   /** The places of a number of records or of what they add up to. */
-  const counted = (id: string): { scale: number } | string => {
+  const counted = (
+    id: string,
+    seen = new Set<string>(),
+  ): { scale: number } | string => {
+    if (seen.has(id)) return `${label} cannot be worked out from itself.`;
+    seen.add(id);
     const total = totals.get(id)!;
     if (total.source !== undefined || total.window !== undefined)
       return `${label} goes by time or by dates; choose a total of records.`;
@@ -102,7 +132,7 @@ export function shortfallTotalProblem(
     if (total.operator !== 'sum')
       return `${label} is the smallest or the largest of several; choose a sum or a count.`;
     const adds = total.aggregandFieldId!;
-    if (totals.has(adds)) return counted(adds);
+    if (totals.has(adds)) return counted(adds, seen);
     const type = field(adds)?.fieldType as Typed | undefined;
     if (!type || money.has(adds) || !NUMBERS.has(type.kind))
       return `${label} adds up no plain quantity; choose a total that does.`;
@@ -147,6 +177,20 @@ export function shortfallTotalProblem(
     ? counted(fieldId)
     : { scale: derived.get(fieldId)!.scale };
   if (typeof made === 'string') return made;
+  // A count is a plain number. Dividing quantities of the same unit also
+  // gives a plain number, even where every sum in the formula is in kg.
+  const binding = bind();
+  if (binding.status !== 'bound') return binding.message;
+  const result = binding.binding.totalTypes.get(fieldId);
+  const sameUnit =
+    result &&
+    result.currency === null &&
+    (result.unit === null
+      ? target.kind === 'exactDecimalFieldType'
+      : target.kind === 'quantityFieldType' &&
+        result.unit === target.baseUnit?.targetId);
+  if (!sameUnit)
+    return `${label} and ${into.label} are counted in different units.`;
   return 'scale' in target && target.scale! < made.scale
     ? `${label} has more decimals than ${into.label} keeps.`
     : null;

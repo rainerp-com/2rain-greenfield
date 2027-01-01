@@ -125,6 +125,25 @@
       "test": {
         "files": ["test/unit/copy-left.test.ts"]
       }
+    },
+    {
+      "name": "cl-result-unit-lost",
+      "claim": "An arrival measured in kilograms cannot use a count or a fraction as the weight already received.",
+      "file": "packages/canonical-model/src/shortfall-total.ts",
+      "original": "if (!sameUnit)",
+      "replacement": "if (!sameUnit && false)",
+      "kills": [
+        {
+          "file": "test/unit/copy-left.test.ts",
+          "name": "a difference in kg needs a quantity in kg, even on a single press",
+          "expected": "a unitless figure was accepted as kg"
+        }
+      ],
+      "test": {
+        "files": [
+          "test/unit/copy-left.test.ts"
+        ]
+      }
     }
   ]
 }

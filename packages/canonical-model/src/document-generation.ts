@@ -20,7 +20,7 @@ import { createdFilesProblem } from './created-files.js';
 import { answersProblem, listsProblem, sharesList } from './created-lists.js';
 import {
   shortfallCountsProblem,
-  shortfallTotalProblem,
+  shortfallTotalChecker,
 } from './shortfall-total.js';
 import type {
   DocumentGenerationCreateLines,
@@ -1297,8 +1297,7 @@ export function documentGenerationProblem(
           return `Choose a stored quantity of ${fromLines.label} for what a line needs.`;
         const unfit =
           into &&
-          shortfallTotalProblem(
-            v6,
+          shortfallTotalChecker(v6)(
             fromLines.entityId,
             short.haveFieldId,
             into,
