@@ -1,6 +1,6 @@
 # COPY-LEFT-1: a button copies what is left; totals over records; a stage and a button in one change
 
-Status: BUILT, 1 January 2027 (not read yet)
+Status: STOPPED, 1 January 2027 (the three parts are built and tested; not read, no reader recruited, not offered to a batch)
 CI tier: pull request
 Branch `packet/COPY-LEFT-1`, on `packet/BATCH-307-cure` a34ccc2432. No migration, table, right, login, function of the database, kind of change or package.
 
@@ -35,7 +35,7 @@ Quantities into stock papers (1); which changes may go live over records (`deriv
 - Types (both projects), eslint and prettier on what changed, `regen-shared --check`: clean.
 - Red on the base as well, not from here: `taken-off-options` 1 (the word `one`, board `finding-kind-fields-one-is-red-on-307`). `staff-review-kinds` is cured by the base.
 - Run again on the merged tree: build, both type checks, the naming check, the three PostgreSQL files, both unit files, `general-blocks`, `repository-hygiene`, `record-names`, `role-reads`, `design-writes`, `closed-parts-kept`, `docgen-customize`, `customize-forms`, and `cl-figure-told`. The other neighbours and controls ran before the merge.
-- NOT run: the whole suites; a browser.
+- NOT run: the whole suites; a browser. `scripts/check-records.sh` did not finish: in a shallow checkout it fails for want of older commits, and with the whole history it was stopped after five minutes without a result.
 
 ## Left
 - What is needed has to be a stored number. Amounts of money, and a value of the record itself (not of its lines), cannot be copied as "what is left".
