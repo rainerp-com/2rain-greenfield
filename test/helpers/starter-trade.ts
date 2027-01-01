@@ -427,7 +427,7 @@ export async function invoiceAndCollect(
   assert.match(await o.text(), new RegExp(`Amount ${amount} CAD`, 'u'));
   await o.press('Edit');
   await o.fill('Document date', today);
-  await o.press('Save draft');
+  await o.press('Save');
   await act(o, 'Issue');
   await o.press('Show open balances');
   await o.fill(
