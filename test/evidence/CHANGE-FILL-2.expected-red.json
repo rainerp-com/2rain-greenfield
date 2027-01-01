@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "CHANGE-FILL-2",
+  "entries": [
+    {
+      "name": "fill-run-readers",
+      "claim": "Unknown readers of the type, answer or operation prevent a run.",
+      "file": "packages/postgres-provider/src/older-fill-readers.ts",
+      "original": "if (!ordinary.has(path)) return false;",
+      "replacement": "if (false) return false;",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "an unexamined consequence was offered"
+        }
+      ]
+    },
+    {
+      "name": "fill-run-stale",
+      "claim": "Starting requires every reviewed record and revision even when their number is unchanged.",
+      "file": "packages/postgres-provider/src/older-fill-run.ts",
+      "original": "fresh.counts.review !== seen.counts.review",
+      "replacement": "fresh.counts.eligible !== seen.counts.eligible",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "the same count with a newer revision still started"
+        }
+      ]
+    },
+    {
+      "name": "fill-run-rights",
+      "claim": "A repeated start asks again for current edit and read rights.",
+      "file": "packages/postgres-provider/src/older-fill-run.ts",
+      "original": "!(await this.#allowed(view, review))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a second start exposed a run without the update right"
+        }
+      ]
+    },
+    {
+      "name": "fill-run-once",
+      "claim": "Two simultaneous starts of one review cannot create two jobs.",
+      "file": "packages/postgres-provider/src/older-fill-run.ts",
+      "original": "if (review.job) return review.job;",
+      "replacement": "if (false && review.job) return review.job;",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a second start made a second run"
+        }
+      ]
+    },
+    {
+      "name": "fill-run-blank",
+      "claim": "A missing value is checked again under the ordinary writer's row lock.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "before === null || (typeof before === 'string' && before.trim() === '')",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a changed record was not left in place"
+        }
+      ]
+    }
+  ]
+}

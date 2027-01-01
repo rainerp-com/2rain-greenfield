@@ -1,0 +1,347 @@
+/**
+ * CHANGE-FILL-2. A closed run for one person and one company. Review and
+ * progress live only on this server. No queued work, background continuation
+ * or jobs a person can find on a page. A restart requires another review.
+ * Each committed edit keeps its ordinary durable receipt and history.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationPolicyDeniedError,
+  type RegisteredOperationDefinition,
+  type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import { currentPolicyVersionOf } from './current-policy.js';
+import { stillMissingText } from './module-runtime-interpreter.js';
+import {
+  countOlderFill,
+  hiddenForFill,
+  type FillEntity,
+  type FillQueries,
+  type OlderFill,
+  type OlderFillPreview,
+} from './older-fill.js';
+import { readersOfOlderFill } from './older-fill-readers.js';
+import {
+  commitRecordWrites,
+  recordWriterRequestKey,
+  withRecordWriterChildRequest,
+} from './record-writer-transaction.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  holdBusinessWriteFence,
+  isBusinessWriteFenceRefusal,
+} from './write-fence.js';
+
+const unavailable = Object.freeze({ status: 'unavailable' } as const);
+type No = typeof unavailable;
+export interface OlderFillReview {
+  readonly status: 'reviewed';
+  readonly question: OlderFill;
+  readonly counts: Extract<OlderFillPreview, { status: 'counted' }>;
+  readonly readers: readonly string[];
+}
+export interface OlderFillJob {
+  readonly status: 'started';
+}
+export interface OlderFillProgress {
+  readonly status: 'working' | 'done';
+  readonly applied: number;
+  readonly skipped: number;
+}
+
+type Row = { readonly recordId: string; readonly revision: number };
+interface Review {
+  readonly scope: string;
+  readonly seen: OlderFillReview;
+  readonly entity: FillEntity;
+  job?: OlderFillJob;
+}
+interface Run {
+  readonly review: Review;
+  readonly id: string;
+  readonly rows: readonly Row[];
+  busy: boolean;
+  applied: number;
+  skipped: number;
+}
+const scopeOf = (view: RequestRuntimeView) =>
+  JSON.stringify([
+    view.tenantId,
+    view.environmentId,
+    view.principalId,
+    view.pointer.pointerId,
+    view.pointer.fence,
+    view.release.releaseId,
+    view.release.contentHash,
+  ]);
+
+// A refusal after invocation must unwind the child's ordinary save too.
+class StopFill extends Error {}
+
+export class OlderFillRuns {
+  readonly #reviews = new WeakMap<OlderFillReview, Review>();
+  readonly #jobs = new WeakMap<OlderFillJob, Run>();
+  constructor(
+    private readonly pool: Pool,
+    private readonly queries: FillQueries,
+    private readonly operations: Pick<
+      SemanticOperationGateway,
+      'previewEligibility' | 'invoke'
+    >,
+    private readonly mediation: Pick<
+      SemanticOperationMediationAuthority,
+      'issueInvocation'
+    >,
+    private readonly snapshot: <T>(work: () => Promise<T>) => Promise<T>,
+    private readonly plain: (
+      operation: RegisteredOperationDefinition,
+    ) => boolean,
+  ) {}
+
+  #scan(view: RequestRuntimeView, question: OlderFill, gather: boolean) {
+    return this.snapshot(async () => {
+      // Only IDs and their revisions survive a page, and only at start.
+      // A retried snapshot starts with an empty set.
+      const rows: Row[] = [];
+      let design: unknown;
+      const selected: { entity?: FillEntity; readers?: readonly string[] } = {};
+      const counts = await countOlderFill(
+        this.pool,
+        view,
+        question,
+        this.queries,
+        this.operations,
+        this.plain,
+        {
+          inspect: (verified) => {
+            design = verified;
+          },
+          checked: (entity) => {
+            const readers = readersOfOlderFill(
+              design,
+              entity,
+              question.fieldId,
+              question.operationId,
+              question.queryId,
+            );
+            if (!readers) return false;
+            selected.readers = readers;
+            selected.entity = entity;
+            return true;
+          },
+          eligible: (recordId, revision) => {
+            if (gather) rows.push({ recordId, revision });
+          },
+        },
+      );
+      const { entity, readers } = selected;
+      return counts.status === 'counted' && entity && readers
+        ? { counts, entity, readers, rows }
+        : null;
+    });
+  }
+
+  async review(
+    view: RequestRuntimeView,
+    ask: OlderFill,
+  ): Promise<OlderFillReview | No> {
+    const { company, fieldId, queryId, operationId, value } = ask;
+    const question = Object.freeze({
+      company,
+      fieldId,
+      queryId,
+      operationId,
+      value,
+    });
+    const scan = await this.#scan(view, question, false);
+    if (!scan || scan.counts.eligible === 0) return unavailable;
+    const seen: OlderFillReview = Object.freeze({
+      status: 'reviewed',
+      question,
+      counts: Object.freeze(scan.counts),
+      readers: Object.freeze(scan.readers),
+    });
+    this.#reviews.set(seen, {
+      scope: scopeOf(view),
+      seen,
+      entity: scan.entity,
+    });
+    return seen;
+  }
+
+  async #allowed(view: RequestRuntimeView, review: Review) {
+    const { question } = review.seen;
+    const hidden = await hiddenForFill(
+      view,
+      question,
+      this.queries,
+      this.operations,
+    );
+    return (
+      hidden !== null &&
+      !hidden.has(question.fieldId) &&
+      !review.entity.derivedStateFields.some((one) => hidden.has(one.fieldId))
+    );
+  }
+
+  // Take the same two locks as a file import. A fresh authority check
+  // cannot be carried past a later change of release or policy.
+  async #hold(client: PoolClient, view: RequestRuntimeView) {
+    if (
+      !(await holdBusinessWriteFence(client, {
+        ...view.pointer,
+        releaseId: view.release.releaseId,
+      }))
+    )
+      return false;
+    const epoch = await client.query<{ version: string }>(
+      'SELECT platform.lock_current_policy_epoch($1,$2) AS version',
+      [view.tenantId, view.environmentId],
+    );
+    return (
+      currentPolicyVersionOf(epoch.rows[0]?.version) === view.entryPolicyVersion
+    );
+  }
+
+  async start(
+    view: RequestRuntimeView,
+    seen: OlderFillReview,
+  ): Promise<OlderFillJob | No> {
+    const review = this.#reviews.get(seen);
+    if (
+      !review ||
+      review.scope !== scopeOf(view) ||
+      !(await this.#allowed(view, review))
+    )
+      return unavailable;
+    const fresh = review.job
+      ? null
+      : await this.#scan(view, seen.question, true);
+    if (!review.job && (!fresh || fresh.counts.review !== seen.counts.review))
+      return unavailable;
+    if (
+      !(await withTrustedRequestTransaction(
+        this.pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) => this.#hold(client, view),
+      ))
+    )
+      return unavailable;
+    // A racing start can have finished during either read. Assignment is
+    // synchronous. No second job can be made for this server-held review.
+    if (review.job) return review.job;
+    if (!fresh || fresh.rows.length !== seen.counts.eligible)
+      return unavailable;
+    const job: OlderFillJob = Object.freeze({ status: 'started' });
+    this.#jobs.set(job, {
+      review,
+      id: randomUUID(),
+      rows: fresh.rows,
+      busy: false,
+      applied: 0,
+      skipped: 0,
+    });
+    review.job = job;
+    return job;
+  }
+
+  async next(
+    view: RequestRuntimeView,
+    job: OlderFillJob,
+  ): Promise<OlderFillProgress | No> {
+    const run = this.#jobs.get(job);
+    if (!run || run.busy || run.review.scope !== scopeOf(view))
+      return unavailable;
+    run.busy = true;
+    try {
+      if (!(await this.#allowed(view, run.review))) throw new StopFill();
+      const at = run.applied + run.skipped;
+      const row = run.rows[at];
+      const saved = await commitRecordWrites(
+        this.pool,
+        trustedContextForRequestRuntimeView(view),
+        randomUUID(),
+        async (client) => {
+          if (!(await this.#hold(client, view))) throw new StopFill();
+          if (!row) return false;
+          const { recordId, revision } = row;
+          const { entity, seen } = run.review;
+          const { operationId, company, fieldId, value } = seen.question;
+          if (
+            !(await stillMissingText(
+              client,
+              entity,
+              company,
+              fieldId,
+              recordId,
+              revision,
+            ))
+          )
+            return false;
+          const result = await withRecordWriterChildRequest(view, (child) =>
+            this.operations.invoke(
+              child as never,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId,
+                input: {
+                  recordId,
+                  expectedRevision: revision,
+                  patch: { [fieldId]: value },
+                },
+                idempotencyKey: recordWriterRequestKey(
+                  'commit',
+                  run.id,
+                  1,
+                  at + 1,
+                  1,
+                ),
+                confirmationGrant: null,
+              },
+              this.mediation.issueInvocation(child as never, 'UI', company),
+            ),
+          );
+          if (
+            result.outcome !== 'succeeded' ||
+            !result.trust ||
+            result.readBack?.recordId !== recordId ||
+            result.readBack.entityId !== entity.entityId ||
+            result.readBack.revision !== revision + 1 ||
+            result.readBack.values[fieldId] !== value
+          )
+            throw new StopFill();
+          return true;
+        },
+      );
+      if (row) {
+        if (saved) run.applied++;
+        else run.skipped++;
+      }
+      return {
+        status:
+          run.applied + run.skipped === run.rows.length ? 'done' : 'working',
+        applied: run.applied,
+        skipped: run.skipped,
+      };
+    } catch (error) {
+      this.#jobs.delete(job);
+      this.#reviews.delete(run.review.seen);
+      if (
+        error instanceof StopFill ||
+        error instanceof SemanticOperationPolicyDeniedError ||
+        isBusinessWriteFenceRefusal(error)
+      )
+        return unavailable;
+      throw error;
+    } finally {
+      run.busy = false;
+    }
+  }
+}

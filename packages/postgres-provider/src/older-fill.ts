@@ -5,6 +5,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
 import { pinnedCatalog } from '../../operations-agent/src/catalog.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
@@ -67,19 +68,47 @@ function plainUpdate(
   );
 }
 
+export type FillQueries = Pick<
+  SemanticQueryGateway,
+  | 'invoke'
+  | 'previewEligibility'
+  | 'previewOwnRecordsOnly'
+  | 'previewWithheldFields'
+>;
+export type FillEntity = StorageTargetPayloadV1['entities'][number];
+
+export async function hiddenForFill(
+  view: RequestRuntimeView,
+  {
+    operationId,
+    queryId,
+    company,
+  }: Pick<OlderFill, 'operationId' | 'queryId' | 'company'>,
+  queries: FillQueries,
+  operations: Pick<SemanticOperationGateway, 'previewEligibility'>,
+) {
+  if (
+    (await operations.previewEligibility(view, [operationId], company)) !==
+      'eligible' ||
+    (await queries.previewEligibility(view, queryId, company)) !== 'eligible' ||
+    (await queries.previewOwnRecordsOnly(view, queryId, [company]))
+  )
+    return null;
+  return queries.previewWithheldFields(view, queryId, [company]);
+}
+
 export async function countOlderFill(
   pool: Pool,
   view: RequestRuntimeView,
   { company, queryId, operationId, fieldId, value }: OlderFill,
-  queries: Pick<
-    SemanticQueryGateway,
-    | 'invoke'
-    | 'previewEligibility'
-    | 'previewOwnRecordsOnly'
-    | 'previewWithheldFields'
-  >,
+  queries: FillQueries,
   operations: Pick<SemanticOperationGateway, 'previewEligibility'>,
   mayGoTogether: (operation: RegisteredOperationDefinition) => boolean,
+  proof?: {
+    inspect(definition: unknown, entityId: string): void;
+    checked(entity: FillEntity): boolean;
+    eligible(recordId: string, revision: number): void;
+  },
 ): Promise<OlderFillPreview> {
   const catalog = pinnedCatalog(view);
   const operation = catalog.operation(operationId);
@@ -99,14 +128,13 @@ export async function countOlderFill(
   )
     return unavailable;
   const { sourceEntityId: entityId } = list;
-  if (
-    (await operations.previewEligibility(view, [operationId], company)) !==
-      'eligible' ||
-    (await queries.previewEligibility(view, queryId, company)) !== 'eligible' ||
-    (await queries.previewOwnRecordsOnly(view, queryId, [company]))
-  )
-    return unavailable;
-  const hidden = await queries.previewWithheldFields(view, queryId, [company]);
+  const hidden = await hiddenForFill(
+    view,
+    { operationId, queryId, company },
+    queries,
+    operations,
+  );
+  if (!hidden) return unavailable;
   const visible = (id: string) =>
     !hidden.has(id) && list.selections.some((one) => one.fieldId === id);
   const contract = operation.inputContract;
@@ -157,7 +185,12 @@ export async function countOlderFill(
     return unavailable;
   const context = trustedContextForRequestRuntimeView(view);
   const storage = await withTrustedRequestRead(pool, context, (client) =>
-    loadPinnedStorageTarget(client, { view, context }, () => undefined),
+    loadPinnedStorageTarget(
+      client,
+      { view, context },
+      () => undefined,
+      proof && ((definition) => proof.inspect(definition, entityId)),
+    ),
   );
   if (logicBlocksUsedOn(storage.logicBlockDefinition, entityId).length)
     return unavailable;
@@ -191,6 +224,7 @@ export async function countOlderFill(
     !target ||
     target.physicalName !== asks[0]!.physicalName ||
     !target.nullable ||
+    (proof && !proof.checked(entity)) ||
     entity.derivedStateFields.some(({ fieldId: id }) => !visible(id))
   )
     return unavailable;
@@ -304,6 +338,7 @@ export async function countOlderFill(
         continue;
       }
       review.update(JSON.stringify([record.recordId, record.revision]));
+      proof?.eligible(record.recordId, record.revision);
       eligible++;
     }
     if (!page.listCoverage.hasMore) break;

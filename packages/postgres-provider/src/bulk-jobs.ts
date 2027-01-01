@@ -95,6 +95,7 @@ import {
   withRecordWriterChildRequest,
 } from './record-writer-transaction.js';
 import { storageOf } from './release-payload.js';
+import { OlderFillRuns } from './older-fill-run.js';
 import {
   countOlderFill,
   type OlderFill,
@@ -534,7 +535,19 @@ export class BulkJobs {
       view: RequestRuntimeView,
       companyId: string,
     ) => Promise<readonly AiLimit[]>,
-  ) {}
+  ) {
+    this.olderFill = new OlderFillRuns(
+      pool,
+      queries,
+      operations,
+      mediation,
+      snapshot,
+      mayGoTogether,
+    );
+  }
+
+  /** CHANGE-FILL-2. Kept off the job queue and every user-facing route. */
+  readonly olderFill: OlderFillRuns;
 
   /** Closed proof for CHANGE-FILL-1. This only counts. A write must be
    * reviewed afresh, even when these numbers have not changed. */
