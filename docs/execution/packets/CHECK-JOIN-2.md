@@ -1,6 +1,6 @@
 # CHECK-JOIN-2: booking, workflows and lines that take stock come into the check
 
-Status: BUILT. Part 2 is closed to users. Its second read and PostgreSQL proofs are in progress.
+Status: BUILT. Part 2 is closed to users. Read and proofs of the last repairs are in progress.
 CI tier: pull request
 **For the owner.** A check tells before anybody works with a company's set-up what in it will not fit. Three groups of things it could only call "not known" are in it now: what is booked and clocked, buttons that make papers and workflows, and orders whose lines take goods from stock.
 
@@ -12,7 +12,8 @@ record keeps its origin for undo. Its current stage decides whether the first
 press still counts. Returning to the start counts again. A booking step that a
 rule might propose cannot guarantee a return. The three focused cases passed.
 The two slow proofs now run all their cases in smaller groups. The results
-below describe the earlier version. A changed role still needs a separate proof.
+below describe the earlier version. A return visit can order a visit of its own.
+An end to the return visit releases the first press when that end means cancellation.
 **RULE ZERO. Which blocks make this?** None is made. The check reads what blocks declare, and names no trade, record type or field.
 
 ## Part 1, the join (JOINED: the code of b2299f53fa)
@@ -74,5 +75,5 @@ ACCEPT at 6c06722927, no musts (`reviews/CHECK-JOIN-2-1.md` on `claude/review-CH
 - Buttons on ticked rows and the acts `approveRequest` and `sendBackRequest` (they keep the sales orders above from an answer); what several things at once took; a box that may be empty on a line of a linked record; a button that copies from more than one list of a linked record.
 - Whether somebody sets a thing free by hand that a record took. So "Write off" with the thing out is "not known" and no fault.
 
-## Found, not cured
-- READ, not pressed, `finding restricted-role-changed` on the board: a restriction keeps the role with its version, and I found nothing that rewrites it when the role is changed. The check compares without the version, as an owner means it.
+## Role versions
+The checker now compares stored versions exactly as the rights check does. It leaves the live policy alone. Confirm a real change of role before opening the checker to a company.

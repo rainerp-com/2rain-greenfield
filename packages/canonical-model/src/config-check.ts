@@ -814,6 +814,13 @@ const isTickMark = (permissionId: string): boolean =>
   /^northstar\.(?:roles|documents):permission\.|:permission\.document_(?:attach|paper|send)_/u.test(
     permissionId,
   );
+// Stored role exclusions apply to their exact version. In a design with no
+// stored version, a plain key still describes that role.
+const sameRole = (held: string, asked: string) =>
+  held === asked ||
+  companyRoleKey(held) === asked ||
+  companyRoleKey(asked) === held;
+
 class Rights {
   readonly #byName: ReadonlySet<string>;
   readonly #there: ReadonlySet<string>;
@@ -863,7 +870,7 @@ class Rights {
             // A design names a role by its own key. The database stores it under
             // one that carries a version (0118), and so do the roles that
             // Customize keeps from an action (`operationRoleNarrowings`).
-            .map(({ roleKey }) => companyRoleKey(roleKey)),
+            .map(({ roleKey }) => roleKey),
           many: false,
         }))
       : [
@@ -885,9 +892,9 @@ class Rights {
   }
   holds(one: Worker, permissionId: string, not: readonly string[] = []) {
     const by = this.platform.get(permissionId) ?? permissionId;
-    const keys = one.roleKeys.filter(
-      (key) => !not.some((other) => companyRoleKey(other) === key),
-    );
+    const keys = one.roleKeys
+      .filter((key) => !not.some((other) => sameRole(key, other)))
+      .map(companyRoleKey);
     if (keys.some((key) => this.#ticks.get(key)?.has(by))) return true;
     // A mark that only a tick brings: the owner's seat needs none.
     if (!this.#there.has(by)) return one.owner && isTickMark(by);
@@ -945,7 +952,7 @@ class Rights {
           ? one.owner
           : this.holds(one, permissionId) &&
             (approver.kind === 'anybody' ||
-              one.roleKeys.includes(approver.roleKey))),
+              one.roleKeys.some((key) => sameRole(key, approver.roleKey)))),
     );
   }
   /** For some asker, a person of its own for everybody's step: who they are. */

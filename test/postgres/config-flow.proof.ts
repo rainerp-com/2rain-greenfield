@@ -25,6 +25,7 @@ import {
   oneOfItsOwn,
   option,
   stamped,
+  returnVisit,
   undone,
   undoRoles,
   whatIsShort,
@@ -370,6 +371,22 @@ const backAndAway = async (desk: Desk) => {
       code,
     );
   await ways(READY);
+  // The same-type press is independent in each direction of the link.
+  const visit = 'lamp_visit';
+  const ask = async (from: string) => {
+    const before = new Set(await papers.all(visit));
+    await step(visit, 'lamp_visit_lamp_visit_generate', from);
+    const made = (await papers.all(visit)).filter((one) => !before.has(one));
+    assert.equal(made.length, 1);
+    return made[0]!;
+  };
+  const firstVisit = await make(visit);
+  await step(visit, 'lamp_visit_action_prepare', firstVisit);
+  const cancelledVisit = await ask(firstVisit);
+  await step(visit, 'lamp_visit_action_call_off', cancelledVisit);
+  const replacementVisit = await ask(firstVisit);
+  await step(visit, 'lamp_visit_action_prepare', replacementVisit);
+  await ask(replacementVisit);
   /** A lease with a paper of each of two parts. */
   const lease = async (write = true) => {
     const id = await make('lamp_lease');
@@ -669,7 +686,13 @@ void describe('making records', { concurrency: 3 }, () => {
   );
   at(
     'Back and away',
-    () => designOf([...undone(), ...movedLines(), ...undoRoles()]),
+    () =>
+      designOf([
+        ...undone(),
+        ...movedLines(),
+        ...undoRoles(),
+        ...returnVisit(),
+      ]),
     backAndAway,
   );
   at('Gathered', () => designOf(gathered()), gathering);

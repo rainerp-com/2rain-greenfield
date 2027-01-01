@@ -101,6 +101,12 @@ test('a role that Customize keeps from an action is named by the key it is store
     ).includes('Ada');
   const stored = `staff-business:${key}:${VERSION}`;
   assert.ok(may([]));
+  const replacement = `staff-business:${key}:0b0f1c1e-2222-4222-8222-222222222222`;
+  assert.ok(
+    may([stored], replacement),
+    'an exclusion on the old version hid a right still granted by the new one',
+  );
+  assert.ok(!may([replacement], replacement));
   for (const held of [key, stored]) {
     assert.ok(!may([key], held));
     assert.ok(!may([stored], held));

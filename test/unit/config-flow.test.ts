@@ -12,6 +12,7 @@ import {
   together,
   type CheckInput,
 } from '../../packages/canonical-model/src/config-check.js';
+import { World } from '../../packages/canonical-model/src/config-walk.js';
 import { ANSWERS_OPEN } from '../../packages/canonical-model/src/config-blocks-flow.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
@@ -24,6 +25,7 @@ import {
   oneOfItsOwn,
   option,
   stamped,
+  returnVisit,
   undone,
   whatIsShort,
 } from '../helpers/config-flow.js';
@@ -391,6 +393,40 @@ test('a generated record occupies its place according to its current stage', () 
     ),
   };
   assert.equal(stage(retired, 'Over').calledOff, true);
+});
+
+test('a return visit can be replaced when cancelled, or order its own return', (t) => {
+  // Observe the walk the checker actually made. The report only shows the first
+  // way to use each button, so a second press has to be tried on that walk.
+  const run = t.mock.method(World.prototype, 'run');
+  const owner = entity('lamp_visit');
+  checkConfig(designOf(returnVisit()), READY);
+  const world = run.mock.calls
+    .map((call) => call.this as World)
+    .findLast((one) => one.entityId === owner)!;
+  assert.ok(world);
+  let state = world.reached[0]!.state;
+  const step = (n: number, label: string) => {
+    const act = world.ground.of.get(owner)!.find((one) => one.label === label)!;
+    const ways: (string | undefined)[] = [];
+    world.tries(state, n, act, (edge) => {
+      if (!ways.length) state = edge.state;
+      ways.push(edge.why);
+    });
+    return ways;
+  };
+  for (const act of ['New Lamp visit', 'Prepare', 'Visit again'])
+    assert.deepEqual(step(0, act), [undefined], act);
+  assert.deepEqual(step(0, 'Visit again'), []);
+  assert.deepEqual(step(1, 'Call off'), [undefined]);
+  assert.deepEqual(step(0, 'Visit again'), [undefined]);
+  assert.deepEqual(step(0, 'Visit again'), []);
+  assert.deepEqual(step(1, 'Prepare'), [undefined]);
+  // Being made by the first visit is not a refusal of the next visit.
+  // Whether it can be followed depends on how far the walk goes.
+  const third = step(1, 'Visit again');
+  assert.equal(third.length, 1);
+  if (world.slots.length < 3) assert.match(third[0]!, /not followed/u);
 });
 
 test('a button that undoes a press: what it calls off, and by whom; only what that press made counts', () => {

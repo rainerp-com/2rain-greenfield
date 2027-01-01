@@ -176,6 +176,9 @@ const fills = (act: Act, id: string) =>
   act.fills.some(({ value, mayFail }) => value === id && !mayFail);
 const rowPlace = (row: string) => `~row ${row}`;
 const pressedBy = (actId: string) => `~pressed ${actId}`;
+// A return visit can itself request another visit. Its own button and the
+// button that made it are independent, even when both have the same ID.
+const occupiedBy = (act: Act) => `~occupied ${act.actId}`;
 /** The same by the act: it is asked at each try. */
 const MARKS = new WeakMap<Act, string>();
 const markOf = (act: Act): string => {
@@ -587,9 +590,7 @@ export class World {
   /** Whether another act presses a button too that works only once. */
   #once(act: Act): boolean {
     return (
-      act.alsoMakes?.some(
-        ({ once, entityId }) => once && entityId !== act.entityId,
-      ) === true &&
+      act.alsoMakes?.some(({ once }) => once) === true &&
       (this.ground.of.get(act.entityId) ?? []).some(({ also }) =>
         also?.some(
           ({ actId, where, mayStay }) =>
@@ -604,8 +605,7 @@ export class World {
       also?.some(({ madeBy }) => madeBy === act.actId),
     );
   }
-  #marked(slot: Slot, act: Act): Place {
-    const id = markOf(act);
+  #marked(slot: Slot, act: Act, id = markOf(act)): Place {
     const cases = [NONE, text('yes')];
     return (
       slot.vals.get(id) ??
@@ -679,7 +679,7 @@ export class World {
         if (once || slot.vals.has(markOf(act))) {
           // Undo asks who made this one. A line button may still make the next one.
           this.#marked(slot, act);
-          if (made.once && !each) this.#marked(on, act);
+          if (made.once && !each) this.#marked(on, act, occupiedBy(act));
         }
         this.#buttons.set(slot, [...known, { act, made, on, of }]);
         this.#reads(on, act);
@@ -1450,7 +1450,7 @@ export class World {
   /** What a button makes, where that is followed. */
   #presses(slot: Slot, act: Act): Block | undefined {
     const next = this.#now;
-    const mark = slot.vals.get(markOf(act));
+    const mark = slot.vals.get(occupiedBy(act));
     if (mark) {
       if (next[mark.at] !== EMPTY)
         return stop(
@@ -1491,7 +1491,10 @@ export class World {
     // to one per source can now occupy that source. No room for another line
     // is a limit of this walk, not evidence that the source is exhausted.
     if (mark) next[mark.at] = EMPTY + 1;
-    if ((mark || perLine) && !made) {
+    const sameType = act.alsoMakes?.some(
+      (one) => one.once && one.entityId === slot.entityId,
+    );
+    if ((mark || perLine || sameType) && !made) {
       this.hangs = true;
       this.#why ??= `The one that “${act.label}” makes is not followed here.`;
     }
@@ -1648,11 +1651,11 @@ export class World {
     this.#holdSource(slot, !this.ground.calledOff(slot.entityId, stage));
   }
   #holdSource(slot: Slot, held: boolean) {
-    for (const { at, pressed } of slot.vals.values())
-      if (pressed && pressed.entityId !== slot.entityId && this.#now[at]! > 1) {
+    for (const { at, pressed, id } of slot.vals.values())
+      if (pressed && id === markOf(pressed) && this.#now[at]! > EMPTY) {
         for (const { back } of pressed.alsoMakes!) {
           const on = back === undefined ? 'none' : this.#to(slot, back);
-          const theirs = isSlot(on) && on.vals.get(markOf(pressed));
+          const theirs = isSlot(on) && on.vals.get(occupiedBy(pressed));
           if (theirs) this.#now[theirs.at] = held ? EMPTY + 1 : EMPTY;
         }
       }

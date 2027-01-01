@@ -332,6 +332,37 @@ const ends = (
     })),
   };
 };
+/** A visit can order one more visit after it has been prepared. */
+export const returnVisit = (): readonly unknown[] => {
+  const owner = 'lamp_visit';
+  const changes = stages(
+    owner,
+    ['New', 'Ready', 'Prepare'],
+    ['New', 'Off', 'Call off'],
+    ['Ready', 'Off', 'Abandon'],
+  );
+  return [
+    type('Lamp visit'),
+    link(owner, 'Previous', owner),
+    {
+      ...changes,
+      transitions: changes.transitions.map((move) =>
+        move.to === 'Off' ? { ...move, cancels: true } : move,
+      ),
+    },
+    makes(
+      owner,
+      'Visit again',
+      owner,
+      'previous',
+      copied(owner, owner, [['name', 'name']]),
+      { repeat: 'once' },
+      ['ready'],
+    ),
+    undoes(owner, 'Undo visit', 'lamp_visit_lamp_visit_generate'),
+  ];
+};
+
 /** A lease with a paper for each of its parts, and a loan that makes its key when
  * it is handed over; each with the button that undoes it. */
 export const undone = (): readonly unknown[] => [
