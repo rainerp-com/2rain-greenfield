@@ -62,10 +62,15 @@ function field(value: unknown, limit: number): string {
 export function customizeDecisionTitle(terms: unknown): string | undefined {
   const target = (terms as { targets?: unknown } | null)?.targets;
   const first = Array.isArray(target) ? (target[0] as unknown) : undefined;
-  const { patches, upgrade } = (first ?? {}) as {
+  const { patches, upgrade, stepBack } = (first ?? {}) as {
     patches?: unknown;
     upgrade?: unknown;
+    stepBack?: { readonly version?: unknown };
   };
+  if (stepBack)
+    return stepBack.version === true
+      ? 'One step back, from the new version of the application'
+      : 'One step back, from the latest change';
   if (upgrade) return 'New version of the application';
   if (!Array.isArray(patches) || patches.length === 0) return undefined;
   const changes = patches.map(
@@ -812,14 +817,14 @@ export class StaffIdentity {
     // SIGNIN-YES-1: nor a workflow step; a waiting one brings its own choice.
     // SEND-MAIL-1: an app that has not added "Send by email" does not see it.
     // OUTSIDE-1: nor "Show pages outside", nor how long records are kept, without
-    // the installer's word.
+    // the installer's word. STANDING-YES-1: nor what a program may do by itself.
     return (
       await this.pool.query<{
         kind: string;
         outcomes: string[];
         label: string;
       }>(
-        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND NOT retired AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) AND (kind<>'eraseByRule' OR platform.erasing_offered($1,$2)) ORDER BY display_order,kind",
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND NOT retired AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) AND (kind<>'eraseByRule' OR platform.erasing_offered($1,$2)) AND (kind NOT IN ('standingYes','standingYesGoOn') OR platform.standing_yes_offered($1,$2)) ORDER BY display_order,kind",
         [this.realm.tenantId, this.realm.environmentId],
       )
     ).rows;

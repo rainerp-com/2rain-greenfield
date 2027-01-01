@@ -411,6 +411,29 @@ export async function ownLeftoverRecordIds(
   return byEntity;
 }
 
+/**
+ * COMPANY-2: whether an unfinished check left this live record, by the same
+ * proof, whoever that check ran as. The caller holds the release scope lock, so
+ * no check is running.
+ */
+export async function leftByUnfinishedCheck(
+  client: PoolClient,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  record: { readonly entityId: string; readonly recordId: string },
+  /** `leftoverCandidateReleases` of all releases. */
+  candidateReleaseIds: ReadonlySet<string>,
+): Promise<boolean> {
+  const documents = await recordChangeDocuments(client, scope, record);
+  const first = documents[0];
+  return (
+    first !== undefined &&
+    classifyLeftovers(documents, {
+      principalId: first.executionPrincipalId,
+      candidateReleaseIds,
+    }).leftovers.length === 1
+  );
+}
+
 /** Whether any session holds this tenant environment's release-scope lock. */
 export async function releaseScopeLockHeld(
   client: PoolClient,

@@ -24,20 +24,10 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { fieldId, title, signedDocket } from '../helpers/signed-docket.js';
 
-const id = (suffix: string) => 'northstar.app:' + suffix;
-const local = 'custom_hire_docket';
-const entity = id('entity.' + local);
-const relation = id('relation.' + local + '_guarantor');
-const fieldId = id('field.' + local + '_guarantor_signature');
-const templateId = id('template.' + local + '_sheet');
-const revisionId = id('revision.' + local + '_sheet_1');
-const words =
-  'By typing my name and pressing Sign I agree to the attached hire docket.';
 const waiver =
   'By typing my name and pressing Sign I agree to the attached hire docket, including the damage waiver.';
-const title = 'Hire docket consent';
-
 const amend = (fromRevision: number, revision: number, text: string) => ({
   kind: 'amendSignatureConsent',
   schemaVersion: 'northstar.signature-consent-amend/v1',
@@ -100,82 +90,7 @@ test(
           };
 
           // One change: the record type, its contact link, the template and the slot.
-          await live({
-            kind: 'changeSet',
-            patches: [
-              {
-                kind: 'addRecordType',
-                label: 'Hire docket',
-                companyOwnership: 'entityOwned',
-                fields: [{ label: 'Name', type: 'text', required: true }],
-              },
-              {
-                kind: 'addLink',
-                entity,
-                target: id('entity.party'),
-                label: 'Guarantor',
-                recipientScope: 'tenantShared',
-                required: false,
-              },
-              {
-                kind: 'addDocumentTemplateRevision',
-                schemaVersion: 'northstar.document-template-revision/v1',
-                templateId,
-                revisionId,
-                previousRevisionId: null,
-                entityId: entity,
-                label: 'Hire docket',
-                documentKind: 'workOrder',
-                headerQueryId: id('query.' + local + '_get'),
-                identityFieldId: id('field.' + local + '_name'),
-                currencyFieldId: null,
-                format: {
-                  locale: 'en-CA',
-                  timeZone: 'America/Edmonton',
-                  currency: 'CAD',
-                  dateStyle: 'medium',
-                  numberGrouping: true,
-                  pageSize: 'LETTER',
-                },
-                layout: [
-                  { kind: 'heading', text: 'Hire docket' },
-                  {
-                    kind: 'field',
-                    label: 'Docket',
-                    fieldId: id('field.' + local + '_name'),
-                  },
-                ],
-                pageNumbers: true,
-              },
-              {
-                kind: 'addDocumentField',
-                schemaVersion: 'northstar.document-field/v1',
-                type: 'signature',
-                entityId: entity,
-                fieldId,
-                label: 'Guarantor signature',
-                source: { kind: 'template', templateId },
-                consent: {
-                  consentId: id('consent.' + local + '_guarantor_signature'),
-                  revision: 1,
-                  locale: 'en-CA',
-                  title,
-                  text: words,
-                },
-                order: 'sequential',
-                signers: [
-                  {
-                    position: 1,
-                    roleId: id('signer.' + local + '_guarantor'),
-                    label: 'Guarantor',
-                    party: { kind: 'contact', relationId: relation },
-                    capacityLabel: 'Authorized representative',
-                  },
-                ],
-                completion: { kind: 'none' },
-              },
-            ],
-          });
+          await live(signedDocket);
           // Scenario B (section 7.9): the slot was added; Roll back would delete it.
           await refusedRollback(
             'Rolling back would delete the signature slot “Guarantor signature”, which signatures may refer to; retire the slot instead.',

@@ -478,6 +478,8 @@ test('the yes for an account comes from a person', async () => {
             }),
           readSettings: () => Promise.resolve(settings()),
           putAccount: () => 'example.app:operation.put_account',
+          firstDay: () =>
+            Promise.resolve({ begun: true, setsUp: true, readsJournal: true }),
           requirePerson: () => {
             if (!person)
               throw Object.assign(new Error('tax.personRequired'), {
@@ -528,6 +530,8 @@ test('without the button “Put account” the page stands, and says where the a
         readProofs: () =>
           Promise.resolve({ customerTypes: [], count: 0, proofs: [] }),
         putAccount: () => null,
+        firstDay: () =>
+          Promise.resolve({ begun: true, setsUp: true, readsJournal: true }),
       } as never,
     },
     null,
@@ -537,6 +541,60 @@ test('without the button “Put account” the page stands, and says where the a
   assert.match(html, /add it in Customize; it comes with “Books”/u);
   assert.doesNotMatch(html, /Choose (?:the|another) account</u);
   assert.match(html, /data-tax-rates/u);
+});
+
+test('BOOKS-WORDS-1: without a first day the accounts are for who sets up the books', async () => {
+  const opened = async (setsUp: boolean, form: string) => {
+    const page = await taxSettingsPage(
+      { principalId: COMPANY } as never,
+      new URL(`http://page.local/?salesTax${form}`),
+      {
+        companies: [company],
+        today: () => Promise.resolve({ day: TODAY, own: true }),
+        customers: () => assert.fail('no customer is asked for'),
+        customerNames: () => Promise.resolve(new Map()),
+        accountReview: () => assert.fail('nothing is reviewed'),
+        accountConfirm: () => assert.fail('nothing is chosen'),
+        screens: {
+          standing: () =>
+            Promise.resolve({
+              allCompanies: true,
+              ready: [COMPANY],
+              waiting: [],
+            }),
+          readSettings: () => Promise.resolve(settings()),
+          readProofs: () =>
+            Promise.resolve({ customerTypes: [], count: 0, proofs: [] }),
+          putAccount: () => 'example.app:operation.put_account',
+          firstDay: () =>
+            Promise.resolve({ begun: false, setsUp, readsJournal: false }),
+        } as never,
+      },
+      null,
+    );
+    return taxSettingsBody(page as never);
+  };
+  const form = '&form=account&tax=tax-a&use=paid';
+  assert.match(await opened(true, ''), /data-tax-accounts/u);
+  assert.match(await opened(true, form), /name="account"/u);
+  for (const [at, says] of [
+    ['', false],
+    [form, true],
+  ] as const) {
+    const html = await opened(false, at);
+    assert.equal(
+      html.includes(
+        'This cannot be chosen for this company yet. Ask who set it up.',
+      ),
+      says,
+    );
+    assert.doesNotMatch(html, /\baccounts?\b|\bbooks\b/iu);
+  }
+  const no = new Error('ledger.booksNotStarted');
+  assert.match(
+    taxRefusal(no, {}) ?? '',
+    /^The books of this company have not started, so it has no accounts yet\./u,
+  );
 });
 
 test('the page is composed in the local demo and not in the real sign-in', () => {

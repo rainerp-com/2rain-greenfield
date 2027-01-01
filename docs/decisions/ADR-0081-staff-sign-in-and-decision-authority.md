@@ -459,7 +459,8 @@ owner; the decision path does not.
 Changed 2026-12-30 (owner: "Yes, allow it"; UPGRADE-REPAIR-1, migration 0481): somebody who
 holds the owner seat and is the only person who could approve it may approve an upgrade that
 replays the company's live changes, their own included. As soon as somebody else can approve,
-the paragraph above holds again. ADR-0006, amendment 2026-12-30, has the whole rule.
+the paragraph above holds again. ADR-0006, amendment 2026-12-30, has the whole rule. Since
+2026-12-31 (OWNER-WHEN-STUCK-1) somebody else who made a part of it does not count there.
 
 - **The owner names a second full approver** with a fresh passkey decision of kind `approver`
   (`appoint` or `remove`): a signed-in (active) person of the same tenant and environment, never

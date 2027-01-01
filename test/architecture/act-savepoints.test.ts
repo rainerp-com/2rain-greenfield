@@ -22,9 +22,12 @@ const JOBS = 'a job of the platform, which writes its own rows and no record';
 const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   'booking-capability-executor.ts either_slot': [1, READS],
   'companies-together.ts goods': [1, READS],
+  // COMPANY-2: the settings of stock that a company lacks, at a start or a switch.
+  'composed-application-runtime.ts company_that_stands': [1, JOBS],
   'document-attachments.ts contact_notices': [1, READS],
   'document-stock-finish.ts stock_finish_read': [1, READS],
   'file-import-return.ts import_return_row': [1, OWN_ACTS],
+  'file-text-place.ts files_not_read': [1, READS],
   'inventory-posting-service.ts inventory_posting_write': [
     1,
     'the lines of a posting, which no limit counts',

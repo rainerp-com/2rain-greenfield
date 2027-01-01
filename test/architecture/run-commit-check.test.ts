@@ -123,8 +123,12 @@ const ALONE: Listed = {
   [`${PROVIDER}/ledger-capability-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/document-send.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/file-text-work.ts`]: [
-    4,
+    3,
     'The file reader’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
+  [`${PROVIDER}/file-picture-work.ts`]: [
+    5,
+    'The same login of the file reader, for the pages that gave no words.',
   ],
   [`${PROVIDER}/payment-listener.ts`]: [
     3,
@@ -138,8 +142,8 @@ const ALONE: Listed = {
   [`${PROVIDER}/task-journal.ts`]: [1, 'The sweeper’s own.'],
   [`${PROVIDER}/daily-items.ts`]: [1, 'A question when the host starts.'],
   [`${PROVIDER}/customization-service.ts`]: [
-    3,
-    'The materializer’s login, when a change is withdrawn; and two reads for Customize: what is under way, and whether the company has staff accounts.',
+    4,
+    'The materializer’s login, when a change is withdrawn; and three reads for Customize: what is under way, whether the company has staff accounts, and which answers to a new version somebody stands to.',
   ],
   [`${PROVIDER}/label-key-choice.ts`]: [1, 'A read of the catalogue.'],
   [`${PROVIDER}/active-release-root.ts`]: [2, 'Reads, when a host starts.'],
@@ -156,6 +160,10 @@ const ALONE: Listed = {
   'apps/api/src/program-answer.ts': [
     2,
     'Takes and closes the call of a program. The database asks whose it is; no run gets here.',
+  ],
+  'apps/api/src/program-process.ts': [
+    2,
+    'Before a process for apps listens: who its login is, and whether programs are open.',
   ],
   'apps/api/src/staff-main.ts': [3, 'When the host starts.'],
   'apps/api/src/site-host.ts': [2, 'The installer’s command.'],

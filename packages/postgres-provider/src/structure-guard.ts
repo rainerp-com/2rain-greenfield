@@ -11,6 +11,7 @@
  *   the lines' create operation);
  * - the Sub-list link set later on a line (LINK-SET-LATER, FAB-GAPS-2);
  * - an archived line restored with its Sub-list link set;
+ * - a line that goes to another list with what it names (LINES-MOVE-1);
  * - an archived list restored (its own live lines' edges, and every edge into
  *   it, become live again).
  *
@@ -44,6 +45,8 @@ export interface StructureWrite {
   /** A link set's relation and new target. */
   readonly linkSet?:
     { readonly relationId: string; readonly target: string | null } | undefined;
+  /** The list a line goes to: what it names is named there from now on. */
+  readonly movedTo?: string | undefined;
   /** The write's STORED company (read only when the write adds an edge). */
   readonly company: () => Promise<string | null>;
 }
@@ -116,6 +119,7 @@ async function edgesOf(
     if (set && !watched.includes(set.relationId)) return [];
     if (
       write.effectKind === 'updateRecordEffect' &&
+      write.movedTo === undefined &&
       !watched.some((relationId) => relationId in write.relations)
     )
       return [];
@@ -135,21 +139,25 @@ async function edgesOf(
     const row = stored.rows[0];
     if (!row) return [];
     // A restore makes the stored links live again; a set or an update
-    // names a new one (and leaves the other link's edge as it was).
+    // names a new one (and leaves the other link's edge as it was). A line that
+    // goes to another list takes both with it.
     const pick = (relationId: string, storedValue: string | null) =>
       set
         ? set.relationId === relationId
           ? set.target
           : null
         : write.effectKind === 'updateRecordEffect'
-          ? typeof write.relations[relationId] === 'string'
-            ? (write.relations[relationId] as string)
-            : null
+          ? relationId in write.relations || write.movedTo === undefined
+            ? typeof write.relations[relationId] === 'string'
+              ? (write.relations[relationId] as string)
+              : null
+            : storedValue
           : storedValue;
     const child = pick(binding.child, row.child);
     const item = itemLinks ? pick(itemLinks.item, row.item) : null;
     const named = [...(child === null ? [] : [child]), ...(await madeBy(item))];
-    return named.map((target) => [row.parent, target] as const);
+    const parent = write.movedTo ?? row.parent;
+    return named.map((target) => [parent, target] as const);
   }
   if (
     write.entityId === binding.entity &&

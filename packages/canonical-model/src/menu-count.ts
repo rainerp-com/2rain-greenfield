@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { compareCodeUnits } from './diagnostics.js';
 import { firstPageChoices, firstPagePartKey } from './first-page.js';
+import { arrangedMenu, ownMenuOf } from './own-menu.js';
 import { ownPagesOf } from './own-page.js';
 import { unplacedThings } from './placed-things.js';
 
@@ -54,44 +55,22 @@ const rows = (def: unknown, key: string): readonly Row[] => {
 export const menuCountsOf = (def: unknown) =>
   rows(def, 'menuCounts') as unknown as readonly MenuCount[];
 
-/** Whether the menu has an entry for a page (the compiled navigation's rule). */
-export function isMenuEntry(surface: {
-  readonly surfaceRole?: unknown;
-  readonly archetype?: unknown;
-}): boolean {
-  const { workspace } = surface as {
-    readonly workspace?: { readonly membership?: unknown };
-  };
-  return workspace
-    ? workspace.membership !== 'contextual'
-    : surface.surfaceRole === 'list' ||
-        (surface.surfaceRole === undefined &&
-          ['list', 'home', 'task'].includes(String(surface.archetype)));
-}
-
 /** The entries of the menu, by the names the pages have: those of the
- * application, and the pages of the company's own that stand in it (PAGES-1).
+ * application, and the pages of the company's own (PAGES-1). ARRANGE-MENU-1:
+ * what has no link is no entry, and a number beside it is not shown.
  * A page of an engine's part that is not placed is none (BOOKS-PARTS-1). */
-export const menuEntries = (def: unknown, unplaced = unplacedThings(def)) =>
-  [
-    ...rows(def, 'surfaces')
-      .filter(
-        (one) =>
-          one.lifecycle !== 'retired' &&
-          isMenuEntry(one) &&
-          !unplaced.has(String(one.surfaceId)),
-      )
-      .map((one) => ({
-        entry: String(one.surfaceId),
-        label: String(one.label),
-      })),
-    ...ownPagesOf(def)
-      .filter(({ menu }) => menu !== undefined)
-      .map(({ pageId, title }) => ({ entry: pageId, label: title })),
+export const menuEntries = (def: unknown, unplaced = unplacedThings(def)) => {
+  const { entries, noLink, head } = arrangedMenu(def, unplaced);
+  return [
+    ...(head ? [{ entry: head, label: menuEntryName(def, head) }] : []),
+    ...[...entries.keys()]
+      .filter((entry) => !noLink.includes(entry))
+      .map((entry) => ({ entry, label: menuEntryName(def, entry) })),
   ].sort(
     (a, b) =>
       compareCodeUnits(a.label, b.label) || compareCodeUnits(a.entry, b.entry),
   );
+};
 
 /** The name an entry has or had, also when it is in the menu no more. */
 export const menuEntryName = (def: unknown, entry: string): string =>
@@ -156,13 +135,19 @@ export function menuCountProblem(
   const known = new Set(
     countChoices(def, goneSources, unplaced).map((one) => one.value),
   );
-  const entries = new Set(menuEntries(def, unplaced).map((one) => one.entry));
+  // ARRANGE-MENU-1: a number beside what the menu left out waits for it.
+  const { entries, noLink, head } = arrangedMenu(def, unplaced);
+  const waits = new Set(ownMenuOf(def)?.noLink ?? []);
   const names = new Map(
     rows(def, 'surfaces').map((s) => [s.surfaceId, String(s.label)]),
   );
   for (const one of counts) {
     const at = menuEntryName(def, one.entry);
-    if (!entries.has(one.entry))
+    if (
+      one.entry !== head &&
+      (!entries.has(one.entry) ||
+        (noLink.includes(one.entry) && !waits.has(one.entry)))
+    )
       return {
         subject: one.entry,
         // A page of the company's own that is taken off leaves no name behind.

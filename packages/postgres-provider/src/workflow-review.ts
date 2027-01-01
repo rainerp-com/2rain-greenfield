@@ -8,6 +8,7 @@ import type { PaperFill } from '../../canonical-model/src/paper-fill.js';
 import type { verifyWorkflowBundle } from './workflow-bundle.js';
 import type { WorkflowCall } from './workflow-sdk.js';
 import { flowBranchWords } from '../../canonical-model/src/workflow-flow.js';
+import { startedForPerson } from './workflow-person-run.js';
 
 type Verification = Awaited<ReturnType<typeof verifyWorkflowBundle>>;
 
@@ -112,6 +113,7 @@ export function renderWorkflowReview(
         `Nobody here may do ${label(act)} today, so nobody could say yes to it. Give somebody that right first.`,
     ),
     ...paperLines(workflow.grants.papers ?? [], label, doubtsShown, handedIn),
+    ...roleLines(workflow, label),
     'Calls in the script',
     ...sites.map(
       (site, i) =>
@@ -130,6 +132,32 @@ export function renderWorkflowReview(
     source,
   ];
   return reviewed(workflow.bodyDigest, lines.join('\n'));
+}
+
+/** PROGRAMS-ROLE-1: what a record starts has no person whose rights it could work
+ * with, so it stands still until an owner gave it a role. Told before the yes. */
+function roleLines(
+  { trigger, grants }: Pick<WorkflowDefinition, 'trigger' | 'grants'>,
+  label: (id: string) => string,
+): string[] {
+  const reads = [...grants.queries, ...(grants.reads ?? [])];
+  if (
+    startedForPerson({
+      kind: typeof trigger === 'object' ? trigger.kind : null,
+    }) ||
+    !(reads.length + grants.operations.length)
+  )
+    return [];
+  const needs = [
+    ...(reads.length ? [`read ${reads.map(label).join(', ')}`] : []),
+    ...(grants.operations.length
+      ? [`do ${grants.operations.map(label).join(', ')} by itself`]
+      : []),
+  ];
+  return [
+    `A record starts this workflow, not a person, so it needs a role of its own: one made for programs that lets it ${needs.join(', and ')}. Once it is live an owner gives it that role on the list of clocks, with “Give it a role”. Until then it stands still at the first step that needs one.`,
+    'It never may more than whoever approves this version, or any later change of the design, may do themselves.',
+  ];
 }
 
 /** BILL-IN-1: what whoever approves says yes to, for each type of paper. */

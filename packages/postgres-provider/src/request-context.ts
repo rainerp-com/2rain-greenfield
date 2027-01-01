@@ -1515,6 +1515,10 @@ export async function callStaffReviewFunction<R extends QueryResultRow>(
     | 'staff_review_open_kinds'
     | 'staff_review_request_status'
     | 'staff_withdraw_review_request'
+    | 'staff_request_step_back'
+    | 'staff_step_back_state'
+    | 'staff_send_upgrade_answers'
+    | 'staff_upgrade_answers_state'
     | 'staff_role_holder_losses'
     | 'staff_role_waiting',
   args: readonly unknown[],

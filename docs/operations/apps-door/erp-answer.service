@@ -1,0 +1,35 @@
+# PROGRAMS-APPS-SIGNED-1: the process that answers apps of others, on no network.
+# Copy to /etc/systemd/system/ and put the paths of this server in.
+[Unit]
+Description=Answers the apps that companies connected
+After=network.target postgresql.service
+
+[Service]
+User=erp-answer
+# Shared with the door, for the socket alone.
+Group=erp-apps
+WorkingDirectory=/srv/erp
+ExecStart=/srv/erp/node/bin/node --import tsx apps/api/src/staff-main.ts answer
+# PROGRAM_ANSWER_DATABASE_URL, and nothing else: mode 0600, of this account.
+EnvironmentFile=/etc/erp/answer.env
+Environment=PROGRAM_ANSWER_SOCKET=/run/erp-apps/answer.sock
+Environment=ICU_TIMEZONE_FILES_DIR=/srv/erp/zone-data/icu
+RuntimeDirectory=erp-apps
+RuntimeDirectoryMode=0750
+UMask=0007
+
+MemoryMax=2G
+TasksMax=100
+Restart=always
+RestartSec=5
+TimeoutStopSec=75
+
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

@@ -1152,6 +1152,9 @@ export interface SemanticOperationExecutor {
       readonly amount: boolean;
       readonly answers?: StepAnswersGiven;
     };
+    /** STANDING-YES-1: nobody reads it, so what stops no act is left out: what is
+     * billed so far, and that an app made the record. */
+    readonly nobodyReads?: true;
   }): Promise<readonly string[]>;
   /** BOOKING-EDGES-1: read-only; what the owner's own rules refuse this move
    * for as the record stands now, in the words of the refusal; or null. */
@@ -2905,10 +2908,18 @@ function preparedByRun(
   definition: RegisteredOperationDefinition,
   token: string | null,
 ): boolean {
+  const who = whoActs(trustedContextForRequestRuntimeView(view));
+  if (token !== null || who.kind !== 'scheduledRun') return false;
+  // STANDING-YES-1: one proposal of a program that an owner signed for. Which act,
+  // on which record and up to which figure is held elsewhere
+  // (`standing_yes_take`); only a move and the making of a record come this far.
+  if (who.claim.work.startsWith('ask:'))
+    return (
+      definition.effect.kind === 'transitionStateEffect' ||
+      (isRegisteredCapabilityOperation(definition) &&
+        definition.effect.capability.targetId === DOCGEN_CAPABILITY)
+    );
   return (
-    token === null &&
-    whoActs(trustedContextForRequestRuntimeView(view)).kind ===
-      'scheduledRun' &&
     isRegisteredCapabilityOperation(definition) &&
     definition.effect.capability.targetId === BILLING_GENERATE_CAPABILITY &&
     preparedGenerates(view.projections.surface.payload).includes(
@@ -3504,6 +3515,8 @@ export class SemanticOperationGateway {
     without: readonly string[] = [],
     /** CURRENCY-1: what the step fills in, for what a posting rule books. */
     answers?: StepAnswersGiven,
+    /** STANDING-YES-1: whether nobody reads it: only what somebody has to read. */
+    nobodyReads = false,
   ): Promise<readonly string[]> {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3543,32 +3556,38 @@ export class SemanticOperationGateway {
             definition.effect.transition.targetId,
           )
         : null;
+    const nothing =
+      !ends &&
+      // DOOR-2: an app may make one of these by itself.
+      !catalog.some(
+        (op) =>
+          !isRegisteredCapabilityOperation(op) &&
+          op.alone?.entityId ===
+            (isRegisteredCapabilityOperation(definition)
+              ? undefined
+              : definition.effect.entity.targetId),
+      ) &&
+      !reads &&
+      !billsWork(view) &&
+      !takesUpCharged(view, catalog, definition) &&
+      ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
+        (d) =>
+          (d.effect as { conditions?: unknown }).conditions ||
+          sendsWhereLaterIsBooked(catalog, d.effect) ||
+          // SELL-HOME-1: which slip its stock still needs.
+          stockBesideMove(catalog, d.effect) !== null,
+      );
+    if (nothing) return [];
     if (
-      (!ends &&
-        // DOOR-2: an app may make one of these by itself.
-        !catalog.some(
-          (op) =>
-            !isRegisteredCapabilityOperation(op) &&
-            op.alone?.entityId ===
-              (isRegisteredCapabilityOperation(definition)
-                ? undefined
-                : definition.effect.entity.targetId),
-        ) &&
-        !reads &&
-        !billsWork(view) &&
-        !takesUpCharged(view, catalog, definition) &&
-        ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
-          (d) =>
-            (d.effect as { conditions?: unknown }).conditions ||
-            sendsWhereLaterIsBooked(catalog, d.effect) ||
-            // SELL-HOME-1: which slip its stock still needs.
-            stockBesideMove(catalog, d.effect) !== null,
-        )) ||
-      ((await this.previewTaskEligibility(view, [operationId], company)) !==
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
         'eligible' &&
-        !(await this.#mayDecideMove(view, definition, company)))
+      !(await this.#mayDecideMove(view, definition, company))
     )
-      return [];
+      // Whoever may not read it is told nothing. With nobody at the review that is a
+      // reason to wait, and never silence.
+      return nobodyReads
+        ? ['It cannot be read whether something speaks against it.']
+        : [];
     return this.executor.previewMoveWarnings({
       view,
       context: trustedContextForRequestRuntimeView(view),
@@ -3576,6 +3595,7 @@ export class SemanticOperationGateway {
       recordId,
       company,
       linkedMoveTargets,
+      ...(nobodyReads && { nobodyReads: true as const }),
       ...(reads && {
         booksByRule: {
           amount: !(
@@ -10638,7 +10658,7 @@ const billsWork = (view: IssuedRequestRuntimeView): boolean =>
 /** CANCELLED-CHARGES-1: a move of a record type that can be cancelled, in a
  * design with price rules: it may take a cancelled one up again, and then says
  * from when that is charged. */
-const takesUpCharged = (
+export const takesUpCharged = (
   view: IssuedRequestRuntimeView,
   catalog: readonly RegisteredOperationDefinition[],
   { effect }: RegisteredOperationDefinition,

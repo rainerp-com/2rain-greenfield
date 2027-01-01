@@ -3,8 +3,11 @@
  * from `/proc` and the control groups: the limits of its own group, the first
  * process of a room, and rooms that an earlier keeper left behind.
  */
+import type { ChildProcess } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+
+import { RoomWallsMissing } from './code-room-walls.js';
 
 const text = (path: string): string | null => {
   try {
@@ -74,6 +77,34 @@ export function groupLimits(): {
       least(`${tree}/pids`, groups.get('pids'), 'pids.max'),
     ),
   };
+}
+
+/**
+ * Whoever makes rooms asks this first and makes none where it throws. A limit for
+ * each process does not count what processes share, so a room is held only where
+ * the service around it is; and root would be root outside a room too.
+ */
+export function serviceHoldsRooms(
+  who: string,
+  /** Test seam: what the server says of this service. */
+  service: Partial<ReturnType<typeof groupLimits>> & {
+    readonly account?: number;
+  } = {},
+): void {
+  if ((service.account ?? process.getuid?.()) === 0)
+    throw new RoomWallsMissing(
+      `${who} does not run as root: give it an account of its own`,
+    );
+  const around = { ...groupLimits(), ...service };
+  for (const [what, limit] of [
+    ['memory', around.memoryBytes],
+    ['swap', around.swapBytes],
+    ['processes', around.tasks],
+  ] as const)
+    if (!Number.isFinite(limit))
+      throw new RoomWallsMissing(
+        `the service has no limit on its ${what}: start it with the unit file (MemoryMax, MemorySwapMax, TasksMax)`,
+      );
 }
 
 /** Whether anything can be put out of memory onto a disk of this server. */
@@ -155,4 +186,55 @@ export function roomsLeftBehind(): number[] {
         [...groupsOf(pid)].join() === group
       );
     });
+}
+
+/**
+ * How a room is ended, whichever program runs in it: by its first process, for
+ * when that one dies the kernel ends all others. A signal that hangs on `unshare`
+ * is a setting of that very process, which whoever holds it can clear.
+ */
+export class RoomEnd {
+  #first: number | null = null;
+
+  /** `outer`: the `unshare` that made the room. */
+  constructor(readonly outer: ChildProcess) {}
+
+  /** The first process, learned while `unshare` still tells it. */
+  first(): number | null {
+    if (this.#first === null && this.outer.pid !== undefined)
+      this.#first = firstInside(this.outer.pid);
+    return this.#first;
+  }
+
+  /** Whether it lives, also after `unshare` itself is gone. */
+  stands(): boolean {
+    const first = this.first();
+    return (
+      first !== null &&
+      (standsUnder(first, this.outer.pid!) || roomsLeftBehind().includes(first))
+    );
+  }
+
+  now(): void {
+    if (!this.stands()) {
+      this.outer.kill('SIGKILL');
+      return;
+    }
+    try {
+      process.kill(this.#first!, 'SIGKILL');
+    } catch {
+      // It ended by itself in between.
+    }
+  }
+
+  /** Until nothing of it is left; false where that took longer than `most`. */
+  async whole(most = Infinity): Promise<boolean> {
+    const start = performance.now();
+    while (this.stands()) {
+      if (performance.now() - start > most) return false;
+      this.now();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return true;
+  }
 }

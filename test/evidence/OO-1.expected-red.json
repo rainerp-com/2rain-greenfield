@@ -295,19 +295,19 @@
       ]
     },
     {
-      "name": "oo-1-adopt-confirmed",
-      "claim": "Adopt carries only the exact balance the person confirmed (claim 5, adoptMismatch).",
+      "name": "oo-1-amount-confirmed",
+      "claim": "A carry-in books only the exact amount the person confirmed (claim 5, amountMismatch).",
       "file": "db/migrations/0155_open_item_carry_in.sql",
       "original": "  IF (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN",
-      "replacement": "  IF mode = 'create' AND (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN",
+      "replacement": "  IF mode <> 'create' AND (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN",
       "test": {
         "files": ["test/postgres/open-item-carry-in.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/open-item-carry-in.test.ts",
-          "name": "the stranded payment: an unposted end applies only to unposted ends until it is carried in",
-          "expected": "an adopt carried an amount other than the balance the person confirmed"
+          "name": "refusals leave no record, entry or carry-in",
+          "expected": "\"amount\":\"120.005\""
         }
       ]
     },
@@ -335,7 +335,7 @@
     },
     {
       "name": "oo-1-adopted-void-tax",
-      "claim": "An adopted taxed invoice's void withdraws its tax assessment (amendment 8).",
+      "claim": "An adopted assessed invoice's void withdraws its tax assessment (amendment 8).",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "original": "    await client.query('SELECT platform.open_item_withdraw_tax($1,$2,$3)', [",
       "replacement": "    if (Math.random() > 2) await client.query('SELECT platform.open_item_withdraw_tax($1,$2,$3)', [",

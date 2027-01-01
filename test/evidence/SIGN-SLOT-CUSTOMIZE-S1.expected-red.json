@@ -6,8 +6,8 @@
       "name": "sign-slot-rollback",
       "claim": "Roll back runs the publish lineage rules: it never deletes a signature slot (R1); sign-slot-rollback-r2 kills the lowered revision (R2) on its own.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "        assertSignatureLineageKept(candidate, parent, 'rollback');",
-      "replacement": "        // guard dropped",
+      "original": "  assertSignatureLineageKept(live, back, 'rollback');",
+      "replacement": "  // guard dropped",
       "test": {
         "files": ["test/postgres/signature-slot-rollback.test.ts"],
         "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S1:\\ Roll\\ back\\ never\\ deletes\\ a\\ signature\\ slot\\ or\\ lowers\\ its\\ consent$"
@@ -222,8 +222,8 @@
       "name": "sign-slot-rollback-r2",
       "claim": "Roll back never returns a consent to a lower revision after a higher one was published (R2), proven apart from R1: only the L3 refusal is skipped.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "        assertSignatureLineageKept(candidate, parent, 'rollback');",
-      "replacement": "        if (signatureLineageRefusal(parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes), parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes))?.rule !== 'L3') assertSignatureLineageKept(candidate, parent, 'rollback');",
+      "original": "  assertSignatureLineageKept(live, back, 'rollback');",
+      "replacement": "  if (signatureLineageRefusal(parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes), parseNormalizedApplicationPackageJson(back.normalizedDefinitionBytes))?.rule !== 'L3') assertSignatureLineageKept(live, back, 'rollback');",
       "test": {
         "files": ["test/postgres/signature-slot-rollback.test.ts"],
         "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S1:\\ Roll\\ back\\ never\\ deletes\\ a\\ signature\\ slot\\ or\\ lowers\\ its\\ consent$"
@@ -240,7 +240,7 @@
       "name": "sign-slot-staff-activation",
       "claim": "The staff decision verifier (design note 4.1 edge 5) runs the activation lineage checks, live release to target, before the kernel moves the pointer: a stale candidate that rewords a published revision is refused.",
       "file": "apps/api/src/staff-decisions.ts",
-      "original": "    await assertDecisionKeepsLineage(\n      client,\n      system,\n      approval.rows[0].expected_pointer_id,\n      approval.rows[0].target_release_id,\n    );",
+      "original": "    await assertDecisionKeepsLineage(\n      client,\n      system,\n      approval.rows[0].expected_pointer_id,\n      approval.rows[0].target_release_id,\n      false,\n    );",
       "replacement": "    // guard dropped",
       "test": {
         "files": ["test/postgres/signature-slot-rollback.test.ts"],
