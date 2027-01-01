@@ -359,8 +359,6 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // TICK-ACT-1: one action on several rows with one yes.
     // SCAN-1: and one that a scan starts.
     addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows', 'scan'],
-    // NEXT-STEP-1: what comes next, and where a person stands after a button.
-    addPresentationRevision: ['nextSteps', 'goesTo'],
     // IMPORT-BOOKS-1: a step on every record of a list, which may post.
     declareFileImport: ['step'],
     declareBudget: ['step'],

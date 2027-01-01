@@ -334,6 +334,7 @@ export const reachabilityProducers = [
     'test/unit/tax-boxes.test.ts',
     'test/unit/mail-outlook.test.ts',
     'test/unit/paper-lines.test.ts',
+    'test/unit/next-step.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

@@ -487,6 +487,7 @@ const suiteDefinitions = [
       'test/unit/named-records.test.ts',
       'test/unit/new-change-kind.test.ts',
       'test/unit/new-record-proposal.test.ts',
+      'test/unit/next-step.test.ts',
       'test/unit/no-bill-yet-work.test.ts',
       'test/unit/numbers-many.test.ts',
       'test/unit/observability.test.ts',
