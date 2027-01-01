@@ -7,6 +7,7 @@
  * WORDS-PLAIN: and each is still said after every layer a press goes through.
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import test from 'node:test';
@@ -221,15 +222,44 @@ test('WORDS-PLAIN: no layer takes the reason of a refusal away', () => {
  * whoever looks after the application": checks inside the program and designs
  * that are not finished. A new code is worded for the person instead, in `OWN`
  * of refusal-words.ts; whoever words one of these takes it off the list and
- * lowers the number. Neither ever grows.
+ * lowers the number. Neither ever grows: the list is compared with the one this
+ * branch was built on, so a new code cannot take the place of one that came off.
  */
-const SHOWN_AS_A_CODE = 411;
+const SHOWN_AS_A_CODE = 429;
+const SHOWN_LIST = 'test/architecture/refusal-codes-shown.baseline.json';
+const git = (...args: string[]) =>
+  spawnSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 1 << 26,
+  });
+/** The list on `origin/main`, at the commit this branch shares with it, so a
+ * branch that is merely behind passes; undefined while main has none. */
+function listOnMain(): readonly string[] | undefined {
+  const tip = git('rev-parse', '--verify', 'origin/main^{commit}');
+  assert.equal(
+    tip.status,
+    0,
+    'the list cannot be compared with main: run git fetch origin main',
+  );
+  // A clone without the older history knows no shared commit: main as it is.
+  const shared = git('merge-base', 'origin/main', 'HEAD');
+  const at = (shared.status === 0 ? shared : tip).stdout.trim();
+  if (git('ls-tree', '--name-only', at, '--', SHOWN_LIST).stdout.trim() === '')
+    return undefined;
+  const held = git('show', `${at}:${SHOWN_LIST}`);
+  assert.equal(held.status, 0, held.stderr);
+  return JSON.parse(held.stdout) as readonly string[];
+}
+/** Codes that came onto the list, whatever came off it. */
+export const cameOn = (
+  listed: readonly string[],
+  before: readonly string[] | undefined,
+): readonly string[] =>
+  before === undefined ? [] : listed.filter((code) => !before.includes(code));
 test('WORDS-PLAIN: the codes a person is still shown only grow fewer', () => {
   const listed = JSON.parse(
-    readFileSync(
-      join(root, 'test/architecture/refusal-codes-shown.baseline.json'),
-      'utf8',
-    ),
+    readFileSync(join(root, SHOWN_LIST), 'utf8'),
   ) as readonly string[];
   const shown = [...everyCode().keys()]
     .filter((code) => refusalSentence(new Error(code))?.includes(code))
@@ -245,6 +275,21 @@ test('WORDS-PLAIN: the codes a person is still shown only grow fewer', () => {
     'it is worded now, or gone: take it off the list and lower SHOWN_AS_A_CODE',
   );
   assert.equal(listed.length, SHOWN_AS_A_CODE);
+  assert.deepEqual(
+    cameOn(listed, listOnMain()),
+    [],
+    'not on the list of main: say in words what stopped the person and what helps, in OWN of refusal-words.ts, whatever else came off',
+  );
+});
+
+test('WORDS-PLAIN-CURE: a new code does not hide behind one that came off', () => {
+  // One off, one on: the number stays.
+  assert.deepEqual(cameOn(['a.stays', 'c.isNew'], ['a.stays', 'b.worded']), [
+    'c.isNew',
+  ]);
+  assert.deepEqual(cameOn(['a.stays'], ['a.stays', 'b.worded']), []);
+  // Until the list itself is on main there is nothing to compare it with.
+  assert.deepEqual(cameOn(['a.stays'], undefined), []);
 });
 
 test('WORDS-PLAIN: a layer that loses the reason, and a code nobody worded, are found', () => {

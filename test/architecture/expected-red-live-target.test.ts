@@ -935,7 +935,7 @@ const PINNED_UNCLASSIFIED = [
   'wear-own-equipment-as-read', // DO-block clause (0436 own_equipment_plan; nothing later restates it)
   'wear-plan-needs-the-right', // DO-block clause (0436 fixed_asset_review; nothing later restates it)
   'wear-sold-before-it-is-worn', // DO-block clause (0436 fixed_asset_dispose; nothing later restates it)
-  'words-plain-clock-keeps-record', // DO block (0498, the question it puts into require_record_archivable; nothing later restates it)
+  'words-plain-clock-keeps-record', // DO block (0512, the question it puts into require_record_archivable; nothing later restates it)
   'work-log-read-not-for-customers', // GRANT (0134 work_log_for_record to the staff runtime only)
   'workflow-yes-closed-not-listed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'workflow-yes-ships-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)

@@ -5,7 +5,7 @@
     {
       "name": "words-plain-clock-keeps-record",
       "claim": "A record is not archived while somebody is clocked in on it.",
-      "file": "db/migrations/0498_clock_keeps_record.sql",
+      "file": "db/migrations/0512_clock_keeps_record.sql",
       "original": "  PERFORM north_star_internal.require_clocks_stopped(entity,ARRAY[record]);\n",
       "replacement": "",
       "test": { "files": ["test/postgres/time-clock.test.ts"] },

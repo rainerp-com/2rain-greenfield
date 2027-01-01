@@ -492,7 +492,7 @@ test('clocking out still works on an archived line of an archived record, and no
   // WORDS-PLAIN: nor is the line put away under the two who work on it.
   await assert.rejects(archive(w, TASK, line), {
     message:
-      'Ana Ruiz and Ben Okafor are still clocked in on this record. Each of them clocks out first, then archive it. Nothing was changed.',
+      'Ana Ruiz and Ben Okafor are still clocked in on this record. Each of them clocks out first. If they no longer can, whoever may change the application adds “Correct time” for these records in Customize, and whoever is then named for it ends that clock. Then it can be archived. Nothing was changed.',
   });
   // Put away before that was asked.
   await putAwayBefore(w, TASK, line);

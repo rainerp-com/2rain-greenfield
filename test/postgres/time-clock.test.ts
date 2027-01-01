@@ -1032,7 +1032,7 @@ test('WORDS-PLAIN: a record is not archived while somebody is clocked in on it, 
     });
   assert.equal(
     await saidOf(archive(ana)),
-    'Ben Okafor is still clocked in on this record. Clock out there first, then archive it. Nothing was changed.',
+    'Ben Okafor is still clocked in on this record. That person clocks out first. If they no longer can, whoever may change the application adds “Correct time” for these records in Customize, and whoever is then named for it ends that clock. Then it can be archived. Nothing was changed.',
   );
   // Somebody who may archive and may not see the time of these records.
   const noTime = await memberOfRole(w, ben, 'archives-without-time', [
@@ -1042,7 +1042,7 @@ test('WORDS-PLAIN: a record is not archived while somebody is clocked in on it, 
   try {
     assert.equal(
       await saidOf(archive(ben)),
-      'Somebody is still clocked in on this record. They clock out first, then it can be archived. Nothing was changed.',
+      'Somebody is still clocked in on this record. That person clocks out first. If they no longer can, whoever may change the application adds “Correct time” for these records in Customize, and whoever is then named for it ends that clock. Then it can be archived. Nothing was changed.',
     );
   } finally {
     await noTime.restore();

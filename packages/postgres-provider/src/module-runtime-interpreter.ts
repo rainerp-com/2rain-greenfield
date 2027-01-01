@@ -748,6 +748,7 @@ import { ownClockOuts } from './record-finish.js';
 import {
   CLOCK_RUNS,
   clockedIn,
+  clockRunsOnPiece,
   clockRunsSentence,
   timeRight,
 } from './running-clocks.js';
@@ -4534,7 +4535,18 @@ export class PostgresModuleRuntimeInterpreter
           await client.query('ROLLBACK TO SAVEPOINT piece_bookings');
           refuse(
             why === CLOCK_RUNS
-              ? `${words!} was made of this piece, and somebody is still clocked in on it. They clock out first.`
+              ? clockRunsOnPiece(
+                  view,
+                  piece.entityId,
+                  await clockedIn(
+                    client,
+                    view,
+                    piece.entityId,
+                    piece.recordId,
+                    company ?? null,
+                  ),
+                  words!,
+                )
               : `${words!} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
           );
         }

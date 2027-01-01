@@ -56,21 +56,48 @@ const timeCorrected = (
       timeClock.operation === 'correct',
   ) ?? false;
 
+/** "Ana is", "Ana and Ben are", or that somebody is, without a name. */
+const whoIs = (names: readonly string[] | null): string =>
+  !names?.length
+    ? 'somebody is'
+    : names.length === 1
+      ? `${names[0]!} is`
+      : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!} are`;
+
+/** What ends the clock: whoever runs it, and the way that is left when they
+ * cannot any more, for they left or lost their sign-in. Who may change the
+ * application is said too: most readers may not. */
+const clockEnds = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string,
+  names: readonly string[] | null,
+): string => {
+  const several = (names?.length ?? 0) > 1;
+  return `${several ? 'Each of them clocks out first.' : 'That person clocks out first.'} ${
+    timeCorrected(view, entityId)
+      ? 'If they forgot or no longer can, somebody who may correct time ends that clock.'
+      : 'If they no longer can, whoever may change the application adds “Correct time” for these records in Customize, and whoever is then named for it ends that clock.'
+  }`;
+};
+
 export function clockRunsSentence(
   view: Pick<RequestRuntimeView, 'projections'>,
   entityId: string,
   names: readonly string[] | null,
 ): string {
-  const [who, first] = !names?.length
-    ? ['Somebody is', 'They clock out first, then it can be archived.']
-    : names.length === 1
-      ? [`${names[0]!} is`, 'Clock out there first, then archive it.']
-      : [
-          `${names.slice(0, -1).join(', ')} and ${names.at(-1)!} are`,
-          'Each of them clocks out first, then archive it.',
-        ];
-  return `${who} still clocked in on this record. ${first}${timeCorrected(view, entityId) ? ' A clock that was forgotten is ended by somebody who may correct time.' : ''} Nothing was changed.`;
+  const who = whoIs(names);
+  return `${who.charAt(0).toUpperCase()}${who.slice(1)} still clocked in on this record. ${clockEnds(view, entityId, names)} Then it can be archived. Nothing was changed.`;
 }
+
+/** The same of a record that was made of a piece, where the piece is taken out
+ * of stock again. */
+export const clockRunsOnPiece = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string,
+  names: readonly string[] | null,
+  piece: string,
+): string =>
+  `${piece} was made of this piece, and ${whoIs(names)} still clocked in on it. ${clockEnds(view, entityId, names)}`;
 
 /** Who is clocked in, by name, or null for who may not see it. It ends the
  * transaction where it may not: only a refusal that ends it anyway asks. */
