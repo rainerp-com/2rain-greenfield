@@ -32,7 +32,7 @@ $$;
 
 -- A tree of records on a page is open with the tree itself, while every other part of a page stays closed. The first change
 -- of a page writes down what stood on it by itself (`arrangeParts`); then other parts go along, and the program says which
--- may (`isTreeOnPage`). 0277's text as 0479 left it, with the last conditions more; the list of closed parts keeps its rows.
+-- may (`isTreeOnPage`) and, with the design at hand, that all of them did (`treesOnlyAdded`). 0277's text as 0479 left it, with the last conditions more; the list of closed parts keeps its rows.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_opened(opened text[],member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce(member->>'kind'=ANY(opened)
@@ -44,7 +44,9 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       AND NOT jsonb_path_exists(member,'$.edits[*] ? (!(@.kind == "arrangeParts" || @.kind == "placePart" || @.kind == "move"))')
       AND (jsonb_path_exists(member,'$.edits[*] ? (@.kind == "arrangeParts")')
         OR NOT jsonb_path_exists(member,'$.edits[*] ? (@.kind != "placePart")')
-          AND NOT jsonb_path_exists(member,'$.edits[*].part.entries[*].source ? (!(@ starts with "northstar.tree:source."))')), false)
+          AND NOT jsonb_path_exists(member,'$.edits[*].part.entries[*].source ? (!(@ starts with "northstar.tree:source."))'))
+      -- No ID placed twice: the second one would take the place of the first.
+      AND NOT EXISTS (SELECT FROM jsonb_path_query(member,'$.edits[*] ? (@.kind == "placePart").id') i GROUP BY i HAVING count(*)>1), false)
     -- A view with a total from below, where views and trees are open; never what the books hold as cost.
     OR coalesce(member->>'kind'='saveListView' AND ARRAY['saveListView','declareRecordTree'] <@ opened
       AND jsonb_path_exists(member,'$.written.columns[0]') AND (member->'written') - ARRAY['columns','page'] = '{}'::jsonb

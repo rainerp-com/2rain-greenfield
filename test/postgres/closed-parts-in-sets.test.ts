@@ -179,6 +179,10 @@ test('the database closes inside a set what it closes alone', async (t) => {
             part: { entries: sources.map((source) => ({ source })) },
           });
           const first = { kind: 'arrangeParts' };
+          const at = (id: string, ...sources: string[]) => ({
+            ...part(...sources),
+            id,
+          });
           const edits = (...all: object[]) => ({
             kind: 'addLayoutRevision',
             edits: all,
@@ -201,6 +205,18 @@ test('the database closes inside a set what it closes alone', async (t) => {
               edits(first, part(own), { kind: 'move' }, part(TREE)),
               true,
             ],
+            [
+              ['declareRecordTree'],
+              edits(first, at('a', own), at('b', TREE), at('c', TREE)),
+              true,
+            ],
+            // No ID placed twice: the tree would stand where the other part did.
+            [
+              ['declareRecordTree'],
+              edits(first, at('a', own), at('a', TREE)),
+              false,
+            ],
+            [['declareRecordTree'], edits(at('a', TREE), at('a', TREE)), false],
             [[], edits(part(TREE)), false],
             [['declareRecordTree'], edits(part(own)), false],
             [['declareRecordTree'], edits(part(TREE, own)), false],
