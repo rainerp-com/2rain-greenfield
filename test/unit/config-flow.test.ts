@@ -109,15 +109,19 @@ test('planted faults: a box that may stay empty, and that the new record cannot 
 });
 
 test('one for each linked record: made as its own button makes it', () => {
-  // That one copies lines, and whether a linked record has any is not known.
-  const [open, ...more] = told(
-    designOf(eachLinked(true)),
-    'lamp_street_lamp_repair',
+  // That one copies lines: one at least has to have some, and one without is
+  // left out, which is said and refuses nobody.
+  const linked = designOf(eachLinked(true));
+  assert.deepEqual(told(linked, 'lamp_street_lamp_repair'), []);
+  const makes = together(linked).acts.get(
+    operation('lamp_street_lamp_repair_generate'),
+  )!;
+  assert.ok(
+    makes.needs.some(
+      ({ want, where }) => want.kind === 'line' && where.at === 'here',
+    ),
   );
-  assert.deepEqual(
-    [open?.answer, open?.block, more.length],
-    ['notKnown', 'made record', 0],
-  );
+  assert.match(makes.tells![0]!.says, /without a line to copy is left out/u);
   // And never, where its own button is not there in those stages.
   const apart = told(
     designOf(eachLinked(true, true, ['old'])),
@@ -331,7 +335,7 @@ test('a workflow that a value starts, and that makes such a record itself, may s
   );
 });
 
-test('a button that undoes a press: what it calls off, and by whom; which press made one is not known', () => {
+test('a button that undoes a press: what it calls off, and by whom; only what that press made counts', () => {
   const design = designOf(undone());
   for (const [button, rights] of [
     ['lamp_lease_undo_lamp_lease_lamp_paper_generate', ['lamp_paper']],
@@ -343,7 +347,7 @@ test('a button that undoes a press: what it calls off, and by whom; which press 
     const found = told(design, button);
     assert.deepEqual(
       found.map(({ answer, block }) => `${answer} ${block}`),
-      ['notKnown made record'],
+      [],
       says(found).join('\n'),
     );
     const { by } = together(design).acts.get(operation(`${button}_generate`))!;
@@ -355,11 +359,13 @@ test('a button that undoes a press: what it calls off, and by whom; which press 
       ...rights.slice(1),
     ]);
   }
-  // No way of the check goes over one: a paper made by hand would do there.
-  assert.ok(
-    ![...checkConfig(design, READY).ways.values()]
-      .flat(2)
-      .some(({ act }) => act.label.startsWith('Undo')),
+  // The way goes over the press: a paper made by hand would not do.
+  assert.deepEqual(
+    checkConfig(design, READY)
+      .ways.get(entity('lamp_lease'))!
+      .map((way) => way.map(({ act }) => act.label))
+      .find((way) => way.at(-1) === 'Undo papers'),
+    ['New Lamp lease', 'New Parts', 'Write papers', 'Undo papers'],
   );
 });
 

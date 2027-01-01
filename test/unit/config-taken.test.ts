@@ -73,17 +73,49 @@ test('lines that take stock: with all there, no act of the orders is a fault', (
   for (const type of TYPES) assert.deepEqual(told(made, TAKE(type)), []);
 });
 
-test('a slip begins where nobody can say it yet: so it stays “not known”, by that name', () => {
-  const { types, findings } = checkConfig(made, ALL);
-  for (const type of TYPES)
-    for (const paper of ['slip', 'return']) {
-      const one = entity(`${type}_lines_stock_${paper}`);
-      assert.equal(types.get(one), 'notKnown');
-      const [found] = findings.filter(
-        ({ subject }) => subject === `begins ${one}`,
-      );
-      assert.match(found!.story, /later stage than its first/u);
-    }
+test('a slip begins made ready, and its way goes from the record it is for to the end of it', () => {
+  const { types, ways } = checkConfig(made, ALL);
+  for (const type of TYPES) {
+    const ends = (paper: string) =>
+      ways
+        .get(entity(`${type}_lines_stock_${paper}`))!
+        .map((way) => way.map(({ act }) => act.label).slice(-4));
+    for (const paper of ['slip', 'return'])
+      assert.equal(types.get(entity(`${type}_lines_stock_${paper}`)), 'holds');
+    assert.ok(
+      ends('return').some(
+        (way) =>
+          way.join() ===
+          'Take lines from stock,Take from stock,Put lines back,Put back in stock',
+      ),
+    );
+  }
+});
+
+test('a slip that somebody made by hand is never made ready, and that is told', () => {
+  const report = checkConfig(made, ALL);
+  for (const [paper, by] of [
+    ['slip', 'draft_take'],
+    ['return', 'draft_put_back'],
+  ] as const) {
+    const press = operation(`wick_sales_lines_stock_${by}`);
+    const ready = [...together(made).acts.values()].find(
+      ({ actId, entityId }) =>
+        actId.startsWith(`${press} `) &&
+        entityId === entity(`wick_sales_lines_stock_${paper}`) &&
+        actId.endsWith('_ready'),
+    )!;
+    assert.deepEqual(
+      ready.needs.map(({ want }) => want),
+      [{ kind: 'made', by: [press] }],
+    );
+    assert.ok(
+      report.hints.some(
+        ({ kind, subject }) =>
+          kind === 'onlyArchive' && subject === ready.actId,
+      ),
+    );
+  }
 });
 
 test('every act of a slip is there with its own stage, and takes the rights of all it names', () => {
@@ -396,6 +428,38 @@ test('B1: whoever takes goods at a cost, or puts them back, may see what goods c
     for (const twin of ['W1, with the tick', 'W1, who sees it'])
       assert.ok(canOf(twin, act).includes(BENCH), `${twin}: ${act}`);
   }
+  // Two roles of one person: the tick by this one, all other rights by that one.
+  const { design } = READ_('W1, with the tick');
+  const roles = design.staffRoles as Row[];
+  const bench = roles.find(({ choices }) => choices !== undefined)!;
+  const { choices, ...rest } = bench;
+  const split = {
+    ...design,
+    staffRoles: [
+      ...roles.filter((one) => one !== bench),
+      rest,
+      {
+        ...rest,
+        ...{ roleKey: 'ticked', label: 'Ticked', choices },
+        applicationPermissions: [],
+      },
+    ],
+  };
+  const may = (...keys: readonly string[]) =>
+    checkConfig(split, {
+      ...ALL,
+      people: [
+        {
+          name: 'Ada',
+          roles: keys.map((roleKey) => ({ roleKey, companies: 'all' })),
+        },
+        { name: 'Bo', seat: 'owner', roles: [] },
+      ],
+    }).can.find(({ act }) => act.actId === both('kite_builds')[0])?.by ?? [];
+  const key = String(bench.roleKey);
+  assert.ok(!may(key).includes('Ada'));
+  assert.ok(!may('ticked').includes('Ada'));
+  assert.ok(may(key, 'ticked').includes('Ada'));
   // The tick says nothing of goods that come in again: that takes the reads.
   const again = together(deals).acts.get(
     operation('oil_again_action_move_goods'),

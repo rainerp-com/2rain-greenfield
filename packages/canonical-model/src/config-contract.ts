@@ -35,6 +35,8 @@ export type Value = {
       readonly is: 'setUp';
       readonly page?: string;
       readonly permissionId?: string;
+      /** No right of the design brings it: the owner's seat alone does. */
+      readonly ownerOnly?: true;
     }
 );
 /** The company's business calendar: the day it is, and the zone of a moment. */
@@ -173,7 +175,29 @@ export interface Refused extends About {
 export interface ActRight {
   readonly permissionId: string;
   readonly to: 'press' | 'read' | 'inside';
+  /** Or one of these roles, by a tick of its own that stands in for it. A person
+   * may hold the one by this role and the other by that. */
+  readonly or?: readonly string[];
 }
+/** Rights that are asked together, each once. Asked twice, a tick stands in only
+ * where it does both times, and who presses counts before who reads. */
+export const together = (all: readonly ActRight[]): ActRight[] => {
+  const found = new Map<string, ActRight>();
+  for (const one of all) {
+    if (!one.permissionId) continue;
+    const known = found.get(one.permissionId);
+    const or =
+      known === undefined
+        ? one.or
+        : known.or?.filter((role) => one.or?.includes(role));
+    found.set(one.permissionId, {
+      permissionId: one.permissionId,
+      to: known === undefined || one.to === 'press' ? one.to : known.to,
+      ...(or?.length ? { or } : {}),
+    });
+  }
+  return [...found.values()];
+};
 
 // ---------------------------------------------------------- between blocks
 
@@ -208,6 +232,9 @@ export type Want =
       readonly row?: string;
       /** One such record is enough; the others may stand where they like. */
       readonly one?: true;
+      /** And one of these acts made it: one that somebody made by hand, or that
+       * another press made, does not count. */
+      readonly madeBy?: readonly string[];
     }
   /** A field holds one of these answers. */
   | {
@@ -510,7 +537,8 @@ export interface Runs {
   readonly startedBy:
     | { readonly makes: string }
     | { readonly entersStage: string; readonly entityId: string }
-    | { readonly other: string };
+    /** A day, a clock, a value; and the type of the record it is about then. */
+    | { readonly other: string; readonly entityId?: string };
   /** Acts it does without a person in between. */
   readonly does: readonly string[];
   /** Acts it puts before a person. */

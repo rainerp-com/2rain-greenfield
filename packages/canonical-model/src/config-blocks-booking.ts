@@ -37,16 +37,36 @@ import {
   target,
   type Json,
 } from './record-fact.js';
+import { STEP_CATALOG } from './step-catalog.js';
 
 /** Bookings read the zone and the first hour of the day of the whole business
  * (`tenant_calendar_at`, 0479), and not the calendar of a company: one may be
- * there without the other. No page of ours sets it; an owner can by a button that
- * a company adds (`setCalendar`), once that is opened for the business. */
+ * there without the other. An owner sets it, and nobody else (`calendar_set`), by
+ * a button that a company adds to the page of a company. */
+const SETS = STEP_CATALOG.setCalendar.button as Exclude<
+  typeof STEP_CATALOG.setCalendar.button,
+  string
+>;
 export const BUSINESS_ZONE = Object.freeze({
   id: 'businessZone',
   label: 'the time zone of the whole business',
-  is: 'setUp',
+  ...{ is: 'setUp', page: SETS.label },
+  ...(SETS.ownerOnly ? { ownerOnly: true as const } : {}),
 }) satisfies Value;
+/** What an owner can do about it: press that button where the design has it. */
+const zoneCure = (design: unknown): string => {
+  const own = live(design, 'surfaces')
+    .flatMap((surface) => rows(surface, 'popupActions'))
+    .find(
+      ({ status, target: of }) =>
+        status === 'active' &&
+        (of as Json).kind === 'engineAction' &&
+        (of as Json).action === 'setCalendar',
+    );
+  return own
+    ? `Let an owner press “${String((own.label as Json).text)}” on the page of the company before anybody works there.`
+    : `Add the button “${SETS.label}” to the page of the company, where that is open for this business, and let an owner press it before anybody works there.`;
+};
 
 export const live = (design: unknown, section: string) =>
   rows(design, section).filter(active);
@@ -750,7 +770,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       'booking.endpointUnavailable',
       'the hours are read in the time zone of the whole business',
       { kind: 'filled', value: BUSINESS_ZONE.id },
-      'Have the time zone of the business set up before anybody works there; an owner can do it by a button, where that is open for this business.',
+      zoneCure(design),
     );
     const which = act(operationId, 'resourceId');
     ask(

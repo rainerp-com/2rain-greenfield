@@ -49,6 +49,7 @@ import {
   namedKeys,
   notKnown,
   type Act,
+  together as asked,
   type ActRight,
   type Approver,
   type Company,
@@ -90,6 +91,7 @@ import {
   VALIDATION_NODE_VERSION,
   type ResolvedOperand,
 } from './formula-validation.js';
+import { companyRoleKey } from './role-reads.js';
 import { OWNER_SEAT_ROLE } from './time-clock.js';
 
 export type Question =
@@ -523,11 +525,7 @@ export function together(
   for (const { runId, block, label, startedBy, needs } of runs) {
     if (!needs?.length) continue;
     const entityId =
-      'makes' in startedBy
-        ? startedBy.makes
-        : 'entersStage' in startedBy
-          ? startedBy.entityId
-          : undefined;
+      'makes' in startedBy ? startedBy.makes : startedBy.entityId;
     if (entityId === undefined)
       open.push({
         ...{ block, subject: runId },
@@ -537,11 +535,16 @@ export function together(
       acts.set(`run ${runId}`, {
         ...{ actId: `run ${runId}`, block, label, entityId, runs: true },
         by: { kind: 'person', rights: [] },
-        from: [
-          'entersStage' in startedBy
-            ? startedBy.entersStage
-            : (stages.get(entityId)?.initial ?? ONLY),
-        ],
+        // One that a value or a day starts may find its record anywhere.
+        ...('other' in startedBy
+          ? {}
+          : {
+              from: [
+                'entersStage' in startedBy
+                  ? startedBy.entersStage
+                  : (stages.get(entityId)?.initial ?? ONLY),
+              ],
+            }),
         ...{ shows: [], fills: [], needs },
       });
   }
@@ -691,11 +694,7 @@ const withRights = (
   ...more: readonly (readonly ActRight[])[]
 ) => ({
   ...by,
-  rights: [
-    ...new Map(
-      [by.rights, ...more].flat().map((one) => [one.permissionId, one]),
-    ).values(),
-  ],
+  rights: asked([by.rights, ...more].flat()),
 });
 
 /** Of every ID of the design, the record types it belongs to. */
@@ -800,6 +799,11 @@ export function unstated(design: unknown): NonNullable<Statement['open']> {
   }));
 }
 
+/** Whether two keys name one role. A design names a role by its own key; what
+ * Customize keeps from a role (`operationRoleNarrowings`) names it by the key under
+ * which the database stores it, and that carries a version (0118). */
+const sameRole = (one: string, other: string) =>
+  companyRoleKey(one) === companyRoleKey(other);
 /** Who may do what in one company, by role or by person. */
 interface Worker {
   readonly name: string;
@@ -866,11 +870,21 @@ class Rights {
     const by = this.platform.get(permissionId) ?? permissionId;
     if (!this.#there.has(by)) return false;
     if (one.owner && !not.includes(OWNER_SEAT_ROLE)) return true;
-    return one.roleKeys.some(
-      (key) =>
-        !not.includes(key) &&
-        this.#roles.has(key) &&
-        selectionHolds(this.#roles.get(key)!, by, this.#byName),
+    return one.roleKeys.some((key) => {
+      const gives = this.#roles.get(companyRoleKey(key));
+      return (
+        gives !== undefined &&
+        !not.some((other) => sameRole(other, key)) &&
+        selectionHolds(gives, by, this.#byName)
+      );
+    });
+  }
+  /** The right itself, or a role whose tick stands in for it. */
+  has(one: Worker, { permissionId, or }: ActRight, not?: readonly string[]) {
+    return (
+      this.holds(one, permissionId, not) ||
+      or?.some((role) => one.roleKeys.some((key) => sameRole(role, key))) ===
+        true
     );
   }
   whoDoes(act: Act) {
@@ -883,8 +897,8 @@ class Rights {
       const not = makes ? notRoles : [...notRoles, ...(ownOnly?.roles ?? [])];
       return (
         (!by.shared || one.owner) &&
-        by.rights.every(({ permissionId, to }) =>
-          this.holds(one, permissionId, to === 'press' ? not : []),
+        by.rights.every((right) =>
+          this.has(one, right, right.to === 'press' ? not : []),
         )
       );
     });
@@ -907,14 +921,13 @@ class Rights {
         (by.kind !== 'person' ||
           ((!by.shared || one.owner) &&
             by.rights.every(
-              (right) =>
-                right.to !== 'read' || this.holds(one, right.permissionId),
+              (right) => right.to !== 'read' || this.has(one, right),
             ))) &&
         (approver.kind === 'owner'
           ? one.owner
           : this.holds(one, permissionId) &&
             (approver.kind === 'anybody' ||
-              one.roleKeys.includes(approver.roleKey))),
+              one.roleKeys.some((key) => sameRole(approver.roleKey, key)))),
     );
   }
   /** For some asker, a person of its own for everybody's step: who they are. */
@@ -1382,8 +1395,7 @@ export class Walk {
           .whoDoes(one)
           ?.some((who) =>
             reads.every(
-              ({ permissionId, to }) =>
-                to !== 'read' || this.rights.holds(who, permissionId),
+              (right) => right.to !== 'read' || this.rights.has(who, right),
             ),
           ),
       )
@@ -1622,7 +1634,7 @@ export class Walk {
   }
   /** Filled in once on a page of its own: can somebody, and is it? */
   #setUp({ id, label, ...value }: Extract<Value, { is: 'setUp' }>): Said {
-    const { page, permissionId } = value;
+    const { page, permissionId, ownerOnly } = value;
     if (this.company?.setUp?.includes(id)) return met('setUp');
     const on = page === undefined ? '' : ` on the page “${page}”`;
     if (
@@ -1632,6 +1644,11 @@ export class Walk {
       return no(
         'who',
         `“${label}” is filled in${on}, and nobody holds the right to do that.`,
+      );
+    if (ownerOnly && !this.rights.who.some(({ owner }) => owner))
+      return no(
+        'who',
+        `“${label}” is filled in${on}, and only an owner can do that; nobody who works there is one.`,
       );
     return this.company?.setUp
       ? no(

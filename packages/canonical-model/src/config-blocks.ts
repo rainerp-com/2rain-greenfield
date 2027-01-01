@@ -19,9 +19,9 @@ import {
   filledWhileThere,
   readForChecks,
 } from './config-blocks-checks.js';
-import { statedMake } from './config-blocks-flow.js';
+import { runNeeds, statedMake } from './config-blocks-flow.js';
 import { inBooks, statedTakeBack } from './config-blocks-stock-books.js';
-import { statedGoodsAct } from './config-blocks-goods.js';
+import { rolesWith, statedGoodsAct } from './config-blocks-goods.js';
 import { statedLedgerAct } from './config-blocks-ledger.js';
 import { statedLinesAct } from './config-blocks-lines.js';
 import { statedPaperAct } from './config-blocks-papers.js';
@@ -36,6 +36,7 @@ import {
   notKnownYet,
   OWN,
   registerConfigBlock,
+  together,
   type Act,
   type ActRight,
   type Approver,
@@ -59,6 +60,10 @@ import {
   type Json,
 } from './record-fact.js';
 import type { MoveConditionDefinition } from './move-condition.js';
+import {
+  choiceOfRecordMark,
+  sharedRecordPermissionId,
+} from './role-choices.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { operandsOf } from './config-condition.js';
 import { linksKeptAfterArchive } from './kept-records.js';
@@ -141,19 +146,19 @@ export const parentOf = (design: unknown, entityId: string) =>
 export const rightsOf = (
   ...all: readonly (readonly [permissionId: string, to: ActRight['to']])[]
 ): ActRight[] =>
-  all
-    .filter(([id], at) => id && all.findIndex(([other]) => other === id) === at)
-    .map(([permissionId, to]) => ({ permissionId, to }));
+  together(all.map(([permissionId, to]) => ({ permissionId, to })));
 export const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   by: T,
-  more: readonly string[],
+  more: readonly (string | ActRight)[],
   as: ActRight['to'] = 'read',
 ): T => ({
   ...by,
-  rights: rightsOf(
-    ...by.rights.map(({ permissionId, to }) => [permissionId, to] as const),
-    ...more.map((id) => [id, as] as const),
-  ),
+  rights: together([
+    ...by.rights,
+    ...more.map((one) =>
+      typeof one === 'string' ? { permissionId: one, to: as } : one,
+    ),
+  ]),
 });
 /** The plain read of one record of a type. */
 export const readOf = (design: unknown, entityId: string) =>
@@ -898,6 +903,19 @@ const ownSteps = (stated: ReturnType<typeof statedOf>): string | undefined =>
   stated && 'steps' in stated && typeof stated.steps === 'string'
     ? stated.steps
     : undefined;
+/** The type an act is done on, and whether it makes moves of its own documents that
+ * nobody presses: what it is read back as may be another one (a slip). */
+export const doneOn = (
+  design: unknown,
+  op: Json,
+): { readonly entityId: string; readonly moves: boolean } => {
+  const stated = statedOf(design, op);
+  return {
+    entityId:
+      stated && 'act' in stated ? stated.act.entityId : entityOfOp(design, op),
+    moves: ownSteps(stated) === undefined,
+  };
+};
 /** The act that makes this move. One operation of an engine may make several, so
  * each has a name of its own; one that is stated makes the one move it names. */
 const actOfMove = (design: unknown, op: Json, transitionId: string): string => {
@@ -1133,17 +1151,30 @@ registerConfigBlock({
         said.set(of, [...(said.get(of) ?? []), `“${label}”`]);
         // One that makes a move stands once, where that does (`stage`).
         if (!('act' in stated)) continue;
+        const { unseen = [] } = stated as {
+          readonly unseen?: readonly string[];
+        };
         const by = withRights(
           person(design, op, narrowed),
-          stated.sees.map((one) => target(readOf(design, one)?.permission)),
+          stated.sees.map((one): ActRight => {
+            // `withTick`: where goods move, the tick of a role that opens such a
+            // record stands in for the right to read it, and so does the one
+            // for not seeing what goods cost.
+            const tick = op.documentPosting
+              ? (choiceOfRecordMark(sharedRecordPermissionId(one) ?? '') ??
+                (unseen.includes(one) ? 'takeStock' : null))
+              : null;
+            return {
+              permissionId: target(readOf(design, one)?.permission),
+              to: 'read',
+              ...(tick === null ? {} : { or: rolesWith(design, tick) }),
+            };
+          }),
         );
-        const { takenFrom = [] } = stated as {
-          readonly takenFrom?: readonly string[];
-        };
         acts.push({
           ...{ actId: String(op.operationId), block: stated.block },
           ...{ shows: [], fills: [], needs: [], ...stated.act },
-          by: { ...by, notRoles: [...by.notRoles, ...takenFrom] },
+          by,
         });
         continue;
       }
@@ -2370,6 +2401,7 @@ registerConfigBlock({
           : make?.alsoMakes.length
             ? { alsoMakes: make.alsoMakes }
             : {}),
+        ...(make?.tells?.length ? { tells: make.tells } : {}),
       };
       acts.push(act);
       // What it can do beside takes more, and is asked as an act of its own.
@@ -2421,33 +2453,45 @@ registerConfigBlock({
   open: {
     'workflows.trigger=*': 'engine: what starts it',
   },
-  states: (design): Statement => ({
-    runs: rows(design, 'workflows').map((one) => {
-      const trigger = one.trigger as Json | string;
-      const grants = one.grants as {
-        operations: string[];
-        proposes?: string[];
-      };
-      const at = typeof trigger === 'string' ? undefined : trigger;
-      return {
-        runId: String(one.workflowId),
-        block: 'workflow',
-        label: String(one.workflowId),
-        startedBy:
-          at?.kind === 'recordCreated'
-            ? { makes: String(at.recordTypeId) }
-            : at?.kind === 'recordTransitioned'
-              ? {
-                  entersStage: String(at.toStateId),
-                  entityId: String(at.recordTypeId),
-                }
-              : { other: at ? String(at.kind) : String(trigger) },
-        does: grants.operations,
-        proposes: grants.proposes ?? [],
-        decides: true,
-      };
-    }),
-  }),
+  states: (design): Statement => {
+    const asks = runNeeds(design);
+    return {
+      runs: rows(design, 'workflows').map((one) => {
+        const trigger = one.trigger as Json | string;
+        const grants = one.grants as {
+          operations: string[];
+          proposes?: string[];
+        };
+        const at = typeof trigger === 'string' ? undefined : trigger;
+        return {
+          runId: String(one.workflowId),
+          block: 'workflow',
+          label: String(one.workflowId),
+          startedBy:
+            at?.kind === 'recordCreated'
+              ? { makes: String(at.recordTypeId) }
+              : at?.kind === 'recordTransitioned'
+                ? {
+                    entersStage: String(at.toStateId),
+                    entityId: String(at.recordTypeId),
+                  }
+                : {
+                    other: at ? String(at.kind) : String(trigger),
+                    // The record that a value or a day of its own starts it by.
+                    ...(typeof at?.recordTypeId === 'string'
+                      ? { entityId: at.recordTypeId }
+                      : {}),
+                  },
+          ...(asks.has(String(one.workflowId))
+            ? { needs: asks.get(String(one.workflowId))! }
+            : {}),
+          does: grants.operations,
+          proposes: grants.proposes ?? [],
+          decides: true,
+        };
+      }),
+    };
+  },
 });
 
 /** A paper that goes out by email: to whom, and which paper. */

@@ -6,8 +6,8 @@
 import { z } from 'zod';
 
 import {
+  doneOn,
   effectOf,
-  entityOfOp,
   fieldLabel,
   keptFields,
   labelOf,
@@ -421,7 +421,10 @@ registerConfigBlock({
               },
           'Change when the button is there, or let the record get those values.',
         );
-      needs.push({ actId, need: needOn(entityOfOp(design, op)) });
+      const does = doneOn(design, op);
+      needs.push({ actId, need: needOn(does.entityId) });
+      // Asked at the press; what it does with its own documents asks no more.
+      if (!does.moves) continue;
       // An engine makes these moves with it, on whichever record has them.
       for (const move of rows(effectOf(op), 'transitions').map(target))
         needs.push({

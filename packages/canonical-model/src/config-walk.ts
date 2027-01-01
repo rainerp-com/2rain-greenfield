@@ -431,7 +431,13 @@ export class World {
           want.kind !== 'some' && !('one' in want && want.one),
         )) {
           if (row !== undefined) this.#row(one, row);
-          if (want.kind === 'stage') one.staged = true;
+          if (want.kind === 'stage') {
+            one.staged = true;
+            for (const actId of want.madeBy ?? []) {
+              const by = ground.acts.get(actId);
+              if (by) this.#marked(one, by);
+            }
+          }
           this.#ask(one, id);
           if (want.kind === 'line')
             for (const line of this.#here(one, want.relationId, true))
@@ -662,9 +668,11 @@ export class World {
           [...slot.vals.values()].every(({ id, agree }) => agree || puts(id))
         )
           continue;
-        const of = each === undefined ? undefined : this.#over(slot, back);
-        const on =
-          each === undefined ? this.#over(slot, back) : this.#over(of, each);
+        // One for each line names the record of those lines, and not the line.
+        const through =
+          each !== undefined && ground.link(back)?.to !== act.entityId;
+        const of = through ? this.#over(slot, back) : undefined;
+        const on = through ? this.#over(of, each) : this.#over(slot, back);
         this.short ||= on === undefined;
         if (on?.entityId !== act.entityId) continue;
         if (of) of.staged = true;
@@ -775,6 +783,27 @@ export class World {
         (!values || values.includes(String(one.scalar.value))),
     );
   }
+  /** Whether one of these acts made this record. */
+  #madeBy(slot: Slot, by: readonly string[]): Answer {
+    const made = by.some((actId) => {
+      const mark = slot.vals.get(pressedBy(actId));
+      return mark !== undefined && this.#now[mark.at]! > EMPTY;
+    });
+    if (made) return YES;
+    // One that makes them in a way that the walk does not go may have done it.
+    const loose = by.find(
+      (actId) =>
+        this.ground.acts
+          .get(actId)
+          ?.alsoMakes?.some(({ entityId }) => entityId === slot.entityId) &&
+        !this.#buttons.get(slot)?.some(({ act }) => act.actId === actId),
+    );
+    return loose === undefined
+      ? yesIf(false)
+      : perhaps(
+          `What “${this.ground.name(loose)}” makes is not followed here.`,
+        );
+  }
   /** Whether one need holds as things stand. */
   #holds(slot: Slot, act: Act, need: Need): Answer {
     const said = this.#met(slot, act, need);
@@ -817,12 +846,8 @@ export class World {
             return known.is === 'worked' ? [known.says()] : [];
           }),
         );
-      case 'made': {
-        const marks = want.by.map((actId) => slot.vals.get(pressedBy(actId)));
-        return marks.some((mark) => mark && this.#now[mark.at]! > EMPTY)
-          ? YES
-          : yesIf(false);
-      }
+      case 'made':
+        return this.#madeBy(slot, want.by);
       case 'met':
       case 'yes':
       case 'refused':
@@ -890,7 +915,9 @@ export class World {
   #asks(to: Slot, want: Want): Answer {
     switch (want.kind) {
       case 'stage': {
-        const { row, stateIds } = want;
+        const { row, stateIds, madeBy } = want;
+        const made = madeBy ? this.#madeBy(to, madeBy) : YES;
+        if (made.is !== 'yes') return made;
         if (row === undefined) return yesIf(stateIds.includes(this.#stage(to)));
         const stands = this.#standsIn(to, row, this.#now);
         return stands === undefined

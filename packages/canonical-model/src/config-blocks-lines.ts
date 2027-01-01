@@ -13,7 +13,7 @@
  */
 import { billStagesOf } from './bill-stages.js';
 import { keptTo } from './config-blocks-bills.js';
-import { costsOf, STOCK_CHOICE } from './config-blocks-goods.js';
+import { costsOf, rolesWith, STOCK_CHOICE } from './config-blocks-goods.js';
 import {
   CALENDAR,
   OWN,
@@ -27,7 +27,6 @@ import {
   type Where,
 } from './config-contract.js';
 import { HELD_FOR_SOMEBODY } from './held-goods.js';
-import { byNameOnlyPermissions, selectionHolds } from './permission-by-name.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 const BLOCK = 'lines that take stock';
@@ -239,8 +238,9 @@ function takeOf(design: unknown, take: Take): StatedLines {
   const header = slipOf(take);
   const alsoMakes: readonly Makes[] = [
     {
-      entityId: header,
-      copies: [],
+      // T: written and readied in the same press.
+      ...{ entityId: header, stage: String((issue.state as Json).from) },
+      ...{ copies: [], back: String(slip.host) },
       gives: given(roles.effectiveAt, slip.host, titleOf(design, header)),
     },
     {
@@ -320,44 +320,17 @@ function atCost(ask: Ask, { costing }: Json): void {
 }
 
 /** `withTick`: whoever moves goods at a cost has to be able to read what says
- * what goods cost, or to hold the tick “without seeing the cost”. It counts for
- * goods that go out and are put back, and for nothing else. Where no role has
- * it, that is a right like any other; where one has, `takenFrom` are the roles
- * that have neither. */
+ * what goods cost, or to hold the tick “without seeing the cost” (`unseen`: the
+ * types it stands in for). It counts for goods that go out and are put back, and
+ * for nothing else. */
 function costRights(
   design: unknown,
   posting: Json,
-): Pick<StatedLines, 'sees' | 'takenFrom'> & { readonly ticked: boolean } {
-  const costs = costsOf(design, posting);
-  const roles = rows(design, 'staffRoles');
-  const has = ({ choices }: Json) =>
-    (choices as readonly string[] | undefined)?.includes('takeStock') === true;
-  if (!costs.length || !roles.some(has)) return { sees: costs, ticked: false };
-  const byName = byNameOnlyPermissions(design as never);
-  const rights = live(design, 'queries')
-    .filter(
-      ({ queryType, tier, readModel, sourceEntity }) =>
-        queryType === 'get' &&
-        tier === 'q0' &&
-        !readModel &&
-        costs.includes(target(sourceEntity)),
-    )
-    .map(({ permission }) => target(permission));
+): { readonly unseen: readonly string[]; readonly ticked: boolean } {
+  const unseen = costsOf(design, posting);
   return {
-    sees: [],
-    ticked: true,
-    takenFrom: roles
-      .filter(
-        (role) =>
-          !has(role) &&
-          !rights.every((right) =>
-            selectionHolds(
-              role.applicationPermissions as 'all' | readonly string[],
-              ...([right, byName] as const),
-            ),
-          ),
-      )
-      .map(({ roleKey }) => String(roleKey)),
+    unseen,
+    ticked: unseen.length > 0 && rolesWith(design, 'takeStock').length > 0,
   };
 }
 const REFUSED = 'INVENTORY_STOCK_ACCOUNTING_REFUSED';
@@ -431,10 +404,10 @@ function issueOf(design: unknown, take: Take): StatedLines {
   );
   onDay(design, ask, 'the moment it was written', roles.effectiveAt);
   atCost(ask, issue);
-  const { sees, ticked, ...who } = costRights(design, issue);
+  const { unseen, ticked } = costRights(design, issue);
   if (ticked) wholeCost(ask);
   return {
-    ...{ block: BLOCK, ...who },
+    ...{ block: BLOCK, unseen },
     act: {
       entityId: slipOf(take),
       label: String(
@@ -449,7 +422,7 @@ function issueOf(design: unknown, take: Take): StatedLines {
       ...[roles.item, roles.location, roles.costObject].map((id) =>
         toOf(design, id),
       ),
-      ...[entityId, ...sees],
+      ...[entityId, ...unseen],
     ],
   };
 }
@@ -518,7 +491,8 @@ function backOf(design: unknown, take: Take, op: Json): StatedLines {
       needs,
       alsoMakes: [
         {
-          entityId: to,
+          ...{ entityId: to, stage: String((put.state as Json).from) },
+          back: String(roles.originalIssue),
           copies: [{ from: String(slip.host), to: String(back.host) }],
           gives: given(
             ...[roles.effectiveAt, roles.originalIssue, titleOf(design, to)],
@@ -583,10 +557,10 @@ function putOf(design: unknown, take: Take): StatedLines {
     LIMIT,
     'Take them in on a document that names the ware that stayed.',
   );
-  const { sees, ticked, ...who } = costRights(design, put);
+  const { unseen, ticked } = costRights(design, put);
   if (ticked) wholeCost(ask);
   return {
-    ...{ block: BLOCK, ...who },
+    ...{ block: BLOCK, unseen },
     act: {
       entityId: String((put.header as Json).entity),
       label: String(
@@ -599,7 +573,7 @@ function putOf(design: unknown, take: Take): StatedLines {
       ...(lines ? [String(lines.entity)] : []),
       ...[slipOf(take), fromOf(design, (issue.lines as Json).relation)],
       ...[roles.item, roles.location].map((id) => toOf(design, id)),
-      ...[entityId, ...sees],
+      ...[entityId, ...unseen],
     ],
   };
 }
@@ -610,8 +584,8 @@ export interface StatedLines {
   readonly sees: readonly string[];
   /** It moves its own documents too, which nobody presses: by whom, in words. */
   readonly steps?: string;
-  /** Roles that may not do it, whatever else they hold. */
-  readonly takenFrom?: readonly string[];
+  /** Of `sees`, the types that say what goods cost (`costRights`). */
+  readonly unseen?: readonly string[];
 }
 /** What this engine states of an act of its own; nothing: it does not. */
 export function statedLinesAct(
@@ -648,6 +622,28 @@ function writesBack(design: unknown, take: Take, op: Json): boolean {
     ) === (take.put.header as Json).entity
   );
 }
+
+const buttonOf = (op: Json, take: Take) =>
+  String(op.label ?? (op === take.op ? 'Take from stock' : 'Put back'));
+/** The operations that write a slip and a return, each with how that is posted. */
+const writersOf = (
+  design: unknown,
+  take: Take,
+): readonly (readonly [op: Json, posting: Json])[] => [
+  [take.op, take.issue],
+  ...live(design, 'operations')
+    .filter((op) => op !== take.op && writesBack(design, take, op))
+    .map((op) => [op, take.put] as const),
+];
+/** The moves of this operation that bring a document to where it is confirmed. */
+const readies = (design: unknown, op: Json, { from }: Json) => {
+  const own = rows(effectOf(op), 'transitions').map(target);
+  return live(design, 'stateMachines')
+    .flatMap((machine) => rows(machine, 'transitions'))
+    .filter(({ toState }) => target(toState) === from)
+    .map(({ transitionId }) => String(transitionId))
+    .filter((id) => own.includes(id));
+};
 
 /** What a take asks of the acts around it: of the moves of its record, of its
  * lines, and of those that can be ordered for them. */
@@ -687,6 +683,16 @@ function around(
       LIMIT,
       'Confirm the one that waits, or discard it.',
     );
+  // `waitingSlips`: only the press that writes one readies it, so one that
+  // somebody made by hand is never taken and never put back.
+  for (const [op, { header, state }] of writersOf(design, take))
+    for (const move of readies(design, op, state as Json))
+      on(`${String(op.operationId)} ${move}`)(
+        SAID,
+        `only a ${labelOf(design, String((header as Json).entity))} that “${buttonOf(op, take)}” wrote is made ready`,
+        { kind: 'made', by: [String(op.operationId)] },
+        `Archive it, and press “${buttonOf(op, take)}” instead.`,
+      );
   const table = String(host.lineEntity);
   const location = host.location as Json;
   const place = String(location.relation);
@@ -871,12 +877,7 @@ registerConfigBlock({
     open: takesOf(design).flatMap((take): Opens => {
       const gap = gapOf(design, take);
       return gap === null
-        ? [slipOf(take), String((take.put.header as Json).entity)].map(
-            (entityId) => ({
-              ...{ block: BLOCK, entityId, subject: `begins ${entityId}` },
-              why: `The button that writes a ${labelOf(design, entityId)} readies it in the same press. That a record begins in a later stage than its first cannot be said yet.`,
-            }),
-          )
+        ? []
         : [
             {
               block: BLOCK,
