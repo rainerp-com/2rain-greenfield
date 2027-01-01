@@ -48,7 +48,7 @@ import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { CUSTOMIZE, signedInOwnerOf } from '../helpers/staff-engine-part.js';
 import { sessionFor, transport } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
-import { visibleText } from '../helpers/visible-text.js';
+import { visibleText, withoutElement } from '../helpers/visible-text.js';
 
 type Row = Record<string, unknown>;
 const N = 'northstar.app:';
@@ -116,7 +116,7 @@ const initial = () => {
 
 /** What a page says, without its scripts. */
 const said = (html: string) =>
-  visibleText(html.replaceAll(/<script[\s\S]*?<\/script>/gu, ' '))
+  visibleText(withoutElement(html, 'script'))
     .replaceAll(/\s+/gu, ' ')
     .slice(0, 4000);
 /** The boxes of the forms “Actions without a button”, by the act's label. */
