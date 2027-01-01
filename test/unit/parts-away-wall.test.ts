@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { absentValueFromForm } from '../../apps/web/src/address-field.js';
+
 import {
   absentAnswer,
   absentNamed,
@@ -364,6 +366,46 @@ test('numbers are one number in any spelling, and words are not', () => {
     ],
     'a file compared text as a number',
   );
+});
+
+test('a form and both rows of an old editor keep every address component for the refusal', () => {
+  const id = box('address');
+  const one: AbsentInput = {
+    fieldId: id,
+    label: 'Site address',
+    classification: 'INTERNAL',
+    part: 'Places',
+  };
+  for (const prefix of ['value', 'draft:header', 'draft:line']) {
+    const name = `${prefix}:${id}`;
+    assert.equal(
+      absentValueFromForm(one, name, { [name]: '', [`${name}.city`]: ' ' }),
+      undefined,
+    );
+    for (const part of [
+      'lines',
+      'city',
+      'region',
+      'postalCode',
+      'country',
+      'latitude',
+      'longitude',
+    ]) {
+      const sent = absentValueFromForm(one, name, {
+        [name]: '',
+        [`${name}.${part}`]: 'Bath',
+      });
+      for (const kind of ['new', 'edit'] as const)
+        assert.deepEqual(
+          judgeAbsent(one, sent, kind),
+          {
+            refused:
+              '“Site address” belongs to “Places”, which this company does not have.',
+          },
+          'a stale page passed over an address component',
+        );
+    }
+  }
 });
 
 test('what a file or a button calls by a name is found, a box and an answer', () => {

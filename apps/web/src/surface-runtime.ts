@@ -1,6 +1,5 @@
 import {
   absentId,
-  absentTyped,
   boxAway,
 } from '../../../packages/canonical-model/src/absent-values.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
@@ -730,6 +729,7 @@ import type { AddressGateway } from '../../../packages/runtime/src/address-gatew
 import {
   addressFromForm,
   addressHasParts,
+  absentValueFromForm,
   addressTyped,
   isAddressTyped,
 } from './address-field.js';
@@ -17173,8 +17173,8 @@ function fieldInput(
   // passed over in silence: the one wall says by name that it is not there.
   for (const one of (operation.absentInputs ?? []).filter(boxAway)) {
     const id = absentId(one);
-    const typed = submission[`value:${id}`];
-    if (typed) entries.push([id, absentTyped(one, typed)]);
+    const typed = absentValueFromForm(one, `value:${id}`, submission);
+    if (typed !== undefined) entries.push([id, typed]);
     else if (submission[`${FORM_EMPTY_INTENT_PREFIX}${id}`] === 'clear')
       entries.push([id, null]);
   }

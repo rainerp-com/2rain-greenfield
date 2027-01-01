@@ -125,6 +125,24 @@
           "expected": "accepted blank unit"
         }
       ]
+    },
+    {
+      "name": "parts1-address-component",
+      "claim": "An old form or document line with an address component and an empty first line refuses the save by name.",
+      "file": "apps/web/src/address-field.ts",
+      "original": "  if ('fieldId' in one && addressHasParts(name, submission))",
+      "replacement": "  if (false && addressHasParts(name, submission))",
+      "test": {
+        "files": ["test/unit/parts-away-wall.test.ts"],
+        "namePattern": "a form and both rows of an old editor keep every address component for the refusal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-wall.test.ts",
+          "name": "a form and both rows of an old editor keep every address component for the refusal",
+          "expected": "a stale page passed over an address component"
+        }
+      ]
     }
   ]
 }

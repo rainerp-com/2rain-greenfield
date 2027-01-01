@@ -23,6 +23,7 @@ import {
   goLiveOn,
   item,
   ITEM,
+  NUDGE,
   threeReleases,
 } from '../helpers/parts-away-doors-world.js';
 import { answer, box, LINK, N, STAND } from '../helpers/parts-away-world.js';
@@ -395,6 +396,29 @@ test(
             }
             return Promise.resolve();
           });
+        },
+      );
+
+      await t.test(
+        'away: an old form with just an address component refuses by name',
+        async () => {
+          const address = `value:${N}field.custom_nudge_address`;
+          const name = `value:${N}field.custom_nudge_name`;
+          const before = (await rows(NUDGE)).length;
+          const post = (city: string) =>
+            byForm(
+              'custom_nudge_form',
+              { [name]: 'By the sea' },
+              { [address]: '', [`${address}.city`]: city },
+            );
+          const refused = await post('Bath');
+          assert.ok(
+            refused.includes(without('Site address', 'Places')),
+            'an old form lost a town',
+          );
+          assert.equal((await rows(NUDGE)).length, before);
+          const saved = await post('');
+          assert.equal((await rows(NUDGE)).length, before + 1, saved);
         },
       );
 

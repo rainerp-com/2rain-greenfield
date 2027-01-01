@@ -1,6 +1,5 @@
 import {
   absentId,
-  absentTyped,
   boxAway,
   judgeAbsent,
 } from '../../../packages/canonical-model/src/absent-values.js';
@@ -44,7 +43,7 @@ import {
   readCivilDate,
   type CompanyCivilDays,
 } from '../../../packages/runtime/src/civil-date.js';
-import { addressFromForm } from './address-field.js';
+import { absentValueFromForm, addressFromForm } from './address-field.js';
 import {
   lineRemovalWords,
   renderLayoutSection,
@@ -5017,14 +5016,15 @@ async function editorResponse(
               .map((line) => [line, definition.lineFormSurfaceId] as const),
           ].flatMap(([row, formId]) =>
             absentOf(formId).flatMap((one) => {
-              const typed = submission[inputName(row, absentId(one))];
-              const judged = typed
-                ? judgeAbsent(
-                    one,
-                    absentTyped(one, typed),
-                    row.record ? 'edit' : 'new',
-                  )
-                : 'asSent';
+              const typed = absentValueFromForm(
+                one,
+                inputName(row, absentId(one)),
+                submission,
+              );
+              const judged =
+                typed === undefined
+                  ? 'asSent'
+                  : judgeAbsent(one, typed, row.record ? 'edit' : 'new');
               return typeof judged === 'object' && 'refused' in judged
                 ? [judged.refused]
                 : [];
