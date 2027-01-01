@@ -212,6 +212,11 @@ export class OlderFillRuns {
     return (
       hidden !== null &&
       !hidden.has(question.fieldId) &&
+      !review.entity.columns.some(
+        (column) =>
+          column.fieldContract.fieldKind === 'enumFieldType' &&
+          hidden.has(column.canonicalFieldId),
+      ) &&
       !review.entity.derivedStateFields.some((one) => hidden.has(one.fieldId))
     );
   }
