@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import type { PoolClient } from 'pg';
-import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  auditFieldId,
+  withModuleRuntimeRole,
+} from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   commitRecordWrites,
@@ -531,13 +534,15 @@ test(
            JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
           WHERE (i.tenant_id,i.environment_id,i.execution_principal_id,i.action_id)=($1,$2,$3,$4)
             AND i.channel='UI' AND i.outcome='SUCCEEDED' AND d.revision=2
+            AND d.record_type=$6
             AND EXISTS(SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId'=$5)`,
             [
               actor.tenant,
               actor.environment,
               actor.person,
               question.operationId,
-              question.fieldId,
+              auditFieldId(question.fieldId),
+              entity('crates'),
             ],
           )
         ).rows[0]!.n;
@@ -1105,8 +1110,13 @@ test(
           await admin.query(
             `SELECT FROM platform.trust_business_change_documents d
      JOIN platform.semantic_operation_receipts r USING (tenant_id,environment_id,invocation_id,change_document_id)
-     WHERE r.idempotency_key=ANY($1::uuid[])`,
-            [rows.map((one) => one.child_key)],
+     WHERE r.idempotency_key=ANY($1::uuid[]) AND d.record_type=$2
+       AND EXISTS(SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId'=$3)`,
+            [
+              rows.map((one) => one.child_key),
+              entity('crates'),
+              auditFieldId(question.fieldId),
+            ],
           )
         ).rowCount;
       assert.equal(await history(), 2, 'the edits and history differ');

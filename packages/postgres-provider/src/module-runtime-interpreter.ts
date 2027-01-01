@@ -16252,8 +16252,8 @@ function companyScopedTargetColumn(
 
 /**
  * Hold the ownership row through policy, idempotency replay and the write.
- * One query reads and locks every row with this record ID in the tenant and
- * environment; the owner is selected in code (X30 merge ruling 1.2(a)):
+ * An unpinned query locks every row with this record ID in the tenant and
+ * environment. A pin limits the lock to that company (X30 merge ruling 1.2(a)).
  *  1. a pinned company (the stored approval's company, or the digested
  *     recordCompanyId) selects that company's row only, never falling back;
  *  2. an unpinned update (otherOwners given) takes the unique live row when
