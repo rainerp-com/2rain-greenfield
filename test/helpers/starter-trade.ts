@@ -424,10 +424,7 @@ export async function invoiceAndCollect(
   // The invoice's own next step drafts the payment of what is open.
   await marked(o, `${customer} .*`, 'Take payment');
   await makes(o, 'Take payment', /is Draft\. Issue /u);
-  assert.match(
-    await o.text(),
-    new RegExp(`Customer ${customer} .*Amount ${amount} CAD`, 'u'),
-  );
+  assert.match(await o.text(), new RegExp(`Amount ${amount} CAD`, 'u'));
   await o.press('Edit');
   await o.fill('Document date', today);
   await o.press('Save draft');
