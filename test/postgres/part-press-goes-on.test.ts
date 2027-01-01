@@ -1,8 +1,9 @@
 // postgres-suite: postgres-1 (estimate 90 s)
 /**
- * PARTS-2-JOIN-1 (found by the reader of PRESS): what ends something of a part goes on by
- * every way in, and what follows from it by itself may be made, though that is of the same
- * part and is no ending. The other own company, and what no company owns, are not shut.
+ * PARTS-2-JOIN-1 (found by the reader of PRESS): what ends something of a part goes on
+ * by its button and by the button of another record, and what follows from it by itself
+ * may be made, though that is of the same part and is no ending. The other own company,
+ * and what no company owns, are not shut.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

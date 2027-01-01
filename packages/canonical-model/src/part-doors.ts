@@ -17,7 +17,8 @@ import type { StepKind } from './step-catalog.js';
  * Where an entry of the step catalogue is asked. `register`: only the register of
  * the engines (`stepEngines`) does it, and whoever finds an engine there does its
  * act under its part; where its button asks what one act of an engine takes, the
- * gateway knows that act by it too. One without a button is never such an entry. Else why it is not asked everywhere.
+ * gateway knows that act by it too. One without a button is never such an entry.
+ * Else why it is not asked everywhere.
  */
 type ActDoor = 'register' | { readonly not: string };
 
@@ -58,7 +59,7 @@ export const PART_ACTS: Readonly<Record<StepKind, ActDoor>> = Object.freeze({
   holdStock: 'register',
   holdTraced: 'register',
   releaseStock: 'register',
-  settleBeyond: 'register',
+  settleBeyond: ALSO_PRESSED,
   sayWorkCost: 'register',
   answerAsk: 'register',
   giveWorkflowRole: 'register',
@@ -114,7 +115,7 @@ export const PART_ACTS: Readonly<Record<StepKind, ActDoor>> = Object.freeze({
   endPayLink: 'register',
   bookPayment: 'register',
   takeBackPayment: 'register',
-  bringPayout: 'register',
+  bringPayout: ALSO_PRESSED,
   bookPayments: 'register',
   sayHolder: 'register',
   unsayHolder: 'register',
