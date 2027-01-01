@@ -46,6 +46,8 @@ export const CLOCK_ROLE = {
   enough: `${P}:role.enough`,
   waits: `${P}:role.waits`,
   none: `${P}:role.none`,
+  /** ROLE-OUTLIVES-1: it has one, and is not there or takes none any more. */
+  left: `${P}:role.left`,
 } as const;
 /** Said of the person looking: a view that asks for it says whom it tells. */
 export const CLOCK_YOURS = {
@@ -145,6 +147,7 @@ registerEngineSourceProvider({
             [CLOCK_ROLE.enough, 'It has'],
             [CLOCK_ROLE.waits, 'It waits'],
             [CLOCK_ROLE.none, 'It needs none'],
+            [CLOCK_ROLE.left, 'It has one that nothing uses'],
           ]),
         ],
         parts: [

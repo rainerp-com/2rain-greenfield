@@ -37,6 +37,9 @@ import {
 } from '../../canonical-model/src/workflows.js';
 import { workflowRoleNeeds, type RoleNeed } from './workflow-role-needs.js';
 
+/** `before`: a workflow that was taken off had it, and another has its ID now. */
+export type RoleKept = 'before' | 'gone' | 'rests' | 'other';
+
 export interface WorkflowRoleStanding {
   readonly workflowId: string;
   readonly stands: keyof typeof CLOCK_ROLE;
@@ -51,6 +54,9 @@ export interface WorkflowRoleStanding {
   /** Types that every company shares, of which its role lacks the tick. */
   readonly shared: readonly string[];
   readonly mayGive: boolean;
+  /** ROLE-OUTLIVES-1: why it has a role that it does not use; null: it uses it,
+   * or has none. */
+  readonly kept: RoleKept | null;
   /** Needs in words of the pages: "read Outing, make Levy". */
   readonly say: (needs: readonly RoleNeed[]) => string;
 }
@@ -190,7 +196,6 @@ export function workflowRoles(pool: Pool) {
         (client) => startedByRecords(client, view),
         'read committed',
       );
-      if (!live.length) return new Map();
       const needed = new Map(
         live.map((one) => [one.workflow_id, workflowRoleNeeds(view, one)]),
       );
@@ -203,9 +208,10 @@ export function workflowRoles(pool: Pool) {
         approver: string | null;
         approver_lacks: readonly string[];
         may_give: boolean;
+        kept: RoleKept | null;
       }>(
         view,
-        `SELECT workflow_id, role_label, waits, waits_role, lacks, approver, approver_lacks, may_give
+        `SELECT workflow_id, role_label, waits, waits_role, lacks, approver, approver_lacks, may_give, kept
            FROM platform.workflow_role_standing($1, $2)`,
         [
           company,
@@ -237,11 +243,13 @@ export function workflowRoles(pool: Pool) {
             {
               workflowId: row.workflow_id,
               stands:
-                lacks.length || approverLacks.length
-                  ? 'waits'
-                  : needs.length || row.role_label !== null
-                    ? 'enough'
-                    : 'none',
+                row.kept !== null && row.kept !== 'before'
+                  ? 'left'
+                  : row.kept || lacks.length || approverLacks.length
+                    ? 'waits'
+                    : needs.length || row.role_label !== null
+                      ? 'enough'
+                      : 'none',
               role: row.role_label,
               waits: row.waits && {
                 gives: row.waits === 'give' ? row.waits_role : null,
@@ -254,6 +262,7 @@ export function workflowRoles(pool: Pool) {
                 row.lacks.includes(mark) ? [typeWords(view, type)] : [],
               ),
               mayGive: row.may_give,
+              kept: row.kept,
               say,
             } satisfies WorkflowRoleStanding,
           ] as const;
@@ -305,14 +314,26 @@ const sharedWords = ({ shared }: WorkflowRoleStanding): string | null =>
   shared.length
     ? `All your companies share ${shared.join(', ')}. For that the role needs the tick “${ROLE_CHOICE_LABELS.appShared}” beside the right to read it.`
     : null;
+/** Of a role that stands there and is not used. */
+const KEPT: Readonly<Record<RoleKept, (role: string) => string>> = {
+  before: (role) =>
+    `The role “${role}” was given to another workflow with this ID, which was taken off. This one does not work with it, and stands still until an owner gives it a role or takes that one away.`,
+  gone: (role) =>
+    `This workflow is not there any more, its role is: “${role}”.`,
+  rests: (role) =>
+    `This workflow rests, and keeps its role “${role}”. It works with it again once it no longer rests.`,
+  other: (role) =>
+    `What starts this workflow now takes no role, and it still has one: “${role}”.`,
+};
 /** What the list says beside a workflow; null for one that needs no role. */
 export function roleWords(
   one: WorkflowRoleStanding | undefined,
 ): string | null {
   if (!one) return null;
-  const { role, lacks, needs, waits, say } = one;
+  const { role, lacks, needs, waits, say, kept } = one;
   const says = [
-    role
+    kept && role ? KEPT[kept](role) : null,
+    role && !kept
       ? lacks.length
         ? `It waits for more than its role “${role}” has: to ${say(lacks)}.`
         : `It has the role “${role}”.`
@@ -363,7 +384,9 @@ export function workflowRoleEngine(roles: WorkflowRoles): StepEngine {
             : []),
         ],
       };
-      const offered = await roles.choices(view, company);
+      // One that is not there, or takes no role, can only lose the one it has.
+      const offered =
+        row.stands === 'left' ? [] : await roles.choices(view, company);
       const missing = (grants: Choice['grants']) =>
         needs.filter(
           ({ permissionId }) => !grants.some(([id]) => id === permissionId),
@@ -436,7 +459,9 @@ export function workflowRoleEngine(roles: WorkflowRoles): StepEngine {
           [
             ...(row.role
               ? [
-                  'It stops at its next step, also a run that is under way, and what that run asked for can no longer be answered.',
+                  row.kept && row.kept !== 'rests'
+                    ? `Nothing works with the role “${row.role}” here, and this takes it away.`
+                    : 'It stops at its next step, also a run that is under way, and what that run asked for can no longer be answered.',
                   SIGN,
                 ]
               : ['The choice that waits for a passkey is taken back.']),
