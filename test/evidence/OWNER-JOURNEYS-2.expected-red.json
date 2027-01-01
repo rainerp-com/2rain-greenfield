@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/from-blank-purchase.test.ts",
           "name": "from a blank company, a signed-in owner sets up and runs a purchase",
-          "expected": "the author reviewed their own design"
+          "expected": "Missing expected rejection: the author reviewed their own design"
         }
       ]
     }

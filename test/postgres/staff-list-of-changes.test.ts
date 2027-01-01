@@ -153,11 +153,10 @@ test(
         );
         // The page says by itself which field is kept from a role. The list does
         // not, and no value of it stands anywhere.
+        const written = withoutElement(keeper.html, 'script');
+        assert.match(written, /<\/body>/u, 'the page was read to its end');
         const told = /.{0,80}(?:zwingo|plomb|quiet).{0,80}/iu.exec(
-          withoutElement(keeper.html, 'script').replace(
-            /<p[^>]* data-withheld-fields>[^<]*<\/p>/u,
-            '',
-          ),
+          written.replace(/<p[^>]* data-withheld-fields>[^<]*<\/p>/u, ''),
         );
         assert.equal(
           told?.[0],

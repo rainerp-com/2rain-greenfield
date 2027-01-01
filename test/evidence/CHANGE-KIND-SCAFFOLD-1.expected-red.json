@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "described-apply-dispatch",
-      "claim": "Each descriptor kind is applied by its own apply; no member is applied under another kind's rules.",
+      "claim": "Each descriptor kind is applied by its own apply; no member is applied under another kind's rules. Six kinds stand for all; the test asks every one.",
       "file": "packages/customization/src/change-kinds/index.ts",
       "original": "  context: ChangeKindApplyContext,\n): Outcome | null {\n  const descriptor = BY_KIND.get(patch.kind) as ChangeKindDescriptor<",
       "replacement": "  context: ChangeKindApplyContext,\n): Outcome | null {\n  const descriptor = BY_KIND.get(CHANGE_KINDS[0].kind) as ChangeKindDescriptor<",
