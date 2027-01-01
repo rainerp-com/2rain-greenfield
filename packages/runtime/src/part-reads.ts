@@ -10,7 +10,12 @@
  * "away", never "there".
  */
 
-import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
+import type {
+  EngineSourceIndex,
+  ProvidedSource,
+} from '../../canonical-model/src/engine-sources.js';
+import { usedSourceColumns } from '../../canonical-model/src/source-report-body.js';
+import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
 import {
   recordColumnLinks,
   recordColumnPath,
@@ -256,6 +261,36 @@ export function sourceHere(
           columns.some((one) => one.columnId === columnId),
         ),
       };
+}
+
+/** All sources as they are in this company. */
+export const sourcesHere = (
+  view: object,
+  sources: EngineSourceIndex | null,
+  company: string,
+): EngineSourceIndex | null =>
+  known.has(view)
+    ? (sources?.asIn((source) => sourceHere(view, source, [company])) ?? null)
+    : sources;
+
+/** Whether a report over the rows of an engine uses a column that is not there in
+ * this company: then there is no such report, as with a total. */
+export function reportAway(
+  view: object,
+  sources: () => EngineSourceIndex | null,
+  choices: SourceReportChoices | null,
+  company: string,
+): boolean {
+  const source =
+    known.has(view) && choices ? sources()?.of(choices.sourceId) : undefined;
+  if (!choices || !source) return false;
+  const here = new Set(
+    sourceHere(view, source, [company])?.columns.map((one) => one.columnId),
+  );
+  const used = usedSourceColumns(source, choices);
+  return source.columns.some(
+    ({ columnId }) => used.has(columnId) && !here.has(columnId),
+  );
 }
 
 /**
