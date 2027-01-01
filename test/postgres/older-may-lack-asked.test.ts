@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import type { MintedUuid } from '@north-star/platform-runtime';
+import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/storage.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -123,7 +123,8 @@ test('an older record is asked for its link, and is given it', () =>
           const entity = storage.entities.find(
             (one) => one.entityId === ZORBLE,
           );
-          assert.ok(entity?.asksNew?.some(({ id }) => id === SHELF));
+          assert.ok(entity);
+          assert.ok(entity.asksNew?.some(({ id }) => id === SHELF));
           const check = (company: string) =>
             withTrustedRequestTransaction(reader, context, (client) =>
               withModuleRuntimeRole(client, () =>
