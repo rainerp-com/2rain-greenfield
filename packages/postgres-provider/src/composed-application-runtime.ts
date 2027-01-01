@@ -28,6 +28,8 @@ import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import {
   leftByUnfinishedCheck,
+  recordName,
+  unfinishedChecks,
   leftoverCandidateReleases,
   releaseScopeLockKey,
 } from './verification-leftovers.js';
@@ -125,7 +127,10 @@ import {
   CustomizationLineageError,
   readCustomizationLineage,
 } from './customization-lineage.js';
-import type { UpgradePreparation } from './customization-service.js';
+import type {
+  PostgresCustomizationService,
+  UpgradePreparation,
+} from './customization-service.js';
 import {
   COMPILER_TRANSITION_FACTS_VERSION,
   EXECUTOR_APPLIED_STATE_EVIDENCE_VERSION,
@@ -193,6 +198,7 @@ import {
   ReleaseVerificationIntegrityError,
   releaseVerificationBinding,
 } from './release-verification-service.js';
+import { workerLogDetail } from './worker-log-detail.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import { AgentLimitsOfPerson, deedReceipt } from './agent-limits.js';
 import { BulkJobs } from './bulk-jobs.js';
@@ -764,6 +770,35 @@ export async function createComposedApplicationRuntime(
           identities.authorityOperatorId,
         );
     }
+    // PUBLISH-CLEAN-1: before anybody is served, and before a newer version is
+    // prepared. A start never fails on it.
+    await clearUnfinishedChecksAtStart(
+      runtimePool,
+      runtimeContext,
+      options.customization &&
+        (async () => {
+          const { PostgresCustomizationService } =
+            await import('./customization-service.js');
+          return new PostgresCustomizationService(
+            {
+              adminPool,
+              runtimePool: runtimePool!,
+              materializerPool: materializerPool!,
+              modulePool: modulePool!,
+              identities,
+            },
+            {
+              ...options.customization!,
+              compiledApplication:
+                selected.compiledApplication ?? options.compiledApplication,
+              providerErrorMappings: options.providerErrorMappings,
+              writeInvariants: options.writeInvariants,
+              capabilityOperationExecutorFactories:
+                options.capabilityOperationExecutorFactories ?? [],
+            },
+          );
+        }),
+    );
     let customizationUpgrade: UpgradePreparation | null = selected.diagnostic;
     let questionsBehind: ((signal: AbortSignal) => Promise<void>) | undefined;
     if (selected.prepareReplay) {
@@ -1201,6 +1236,37 @@ export async function createComposedApplicationRuntime(
         .map((pool) => pool.end().catch(() => undefined)),
     );
     throw error;
+  }
+}
+
+/**
+ * PUBLISH-CLEAN-1: trial records a check left live when the program before this
+ * one was cut off, archived at the start. One look at what is stored; the
+ * service that archives is made only where something is found.
+ */
+async function clearUnfinishedChecksAtStart(
+  runtimePool: pg.Pool,
+  context: TrustedRequestContext,
+  service:
+    | (() => Promise<
+        Pick<PostgresCustomizationService, 'clearUnfinishedChecks'>
+      >)
+    | undefined,
+): Promise<void> {
+  try {
+    const { findings } = await withTrustedRequestTransaction(
+      runtimePool,
+      context,
+      (client) => unfinishedChecks(client, context, null),
+    );
+    if (!findings.leftovers.length) return;
+    const cleared = service
+      ? await (await service()).clearUnfinishedChecks({ waits: true })
+      : { left: findings.leftovers.map(recordName) };
+    if (cleared)
+      console.warn('UNFINISHED_CHECK_CLEARED', JSON.stringify(cleared));
+  } catch (error) {
+    console.error('UNFINISHED_CHECK_NOT_CLEARED', workerLogDetail(error));
   }
 }
 

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "PUBLISH-CLEAN-1",
+  "entries": [
+    {
+      "name": "publish-clean-1-start-clears",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "claim": "The start of the program archives what a check that was killed left live, before anybody is served: without it a trial item stays in a company's lists and can be chosen until somebody publishes.",
+      "original": "    if (!findings.leftovers.length) return;\n    const cleared = service\n",
+      "replacement": "    if (findings) return;\n    const cleared = service\n",
+      "test": {
+        "files": ["test/postgres/unfinished-check-cleared.test.ts"],
+        "namePattern": "trial records of a check that was killed are archived by the next start and by the worker, with no publish"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unfinished-check-cleared.test.ts",
+          "name": "trial records of a check that was killed are archived by the next start and by the worker, with no publish",
+          "expected": "trial records are live after the next start"
+        }
+      ]
+    },
+    {
+      "name": "publish-clean-1-running-check-kept",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "The records of a check that runs are never archived under it: while somebody holds the release scope lock the worker touches nothing.",
+      "original": "    if (seen.held && !options.waits) return null;\n    if (!seen.held && !seen.findings.leftovers.length) {\n",
+      "replacement": "    if (!seen.findings.leftovers.length) {\n",
+      "test": {
+        "files": ["test/postgres/unfinished-check-cleared.test.ts"],
+        "namePattern": "trial records of a check that was killed are archived by the next start and by the worker, with no publish"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unfinished-check-cleared.test.ts",
+          "name": "trial records of a check that was killed are archived by the next start and by the worker, with no publish",
+          "expected": "canceling statement due to lock timeout"
+        }
+      ]
+    },
+    {
+      "name": "publish-clean-1-next-look-overlaps",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "A later look begins before the end of the last one, never after it: otherwise what the next check leaves live is passed over for good and nobody is told.",
+      "original": "(clock_timestamp() - interval '5 minutes')",
+      "replacement": "(clock_timestamp() + interval '5 minutes')",
+      "test": {
+        "files": ["test/postgres/unfinished-check-cleared.test.ts"],
+        "namePattern": "trial records of a check that was killed are archived by the next start and by the worker, with no publish"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unfinished-check-cleared.test.ts",
+          "name": "trial records of a check that was killed are archived by the next start and by the worker, with no publish",
+          "expected": "a later look did not find what the next check left"
+        }
+      ]
+    },
+    {
+      "name": "publish-clean-1-worker-pass-clears",
+      "file": "apps/api/src/staff-decisions.ts",
+      "claim": "Each pass of the staff worker looks for what an unfinished check left live.",
+      "original": "    const cleared = await worker.publisher.clearUnfinishedChecks?.();\n",
+      "replacement": "    const cleared = null as ClearedChecks | null;\n",
+      "test": {
+        "files": ["test/postgres/unfinished-check-worker.test.ts"],
+        "namePattern": "the staff worker archives the trial records of a check that was cut off, at its next pass"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unfinished-check-worker.test.ts",
+          "name": "the staff worker archives the trial records of a check that was cut off, at its next pass",
+          "expected": "the worker did not look for what the check left"
+        }
+      ]
+    }
+  ]
+}

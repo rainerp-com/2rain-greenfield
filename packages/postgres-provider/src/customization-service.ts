@@ -54,7 +54,10 @@ import { issuedBeforeSentence } from './issued-before.js';
 import { partClockSentence } from './part-clock-due.js';
 import {
   leadWithVerificationSentence,
+  type LeftoverFindings,
   ownLeftoverRecordIds,
+  recordName,
+  unfinishedChecks,
   VERIFICATION_REFUSAL_SENTENCES,
 } from './verification-leftovers.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
@@ -72,6 +75,7 @@ import {
 } from './current-policy.js';
 import {
   checkRetainedWorkflowReplay,
+  PostgresReleaseVerificationService,
   ReleaseVerificationIntegrityError,
 } from './release-verification-service.js';
 import { RemovedWorkflowAction } from './workflow-sdk-version.js';
@@ -2188,6 +2192,17 @@ const mayReadWorkflows = (principal: '$4' | '$6') => `(
                 ), false)
               )`;
 
+/** PUBLISH-CLEAN-1: what `clearUnfinishedChecks` did. */
+export interface ClearedChecks {
+  readonly archived: number;
+  /** Trial records that could not be archived, as refusals name them. */
+  readonly left: readonly string[];
+  /** Trial records somebody changed since: left as they are, for a person. */
+  readonly touched: readonly string[];
+  /** Why, by the version whose check left them. */
+  readonly reasons: Readonly<Record<string, string>>;
+}
+
 export class PostgresCustomizationService {
   /** SANDBOXED-LOGIC-2: the people with a calculation check in flight. */
   readonly #logicChecks = new Set<string>();
@@ -2213,6 +2228,13 @@ export class PostgresCustomizationService {
 
   /** UPGRADE-REPAIR-1: the last try to prepare a waiting upgrade once more. */
   #again: { at: string; tries: number; retryAt: number } | undefined;
+  readonly #touchedTold = new Set<string>();
+  /** From where unfinished checks are looked for, and when again after a failure. */
+  #unfinished: { since: string | null; tries: number; retryAt: number } = {
+    since: null,
+    tries: 0,
+    retryAt: 0,
+  };
 
   /** STAFF-DRAFTS-1: the installer-level pools; a drafting-only service has none. */
   #full(): CustomizationConnection {
@@ -2257,6 +2279,127 @@ export class PostgresCustomizationService {
   async stop(): Promise<void> {
     this.#stopping.abort();
     await this.#behind;
+  }
+
+  /**
+   * PUBLISH-CLEAN-1: a check before going live that was cut off (a restart, a
+   * power cut) leaves trial records live in a company's own lists. They are
+   * archived here with no next check to wait for: when the program starts, and
+   * at each pass of the worker. Under the release scope lock, so never those of a
+   * check that runs; by the same proof as the next check's, so never a record
+   * that a person made or changed. Null when there was nothing to do. What could
+   * not be archived is told, stays for a later look, and refuses nothing.
+   */
+  async clearUnfinishedChecks(
+    options: {
+      /** The start waits for the lock a while; the worker comes by again. */
+      readonly waits?: boolean;
+      readonly now?: number;
+    } = {},
+  ): Promise<ClearedChecks | null> {
+    const now = options.now ?? performance.now();
+    if (now < this.#unfinished.retryAt) return null;
+    const context = await this.#context();
+    const look = () =>
+      withTrustedRequestTransaction(
+        this.connection.runtimePool,
+        context,
+        (client) => unfinishedChecks(client, context, this.#unfinished.since),
+      );
+    const clean = (next: string) => {
+      this.#unfinished = { since: next, tries: 0, retryAt: 0 };
+    };
+    // Each one is told once: it is a person's now and stays as it is.
+    const told = (findings: LeftoverFindings) => {
+      const fresh = findings.touched.filter(
+        (record) => !this.#touchedTold.has(recordName(record)),
+      );
+      for (const record of fresh) this.#touchedTold.add(recordName(record));
+      return fresh.map((record) => `${recordName(record)} (${record.reason})`);
+    };
+    const seen = await look();
+    if (seen.held && !options.waits) return null;
+    if (!seen.held && !seen.findings.leftovers.length) {
+      clean(seen.next);
+      const touched = told(seen.findings);
+      return touched.length
+        ? { archived: 0, left: [], touched, reasons: {} }
+        : null;
+    }
+    return withReleaseScopeLock(
+      this.#full().adminPool,
+      this.connection.identities.runtime,
+      async () => {
+        const before = (await look()).findings.leftovers;
+        const reasons: Record<string, string> = {};
+        for (const releaseId of new Set(
+          before.map((record) => record.releaseId as MintedUuid),
+        ))
+          // Twice, where somebody changed one of them in the middle: that one
+          // is theirs from then on, and the others still go.
+          for (const last of [false, true]) {
+            const { findings } = await look();
+            const records = findings.leftovers.filter(
+              (record) => record.releaseId === releaseId,
+            );
+            if (!records.length) break;
+            try {
+              // The version they were written with knows all their types.
+              const release = await this.#loadRelease(context, releaseId);
+              await new PostgresReleaseVerificationService(
+                this.connection.runtimePool,
+                this.options.providerErrorMappings ?? [],
+                this.options.capabilityOperationExecutorFactories ?? [],
+                undefined,
+                this.options.writeInvariants,
+              ).archiveUnfinishedCheck(
+                context,
+                { compiledRelease: release.compiled, releaseId },
+                findings,
+                records,
+              );
+              delete reasons[releaseId];
+              break;
+            } catch (error) {
+              reasons[releaseId] = workerLogDetail(error);
+              if (
+                last ||
+                (error as { code?: unknown } | null)?.code !==
+                  'VERIFICATION_PROBE_RECORDS_TOUCHED'
+              )
+                break;
+            }
+          }
+        const after = await look();
+        const left = after.findings.leftovers;
+        const touched = told(after.findings);
+        if (left.length) {
+          const tries = this.#unfinished.tries + 1;
+          this.#unfinished = {
+            since: this.#unfinished.since,
+            tries,
+            retryAt: now + upgradeStagingRetryDelay(tries, false),
+          };
+        } else clean(after.next);
+        const still = new Set(
+          [...left, ...after.findings.touched].map(recordName),
+        );
+        return before.length || touched.length
+          ? {
+              archived: before.filter(
+                (record) => !still.has(recordName(record)),
+              ).length,
+              left: left.map(recordName),
+              touched,
+              reasons,
+            }
+          : null;
+      },
+      {
+        lockTimeoutMilliseconds:
+          this.options.releaseLockTimeoutMilliseconds ?? 30_000,
+      },
+    );
   }
 
   /** What a company is asked of a version that was prepared at the start. */
