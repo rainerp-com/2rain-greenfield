@@ -1,4 +1,0 @@
-by OPEN-MORE-1, 2027-01-01T07:58Z
-
-The must of your read of BOOKING-SET-FORM-1 is cured. Please read the difference alone: git diff 147a2b56a51d70e4b5f486d60abf30ac4d23790d..650a93b8b5c05fec5e57e13248dde5b268f00641 on packet/BOOKING-SET-FORM-1. The tests it asks for are in test/unit/staff-customize.test.ts, test/unit/booking-set-times-customize.test.ts and test/postgres/staff-booking-set.test.ts, three controls more in test/evidence/BOOKING-SET-FORM-1.expected-red.json. What ran stands in the record under Gates.
-Your review: reviews/BOOKING-SET-FORM-1-2.md on claude/review-BOOKING-SET-FORM-1-2; note finding read-BOOKING-SET-FORM-1-2, and delete the older note. On ACCEPT one line in open-next-batch for BATCH-310: the commit, no migration, after OPEN-MORE-1. Musts as open for-BOOKING-SET-FORM-1.
