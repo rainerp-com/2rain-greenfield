@@ -25,15 +25,15 @@ import { addTo, withoutBooks } from '../helpers/no-books-design.js';
 import { NEW_YARD, readySetWorld } from '../helpers/ready-set-world.js';
 
 const INVOICE = 'custom_yard_invoice';
-/** A paper a customer owes, of a type this company made. */
-const invoiceType = {
+/** Two kinds of paper this company made: one a customer owes, one it owes. */
+const paperType = (owedToUs: boolean) => ({
   kind: 'changeSet',
   patches: (supplierTypes() as { patches: unknown[] }).patches.flatMap(
     (patch) => {
       const text = JSON.stringify(patch);
-      return /allocation|office_payment|Office payment/u.test(text)
-        ? []
-        : [
+      if (/allocation|office_payment|Office payment/u.test(text)) return [];
+      return owedToUs
+        ? [
             JSON.parse(
               text
                 .replaceAll('custom_office_bill', INVOICE)
@@ -41,10 +41,11 @@ const invoiceType = {
                 .replaceAll('"payable"', '"receivable"')
                 .replaceAll('role.expense', 'role.revenue'),
             ) as unknown,
-          ];
+          ]
+        : [patch];
     },
   ),
-};
+});
 
 const NS = 'northstar.app';
 /** READ-ADOPT-2: a new yard without one paper. Who sets up its books may read everything but ONE kind of paper.
@@ -214,7 +215,13 @@ test(
           'the books did not begin',
         );
       },
-      { authored: addTo(withoutBooks(), invoiceType) as never },
+      {
+        authored: addTo(
+          withoutBooks(),
+          paperType(true),
+          paperType(false),
+        ) as never,
+      },
     );
   },
 );

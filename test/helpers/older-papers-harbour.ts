@@ -47,8 +47,16 @@ export interface Answered {
   readonly threw?: string;
 }
 export type Harbour = OlderPapersActWorld & ReturnType<typeof more>;
-export const withHarbour = (slug: string, run: (w: Harbour) => Promise<void>) =>
-  withOlderPapersAct(slug, (w) => run({ ...w, ...more(w) }), [seasonPass()]);
+export const withHarbour = (
+  slug: string,
+  run: (w: Harbour) => Promise<void>,
+  /** What a company added beside the pass. */
+  added: readonly Json[] = [],
+) =>
+  withOlderPapersAct(slug, (w) => run({ ...w, ...more(w) }), [
+    seasonPass(),
+    ...added,
+  ]);
 
 const ok = async (pending: Promise<{ outcome: string }>) => {
   const done = await pending;
