@@ -1,6 +1,6 @@
 # APPROVE-FAST-1 reads a fixed design once for repeated checks
 
-Status: BUILT, focused checks and independent read pending
+Status: BUILT, focused checks and independent read passed at b3e423259c
 CI tier: pull request
 Base `c6152bfa7c`. The report is `open-approve-tries-every-act` on the board.
 
@@ -42,7 +42,24 @@ milliseconds from Node 22 on a shared machine.
 
 The first formula parse was separate in both cases. Each sweep found two
 matches. Serialized bindings, choices and steps matched byte for byte.
-These are focused samples. They do not measure a full approval with PostgreSQL.
+These samples isolate the two repeated tasks.
+
+## Approval with PostgreSQL
+
+I removed the last linked step of Undo report lost, drafted it again and
+timed approval on separate copies of the same synthetic database. Both
+versions approved the same displayed change and completed the same 975
+scenarios without skips. At c6152bfa7c and b3e423259c respectively, elapsed
+time was 1,516 and 938 seconds, and Node CPU time was 444 and 300 seconds.
+The shared machine's load varied. An unchanged database check also ran
+faster on the second pass. This pair cannot predict the improvement on the
+owner's machine or reproduce the reported 75 seconds.
+
+PostgreSQL counted 573,674 and 573,878 statements, including three extra
+committed updates in the second run. Trial IDs vary. One search check
+advances a price list row until its revision digits occur in no searchable
+item ID. The extra updates are consistent with this variation. The grouped
+measurements cannot identify their exact source.
 
 ## Checks
 
@@ -51,3 +68,6 @@ dates, getters and repeated invalid inputs. The billing unit compares the
 same offers through both callers, then removes the stages on another edit.
 The two controls discard the previous parse or wrongly accept a shallow
 freeze. Neither depends on timing.
+
+Both unit files, build and type checks passed in 53125058543. Both
+controls passed in 53125064731.
