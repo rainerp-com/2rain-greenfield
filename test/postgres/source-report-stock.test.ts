@@ -281,6 +281,18 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
       await t.test(
         'a file asked for a minute later holds the same report',
         async () => {
+          // Both minutes are of one day of the company: after its midnight this
+          // is a report of another day, and is told as changed.
+          const ends = async () =>
+            (
+              await w.pool.query<{ ends: boolean }>(
+                `SELECT north_star_internal.inventory_business_period($1,clock_timestamp())
+                     <> north_star_internal.inventory_business_period($1,clock_timestamp()+interval '90 seconds') AS ends`,
+                [scope.tenantId],
+              )
+            ).rows[0]!.ends;
+          while (await ends())
+            await new Promise((done) => setTimeout(done, 1_000));
           const page = await open(TILL);
           const [, result] = /[?&;]result=([0-9a-f]+)/u.exec(page.html)!;
           const made = /Made (\S+ \d\d:\d\d)/u.exec(words(page.html))![1];
