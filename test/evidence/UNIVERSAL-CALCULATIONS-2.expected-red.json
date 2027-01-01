@@ -756,7 +756,7 @@
       "name": "posted-lookup-line-row-in-company",
       "claim": "Fix round 4 (C3): the posted-document check reads the line row naming its document in the write's own company; a colliding record id of another company's draft line never lets an issued document's line be recalculated.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "            AND ${quoted(entity.recordIdentity.column)} = $1\n            ${editCompanyClause(entity, lineValues, input.editCompany)}`,",
+      "original": "            AND ${quoted(entity.recordIdentity.column)} = $1\n            ${editCompanyClause(entity, lineValues, company ?? undefined)}`,",
       "replacement": "            AND ${quoted(entity.recordIdentity.column)} = $1`,",
       "test": {
         "files": ["test/postgres/universal-calculations-2-posted.test.ts"]
