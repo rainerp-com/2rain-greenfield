@@ -42,6 +42,27 @@ export const MONEY_UNDER_WAY = Object.freeze({
 
 export type MoneyCount = keyof typeof MONEY_UNDER_WAY;
 
+/** Short names for the checks in Customize. The sources above describe the
+ * scope of each count. The live-change page has no access to those counts. */
+const checkFor = {
+  posted: 'posted records that haven’t been reversed',
+  issued: 'documents with an open balance',
+  applied: 'payments or credits still applied (even on settled documents)',
+  draft: 'unfinished drafts',
+  charge: 'outstanding charges or claims',
+  clock: 'open time entries',
+  time: 'hours still to review or process',
+  matched: 'active matches and any differences posted',
+  deposit: 'money still held',
+  cost: 'costs still to allocate',
+  taken: 'lines with goods still out',
+  reserved: 'remaining stock holds',
+  saved: 'saved values or references still in use',
+  linked: 'links needed to finish or undo work',
+  request: 'pending requests or approvals still in force',
+  engine: 'unfinished work that depends on this part',
+} satisfies Record<MoneyCount, string>;
+
 export interface MoneyEffect {
   readonly stays: string;
   readonly count: readonly [MoneyCount, ...MoneyCount[]];
@@ -61,17 +82,17 @@ const financialGuards = Object.freeze({
   creditLimit: effect(
     'Existing credit decisions and the balances they relied on.',
     ['issued', 'request'],
-    'Review the limit separately. Ending the check settles no debt.',
+    'Review the credit limit separately. Ending the check settles no debt.',
   ),
   billsPaid: effect(
     'Payments and allocations on the bills checked by the action.',
     ['issued', 'applied', 'request'],
-    'Undo a payment application only through the existing bill action.',
+    'To undo how a payment was applied, use the action on the original bill.',
   ),
   bankMatched: effect(
     'The link to each matched bank line and any posted difference.',
     ['matched', 'posted', 'request'],
-    'Use the existing match correction and any required opposite entry.',
+    'Undoing the match must also reverse any difference posted with it.',
   ),
   noOther: effect(
     'The original claim and the link preventing a second bill for it.',
@@ -79,9 +100,9 @@ const financialGuards = Object.freeze({
     'Release the claim only through the action on the original bill.',
   ),
   partsBilled: effect(
-    'The line that took the parts and its billing claim.',
+    'The original line and the right to bill for the parts it used.',
     ['taken', 'charge', 'issued', 'request'],
-    'Correct the bill through its own action and return parts against the original line.',
+    'Use the original bill for corrections. Record returns against the original line.',
   ),
 } satisfies Partial<
   Record<
@@ -99,32 +120,32 @@ export const MONEY_EFFECTS = Object.freeze({
   addDerivedValue: effect(
     'The last value written and the entries that used it.',
     ['saved', 'draft', 'posted'],
-    'Keep the stored answer. A later permitted edit or a new formula can supply a different one.',
+    'A permitted edit or a new formula can change the value later.',
   ),
   addLinkedStep: effect(
     'Links to the records made by the step and their separate stock and ledger histories.',
     ['linked', 'draft', 'taken', 'reserved', 'posted'],
-    'Follow the original link and use the destination record’s own reversal or return.',
+    'Follow the link to the other record to reverse an entry or record a return.',
   ),
   addPostingRule: effect(
     'Posted records, their locked lines, account choices and original entries.',
     ['posted'],
-    'Keep the reverse step through endPostingRule. Only that step may write the opposite entry.',
+    'Only this rule’s reverse step can reverse an entry it posted.',
   ),
   addRatePlanVersion: effect(
     'The version used for each agreed price, charge and issued line.',
     ['charge', 'draft', 'issued'],
-    'Use a new version for new work and the existing correction or credit action for billed work.',
+    'Use new rates for new work. To adjust billed work, correct or credit the original bill.',
   ),
   addTimeEntries: effect(
     'Recorded hours, their revisions and the links to cost and billing.',
     ['clock', 'time', 'charge', 'cost'],
-    'Keep clock-out and permitted correction. Correct billed time against its original charge.',
+    'People must still be able to clock out. Correct billed hours against the original charge.',
   ),
   bindRatePlan: effect(
-    'The plan binding and rate version of each existing charge.',
+    'The plan and rate version used for each charge.',
     ['charge', 'draft', 'issued'],
-    'Keep the original billing link for release or credit. A later binding applies to new charges.',
+    'Use the original billing link to release or credit a charge.',
   ),
   declareClockAsks: effect(
     'Clock answers, break deductions, decisions and the rules used to record them.',
@@ -134,7 +155,7 @@ export const MONEY_EFFECTS = Object.freeze({
   declareCostLines: effect(
     'The cost lines already allocated to the work and their sources.',
     ['cost', 'posted'],
-    'Use the source cost correction with its original allocation and opposite entry where posted.',
+    'A cost correction must use the original allocation and reverse any posted entry.',
   ),
   declareCostPlan: effect(
     'The stage, job or line assignment and costs of parts already used.',
@@ -144,12 +165,12 @@ export const MONEY_EFFECTS = Object.freeze({
   declareDayClock: effect(
     'The person’s day entries, job hours and their correction history.',
     ['clock', 'time'],
-    'Keep clock-out and authorized time corrections. The day cannot be converted to a job.',
+    'People must still be able to clock out and make permitted corrections to their hours.',
   ),
   declareDocumentGeneration: effect(
-    'Generated papers, their source claims and the quantities already drawn.',
+    'Documents already created, their sources and the quantities used.',
     ['draft', 'linked', 'charge', 'taken', 'issued'],
-    'Cancel a draft or correct an issued paper through its existing action. Do not create its replacement here.',
+    'To cancel a draft or correct an issued document, open that document.',
   ),
   declareDocumentMatch: effect(
     'The order and delivery lines matched to each bill and the quantities already consumed.',
@@ -159,32 +180,32 @@ export const MONEY_EFFECTS = Object.freeze({
   declareDocumentTax: effect(
     'The recorded tax point, exemptions, components and totals on each document.',
     ['draft', 'issued', 'posted'],
-    'Keep the existing credit or reversal tied to the original tax facts. Do not recompute past tax.',
+    'Credits and reversals must use the original tax figures.',
   ),
   declareDueTerms: effect(
-    'The agreed due date and terms of every paper already issued.',
+    'The agreed due date and terms of each issued document.',
     ['draft', 'issued'],
-    'Keep the existing settlement or correction against that paper and its own date.',
+    'Payments and corrections must stay linked to the original document.',
   ),
   declareEnginePart: effect(
-    'Existing work and history belonging to this exact registered part.',
+    'Work done with this part and its history.',
     ['engine'],
-    'Require the engine’s own way to finish or undo the work. Unknown parts remain unsupported.',
+    'Check how to finish or undo that work in the original part.',
   ),
   declareHeldMoney: effect(
     'The money held for each record and what has been applied against its price.',
     ['deposit', 'applied', 'issued'],
-    'Keep the original application and return paths for the held amount.',
+    'Use the original record to apply or return the money.',
   ),
   declareJournalCostObject: effect(
     'The original cost object on every affected journal line.',
     ['draft', 'cost', 'posted'],
-    'Keep that object on the corresponding reversal of a posted journal.',
+    'Use the same cost object when reversing a journal entry.',
   ),
   declareJournalTax: effect(
     'The tax facts and postings recorded on the original journal lines.',
     ['draft', 'posted'],
-    'Reverse against those lines using the existing journal action, preserving the original tax facts.',
+    'Reverse those lines in the original journal, using the same tax figures.',
   ),
   declareLabourCost: effect(
     'The worker, hours, applicable rate and cost already assigned to each job.',
@@ -194,57 +215,57 @@ export const MONEY_EFFECTS = Object.freeze({
   declareMatching: effect(
     'Bank matches, the original difference account and any posted differences.',
     ['matched', 'posted'],
-    'Keep the existing unmatch and reversal of a difference. Ending the rule performs neither.',
+    'Ending this rule will neither undo a match nor reverse a difference.',
   ),
   declareMonthlyBooks: effect(
     'Journal drafts already prepared for a period and any posted journals.',
     ['draft', 'posted'],
-    'Cancel a draft or reverse a posted journal through its own action. No automatic payment is enabled.',
+    'Open the journal to cancel a draft or reverse an entry.',
   ),
   declareOpenItem: effect(
-    'The original direction, side, issued number, counterparty and balance of each paper.',
+    'Each document’s number, who owes whom, the debit or credit and the balance.',
     ['issued', 'applied', 'posted'],
-    'Keep settlement, unapplication, credit and permitted void against that paper.',
+    'Use that document for payments, corrections, credits and any permitted void.',
   ),
   declareOpenItemApplication: effect(
-    'The debit and credit endpoints and every recorded application between them.',
+    'Both documents and the amounts applied between them.',
     ['applied', 'issued'],
-    'Keep unapply on the original application, including when it cleared both balances.',
+    'It must remain possible to undo how a payment or credit was applied, even when both balances are zero.',
   ),
   declareOpenItemCarryIn: effect(
-    'The opening paper, its original balance and links to later settlements.',
+    'The opening document, its original balance and links to later payments or credits.',
     ['issued', 'applied', 'posted'],
-    'Keep the existing opening correction and settlement actions. Never carry the same opening in twice.',
+    'Correct the original opening balance instead of entering it twice.',
   ),
   declareOpenItemPosting: effect(
-    'The original posting disposition and accounts for each issued or applied amount.',
+    'How each issued or applied amount was posted and which accounts it used.',
     ['posted', 'issued', 'applied'],
-    'Keep the corresponding reversal on the original paper, including any application reversal.',
+    'Use the original document to reverse an entry or undo an amount applied.',
   ),
   declareOwnCompanyBills: effect(
     'Both companies’ records and the unique link from one invoice to its bill.',
     ['linked', 'draft', 'issued', 'applied', 'posted'],
-    'Keep independent company authorization and each side’s own correction. One side cannot undo the other.',
+    'Each company can correct only its own records, with its usual permissions.',
   ),
   declarePreparedBills: effect(
     'Prepared invoices and the original source charges held by each one.',
     ['draft', 'charge', 'issued'],
-    'Keep draft cancellation with release of the charge, or credit against the issued invoice.',
+    'Cancelling a draft must release the charge. Any credit must refer to the issued invoice.',
   ),
   declareResultMark: effect(
-    'The dimension and source used to attribute each income or cost.',
+    'The source and category of each income or cost entry.',
     ['draft', 'posted'],
-    'Keep the original attribution when reversing an entry.',
+    'Use the same category for a reversal.',
   ),
   declareRowRule: effect(
     'The source row, any resulting journal or record and its claim on the source.',
     ['linked', 'draft', 'matched', 'posted'],
-    'Correct the resulting record by its own action before releasing the original source claim.',
+    'Correct the resulting record before releasing its claim on the source row.',
   ),
   declareStartingValue: effect(
     'The values and links copied when existing records were created.',
     ['saved', 'draft'],
-    'Keep each saved value until a permitted edit. A new default cannot rewrite an older record.',
+    'Only a permitted edit can change them. A new default applies to new records.',
   ),
   declareStockCosts: effect(
     'Stock allocations, their original supplier bill and the posted cost entries.',
@@ -257,15 +278,15 @@ export const MONEY_EFFECTS = Object.freeze({
     'Keep the correction against the original hours and the existing credit against the billed line.',
   ),
   endPostingRule: effect(
-    'The earlier rule’s posted records, locked lines and reverse operation.',
+    'The earlier rule’s posted records, locked lines and any reverse step it had.',
     ['posted'],
-    'Keep the original reversal. Removing an ending must never post a past record again.',
+    'Bringing a rule back must never post an old record again.',
   ),
   guardMove: financialGuards,
   saveListView: effect(
-    'The original filing claim on each record that can appear in only one file.',
+    'The link that keeps each record in just one file.',
     ['linked', 'saved'],
-    'Retain the existing correction for that file without permitting a duplicate filing.',
+    'Correct the original file without filing the record twice.',
   ),
   saveLogicBlock: effect(
     'The values last written by the calculation and any records that used them.',
@@ -275,7 +296,7 @@ export const MONEY_EFFECTS = Object.freeze({
   setTimeClockRules: effect(
     'Clock entries and their recorded answers, checks and time adjustments.',
     ['clock', 'time', 'request'],
-    'Keep clock-out and the existing correction and approval paths for recorded hours.',
+    'People must still be able to clock out, correct hours and get approval.',
   ),
 } satisfies Partial<Record<Kind, MoneyEffect | typeof financialGuards>>);
 
@@ -296,4 +317,27 @@ export function moneyEffectOf(
     return MONEY_EFFECTS[form.kind as Exclude<MoneyKind, 'guardMove'>];
   }
   throw new TypeError(`No financial review for ${form.kind}`);
+}
+
+const items = new Intl.ListFormat('en');
+
+/** What an ending would need to preserve, even where the ending is refused.
+ * These are questions for the owner, never a decision or a count. */
+export function moneyReviewWords(
+  form: SingleCustomizationPatch,
+): readonly (readonly [string, string])[] {
+  const review = moneyEffectOf(form);
+  if (!review) return [];
+  const correction =
+    form.kind === 'addPostingRule' && form.reverseStep === undefined
+      ? 'This rule has no reverse step.'
+      : review.turnBack;
+  const checks = items.format(review.count.map((source) => checkFor[source]));
+  return [
+    ['What must stay', `${review.stays} ${correction}`],
+    [
+      'What to check',
+      `Look for ${checks}. This page does not count that work.`,
+    ],
+  ];
 }

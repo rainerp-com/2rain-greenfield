@@ -5,6 +5,7 @@
  */
 import { changeMemberTitle } from './change-member.js';
 import type { Json } from './apply/shared.js';
+import { moneyReviewWords } from './live-money.js';
 import type { CustomizationPatch } from './patch.js';
 import type { UpgradeAnswer } from './upgrade-answers.js';
 import { standingMembers } from './what-stands.js';
@@ -16,6 +17,8 @@ export interface LiveChangeShown {
     readonly title: string;
     /** It is an ending, or another form: what ends it brings back. */
     readonly ending: boolean;
+    /** Questions to review before asking for an ending, in the owner's words. */
+    readonly beforeEnding: readonly (readonly [string, string])[];
     readonly boxes: readonly LiveBox[];
   }[];
   /** More than one part, and so a way to end them all. */
@@ -80,6 +83,7 @@ export function liveChangeShown(
             ? (form.names?.of ?? changeMemberTitle(form))
             : changeMemberTitle(form),
           ending,
+          beforeEnding: moneyReviewWords(form),
           boxes: ending
             ? []
             : boxesIn(plain).map(([place, box]) => ({
