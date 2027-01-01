@@ -777,7 +777,7 @@ test(
                 "SELECT stands FROM north_star_internal.standing_yes_list($1) WHERE act=$2 AND stands NOT IN ('ended','unsigned')",
                 [COMPANY, AGREE],
               );
-              assert.equal(told?.stands, 'live');
+              assert.equal(told?.stands, 'on');
               await past('DELETE FROM platform.workflow_roles');
             },
           );
