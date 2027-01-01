@@ -28,12 +28,9 @@ export interface StepBackSaid extends StepBackCounted {
 
 /** COST-HOME-1, COST-RATE-1: the costs nobody is told, and what becomes of hours. */
 export function stepBackHides(live: Design, back: Design): string | null {
-  // The receipts of ours say what goods cost, where a design has them.
-  const own = (design: Design) =>
-    !JSON.stringify(design).includes(':entity.goods_receipt"');
   return (
     [
-      own(live) && own(back) ? costSourceRollbackSentence(live, back) : null,
+      costSourceRollbackSentence(live, back),
       ...rateAskLossSentences(live, back),
     ]
       .filter(Boolean)

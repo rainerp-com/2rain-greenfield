@@ -8,7 +8,7 @@ Branch `packet/ARRANGE-MENU-1` from `packet/BATCH-305` d2b7d34e66. No migration,
 In Customize there is one form, "Arrange the menu". You see the menu as it is and move lists and your own pages up, down and into groups; you name the groups, give them a picture and an order, and take links off the menu. "Suggest a menu" fills the form in; you change it and send it. One change holds the whole menu, and one button takes the menu as it comes.
 - **Taking a link away hides nothing.** Whoever may open a list still finds it in the search, by its address and from its records.
 - **Nobody can lock themselves out.** The page the application opens on, a page that a role begins with, and the last list that leads to Customize keep their links. Decisions never stood in this menu.
-- **Try it:** Customize, Arrange the menu, Suggest a menu. With our trading company you get Sales, Purchasing, Payments, Stock and Setup; payment uses have no link. Rename a group, send it, approve it.
+- **Try it:** Customize, Arrange the menu, Suggest a menu. With our trading company you get Sales, Buying, Payments, Stock and Setup; payment uses have no link. Rename a group, send it, approve it.
 - **What opens in the real sign-in** (own commit; decided by the desk, `agreement-desk-decides-openings`): whoever may change the application can arrange the menu once the installer names `declareMenu`; a second person approves. **The worst it could do:** a menu in which people do not find a list; one press takes it back.
 
 **RULE ZERO.** One block for every list, ready-made or made tomorrow, and for pages of a company's own. No code names a list, group or trade. The form control ("things in named groups") is general. Proven on jobs, rounds and machines, types a company made.
