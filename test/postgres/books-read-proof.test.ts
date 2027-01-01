@@ -1,4 +1,4 @@
-// postgres-suite: postgres-233 (estimate 70 s)
+// postgres-suite: postgres-233 (estimate 52 s)
 /**
  * BOOKS-READ-1: what a read gave goes no further than the rights of whoever is
  * told of it: the names of linked records and the figures of the ledger, in the

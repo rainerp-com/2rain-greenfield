@@ -1,4 +1,4 @@
-// postgres-suite: postgres-930 (estimate 220 s)
+// postgres-suite: postgres-876 (estimate 220 s)
 /**
  * TIME-PRICE-1 on PostgreSQL: an order with two amounts that repeat, 5.00 until
  * all its things are back and 2.00 until the first is, beside a button that

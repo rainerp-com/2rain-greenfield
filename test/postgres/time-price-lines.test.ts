@@ -1,4 +1,4 @@
-// postgres-suite: postgres-971 (estimate 220 s)
+// postgres-suite: postgres-893 (estimate 220 s)
 /**
  * TIME-PRICE-1 on PostgreSQL, a line of a bill that is worked out from its
  * other lines: 6 % small materials on 500.00 is 30.00, and 2.50 for each of 8

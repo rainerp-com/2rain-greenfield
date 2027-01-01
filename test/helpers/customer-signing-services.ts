@@ -68,7 +68,7 @@ const POLICY = 'hosted-proof';
 /** What clamd says of a file it did not look at whole. */
 const LEFT_OUT = 'stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND\0';
 /** Speaks clamd's INSTREAM on a local socket and finds every file clean. */
-async function virusScannerStandIn(path: string, inspected: string[]) {
+export async function virusScannerStandIn(path: string, inspected: string[]) {
   const daemon = createServer((socket) => {
     let frame = Buffer.alloc(0);
     socket.on('error', () => socket.destroy());
@@ -97,7 +97,10 @@ async function virusScannerStandIn(path: string, inspected: string[]) {
 }
 
 /** A long-running process that serves no HTTPS of its own. */
-function background(args: readonly string[], env: Record<string, string>) {
+export function background(
+  args: readonly string[],
+  env: Record<string, string>,
+) {
   const child = spawn(process.execPath, ['--import', 'tsx', ...args], {
     env: { ...deployedEnvironment(), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],

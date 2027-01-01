@@ -14,28 +14,41 @@ import {
   paymentReleasePage,
   releaseOnStaffPaymentPage,
 } from './staff-payment-form.js';
+import {
+  HOLD,
+  HOLD_LINE,
+  RECEIPT,
+  BILL,
+  PAYMENT_LINE,
+  REFUND,
+  REFUND_LINE,
+  ORDER,
+  CREDIT,
+  CREDIT_LINE,
+  TYPED,
+  TYPED_LINE,
+} from './staff-bill-design.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
 import { field } from './staff-preview-client.js';
 
 const ns = 'northstar.app:';
 const role = 'northstar.ledger:role.';
+export {
+  HOLD,
+  HOLD_LINE,
+  RECEIPT,
+  BILL,
+  PAYMENT_LINE,
+  REFUND,
+  REFUND_LINE,
+  ORDER,
+  CREDIT,
+  CREDIT_LINE,
+  TYPED,
+  TYPED_LINE,
+};
 type Session = Awaited<ReturnType<typeof planningSession>>;
-
-export const HOLD = 'custom_held_money';
-export const HOLD_LINE = 'custom_hold_allocation';
-export const RECEIPT = 'custom_customer_receipt';
-export const BILL = 'custom_customer_bill';
-export const PAYMENT_LINE = 'custom_payment_allocation';
-export const REFUND = 'custom_customer_refund';
-export const REFUND_LINE = 'custom_refund_application';
-export const ORDER = 'custom_dispatch_orders';
-/** CREDIT-PART-1: a credit that takes back lines of a customer bill. */
-export const CREDIT = 'custom_bill_credit';
-export const CREDIT_LINE = 'custom_use_bill_credit';
-/** Its review B1: a credit note with typed lines on the same bill type. */
-export const TYPED = 'custom_goodwill_credit';
-export const TYPED_LINE = 'custom_use_goodwill';
 
 /** The owner proposes a use of the receipt's credit in the Builder form:
  * held for a record type, or (none named) paid back in cash. */

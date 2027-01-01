@@ -1,4 +1,4 @@
-// postgres-suite: postgres-945 (estimate 420 s)
+// postgres-suite: postgres-174 (estimate 237 s)
 /**
  * PROVE-1, item 6: a set that is sold as one, made with Customize changes
  * alone, on record types a company builds (the order is the line-stock

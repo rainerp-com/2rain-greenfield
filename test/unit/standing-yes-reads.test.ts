@@ -1,0 +1,86 @@
+/**
+ * STANDING-YES-1: which moves a program never makes by itself where they have
+ * something to say, whoever signed for them. It is asked of the design: neither a
+ * text nor a name decides it.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '../../packages/compiler/src/index.js';
+import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { aPersonReadsFirst } from '../../packages/postgres-provider/src/standing-yes.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { projectionPayload } from '../compiler/helpers.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import {
+  JOB,
+  ns,
+  withOrderingFor,
+} from '../helpers/part-for-record-designs.js';
+
+const TYPE = `${ns}entity.${JOB}`;
+const app = withOrderingFor();
+const payload = projectionPayload<StorageTargetPayloadV1>(
+  parseCompiledApplication(
+    rentalApplication(app as never, customPermissionBindings(app)),
+  ).application.compiled,
+  PROJECTION_FAMILY_IDS.operationCatalog,
+);
+const catalog = parsePinnedOperationCatalog(payload as never);
+type Catalog = typeof catalog;
+const reads = (name: string, plans: readonly object[] = [], all = catalog) =>
+  aPersonReadsFirst(
+    {
+      projections: {
+        operation: { payload },
+        surface: { payload: { billingPlans: plans } },
+      },
+    } as never,
+    all,
+    all.find(
+      ({ operationId }) =>
+        operationId === `${ns}operation.${JOB}_action_${name}`,
+    )!,
+  );
+
+test('a move that ends what is still on order, and none that ends nothing', () => {
+  assert.equal(reads('close'), true);
+  assert.equal(reads('open'), false);
+});
+
+test('a move of a type that can be called off, where price rules charge', () => {
+  const off = {
+    operationId: `${ns}operation.${JOB}_action_call_off`,
+    lifecycle: 'active',
+    effect: {
+      kind: 'transitionStateEffect',
+      cancels: true,
+      entity: { targetId: TYPE },
+    },
+  } as unknown as Catalog[number];
+  assert.equal(reads('open', [{}], [...catalog, off]), true);
+  assert.equal(reads('open', [], [...catalog, off]), false);
+});
+
+test('a move that sends out a thing for which later bookings may stand', () => {
+  const { effect } = catalog.find(
+    ({ operationId }) => operationId === `${ns}operation.${JOB}_action_open`,
+  )! as { effect: { stateFieldId?: string; toStateId?: string } };
+  const booked = {
+    operationId: 'northstar.app:operation.custom_vorpal_hold',
+    lifecycle: 'active',
+    effect: { kind: 'registeredCapabilityEffect' },
+    booking: {
+      resourceEntity: TYPE,
+      resourceBlocks: {
+        fieldId: effect.stateFieldId,
+        later: [effect.toStateId],
+      },
+    },
+  } as unknown as Catalog[number];
+  assert.equal(reads('open', [], [...catalog, booked]), true);
+});

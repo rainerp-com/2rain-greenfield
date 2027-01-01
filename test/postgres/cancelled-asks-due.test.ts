@@ -1,4 +1,4 @@
-// postgres-suite: postgres-795 (estimate 60 s)
+// postgres-suite: postgres-795 (estimate 37 s)
 /**
  * CANCELLED-ASKS-1: what is due again. A plan last done on 31 January 2024 and
  * due every month is overdue. Dropped, it is due for nothing; taken up again,

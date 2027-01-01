@@ -1,4 +1,4 @@
-// postgres-suite: postgres-734 (estimate 460 s)
+// postgres-suite: postgres-734 (estimate 214 s)
 /**
  * LOST-SAYS-1, part 7: one order of locks for a hire (ADR-0094, point 9):
  * the other pairs of presses on one hire.

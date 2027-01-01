@@ -1,4 +1,4 @@
-// postgres-suite: postgres-883 (estimate 45 s)
+// postgres-suite: postgres-348 (estimate 40 s)
 /**
  * BATCH-296: a rule makes a record and does its next move (BANK-RULES-1), and the
  * company wants a person warned before that move (AI-WARNS-1). Who presses for one row

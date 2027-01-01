@@ -1,4 +1,4 @@
-// postgres-suite: postgres-427 (estimate 300 s)
+// postgres-suite: postgres-427 (estimate 161 s)
 /**
  * FIRST-PAGE-1 by clicking, in a real browser on the running application: the
  * company makes a page and a day in Customize, a technician meets their page
@@ -170,7 +170,10 @@ test('a right taken away takes its part off the page, not even its name is left'
     0,
     'a button is shown to whoever may not press it',
   );
-  assert.doesNotMatch(await page.locator('main').innerHTML(), /New jobs/u);
+  assert.doesNotMatch(
+    await page.locator('main').innerHTML(),
+    /New: Jobs|New jobs/u,
+  );
 });
 
 test('two roles: both pages are named, one press changes, and the last one opens again', async () => {

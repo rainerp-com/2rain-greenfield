@@ -1,4 +1,4 @@
-// postgres-suite: postgres-724 (estimate 280 s)
+// postgres-suite: postgres-724 (estimate 103 s)
 /**
  * KIND-COUNT-1, a company that wants to be told and not stopped: more can be
  * promised than there is, the page says so before the yes, and the bookings

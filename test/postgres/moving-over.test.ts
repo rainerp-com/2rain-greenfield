@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 200 s)
+// postgres-suite: postgres-346 (estimate 206 s)
 /**
  * BOOKS-IN-1, part 2: a shop moves over from other books. Its accounts come in,
  * its open bills, and then the balances of the day before the books start, held

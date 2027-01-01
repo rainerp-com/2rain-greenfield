@@ -4294,6 +4294,13 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed fields, stages and links); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    // ARRANGE-MENU-1: declare-menu-customize.test.ts.
+    declareMenu: {
+      since: '2026-12-31',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed entries and groups); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // MENU-COUNT-1: scored offline by a scripted model through the same member
     // the Customize form saves (declare-menu-count-customize.test.ts).
     declareMenuCount: {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-703 (estimate 320 s)
+// postgres-suite: postgres-703 (estimate 157 s)
 /**
  * FIND-AND-NOTICE-1: one search over everything, made in Customize with one
  * press, on record types nobody named. What a person may not read is not found,

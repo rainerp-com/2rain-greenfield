@@ -1,4 +1,4 @@
-// postgres-suite: postgres-927 (estimate 40 s)
+// postgres-suite: postgres-809 (estimate 65 s)
 /**
  * BATCH-301, on LOOK-ONLY-1: the box "Close months" goes by what a press does in
  * the ledger. In this design the closing has the name of the reopening and the

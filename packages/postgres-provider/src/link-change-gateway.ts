@@ -69,12 +69,10 @@ import { proposedChangesRead } from './record-changes-read.js';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
+  withRecordRead,
   withConfirmedStepRequest,
 } from './record-writer-transaction.js';
-import {
-  withoutReadSnapshot,
-  withTrustedRequestRead,
-} from './request-context.js';
+import { withoutReadSnapshot } from './request-context.js';
 import { filledSql, treeTypes } from './record-tree-walk.js';
 import {
   pinnedRecordTrees,
@@ -552,7 +550,7 @@ export function createLinkChangeGateway(options: {
     storage: StorageTargetPayloadV1,
     trees: readonly BoundRecordTree[],
   ): Promise<readonly string[]> =>
-    withTrustedRequestRead(
+    withRecordRead(
       options.pool,
       trustedContextForRequestRuntimeView(view),
       (client, snapshot) => {

@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "ARRANGE-MENU-1",
+  "entries": [
+    {
+      "name": "arrange-menu-way-back-refused",
+      "claim": "Nobody can take the last list that leads to Customize off the menu.",
+      "file": "packages/customization/src/apply/declare-menu.ts",
+      "original": "  if (ways.length && ways.every((id) => off.has(id)))",
+      "replacement": "  if (ways.length > 99 && ways.every((id) => off.has(id)))",
+      "test": {
+        "files": ["test/unit/declare-menu-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-menu-customize.test.ts",
+          "name": "the last way to Customize keeps its link, whatever it is called",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "arrange-menu-hides-a-page",
+      "claim": "Taking a link away is no right: the release has every page as before.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "      ownMenu: menuOfRelease(verificationPackageRevision),",
+      "replacement": "      ownMenu: menuOfRelease(verificationPackageRevision), surfaces: (surface.payload as { surfaces: { surfaceId: string }[] }).surfaces.filter((one) => !menuOfRelease(verificationPackageRevision).noLink.includes(one.surfaceId)),",
+      "test": {
+        "files": ["test/unit/declare-menu-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-menu-customize.test.ts",
+          "name": "the release carries the menu, and an older reader refuses it",
+          "expected": "custom_machines_list"
+        }
+      ]
+    },
+    {
+      "name": "arrange-menu-written-unasked",
+      "claim": "The release of a company that never arranged its menu says nothing of it.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "  if (ownMenuOf(verificationPackageRevision)) {",
+      "replacement": "  if (verificationPackageRevision) {",
+      "test": {
+        "files": ["test/unit/declare-menu-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-menu-customize.test.ts",
+          "name": "without the key the menu is that of the design, and nothing is written",
+          "expected": "ownMenu"
+        }
+      ]
+    }
+  ]
+}

@@ -281,7 +281,7 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
         assert.deepEqual(
           [issued.summary, issued.rows],
           [
-            'Total CAD 33.06. Account map 0.',
+            'Total CAD 33.06.',
             [
               ['1100 Accounts receivable', 'receivable', '', '33.06', ''],
               ['4000 Revenue', 'revenue', '', '', '33.06'],
@@ -309,7 +309,7 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
         assert.deepEqual(
           [paid.summary, paid.rows],
           [
-            'Total CAD 33.06. Account map 0.',
+            'Total CAD 33.06.',
             [
               ['1100 Accounts receivable', 'receivable', '', '', '33.06'],
               ['1050 Undeposited funds', 'undeposited funds', '', '33.06', ''],

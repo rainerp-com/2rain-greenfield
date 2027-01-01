@@ -1,4 +1,4 @@
-// postgres-suite: postgres-424 (estimate 180 s)
+// postgres-suite: postgres-424 (estimate 73 s)
 /**
  * MONEY-ASKS-1 on PostgreSQL: a void asks why, shows what becomes due again
  * line by line, and takes "do not bill it again" for an answer (PROOF-2,

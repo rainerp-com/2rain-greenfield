@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 150 s)
+// postgres-suite: postgres-473 (estimate 185 s)
 /**
  * ROUTES-3C on PostgreSQL: the work of one day is put into what goes out on it,
  * with one yes for every link and number of it, or nothing; and nothing that is

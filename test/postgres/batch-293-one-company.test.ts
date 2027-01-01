@@ -1,4 +1,4 @@
-// postgres-suite: postgres-885 (estimate 400 s)
+// postgres-suite: postgres-339 (estimate 237 s)
 /**
  * BATCH-293: what one yes to many records meets of batch 291, in ONE company of
  * its own types, every figure by hand.

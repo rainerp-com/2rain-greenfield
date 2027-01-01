@@ -18,7 +18,7 @@ Branch `packet/PARTS-1-AWAY` from 356b7c9a7f. Design: `PARTS-1-design.md`, secti
 | `engine-part-plan.ts` | a part's boxes and answers go with the last of its buttons and come back with the first; every place that still needs one is named and nothing goes; a check over boxes of two parts; a new box of a part that is away is asked about |
 | `part-away-words.ts` | what whoever says yes reads, told from the two designs |
 | `part-away-count.ts` | the one value all records hold becomes the filler, else the first records are named; counted again in every switch, after it holds the live pointer |
-| `0498_part_boxes_held.sql` | the one function below |
+| `0512_part_boxes_held.sql` | the one function below |
 | `layout-revision.ts` | a form arranged meanwhile keeps the hidden places |
 | `engine-parts.ts`, `parts-away-schema.ts` | `readByEngine` of a box; stored as `oneValue` |
 

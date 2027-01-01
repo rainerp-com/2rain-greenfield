@@ -1794,6 +1794,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareOutsideForm',
   // MENU-COUNT-1: and in declare-menu-count-customize.test.ts.
   'declareMenuCount',
+  // ARRANGE-MENU-1: and in declare-menu-customize.test.ts.
+  'declareMenu',
   // SCREENS-UPGRADE-1: and in declare-company-look-customize.test.ts.
   'declareCompanyLook',
   'declareStepDeadline',

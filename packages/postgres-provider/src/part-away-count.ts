@@ -6,7 +6,7 @@
  * which such a box goes (go-live, upgrade, rollback), when the switch holds the
  * live pointer: every ordinary write shares that row, so nothing slips in between.
  *
- * `part_boxes_held` (0498) does each count, so the page and the switch cannot
+ * `part_boxes_held` (0512) does each count, so the page and the switch cannot
  * differ. It says how many and which, never what they hold.
  */
 import type { PoolClient } from 'pg';
