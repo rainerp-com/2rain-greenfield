@@ -4,6 +4,7 @@
  * (`program-kit-read.ts`) ask this same file, so the page says what the door does.
  */
 import { hiddenWith } from '../../canonical-model/src/role-reads.js';
+import { workedOut } from '../../runtime/src/agreed-prices.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 
 export interface Design {
@@ -27,7 +28,7 @@ export interface FieldsSigned {
 export function fieldsClosed(
   design: Design,
   signed: FieldsSigned,
-  entityId: string,
+  view: RequestRuntimeView,
 ): ReadonlySet<string> {
   const told = new Set(signed.told);
   const named = new Set(signed.named);
@@ -37,19 +38,25 @@ export function fieldsClosed(
       ((classification === 'confidential' || classification === 'restricted') &&
         !named.has(fieldId)),
   );
-  return new Set([
-    ...waits.map(({ fieldId }) => fieldId),
-    ...hiddenWith(
-      design,
-      [
-        ...signed.hidden,
-        ...waits.flatMap(({ fieldId, entity }) =>
-          entity.targetId === entityId ? [fieldId] : [],
-        ),
-      ],
-      signed.shown,
-    ),
-  ]);
+  // The role may have widened after the yes. What the owner withheld
+  // then still follows old lookups and copies, including through today's
+  // figures. Withhold any possible target until its history has been read.
+  const unread = (view.formerUnread ?? []).map(({ fieldId }) => fieldId);
+  // An already approved field on one type may have copied a field
+  // that waits on a different type. Follow the whole signed choice once.
+  return hiddenWith(
+    design,
+    [
+      // Fields the owner withheld continue to wait after the role widens.
+      ...signed.hidden,
+      ...unread,
+      ...waits.map(({ fieldId }) => fieldId),
+    ],
+    signed.shown,
+    signed.hidden.length || unread.length || waits.length
+      ? workedOut(view, new Set(signed.shown))
+      : [],
+  );
 }
 
 /** The registered list, and the parameter that says of which company. */

@@ -309,7 +309,6 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
   type Gateways = ReturnType<typeof composeServingGateways> & {
     readonly closedFields: (
       view: RequestRuntimeView,
-      entityId: string,
     ) => Promise<ReadonlySet<string>>;
   };
   const composed = new Map<string, Promise<Gateways>>();
@@ -383,7 +382,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
         const { values, links } = await withoutAway(
           operationOf(view, act),
           asked,
-          (entityId) => closedFields(view, entityId),
+          () => closedFields(view),
         );
         if (
           stand.stand !== 'does' ||
@@ -490,7 +489,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
         )
       )[0]?.stand;
       if (!stand || !operation) throw new Refused('notHere', 'notAllowed');
-      const closedOf = (entityId: string) => closedFields(view, entityId);
+      const closedOf = () => closedFields(view);
       const { values, links } = await withoutAway(operation, asked, closedOf);
       const wrong = await wrongInAsk(
         operation,
@@ -602,7 +601,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
                     : { [definition.companyParameter]: call.company_id }),
                 },
               });
-              const closed = await closedFields(view, definition.entityId);
+              const closed = await closedFields(view);
               const records = result.records.map((record) =>
                 without(record, closed),
               );
@@ -780,7 +779,7 @@ const operationOf = (view: RequestRuntimeView, act: string) =>
 async function withoutAway(
   operation: RegisteredOperationDefinition | undefined,
   { record, values, links }: ActAsked,
-  closedOf: (entityId: string) => Promise<ReadonlySet<string>>,
+  closedOf: () => Promise<ReadonlySet<string>>,
 ): Promise<Pick<ActAsked, 'values' | 'links'>> {
   const absent = absentIn(operation?.inputContract);
   const sent: Record<string, ImmutableJsonValue> = { ...values, ...links };
@@ -789,7 +788,7 @@ async function withoutAway(
     readonly entity?: { readonly targetId: string };
   };
   if (!entity || !named.length) return { values, links };
-  const closed = await closedOf(entity.targetId);
+  const closed = await closedOf();
   const kept = { ...values };
   for (const one of named) {
     const id = absentId(one);
@@ -809,7 +808,7 @@ async function withoutAway(
 async function wrongInAsk(
   operation: RegisteredOperationDefinition,
   { record, values, links }: ActAsked,
-  closedOf: (entityId: string) => Promise<ReadonlySet<string>>,
+  closedOf: () => Promise<ReadonlySet<string>>,
 ): Promise<string | null> {
   const { effect, inputContract } = operation;
   const writes =
@@ -825,7 +824,7 @@ async function wrongInAsk(
       assigned.has(field.fieldId) ? [] : [[field.fieldId, field] as const],
     ),
   );
-  const closed = await closedOf(effect.entity.targetId);
+  const closed = await closedOf();
   for (const [id, value] of Object.entries(values)) {
     const field = fields.get(id);
     if (!field || closed.has(id)) return '';
@@ -935,7 +934,7 @@ function closedFieldsOf(
       new TextDecoder().decode(release.normalizedDefinitionBytes),
     ) as Design;
   let held = { releaseId: first.releaseId, design: designOf(first) };
-  return async (view: RequestRuntimeView, entityId: string) => {
+  return async (view: RequestRuntimeView) => {
     const releaseId = view.release.releaseId as typeof first.releaseId;
     let { design } = held;
     if (held.releaseId !== releaseId) {
@@ -953,7 +952,7 @@ function closedFieldsOf(
         ).rows[0]?.signed,
     );
     if (!signed) throw new Refused('notHere', 'notAllowed');
-    return fieldsClosed(design, signed, entityId);
+    return fieldsClosed(design, signed, view);
   };
 }
 /** The record without the values of these fields, and which it had. */
