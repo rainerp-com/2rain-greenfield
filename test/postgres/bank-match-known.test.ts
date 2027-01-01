@@ -468,7 +468,9 @@ test(
               assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
             };
             const check = randomUUID();
+            const unambiguous = randomUUID();
             await add(CHECKS, check, COMPANY, { [takingOf]: id });
+            await add(CHECKS, unambiguous, COMPANY, { [takingOf]: id });
             await add(TRIPS, of, other, {});
             await add(CHECKS, check, other, {});
 
@@ -572,17 +574,25 @@ test(
               await client.query('ROLLBACK');
               client.release();
             }
-            for (const [type, record] of [
-              [TRIPS, of],
-              [CHECKS, check],
-            ] as const) {
-              const closed = await w.world.invoke(
+            // An ordinary transition takes no company selector. The
+            // gateway refuses ambiguous source records before their fact.
+            // A unique source can still close with twins at the target.
+            const close = (type: string, record: string) =>
+              w.world.invoke(
                 type + '_action_close',
                 { recordId: record, expectedRevision: 1 },
                 { recordCompanyId: COMPANY },
               );
-              assert.equal(closed.outcome, 'succeeded', JSON.stringify(closed));
+            for (const [type, record] of [
+              [TRIPS, of],
+              [CHECKS, check],
+            ] as const) {
+              await assert.rejects(close(type, record), {
+                code: 'MODULE_RECORD_NOT_FOUND',
+              });
             }
+            const closed = await close(CHECKS, unambiguous);
+            assert.equal(closed.outcome, 'succeeded', JSON.stringify(closed));
           },
         );
 
