@@ -574,11 +574,12 @@ test('whoever stores a record by an INSERT of its own stands on the closed list'
   }
   assert.deepEqual([...found].sort(), [...listed].sort());
   // In the database: the outside program's writer, which is asked after the wall,
-  // and what laid the first tables of companies.
+  // what laid the first tables of companies, and two whose types the list above
+  // covers: who holds a thing (0108) and a payment by card (0117).
   assert.deepEqual(
     readdirSync('db/migrations')
       .filter((name) =>
-        /format\(\s*'INSERT INTO %s/u.test(
+        /INSERT INTO (?:%s|north_star_module\.%)/u.test(
           readFileSync(join('db/migrations', name), 'utf8'),
         ),
       )
@@ -587,6 +588,8 @@ test('whoever stores a record by an INSERT of its own stands on the closed list'
       '0015_inventory_storage_foundation.sql',
       '0020_semantic_aggregate_anchors.sql',
       '0033_definer_search_paths.sql',
+      '0108_custody_events.sql',
+      '0117_hosted_card_collection.sql',
       '0469_program_door.sql',
     ],
   );
@@ -627,6 +630,14 @@ test('whoever writes over a stored record stands on a list of its own', () => {
     found.filter(([name]) => name !== 'module-runtime-interpreter.ts'),
     Object.entries(WRITES).map(([name, [count]]) => [name, count]),
   );
+});
+
+/** READ-PARTS-1-S1: outside the folder above. It reads the design whole and closes
+ * the more for it: a box that is away stays closed to a program. */
+test('the answer to an outside program reads the whole design, and only closes more', () => {
+  const text = readFileSync('apps/api/src/program-answer.ts', 'utf8');
+  assert.match(text, /function closedFieldsOf\(/u);
+  assert.equal(text.match(/normalizedDefinitionBytes/gu)?.length, 1);
 });
 
 test('whoever runs a stored release reads the design in use; the others are named, with why', () => {

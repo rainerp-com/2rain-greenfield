@@ -84,6 +84,28 @@
           "expected": "strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "parts1-step-keeps-its-condition",
+      "claim": "The condition of a step never goes with a box: who may not sell a stand before it was inspected may not do it because a part was put away.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "      return bound?.every((id) => saves!.has(id)) === false\n",
+      "replacement": "      return bound?.length === 0\n",
+      "test": {
+        "files": ["test/unit/parts-away-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-read.test.ts",
+          "name": "the condition of a step keeps its box there, by name",
+          "expected": "nobody was told"
+        },
+        {
+          "file": "test/unit/parts-away-read.test.ts",
+          "name": "the same rule on saving alone goes with the box; on both it stays",
+          "expected": "strictly equal"
+        }
+      ]
     }
   ]
 }

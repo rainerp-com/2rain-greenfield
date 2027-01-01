@@ -436,6 +436,8 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   progressMeasures: 'a count of what is done',
   quantityEntries: 'a measured amount',
   queries: 'the search for records',
+  readyBefore: 'what has to be done before an action',
+  rowRules: 'a rule that goes by the rows of a list',
   resolvedValues: 'a price or value looked up on another record',
   stateMachines: 'an action, its condition or its approval',
   placePlans: 'the order and times of work at a place',

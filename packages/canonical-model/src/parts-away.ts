@@ -77,12 +77,14 @@ const GOES: readonly RegExp[] = [
   // looked at in its turn (`usedOf`).
   /^(queries\[\])\.resolveMatchKeys\[\]\.field\.targetId$/u,
   /^(surfaces\[\]\.list\.columns\[\])\.field$/u,
+  // A list of the company's own calls a column by what it shows (`namedIn`).
+  /^(surfaces\[\]\.list\.columns\[\])\.columnId$/u,
   /^(surfaces\[\]\.list\.columns\[\]\.statusRoles\[\])\.value$/u,
   /^(surfaces\[\]\.list\.filters\[\])\.field$/u,
   /^(surfaces\[\]\.list\.filters\[\]\.options\[\])\.value$/u,
   // A saved list that is narrowed by it goes whole: never one row too many.
   /^(surfaces\[\]\.list\.views\[\])\.(?:filters|linked)\[\]\.(?:field|relation|value|values\[\])$/u,
-  /^(surfaces\[\]\.list\.views\[\])\.(?:before\.field$|conditions\.)/u,
+  /^(surfaces\[\]\.list\.views\[\])\.(?:before\.field$|conditions\.|viewId$)/u,
   /^(surfaces\[\]\.list\.views\[\]\.(?:totals|layout\.columns)\[\])$/u,
   /^(surfaces\[\]\.list\.views\[\]\.layout\.sort\[\])\.columnId$/u,
   /^(surfaces\[\]\.form\.fields\[\])\.fieldId$/u,
@@ -150,9 +152,34 @@ export interface StillNamed {
 const isObject = (value: unknown): value is Row =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * The ID of these that a text says: itself, or one inside a longer ID. A column of
+ * a linked record is called by the links it goes by and its box
+ * (`x:linked.relation.a.to.field.b`, `record-sources.ts`), and so may be whatever
+ * else is called by what it shows. No form of such a name is known here: every ID
+ * that stands whole between the dots is asked.
+ */
+const namedIn = (
+  text: string,
+  among: ReadonlySet<string>,
+): string | undefined => {
+  if (among.has(text)) return text;
+  const at = text.indexOf(':');
+  if (at < 0 || !/^[a-z0-9_.:]+$/u.test(text)) return undefined;
+  const parts = text.slice(at + 1).split('.');
+  for (let k = 1; k < parts.length - 1; k += 1) {
+    const id = `${text.slice(0, at)}:${parts[k]!}.${parts[k + 1]!}`;
+    if (among.has(id)) return id;
+  }
+  return undefined;
+};
+
 /** The IDs of these that are written anywhere in it. */
 const written = (value: unknown, among: ReadonlySet<string>): string[] => {
-  if (typeof value === 'string') return among.has(value) ? [value] : [];
+  if (typeof value === 'string') {
+    const id = namedIn(value, among);
+    return id === undefined ? [] : [id];
+  }
   return typeof value === 'object' && value !== null
     ? Object.values(value).flatMap((one) => written(one, among))
     : [];
@@ -214,6 +241,9 @@ function walked(design: Row, ids: ReadonlySet<string>) {
     ),
   );
   let every: ReadonlySet<string> | undefined;
+  /** What saves a record. Every other operation is a step, and a rule bound to one
+   * is its condition: without it the step would be open to all. */
+  let saves: ReadonlySet<string> | undefined;
   const ruled = (path: string, row: Row): Ruled => {
     if (path === 'roleReads[]') return roleEntry(row, ids);
     if (path === 'surfaces[].layouts[].body.showWhen[]')
@@ -225,7 +255,20 @@ function walked(design: Row, ids: ReadonlySet<string>) {
         ...rows(design, 'relations').map((one) => String(one.relationId)),
       ]);
       const reads = written([row.predicate, row.fieldAnchors], every);
-      return reads.length && reads.every((id) => ids.has(id)) ? GONE : null;
+      if (!reads.length || !reads.every((id) => ids.has(id))) return null;
+      saves ??= new Set(
+        rows(design, 'operations').flatMap(({ operationId, effect }) =>
+          ['createRecordEffect', 'updateRecordEffect'].includes(
+            String((effect as Row | undefined)?.kind),
+          )
+            ? [String(operationId)]
+            : [],
+        ),
+      );
+      const bound = row.boundOperationIds as readonly string[] | undefined;
+      return bound?.every((id) => saves!.has(id)) === false
+        ? { needs: reads[0]! }
+        : GONE;
     }
     return null;
   };
@@ -236,9 +279,12 @@ function walked(design: Row, ids: ReadonlySet<string>) {
       if (Array.isArray(value)) for (const one of value) look(one, `${path}[]`);
       else if (isObject(value))
         if (COLUMNS.test(path))
-          (ids.has(String(value.field)) ? went : kept).add(
-            String(value.columnId),
-          );
+          ([value.field, value.columnId].some(
+            (one) => namedIn(String(one), ids) !== undefined,
+          )
+            ? went
+            : kept
+          ).add(String(value.columnId));
         else
           for (const [key, one] of Object.entries(value))
             look(one, `${path}.${key}`);
@@ -277,11 +323,12 @@ function walked(design: Row, ids: ReadonlySet<string>) {
   };
   const walk = (value: unknown, path: string, where: string): unknown => {
     if (typeof value === 'string') {
+      const id = path === 'queries[].queryId' ? undefined : namedIn(value, ids);
       if (
-        (ids.has(value) && path !== 'queries[].queryId') ||
+        id !== undefined ||
         (columns.has(value) && !COLUMNS.test(path.replace(/\.columnId$/u, '')))
       )
-        gone = goes(path, value, where);
+        gone = goes(path, id ?? value, where);
       return gone === path ? ((gone = null), GONE) : value;
     }
     if (Array.isArray(value)) {
@@ -339,7 +386,8 @@ function walked(design: Row, ids: ReadonlySet<string>) {
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
       const at = path ? `${path}.${key}` : key;
-      if (ids.has(key)) needed(key, `${path}.{key}`, named);
+      const id = namedIn(key, ids);
+      if (id !== undefined) needed(id, `${path}.{key}`, named);
       // The statement itself, and what is only told about the past.
       const kept =
         at === 'partsAway' || at === 'impactAnalyses'
@@ -359,10 +407,19 @@ function walked(design: Row, ids: ReadonlySet<string>) {
   return { design: walk(design, '', '') as Row, still };
 }
 
-const queriesOf = (design: Row): string[] =>
-  rows(design, 'queries').flatMap((one) =>
+/** What may go although it is no box: a read, and a saved list. Whoever names one
+ * that went is looked at in its turn: a press that waits until that list is empty
+ * would wait for the whole list. */
+const namedThings = (design: Row): string[] => [
+  ...rows(design, 'queries').flatMap((one) =>
     active(one) ? [String(one.queryId)] : [],
-  );
+  ),
+  ...rows(design, 'surfaces')
+    .filter(active)
+    .flatMap(({ list }) =>
+      rows(list, 'views').map(({ viewId }) => String(viewId)),
+    ),
+];
 /** Each arrangement that lost a box carries its own digest again. */
 const digested = (surface: Row, before: Row): Row =>
   surface === before || !Array.isArray(surface.layouts)
@@ -397,8 +454,8 @@ export function usedOf<T>(design: T): UsedDesign<T> {
   let looked = walked(whole, ids);
   for (let size = -1; size !== ids.size; looked = walked(whole, ids)) {
     size = ids.size;
-    const left = new Set(queriesOf(looked.design));
-    for (const id of queriesOf(whole)) if (!left.has(id)) ids.add(id);
+    const left = new Set(namedThings(looked.design));
+    for (const id of namedThings(whole)) if (!left.has(id)) ids.add(id);
   }
   const surfaces = rows(whole, 'surfaces');
   const found = {
