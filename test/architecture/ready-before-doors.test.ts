@@ -124,8 +124,6 @@ const WRITES_RECORDS: Readonly<Record<string, Moving>> = {
   '0469_program_door.sql': [1, 'no stage'],
   // PARTS-2: the row of a thing is locked and keeps every value it has.
   '0512_part_rows.sql': [1, 'no stage'],
-  // The box "Tracking" of an item says what was begun or ended; it is no stage.
-  '0515_item_followed.sql': [1, 'no stage'],
 };
 const WRITES_A_RECORD =
   /\bUPDATE\s+(?:ONLY\s+)?(?:north_star_module\.|\$\{|%I|%s|%\d\$I)/giu;
