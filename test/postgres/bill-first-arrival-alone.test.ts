@@ -96,11 +96,9 @@ test('BILL-FIRST-1: goods without an order, billed and sent back', async (t) => 
       await run();
       return (await w.journal()).slice(before);
     };
-    const refused = async (bill: string) =>
+    const refused = async (bill: string, why = /stockLineExpense/u) =>
       assert.deepEqual(
-        await wrote(() =>
-          assert.rejects(w.confirm(bill, issue), /stockLineExpense/u),
-        ),
+        await wrote(() => assert.rejects(w.confirm(bill, issue), why)),
         [],
         'something was posted',
       );
@@ -113,7 +111,7 @@ test('BILL-FIRST-1: goods without an order, billed and sent back', async (t) => 
       ]);
       await w.agree('billed');
       // Billed once only, and again after its void.
-      await refused(await billed(of));
+      await refused(await billed(of), /for 10 EA has it already/u);
       assert.deepEqual(await wrote(() => w.voidIt(D.bill, bill)), [
         `${today}: payable 12000, accrued_liability -12000`,
       ]);

@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "packet": "BILL-TWICE-CURE",
+  "entries": [
+    {
+      "name": "btc-no-quantity",
+      "claim": "A line with money and no quantity above 0 is refused (money for goods that are billed already, by a quantity of 0).",
+      "file": "packages/postgres-provider/src/billed-arrivals.ts",
+      "original": "if (own.some(({ quantity }) => decimalUnits(quantity) <= 0n))",
+      "replacement": "if (sum(own) <= 0n) return [];\n    if (own.some(({ quantity }) => decimalUnits(quantity) < 0n))",
+      "test": {
+        "files": ["test/unit/billed-arrivals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-arrivals.test.ts",
+          "name": "what is left is what came and stayed, less what is billed and not credited",
+          "expected": "0 0 10 0"
+        }
+      ]
+    },
+    {
+      "name": "btc-below-nothing",
+      "claim": "A bill line below nothing takes no goods off the bills of others (the same goods are billed a third time).",
+      "file": "packages/postgres-provider/src/billed-arrivals.ts",
+      "original": "return billed > 0n ? all + billed : all;",
+      "replacement": "return all + billed;",
+      "test": {
+        "files": ["test/unit/billed-arrivals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-arrivals.test.ts",
+          "name": "what is left is what came and stayed, less what is billed and not credited",
+          "expected": "10 11 -10 0"
+        }
+      ]
+    },
+    {
+      "name": "btc-price-from-amount",
+      "claim": "The difference in price is told from the amount that is owed (three times the price goes out at a typed price that looks right, and nobody is told).",
+      "file": "packages/postgres-provider/src/billed-price.ts",
+      "original": "const billed = minorOf(exact(line.amount) * 10n ** 18n);",
+      "replacement": "const billed = minorOf(exact(line.quantity) * exact(line.price));",
+      "test": {
+        "files": ["test/unit/billed-arrivals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-arrivals.test.ts",
+          "name": "another price is told with both figures and what it comes to",
+          "expected": "BILL-TWICE-CURE price: three times the amount is not told"
+        }
+      ]
+    },
+    {
+      "name": "btc-credit-counts",
+      "claim": "Goods the supplier credited by quantity are not billed any more (the page of the delivery would ask for a credit that is there).",
+      "file": "packages/postgres-provider/src/billed-arrivals.ts",
+      "original": "sum(line.bills) - decimalUnits(line.credited) > decimalUnits(line.kept)",
+      "replacement": "sum(line.bills) > decimalUnits(line.kept)",
+      "test": {
+        "files": ["test/postgres/bill-twice-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-books.test.ts",
+          "name": "the page of the delivery counts goods that were credited by quantity as not billed",
+          "expected": "BILL-TWICE-CURE credit: the delivery counts credited goods as billed"
+        }
+      ]
+    },
+    {
+      "name": "btc-old-bill-asked",
+      "claim": "An older bill that comes in by the act for open bills is asked too. The kernel refuses one with lines besides, so this is the first of two locks.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "if (!item.posting?.counterRole.stockLines) return [];",
+      "replacement": "if (!read || !item.posting?.counterRole.stockLines) return [];",
+      "test": {
+        "files": ["test/postgres/bill-twice-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill that comes in by the act for open bills is refused by name too",
+          "expected": "BILL-TWICE-CURE old: a bill that comes in is not asked"
+        }
+      ]
+    },
+    {
+      "name": "btc-older-outside-alone",
+      "claim": "Only a bill that is in no books is passed by (a request that names one of the books as older bills its goods again).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "new Set(mayGoOn ? read?.filter((one) => outside.has(one)) : []),",
+      "replacement": "new Set(mayGoOn ? read : []),",
+      "test": {
+        "files": ["test/postgres/bill-twice-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "a request that names a bill of the books as an older one is refused by that bill",
+          "expected": "BILL-TWICE-CURE older: a bill of the books was passed by"
+        }
+      ]
+    },
+    {
+      "name": "btc-older-told",
+      "claim": "Before the yes a person reads which older bill has the same goods (a second bill of them goes out and nobody is told).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "const read = older ? withWarnings(drafted, [older.says]) : drafted;",
+      "replacement": "const read = drafted;",
+      "test": {
+        "files": ["test/postgres/bill-twice-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "the right bill goes on, is told of the older one first, and the history keeps it",
+          "expected": "BILL-TWICE-CURE older: nobody was told of the older bill"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "the other half, where the older bill says pcs",
+          "expected": "BILL-TWICE-CURE older: nobody was told of the older bill in pcs"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill that was in nobody\u2019s way when this one was read is read first",
+          "expected": "BILL-TWICE-CURE older: nobody was told of the older bill it meets now"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "who holds no right to make bills void is told and goes on",
+          "expected": "BILL-TWICE-CURE older: who may not make it void was not told"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill of a type that was not booked yet is told and passed too",
+          "expected": "BILL-TWICE-CURE undeclared: the right bill has no way on"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill that is paid is told and passed too",
+          "expected": "BILL-TWICE-CURE older: nobody was told of the older bill that is paid"
+        }
+      ]
+    },
+    {
+      "name": "btc-older-undeclared",
+      "claim": "An older bill whose type had no rule to book it does not close its delivery for ever (the right bill is refused, and the void it advises is refused too).",
+      "file": "db/migrations/0517_void_asked.sql",
+      "original": "d.not_posted IN ('booksNotStarted', 'undeclared')",
+      "replacement": "d.not_posted = 'booksNotStarted'",
+      "test": {
+        "files": ["test/postgres/bill-twice-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill of a type that was not booked yet is told and passed too",
+          "expected": "BILL-TWICE-CURE undeclared: the right bill has no way on"
+        }
+      ]
+    },
+    {
+      "name": "btc-older-asked-again",
+      "claim": "An older bill that can be made void by the time of the press is not passed by on a yes read before (its goods stand on two bills and the advice would have worked).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "if (stuck.size < asked.size) olderBillUnread();",
+      "replacement": "void stuck;",
+      "test": {
+        "files": ["test/postgres/bill-twice-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "once the older bill can be made void, the new one is refused and the advice works",
+          "expected": "BILL-TWICE-CURE older: a bill that can be made void was passed by"
+        }
+      ]
+    }
+  ]
+}

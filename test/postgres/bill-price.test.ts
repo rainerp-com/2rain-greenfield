@@ -106,10 +106,10 @@ test('BILL-PRICE-1: the difference of a bill follows the goods', async (t) => {
       });
       assert.deepEqual(await told(item), ['10', 'CAD 126.00', 'CAD 12.6']);
       await w.agree('a part billed');
-      // More than is left is refused, as today; the rest at its own price moves no stock.
+      // More than is left is refused, by name since BILL-TWICE-1; the rest at its own price moves no stock.
       await assert.rejects(
         w.billed(lot, '5', '13'),
-        /openItemPost\.stockLineExpense/u,
+        /only 4 EA of it is left to bill: 10 EA came in; .* for 6 EA has it already/u,
       );
       assert.deepEqual(await changed(() => w.billed(lot, '4', '12')), {
         accrued_liability: 4800,

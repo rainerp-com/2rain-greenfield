@@ -27,6 +27,7 @@ import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
 import type { repeatingJournals } from './repeating-journals.js';
 import type { AssistantActs } from './assistant-acts.js';
+import { billedBeyondRead } from './billed-arrivals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import {
@@ -590,6 +591,8 @@ export interface ComposedApplicationRuntime {
   } & ReturnType<typeof heldWordsRead>;
   /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
   readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
+  /** BILL-TWICE-1: an arrival of which more is billed than is there. */
+  readonly billedBeyond: ReturnType<typeof billedBeyondRead>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -1180,6 +1183,7 @@ export async function createComposedApplicationRuntime(
         ...heldWordsRead(runtimePool, queryGateway),
       },
       creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
+      billedBeyond: billedBeyondRead(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:

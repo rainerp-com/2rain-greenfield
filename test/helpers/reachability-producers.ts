@@ -500,6 +500,7 @@ export const reachabilityProducers = [
     'test/unit/standing-acts.test.ts',
     'test/unit/file-text-missed.test.ts',
     'test/unit/parts-away-places.test.ts',
+    'test/unit/billed-arrivals.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
