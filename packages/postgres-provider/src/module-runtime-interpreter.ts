@@ -28806,7 +28806,7 @@ function listFiguresFromSql(
     `${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${holdsRecordSql(rows.entity, alias, rows.matchColumn, qualified(sourceAlias, entity.recordIdentity.column))}
-          AND ${qualified(alias, rows.entity.archive.archivedAtColumn)} IS NULL${legalEntityReadScopeJoinConjunction(rows.entity, readScope, values, alias)}`;
+          AND ${qualified(alias, rows.entity.archive.archivedAtColumn)} IS NULL${sameCompanySql(alias, rows.entity, sourceAlias, entity)}${legalEntityReadScopeJoinConjunction(rows.entity, readScope, values, alias)}`;
   const parentJoin = (
     within: FigureWithinPlan,
     rows: FigureRowsPlan,
@@ -28932,10 +28932,10 @@ function listFiguresFromSql(
     const alias = `table_latest_${String(index)}_label`;
     figureColumns.push(
       `(SELECT ${visibleFieldExpression(figure.label.column, alias)}
-          FROM north_star_module.${quoted(figure.label.entity.physicalTableName)} AS ${quoted(alias)}
+          FROM ${tableForRead(figure.label.entity)} AS ${quoted(alias)}
          WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
            AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-           AND ${qualified(alias, figure.label.entity.recordIdentity.column)} = ${beforehand(recordIdOf(qualified(FIGURE_SUMS_ALIAS, `latest_${String(index)}`)))}${legalEntityReadScopeJoinConjunction(figure.label.entity, readScope, values, alias)}) AS ${quoted(`label_${String(index)}`)}`,
+           AND ${qualified(alias, figure.label.entity.recordIdentity.column)} = ${beforehand(recordIdOf(qualified(FIGURE_SUMS_ALIAS, `latest_${String(index)}`)))}${sameCompanySql(alias, figure.label.entity, sourceAlias, entity)}${legalEntityReadScopeJoinConjunction(figure.label.entity, readScope, values, alias)}) AS ${quoted(`label_${String(index)}`)}`,
     );
   });
   // Each sum is worked out once for a row, however many figures it goes into:
@@ -29643,7 +29643,7 @@ function searchPredicate(
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${qualified(alias, plan.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
-          AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${company}
+          AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${sameCompanySql(alias, plan.child, sourceAlias, entity)}${company}
           AND (${childTerms.join(' OR ')}))`);
   });
   // OTHER-NAMES-1: and what each part of the product adds of its own.
@@ -29682,7 +29682,7 @@ function mergedSearchPredicate(
   return `${qualified(sourceAlias, entity.recordIdentity.column)} IN (
         SELECT merge_pair.target FROM unnest(${sources}::uuid[], ${targets}::uuid[]) AS merge_pair(source, target)
           JOIN ${tableForRead(entity)} AS ${quoted(alias)}
-            ON ${qualified(alias, entity.recordIdentity.column)} = merge_pair.source
+            ON ${qualified(alias, entity.recordIdentity.column)} = merge_pair.source${sameCompanySql(alias, entity, sourceAlias, entity)}
          WHERE ${searchPredicate(
            entity,
            selectedColumns,
@@ -30517,7 +30517,7 @@ function listFromSql(
         `LEFT JOIN ${tableForRead(plan.target)} AS ${quoted(plan.tableAlias)}
            ON ${qualified(plan.tableAlias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(plan.tableAlias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-          AND ${qualified(plan.tableAlias, plan.target.recordIdentity.column)}${plan.sourceIsText ? '::text' : ''} = ${qualified(sourceAlias, plan.sourceColumn)}${legalEntityReadScopeJoinConjunction(
+          AND ${qualified(plan.tableAlias, plan.target.recordIdentity.column)}${plan.sourceIsText ? '::text' : ''} = ${qualified(sourceAlias, plan.sourceColumn)}${sameCompanySql(plan.tableAlias, plan.target, sourceAlias, entity)}${legalEntityReadScopeJoinConjunction(
             plan.target,
             readScope,
             values,
@@ -30603,7 +30603,7 @@ function linkedRecordSql(
     from: `FROM ${tableForRead(target)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}`,
+          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${sameCompanySql(alias, target, sourceAlias, source)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}`,
   };
 }
 

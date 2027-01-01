@@ -3,6 +3,42 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-filter-company",
+      "claim": "The state of a link used to count or select rows belongs to the company of that row.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "sameCompanySql(alias, target, sourceAlias, source)",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/module-runtime.test.ts"],
+        "namePattern": "v3 inventory reads require issued legal-entity scope and preserve generic operations"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-runtime.test.ts",
+          "name": "two selected companies keep their own labels, filters, searches and counts",
+          "expected": "the count matched a link in another company"
+        }
+      ]
+    },
+    {
+      "name": "p2j-label-company",
+      "claim": "An archived record in another selected company cannot become a label or a search hit.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "sameCompanySql(plan.tableAlias, plan.target, sourceAlias, entity)",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/module-runtime.test.ts"],
+        "namePattern": "v3 inventory reads require issued legal-entity scope and preserve generic operations"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-runtime.test.ts",
+          "name": "two selected companies keep their own labels, filters, searches and counts",
+          "expected": "the label joined the other company by record id"
+        }
+      ]
+    },
+    {
       "name": "p2j-away-label-search",
       "claim": "A search and its count cannot use a link that one of the selected companies lacks. The mutant still joins that name.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
