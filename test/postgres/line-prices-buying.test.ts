@@ -1,4 +1,4 @@
-// postgres-suite: postgres-690 (estimate 240 s)
+// postgres-suite: postgres-658 (estimate 240 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL: a bought line starts from what the supplier
  * asks, whether typed by hand or made from the buying list; with none, from

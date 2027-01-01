@@ -1,4 +1,4 @@
-// postgres-suite: postgres-847 (estimate 115 s)
+// postgres-suite: postgres-623 (estimate 115 s)
 /**
  * CASH-BASIS-1: income and costs when paid, held against figures worked out by
  * hand and against a plain model. Three hundred drawn cases of papers, parts paid,

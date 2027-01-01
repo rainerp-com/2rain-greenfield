@@ -1,4 +1,4 @@
-// postgres-suite: postgres-873 (estimate 150 s)
+// postgres-suite: postgres-896 (estimate 150 s)
 /**
  * RECORD-TREE-5 on PostgreSQL: figures "with everything under it", which no line
  * of the program names a type of. A machine stands in a machine, a job on a

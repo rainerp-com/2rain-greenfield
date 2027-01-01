@@ -19,6 +19,7 @@ import {
   STAFF_PARTS_OPENABLE,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import {
+  closedAlone,
   closedInSets,
   OPEN_IN_A_SET,
   OPENS_BY_NAME,
@@ -134,6 +135,18 @@ test('the database closes inside a set what it closes alone', async (t) => {
               );
         },
       );
+
+      // READ-CHANGE-MUST: a kind that needs no yes of its own was let through
+      // alone before anybody looked into it. Everything is open here.
+      await t.test('each part that is closed, alone', async () => {
+        const open: string[] = [];
+        for (const { name, change } of closedAlone())
+          for (const channel of ['visualBuilder', 'conversationalAi'])
+            if (await admitted(change, channel)) open.push(name);
+        assert.deepEqual(open, [], 'a closed part is let through alone');
+        for (const kind of ['addField', 'requireApproval', 'saveStaffRole'])
+          assert.equal(await admitted({ kind, entity: 'x' }), true, kind);
+      });
 
       // The set of a ready form has room for a signature alone, so the walk above
       // is stopped before this function is asked. Here it is asked by itself.
@@ -274,6 +287,54 @@ test('the database closes inside a set what it closes alone', async (t) => {
             );
         },
       );
+      await t.test('what an action that is there asks for', async () => {
+        const said = async (part: object) =>
+          (
+            await client.query<{ closed: boolean }>(
+              'SELECT north_star_internal.staff_member_closed_part($1) AS closed',
+              [
+                JSON.stringify({
+                  kind: 'extendLifecycle',
+                  states: [],
+                  transitions: [],
+                  ...part,
+                }),
+              ],
+            )
+          ).rows[0]!.closed;
+        assert.equal(await said({}), false);
+        assert.equal(
+          await said({ asking: [{ action: 'Fire', asks: [] }] }),
+          true,
+          'CHANGE-ACT what a live action asks for is open',
+        );
+        assert.equal(
+          await said({ transitions: [{ label: 'Fire', mustFill: ['x'] }] }),
+          true,
+          'CHANGE-ACT that it has to be filled in is open',
+        );
+        for (const part of [
+          { asking: [{ action: 'Fire', asks: [] }] },
+          { transitions: [{ label: 'Fire', mustFill: ['x'] }] },
+        ])
+          assert.equal(
+            (
+              await client.query<{ said: boolean }>(
+                'SELECT north_star_internal.staff_part_waits($1,$2,$3) AS said',
+                [
+                  tenant,
+                  environment,
+                  JSON.stringify({
+                    kind: 'changeSet',
+                    patches: [{ kind: 'extendLifecycle', ...part }],
+                  }),
+                ],
+              )
+            ).rows[0]!.said,
+            true,
+            'CHANGE-ACT what a live action asks for is open in a set',
+          );
+      });
 
       await t.test('files that go along, alone', async () => {
         const said = async (target: object) =>

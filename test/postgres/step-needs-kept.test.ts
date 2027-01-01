@@ -1,4 +1,4 @@
-// postgres-suite: postgres-410 (estimate 66 s)
+// postgres-suite: postgres-273 (estimate 66 s)
 /**
  * OUTSIDE-1-A2 on PostgreSQL, what the random comparison cannot see: somebody
  * who sees only their own records, a role without the lines, and an action that

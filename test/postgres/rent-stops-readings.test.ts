@@ -1,4 +1,4 @@
-// postgres-suite: postgres-740 (estimate 96 s)
+// postgres-suite: postgres-832 (estimate 96 s)
 /**
  * RENT-STOPS-1 where hours are billed by meter readings: the hours count until
  * the charge stops, so the reading of that moment is asked for, and none at the

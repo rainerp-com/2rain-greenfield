@@ -1,4 +1,4 @@
-// postgres-suite: postgres-640 (estimate 120 s)
+// postgres-suite: postgres-662 (estimate 120 s)
 /**
  * START-UNDO-1 on PostgreSQL: one press makes three jobs from a quote of
  * 2,400.00 + 1,500.00 + 700.00, and one yes takes them back, all or none.

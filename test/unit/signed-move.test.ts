@@ -428,6 +428,62 @@ test('a signed move cannot write values asked for with its approval', () => {
   assert.equal(compiled([whole, approval()]), 'admitted');
 });
 
+test('a signed move asks for no link either: it would be another version of the record', () => {
+  const site = at('relation.custom_order_form_site');
+  const before = set(
+    {
+      kind: 'addRecordType',
+      label: 'Plot',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    ...members,
+    {
+      kind: 'addLink',
+      entity: order,
+      target: at('entity.custom_plot'),
+      label: 'Site',
+      required: false,
+    },
+    {
+      kind: 'declareLinkLater',
+      entity: order,
+      links: [site],
+      change: 'yes',
+    },
+    template,
+    slot,
+  );
+  const asking = (mustFill: readonly string[]) =>
+    ({
+      kind: 'extendLifecycle',
+      entity: order,
+      states: [],
+      transitions: [],
+      asking: [
+        {
+          action: 'Accept',
+          asks: [site],
+          ...(mustFill.length && { mustFill }),
+        },
+      ],
+    }) as unknown as CustomizationPatch;
+  const signed = guard as unknown as CustomizationPatch;
+  const compiled = (...chain: readonly CustomizationPatch[]) =>
+    (compileDocuments(normalized(chain) as never) as { message?: string })
+      .message ?? 'admitted';
+  assert.equal(compiled(before, signed), 'admitted');
+  for (const ask of [asking([]), asking([site])])
+    for (const chain of [
+      [before, signed, ask],
+      [before, ask, signed],
+    ])
+      assert.match(
+        compiled(...chain),
+        /“Accept” waits for the signature “Customer signature”, so it cannot also change fields of the record/u,
+      );
+});
+
 test('the binder reads a slot as signature evidence of a move guard, never of an edit or once retired', () => {
   const definition = normalized([whole]);
   const rule = signedRule(definition);

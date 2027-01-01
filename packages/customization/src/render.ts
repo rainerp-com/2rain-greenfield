@@ -3,6 +3,7 @@ import {
   whereButton,
 } from '../../canonical-model/src/button-words.js';
 import { serviceEndSentences } from './service-ends.js';
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import type { FileLayout } from '../../canonical-model/src/file-layout.js';
 import { placesText } from './file-layout-text.js';
 import { AMOUNT_WORDS } from '../../canonical-model/src/amount-words.js';
@@ -149,7 +150,11 @@ import {
   storedActionSentence,
   storedStepPlace,
 } from './step-list-words.js';
-import { lifecycleActionSentence } from './lifecycle-action.js';
+import {
+  actionAskingSentence,
+  askingOf,
+  lifecycleActionSentence,
+} from './lifecycle-action.js';
 import {
   slotLossesSentence,
   slotLossesStopped,
@@ -170,6 +175,8 @@ import { slotKindChangeSentences } from './booking-slot-kind.js';
 import { slotPauseChangeSentences } from './booking-slot-pause.js';
 import { slotMomentsChangeSentences } from './booking-slot-moments.js';
 import { slotStopChangeSentences } from './booking-slot-stop.js';
+import { tickActionsOf } from '../../canonical-model/src/tick-actions.js';
+import { tickedButtonOffers } from './ticked-button.js';
 import { relationLabels } from './relation-labels.js';
 import { factOffers, factWords, whenThenSentence } from './when-then.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
@@ -3406,7 +3413,7 @@ export function renderReleaseDiff(input: {
     const targetParent = parentByChild.get(targetId);
     const lineLabel = lineReferences.get(relation.relationId);
     if (sourceParent && lineLabel && relation.ownership === 'reference') {
-      const requirement = relation.required ? 'required' : 'optional';
+      const requirement = mustBeGiven(relation) ? 'required' : 'optional';
       const destination = targetParent
         ? `${entityLabel(to, targetParent)} lines`
         : entityLabel(to, targetId);
@@ -3422,14 +3429,19 @@ export function renderReleaseDiff(input: {
     // A link added to a record type that already existed: its earlier
     // records keep the link empty and cannot be given it yet.
     const earlier = from.entities.some((entity) => entity.entityId === sourceId)
-      ? ` ${source} records created before this change keep it empty and cannot be given it yet.${
+      ? `${
+          // CHANGE-MUST says what holds for them, where it was said.
+          (relation as Json).olderMayLack === undefined
+            ? ` ${source} records created before this change keep it empty and cannot be given it yet.`
+            : ''
+        }${
           builtInExtension(sourceId)
             ? ` Going live checks the whole ${source} table of every company, however many records it has; saving there waits meanwhile.`
             : ''
         }`
       : '';
     lines.push(
-      `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
+      `New ${mustBeGiven(relation) ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
     );
   }
   const originalMachines = new Map(
@@ -3489,6 +3501,7 @@ export function renderReleaseDiff(input: {
     );
   }
 
+  lines.push(...askedOtherwiseSentences(from, to));
   for (const change of changed('fieldDefinition')) {
     const before = from.fields.find(
       (entry) => entry.fieldId === change.subjectId,
@@ -3947,9 +3960,71 @@ const searchedKind = (field: Json, logicalType: string | undefined) =>
     String((field.fieldType as Json).kind),
   );
 
+/** CHANGE-MUST: a box or a link of records in use that is asked for, or not any
+ * more, from this change on: what it means for new records and for those that
+ * are there, for whoever approves it. */
+function askedOtherwiseSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const linkLabel = relationLabels(to);
+  const said = (
+    before: readonly Json[],
+    after: readonly Json[],
+    key: string,
+    owner: string,
+    label: (row: Json) => string,
+  ) => {
+    const was = new Map(before.map((row) => [row[key], row]));
+    const types = new Set(from.entities.map(({ entityId }) => entityId));
+    return after.flatMap((row) => {
+      const type = String((row[owner] as Json).targetId);
+      const old = was.get(row[key]);
+      if (row.lifecycle === 'retired' || !types.has(type)) return [];
+      const state = (one: Json | undefined) =>
+        one?.olderMayLack ?? (mustBeGiven(one) ? 'every' : 'free');
+      if (state(old) === state(row)) return [];
+      const name = `“${label(row)}”`;
+      const of = `“${String(to.entities.find(({ entityId }) => entityId === type)?.label ?? type)}”`;
+      switch (state(row)) {
+        case 'newOnly':
+          return [
+            `${name} has to be filled in on every new ${of}. Records that are there already may have nothing in it and stay as they are.`,
+          ];
+        case 'whenEdited':
+          return [
+            `${name} has to be filled in on every new ${of}. A record that is there already and has nothing in it is asked for it when somebody next edits it; an action or an archive does not wait for it.`,
+          ];
+        case 'every':
+          return old
+            ? [
+                `${name} has to be filled in on every ${of}, and every one has to have it: this is counted when it goes live, and does not go live while one has nothing in it.`,
+              ]
+            : [];
+        default:
+          return old?.olderMayLack !== undefined
+            ? [`${name} of ${of} may be left empty from now on.`]
+            : [];
+      }
+    });
+  };
+  return [
+    ...said(from.fields, to.fields, 'fieldId', 'entity', (row) =>
+      String(row.label),
+    ),
+    ...said(
+      (from.relations ?? []) as readonly Json[],
+      (to.relations ?? []) as readonly Json[],
+      'relationId',
+      'sourceEntity',
+      (row) => linkLabel(String(row.relationId)),
+    ),
+  ];
+}
+
 function describeField(field: Json, to?: DiffDefinition): string {
   const fieldType = field.fieldType as Json;
-  const required = field.presence === 'required' ? ', required' : '';
+  const required = mustBeGiven(field) ? ', required' : '';
   const scope = (field.businessKey as Json | undefined)?.scope;
   const unique =
     scope === 'everywhere'
@@ -5669,15 +5744,57 @@ function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
   ];
 }
 
+/** CHANGE-ACT: a button for ticked rows was agreed to with what its action asked
+ * for then, so it rests until somebody saves it again. */
+function restingButtons(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  transitionId: string,
+): string {
+  const operationId = (to.operations ?? []).find(
+    (op) =>
+      op.lifecycle !== 'retired' &&
+      ((op.effect as Json | undefined)?.transition as Json | undefined)
+        ?.targetId === transitionId,
+  )?.operationId;
+  const buttons = (def: DiffDefinition, resting: boolean) =>
+    tickedButtonOffers(def).flatMap(({ page, existing }) =>
+      existing.flatMap(({ revision: { label, target }, idle }) =>
+        target.kind === 'tickedRows' &&
+        target.operationId === operationId &&
+        (idle !== null) === resting
+          ? [`“${label.text}” on “${page}”`]
+          : [],
+      ),
+    );
+  if (
+    !tickActionsOf(from).some((one) => one.target.operationId === operationId)
+  )
+    return '';
+  const worked = new Set(buttons(from, false));
+  const now = buttons(to, true).filter((one) => worked.has(one));
+  return now.length
+    ? ` The button for ticked rows ${now.join(' and ')} rests from then on: open it in Customize and save it again, and it asks for this too.`
+    : '';
+}
+
 /** LOST-UNIT-1B: an added action that asks for fields, or that shares a right
  * instead of getting its own: who may press it is named authority. An action
  * with neither reads as it always did. */
 function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
-  const known = new Set(
+  const known = new Map(
     (from.stateMachines ?? []).flatMap((machine) =>
-      (machine.transitions as Json[]).map((t) => String(t.transitionId)),
+      (machine.transitions as Json[]).map(
+        (t) => [String(t.transitionId), t] as const,
+      ),
     ),
   );
+  const links = relationLabels(to);
+  const nameOf = (id: string) =>
+    String(
+      [...to.fields, ...from.fields].find((field) => field.fieldId === id)
+        ?.label ?? links(id),
+    );
   return (to.stateMachines ?? []).flatMap((machine) => {
     if (machine.lifecycle === 'retired') return [];
     const entity = String((machine.entity as Json).targetId);
@@ -5689,7 +5806,7 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
       );
     return (machine.transitions as Json[]).flatMap((t) => {
       const id = String(t.transitionId);
-      if (known.has(id) || t.approval) return [];
+      const was = known.get(id);
       const right = String((t.permission as Json | undefined)?.targetId);
       const shares = (to.operations ?? []).some(
         (op) =>
@@ -5699,7 +5816,28 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
             entity &&
           (op.permission as Json | undefined)?.targetId === right,
       );
-      if (!t.argumentFields && !shares) return [];
+      // CHANGE-ACT: an action that is there asks for something else.
+      if (was) {
+        const said = actionAskingSentence(
+          String(
+            to.entities.find((one) => one.entityId === entity)?.label ?? entity,
+          ),
+          String(t.label),
+          nameOf,
+          askingOf(was),
+          askingOf(t),
+          Boolean(was.approval && t.approval),
+          shares,
+        );
+        const rest = said ? restingButtons(from, to, id) : '';
+        // An approval that comes, goes or asks for values says it itself.
+        return said && Boolean(was.approval) === Boolean(t.approval)
+          ? [said + rest]
+          : [];
+      }
+      if (t.approval) return [];
+      const asking = askingOf(t);
+      if (!asking.asks.length && !shares) return [];
       return [
         lifecycleActionSentence(
           {
@@ -5707,18 +5845,13 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
               to.entities.find((one) => one.entityId === entity)?.label ??
                 entity,
             ),
-            fields: to.fields.map((field) => ({
-              id: String(field.fieldId),
-              label: String(field.label),
-            })),
+            fields: asking.asks.map((id) => ({ id, label: nameOf(id) })),
           },
           {
             label: String(t.label),
             from: stateLabel(t.fromState),
             to: stateLabel(t.toState),
-            asks: ((t.argumentFields ?? []) as Json[]).map((field) =>
-              String(field.targetId),
-            ),
+            ...asking,
             ...(shares ? { right } : {}),
           },
         ),

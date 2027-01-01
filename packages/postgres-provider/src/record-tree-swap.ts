@@ -33,10 +33,11 @@ const TOO_LONG = (tree: string) =>
   `The records that are there already could not be checked for the tree “${tree}” in ${String(CHECK_LIMIT_MILLISECONDS / 1_000)} seconds, so it was not switched on. Nothing was changed. Switch again when fewer people are at work.`;
 
 export class RecordTreeStoredRefusal extends Error {
-  readonly code = RECORD_TREE_STORED;
+  readonly code: typeof RECORD_TREE_STORED | 'CUSTOMIZE_MUSTS_LACKING' =
+    RECORD_TREE_STORED;
 }
 
-interface Row {
+export interface StoredRelease {
   readonly release_id: string;
   readonly content_hash: string;
   readonly desired_state: Buffer;
@@ -48,7 +49,7 @@ export async function assertStoredTreesFit(
   targetReleaseId: string,
 ): Promise<void> {
   const ends = performance.now() + CHECK_LIMIT_MILLISECONDS;
-  const { rows } = await client.query<Row>(
+  const { rows } = await client.query<StoredRelease>(
     `SELECT release.release_id, release.content_hash, revision.desired_state
        FROM platform.tenant_releases AS release
        JOIN platform.app_package_revisions AS revision
@@ -67,7 +68,7 @@ export async function assertStoredTreesFit(
   );
   const target = rows.find((one) => one.release_id === targetReleaseId);
   if (!target) return;
-  const links = (row: Row | undefined) =>
+  const links = (row: StoredRelease | undefined) =>
     new Map(
       (row
         ? bindRecordTrees(JSON.parse(row.desired_state.toString('utf8')))
@@ -116,9 +117,9 @@ export async function assertStoredTreesFit(
 }
 
 /** The names a release gives its record types and links in the database. */
-async function storageOf(
+export async function storageOf(
   client: Pick<PoolClient, 'query'>,
-  release: Row,
+  release: StoredRelease,
 ): Promise<StorageTargetPayloadV1> {
   const artifacts = new Map(
     (

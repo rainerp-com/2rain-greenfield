@@ -39,6 +39,7 @@ import {
   changeSetPreviewBuilder,
   type ChangeSetPreview,
 } from './change-set-preview.js';
+import { opensRights } from './live-rights.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
 import { putAway } from './put-away.js';
 import { authoredOfStored } from './stored-design.js';
@@ -181,6 +182,9 @@ export function compileCustomizationCandidate(input: {
    * sections (a draft's preview). The chain is then replayed from the base.
    */
   readonly changeSetPreview?: boolean;
+  /** Private service review only. The caller checks the author against the
+   * resulting design before recording, preparing and activating an ending. */
+  readonly reviewEndingOn?: string;
 }): CustomizationCandidateResult {
   const last = input.chain.at(-1);
   const stored = input.base === 'tip';
@@ -244,13 +248,20 @@ export function compileCustomizationCandidate(input: {
       patchIndex: input.chain.length - 1,
     });
   // UPGRADE-REPAIR-1: what was left out and holds saved values is put away.
-  if (input.upgradeReplay && input.answers?.all.length)
+  // CHANGE-1: and what an earlier change held that ends from today.
+  if (
+    (input.upgradeReplay &&
+      (input.answers?.all.length ||
+        input.chain.some(({ kind }) => kind === 'declareLiveChange'))) ||
+    last?.kind === 'declareLiveChange'
+  )
     putAway(
       applied.authored,
       authoredOfStored(input.parent.normalizedDefinitionBytes),
       JSON.parse(
         new TextDecoder().decode(input.parent.normalizedDefinitionBytes),
       ) as Record<string, unknown>,
+      last?.kind === 'declareLiveChange' && last.old !== undefined,
     );
   let normalizedDefinitionBytes: Uint8Array;
   try {
@@ -291,6 +302,25 @@ export function compileCustomizationCandidate(input: {
     input.acknowledgement,
     known,
   );
+  // A caller without an author check can never bring a right back.
+  const opens =
+    !input.upgradeReplay &&
+    last?.kind === 'declareLiveChange' &&
+    input.reviewEndingOn !== input.parent.compiled.releaseRoot
+      ? opensRights(
+          parseNormalizedApplicationPackageJson(
+            input.parent.normalizedDefinitionBytes,
+          ),
+          normalized,
+        )
+      : null;
+  if (opens)
+    return Object.freeze({
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_LIVE_CHANGE_INVALID' as const,
+      message: opens,
+      patchIndex: input.chain.length - 1,
+    });
   let result: ReturnType<typeof compileApplicationRelease>;
   try {
     result = compileApplicationRelease(

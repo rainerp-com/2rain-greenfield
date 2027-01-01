@@ -3,7 +3,11 @@ import {
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
 
-import type { ReplayDiagnostics, ReplayOrigin } from './upgrade-diagnostics.js';
+import type {
+  ReplayDiagnostics,
+  ReplayOrigin,
+  UpgradeFinding,
+} from './upgrade-diagnostics.js';
 
 type Json = Record<string, unknown>;
 
@@ -61,6 +65,7 @@ export function authoredOfStored(normalizedDefinitionBytes: Uint8Array): Json {
  * very design it was drafted on and asked again. Old words of ours never stop
  * an upgrade; a change that still does not fit is reported as before.
  */
+/** CHANGE-1: the same where an ending is worked out (`waits`). */
 export async function replayOnStoredParents<Result extends object>(
   origins: readonly ReplayOrigin[],
   replay: (origins: readonly ReplayOrigin[]) => Promise<Result>,
@@ -69,10 +74,12 @@ export async function replayOnStoredParents<Result extends object>(
   let given = origins;
   for (;;) {
     const result = await replay(given);
-    const { replayDiagnostics } = result as {
-      readonly replayDiagnostics?: ReplayDiagnostics;
-    };
-    const stopped = replayDiagnostics?.findings.find(
+    const { replayDiagnostics, waits = replayDiagnostics?.findings } =
+      result as {
+        readonly replayDiagnostics?: ReplayDiagnostics;
+        readonly waits?: readonly UpgradeFinding[];
+      };
+    const stopped = waits?.find(
       ({ code }) => code === 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
     )?.patchIndex;
     if (stopped === undefined || !given[stopped] || given[stopped].parent)

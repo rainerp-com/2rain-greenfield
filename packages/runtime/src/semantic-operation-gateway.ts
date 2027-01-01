@@ -1253,6 +1253,20 @@ export interface SemanticOperationExecutor {
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
   ): Promise<SemanticOperationResultEnvelope>;
+  /**
+   * CHANGE-ACT: `run` sets one link of a saved record because an action asked
+   * for it, and says what that found. It only fills in an empty link: what the
+   * link named before, and what was made for that one, is changed on the page of
+   * the record alone, which shows all of it first.
+   */
+  fillAskedLink?<T>(
+    link: {
+      readonly operationId: string;
+      readonly recordId: string;
+      readonly target: string;
+    },
+    run: () => Promise<T>,
+  ): Promise<T | 'there' | 'other'>;
   /** STEPS-1 (c): runs the work as `runTogether` would, and undoes it whole. */
   rehearseTogether?<T>(
     context: TrustedRequestContext,
@@ -1506,6 +1520,55 @@ interface PairedAsked {
 
 /** Presentation values and grant arguments are produced by one governed read. */
 const reviewedGrant = Symbol('server-prepared review');
+
+/** CHANGE-ACT: a link that an action asks for, by the operation that sets it. */
+export type AskedLink = Extract<
+  CompiledMoveCondition,
+  { readonly kind: 'textGiven' }
+> & {
+  readonly link: {
+    readonly operationId: string;
+    readonly targetEntityId: string;
+  };
+};
+export const askedLinksOf = (effect: unknown): readonly AskedLink[] =>
+  (
+    (
+      effect as
+        { readonly conditions?: readonly CompiledMoveCondition[] } | undefined
+    )?.conditions ?? []
+  ).filter(
+    (one): one is AskedLink =>
+      one.kind === 'textGiven' && one.link !== undefined,
+  );
+interface AskedLinkGiven {
+  readonly asked: AskedLink;
+  readonly target: string;
+}
+/** Of these, the ones this press brings. One left empty stays as it is. */
+function askedLinksGiven(
+  definition: RegisteredOperationDefinition,
+  requestInput: unknown,
+): readonly AskedLinkGiven[] {
+  if (definition.effect.kind !== 'transitionStateEffect') return [];
+  const asked = askedLinksOf(definition.effect);
+  const input = isRecord(requestInput) ? requestInput.input : undefined;
+  const given = isRecord(input) ? input.arguments : undefined;
+  if (!asked.length || !isRecord(given)) return [];
+  return asked.flatMap((one) => {
+    const target = given[one.fieldId];
+    if (target === undefined) return [];
+    if (typeof target !== 'string' || !isUuid(target))
+      throw new MalformedSemanticOperationRequestError(
+        'a link that an action asks for names one record',
+      );
+    return [{ asked: one, target }];
+  });
+}
+const askedLinkRefusal = (message: string) =>
+  Object.assign(new Error(message), {
+    code: 'MODULE_TRANSITION_GUARD_REFUSED',
+  });
 export interface OperationReview {
   readonly input: Record<string, ImmutableJsonValue>;
   readonly summary: string;
@@ -6363,6 +6426,16 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
     definition: RegisteredOperationDefinition | undefined,
   ): Promise<SemanticOperationResultEnvelope> {
+    // CHANGE-ACT: a link that the action asks for is filled in with it.
+    const links = definition ? askedLinksGiven(definition, requestInput) : [];
+    if (links.length)
+      return this.#invokeWithLinks(
+        view,
+        requestInput,
+        invocation,
+        definition as RegisteredTransitionOperationDefinition,
+        links,
+      );
     // CLOCKS-1: a clock that also starts the day, or work somebody only named.
     if (
       definition?.lifecycle === 'active' &&
@@ -6441,6 +6514,143 @@ export class SemanticOperationGateway {
       actionSteps(definition.effect.linkedSteps).length
       ? this.#invokeActionList(view, definition, requestInput, invocation)
       : this.#invokeOne(view, requestInput, invocation);
+  }
+
+  /**
+   * CHANGE-ACT: an action that asks for a link of its record. The link is set by
+   * its own operation, with its own right, checks and line of history, and then
+   * the action is made, on the record as it is then: both in one commit, or
+   * neither. The person's yes covers the whole press and is checked first.
+   */
+  async #invokeWithLinks(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredTransitionOperationDefinition,
+    links: readonly AskedLinkGiven[],
+  ): Promise<SemanticOperationResultEnvelope> {
+    const { executor } = this;
+    const together = executor?.runTogether?.bind(executor);
+    const step = executor?.withStepRequest?.bind(executor);
+    const fill = executor?.fillAskedLink?.bind(executor);
+    if (!together || !step || !fill)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    this.mediation.assertInvocation(view, invocation);
+    const request = parseSemanticOperationRequest(requestInput);
+    const input = request.input as Record<string, ImmutableJsonValue>;
+    const recordId = String(input.recordId);
+    const { idempotencyKey } = request;
+    return this.#asOnePress(
+      view,
+      invocation,
+      definition.operationId,
+      async () => {
+        await this.mediation.resolveConfirmationGrant(
+          view,
+          request.confirmationGrant,
+        );
+        this.mediation.assertConfirmationGrant(
+          view,
+          definition,
+          request.input,
+          request.confirmationGrant,
+        );
+        const company =
+          invocation.recordCompanyId ??
+          (
+            await this.executor!.recordCompanies?.({
+              view,
+              context: trustedContextForRequestRuntimeView(view),
+              entityId: definition.effect.entity.targetId,
+              recordId,
+            })
+          )?.[0];
+        return together(
+          trustedContextForRequestRuntimeView(view),
+          attemptIdOf([idempotencyKey]),
+          async () => {
+            let revision = input.expectedRevision as number;
+            for (const { asked, target } of links) {
+              const operationId = asked.link.operationId;
+              const set = Object.freeze({
+                recordId,
+                expectedRevision: revision,
+                target,
+              });
+              // The step ends by itself where the link stands there already: it
+              // wrote nothing, and the action goes on as it would have.
+              const done = await fill({ operationId, recordId, target }, () =>
+                step(
+                  view,
+                  stepRequestId(idempotencyKey, asked.fieldId),
+                  (own) =>
+                    this.#invokeOne(
+                      own,
+                      {
+                        confirmationGrant:
+                          this.mediation.issueConfirmationGrant(
+                            own,
+                            operationId,
+                            set,
+                          ),
+                        idempotencyKey: stepRequestKey(
+                          idempotencyKey,
+                          asked.fieldId,
+                        ),
+                        input: set,
+                        operationId,
+                        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      },
+                      this.mediation.issueInvocation(
+                        own,
+                        invocation.channel,
+                        company,
+                      ),
+                      true,
+                    ),
+                ),
+              );
+              if (done === 'there') continue;
+              if (done === 'other')
+                throw askedLinkRefusal(
+                  `“${asked.fieldLabel}” of this record names another one already, and “${definition.label ?? 'this action'}” only fills it in where it is empty. Leave it as it is, or change it on the page of the record first. Nothing was changed.`,
+                );
+              if (done.outcome !== 'succeeded')
+                throw new SemanticOperationExecutionFailedError();
+              // Sent again, it was set before, and the answer has no record.
+              revision = done.readBack?.revision ?? revision + 1;
+            }
+            const given = isRecord(input.arguments) ? input.arguments : {};
+            const left = Object.fromEntries(
+              Object.entries(given).filter(
+                ([id]) => !links.some(({ asked }) => asked.fieldId === id),
+              ),
+            );
+            const { arguments: _all, ...rest } = input;
+            void _all;
+            const press = Object.freeze({
+              ...rest,
+              expectedRevision: revision,
+              ...(Object.keys(left).length && { arguments: left }),
+            }) as ImmutableJsonValue;
+            return this.#invokeOne(
+              view,
+              {
+                ...request,
+                input: press,
+                confirmationGrant: this.mediation.issueConfirmationGrant(
+                  view,
+                  definition.operationId,
+                  press,
+                ),
+              },
+              invocation,
+              true,
+            );
+          },
+        );
+      },
+    );
   }
 
   /**

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-818 (estimate 75 s)
+// postgres-suite: postgres-232 (estimate 75 s)
 /**
  * BOOKS-START-1 on PostgreSQL: "Start the books" as it ships, by clicking. A shop
  * without books takes the ready-made set in Customize, is offered the start on

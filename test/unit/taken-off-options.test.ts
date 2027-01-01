@@ -48,21 +48,21 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   addMapPlacement: { [SHOWN]: 'placementId sectionId' },
   addRecordType: {
     [WITH_IT]:
-      'key fields type required unique options code fieldLabel pricedLines quantityLabel companyOwnership companyAccessIndex kind:fixed kind:stored',
+      'key fields type required olderRecords unique options code fieldLabel pricedLines quantityLabel companyOwnership companyAccessIndex kind:fixed kind:stored',
     // LIST-LOOK-1: the word for one of them, on its button and its form.
     [SHOWN]: 'one',
   },
   addField: {
     [WITH_IT]:
-      'field type required unique options code fieldLabel key kind:fixed kind:stored',
+      'field type required olderRecords unique options code fieldLabel key kind:fixed kind:stored',
     [SHOWN]: 'screens',
     [OFFERED]: 'pickFrom',
   },
   addChoice: { [WITH_IT]: 'enumField option' },
-  addLink: { [WITH_IT]: 'recipientScope target required' },
+  addLink: { [WITH_IT]: 'recipientScope target required olderRecords' },
   addLineTable: {
     [WITH_IT]:
-      'key fields type required unique options code fieldLabel maximumLength kind:fixed kind:stored',
+      'key fields type required olderRecords unique options code fieldLabel maximumLength kind:fixed kind:stored',
   },
   addUploadCategory: {
     [HELD]: 'required',
@@ -167,6 +167,9 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   declareMenu: {
     [SHOWN]: 'top groups group name icon entries noLink asItComes',
   },
+  declareTimeCorrections: {
+    [HELD]: `credit ${button}`,
+  },
   declareRecordCopy: {
     [OFFERED]: `copy off name along starts backLink asksLink asksField ${button}`,
   },
@@ -259,6 +262,7 @@ test('every option of a kind that can hold nothing is placed, with the reason', 
     'extendLifecycle',
     'guardMove',
     'declareCostPlan',
+    'saveLogicBlock',
   ]);
   for (const kind of CUSTOMIZATION_PATCH_KINDS) {
     if (kind === 'changeSet') continue;
@@ -326,6 +330,8 @@ test('what a change holds is worked out from it', () => {
     [{ kind: 'declareCostPlan', keeping: 'byLine' }, ['money', 'check']],
     [{ kind: 'declareFileImport', mustTotal: 'yes' }, ['check']],
     [{ kind: 'addUploadCategory', required: true }, ['check']],
+    [{ kind: 'declareTimeCorrections' }, ['right']],
+    [{ kind: 'declareTimeCorrections', credit: 'x' }, ['right', 'money']],
   ];
   for (const [change, says] of cases)
     assert.deepEqual(held(change), says, JSON.stringify(change));

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-679 (estimate 60 s)
+// postgres-suite: postgres-838 (estimate 60 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-2: the button over papers that came in without books. */
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

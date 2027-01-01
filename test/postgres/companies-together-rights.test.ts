@@ -1,4 +1,4 @@
-// postgres-suite: postgres-730 (estimate 70 s)
+// postgres-suite: postgres-647 (estimate 70 s)
 /**
  * INTERCO-REPORT-1, who may read several companies together: exactly a person
  * who may open the statements of EVERY one of them. Names are invented.

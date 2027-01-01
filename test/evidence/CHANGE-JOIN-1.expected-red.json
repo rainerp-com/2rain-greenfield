@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "packet": "CHANGE-JOIN-1",
+  "entries": [
+    {
+      "name": "join-closed-alone-database",
+      "claim": "A part of a change that waits for a review of its own goes through the database of the real sign-in neither in a set nor alone (permissions).",
+      "file": "db/migrations/0543_musts_kept.sql",
+      "original": "      THEN NOT north_star_internal.staff_member_closed_part(change)\n",
+      "replacement": "      THEN true\n",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "each part that is closed, alone",
+          "expected": "a closed part is let through alone"
+        }
+      ]
+    },
+    {
+      "name": "join-closed-alone-worker",
+      "claim": "The worker of the real sign-in prepares no change with a part that is closed, also of a kind that needs no yes of its own (permissions).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  closedAlone(change) ||\n",
+      "replacement": "  (closedAlone(change) && opened.has('nobody')) ||\n",
+      "test": {
+        "files": ["test/unit/older-links.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/older-links.test.ts",
+          "name": "a part that is closed is closed alone, also of a kind that needs no yes",
+          "expected": "false"
+        }
+      ]
+    },
+    {
+      "name": "join-signed-asks-link",
+      "claim": "An action that waits for a signature writes nothing into the record that was signed, a link neither (signing).",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "one.kind === 'textGiven' && one.asks",
+      "replacement": "one.kind === 'textGiven' && !one",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a signed move asks for no link either: it would be another version of the record",
+          "expected": "admitted"
+        }
+      ]
+    },
+    {
+      "name": "join-with-server",
+      "claim": "Only the service can name the other changes taken off or replaced together (permissions).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "patch.leaves || patch.with || patch.names",
+      "replacement": "patch.leaves",
+      "test": {
+        "files": ["test/postgres/live-change-stands.test.ts"],
+        "namePattern": "a change is ended by its own com"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-stands.test.ts",
+          "name": "a change is ended by its own company alone, and nobody brings what it does",
+          "expected": "a caller supplied a companion change or its name"
+        }
+      ]
+    },
+    {
+      "name": "join-rule-companion",
+      "claim": "Someone who cannot remove a company rule cannot end it as part of another change (permissions).",
+      "file": "packages/customization/src/live-company-rules.ts",
+      "original": "return canonicalize(one) !== canonicalize(next);",
+      "replacement": "return canonicalize(one) !== canonicalize(one);",
+      "test": {
+        "files": ["test/unit/live-with.test.ts"],
+        "namePattern": "an ending cannot take a company "
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-with.test.ts",
+          "name": "an ending cannot take a company rule along or bring it back unnoticed",
+          "expected": "a companion took off a company rule"
+        }
+      ]
+    },
+    {
+      "name": "join-approval-blank",
+      "claim": "An explicit blank cannot use the earlier answer to obtain approval (permissions).",
+      "file": "packages/postgres-provider/src/asked-before-yes.ts",
+      "original": "Object.hasOwn(given, one.fieldId)",
+      "replacement": "Object.hasOwn(given, one.fieldId) && Boolean(supplied)",
+      "test": {
+        "files": ["test/postgres/action-asks-waiting.test.ts"],
+        "namePattern": "a request that waits, and a yes "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/action-asks-waiting.test.ts",
+          "name": "a request that waits, and a yes nobody used, are taken back where the action asks otherwise",
+          "expected": "a blank request borrowed the saved answer"
+        }
+      ]
+    },
+    {
+      "name": "join-approval-company",
+      "claim": "Only an answer on the same record in this company can satisfy the approval (company separation).",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "AND s.${q(own.legalEntity.column)}=$2",
+      "replacement": "AND s.${q(own.legalEntity.column)}<>$2",
+      "test": {
+        "files": ["test/postgres/action-asks-waiting.test.ts"],
+        "namePattern": "a request that waits, and a yes "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/action-asks-waiting.test.ts",
+          "name": "a request that waits, and a yes nobody used, are taken back where the action asks otherwise",
+          "expected": "a request borrowed a slip from another company"
+        }
+      ]
+    },
+    {
+      "name": "join-new-company",
+      "claim": "A blank on another company’s archived record cannot stop a complete new record here (company separation).",
+      "file": "packages/postgres-provider/src/musts-asked.ts",
+      "original": "AND legal_entity_id=$2",
+      "replacement": "AND $2::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/older-may-lack-asked.test.ts"],
+        "namePattern": "an older record is asked for its"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-may-lack-asked.test.ts",
+          "name": "an older record is asked for its link, and is given it",
+          "expected": "a missing link in another company stopped a new record"
+        }
+      ]
+    },
+    {
+      "name": "join-edit-company",
+      "claim": "Check a required link against the version saved by this company alone (company separation).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "editCompanyClause(entity, values, company)",
+      "replacement": "editCompanyClause(entity, values, undefined)",
+      "test": {
+        "files": ["test/postgres/older-may-lack-asked.test.ts"],
+        "namePattern": "an older record is asked for its"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-may-lack-asked.test.ts",
+          "name": "an older record is asked for its link, and is given it",
+          "expected": "a missing link in another company stopped an edit"
+        }
+      ]
+    }
+  ]
+}

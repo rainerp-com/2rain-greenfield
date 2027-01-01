@@ -1,4 +1,4 @@
-// postgres-suite: postgres-904 (estimate 75 s)
+// postgres-suite: postgres-898 (estimate 75 s)
 /**
  * RULE-ACCOUNT-CURE on PostgreSQL: the page that says which account is used tells only
  * what is then so. Of several currencies each finds its account after the yes as before it,

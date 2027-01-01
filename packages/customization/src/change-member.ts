@@ -44,6 +44,7 @@ const PRICE = ['price'] as const;
 const KIND_EFFECTS: Readonly<
   Record<CustomizationPatchKind, readonly ChangeSetEffect[]>
 > = {
+  declareLiveChange: NONE,
   declareResourceBlock: NONE,
   declareResourceEligibility: NONE,
   declareBookingClass: NONE,
@@ -388,6 +389,7 @@ const REFUSED_IN_SETS: Readonly<
   saveWorkflow: 'Makes or changes a workflow',
   saveLogicBlock: 'Makes or changes a program of your own',
   changeSet: 'Makes several changes together',
+  declareLiveChange: 'Changes, or ends from today, an earlier change',
   addCalculatedDisplayField: 'Adds a calculated display',
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',
@@ -406,10 +408,12 @@ function lifecyclePhrase(member: { readonly kind: string }): string | null {
     readonly states?: readonly unknown[];
     readonly transitions?: readonly unknown[];
     readonly meanings?: readonly unknown[];
+    readonly asking?: readonly unknown[];
     readonly stock?: unknown;
     readonly editableIn?: readonly unknown[];
   };
   if ((m.states?.length ?? 0) + (m.transitions?.length ?? 0) > 0) return null;
+  if (m.asking?.length) return 'Says what actions ask for';
   if (m.meanings?.length)
     return m.stock === undefined
       ? 'Says what actions mean'

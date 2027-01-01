@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 200 s)
+// postgres-suite: postgres-607 (estimate 200 s)
 /**
  * PARTS-BY-SECTION-1 on PostgreSQL: a line goes to another section, by the yes
  * its page takes, and its cost goes along once, on that day.

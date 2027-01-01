@@ -4,6 +4,7 @@ import {
   LONG_TEXT_MAXIMUM_LENGTH,
   logicalUnitId,
 } from './logical-field.js';
+import { asDeclared } from './older-may-lack.js';
 import type { CustomField, CustomLineField } from './record-members.js';
 
 type Json = Record<string, unknown>;
@@ -29,7 +30,7 @@ export function fieldDefinition(
   fieldLocal: string,
   field: CustomLineField & { orderKey: number; searchable: boolean },
 ): Json {
-  const required = field.required === true;
+  const { required, mark } = asDeclared(field);
   const common = {
     ...('unique' in field && field.unique
       ? { businessKey: { scope: field.unique } }
@@ -49,6 +50,7 @@ export function fieldDefinition(
     reportable: true,
     schemaVersion: version,
     searchable: field.searchable,
+    ...mark,
   };
   switch (field.type) {
     case 'code':

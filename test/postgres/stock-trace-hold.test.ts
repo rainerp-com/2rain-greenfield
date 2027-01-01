@@ -1,4 +1,4 @@
-// postgres-suite: postgres-853 (estimate 200 s)
+// postgres-suite: postgres-891 (estimate 200 s)
 /**
  * LOT-TRACE-1, by hand. Pigment lot BAD (10) and lot GOOD (10) come from one
  * supplier. Three jobs take 2 of BAD each and make paint C-1, C-2 and C-3; the

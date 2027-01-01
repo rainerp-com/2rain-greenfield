@@ -9,9 +9,8 @@
  * what holds saved values is found by comparing them (`put-away.ts`). A kind
  * says only what no design tells.
  *
- * It knows nothing of upgrades. Left open for a change taken off a LIVE design,
- * and filled in by nobody yet: by which later change that is done; what happens
- * to old records when a change asks more; what comes back when it is added again.
+ * It knows nothing of upgrades. A change that ends on a LIVE design (CHANGE-1)
+ * says beside it what stays for what happened with it (`ends`, `signed`).
  */
 import { slotRevision } from './booking-slot.js';
 import type { SingleCustomizationPatch } from './patch.js';
@@ -41,6 +40,16 @@ export type TakenOff<P = SingleCustomizationPatch> =
       /** What of it stays, where records can stand at what it made: the same
        * change with less in it, made in its place; null: nothing of it. */
       readonly stays?: (patch: P) => P | null;
+      /** CHANGE-1: what ends it from today on a live design, where what happened
+       * needs something of it: the change that leaves that behind, read off the
+       * live design; null: this form needs nothing. One that holds money or
+       * stock and does not say is not ended. */
+      readonly ends?: (
+        patch: P,
+        design: Readonly<Record<string, unknown>>,
+      ) => SingleCustomizationPatch | null;
+      /** CHANGE-1: this form is a place where somebody signs. */
+      readonly signed?: (patch: P) => boolean;
       /** It holds a digest of its own choices: made again after somebody chose
        * others. */
       readonly seal?: (patch: P) => P;
@@ -109,7 +118,10 @@ const STATED = Object.freeze({
   addUploadCategory: {
     holds: ({ required }) => (required ? ['check'] : 'nothing'),
   },
-  addDocumentField: { holds: ['check'] },
+  addDocumentField: {
+    holds: ['check'],
+    signed: ({ type }) => type === 'signature',
+  },
   amendSignatureConsent: {
     cannot:
       'Words that people sign never go back to older ones. Change them to fit instead.',
@@ -185,8 +197,12 @@ const STATED = Object.freeze({
   requireApproval: { holds: ['right', 'check'] },
   addLinkedStep: holds('check', 'stock', 'money'),
   saveWorkflow: { holds: ['check'] },
+  // A value that it fills in stays as it was last worked out, and can be booked.
   saveLogicBlock: {
-    holds: ['check'],
+    holds: ({ block }) =>
+      (block.uses ?? []).some(({ sets }) => sets.length)
+        ? ['check', 'money']
+        : ['check'],
     fills: ({ block }) =>
       (block.uses ?? []).flatMap(({ sets }) =>
         sets.map(({ fieldId }) => fieldId),
@@ -210,7 +226,15 @@ const STATED = Object.freeze({
   declareOpenItem: holds('money'),
   declareOpenItemApplication: holds('money'),
   declareOpenItemPosting: holds('money'),
-  addPostingRule: holds('money'),
+  addPostingRule: {
+    holds: ['money'],
+    // What it posted keeps its record as it was, until its reverse step.
+    ends: ({ entity }) => ({
+      kind: 'endPostingRule',
+      schemaVersion: 'v6',
+      entity,
+    }),
+  },
   endPostingRule: holds('money'),
   declareLineStock: {
     cannot:

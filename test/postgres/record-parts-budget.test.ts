@@ -1,4 +1,4 @@
-// postgres-suite: postgres-685 (estimate 120 s)
+// postgres-suite: postgres-700 (estimate 120 s)
 /**
  * RECORD-PARTS-1: a page with everything the system knows placed on it by its
  * company makes no more work in the database than the page did before anybody

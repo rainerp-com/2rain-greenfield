@@ -1,4 +1,4 @@
-// postgres-suite: postgres-469 (estimate 85 s)
+// postgres-suite: postgres-562 (estimate 85 s)
 /**
  * EXPLAIN-1: the same rules over the posted lines of the books. An entry booked
  * twice is found once, however many lines it has; what was taken back and booked

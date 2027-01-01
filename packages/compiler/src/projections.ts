@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import {
   declaresCreatedFiles,
   DOCGEN_FILES_SURFACE_READER,
@@ -5091,8 +5092,12 @@ function operationInputContract(
           normalization: foldsUniqueText(field)
             ? 'unicodeCaseFoldNoCompatibilityNormalization'
             : 'none',
+          // CHANGE-MUST: an edit asks an older record nothing it may lack; what
+          // it empties is refused where every writer passes.
           required:
-            (field.presence === 'required' &&
+            ((effectKind === 'updateRecordEffect'
+              ? field.presence === 'required'
+              : mustBeGiven(field)) &&
               !lineTotals.resolved?.some((r) => r.fieldId === field.fieldId)) ||
             neededOnly(field),
           temporal:
@@ -5122,7 +5127,7 @@ function operationInputContract(
             relationId: relation.relationId,
             // LINK-START-1: one that starts by itself may be left out.
             required:
-              relation.required &&
+              mustBeGiven(relation) &&
               !lineTotals.resolved?.some(
                 (r) => r.fieldId === relation.relationId,
               ),

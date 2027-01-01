@@ -1,4 +1,4 @@
-// postgres-suite: postgres-695 (estimate 150 s)
+// postgres-suite: postgres-698 (estimate 150 s)
 /**
  * SCAN-1 slice 4 in Chromium, on a record type a tea house made up. The camera
  * opens in a window of its own, the only answer of the server that may use it.

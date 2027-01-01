@@ -1,4 +1,4 @@
-// postgres-suite: postgres-132 (estimate 240 s)
+// postgres-suite: postgres-170 (estimate 240 s)
 /**
  * PUBLISH-CLEAN-1 slice 2 on PostgreSQL, what stays as it was. A version that the
  * check refused when it was tried in the company's own environment is refused in

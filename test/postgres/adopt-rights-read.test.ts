@@ -1,4 +1,4 @@
-// postgres-suite: postgres-832 (estimate 70 s)
+// postgres-suite: postgres-690 (estimate 70 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-2: what somebody learns who sees only a part, and a yes that sleeps. */
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

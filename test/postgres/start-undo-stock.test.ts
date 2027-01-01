@@ -1,4 +1,4 @@
-// postgres-suite: postgres-639 (estimate 200 s)
+// postgres-suite: postgres-622 (estimate 200 s)
 /**
  * START-UNDO-1 beside stock and bills: an action that makes a follow-up and a
  * slip is undone with both; a slip that was taken, or an order on a draft bill

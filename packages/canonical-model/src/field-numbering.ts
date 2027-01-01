@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import type {
   FieldNumbering,
   VersionedNormalizedApplicationPackage,
@@ -178,7 +179,7 @@ export function validateFieldNumbering(
       if (!own) fail(id, 'only an owner’s own number is given by an action');
       if (numbering.earlier)
         fail(id, 'a number an action gives is never given to earlier records');
-      if (field.presence === 'required')
+      if (mustBeGiven(field))
         fail(id, 'a number an action gives is absent until then');
       // Release verification tries a unique key by creating records, and a
       // create never writes this field; the series' lock is what keeps two
@@ -226,7 +227,7 @@ export function validateFieldNumbering(
       // transition to a declared open-item issue.
       if (numbering.scope !== 'legalEntity')
         fail(id, 'a number assigned at issue is counted per company');
-      if (field.presence === 'required')
+      if (mustBeGiven(field))
         fail(id, 'a number assigned at issue is absent on a draft');
       if (field.businessKey && field.businessKey !== 'none')
         fail(id, 'a number assigned at issue carries no business key');

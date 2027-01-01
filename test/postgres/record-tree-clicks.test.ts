@@ -1,4 +1,4 @@
-// postgres-suite: postgres-873 (estimate 100 s)
+// postgres-suite: postgres-474 (estimate 100 s)
 /**
  * RECORD-TREE-3, clicked in a real browser: a person opens a tree on the page
  * of a record, closes it, adds something below, moves a nook with all that is

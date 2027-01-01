@@ -162,7 +162,7 @@ test('what is under way: a new design waits for it, a step back says it, a reque
         ({ patchId }) => patchId === without.patchId,
       )?.underWay,
       [
-        '1 request waits for a yes to “Fire”, and that needs none any more. It is taken back when this goes live, by this change and not by a person; whoever asked reads it on the record.',
+        '1 request waits for a yes to “Fire”, and no yes to that is asked for any more. It is taken back when this goes live, by this change and not by a person; whoever asked reads it on the record.',
       ],
     );
     await service.approve(without.patchId);

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-607 (estimate 240 s)
+// postgres-suite: postgres-596 (estimate 240 s)
 /**
  * STOCK-SPEED-1: the repaired functions of a stock press say what the old ones
  * said. Documents of every kind in a random order in a company that keeps its

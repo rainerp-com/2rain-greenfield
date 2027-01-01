@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 90 s)
+// postgres-suite: postgres-305 (estimate 90 s)
 /**
  * COPY-LEFT-1 clicked in a real browser: an owner makes the button in Customize
  * with a figure that is worked out at the press, and a person presses it on a

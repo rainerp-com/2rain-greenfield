@@ -371,3 +371,10 @@ export {
   slotPeriodTargets,
   type SlotPeriodTarget,
 } from './booking-slot-period.js';
+
+export {
+  playedFrom,
+  type LiveChangeInput,
+  type LiveChangeWorked,
+} from './live-change.js';
+export { standingMembers, whatStands, type LiveChange } from './what-stands.js';

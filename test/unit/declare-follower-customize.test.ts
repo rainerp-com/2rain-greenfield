@@ -123,6 +123,36 @@ test('what does not hold together is refused in words', () => {
   );
 });
 
+test('an action that asks for a link does not call off by itself', () => {
+  const bench = id('relation', 'assembly_bench');
+  assert.match(
+    refusal(
+      {
+        kind: 'addLink',
+        entity: id('entity', 'assembly'),
+        label: 'Bench',
+        target: id('entity', 'repair'),
+        required: false,
+      },
+      {
+        kind: 'declareLinkLater',
+        entity: id('entity', 'assembly'),
+        links: [bench],
+        change: 'yes',
+      },
+      {
+        kind: 'extendLifecycle',
+        entity: id('entity', 'assembly'),
+        states: [],
+        transitions: [],
+        asking: [{ action: 'Call off', asks: [bench], mustFill: [bench] }],
+      },
+      assemblyFollower(),
+    ),
+    /“Call off” asks for a value/u,
+  );
+});
+
 test('records do not follow one another in a circle, nor more than three deep', () => {
   const link = (from: string, to: string): Json => ({
     kind: 'addLink',

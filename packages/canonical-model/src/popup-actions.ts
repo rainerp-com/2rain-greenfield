@@ -1,4 +1,5 @@
 import { neededByCode } from './code-ring.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 import { neverAnswered } from './booking-kind.js';
 import {
@@ -697,7 +698,7 @@ const fieldOf = (field: Row, entity: string | undefined): Field => {
     id,
     label: String(field.label),
     type: String(type.kind),
-    required: field.presence === 'required',
+    required: mustBeGiven(field),
     contractVersion: layoutDigest({
       entity,
       id,

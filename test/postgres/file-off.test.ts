@@ -1,4 +1,4 @@
-// postgres-suite: postgres-647 (estimate 240 s)
+// postgres-suite: postgres-655 (estimate 240 s)
 /**
  * FILE-OFF-1 on PostgreSQL: a file is taken off a record with a reason and put
  * back, by the person who added it or by who holds all rights on the record's

@@ -85,6 +85,7 @@ export interface AgentWorld {
     options?: {
       actor?: DemoActor;
       channel?: 'AGENT' | 'UI';
+      recordCompanyId?: string;
       idempotencyKey?: string;
       /** Runs after the request's view is admitted, before it is invoked. */
       afterAdmission?: () => Promise<void>;
@@ -335,6 +336,7 @@ export function worldOver(
         runtime.operationMediation.issueInvocation(
           view,
           options.channel ?? 'UI',
+          options.recordCompanyId,
         ),
       );
     });

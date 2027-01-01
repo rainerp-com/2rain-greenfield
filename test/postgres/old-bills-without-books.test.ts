@@ -1,4 +1,4 @@
-// postgres-suite: postgres-895 (estimate 60 s)
+// postgres-suite: postgres-285 (estimate 60 s)
 /**
  * ADOPT-4 on PostgreSQL: a company without books brings in the open bills of its
  * old program, is paid on them, credits and voids. No entry is written, each old

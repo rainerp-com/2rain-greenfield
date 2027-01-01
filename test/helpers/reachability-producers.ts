@@ -196,6 +196,8 @@ export const reachabilityProducers = [
     'test/unit/config-papers.test.ts',
     'test/unit/parts-away.test.ts',
     'test/unit/form-musts.test.ts',
+    'test/unit/live-chance-3.test.ts',
+    'test/unit/older-may-lack.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -270,6 +272,9 @@ export const reachabilityProducers = [
     'test/unit/config-stock-guards.test.ts',
     'test/unit/staff-people-check.test.ts',
     'test/unit/parts-away-wall.test.ts',
+    'test/unit/live-chance-2.test.ts',
+    'test/unit/live-chance-6.test.ts',
+    'test/unit/live-read-s1.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -354,6 +359,9 @@ export const reachabilityProducers = [
     'test/unit/config-ledger-guards.test.ts',
     'test/unit/config-taken.test.ts',
     'test/unit/part-put-away.test.ts',
+    'test/unit/live-chance-1.test.ts',
+    'test/unit/live-chance-4.test.ts',
+    'test/unit/live-joined.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -520,6 +528,7 @@ export const reachabilityProducers = [
     'test/unit/config-ledger.test.ts',
     'test/unit/code-ring-states.test.ts',
     'test/unit/part-reads.test.ts',
+    'test/unit/live-with.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -604,6 +613,7 @@ export const reachabilityProducers = [
     'test/unit/standing-yes-reads.test.ts',
     'test/unit/config-reader.test.ts',
     'test/unit/next-step.test.ts',
+    'test/unit/action-asks.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -765,6 +775,7 @@ export const reachabilityProducers = [
     'test/unit/parts-away-read.test.ts',
     'test/unit/config-rows.test.ts',
     'test/unit/setup-findings.test.ts',
+    'test/unit/live-change.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -853,6 +864,8 @@ export const reachabilityProducers = [
     'test/unit/config-keys.test.ts',
     'test/unit/config-walk.test.ts',
     'test/unit/item-followed.test.ts',
+    'test/unit/live-chance-5.test.ts',
+    'test/unit/older-links.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

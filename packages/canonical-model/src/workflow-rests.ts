@@ -126,7 +126,11 @@ export function proposalProblem(
         ),
       ),
   );
-  if (noBox)
+  // CHANGE-ACT: nor has a link that has to be filled in.
+  const link = (move?.conditions as readonly Row[] | undefined)?.some(
+    ({ asks, otherwise }) => asks === true && otherwise === 'refuse',
+  );
+  if (noBox || link)
     return `${act} asks for something that cannot be filled in where a person says yes. A person presses it on the record.`;
   if (operation.effect.kind !== 'registeredCapabilityEffect')
     return PROPOSABLE_EFFECTS.has(operation.effect.kind)

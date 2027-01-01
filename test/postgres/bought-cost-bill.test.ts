@@ -1,4 +1,4 @@
-// postgres-suite: postgres-654 (estimate 150 s)
+// postgres-suite: postgres-880 (estimate 150 s)
 /**
  * LAST-RULES-1 on PostgreSQL, a company nobody has heard of: an errand was
  * guessed at 120.00 and is charged at 144.00, 20 % on top. What the outfitter

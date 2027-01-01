@@ -1,4 +1,4 @@
-// postgres-suite: postgres-132 (estimate 70 s)
+// postgres-suite: postgres-607 (estimate 70 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-4: two companies to the cent, the day itself, old numbers. Every figure was worked out by hand first. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

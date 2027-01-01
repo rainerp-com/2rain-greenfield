@@ -1,4 +1,4 @@
-// postgres-suite: postgres-677 (estimate 180 s)
+// postgres-suite: postgres-78 (estimate 180 s)
 /**
  * BILL-PRICE-1, two people at once. A person holds the item, as every stock
  * posting does, until the other act is seen waiting; then both run on through

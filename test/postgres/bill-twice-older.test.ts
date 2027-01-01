@@ -1,4 +1,4 @@
-// postgres-suite: postgres-885 (estimate 180 s)
+// postgres-suite: postgres-434 (estimate 180 s)
 /**
  * BILL-TWICE-CURE on PostgreSQL: a bill from before the books began stands on
  * the wrong delivery. It is in no books and cannot be made void, so the right

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-909 (estimate 90 s)
+// postgres-suite: postgres-305 (estimate 90 s)
 /**
  * ADOPT-JOIN-1 on PostgreSQL: who may not read one kind of paper, or none at all, is
  * offered "Start the books" in a company that has no papers, and begins them. Where

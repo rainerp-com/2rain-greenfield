@@ -11,6 +11,7 @@ import type { PoolClient } from 'pg';
 
 import type { ParsedRelease } from './composed-application-runtime.js';
 import { withCount, type CountedAtZero } from './credit-limit-zero.js';
+import { liveWords } from './live-change-numbers.js';
 import { ReleaseApprovalError } from './release-approval-error.js';
 import { loadPersistedDiffRelease } from './release-diff-binding.js';
 import type { StepBackCounted } from './step-back-text.js';
@@ -113,6 +114,7 @@ export async function storedAdditions(
     // A program of a company is signed beside this text, as a term of its own.
     workflow: null,
     assistantHelped: change?.helped === true,
+    live: liveWords(saved?.patch, source, candidate),
     stepBack:
       review.staff_step_back_by === null
         ? null

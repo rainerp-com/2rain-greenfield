@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3428;
+const CLASSIFIED = 3446;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -856,6 +856,8 @@ const PINNED_UNCLASSIFIED = [
   'c6-without-a-page', // DO block (0483 changes outside_sorted in place; nothing later restates it)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
+  // CHANGE-ACT: a row of the live text of `staff_member_closed_part`, put in place by its migration.
+  'change-act-asking-closed',
   'changed-terms-told-to-nobody', // DO block (0509 changes staff_apply_decision in place; run red, nothing later restates it)
   'code-flow-signed-in-rows-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'company-set-up-grant', // GRANT EXECUTE of a function of 0502, granted once and never again
@@ -882,6 +884,7 @@ const PINNED_UNCLASSIFIED = [
   'intercompany-binding-storage-own-company', // unnamed FOREIGN KEY (0185 ledger_intercompany_accounts; no later migration drops or replaces it)
   'intercompany-explicit-only', // DO-block UPDATE (0201 intercompany engine grant rows explicit-only; nothing later rewrites them)
   'issued-into-books-that-began', // DO-block clause (0520, put into open_item_post_account_plan; read by hand: nothing later restates it)
+  'join-closed-alone-database', // DO block (0543, the two lines it puts into staff_change_admitted; run red, nothing later restates it)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)

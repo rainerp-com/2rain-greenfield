@@ -1,4 +1,5 @@
 import { neededByCode } from './code-ring.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { askableActs, gateIds } from './app-alone.js';
 import { compiledApprovalAmount } from './approval-amount.js';
 import { askedWhenWords } from './asked-when.js';
@@ -549,7 +550,10 @@ export function outsideStanding(
     const need = needs.find(({ key }) => key === ask.key);
     // What the reader leaves out is plainly not asked of this record.
     if (!need) return [{ ask, state: ask.only ? 'met' : 'unread' }];
-    return [{ ask, state: need.asked === 'yes' ? need.state : 'unread' }];
+    // CHANGE-ACT: what the action asks for with its press stands on this form,
+    // and whoever fills in the form is asked for it here.
+    const state = need.state === 'press' ? 'missing' : need.state;
+    return [{ ask, state: need.asked === 'yes' ? state : 'unread' }];
   });
   return {
     missing: standing.flatMap(({ ask, state }) =>
@@ -772,8 +776,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
       return [
         ...own(def, 'fields', entityId).filter(
           (one) =>
-            (one.presence === 'required' ||
-              neededBoxes.has(String(one.fieldId))) &&
+            (mustBeGiven(one) || neededBoxes.has(String(one.fieldId))) &&
             one.numbering === undefined &&
             one.defaultValue === undefined &&
             !String(one.fieldId).endsWith('_line_number'),
@@ -781,7 +784,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
         ...rows(def, 'relations').filter(
           (one) =>
             active(one) &&
-            one.required === true &&
+            mustBeGiven(one) &&
             one.ownership !== 'parentScopedChild' &&
             target(one.sourceEntity) === entityId,
         ),

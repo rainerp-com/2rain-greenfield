@@ -801,6 +801,8 @@ export async function openCustomizeService(
     | 'migrationsDirectory'
     | 'starters'
   > & {
+    /** Test seam for the isolated author check. No request supplies it. */
+    readonly reviewLiveRights?: true;
     /** CHAT-BLOCK-1: which sources this server's pages show by their form. */
     readonly servesForm?: Parameters<
       typeof openCustomizationService
@@ -840,6 +842,7 @@ export async function openCustomizeService(
         unknown
       >);
   return openCustomizationService({
+    ...(options.reviewLiveRights && { reviewLiveRights: true as const }),
     ...(options.servesForm && { servesForm: options.servesForm }),
     acknowledgement: servedAcknowledgement(
       authoredPath,

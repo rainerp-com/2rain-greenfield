@@ -1049,17 +1049,36 @@ const countedFact: Answer<'countedInFull'> = async (asked) => {
 };
 
 /** FORM-GAPS-1: a text of this record, read from the row as the move leaves
- * it. Blanks and characters nobody sees are no text. */
+ * it. Blanks and characters nobody sees are no text. CHANGE-ACT: or any other
+ * value, or a link; what the action asked for is on the row by then. */
 const textFact: Answer<'textGiven'> = async ({
   client,
   storage,
   given,
   condition,
-}) => {
+}) =>
+  // A link that is asked for and may stay empty.
+  condition.otherwise === 'warn' ||
+  (await isGiven(client, storage, given, condition))
+    ? null
+    : tells(
+        MOVE_CONDITION_SENTENCES[condition.asked ? 'valueAsked' : 'textGiven'](
+          given.subject,
+          condition.fieldLabel,
+        ),
+        given.entityId,
+      );
+export async function isGiven(
+  client: PoolClient,
+  storage: Storage,
+  given: Pick<FactSubject, 'entityId' | 'recordId' | 'company'>,
+  condition: Extract<CompiledMoveCondition, { kind: 'textGiven' }>,
+): Promise<boolean> {
   const own = storage.entities.find((e) => e.entityId === given.entityId);
-  const column = own?.columns.find(
-    (c) => c.canonicalFieldId === condition.fieldId,
-  );
+  const column = condition.link
+    ? storage.relations.find((one) => one.relationId === condition.fieldId)
+        ?.relationColumn
+    : own?.columns.find((c) => c.canonicalFieldId === condition.fieldId);
   if (!own || !column)
     throw new Error(`move condition ${condition.fieldId} has no storage`);
   const { rows } = await client.query<{ given: string | null }>(
@@ -1067,16 +1086,13 @@ const textFact: Answer<'textGiven'> = async ({
        FROM north_star_module.${q(own.physicalTableName)} s
       WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
         AND s.environment_id = north_star_internal.trusted_environment_id()
-        AND s.${q(own.recordIdentity.column)} = $1`,
-    [given.recordId],
+        AND s.${q(own.recordIdentity.column)} = $1
+        ${own.legalEntity ? `AND s.${q(own.legalEntity.column)}=$2` : ''}`,
+    own.legalEntity ? [given.recordId, given.company] : [given.recordId],
   );
-  return showsText(rows[0]?.given)
-    ? null
-    : tells(
-        MOVE_CONDITION_SENTENCES.textGiven(given.subject, condition.fieldLabel),
-        given.entityId,
-      );
-};
+  const stands = rows.length === 1 ? rows[0]!.given : null;
+  return condition.value ? stands !== null : showsText(stands);
+}
 
 /** The reader of what remains is granted to the runtime login, not to the role
  * a record is written in; that role is taken up again before the next write. */

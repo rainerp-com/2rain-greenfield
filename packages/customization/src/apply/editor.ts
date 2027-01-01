@@ -129,7 +129,11 @@ export function recordComposition(
   if (surface.composition) return surface.composition as Json;
   const namespace = namespaceOf(authored);
   const fields = list(authored, 'fields')
-    .filter((field) => (field.entity as Json).targetId === entityId)
+    .filter(
+      (field) =>
+        (field.entity as Json).targetId === entityId &&
+        field.lifecycle !== 'retired',
+    )
     .map((field) => ({
       columnId: `${namespace}:column.${localOf(String(field.fieldId))}`,
       field: field.fieldId,

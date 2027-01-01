@@ -1,4 +1,4 @@
-// postgres-suite: postgres-907 (estimate 115 s)
+// postgres-suite: postgres-879 (estimate 115 s)
 /**
  * ADOPT-1 on PostgreSQL: papers issued before the books began enter them as
  * themselves. An invoice of 100.00 with 40.00 paid and 10.00 credited enters as

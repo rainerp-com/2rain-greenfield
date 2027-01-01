@@ -1,0 +1,675 @@
+{
+  "apps/api/src/program-answer.ts": {
+    "contract": 1
+  },
+  "apps/web/src/component-registry.ts": {
+    "contract": 12
+  },
+  "apps/web/src/control-semantics.ts": {
+    "contract": 1
+  },
+  "apps/web/src/customize-live-change.ts": {
+    "change": 1
+  },
+  "apps/web/src/customize-screen.ts": {
+    "contract": 18
+  },
+  "apps/web/src/document-editor.ts": {
+    "contract": 5
+  },
+  "apps/web/src/editor-controls.ts": {
+    "contract": 5
+  },
+  "apps/web/src/files-fields.ts": {
+    "contract": 2
+  },
+  "apps/web/src/new-beside.ts": {
+    "contract": 2
+  },
+  "apps/web/src/staff-approval-screen.ts": {
+    "contract": 1
+  },
+  "apps/web/src/step-button.ts": {
+    "contract": 4
+  },
+  "apps/web/src/surface-composition.ts": {
+    "contract": 8
+  },
+  "apps/web/src/surface-contract.ts": {
+    "contract": 5
+  },
+  "apps/web/src/surface-runtime.ts": {
+    "contract": 13
+  },
+  "apps/web/src/tick-actions.ts": {
+    "contract": 5
+  },
+  "apps/web/src/tick-press.ts": {
+    "contract": 2
+  },
+  "apps/web/src/try-it.ts": {
+    "contract": 1
+  },
+  "apps/web/src/work-log.ts": {
+    "contract": 1
+  },
+  "db/migrations/0060_generated_document_sources.sql": {
+    "own": 1
+  },
+  "db/migrations/0069_record_template_library.sql": {
+    "own": 5
+  },
+  "db/migrations/0091_booking_resource_eligibility.sql": {
+    "own": 5
+  },
+  "db/migrations/0092_staff_decision_kinds.sql": {
+    "own": 3
+  },
+  "db/migrations/0102_ledger_cost_objects.sql": {
+    "stored": 1
+  },
+  "db/migrations/0117_hosted_card_collection.sql": {
+    "own": 2
+  },
+  "db/migrations/0118_staff_company_memberships.sql": {
+    "own": 2
+  },
+  "db/migrations/0134_work_log.sql": {
+    "own": 1
+  },
+  "db/migrations/0145_ledger_dimensions.sql": {
+    "stored": 1
+  },
+  "db/migrations/0150_connection_core.sql": {
+    "own": 1
+  },
+  "db/migrations/0154_ledger_scheduled_reversals.sql": {
+    "stored": 1
+  },
+  "db/migrations/0167_progress_reference_match.sql": {
+    "stored": 3
+  },
+  "db/migrations/0181_bill_issue_exact.sql": {
+    "every": 2
+  },
+  "db/migrations/0235_staff_review_approval_change.sql": {
+    "own": 2
+  },
+  "db/migrations/0240_shared_names.sql": {
+    "own": 1
+  },
+  "db/migrations/0245_standing_authority.sql": {
+    "own": 1
+  },
+  "db/migrations/0276_staff_workflow_decisions.sql": {
+    "own": 1
+  },
+  "db/migrations/0277_staff_change_admissions.sql": {
+    "own": 2
+  },
+  "db/migrations/0284_document_emails.sql": {
+    "own": 1
+  },
+  "db/migrations/0287_staff_review_approval_with_stock.sql": {
+    "own": 1
+  },
+  "db/migrations/0300_approve_by_amount.sql": {
+    "own": 2
+  },
+  "db/migrations/0301_role_choices.sql": {
+    "own": 1
+  },
+  "db/migrations/0317_supplier_tax.sql": {
+    "stored": 1
+  },
+  "db/migrations/0326_result_marks.sql": {
+    "stored": 1
+  },
+  "db/migrations/0352_kind_count.sql": {
+    "own": 1
+  },
+  "db/migrations/0375_line_accounts.sql": {
+    "stored": 1
+  },
+  "db/migrations/0396_approval_by_lines.sql": {
+    "own": 2
+  },
+  "db/migrations/0407_bill_first.sql": {
+    "every": 2
+  },
+  "db/migrations/0408_outside_door.sql": {
+    "own": 1
+  },
+  "db/migrations/0447_home_currency.sql": {
+    "stored": 1
+  },
+  "db/migrations/0465_online_payments.sql": {
+    "own": 1
+  },
+  "db/migrations/0486_erasing_rules.sql": {
+    "own": 1
+  },
+  "db/migrations/0498_standing_yes.sql": {
+    "own": 2
+  },
+  "packages/canonical-model/src/approval-lines.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/billing-role-sources.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/booking.ts": {
+    "every": 1,
+    "own": 1
+  },
+  "packages/canonical-model/src/bulk-change.ts": {
+    "own": 2
+  },
+  "packages/canonical-model/src/clock-starts.ts": {
+    "every": 3
+  },
+  "packages/canonical-model/src/company-budget.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/declared-report-v2.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/declared-report.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/document-match.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/document-posting.ts": {
+    "every": 6
+  },
+  "packages/canonical-model/src/due-again-title.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/due-terms.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/engine-role-source.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/field-numbering.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/file-import.ts": {
+    "contract": 1
+  },
+  "packages/canonical-model/src/filtered-aggregates.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/formula-validation-bindings.ts": {
+    "every": 3
+  },
+  "packages/canonical-model/src/layout.ts": {
+    "contract": 3
+  },
+  "packages/canonical-model/src/line-fill.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/line-stock.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/line-totals.ts": {
+    "every": 17
+  },
+  "packages/canonical-model/src/normalize.ts": {
+    "change": 7
+  },
+  "packages/canonical-model/src/odd-rules.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/older-may-lack.ts": {
+    "change": 11
+  },
+  "packages/canonical-model/src/open-document-source.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/open-item-detail.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/open-item-history.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/open-item-returned-goods.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/open-item.ts": {
+    "every": 5
+  },
+  "packages/canonical-model/src/other-names.ts": {
+    "every": 3
+  },
+  "packages/canonical-model/src/own-company-bills.ts": {
+    "contract": 1
+  },
+  "packages/canonical-model/src/partner-codes.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/popup-actions.ts": {
+    "own": 8
+  },
+  "packages/canonical-model/src/posted-charge.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/posted-delivery.ts": {
+    "every": 3
+  },
+  "packages/canonical-model/src/posting-rule.ts": {
+    "every": 3
+  },
+  "packages/canonical-model/src/predicate-kernel.ts": {
+    "own": 3
+  },
+  "packages/canonical-model/src/progress-reader.ts": {
+    "own": 1
+  },
+  "packages/canonical-model/src/progress.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/quantity-entry.ts": {
+    "every": 3
+  },
+  "packages/canonical-model/src/query-aggregate-kernel.ts": {
+    "own": 6
+  },
+  "packages/canonical-model/src/read-model-dependencies.ts": {
+    "own": 1
+  },
+  "packages/canonical-model/src/ready-set.ts": {
+    "own": 1
+  },
+  "packages/canonical-model/src/record-condition.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/record-fact.ts": {
+    "every": 3
+  },
+  "packages/canonical-model/src/record-follower.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/record-members.ts": {
+    "change": 1
+  },
+  "packages/canonical-model/src/record-template.ts": {
+    "contract": 2
+  },
+  "packages/canonical-model/src/schemas.ts": {
+    "change": 1
+  },
+  "packages/canonical-model/src/surface-composition.ts": {
+    "own": 1
+  },
+  "packages/canonical-model/src/tick-actions.ts": {
+    "own": 2
+  },
+  "packages/canonical-model/src/unique-scope.ts": {
+    "every": 1
+  },
+  "packages/compiler/src/billing.ts": {
+    "every": 1
+  },
+  "packages/compiler/src/compiler.ts": {
+    "every": 4
+  },
+  "packages/compiler/src/conformance.ts": {
+    "stored": 11
+  },
+  "packages/compiler/src/declared-reports.ts": {
+    "every": 4
+  },
+  "packages/compiler/src/document-posting-admission.ts": {
+    "stored": 6
+  },
+  "packages/compiler/src/formula-validation-examples.ts": {
+    "every": 1
+  },
+  "packages/compiler/src/formula-validation-plan.ts": {
+    "every": 1
+  },
+  "packages/compiler/src/logical-fields.ts": {
+    "every": 1
+  },
+  "packages/compiler/src/order-stock-lines.ts": {
+    "stored": 3
+  },
+  "packages/compiler/src/projections.ts": {
+    "every": 3,
+    "stored": 1
+  },
+  "packages/compiler/src/storage.ts": {
+    "stored": 40
+  },
+  "packages/compiler/src/workflows.ts": {
+    "stored": 2
+  },
+  "packages/customization/src/ai-draft-kinds.ts": {
+    "own": 2
+  },
+  "packages/customization/src/ai-draft.ts": {
+    "own": 2
+  },
+  "packages/customization/src/apply/approval.ts": {
+    "own": 1
+  },
+  "packages/customization/src/apply/billing-binding.ts": {
+    "every": 3
+  },
+  "packages/customization/src/apply/declare-cost-plan.ts": {
+    "every": 1
+  },
+  "packages/customization/src/apply/declare-link-later.ts": {
+    "every": 1
+  },
+  "packages/customization/src/apply/entered-units.ts": {
+    "every": 1
+  },
+  "packages/customization/src/apply/field.ts": {
+    "change": 7
+  },
+  "packages/customization/src/apply/item-flow.ts": {
+    "every": 3
+  },
+  "packages/customization/src/apply/lifecycle-receive.ts": {
+    "every": 2
+  },
+  "packages/customization/src/apply/line-stock-edit.ts": {
+    "every": 1
+  },
+  "packages/customization/src/apply/line-stock.ts": {
+    "every": 1
+  },
+  "packages/customization/src/apply/link.ts": {
+    "change": 8
+  },
+  "packages/customization/src/apply/open-item-posting.ts": {
+    "every": 3
+  },
+  "packages/customization/src/apply/progress.ts": {
+    "every": 2
+  },
+  "packages/customization/src/apply/starting-price.ts": {
+    "every": 1
+  },
+  "packages/customization/src/apply/workflow.ts": {
+    "every": 1
+  },
+  "packages/customization/src/billing-binding-draft.ts": {
+    "every": 3
+  },
+  "packages/customization/src/booking-rules.ts": {
+    "every": 2
+  },
+  "packages/customization/src/booking-slot-exchange.ts": {
+    "own": 1
+  },
+  "packages/customization/src/booking-slot-pause.ts": {
+    "own": 1
+  },
+  "packages/customization/src/booking-slot-stock.ts": {
+    "every": 1
+  },
+  "packages/customization/src/change-kinds/builder.ts": {
+    "own": 1
+  },
+  "packages/customization/src/change-kinds/declare-new-beside.ts": {
+    "own": 1
+  },
+  "packages/customization/src/change-kinds/declare-own-company-bills.ts": {
+    "own": 1
+  },
+  "packages/customization/src/change-kinds/declare-partner-codes.ts": {
+    "every": 1
+  },
+  "packages/customization/src/change-kinds/declare-record-copy.ts": {
+    "own": 1
+  },
+  "packages/customization/src/credit-limit-draft.ts": {
+    "own": 1
+  },
+  "packages/customization/src/customer-credit-refund.ts": {
+    "every": 1
+  },
+  "packages/customization/src/document-generation-draft.ts": {
+    "own": 9
+  },
+  "packages/customization/src/document-match-targets.ts": {
+    "every": 1
+  },
+  "packages/customization/src/editable-charge.ts": {
+    "every": 3
+  },
+  "packages/customization/src/field-member-draft.ts": {
+    "own": 1
+  },
+  "packages/customization/src/finished-goods-draft.ts": {
+    "every": 1
+  },
+  "packages/customization/src/label-key.ts": {
+    "change": 2
+  },
+  "packages/customization/src/layout-revision.ts": {
+    "own": 1
+  },
+  "packages/customization/src/line-words-draft.ts": {
+    "every": 3
+  },
+  "packages/customization/src/linked-document-draft.ts": {
+    "every": 4
+  },
+  "packages/customization/src/live-change-shown.ts": {
+    "change": 3
+  },
+  "packages/customization/src/made-totals-draft.ts": {
+    "every": 1
+  },
+  "packages/customization/src/menu-suggestion.ts": {
+    "change": 1
+  },
+  "packages/customization/src/move-approval-draft.ts": {
+    "own": 4
+  },
+  "packages/customization/src/open-item-role.ts": {
+    "every": 1
+  },
+  "packages/customization/src/opened-record.ts": {
+    "own": 3
+  },
+  "packages/customization/src/patch.ts": {
+    "own": 5
+  },
+  "packages/customization/src/price-list-source.ts": {
+    "every": 1
+  },
+  "packages/customization/src/put-away.ts": {
+    "change": 7
+  },
+  "packages/customization/src/record-additions.ts": {
+    "every": 1
+  },
+  "packages/customization/src/record-template-binding.ts": {
+    "own": 2
+  },
+  "packages/customization/src/record-type-reuse.ts": {
+    "own": 8
+  },
+  "packages/customization/src/render.ts": {
+    "change": 8
+  },
+  "packages/customization/src/starting-value-offers.ts": {
+    "every": 3
+  },
+  "packages/customization/src/targets.ts": {
+    "every": 3
+  },
+  "packages/customization/src/upgrade-asks.ts": {
+    "change": 2
+  },
+  "packages/customization/src/upgrade-replay.ts": {
+    "change": 2
+  },
+  "packages/customization/src/when-then.ts": {
+    "every": 1
+  },
+  "packages/customization/src/work-log.ts": {
+    "own": 3
+  },
+  "packages/domain/src/app/first-party-chain.ts": {
+    "own": 2
+  },
+  "packages/domain/src/catalog/definition.ts": {
+    "change": 2
+  },
+  "packages/domain/src/party/definition.ts": {
+    "change": 2
+  },
+  "packages/operations-agent/src/business-map.ts": {
+    "contract": 5
+  },
+  "packages/operations-agent/src/business-words.ts": {
+    "contract": 1
+  },
+  "packages/operations-agent/src/catalog.ts": {
+    "contract": 2
+  },
+  "packages/operations-agent/src/session.ts": {
+    "contract": 2
+  },
+  "packages/operations-agent/src/step-acts.ts": {
+    "own": 1
+  },
+  "packages/operations-agent/src/tool-examples.ts": {
+    "contract": 1
+  },
+  "packages/postgres-provider/src/act-asks.ts": {
+    "contract": 1
+  },
+  "packages/postgres-provider/src/bulk-jobs.ts": {
+    "contract": 1
+  },
+  "packages/postgres-provider/src/change-title.ts": {
+    "own": 1
+  },
+  "packages/postgres-provider/src/composed-application-runtime.ts": {
+    "contract": 2
+  },
+  "packages/postgres-provider/src/derived-value-admission.ts": {
+    "change": 1
+  },
+  "packages/postgres-provider/src/docgen-bill.ts": {
+    "stored": 1
+  },
+  "packages/postgres-provider/src/docgen-collect.ts": {
+    "stored": 3
+  },
+  "packages/postgres-provider/src/document-template-sources.ts": {
+    "every": 2
+  },
+  "packages/postgres-provider/src/engine-questions.ts": {
+    "own": 1
+  },
+  "packages/postgres-provider/src/file-import-jobs.ts": {
+    "contract": 2
+  },
+  "packages/postgres-provider/src/fulfillment.ts": {
+    "stored": 2
+  },
+  "packages/postgres-provider/src/goods-receipt.ts": {
+    "stored": 1
+  },
+  "packages/postgres-provider/src/grouped-report-v2.ts": {
+    "every": 2
+  },
+  "packages/postgres-provider/src/issued-before.ts": {
+    "own": 1
+  },
+  "packages/postgres-provider/src/label-key-choice.ts": {
+    "change": 1
+  },
+  "packages/postgres-provider/src/layout-admission.ts": {
+    "contract": 2
+  },
+  "packages/postgres-provider/src/lines-moved.ts": {
+    "contract": 2
+  },
+  "packages/postgres-provider/src/link-change-action.ts": {
+    "stored": 2
+  },
+  "packages/postgres-provider/src/link-change-gateway.ts": {
+    "stored": 2
+  },
+  "packages/postgres-provider/src/match-papers.ts": {
+    "stored": 2
+  },
+  "packages/postgres-provider/src/module-runtime-interpreter.ts": {
+    "contract": 6,
+    "stored": 11,
+    "own": 1
+  },
+  "packages/postgres-provider/src/module-storage-materializer.ts": {
+    "stored": 17
+  },
+  "packages/postgres-provider/src/musts-swap.ts": {
+    "change": 2
+  },
+  "packages/postgres-provider/src/older-fill.ts": {
+    "stored": 1
+  },
+  "packages/postgres-provider/src/open-item-voids.ts": {
+    "contract": 2
+  },
+  "packages/postgres-provider/src/place-plan-engines.ts": {
+    "stored": 1
+  },
+  "packages/postgres-provider/src/record-file-import.ts": {
+    "contract": 3
+  },
+  "packages/postgres-provider/src/record-with-lines.ts": {
+    "contract": 2
+  },
+  "packages/postgres-provider/src/release-verification-service.ts": {
+    "stored": 6
+  },
+  "packages/postgres-provider/src/reservation-order-line.ts": {
+    "stored": 2
+  },
+  "packages/postgres-provider/src/serving-gateways.ts": {
+    "every": 1
+  },
+  "packages/postgres-provider/src/set-parts.ts": {
+    "stored": 1
+  },
+  "packages/postgres-provider/src/settlement-capability-executor.ts": {
+    "own": 1
+  },
+  "packages/postgres-provider/src/staff-review-kinds.ts": {
+    "own": 1
+  },
+  "packages/postgres-provider/src/step-engines.ts": {
+    "own": 5
+  },
+  "packages/postgres-provider/src/supplied-line-words.ts": {
+    "stored": 1
+  },
+  "packages/postgres-provider/src/workflow-sdk.ts": {
+    "contract": 1
+  },
+  "packages/runtime/src/list-behavior/figures.ts": {
+    "own": 1
+  },
+  "packages/runtime/src/list-behavior/supply.ts": {
+    "own": 1
+  },
+  "packages/runtime/src/report-authorization.ts": {
+    "every": 2
+  },
+  "packages/runtime/src/semantic-operation-gateway.ts": {
+    "contract": 5
+  },
+  "packages/runtime/src/semantic-query-gateway.ts": {
+    "own": 1
+  }
+}

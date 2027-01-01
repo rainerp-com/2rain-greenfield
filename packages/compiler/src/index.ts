@@ -133,6 +133,7 @@ export {
   physicalNameFor,
   postgresqlTypeFor,
   relaxesColumnRequiredness,
+  sameButForAsking,
   relaxesRelationRequiredness,
   validatePhysicalMappingRecords,
   validateStorageRendererStatements,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-248 (estimate 200 s)
+// postgres-suite: postgres-90 (estimate 200 s)
 /**
  * ROAD-SIGNED-1: in a store with the real sign-in the owner, who is the only person
  * who can approve, takes the latest change back: asked for on Customize, prepared by

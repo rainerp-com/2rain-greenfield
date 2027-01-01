@@ -1,4 +1,4 @@
-// postgres-suite: postgres-907 (estimate 20 s)
+// postgres-suite: postgres-820 (estimate 20 s)
 /**
  * ROAD-SIGNED-1: what a step back asks of whoever asks for it, on designs that are
  * made up here. It is never less than the same person is asked for a change that does

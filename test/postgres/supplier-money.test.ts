@@ -1,4 +1,4 @@
-// postgres-suite: postgres-652 (estimate 110 s)
+// postgres-suite: postgres-790 (estimate 110 s)
 /**
  * BILL-CONTROL-1, point 3, through the pages: money paid to a supplier before the
  * bill. It stands on the account the company named, is shown beside what is

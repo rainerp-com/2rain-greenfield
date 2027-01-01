@@ -1,4 +1,4 @@
-// postgres-suite: postgres-142 (estimate 120 s)
+// postgres-suite: postgres-224 (estimate 120 s)
 /**
  * STANDING-YES-1 on PostgreSQL: the day on which a store with yeses of before 0512
  * takes what came after it. The yes still acts and still counts on from what the day

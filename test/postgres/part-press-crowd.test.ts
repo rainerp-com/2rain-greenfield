@@ -1,4 +1,4 @@
-// postgres-suite: postgres-206 (estimate 70 s)
+// postgres-suite: postgres-622 (estimate 70 s)
 /**
  * PARTS-2 PRESS: many presses at once against one ending, beside another customer
  * in the same database who has the part. Whatever was saved, was saved before the

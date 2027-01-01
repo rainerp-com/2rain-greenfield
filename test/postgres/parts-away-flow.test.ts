@@ -1,4 +1,4 @@
-// postgres-suite: postgres-652 (estimate 150 s)
+// postgres-suite: postgres-685 (estimate 150 s)
 /**
  * PARTS-1, slice 2: a workflow that makes a record of a type that no code names.
  * Where the parts are there it sends a box and an answer of them; where they are

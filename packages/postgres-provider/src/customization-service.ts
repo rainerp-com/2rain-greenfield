@@ -40,7 +40,17 @@ import type { DraftedRules } from '../../runtime/src/row-rule-trial.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
-import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
+import {
+  touchesCompanyRule,
+  changesStandingRule,
+} from '../../customization/src/live-company-rules.js';
+import { restoredRights } from '../../customization/src/live-rights.js';
+import { restoredRightsProblem } from './live-change-rights.js';
+import {
+  endingMembers,
+  returningRevisions,
+  reproducesLiveChange,
+} from '../../customization/src/live-review.js';
 import {
   FILE_HANDED_IN_EVENT_TYPE,
   MAIL_RECEIVED_EVENT_TYPE,
@@ -105,6 +115,8 @@ import {
   reviewableWithoutStorage,
   staffReviewAdmits,
   treesOnlyAdded,
+  staffEndingMemberAdmitted,
+  staffReturningPartsAdmitted,
   type OpenedKinds,
 } from './staff-review-kinds.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
@@ -120,6 +132,10 @@ import {
 } from '@north-star/canonical-model';
 import {
   authoredOfStored,
+  playedFrom,
+  standingMembers,
+  type LiveChange,
+  workOutInSandbox,
   compileInSandboxWithStepCache,
   createSandboxStepCache,
   type SandboxStepCache,
@@ -215,8 +231,6 @@ import {
   type StarterDefinition,
   type StarterNames,
   type StarterStepProgress,
-  answered,
-  answeredMembers,
   answerKept,
   answersNew,
   fitForm,
@@ -386,6 +400,11 @@ import {
   readableLineReferences,
   readableRefundReferences,
 } from './staff-field-preview.js';
+import { liveChangeNumbers, liveWords } from './live-change-numbers.js';
+import {
+  liveChangeShown,
+  type LiveChangeShown,
+} from '../../customization/src/live-change-shown.js';
 import {
   ANSWERS_MARK,
   answersMark,
@@ -529,6 +548,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_RECORD_TREE_STORED'
   // PARTS-1: records hold another value in a box that would go.
   | 'CUSTOMIZE_PART_STILL_HELD'
+  // CHANGE-MUST: a record that is there has nothing in what becomes a must.
+  | 'CUSTOMIZE_MUSTS_LACKING'
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
   | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
   | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
@@ -686,6 +707,8 @@ const STARTER_DRAFTS_READ = 20;
 
 export interface CustomizationServiceOptions {
   readonly acknowledgement: AcknowledgementInput;
+  /** Review restored rights in the worker. Closed on every shipped login. */
+  readonly reviewLiveRights?: true;
   /**
    * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): a change that adds
    * storage is not sent for review from the ERP's drafting screens (the
@@ -1572,6 +1595,9 @@ export type DraftOutcome =
        * first. The approval still binds `renderedDiff` (the whole set).
        */
       readonly changeSet?: ChangeSetPreview;
+      /** CHANGE-JOIN-1: how many records it is about, counted now. Beside the text
+       * the approval is bound to, never in it. */
+      readonly numbers?: readonly string[];
       /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
       readonly reuse?: readonly ReuseReport[];
       /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
@@ -1602,13 +1628,15 @@ function publishedReports(candidate: ParsedRelease, patch: CustomizationPatch) {
           : [],
     ),
   );
-  if (!ids.size) return [];
+  // CHANGE-1: any report can come back by an ending, so each is asked for.
+  const any = members.some(({ kind }) => kind === 'declareLiveChange');
+  if (!ids.size && !any) return [];
   const catalog = projectionBinding(
     candidate.compiled,
     PROJECTION_FAMILY_IDS.queryCatalog,
   ).payload as { groupedReports?: RegisteredReport[] };
-  return (catalog.groupedReports ?? []).filter((report) =>
-    ids.has(report.revision.reportId),
+  return (catalog.groupedReports ?? []).filter(
+    (report) => any || ids.has(report.revision.reportId),
   );
 }
 
@@ -2140,7 +2168,8 @@ function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
     if (
       error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS' ||
       error.code === 'CUSTOMIZE_RECORD_TREE_STORED' ||
-      error.code === 'CUSTOMIZE_PART_STILL_HELD'
+      error.code === 'CUSTOMIZE_PART_STILL_HELD' ||
+      error.code === 'CUSTOMIZE_MUSTS_LACKING'
     )
       return 'STORAGE_REFUSED';
     // STAFF-APPROVAL-MERGE-1 (review I4): a calculation that fails its own
@@ -4725,9 +4754,12 @@ export class PostgresCustomizationService {
               }
             : null)),
       upgrades: Object.freeze(upgrades),
-      activeChain: active.upgrade?.answers.length
-        ? (await this.#history(context, active)).rows
-        : active.chain,
+      // CHANGE-1: what ended is none of them; the change that ended it is.
+      activeChain:
+        active.upgrade?.answers.length ||
+        active.chain.some(({ kind }) => kind === 'declareLiveChange')
+          ? (await this.#history(context, active)).rows
+          : active.chain,
       activeReleaseId: active.releaseId,
       activeReleaseRoot: active.releaseRoot,
       patches: Object.freeze(
@@ -6395,6 +6427,18 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'The application changed. Preview this change again.',
       };
+    // CHANGE-1: read off the live design once, here, and copied ever after.
+    if (parsed.patch.kind === 'declareLiveChange') {
+      const made = await this.#liveChange(
+        context,
+        active,
+        parsed.patch,
+        channel === 'conversationalAi' ||
+          Boolean(actor && isStaffRequest(actor)),
+      );
+      if (made.status !== 'worked') return made;
+      parsed = { ...parsed, patch: made.patch };
+    }
     // CREDIT-LIMIT-2: how many customers stand at 0, for whoever approves.
     parsed = {
       ...parsed,
@@ -6638,12 +6682,14 @@ export class PostgresCustomizationService {
       };
     // LABOUR-COST-1: compared with the live release after the label keys are
     // chosen, so it reads the change that is recorded.
-    const opened = openedByName(
-      parseNormalizedApplicationPackageJson(
-        prepared.live.normalizedDefinitionBytes,
-      ),
-      normalized,
+    const liveDefinition = parseNormalizedApplicationPackageJson(
+      prepared.live.normalizedDefinitionBytes,
     );
+    const opened = openedByName(liveDefinition, normalized);
+    const restored =
+      provisional.kind === 'declareLiveChange'
+        ? restoredRights(liveDefinition, normalized)
+        : null;
     const problem = await this.#savedChangeProblem(
       context,
       prepared.live,
@@ -6652,6 +6698,18 @@ export class PostgresCustomizationService {
       provisional,
     );
     if (problem) return problem;
+    if (provisional.kind === 'declareLiveChange') {
+      const reason = await this.#endingProblem(
+        context,
+        active,
+        provisional,
+        prepared.live,
+        candidate,
+        channel === 'conversationalAi' ||
+          Boolean(actor && isStaffRequest(actor)),
+      );
+      if (reason) return reason;
+    }
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
       return {
@@ -6737,6 +6795,14 @@ export class PostgresCustomizationService {
         context,
         async (client) => {
           await checkStaffAuthor(client, context, preview?.policyEpoch);
+          if (restored) {
+            const why = await restoredRightsProblem(client, context, restored);
+            if (why)
+              throw new CustomizationServiceRefusal(
+                'CUSTOMIZE_ROLE_NOT_DELEGABLE',
+                why,
+              );
+          }
           // ROLE-PUBLISH-SIGNED-1: the one draft-time delegation check, read
           // in the transaction that reuses or records the patch.
           if (change.kind === 'saveStaffRole') {
@@ -6954,6 +7020,12 @@ export class PostgresCustomizationService {
     });
     if (recorded.status === 'refused') return recorded;
     const before = await this.#issuedBefore(context, active, patch);
+    const numbers = await this.#liveNumbers(
+      context,
+      patch,
+      prepared.live,
+      candidate,
+    );
     const rendered = reviewedText(step.rendered.text, {
       ...nothingAdded,
       change: {
@@ -6961,6 +7033,7 @@ export class PostgresCustomizationService {
         drafted: patch,
         ...(reuse && { reuse }),
       },
+      live: liveWords(patch, prepared.live, candidate),
       returning: recorded.reused
         ? await this.#returningOf(context, recorded, prepared.live, candidate)
         : returning,
@@ -6974,6 +7047,7 @@ export class PostgresCustomizationService {
       renderedDigest: rendered.renderedDigest,
       renderedDiff: rendered.renderedText,
       ...(before && { issuedBefore: before }),
+      ...(numbers.length && { numbers }),
       ...(workflowReview && {
         workflowReviewDigest: workflowReviewDecision(
           recorded.patchId,
@@ -7365,12 +7439,14 @@ export class PostgresCustomizationService {
     );
     if (patch) await this.#requirePartReads(context, active, patch);
     const before = patch && (await this.#issuedBefore(context, active, patch));
+    const numbers = await this.#liveNumbers(context, patch, parent, candidate);
     return {
       status: 'drafted' as const,
       patchId,
       renderedDiff: binding.renderedText,
       // Beside the text the approval is bound to, never in it.
       ...(before && { issuedBefore: before }),
+      ...(numbers.length && { numbers }),
       ...(changeSet && { changeSet }),
       ...(reuse && { reuse }),
     };
@@ -8281,6 +8357,52 @@ export class PostgresCustomizationService {
       const candidateDefinition = parseNormalizedApplicationPackageJson(
         candidate.normalizedDefinitionBytes,
       );
+      if (stored.kind === 'declareLiveChange') {
+        const members = await this.#affectedEnding(
+          author,
+          active,
+          stored,
+          parent,
+          candidate,
+        );
+        if (
+          !members ||
+          !members.examined.length ||
+          !staffReturningPartsAdmitted(
+            record.channel,
+            parentDefinition,
+            candidateDefinition,
+            opened,
+          ) ||
+          members.examined.some(
+            (member) =>
+              touchesCompanyRule(member) ||
+              !staffEndingMemberAdmitted(record.channel, member, opened),
+          )
+        )
+          return 'KIND_NOT_ADMITTED';
+        if (
+          members.applied.some(
+            (member) =>
+              member.kind === 'requireApproval' &&
+              !matchesMoveApproval(parentDefinition, authored, member),
+          )
+        )
+          return 'KIND_NOT_ADMITTED';
+        if (
+          mayLoosenApproval(
+            { kind: 'changeSet', patches: members.applied },
+            parentDefinition,
+          ) &&
+          !(
+            await admin.query<{ held: boolean }>(
+              `SELECT platform.staff_has_role($1,$2,$3,'staff-owner') AS held`,
+              [context.tenantId, context.environmentId, author.principalId],
+            )
+          ).rows[0]?.held
+        )
+          return 'OWNER_SEAT_REQUIRED';
+      }
       // PAIRS-FIX-1: an approval with the stages where Take works. The
       // database asks the owner seat where the type has an approval already.
       const approvalWithStock =
@@ -10138,6 +10260,14 @@ export class PostgresCustomizationService {
       assertAgentOperationsPlannable(candidate);
       const live = await this.#loadRelease(context, active.releaseId);
       assertActivationLineageKept(live, candidate);
+      if ('kind' in record && record.kind === 'declareLiveChange')
+        await this.#assertEndingAuthor(
+          context,
+          active,
+          record,
+          live,
+          candidate,
+        );
       // Before its storage is changed: the trigger of 0480 asks the same inside
       // the pointer write, when only this one approval could still go live.
       await this.#refuseUnderWay(
@@ -10210,6 +10340,7 @@ export class PostgresCustomizationService {
         'kind' in record &&
         (record.kind === 'addReportRevision' ||
           record.kind === 'addMeasureRevision' ||
+          record.kind === 'declareLiveChange' ||
           record.kind === 'changeSet')
       ) {
         const [patch] = await this.#readPatches(context, [record]);
@@ -10838,6 +10969,26 @@ export class PostgresCustomizationService {
   }> {
     const parent = await this.#live(context, state);
     const [change] = await this.#readPatches(context, [record]);
+    if (
+      change?.kind === 'declareLiveChange' &&
+      !(await reproducesLiveChange(
+        change,
+        parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+        async (sent) => {
+          const result = await this.#workOutEnding(
+            context,
+            state,
+            sent,
+            record.channel === 'conversationalAi' || isStaffRequest(context),
+          );
+          return result.status === 'worked' ? result.patch : null;
+        },
+      ))
+    )
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'The change to end no longer has the same effect as when it was saved. Draft it again.',
+      );
     const made = await this.#compileNext(context, state, parent, change!, {
       changeSetPreview,
       recorded: {
@@ -10859,11 +11010,210 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
         `This change no longer gives the result it was saved with (${record.patchId}). Draft it again.`,
       );
+    const candidate = parseSerializedRelease(step.release);
+    if (change?.kind === 'declareLiveChange')
+      await this.#assertEndingAuthor(
+        context,
+        state,
+        record,
+        parent,
+        candidate,
+        change,
+      );
     return {
-      candidate: parseSerializedRelease(step.release),
+      candidate,
       parent,
       ...(step.changeSet && { changeSet: step.changeSet }),
     };
+  }
+
+  /** Review both sides for closed kinds. Only what the ending puts back
+   * has to pass as a new draft. A previous revision can resurface even while
+   * its original position in the chain is unchanged. */
+  async #affectedEnding(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+    ending: LiveChange,
+    parent: ParsedRelease,
+    candidate: ParsedRelease,
+  ) {
+    const revisions = returningRevisions(
+      parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+      parseNormalizedApplicationPackageJson(
+        candidate.normalizedDefinitionBytes,
+      ),
+    );
+    if (!revisions) return null;
+    const members = endingMembers(
+      await this.#readPatches(context, state.chain),
+      state.chain.map(({ patchId }) => patchId),
+      state.upgrade?.answers ?? [],
+      ending,
+    );
+    return {
+      // An import may be generated by another form, such as a budget.
+      // Its actual step is checked on the candidate by the part gate.
+      // Synthetic selectors only ask the draft check to inspect its pages.
+      examined: [
+        ...members.examined,
+        ...revisions.filter((member) => member.kind !== 'declareFileImport'),
+      ],
+      applied: [
+        ...members.applied.filter(
+          ({ kind }) =>
+            kind !== 'saveWorkflow' &&
+            kind !== 'saveLogicBlock' &&
+            kind !== 'addPopupActionRevision',
+        ),
+        ...revisions,
+      ],
+    };
+  }
+
+  async #endingProblem(
+    author: TrustedRequestContext,
+    active: ActiveState,
+    ending: LiveChange,
+    parent: ParsedRelease,
+    candidate: ParsedRelease,
+    noCompanyRule: boolean,
+  ): Promise<Exclude<DraftOutcome, { status: 'drafted' }> | null> {
+    const members = await this.#affectedEnding(
+      author,
+      active,
+      ending,
+      parent,
+      candidate,
+    );
+    if (
+      !members ||
+      (noCompanyRule && members.examined.some(touchesCompanyRule))
+    )
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
+        message: 'A change that would come back cannot be checked here.',
+      };
+    const normalized = parseNormalizedApplicationPackageJson(
+      candidate.normalizedDefinitionBytes,
+    );
+    for (const member of members.applied) {
+      // A credit limit carries money and needs a fresh count before review.
+      // The live-change form has no such answer.
+      if (member.kind === 'guardMove' && member.requires.kind === 'creditLimit')
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
+          message:
+            'Set the credit limit in a new change so the accounts can be counted again.',
+        };
+      const problem = await this.#savedChangeProblem(
+        author,
+        parent,
+        candidate,
+        normalized,
+        member,
+      );
+      if (problem) return problem;
+      if (
+        member.kind !== 'saveWorkflow' &&
+        member.kind !== 'saveLogicBlock' &&
+        member.kind !== 'addPopupActionRevision' &&
+        member.kind !== 'narrowPermission' &&
+        member.kind !== 'unNarrowPermission'
+      )
+        continue;
+      const admitted = await this.#admitChange(author, active, member);
+      if (admitted.status !== 'admitted') return admitted;
+      if (canonicalize(admitted.change) !== canonicalize(member))
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
+          message:
+            'A calculation that would come back differs from what its code now produces.',
+        };
+    }
+    return null;
+  }
+
+  /** Review and activation can be requested by a different person. Recheck
+   * the saved author's current grants, never the worker's or approver's. */
+  async #assertEndingAuthor(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+    record: PatchRecord,
+    live: ParsedRelease,
+    candidate: ParsedRelease,
+    change?: LiveChange,
+  ): Promise<void> {
+    const rights = restoredRights(
+      parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+      parseNormalizedApplicationPackageJson(
+        candidate.normalizedDefinitionBytes,
+      ),
+    );
+    if (rights && !this.options.reviewLiveRights)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_NOT_APPROVED',
+        'Restoring permissions through an earlier change is closed.',
+      );
+    const { tenantId, environmentId } = context;
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ authored_by: string }>(
+          `SELECT authored_by FROM platform.customization_patches
+          WHERE (tenant_id,environment_id,patch_id,resulting_release_id)=($1,$2,$3,$4)
+            AND patch_kind='declareLiveChange'`,
+          [tenantId, environmentId, record.patchId, record.resultingReleaseId],
+        ),
+    );
+    if (!rows[0])
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'The author of the change could not be checked.',
+      );
+    const author = await trustedContext({
+      tenantId,
+      environmentId,
+      principalId: rows[0].authored_by,
+    });
+    const stored = change ?? (await this.#readPatches(context, [record]))[0];
+    const active = await this.#active(context);
+    if (
+      stored?.kind !== 'declareLiveChange' ||
+      active.releaseId !== state.releaseId ||
+      active.revisionId !== record.parentRevisionId
+    )
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'The live design changed. Review the change again.',
+      );
+    const problem = await this.#endingProblem(
+      author,
+      active,
+      stored,
+      live,
+      candidate,
+      record.channel === 'conversationalAi' || isStaffRequest(context),
+    );
+    if (problem)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_NOT_APPROVED',
+        problem.message,
+      );
+    if (!rights) return;
+    const why = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      author,
+      (client) => restoredRightsProblem(client, author, rights),
+    );
+    if (why)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_ROLE_NOT_DELEGABLE',
+        why,
+      );
   }
 
   /** What was asked because a role was in nobody's hands is asked no more once
@@ -10875,10 +11225,10 @@ export class PostgresCustomizationService {
     roles: readonly string[],
   ): boolean {
     const live = state.upgrade?.answers ?? [];
-    const standing = answeredMembers(
+    const standing = standingMembers(
       patches,
       state.chain.map(({ patchId }) => patchId),
-      answered(live),
+      live,
     );
     return answersNew(answers, live).every((one) => {
       const at = state.chain.findIndex(
@@ -11283,6 +11633,39 @@ export class PostgresCustomizationService {
       if (problem) return { problem, notCounted };
       if (there.notCounted > 0)
         notCounted.set(countKey(entityId, numbering.onMoves), there.notCounted);
+      // CHANGE-1: the records keep what stands in a field that was put away,
+      // and it can be seen again: no number of it is given a second time.
+      for (const away of parseNormalizedApplicationPackageJson(
+        candidate.normalizedDefinitionBytes,
+      ).fields) {
+        if (
+          away.lifecycle !== 'retired' ||
+          String(away.entity.targetId) !== entityId ||
+          away.fieldId === fieldId ||
+          away.fieldType.kind !== 'textFieldType'
+        )
+          continue;
+        const once = await withTrustedRequestTransaction(
+          this.connection.runtimePool,
+          context,
+          (client) =>
+            numbersThere(
+              client,
+              storage,
+              entityId,
+              away.fieldId,
+              numbering.prefix,
+            ),
+        );
+        const taken = startProblem(
+          away.label,
+          numbering,
+          once.highest,
+          once.severalCompanies,
+          once.writtenOver,
+        );
+        if (taken) return { problem: taken, notCounted };
+      }
     }
     return { problem: null, notCounted };
   }
@@ -11436,6 +11819,7 @@ export class PostgresCustomizationService {
             drafted: patch,
           }
         : null,
+      live: liveWords(patch, parent, candidate),
       returning: await this.#returningOf(
         context,
         { patchId: record.patchId, releaseId: record.resultingReleaseId },
@@ -11443,6 +11827,47 @@ export class PostgresCustomizationService {
         candidate,
       ),
     };
+  }
+
+  /** CHANGE-JOIN-1: how many records an ending, or another form, is about. */
+  async #liveNumbers(
+    context: TrustedRequestContext,
+    patch: CustomizationPatch | undefined,
+    live: ParsedRelease,
+    candidate: Pick<ParsedRelease, 'normalizedDefinitionBytes'>,
+  ): Promise<readonly string[]> {
+    if (patch?.kind !== 'declareLiveChange') return [];
+    const [was, next] = [live, candidate].map((one) =>
+      parseNormalizedApplicationPackageJson(one.normalizedDefinitionBytes),
+    ) as [object, object];
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        liveChangeNumbers(
+          client,
+          projectionBinding(live.compiled, PROJECTION_FAMILY_IDS.storageTarget)
+            .payload as StorageTargetPayloadV1,
+          was as Record<string, unknown>,
+          next as Record<string, unknown>,
+        ),
+    );
+  }
+
+  /** CHANGE-JOIN-1: a live change as its page shows it: each part that stands,
+   * and the boxes of it that can become a must. Null: it is not live. */
+  async liveChange(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<LiveChangeShown | null> {
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    return liveChangeShown(
+      patchId,
+      await this.#readPatches(context, active.chain),
+      active.chain.map((one) => one.patchId),
+      active.upgrade?.answers ?? [],
+    );
   }
 
   /** A saved change with what is stored beside it. */
@@ -11483,13 +11908,18 @@ export class PostgresCustomizationService {
     context: TrustedRequestContext,
     chain: readonly PatchRecord[],
     targetRoot: string,
+    /** Those before it are not made again. */
+    from = 0,
   ): Promise<ReplayOrigin[]> {
     const origins: ReplayOrigin[] = [];
     for (const [index, row] of chain.entries()) {
       const differentBase = row.baseReleaseRoot !== targetRoot;
       const needsParent =
-        chain[index - 1]?.resultingRevisionId !== row.parentRevisionId ||
-        (differentBase && row.kind === 'addLayoutRevision');
+        index >= from &&
+        (chain[index - 1]?.resultingRevisionId !== row.parentRevisionId ||
+          // CHANGE-1: without what had ended by then.
+          chain[index - 1]?.kind === 'declareLiveChange' ||
+          (differentBase && row.kind === 'addLayoutRevision'));
       origins.push({
         patchId: row.patchId,
         differentBase,
@@ -11579,6 +12009,10 @@ export class PostgresCustomizationService {
       tip: serializeRelease(live),
       startAt: history.length,
       ...(options.changeSetPreview && { changeSetPreview: true }),
+      ...(change.kind === 'declareLiveChange' &&
+        this.options.reviewLiveRights && {
+          reviewEndingOn: live.compiled.releaseRoot,
+        }),
     });
   }
 
@@ -11596,6 +12030,153 @@ export class PostgresCustomizationService {
   }> {
     const changes = await this.#readPatches(context, state.chain);
     return asAnswered(state.chain, changes, state.upgrade?.answers ?? []);
+  }
+
+  /**
+   * CHANGE-1: what an ending, or another form of an earlier change, makes of the
+   * live design. The change it names is looked up in the live design's own
+   * chain, of this company. The changes from the first one that an ending is
+   * about are played on the design stored before it, in the isolated worker;
+   * where an upgrade lies between, all of them on the version it stands on.
+   */
+  async #liveChange(
+    context: TrustedRequestContext,
+    state: ActiveState,
+    patch: LiveChange,
+    /** The assistant, or a signed-in person: neither takes a company rule off. */
+    noCompanyRule: boolean,
+  ): Promise<
+    | { readonly status: 'worked'; readonly patch: LiveChange }
+    | Exclude<DraftOutcome, { status: 'drafted' }>
+  > {
+    const refuse = (message: string) => ({
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
+      message,
+    });
+    if (patch.difference || patch.leaves || patch.with || patch.names)
+      return refuse(
+        'What a change like this does is worked out here, never sent with it.',
+      );
+    let sent = patch;
+    if (patch.instead) {
+      // What stands in the place of a change is a new change: it is asked all
+      // that a draft is asked.
+      const form = parseCustomizationPatch(patch.instead);
+      if (form.status !== 'parsed')
+        return refuse('The other form of this change is not well formed.');
+      const admitted = await this.#admitChange(context, state, form.patch);
+      if (admitted.status !== 'admitted') return admitted;
+      sent = {
+        ...patch,
+        // Recorded as any change is, with what the server writes into it.
+        instead: recordedChange(
+          withoutEngineButtons(withoutWritten(admitted.change)),
+          parseNormalizedApplicationPackageJson(
+            (await this.#live(context, state)).normalizedDefinitionBytes,
+          ),
+        ) as unknown as Record<string, unknown>,
+      };
+    }
+    return this.#workOutEnding(context, state, sent, noCompanyRule);
+  }
+
+  /** The same replay for the draft and for the worker reading the stored draft. */
+  async #workOutEnding(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+    sent: LiveChange,
+    noCompanyRule: boolean,
+  ) {
+    const refuse = (message: string) => ({
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
+      message,
+    });
+    const chain = await this.#readPatches(context, state.chain);
+    const patchIds: readonly string[] = state.chain.map(
+      ({ patchId }) => patchId,
+    );
+    // An earlier ending can only point further back in this company's chain.
+    let index = patchIds.indexOf(sent.of);
+    let about = chain[index];
+    while (about?.kind === 'declareLiveChange') {
+      const previous = patchIds.indexOf(about.of);
+      if (previous < 0 || previous >= index)
+        return refuse(
+          'The earlier change could not be found. Draft this change again.',
+        );
+      index = previous;
+      about = chain[index];
+    }
+    if (
+      noCompanyRule &&
+      [about, sent.instead].some(
+        (one) => one && touchesCompanyRule(one as CustomizationPatch),
+      )
+    )
+      return refuse(
+        'A company rule cannot be written or taken off here yet. Ask whoever runs your application.',
+      );
+    const from = playedFrom(sent, chain, patchIds);
+    const before = state.upgrade?.patchIds.length ?? 0;
+    // Made on an older version of ours: they stand in the live design as the
+    // upgrade made them, and are made so again.
+    const again = from < before;
+    const held = again ? 0 : from;
+    const row = state.chain[held];
+    if (!row) return refuse('That change is not in your live design any more.');
+    const base = again
+      ? (canonicalAuthoredProjection(
+          parseNormalizedApplicationPackageJson(
+            (await this.#retainedBase(context, state))
+              .normalizedDefinitionBytes,
+          ),
+        ) as unknown as Record<string, unknown>)
+      : await this.#authoredOn(context, row);
+    const tip = serializeRelease(await this.#live(context, state));
+    const baseRoot = await this.#root(context, state.baseReleaseId);
+    const made = await replayOnStoredParents(
+      await this.#origins(context, state.chain, baseRoot, held),
+      (origins) =>
+        workOutInSandbox(
+          {
+            liveChange: sent,
+            tip,
+            input: {
+              chain,
+              origins,
+              answers: state.upgrade?.answers ?? [],
+              base,
+              held,
+            },
+          },
+          this.options.sandbox,
+        ),
+      (index) => this.#authoredOn(context, state.chain[index]!),
+    ).catch((error: unknown) => {
+      // Every change since is made twice for it: with very many it takes long.
+      if (error instanceof SandboxFailure && error.code === 'SANDBOX_TIMED_OUT')
+        return {
+          refused:
+            'So many changes came after this one that working it out took too long. Nothing was changed. End the later ones first that are about the same thing, or ask whoever runs your application.',
+        };
+      throw error;
+    });
+    if (!('patch' in made)) return refuse(made.refused);
+    if (
+      noCompanyRule &&
+      changesStandingRule(
+        chain,
+        patchIds,
+        state.upgrade?.answers ?? [],
+        made.patch,
+      )
+    )
+      return refuse(
+        'A company rule cannot be written or taken off here yet. Ask whoever runs your application.',
+      );
+    return { status: 'worked' as const, patch: made.patch };
   }
 
   /** The live design's changes on a new first-party base, in one compile. */
@@ -12438,11 +13019,6 @@ function memberNamed(outcome: {
       };
 }
 
-/** COMPANY-RULES-1: a change that writes a company rule or takes one off. */
-const touchesCompanyRule = (patch: CustomizationPatch): boolean =>
-  patch.kind === 'removeCompanyRule' ||
-  (patch.kind === 'saveLogicBlock' && isCompanyRule(patch.block));
-
 function patchDisplayLabel(patch: CustomizationPatch): string | null {
   if (patch.kind === 'addPopupActionRevision') return patch.label.text;
   if (patch.kind === 'addRatePlanVersion')
@@ -12641,11 +13217,15 @@ function asAnswered(
   readonly rows: readonly PatchRecord[];
   readonly changes: readonly CustomizationPatch[];
 } {
-  if (!answers.length) return { rows: chain, changes };
-  const standing = answeredMembers(
+  if (
+    !answers.length &&
+    !changes.some(({ kind }) => kind === 'declareLiveChange')
+  )
+    return { rows: chain, changes };
+  const standing = standingMembers(
     changes,
     chain.map(({ patchId }) => patchId),
-    answered(answers),
+    answers,
   ).map((members) => asChain([members])[0]);
   return {
     rows: chain.filter((_, index) => standing[index]),

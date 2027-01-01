@@ -1,4 +1,4 @@
-// postgres-suite: postgres-658 (estimate 110 s)
+// postgres-suite: postgres-790 (estimate 110 s)
 /**
  * LAST-RULES-1 on PostgreSQL, the same company with the link the other way
  * round: a wish names the errand it is for, so one errand may have several.

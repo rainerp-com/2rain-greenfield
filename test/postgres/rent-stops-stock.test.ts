@@ -1,4 +1,4 @@
-// postgres-suite: postgres-741 (estimate 260 s)
+// postgres-suite: postgres-892 (estimate 260 s)
 /**
  * RENT-STOPS-1 on PostgreSQL where the units are stock: a stop and a collection
  * move no piece, the return does; both moments are put right on such a role

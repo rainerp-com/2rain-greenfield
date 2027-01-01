@@ -1,4 +1,4 @@
-// postgres-suite: postgres-895 (estimate 60 s)
+// postgres-suite: postgres-887 (estimate 60 s)
 /**
  * ADOPT-JOIN-1: the whole story through the pages, in two own companies beside another
  * customer of the program. Old bills come in without books, are paid and credited, one

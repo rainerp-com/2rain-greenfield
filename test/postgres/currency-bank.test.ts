@@ -1,4 +1,4 @@
-// postgres-suite: postgres-170 (estimate 20 s)
+// postgres-suite: postgres-648 (estimate 20 s)
 /**
  * CURRENCY-1 beside the bank, on PostgreSQL: on an account in dollars a
  * difference is booked at the rate of its day and goes back at the cents it was

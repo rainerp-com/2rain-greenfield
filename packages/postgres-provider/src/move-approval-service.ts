@@ -46,6 +46,7 @@ import type {
   ApprovalDeparture,
   ApprovalStepTold,
   RecordApprovalRequest,
+  AsksChanged,
   RequestTakenBack,
 } from '../../runtime/src/record-approvals.js';
 import {
@@ -111,6 +112,8 @@ import {
   approvalStepsReadable,
   type ApprovalLinkedStep,
 } from '../../runtime/src/approval-linked-step.js';
+import { missingBeforeYes } from './asked-before-yes.js';
+import { fieldLabel, linkLabel } from './page-labels.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -800,16 +803,43 @@ export class PostgresMoveApprovalService {
         operation_id: string;
         at: Date;
         had_yes: boolean;
+        changed: AsksChanged | null;
       }>(
-        `SELECT operation_id, taken_back_at AS at, had_a_yes AS had_yes
+        `SELECT operation_id, taken_back_at AS at, had_a_yes AS had_yes, changed
            FROM north_star_internal.move_approvals_taken_back($1::text, $2::uuid, $3::uuid)`,
         [record.entityId, record.recordId, company],
       );
-      return rows.map(({ operation_id, at, had_yes }) => ({
-        operationId: operation_id,
-        at: at.toISOString(),
-        hadYes: had_yes,
-      }));
+      // CHANGE-ACT: a field that a role keeps from anybody is named to nobody here.
+      const kept = roleHiddenFieldIds(view);
+      return rows.map(({ operation_id, at, had_yes, changed }) => {
+        const names = (ids: readonly string[]) =>
+          ids.flatMap((id) =>
+            kept.has(id)
+              ? []
+              : [fieldLabel(view, id) ?? linkLabel(view, record.entityId, id)],
+          );
+        return {
+          operationId: operation_id,
+          at: at.toISOString(),
+          hadYes: had_yes,
+          ...(changed && {
+            changed: {
+              asks: names(changed.asks),
+              asksNoMore: names(changed.asksNoMore),
+              must: names(changed.must),
+              mustNoMore: names(changed.mustNoMore),
+              ended: changed.ended,
+              added: changed.added,
+              ...([
+                ...changed.asks,
+                ...changed.asksNoMore,
+                ...changed.must,
+                ...changed.mustNoMore,
+              ].some((id) => kept.has(id)) && { more: true as const }),
+            },
+          }),
+        };
+      });
     };
     return withTrustedRequestRead(
       this.pool,
@@ -1972,6 +2002,20 @@ export class PostgresMoveApprovalService {
           ? { arguments: input.arguments }
           : {}),
       };
+      // Asked first: it names the box, and the contract does not.
+      const missing = await missingBeforeYes(
+        client,
+        storage,
+        {
+          entityId: entity.entityId,
+          recordId: input.recordId,
+          company: record.company,
+        },
+        target.definition.effect as Parameters<typeof missingBeforeYes>[3],
+        input.arguments,
+      );
+      if (missing)
+        throw refuse('MODULE_OPERATION_PRECONDITION_REFUSED', missing);
       if (!move.byEngine)
         parseMutationInput(
           target.definition as RegisteredTransitionOperationDefinition,

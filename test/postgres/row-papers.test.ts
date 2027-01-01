@@ -1,4 +1,4 @@
-// postgres-suite: postgres-242 (estimate 120 s)
+// postgres-suite: postgres-224 (estimate 120 s)
 /**
  * YEAR-SLIPS-1, part C, on PostgreSQL: a paper for each row of a report, on
  * types made up for the test that have nothing to do with money. Looked at,

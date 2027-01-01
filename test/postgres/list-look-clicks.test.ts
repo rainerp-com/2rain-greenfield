@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 90 s)
+// postgres-suite: postgres-730 (estimate 90 s)
 /**
  * LIST-LOOK-1 by looking: views as wide as their names on a page of the
  * company's own, a list with more columns than fit, and one button for one

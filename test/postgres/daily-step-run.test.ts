@@ -1,4 +1,4 @@
-// postgres-suite: postgres-232 (estimate 80 s)
+// postgres-suite: postgres-148 (estimate 80 s)
 /**
  * DAILY-STEP end to end on the seeded release: the run lists due records through
  * the application's own query gateway and changes each one through its operation

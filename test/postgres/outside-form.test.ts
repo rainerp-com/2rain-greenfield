@@ -22,6 +22,8 @@ import {
   asks,
   askZibbet,
   companyWith,
+  entity,
+  field,
   filled,
   formOf,
   link,
@@ -137,6 +139,22 @@ formTest(
         }),
       ],
       ['a field the action asks for as well', asks(filled('reason'))],
+      [
+        'what the action asks for with its press (CHANGE-ACT)',
+        {
+          kind: 'extendLifecycle',
+          entity: entity('zibbet'),
+          states: [],
+          transitions: [],
+          asking: [
+            {
+              action: 'Take it on',
+              asks: [field('zibbet_reason')],
+              mustFill: [field('zibbet_reason')],
+            },
+          ],
+        },
+      ],
     ] as const) {
       await w.live(design(...more));
       assert.equal(await w.worker(), 1);

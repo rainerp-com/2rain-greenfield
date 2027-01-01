@@ -1,4 +1,4 @@
-// postgres-suite: postgres-620 (estimate 100 s)
+// postgres-suite: postgres-474 (estimate 100 s)
 /**
  * CHARGE-FAST-1 on PostgreSQL: the use of all rows of a page comes in one
  * question. Rows of every kind stand on one page (not handed over, out, back,

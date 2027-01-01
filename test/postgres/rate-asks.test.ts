@@ -1,4 +1,4 @@
-// postgres-suite: postgres-711 (estimate 100 s)
+// postgres-suite: postgres-410 (estimate 100 s)
 /**
  * MADE-COST-1, part 3, on PostgreSQL: an hour is valued at the cost rate that
  * fits it closest. The record type is made up (Kiln loads) and named by no

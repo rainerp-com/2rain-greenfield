@@ -1,4 +1,4 @@
-// postgres-suite: postgres-820 (estimate 240 s)
+// postgres-suite: postgres-814 (estimate 240 s)
 // BULK-1 by clicking, in a real browser on the running application: a button a
 // company made over the list of its own record type, done to all that match.
 import assert from 'node:assert/strict';

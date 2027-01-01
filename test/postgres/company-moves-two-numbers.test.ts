@@ -1,4 +1,4 @@
-// postgres-suite: postgres-206 (estimate 130 s)
+// postgres-suite: postgres-740 (estimate 130 s)
 /**
  * PARTS-2, MOVES: goods between two own companies of which one follows the item
  * by number and the other only counts it. Each line has the number it leaves

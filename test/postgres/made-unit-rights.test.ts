@@ -1,4 +1,4 @@
-// postgres-suite: postgres-625 (estimate 194 s)
+// postgres-suite: postgres-832 (estimate 194 s)
 /**
  * MADE-UNIT-1: who may, and what stays when the choice is taken off. The
  * record is added and archived with the person's own rights: without them the

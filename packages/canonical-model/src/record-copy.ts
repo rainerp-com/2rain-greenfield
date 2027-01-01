@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { canShowChanges } from './change-history.js';
 import { taxReasonFieldIds } from './document-tax-schema.js';
 import { lineFillGuardedFields } from './line-fill.js';
@@ -242,7 +243,7 @@ function partsOf(design: Design, entityId: string, line: boolean): CopyPart[] {
       const numbered = line && (id === ownNumber || lineNumbers.has(id));
       const starts =
         numbered || started.has(id) || field.defaultValue !== undefined;
-      const required = field.presence === 'required';
+      const required = mustBeGiven(field);
       const never =
         numbered || workedOut.has(id) || field.numbering !== undefined
           ? ('system' as const)
@@ -279,8 +280,7 @@ function partsOf(design: Design, entityId: string, line: boolean): CopyPart[] {
               ...(workedOut.has(id) && { never: 'system' as const }),
               label: linkName(relation),
               linkTo: target(relation.targetEntity),
-              required:
-                relation.required === true || relation.presence === 'required',
+              required: mustBeGiven(relation),
               starts: started.has(id),
             },
           ]

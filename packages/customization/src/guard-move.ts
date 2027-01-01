@@ -38,6 +38,7 @@ import {
   type LineHoursSource,
 } from './line-hours.js';
 import {
+  asksField,
   doneByOwnStep,
   isBookedType,
   isClockedType,
@@ -1887,6 +1888,8 @@ export function moveConditionLines(from: Source, to: Source): string[] {
         for (const move of (machine.transitions ?? []) as Row[])
           for (const condition of (move.conditions ??
             []) as MoveConditionDefinition[]) {
+            // CHANGE-ACT: said with what the action asks for (`render.ts`).
+            if (asksField(move, condition) && !condition.askedWhen) continue;
             const entityId = ref(machine.entity);
             const key = JSON.stringify([
               entityId,

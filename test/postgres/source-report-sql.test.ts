@@ -1,4 +1,4 @@
-// postgres-suite: postgres-242 (estimate 15 s)
+// postgres-suite: postgres-739 (estimate 15 s)
 /**
  * BOOKS-REPORT-1: a report is added up twice in this program: by the database
  * for a source that answers with a statement, and over rows for one that

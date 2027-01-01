@@ -160,8 +160,8 @@
       "name": "signed-move-approval-values",
       "claim": "A release whose signed move writes values asked for with its approval is refused, so nothing is accepted on terms the customer did not sign.",
       "file": "packages/compiler/src/documents.ts",
-      "original": "if (move.argumentFields ?? move.approval?.argumentFields)",
-      "replacement": "if (move.argumentFields)",
+      "original": "(move.argumentFields ?? move.approval?.argumentFields) ||\n",
+      "replacement": "move.argumentFields ||\n",
       "test": {
         "files": ["test/unit/signed-move.test.ts"]
       },

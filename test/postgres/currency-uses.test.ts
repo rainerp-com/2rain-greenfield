@@ -1,4 +1,4 @@
-// postgres-suite: postgres-170 (estimate 8 s)
+// postgres-suite: postgres-305 (estimate 8 s)
 /**
  * CURRENCY-1 slice 2, the arithmetic of a use, with the figures worked out by
  * hand (section 10 of the record): what a paper lets go of when a part of it is

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-648 (estimate 200 s)
+// postgres-suite: postgres-647 (estimate 200 s)
 /**
  * CODE-SCREEN-1 over CODE-READ-1 on PostgreSQL: a pottery draws the rows of a
  * query of its own. The query's mark stands with the picture, a kiln opens its

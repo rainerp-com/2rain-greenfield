@@ -129,7 +129,10 @@ import {
 import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
 import { CONDITION_WORDS_OPERATION_READER } from '../../packages/canonical-model/src/condition.js';
 import { ROW_RULE_OPERATION_READER } from '../../packages/canonical-model/src/row-rule.js';
-import { BANK_MATCHED_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
+import {
+  ASKED_VALUE_OPERATION_READER,
+  BANK_MATCHED_OPERATION_READER,
+} from '../../packages/canonical-model/src/move-condition.js';
 import {
   FAR_DATES_OPERATION_READER,
   STOCK_BACK_OPERATION_READER,
@@ -197,6 +200,7 @@ import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src
 import { TAKEN_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/document-template-schema.js';
 import { OTHER_NAMES_OPERATION_READER } from '../../packages/canonical-model/src/other-names.js';
+import { OLDER_MAY_LACK_OPERATION_READER } from '../../packages/canonical-model/src/older-may-lack.js';
 import { PARTNER_CODE_OPERATION_READER } from '../../packages/canonical-model/src/partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import { ODD_RULE_OPERATION_READER } from '../../packages/canonical-model/src/odd-rules.js';
@@ -620,6 +624,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINE_STOCK_SETS_OPERATION_READER,
     // PARTNER-CODES-1.
     PARTNER_CODE_OPERATION_READER,
+    // CHANGE-MUST.
+    OLDER_MAY_LACK_OPERATION_READER,
     // OTHER-NAMES-1.
     OTHER_NAMES_OPERATION_READER,
     // CLOSE-LIST-1.
@@ -775,6 +781,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // RING-1: one in the family of operations, one in that of pages.
     CODE_RING_OPERATION_READER,
     WORKFLOW_STATES_SURFACE_READER,
+    // CHANGE-ACT, in the family of operations.
+    ASKED_VALUE_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

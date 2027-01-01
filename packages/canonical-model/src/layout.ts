@@ -1,3 +1,4 @@
+import { type Asked, mustBeGiven } from './older-may-lack.js';
 import {
   conditionSchema,
   PLAIN_CONDITION_SCALARS,
@@ -498,7 +499,13 @@ function bodyOf(
           form?.omit?.some((id) => id === fieldId))
       )
         continue;
-      const required = f?.presence === 'required';
+      // CHANGE-MUST: a new record is asked for it, an older one may lack it.
+      const required =
+        mode === 'create'
+          ? mustBeGiven(f)
+          : f?.presence === 'required' ||
+            (mode === 'edit' &&
+              (f as Asked | undefined)?.olderMayLack === 'whenEdited');
       add(
         fieldId,
         fieldId,
@@ -525,7 +532,7 @@ function bodyOf(
           relationId,
           'relation:' + String(ref(relation.targetEntity)),
           ef?.label ?? relationId.split('.').at(-1)!.replaceAll('_', ' '),
-          relation.required === true,
+          mustBeGiven(relation),
           false,
         );
       }

@@ -154,6 +154,7 @@ import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
 import { roleReadsSchema } from './role-reads-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
+import { olderMayLack } from './older-may-lack.js';
 import { ROLE_CHOICES } from './role-choices.js';
 import { MOST_USED_DAYS } from './enough.js';
 import { TIMES_A_YEAR } from './expected-need.js';
@@ -3782,6 +3783,7 @@ const assistantConfirmation = {
 // whoever may not see that one does not see this one either (`role-reads.ts`).
 const sameAmount = { tellsFieldId: CanonicalIdSchema.optional() };
 const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
+  ...olderMayLack,
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
   ...sameAmount,
@@ -3789,6 +3791,7 @@ const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
   numbering: FieldNumberingSchema.optional(),
 });
 const authoredV6FieldDefinition = authoredV3FieldDefinition.extend({
+  ...olderMayLack,
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
   ...sameAmount,
@@ -4696,6 +4699,7 @@ const v6NormalizedShape = {
   relations: z.array(
     normalizedRelationDefinition.extend({
       recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
+      ...olderMayLack,
     }),
   ),
   fields: z.array(normalizedV6FieldDefinition),
@@ -4912,6 +4916,7 @@ const v6AuthoredShape = {
   relations: z.array(
     authoredRelationDefinition.extend({
       recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
+      ...olderMayLack,
     }),
   ),
   fields: z.array(authoredV6FieldDefinition),

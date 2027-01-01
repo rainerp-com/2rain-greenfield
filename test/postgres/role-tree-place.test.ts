@@ -1,4 +1,4 @@
-// postgres-suite: postgres-880 (estimate 100 s)
+// postgres-suite: postgres-410 (estimate 100 s)
 /**
  * RECORD-TREE-6 on PostgreSQL: the place of a booked record's stock leads up in
  * a tree as well. An engine is in a piece of equipment, the equipment at a

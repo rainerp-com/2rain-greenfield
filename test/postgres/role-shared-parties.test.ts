@@ -1,4 +1,4 @@
-// postgres-suite: postgres-635 (estimate 95 s)
+// postgres-suite: postgres-242 (estimate 95 s)
 /**
  * ROLE-SHARED-1, tick A: a role of one company adds a customer or supplier and
  * corrects the plain fields of one that no other company uses. Everything else

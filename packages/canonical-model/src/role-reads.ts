@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { derivedStateFieldId } from './board.js';
 import {
   engineCatalogue,
@@ -1363,17 +1364,23 @@ function hidingProblem(
   const permissions = rowsOf(definition, 'staffRoles').find(
     (row) => row.roleKey === roleKey,
   )?.applicationPermissions as readonly string[];
-  const adds = rowsOf(definition, 'operations').some(
-    (operation) =>
-      active(operation) &&
-      isObject(operation.effect) &&
-      operation.effect.kind === 'createRecordEffect' &&
-      target(operation.effect.entity) === entityId &&
-      permissions.includes(target(operation.permission)),
-  );
-  if (field?.presence === 'required' && adds)
+  const may = (kind: string) =>
+    rowsOf(definition, 'operations').some(
+      (operation) =>
+        active(operation) &&
+        isObject(operation.effect) &&
+        operation.effect.kind === kind &&
+        target(operation.effect.entity) === entityId &&
+        permissions.includes(target(operation.permission)),
+    );
+  if (mustBeGiven(field) && may('createRecordEffect'))
     return refused(
       `it must be filled in when a record is added, and this role may add one. Make it optional, take that right from the role, or leave it visible.`,
+    );
+  // READ-CHANGE-MUST: it would be told to fill in what it does not see.
+  if (field?.olderMayLack === 'whenEdited' && may('updateRecordEffect'))
+    return refused(
+      `it is asked for when somebody edits a record that has nothing in it, and this role may edit one. Ask it of new records only, take that right from the role, or leave it visible.`,
     );
   return null;
 }

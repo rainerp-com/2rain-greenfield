@@ -49,6 +49,7 @@ import {
   PartStillHeldRefusal,
   REVIEW_MOVED,
 } from './part-away-count.js';
+import { assertMustsFilled } from './musts-swap.js';
 import { assertStoredTreesFit } from './record-tree-swap.js';
 import {
   atIsolation,
@@ -908,6 +909,13 @@ export class PostgresReleaseActivationService {
           );
           // PARTS-1: no record holds another value in a box that goes.
           await assertPartsAwayHold(
+            client,
+            context,
+            locked.release_id,
+            record.target_release_id,
+          );
+          // CHANGE-MUST: what every record has from now on, every record has.
+          await assertMustsFilled(
             client,
             context,
             locked.release_id,

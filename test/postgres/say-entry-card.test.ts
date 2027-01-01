@@ -1,4 +1,4 @@
-// postgres-suite: postgres-305 (estimate 53 s)
+// postgres-suite: postgres-904 (estimate 53 s)
 /**
  * SAY-ENTRY-1 on PostgreSQL: what the yes to an entry is given to. The card of a
  * Post lists every journal with its day, accounts and amounts, and marks what the

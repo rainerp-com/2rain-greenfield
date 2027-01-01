@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 import { compareCodeUnits } from './diagnostics.js';
 
@@ -166,7 +167,7 @@ export function structureDeclarationProblem(
       !active(child) ||
       child.ownership !== 'reference' ||
       child.cardinality !== 'manyToOne' ||
-      child.required === true ||
+      mustBeGiven(child) ||
       target(child.sourceEntity) !== b.lineEntity ||
       target(child.targetEntity) !== b.entity
     )

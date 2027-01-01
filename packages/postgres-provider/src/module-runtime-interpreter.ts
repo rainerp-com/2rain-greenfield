@@ -11,6 +11,11 @@ import {
 } from '../../canonical-model/src/absent-values.js';
 import type { AbsentInput } from '../../canonical-model/src/parts-away-schema.js';
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
+import { relationLabels } from '../../customization/src/relation-labels.js';
+import {
+  type Asked,
+  mustBeGiven,
+} from '../../canonical-model/src/older-may-lack.js';
 import { asksTogether, pageSetRead } from './charge-page.js';
 import {
   engineFigurePlan,
@@ -15222,6 +15227,79 @@ function refuseEmptiedText(
   }
 }
 
+/** What a record has in one of its columns now. */
+async function storedIn(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  column: string,
+  company: string | undefined,
+): Promise<unknown> {
+  const values: unknown[] = [recordId];
+  const { rows } = await client.query<{ value: unknown }>(
+    `SELECT ${quoted(column)} AS value
+       FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(entity.recordIdentity.column)} = $1${editCompanyClause(entity, values, company)}`,
+    values,
+  );
+  return rows.length === 1 ? rows[0]!.value : null;
+}
+
+/**
+ * CHANGE-MUST: an older record that somebody edits is asked for what became a
+ * must "when next edited". An action or an archive is no edit, nor is what the
+ * program works out again on a record because another one was changed (its
+ * request has no change of its own). What every record has by the design is
+ * asked of one that comes back from the archive: a go-live leaves there what it
+ * only tried, and did not count it.
+ */
+async function askedWhenEdited(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+  prior: RawRecord,
+): Promise<void> {
+  const { kind } = request.definition.effect;
+  const back = kind === 'restoreRecordEffect';
+  const asked = (entity.asksNew ?? []).filter((one) =>
+    back ? one.every : one.whenEdited,
+  );
+  if (!asked.length || (!back && kind !== 'updateRecordEffect')) return;
+  const own = (request.input as { readonly patch?: unknown }).patch;
+  if (!back && (!isRecord(own) || !Object.keys(own).length)) return;
+  for (const { id, of = id, physicalName } of asked) {
+    const isLink = storage.relations.some((one) => one.relationId === id);
+    const key = [id, of].find((one) => Object.hasOwn(input.patch, one));
+    let value: unknown = key === undefined ? null : input.patch[key];
+    if (key === undefined && Object.hasOwn(prior.values, of))
+      value = prior.values[of];
+    else if (key === undefined) {
+      value = await storedIn(
+        client,
+        entity,
+        input.recordId,
+        physicalName,
+        input.editCompany,
+      );
+    }
+    if (!holdsNothing(value)) continue;
+    const label = `“${isLink ? linkLabel(request.view, entity.entityId, id) : frozenFieldLabel(storage, of)}”`;
+    throw failure(
+      'MODULE_REQUIRED_FIELD_EMPTIED',
+      back
+        ? `Every record has ${label} now, and this one has nothing in it, so it stays in the archive.`
+        : isLink
+          ? `${label} must be chosen now. Choose it first, then change the rest.`
+          : `${label} must be filled in now. Fill it in with this change.`,
+      of,
+    );
+  }
+}
+
 /** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of an entity. */
 function postedRulesFor(
   view: SemanticOperationExecutionRequest['view'],
@@ -18016,7 +18094,10 @@ async function prepareMutationBody(
     }
   }
   refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
-  if (!verifying) refuseEmptiedText(storage, request.definition, input, prior);
+  if (!verifying) {
+    refuseEmptiedText(storage, request.definition, input, prior);
+    await askedWhenEdited(client, storage, entity, request, input, prior);
+  }
   const changes =
     kind === 'updateRecordEffect'
       ? [
@@ -20903,6 +20984,20 @@ async function insertRecord(
       );
     }
   }
+  // CHANGE-MUST: what is asked though its column may be empty.
+  for (const { id, of = id } of entity.asksNew ?? [])
+    if (
+      holdsNothing(
+        Object.hasOwn(input.relations, id)
+          ? input.relations[id]
+          : input.patch[id],
+      )
+    )
+      throw failure(
+        'MODULE_REQUIRED_FIELD_EMPTIED',
+        `“${frozenFieldLabel(storage, of)}” must be filled in on a new record.`,
+        of,
+      );
   if (new Set(columns).size !== columns.length) {
     throw failure(
       'MODULE_STORAGE_COLUMN_AUTHORITY_CONFLICT',
@@ -20992,7 +21087,10 @@ async function insertRecord(
         'a company-owned create names no company',
         entity.entityId,
       );
-    await recordCreations(client, entity, company, [input.recordId]);
+    // What a new record is asked for was asked before the insert.
+    await recordCreations(client, { ...entity, asksNew: [] }, company, [
+      input.recordId,
+    ]);
   }
   await setUpCompany(client, entity, input.recordId, mode, true);
 }
@@ -21764,6 +21862,28 @@ async function prepareLinkSet(
     ((!stockPlace && !later) || linkSet.target === null)
   )
     throw linkSetRefusal('required', relation.relationId);
+  // Read this link once, on the locked record in its own company. Use
+  // the same value for a must, the audit and the no-change check.
+  const priorValues: unknown[] = [input.recordId];
+  const previous = (
+    await client.query<{ target: string | null }>(
+      `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS target
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE ${quoted(entity.recordIdentity.column)} = $1${editCompanyClause(entity, priorValues, input.editCompany)}`,
+      priorValues,
+    )
+  ).rows;
+  if (previous.length !== 1)
+    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+  const priorLink = previous[0]!.target;
+  // A link newly required on future records cannot be cleared on an
+  // older one once that record has a value.
+  if (
+    linkSet.target === null &&
+    priorLink !== null &&
+    entity.asksNew?.some(({ id }) => id === relation.relationId)
+  )
+    throw linkSetRefusal('required', relation.relationId);
   const change = activeLinkChange({
     operationId: definition.operationId,
     recordId: input.recordId,
@@ -21815,18 +21935,6 @@ async function prepareLinkSet(
       throw error;
     throw linkSetRefusal('state', relation.relationId);
   }
-  // The prior link value, for the audit row and the "nothing changed" case.
-  const priorValues: unknown[] = [input.recordId];
-  const priorLink = (
-    await client.query<{ target: string | null }>(
-      `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS target
-         FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE ${quoted(entity.recordIdentity.column)} = $1${editCompanyClause(entity, priorValues, input.editCompany)}`,
-      priorValues,
-    )
-  ).rows[0]?.target;
-  if (priorLink === undefined)
-    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   // Step 3 (P3, A5, B4, P7): one failure, one code, subject and message, for
   // an unknown, another company's, an archived or an unreadable target.
   const target = linkSet.target;
@@ -32248,6 +32356,28 @@ async function linkAnswers(
   );
 }
 
+// CHANGE-FILL-2. Only a yes/no result. Keep the qualified row lock on
+// the writer's connection through the ordinary edit and its history.
+export async function stillMissingText(
+  client: PoolClient,
+  entity: StorageEntity,
+  company: string,
+  fieldId: string,
+  recordId: string,
+  revision: number,
+): Promise<boolean> {
+  if (!entity.legalEntity) return false;
+  const row = await withModuleRuntimeRole(client, () =>
+    loadRawRecord(client, entity, recordId, true, [], true, company),
+  );
+  if (!row || row.archivedAt !== null || row.revision !== revision)
+    return false;
+  const before = row.values[fieldId];
+  return (
+    before === null || (typeof before === 'string' && before.trim() === '')
+  );
+}
+
 async function loadRawRecord(
   client: PoolClient,
   entity: StorageEntity,
@@ -34286,6 +34416,7 @@ export async function loadPinnedStorageTarget(
   client: PoolClient,
   request: Pick<SemanticQueryExecutionRequest, 'view' | 'context'>,
   observeValidation: PinnedStorageTargetValidationObservation,
+  inspectDefinition?: (definition: unknown) => void,
 ): Promise<PinnedStorageTarget> {
   const result = await client.query<ArtifactRow>(
     `SELECT artifact_kind, content_hash, domain_tag, media_type, canonical_bytes
@@ -34477,6 +34608,7 @@ export async function loadPinnedStorageTarget(
     client,
     request,
     manifest.normalizedDefinitionDigest,
+    inspectDefinition,
   );
   observeValidation('schemaValidated');
   return {
@@ -34500,6 +34632,7 @@ async function pinnedLogicBlockDefinition(
   client: PoolClient,
   request: Pick<SemanticQueryExecutionRequest, 'view' | 'context'>,
   digest: unknown,
+  inspectDefinition?: (definition: unknown) => void,
 ): Promise<{
   readonly slice: LogicBlockDefinitionSlice;
   readonly fieldLabels: ReadonlyMap<string, string>;
@@ -34521,6 +34654,12 @@ async function pinnedLogicBlockDefinition(
     throw failure(
       'MODULE_STORAGE_TARGET_MALFORMED',
       'the pinned definition is missing or does not match its release',
+    );
+  // CHANGE-FILL-2 examines all readers once before a job. A private copy
+  // keeps that inspection away from the shared definition cache.
+  if (inspectDefinition)
+    inspectDefinition(
+      JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown,
     );
   // Review L2: the definition is content-addressed (its digest was checked
   // just above), so one parse serves every request of that version.
@@ -34546,6 +34685,15 @@ async function pinnedLogicBlockDefinition(
         String('fieldId' in shape ? shape.fieldId : shape.relationId),
         shape.label,
       );
+  // CHANGE-MUST: a link that is asked for is said by its name.
+  const marked = (parsed.relations ?? []).filter(
+    (one) => (one as Asked).olderMayLack !== undefined,
+  );
+  if (marked.length) {
+    const links = relationLabels(parsed);
+    for (const { relationId } of marked)
+      fieldLabels.set(String(relationId), links(String(relationId)));
+  }
   const blocks = (parsed.logicBlocks ?? []).filter(
     (block) => block.uses?.length,
   );
@@ -34571,9 +34719,9 @@ async function pinnedLogicBlockDefinition(
       (parsed.fields ?? [])
         .filter(
           (field) =>
-            field.presence === 'required' &&
-            field.lifecycle !== 'retired' &&
-            field.fieldType.kind === 'textFieldType',
+            // CHANGE-MUST: of whatever type, not only a text; and one that older
+            // records may lack is not emptied where it has something in it.
+            mustBeGiven(field) && field.lifecycle !== 'retired',
         )
         .map(({ fieldId }) => fieldId),
     ),

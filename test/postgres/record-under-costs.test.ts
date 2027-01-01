@@ -1,4 +1,4 @@
-// postgres-suite: postgres-896 (estimate 150 s)
+// postgres-suite: postgres-888 (estimate 150 s)
 /**
  * RECORD-TREE-5 on PostgreSQL: what the books hold as cost, with everything under
  * a record. A job stands on a section of a machine or in a job, and jobs collect

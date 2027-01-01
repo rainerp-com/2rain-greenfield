@@ -1,4 +1,4 @@
-// postgres-suite: postgres-832 (estimate 290 s)
+// postgres-suite: postgres-741 (estimate 290 s)
 /**
  * PAGES-1 by clicking: what is asked before it is lost, whose answer counts,
  * what happens when a reading fails, and the page on a phone and by keyboard.

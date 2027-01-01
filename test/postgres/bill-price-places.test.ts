@@ -1,4 +1,4 @@
-// postgres-suite: postgres-676 (estimate 160 s)
+// postgres-suite: postgres-64 (estimate 160 s)
 /**
  * BILL-PRICE-1 beside SHOP-RESULT-2 and PARTS-BY-SECTION-1: the difference of a
  * bill goes to the shop each take was booked for, and to the section of the job

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-710 (estimate 60 s)
+// postgres-suite: postgres-883 (estimate 60 s)
 /**
  * STAR-1 on PostgreSQL: a form with lines is marked as every other. What an
  * answer on the header or on a line makes a must is marked there, at once, and

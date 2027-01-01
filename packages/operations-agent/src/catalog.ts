@@ -31,7 +31,9 @@ import {
 import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
 import { readsOfPostingStep } from '../../canonical-model/src/posted-amounts.js';
 import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
+import { mustFillOf } from '../../canonical-model/src/move-condition.js';
 import {
+  askedLinksOf,
   letsGoOfOthers,
   parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
@@ -556,7 +558,8 @@ export function operationContract(
           },
         }
       : {}),
-    ...(argumentKeys.includes('arguments')
+    ...(argumentKeys.includes('arguments') ||
+    askedLinksOf(operation.effect).length
       ? {
           arguments: returnedUnitBooking(operation)
             ? 'none: the host reads which unit is out on the record'
@@ -575,6 +578,28 @@ export function operationContract(
 
 /** BOOKS-HANDS-1: what the arguments are, by the kind of act the operation is. */
 function openItemArguments(operation: RegisteredOperationDefinition): string {
+  // CHANGE-ACT: what a move asks for, and what of it has to be filled in.
+  if (operation.effect.kind === 'transitionStateEffect') {
+    const must = mustFillOf(operation.effect);
+    const links = askedLinksOf(operation.effect);
+    const named = (operation.inputContract?.fields ?? [])
+      .filter(({ fieldId }) => must.has(fieldId))
+      .map(({ fieldId }) => fieldId.split('.').at(-1));
+    return [
+      'the fields listed here, by their names',
+      ...(named.length
+        ? [
+            `unless the record has it already, ${named.join(', ')} ${named.length > 1 ? 'have' : 'has'} to be filled in: ask the person for what they did not say, never make it up`,
+          ]
+        : []),
+      ...links
+        .filter(({ otherwise }) => otherwise === 'refuse')
+        .map(
+          ({ fieldLabel }) =>
+            `“${fieldLabel}” has to be filled in too: a person does that on the page of the record, not you`,
+        ),
+    ].join('; ');
+  }
   const binding = 'openItem' in operation ? operation.openItem : undefined;
   const list = openItemListOf(binding);
   if (list) return `required: ${list.shape}; each record looked up first`;

@@ -4,6 +4,7 @@
  * rules the door itself answers by (`program-lists.ts`): nothing in it is written
  * for one type.
  */
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import { KIT, NO_MEANS } from '../../canonical-model/src/program-source.js';
 import { fieldsNamingRecords } from '../../canonical-model/src/named-records.js';
 import { roleSees } from '../../canonical-model/src/role-reads.js';
@@ -175,7 +176,7 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
       const makes = effect.kind === 'createRecordEffect';
       const own = may.filter((id) => fields.has(id));
       const links = may.filter((id) => !fields.has(id));
-      const must = own.filter((id) => fields.get(id)!.presence === 'required');
+      const must = own.filter((id) => mustBeGiven(fields.get(id)!));
       const example = {
         act: operationId,
         key: 'your-own-word-for-this-act-0001',

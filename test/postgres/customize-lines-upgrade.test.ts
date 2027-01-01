@@ -1,4 +1,4 @@
-// postgres-suite: postgres-662 (estimate 330 s)
+// postgres-suite: postgres-620 (estimate 330 s)
 /**
  * ROLLBACK-DRIFT-2 on PostgreSQL: lines that got an ID of their own name keep
  * it, and what was typed, when a newer version of the product goes live in
