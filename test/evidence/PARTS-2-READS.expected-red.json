@@ -6,8 +6,8 @@
       "name": "part-reads-company-apart",
       "file": "packages/runtime/src/part-reads.ts",
       "claim": "Companies apart: a part of one own company never answers for another one.",
-      "original": "        there.has(`${company.toLowerCase()} ${partId}`),",
-      "replacement": "        [...there].some((one) => one.endsWith(` ${partId}`)),",
+      "original": "      there.has(`${company.toLowerCase()} ${partId}`);",
+      "replacement": "      [...there].some((one) => one.endsWith(` ${partId}`));",
       "test": {
         "files": ["test/unit/part-reads.test.ts"],
         "namePattern": "no row, a state that nobody knows"

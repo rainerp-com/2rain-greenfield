@@ -273,3 +273,39 @@ test('the door: no reader is asked for a company that has it not', async () => {
   ]);
   assert.ok(!heard.some((one) => one.includes(B)), heard.join('\n'));
 });
+
+test('both parts must be in the same company, either part can stand alone', () => {
+  const box = 'made.up:field.glue';
+  for (const how of ['and', 'or'] as const) {
+    const view = {};
+    const things = [
+      { ...mending, sharedBoxes: { [box]: { [how]: lending.partId } } },
+      { ...lending, sharedBoxes: { [box]: { [how]: mending.partId } } },
+    ];
+    const parts = {
+      things,
+      seen: '9',
+      mine: [A, B],
+      rows: [
+        { company: A, part: mending.partId, state: 'there' },
+        { company: B, part: lending.partId, state: 'there' },
+        { company: C, part: mending.partId, state: 'there' },
+        { company: C, part: lending.partId, state: 'there' },
+      ],
+    };
+    bindParts(view, parts);
+    assert.deepEqual(
+      companiesWith(view, 'boxes', box, [A, B, C]),
+      how === 'and' ? [C] : [A, B, C],
+      'a field needs its parts in one company',
+    );
+    assert.equal(isAway(view, 'boxes', box), how === 'and');
+    const old = {};
+    bindParts(old, { ...parts, things: things.slice(0, 1) });
+    assert.equal(isAway(old, 'boxes', box, [B]), how === 'and');
+    assert.throws(
+      () => bindParts({}, { ...parts, things: [things[0]!, lending] }),
+      /two parts of this box do not agree/u,
+    );
+  }
+});

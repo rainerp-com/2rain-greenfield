@@ -172,7 +172,9 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
       part: string,
       label: string,
       of: Pick<PartThings, 'reads' | 'pages'>,
-      boxes: readonly string[],
+      boxes: readonly (
+        string | { readonly fieldId: string; readonly and: string }
+      )[],
     ) =>
       w.admin.query(
         `INSERT INTO platform.part_things(tenant_id,environment_id,part,width,label,acts,finishes,reads,pages,stops,boxes,release_id)
@@ -185,7 +187,11 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
           label,
           of.reads,
           of.pages,
-          JSON.stringify(boxes.map((fieldId) => ({ fieldId }))),
+          JSON.stringify(
+            boxes.map((fieldId) =>
+              typeof fieldId === 'string' ? { fieldId } : fieldId,
+            ),
+          ),
         ],
       );
     await consists(PART, 'Mending', { reads, pages }, [RATE]);
@@ -537,6 +543,35 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
       await may('GRANT EXECUTE ON FUNCTION platform.part_reads(text[]) TO');
       assert.equal((await w.list(w.ana, BILL)).records.length, 2);
     });
+
+    await t.test(
+      'two parts needed by one field must meet in one company',
+      async () => {
+        const more = 'made.up:part.more';
+        await consists(PART, 'Mending', { reads, pages }, [
+          { fieldId: RATE, and: more },
+        ]);
+        await consists(more, 'More', { reads: [], pages: [] }, [
+          { fieldId: RATE, and: PART },
+        ]);
+        await stands(B, 'begun', more);
+        await app.close();
+        app = await open();
+        Object.assign(w.world, { runtime: app.runtime });
+        const first = await w.get(w.ana, HIRE, roller);
+        const second = await w.get(w.ana, HIRE, digger, B);
+        assert.ok(
+          first && !(RATE in first.values),
+          'the first company has only one part',
+        );
+        assert.ok(
+          second && !(RATE in second.values),
+          'the second company has only one part',
+        );
+        await stands(A, 'begun', more);
+        assert.equal((await w.get(w.ana, HIRE, roller))!.values[RATE], '99.50');
+      },
+    );
   } finally {
     await app.close();
   }

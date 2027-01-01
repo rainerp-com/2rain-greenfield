@@ -24,7 +24,7 @@ import {
 export type PartStands = 'there' | 'ending' | 'away';
 
 /** What one part consists of, as the switch wrote it down. A thing of several
- * parts is there where one of them is. */
+ * parts is there where one of them is, unless the box explicitly needs both. */
 export interface PartThings {
   readonly partId: string;
   readonly label: string;
@@ -32,6 +32,9 @@ export interface PartThings {
   readonly reads: readonly string[];
   readonly pages: readonly string[];
   readonly boxes: readonly string[];
+  readonly sharedBoxes?: Readonly<
+    Record<string, { readonly and?: string; readonly or?: string }>
+  >;
 }
 export interface PartsOfRequest {
   readonly things: readonly PartThings[];
@@ -60,6 +63,7 @@ const KINDS = ['reads', 'pages', 'boxes'] as const;
 export type PartThing = (typeof KINDS)[number];
 interface Stands {
   readonly of: ReadonlyMap<string, readonly PartThings[]>;
+  readonly both: ReadonlySet<string>;
   readonly there: ReadonlySet<string>;
   /** The person's companies; null is every one. */
   readonly mine: ReadonlySet<string> | null;
@@ -121,6 +125,30 @@ export function bindParts(
         if (before) before.push(part);
         else of.set(key, [part]);
       }
+  const both = new Set<string>();
+  const byId = new Map(parts.things.map((part) => [part.partId, part]));
+  for (const part of parts.things) {
+    for (const [id, rule] of Object.entries(part.sharedBoxes ?? {})) {
+      const partner = rule.and ?? rule.or;
+      const other = partner && byId.get(partner);
+      const back = other && other.sharedBoxes?.[id];
+      if (
+        !partner ||
+        partner === part.partId ||
+        (rule.and && rule.or) ||
+        !part.boxes.includes(id) ||
+        (other &&
+          (!other.boxes.includes(id) ||
+            !back ||
+            (rule.and ? back.and : back.or) !== part.partId))
+      )
+        throw new Error('The two parts of this box do not agree');
+      // A registered part without an entry is present in the whole design.
+      // A or B then needs no company check. A and B still needs A.
+      if (rule.or && !other) of.delete(`boxes ${id}`);
+      if (rule.and) both.add(id);
+    }
+  }
   // A total may add up another one.
   const touched = new Set([...of.keys()].map((key) => key.split(' ')[1]!));
   const counted = new Set<Total>();
@@ -139,6 +167,7 @@ export function bindParts(
   );
   known.set(view, {
     of,
+    both,
     there: new Set(
       there.map(({ company, part }) => `${company.toLowerCase()} ${part}`),
     ),
@@ -171,19 +200,16 @@ export function companiesWith(
   const parts = stands?.of.get(`${kind} ${thing}`);
   if (!stands || !parts) return null;
   const { there, mine } = stands;
-  if (companies.length)
-    return companies.filter((company) =>
-      parts.some(({ partId }) =>
-        there.has(`${company.toLowerCase()} ${partId}`),
-      ),
-    );
+  const needsBoth = kind === 'boxes' && stands.both.has(thing);
+  const has = (company: string) => {
+    const held = ({ partId }: PartThings) =>
+      there.has(`${company.toLowerCase()} ${partId}`);
+    return needsBoth ? parts.every(held) : parts.some(held);
+  };
+  if (companies.length) return companies.filter(has);
   for (const one of there) {
-    const [company, partId] = one.split(' ') as [string, string];
-    if (
-      (!mine || mine.has(company)) &&
-      parts.some((part) => part.partId === partId)
-    )
-      return null;
+    const company = one.split(' ')[0]!;
+    if ((!mine || mine.has(company)) && has(company)) return null;
   }
   return [];
 }

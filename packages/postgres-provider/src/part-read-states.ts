@@ -25,7 +25,17 @@ export async function withPartThings(
   definition: LoadedRequestRuntimeDefinition,
 ): Promise<LoadedRequestRuntimeDefinition> {
   const { rows: things } = await client.query<PartThings>(
-    'SELECT part AS "partId",label,reads,pages,boxes FROM platform.part_things_read()',
+    // Read every sharing rule in the same statement as the box names. The
+    // request receives only the paired part IDs, never the stored fillers.
+    `WITH things AS MATERIALIZED (SELECT * FROM platform.part_things_read()),
+          sharing AS (
+            SELECT p.part, jsonb_object_agg(p.thing, jsonb_strip_nulls(
+              jsonb_build_object('and',p.box->>'and','or',p.box->>'or'))) AS rules
+              FROM platform.parts_of(ARRAY(SELECT DISTINCT unnest(boxes) FROM things)) p
+             WHERE p.sort='box' AND (p.box ? 'and' OR p.box ? 'or') GROUP BY p.part
+          )
+     SELECT part AS "partId",label,reads,pages,boxes,coalesce(rules,'{}'::jsonb) AS "sharedBoxes"
+       FROM things LEFT JOIN sharing USING(part) ORDER BY part`,
   );
   return things.length
     ? Object.freeze({
