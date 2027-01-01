@@ -54,7 +54,8 @@ import {
 } from '../helpers/when-paid-world.js';
 
 const operation = (local: string) => id('operation', local);
-const today = companyDay();
+/** Asked each time: a run may go on past the company's midnight. */
+const today = () => companyDay();
 /** Every account a figure stands on, in the order of the table below. */
 const STAND = {
   bank: '1010',
@@ -217,7 +218,7 @@ test(
               {
                 name: 'Money',
                 currency: 'CAD',
-                document_date: today,
+                document_date: today(),
                 amount,
               },
               party,
@@ -271,7 +272,7 @@ test(
                   [
                     release,
                     COMPANY,
-                    JSON.stringify({ civil: today }),
+                    JSON.stringify({ civil: today() }),
                     JSON.stringify([
                       {
                         accountId: w.accounts.get('6100'),
@@ -342,7 +343,7 @@ test(
             assert.deepEqual(await w.held(filter), ['1', '12.42']);
             const credit = await made(
               D.credit,
-              { name: 'Credit', currency: 'CAD', document_date: today },
+              { name: 'Credit', currency: 'CAD', document_date: today() },
               { supplier: w.supplier, goods_sent_back: back },
             );
             await made(
@@ -410,7 +411,7 @@ test(
                 table: () => assert.fail('nothing is written here'),
               };
               const told = async (goods: Goods) => {
-                const days = [companyDay(-40), today] as const;
+                const days = [companyDay(-40), today()] as const;
                 return {
                   rows: sums(
                     await whenPaid(on, goods, ...days),
@@ -579,7 +580,7 @@ test(
               });
               const late = await made(
                 D.bill,
-                { name: 'Late', currency: 'CAD', document_date: today },
+                { name: 'Late', currency: 'CAD', document_date: today() },
                 { supplier: w.supplier },
               );
               await made(
