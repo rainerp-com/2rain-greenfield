@@ -147,6 +147,10 @@ export const STOCK_GUARDS: Words = {
 /** Refusals that nobody meets who presses one of these acts, whichever it is. */
 const NEVER: Words = {
   ...SIGNED_CODES,
+  'part.notLive':
+    'part_press cannot lock a live pointer because the release has gone away. The page must be opened again.',
+  INVENTORY_TRACKING_NUMBER_NOT_THE_SAME:
+    'only legacy receipt and supplierReturn, shipment or count and correction ask this in assertSameNumberBack or assertShipmentBounds. These documents instead use their declared effect as postingRole.',
   ...all(
     'whoever presses it may open all that it names, which is asked in the rights of the act; and what it names is filled in, where that is stated',
     'INVENTORY_DOCUMENT_UNAVAILABLE',
@@ -343,6 +347,11 @@ export interface StockLook {
 const DIMENSIONS = {
   'ledger.dimensionUnavailable': 'ledgerDimensions.goodsLinks',
 };
+const ABSENCES = {
+  // absentColumns refuses only for a box or answer put away by a part.
+  // The check leaves that release declaration open by its own name.
+  MODULE_FIELD_VALUE_NOT_ALLOWED: 'partsAway',
+};
 const LISTS = {
   'readyBefore.noPress': 'readyBefore',
   'readyBefore.noSuchCheck': 'readyBefore',
@@ -397,7 +406,7 @@ export const STOCK_LOOKS: Readonly<
       ),
     },
     unknown: {
-      ...{ ...DIMENSIONS, ...LISTS, ...OWN_COST },
+      ...{ ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
       ...{
         MODULE_TRANSITION_GUARD_REFUSED: PAID,
         'tax.assessmentInvalid': PAID,
@@ -448,7 +457,7 @@ export const STOCK_LOOKS: Readonly<
         'INVENTORY_TRACKING_SWITCH_OFF',
       ),
     },
-    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST },
+    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
   },
   receive: {
     told: {
@@ -486,7 +495,7 @@ export const STOCK_LOOKS: Readonly<
         'INVENTORY_ITEM_INACTIVE INVENTORY_LOCATION_INACTIVE INVENTORY_ITEM_MERGED',
       ),
     },
-    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST },
+    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
   },
   sendBack: {
     told: {
@@ -532,7 +541,7 @@ export const STOCK_LOOKS: Readonly<
          INVENTORY_ITEM_INACTIVE INVENTORY_LOCATION_INACTIVE`,
       ),
     },
-    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST },
+    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
   },
   takeBack: {
     told: {
@@ -577,7 +586,7 @@ export const STOCK_LOOKS: Readonly<
          INVENTORY_ITEM_INACTIVE INVENTORY_LOCATION_INACTIVE`,
       ),
     },
-    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST },
+    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
   },
 };
 /** The confirmation of any document of stock is one road through the code. */
@@ -675,6 +684,8 @@ export const SAYS: Readonly<
         'comes back under that number',
         ...['is one piece. Enter 1 to put it back', 'took …, not ….'],
       ),
+      'is for batches. Give the number of the piece that comes back':
+        'the answer for an unknown batch cannot identify a single piece',
       'Nothing on this record is left to take': 'has to be left to take',
       // draftTake gives a person who may see the lines the quantities,
       // and everyone else the same refusal without them.
