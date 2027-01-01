@@ -53,7 +53,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
 
   assert.match(
     workflow,
-    /^on:\n {2}pull_request:\n {4}types: \[labeled, synchronize, opened, reopened\]\n {2}workflow_dispatch:\n {4}inputs:\n {6}ref:\n(?: {8}.+\n)+? {6}controls:\n(?: {8}.+\n)+(?: {6}files:\n(?: {8}.+\n)+)?(?: {6}day:\n(?: {8}.+\n)+)? {6}mode:\n(?: {8}.+\n)+\n/mu,
+    /^on:\n {2}pull_request:\n {4}types: \[labeled, synchronize, opened, reopened\]\n {2}workflow_dispatch:\n {4}inputs:\n {6}ref:\n(?: {8}.+\n)+? {6}controls:\n(?: {8}.+\n)+(?: {6}files:\n(?: {8}.+\n)+)?(?: {6}day:\n(?: {8}.+\n)+)?(?: {6}program:\n(?: {8}.+\n)+)? {6}mode:\n(?: {8}.+\n)+\n/mu,
     'a labelled pull request or a dispatch with a ref, a controls filter and a mode',
   );
   assert.match(
@@ -109,6 +109,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     '${{ inputs.ref }}',
     '${{ inputs.ref }}',
     '${{ needs.select-files.outputs.head_sha }}',
+    '${{ needs.select-files.outputs.head_sha }}',
   ]);
   assert.equal(
     checkouts.length,
@@ -125,8 +126,18 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     'regen-snapshot',
     'snapshot-dispatch',
     'select-files',
+    'program',
     'files',
   ]);
+  // Beside named files the program is built and its types are checked.
+  const program = workflowJob(workflow, 'program');
+  for (const part of [
+    '    needs: select-files\n    if: inputs.program\n',
+    '        run: corepack pnpm build\n',
+    '        if: success() || failure()\n',
+    '        run: corepack pnpm typecheck\n',
+  ])
+    assert.ok(program.includes(part), part);
   const select = workflowJob(workflow, 'select-controls');
   const control = workflowJob(workflow, 'control');
   const snapshot = workflowJob(workflow, 'regen-snapshot');
@@ -168,6 +179,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
       'ref',
       'FILES',
       'DAY',
+      'if',
       'DAY',
     ],
   );
