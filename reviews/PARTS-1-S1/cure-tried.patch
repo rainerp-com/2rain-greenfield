@@ -1,0 +1,75 @@
+diff --git a/packages/canonical-model/src/parts-away.ts b/packages/canonical-model/src/parts-away.ts
+index 6223bf924..44e2c714e 100644
+--- a/packages/canonical-model/src/parts-away.ts
++++ b/packages/canonical-model/src/parts-away.ts
+@@ -82,7 +82,7 @@ const GOES: readonly RegExp[] = [
+   /^(surfaces\[\]\.list\.filters\[\]\.options\[\])\.value$/u,
+   // A saved list that is narrowed by it goes whole: never one row too many.
+   /^(surfaces\[\]\.list\.views\[\])\.(?:filters|linked)\[\]\.(?:field|relation|value|values\[\])$/u,
+-  /^(surfaces\[\]\.list\.views\[\])\.(?:before\.field$|conditions\.)/u,
++  /^(surfaces\[\]\.list\.views\[\])\.(?:before\.field$|conditions\.|viewId$)/u,
+   /^(surfaces\[\]\.list\.views\[\]\.(?:totals|layout\.columns)\[\])$/u,
+   /^(surfaces\[\]\.list\.views\[\]\.layout\.sort\[\])\.columnId$/u,
+   /^(surfaces\[\]\.form\.fields\[\])\.fieldId$/u,
+@@ -158,6 +158,14 @@ const written = (value: unknown, among: ReadonlySet<string>): string[] => {
+     : [];
+ };
+ 
++/** The IDs of these that a column of a list names inside its own longer name. */
++const inside = (text: string, among: ReadonlySet<string>): string | undefined => {
++  const found = /^([^:]+):(?:linked|led_to|link_to)\.(.+)$/u.exec(text);
++  return found?.[2]!
++    .split('.to.')
++    .map((one) => `${found[1]!}:${one}`)
++    .find((one) => among.has(one));
++};
+ const GONE = Symbol('gone');
+ /** What a place that is more than a name says of itself: it goes, it is another
+  * row, it still needs this, or it is walked as any other. */
+@@ -225,7 +233,18 @@ function walked(design: Row, ids: ReadonlySet<string>) {
+         ...rows(design, 'relations').map((one) => String(one.relationId)),
+       ]);
+       const reads = written([row.predicate, row.fieldAnchors], every);
+-      return reads.length && reads.every((id) => ids.has(id)) ? GONE : null;
++      const saves = rows(design, 'operations').flatMap(({ operationId, effect }) =>
++        /^(?:create|update)RecordEffect$/u.test(String((effect as Row).kind))
++          ? [String(operationId)]
++          : [],
++      );
++      return reads.length &&
++        reads.every((id) => ids.has(id)) &&
++        (row.boundOperationIds as readonly string[]).every((id) =>
++          saves.includes(id),
++        )
++        ? GONE
++        : null;
+     }
+     return null;
+   };
+@@ -277,6 +296,8 @@ function walked(design: Row, ids: ReadonlySet<string>) {
+   };
+   const walk = (value: unknown, path: string, where: string): unknown => {
+     if (typeof value === 'string') {
++      const held = inside(value, ids);
++      if (held !== undefined) needed(held, path, where);
+       if (
+         (ids.has(value) && path !== 'queries[].queryId') ||
+         (columns.has(value) && !COLUMNS.test(path.replace(/\.columnId$/u, '')))
+@@ -359,10 +380,14 @@ function walked(design: Row, ids: ReadonlySet<string>) {
+   return { design: walk(design, '', '') as Row, still };
+ }
+ 
+-const queriesOf = (design: Row): string[] =>
+-  rows(design, 'queries').flatMap((one) =>
++const queriesOf = (design: Row): string[] => [
++  ...rows(design, 'queries').flatMap((one) =>
+     active(one) ? [String(one.queryId)] : [],
+-  );
++  ),
++  ...rows(design, 'surfaces').flatMap(({ list }) =>
++    rows(list, 'views').map(({ viewId }) => String(viewId)),
++  ),
++];
+ /** Each arrangement that lost a box carries its own digest again. */
+ const digested = (surface: Row, before: Row): Row =>
+   surface === before || !Array.isArray(surface.layouts)
