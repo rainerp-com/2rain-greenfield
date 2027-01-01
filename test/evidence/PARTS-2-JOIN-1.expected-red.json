@@ -3,6 +3,23 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-away-label-search",
+      "claim": "A search and its count cannot use a link that one of the selected companies lacks. The mutant still joins that name.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "!notThere.has(relation.relationId) && here(relation)",
+      "replacement": "here(relation)",
+      "test": {
+        "files": ["test/integration/semantic-query-legal-entity-scope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/semantic-query-legal-entity-scope.test.ts",
+          "name": "a mixed list cannot select or sort by a field of just one company",
+          "expected": "the search kept a link absent in one company"
+        }
+      ]
+    },
+    {
       "name": "p2j-item-company",
       "claim": "A company-scoped reader gets a shared item only as their own company follows it. The mutant also asks the companies of other readers.",
       "file": "packages/postgres-provider/src/item-followed.ts",

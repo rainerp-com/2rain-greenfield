@@ -59,6 +59,8 @@ const specialField = 'northstar.bootstrap:field.pump_word';
 
 test('a mixed list cannot select or sort by a field of just one company', async () => {
   const part = 'northstar.bootstrap:part.rafts';
+  const link = 'northstar.bootstrap:relation.pump';
+  const name = 'northstar.bootstrap:field.id';
   const fixture = createFixture({
     parts: {
       seen: '1',
@@ -69,17 +71,31 @@ test('a mixed list cannot select or sort by a field of just one company', async 
           label: 'Rafts',
           reads: [],
           pages: [],
-          boxes: [specialField],
+          boxes: [specialField, link],
         },
       ],
-      rows: [{ company: ENTITY_A, part, state: 'there' }],
+      rows: [
+        { company: ENTITY_A, part, state: 'there' },
+        { company: ENTITY_B, part, state: 'away' },
+      ],
     },
   });
-  const ask = (companies: readonly string[], order?: string) =>
+  const ask = (
+    companies: readonly string[],
+    order?: string,
+    more: Readonly<Record<string, ImmutableJsonValue>> = {},
+  ) =>
     fixture.queryApi.handle(authenticationInput, {
       arguments: {
         [scopeParameterId]: companies,
-        list: sharedListArguments(order),
+        includeArchived: true,
+        list: {
+          ...(sharedListArguments(order) as Record<string, ImmutableJsonValue>),
+          relationLabels: [
+            { relationId: link, queryId: scopedQueryId, fieldId: name },
+          ],
+          ...more,
+        },
       },
       queryId: scopedQueryId,
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -91,7 +107,13 @@ test('a mixed list cannot select or sort by a field of just one company', async 
     );
     return request.definition.selections.map(({ fieldId }) => fieldId);
   };
+  const list = () => {
+    const request = fixture.executor.lastRequest;
+    assert.ok(request?.list?.query.includeArchived);
+    return request.list;
+  };
   await ask([ENTITY_A], specialField);
+  assert.equal(list().relationLabels[0]?.relationId, link);
   assert.ok(selected().includes(specialField));
   await ask([ENTITY_B, ENTITY_A]);
   assert.deepEqual(
@@ -99,13 +121,31 @@ test('a mixed list cannot select or sort by a field of just one company', async 
     ['northstar.bootstrap:field.id'],
     'the selection exposed a field of the other company',
   );
-  fixture.executor.lastRequest = null;
-  await assert.rejects(
-    () => ask([ENTITY_A, ENTITY_B], specialField),
-    (error: unknown) =>
-      error instanceof SharedListContractError &&
-      error.code === 'LIST_FIELD_NOT_AUTHORIZED',
+  assert.deepEqual(
+    list().relationLabels,
+    [],
+    'the search kept a link absent in one company',
   );
+  assert.deepEqual(list().query.relationLabels, []);
+  await ask([ENTITY_B]);
+  assert.deepEqual(list().relationLabels, []);
+  fixture.executor.lastRequest = null;
+  const filters = [{ fieldId: specialField, value: 'counted stock' }];
+  for (const denied of [
+    () => ask([ENTITY_A, ENTITY_B], specialField),
+    () => ask([ENTITY_A, ENTITY_B], link),
+    () => ask([ENTITY_A, ENTITY_B], name, { fieldFilters: filters }),
+    () =>
+      ask([ENTITY_A, ENTITY_B], name, {
+        viewCounts: [{ viewId: 'northstar.bootstrap:view.pumps', filters }],
+      }),
+  ])
+    await assert.rejects(
+      denied,
+      (error: unknown) =>
+        error instanceof SharedListContractError &&
+        error.code === 'LIST_FIELD_NOT_AUTHORIZED',
+    );
   assert.equal(fixture.executor.lastRequest, null);
 });
 

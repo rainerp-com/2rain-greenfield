@@ -213,7 +213,7 @@ const NONE: ReadonlySet<string> = new Set();
 /** One projection describes every row. A word must belong to all companies
  * left in that projection. A genuinely shared row names no company and keeps
  * the answer for any one of this person's companies. */
-function missingFromSelection(
+export function missingFromSelection(
   view: object,
   kind: 'boxes' | 'reads',
   thing: string,

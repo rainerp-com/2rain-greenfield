@@ -2,7 +2,9 @@ import {
   boxesAway,
   companiesWith,
   engineRowsAway,
+  hasParts,
   isAway,
+  missingFromSelection,
   reportAway,
   sourcesHere,
 } from './part-reads.js';
@@ -2817,7 +2819,7 @@ export class SemanticQueryGateway {
       filterPlans.push(parsePolicyNarrowing(contributed, definition));
     }
     filterPlans.push(...ownPlans);
-    const listQuery = parseSharedListArguments(request.arguments, {
+    const parsedList = parseSharedListArguments(request.arguments, {
       declaredParameterIds:
         definition.parameters?.map((parameter) => parameter.parameterId) ?? [],
       ...('exportMaximumResultCount' in definition &&
@@ -2828,6 +2830,7 @@ export class SemanticQueryGateway {
       ...(executionContext.listPortions && { portions: true }),
       queryId: definition.queryId,
     });
+    const listQuery = listOfCompanies(view, parsedList, companies, notThere);
     if (listQuery && definition.queryType !== 'list') {
       throw new SharedListContractError(
         'LIST_INPUT_MALFORMED',
@@ -3822,6 +3825,52 @@ function companiesAsked(
   return ids.every((id) => typeof id === 'string') ? (ids as string[]) : [];
 }
 
+/**
+ * A page asks for the names beside every column. An absent name cannot join
+ * the list, even to tell whether a search matched or how many rows it found.
+ * A filter chosen by the reader, in contrast, must never be dropped silently.
+ */
+function listOfCompanies(
+  view: object,
+  query: SharedListQueryRequest | null,
+  companies: readonly string[],
+  notThere: ReadonlySet<string>,
+): SharedListQueryRequest | null {
+  if (!query || !hasParts(view)) return query;
+  for (const { fieldId } of query.fieldFilters ?? [])
+    if (notThere.has(fieldId))
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        'a filter reads a field the list query selects',
+        fieldId,
+      );
+  const here = (label: {
+    readonly queryId: string;
+    readonly fieldId: string;
+  }) =>
+    !notThere.has(label.fieldId) &&
+    !missingFromSelection(view, 'reads', label.queryId, companies);
+  const relationLabels = query.relationLabels.filter(
+    (relation) => !notThere.has(relation.relationId) && here(relation),
+  );
+  const referenceLabels = query.referenceLabels?.filter(
+    (reference) =>
+      !notThere.has(reference.sourceFieldId) &&
+      !notThere.has(reference.referenceId) &&
+      here(reference),
+  );
+  if (
+    relationLabels.length === query.relationLabels.length &&
+    referenceLabels?.length === query.referenceLabels?.length
+  )
+    return query;
+  return Object.freeze({
+    ...query,
+    relationLabels: Object.freeze(relationLabels),
+    ...(referenceLabels && { referenceLabels: Object.freeze(referenceLabels) }),
+  });
+}
+
 /** PARTS-2: a list goes by no link that the company does not have; a field is
  * unknown to the query by then. The name behind such a link, which every page asks
  * for with its columns, is left out of the answer. */
@@ -4790,7 +4839,9 @@ async function authorizeSharedListProjection(
   engine: AuthorizedEngineFigures | null = null,
 ): Promise<AuthorizedSharedListRequest | null> {
   const listed = (from: IssuedRequestRuntimeView, queryId: string) =>
-    dependentQueryWithoutFields(from, queryId, hidden);
+    missingFromSelection(from, 'reads', queryId, scope?.members ?? [])
+      ? undefined
+      : dependentQueryWithoutFields(from, queryId, hidden);
   /** A link's name is joined under the same condition as the list's rows. */
   const ownOf = (entityId: string) => {
     const plans = own.get(entityId);
