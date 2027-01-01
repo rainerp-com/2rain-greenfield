@@ -10,6 +10,7 @@ import test from 'node:test';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { preparedOffers } from '../../packages/canonical-model/src/prepared-acts.js';
 import { standingActs } from '../../packages/canonical-model/src/standing-acts.js';
+import { customerCreditRefundPatches } from '../../packages/customization/src/customer-credit-refund.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   loadMigrations,
@@ -23,6 +24,7 @@ import {
   BILL_TYPE,
   booksAuthored,
   freightTypes,
+  PAYMENT_TYPE,
   supplierTypes,
 } from '../helpers/monthly-books-designs.js';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
@@ -33,10 +35,12 @@ import { ownEquipmentDesign } from '../helpers/own-equipment-world.js';
 import {
   AGAIN,
   ARRIVAL,
+  changed as applied,
   SENT,
   withGoodsBack,
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
+import { changedAccount, partyAccount } from '../helpers/pay-file-designs.js';
 import {
   BILL,
   JOB,
@@ -882,6 +886,63 @@ test(
                 'it is no plain bill',
                 J(more),
               );
+            // A refund that is saved without the choice of its issue is such a paper too, and
+            // what stands behind it is the bank. So is any part that nobody looked at yet.
+            const refunds = customerCreditRefundPatches(papers, 'Refund', {
+              credit: RECEIPT,
+              applicationLabel: 'Refund allocation',
+              prefix: 'RF',
+              targetIssue: false,
+            });
+            assert.ok(refunds && 'patches' in refunds, J(refunds));
+            const back = applied(papers, {
+              kind: 'changeSet',
+              patches: refunds.patches.filter(
+                (one) =>
+                  (one as { kind: string }).kind !== 'declareOpenItemPosting',
+              ),
+            }) as Row;
+            const REFUND = 'northstar.app:entity.custom_refund';
+            const booked = (type: string, ...roles: string[]): Row => {
+              const ids = roles.map((role) => `northstar.ledger:role.${role}`);
+              return {
+                ...back,
+                openItemPostings: [
+                  ...(back.openItemPostings as Row[]).filter(
+                    ({ openItemEntityId }) => openItemEntityId !== type,
+                  ),
+                  {
+                    version: 1,
+                    openItemEntityId: type,
+                    counterRole: {
+                      defaultRoleId: ids[0],
+                      allowedRoleIds: ids,
+                    },
+                  },
+                ],
+              };
+            };
+            for (const roles of [
+              ['cash'],
+              ['undeposited_funds'],
+              ['other_current_liability'],
+              ['revenue', 'cash'],
+              ['something_new'],
+            ])
+              for (const type of [REFUND, NOTE])
+                assert.equal(
+                  await never(booked(type, ...roles), issue(type), type),
+                  'it is no plain bill',
+                  `${type} ${J(roles)}`,
+                );
+            assert.equal(
+              await never(
+                booked(NOTE, 'revenue', 'deferred_revenue'),
+                issue(NOTE),
+                NOTE,
+              ),
+              null,
+            );
             // A rule that does something at the issue closes it, by either name.
             assert.notEqual(
               await never(
@@ -941,6 +1002,110 @@ test(
                 BILL_TYPE,
               ),
               'the act is not there any more',
+            );
+          },
+        );
+
+        await t.test(
+          'what the company asks of a payment, and what starts when a document is paid, is part of what is signed',
+          async () => {
+            const PAY = 'northstar.steps:act.pay_whole';
+            const plain = [
+              supplierTypes(),
+              partyAccount(),
+              changedAccount(),
+            ] as const;
+            const pays = booksAuthored(plain) as Row;
+            assert.equal(await never(pays, PAY, BILL_TYPE), null);
+            const was = await contract(pays, PAY, []);
+            assert.equal(await changed(pays, PAY, [], was), null);
+
+            // What is asked of the payment is asked of the act: with an approval nobody
+            // signs it, from whatever amount, and one that came or went ends the yes.
+            const approved = (above: string) =>
+              booksAuthored([
+                ...plain,
+                {
+                  kind: 'requireApproval',
+                  entity: PAYMENT_TYPE,
+                  action: 'Issue',
+                  amount: {
+                    fieldId: `${NS}:field.custom_office_payment_amount`,
+                    currencyCode: 'CAD',
+                  },
+                  steps: [{ above, approver: { kind: 'owner' } }],
+                },
+              ] as never) as Row;
+            const asked = approved('1000.00');
+            assert.equal(
+              await never(asked, PAY, BILL_TYPE),
+              'it needs an approval of its own',
+            );
+            assert.notEqual(await changed(asked, PAY, [], was), null);
+            const before = await contract(asked, PAY, []);
+            for (const after of [approved('5000.00'), pays])
+              assert.notEqual(await changed(after, PAY, [], before), null);
+            // So does the warning about the supplier's account, once it is taken off.
+            assert.notEqual(
+              await changed(
+                booksAuthored([supplierTypes(), partyAccount()]) as Row,
+                PAY,
+                [],
+                was,
+              ),
+              null,
+            );
+
+            // The bill ends settled, and so does its payment; both leave where they stood.
+            const at = (type: string, stage: string) =>
+              `${type.replace(':entity.', ':state.')}_${stage}`;
+            const starts = (stage: string, type = BILL_TYPE): Row =>
+              withPart(pays, 'workflows', {
+                workflowId: 'starts',
+                trigger: {
+                  kind: 'recordTransitioned',
+                  recordTypeId: type,
+                  toStateId: stage,
+                },
+              });
+            for (const type of [BILL_TYPE, PAYMENT_TYPE]) {
+              const listens = starts(at(type, 'settled'), type);
+              assert.equal(await never(listens, PAY, BILL_TYPE), null);
+              assert.match(
+                String(await opens(listens, PAY)),
+                /a workflow starts when a record comes there/u,
+              );
+              assert.match(
+                String(await changed(listens, PAY, [], was)),
+                /a workflow starts when a record comes there/u,
+              );
+              assert.match(
+                String(
+                  await opens(
+                    withPart(pays, 'outsideViews', {
+                      stateIds: [at(type, 'settled')],
+                    }),
+                    PAY,
+                  ),
+                ),
+                /what people outside see goes by it/u,
+              );
+            }
+            assert.match(
+              String(
+                await opens(
+                  withPart(pays, 'outsideViews', {
+                    stateIds: [at(BILL_TYPE, 'partially_settled')],
+                  }),
+                  PAY,
+                ),
+              ),
+              /the stage it takes a record out of: what people outside see/u,
+            );
+            // What starts when a bill is called off is no part of it.
+            assert.equal(
+              await changed(starts(at(BILL_TYPE, 'void')), PAY, [], was),
+              null,
             );
           },
         );

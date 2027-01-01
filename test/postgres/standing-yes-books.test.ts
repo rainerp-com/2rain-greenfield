@@ -11,7 +11,7 @@ import test from 'node:test';
 import { actedByButton } from '../../packages/postgres-provider/src/program-app-did.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { NOTE } from '../helpers/open-item-fixture.js';
+import { note, NOTE } from '../helpers/open-item-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -83,8 +83,10 @@ test(
           const owner = await review.owners(first);
           const one = await done('issue', first);
           assert.equal(one.seen?.state, 'done', J(one.seen));
-          // Its review as the program has the words and figures of the owner's.
-          assert.deepEqual(review.said, [owner]);
+          // Its review as the program has the words and figures of the owner's; the accounts
+          // are told to who may read all journals, and the program did not sign for that.
+          const untold = { ...owner, columns: [], rows: [] };
+          assert.deepEqual(review.said, [untold]);
           assert.deepEqual([one.seen.figure, one.seen.sum], ['8925', '8925']);
           assert.deepEqual(await booked(first), [
             'receivable D 8925',
@@ -135,6 +137,39 @@ test(
           assert.deepEqual(await booked(abroad), []);
 
           await y.signed(ISSUE, { ...BILLS, most_day: 90_000 });
+          // Taken is what is done: where somebody saves the paper between the two, it waits.
+          const saved = await draft('20');
+          const { operationGateway: gateway } = y.host;
+          // Somebody else's request: it has nothing of the program's transaction.
+          const moment = Promise.withResolvers<void>();
+          const saving = moment.promise.then(() =>
+            desk.world.invoke('custom_fee_note_update', {
+              recordId: saved,
+              expectedRevision: 1,
+              patch: { [note('name')]: 'Another visit' },
+            } as never),
+          );
+          Object.assign(y.host, {
+            operationGateway: {
+              invoke: gateway.invoke.bind(gateway),
+              previewMoveWarnings: gateway.previewMoveWarnings.bind(gateway),
+              prepareIssueConfirmation: async (
+                ...of: Parameters<typeof gateway.prepareIssueConfirmation>
+              ) => {
+                moment.resolve();
+                assert.equal((await saving).outcome, 'succeeded');
+                return gateway.prepareIssueConfirmation(...of);
+              },
+            },
+          });
+          const meanwhile = await done('issue', saved);
+          Object.assign(y.host, { operationGateway: gateway });
+          assert.equal(
+            meanwhile.seen?.why,
+            'Somebody changed its record at the moment the program did it.',
+          );
+          assert.deepEqual(await booked(saved), []);
+
           // A grant that names another use than the one this transaction took posts nothing.
           await pool.query(`
             CREATE FUNCTION public.another_use() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET session_replication_role='replica' AS $$ BEGIN
@@ -330,6 +365,7 @@ test(
                 dropped: [],
                 answers: {},
                 agreed: null,
+                revision: 2,
                 locks: null,
                 run: async () => {
                   const operationId =

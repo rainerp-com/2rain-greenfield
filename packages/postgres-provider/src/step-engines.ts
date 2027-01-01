@@ -437,6 +437,9 @@ export interface StepReading {
   /** AI-SEND-1: what it is to the limits of a company, and whom it tells what.
    * An entry that the AI may do has to say it. */
   readonly deed?: ActDeed;
+  /** STANDING-YES-1: the version of its record that was read. A program goes on only
+   * where it is the one that it took. */
+  readonly revision?: number;
   /** STANDING-YES-1: the act of the design it does. The page says beside it what
    * that act's own page says before the press, from the same place. */
   readonly ordinary?: StepOrdinary;

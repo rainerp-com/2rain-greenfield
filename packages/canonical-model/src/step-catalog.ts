@@ -6530,6 +6530,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         notAllowed:
           'You cannot book this payment. You need the rights to make, issue and use a payment here. Nothing was booked.',
         refused: 'The books refused it. Nothing was booked.',
+        needsApproval:
+          'Your company asks for an approval before a payment like this is issued, so one press cannot do it. Nothing was booked. Make the payment on its own page, ask for its approval there, issue it once it is approved, and use it on this document.',
         notOpen: 'Nothing is left to pay of this document.',
         account:
           'This company has more than one cash account. Choose the one that this payment leaves.',

@@ -210,7 +210,8 @@ async function doneAlone(
     );
     if (taken.answer !== 'taken')
       throw new Waits(taken.why ?? 'It cannot be answered any more.');
-    if (isEngineAct(row.act)) await pressedAlone(host, view, row);
+    if (isEngineAct(row.act))
+      await pressedAlone(host, view, row, taken.revision);
     else
       await invokedAlone(host, own, catalog, definition, row, taken.revision);
     // Last, after the rules over all of the act and every other check of the commit,
@@ -238,6 +239,9 @@ async function doneAlone(
 }
 
 const READ_FIRST = 'There is a warning that somebody has to read first.';
+/** What was taken is what is done: not what somebody saved in between. */
+const SAVED_MEANWHILE =
+  'Somebody changed its record at the moment the program did it.';
 /** Its own words may quote the record, so whoever is asked now reads them there. */
 const ACT_REFUSED =
   'The act itself refused when the program tried it. Say yes here to read why.';
@@ -247,6 +251,7 @@ async function pressedAlone(
   host: StandingYesHost,
   view: RequestRuntimeView,
   row: AskedRow,
+  revision: number | null,
 ): Promise<void> {
   const seen = await host.prepared.read(
     view,
@@ -264,6 +269,7 @@ async function pressedAlone(
   if (seen.kind === 'ask')
     throw new Waits('It asks something that only a person answers.');
   if (seen.kind !== 'review') throw new Waits(ACT_REFUSED);
+  if (seen.revision !== revision) throw new Waits(SAVED_MEANWHILE);
   if (readByAPerson(seen) || seen.dropped.length) throw new Waits(READ_FIRST);
   const agreed = canonicalize({ agreed: seen.agreed } as never);
   const done = await seen.run({
@@ -312,6 +318,12 @@ async function invokedAlone(
   // What a review asks somebody to look at a second time nobody looks at here.
   if (reviewed && (readByAPerson(reviewed.review) || reviewed.review.lookAgain))
     throw new Waits(READ_FIRST);
+  if (
+    reviewed &&
+    (reviewed.review.input as { readonly expectedRevision?: unknown })
+      .expectedRevision !== revision
+  )
+    throw new Waits(SAVED_MEANWHILE);
   const input =
     reviewed?.review.input ??
     inputOfProposal(
@@ -357,6 +369,7 @@ const SAID: Readonly<Record<string, string>> = {
   'standingYes.otherUnit': 'It moves goods that are counted in another unit.',
   'standingYes.otherDay':
     'It is dated on another day than the standing yes allows.',
+  'standingYes.otherCompany': 'It would also book in another company.',
   'standingYes.otherCurrency': 'Its amount is in another currency.',
   'standingYes.otherFigure': 'Its amount changed while it was done.',
   'standingYes.notCounted': 'It was not counted, so nothing of it was kept.',

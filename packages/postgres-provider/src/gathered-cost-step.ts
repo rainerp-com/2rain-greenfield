@@ -583,6 +583,7 @@ export function gatheredCostEngines(options: {
             },
           ],
           ...(warnings.length && { warnings }),
+          revision: plan.revision,
           agreed: input,
           // The record, then the books of its company: found under its own locks.
           locks: null,

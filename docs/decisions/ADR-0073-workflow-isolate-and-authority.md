@@ -1304,7 +1304,11 @@ for the owner of today, for this act alone.
 that the act booked, on the debit side; a payment by itself, used whole on the one document that
 was named. Each is dated on a day of the company that was signed. Where one operation carries
 more than one act (a journal's Post also turns one back), what was confirmed for this use has to
-be the signed act. No bank is told by any of it.
+be the signed act. No bank is told by any of it. Money that goes out at once, or is held for
+somebody, is no plain bill, whatever its type is called: the accounts behind a bill are held
+against a list. What a company asks of a payment's own issue is asked of paying, and is part of
+what was signed, with what starts when the document is paid. Who makes a bill and pays it by the
+same program reads that before they sign.
 
 Built for changing a record and making one (`aloneRecords`), for goods, slips and drafts of bills
 (`aloneStock`), for the books (`aloneBooks`) and for paying (`alonePays`); each is closed in a

@@ -16,6 +16,7 @@ import {
   parsePinnedOperationCatalog,
   type SemanticOperationGateway,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import {
   TickRefusal,
   TickRowsLeft,
@@ -60,6 +61,12 @@ const whyNot = (error: unknown): StepRefused => {
   const why = error instanceof TickStopped ? error.cause : error;
   if (why instanceof TickRowsLeft) return refused('changed');
   if (why instanceof TickRefusal) return refused('refused', why.message);
+  if ((why as { readonly code?: unknown }).code === MOVE_APPROVAL_REQUIRED)
+    return refused('needsApproval');
+  // What the company itself wrote: why this may not be issued now.
+  const { sentence } = (why ?? {}) as { readonly sentence?: unknown };
+  if (typeof sentence === 'string' && sentence)
+    return refused('refused', sentence);
   const message = why instanceof Error ? why.message : '';
   if (message.startsWith('ledger.ambiguousRole')) return refused('account');
   if (
@@ -323,6 +330,7 @@ export function payWholeEngine(options: {
         agreed,
         ...(read.warned?.length && { warnings: read.warned }),
         money: { currency: row.currency, total: left },
+        revision: row.revision,
         locks: null,
         run: async ({ requestKey }) => {
           if (whole && requestKey === key)

@@ -424,7 +424,7 @@
       "claim": "Slice 5: an app is told that an ask was done at once only where a standing yes did it. Without it a person’s yes reads as nobody’s.",
       "file": "db/migrations/0513_standing_wishes.sql",
       "original": "q.status = 'done' AND EXISTS (SELECT FROM platform.standing_yes_asks k",
-      "replacement": "q.status <> 'gone' OR EXISTS (SELECT FROM platform.standing_yes_asks k",
+      "replacement": "q.status = 'done' OR EXISTS (SELECT FROM platform.standing_yes_asks k",
       "test": {
         "files": ["test/postgres/standing-yes-wishes.test.ts"]
       },
@@ -500,7 +500,7 @@
         {
           "file": "test/postgres/standing-yes-pays.test.ts",
           "name": "a supplier’s bill is booked as paid by itself, whole and once, up to what was signed",
-          "expected": "It would also change another record."
+          "expected": "Missing expected rejection"
         }
       ]
     }

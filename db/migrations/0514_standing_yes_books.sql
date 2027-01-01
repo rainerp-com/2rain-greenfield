@@ -18,7 +18,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 CREATE FUNCTION north_star_internal.standing_pays(design jsonb, act text) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH ends AS MATERIALIZED (SELECT r->>'relationId' AS id,r#>>'{targetEntity,targetId}' AS type FROM north_star_internal.standing_rows(design,'relations') r),
-  found AS (SELECT DISTINCT ON (o.type) o.type AS on_type,jsonb_build_object('on',o.type,'by',b.type,'apply',a->>'applyOperationId','issue',p#>>'{issue,operationId}','use',a->>'entityId','target',a->>'targetRelationId',
+  found AS (SELECT DISTINCT ON (o.type) o.type AS on_type,jsonb_build_object('on',o.type,'by',b.type,'apply',a->>'applyOperationId','issue',p#>>'{issue,operationId}','move',p#>>'{issue,transitionId}','use',a->>'entityId','target',a->>'targetRelationId',
       'create',(SELECT min(c->>'operationId') FROM north_star_internal.standing_rows(design,'operations') c WHERE c#>>'{effect,kind}'='createRecordEffect' AND c#>>'{effect,entity,targetId}'=b.type),
       'currency',p->>'currencyFieldId','day',p->>'documentDateFieldId','total',p->>'totalFieldId','used',a->>'amountFieldId','applied',i->>'appliedFieldId','balance',i->>'balanceFieldId') AS way
     FROM north_star_internal.standing_rows(design,'openItemApplications') a JOIN ends b ON b.id=a->>'sourceRelationId' JOIN ends o ON o.id=a->>'targetRelationId'
@@ -63,6 +63,15 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     WHERE CASE WHEN act='northstar.steps:act.turn_back' THEN x#>>'{documentPosting,engine}'='northstar.ledger:capability.general_ledger'
       WHEN act IN ('northstar.steps:act.costs_wait','northstar.steps:act.costs_back') THEN x#>>'{gatheredCost,act}'='wait' END) END $$;
 
+-- Whether the program of this yes pays, by this one or by another that it has or is about to get, documents of a type
+-- that it makes or issues by the other of the two.
+CREATE FUNCTION north_star_internal.standing_pays_its_own(design jsonb, a platform.standing_authorities) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.standing_authorities b, LATERAL (SELECT CASE WHEN a.act='northstar.steps:act.pay_whole' THEN a.record_type WHEN b.act='northstar.steps:act.pay_whole' THEN b.record_type END AS paid,
+      CASE WHEN a.act='northstar.steps:act.pay_whole' THEN b.act ELSE a.act END AS other) o
+    WHERE (b.tenant_id,b.environment_id,b.company_id,b.asker)=(a.tenant_id,a.environment_id,a.company_id,a.asker) AND b.authority_id<>a.authority_id AND b.state IN ('prepared','live')
+      AND (north_star_internal.standing_issue_of(design,o.other)->>'entityId'=o.paid OR o.paid IN (SELECT north_star_internal.standing_act_makes(design,o.other)))) $$;
+
 DO $do$ DECLARE x record; said text; BEGIN
   FOR x IN SELECT * FROM (VALUES
     ($x$north_star_internal.code_open(text)$x$, $x$
@@ -89,19 +98,24 @@ DO $do$ DECLARE x record; said text; BEGIN
     ($x$platform.standing_yes_take(uuid,text,text)$x$, $x$pairs=jsonb_build_array(jsonb_build_object('operation',writes,'key',proposal,'type',coalesce(made,a.record_type),'record',CASE WHEN made IS NULL THEN p.record_id END,
       'fields',to_jsonb(y.fields||north_star_internal.standing_act_writes(design,a.act))))$x$, $x$pairs=coalesce(north_star_internal.standing_pays_pairs(design,a.act,proposal),jsonb_build_array(jsonb_build_object('operation',writes,'key',proposal,'type',coalesce(made,a.record_type),'record',CASE WHEN made IS NULL THEN p.record_id END,
       'fields',to_jsonb(y.fields||north_star_internal.standing_act_writes(design,a.act)))))$x$),
-    ($x$north_star_internal.standing_act_parts(jsonb,text,text[])$x$, $x$UNION SELECT act,'act'$x$, $x$UNION SELECT north_star_internal.standing_runs(design,act),'act'$x$),
+    ($x$north_star_internal.standing_act_parts(jsonb,text,text[])$x$, $x$UNION SELECT act,'act'$x$, $x$UNION SELECT north_star_internal.standing_runs(design,act),'act'
+    -- A payment is issued, and it and what it pays end settled: what starts there, or is seen there, is part of it.
+    UNION SELECT north_star_internal.standing_pays(design,act)->>'issue','act'
+    UNION SELECT s.id,s.how FROM north_star_internal.standing_pays(design,act) w, LATERAL north_star_internal.standing_rows(design,'openItems') i,
+      LATERAL (VALUES (i#>>'{states,settled}','into'),(i#>>'{states,open}','out'),(i#>>'{states,partiallySettled}','out')) s(id,how) WHERE w IS NOT NULL AND i->>'entityId' IN (w->>'on',w->>'by')$x$),
     ($x$north_star_internal.standing_act_parts(jsonb,text,text[])$x$, $x$WHEN r.part IN ('operations','documentGenerations') AND r.x->>'operationId'=act THEN false$x$,
-      $x$WHEN r.part IN ('operations','documentGenerations') AND r.x->>'operationId'=north_star_internal.standing_runs(design,act) THEN false$x$),
+      $x$WHEN r.part IN ('operations','documentGenerations') AND r.x->>'operationId' IN ((SELECT north_star_internal.standing_runs(design,act)),(SELECT north_star_internal.standing_pays(design,act)->>'issue')) THEN false$x$),
     ($x$north_star_internal.standing_act_called(jsonb,text)$x$, $x$SELECT CASE WHEN x.o#>>'{effect,kind}'='updateRecordEffect'$x$,
       $x$SELECT CASE WHEN act='northstar.steps:act.turn_back' THEN 'Turn back this journal' WHEN act='northstar.steps:act.costs_wait' THEN 'Put the cost so far on its account' WHEN act='northstar.steps:act.costs_back' THEN 'Take waiting cost back' WHEN act='northstar.steps:act.pay_whole' THEN 'Book its payment' WHEN x.o#>>'{effect,kind}'='updateRecordEffect'$x$),
-    -- To issue is a move of the paper as well: everything that is asked of a move is asked of it.
+    -- To issue is a move of the paper as well: everything that is asked of a move is asked of it, also of the payment that
+    -- is issued where a document is paid.
     ($x$north_star_internal.standing_act_of(jsonb,text)$x$, $x$WHERE tr->>'transitionId'=x#>>'{effect,transition,targetId}' LIMIT 1$x$,
-      $x$WHERE tr->>'transitionId'=coalesce(x#>>'{effect,transition,targetId}',north_star_internal.standing_issue_of(design,act)#>>'{issue,transitionId}') LIMIT 1$x$),
+      $x$WHERE tr->>'transitionId'=coalesce(x#>>'{effect,transition,targetId}',(SELECT coalesce(north_star_internal.standing_issue_of(design,act)#>>'{issue,transitionId}',north_star_internal.standing_pays(design,act)->>'move'))) LIMIT 1$x$),
     ($x$north_star_internal.standing_act_parts(jsonb,text,text[])$x$, $x$THEN false
       WHEN i.how='field'$x$,
       $x$THEN false
-      WHEN r.part='openItems' AND r.x#>>'{issue,operationId}'=act THEN false
-      WHEN r.part='openItemApplications' AND r.x->>'applyOperationId'=north_star_internal.standing_pays(design,act)->>'apply' THEN false
+      WHEN r.part='openItems' AND i.how='act' AND r.x#>>'{issue,operationId}' IN (act,(SELECT north_star_internal.standing_pays(design,act)->>'issue')) THEN false
+      WHEN r.part='openItemApplications' AND r.x->>'applyOperationId'=(SELECT north_star_internal.standing_pays(design,act)->>'apply') THEN false
       WHEN i.how='field'$x$),
     ($x$north_star_internal.standing_act_parts(jsonb,text,text[])$x$, $x$UNION ALL SELECT 'button','act',makes FROM it WHERE makes IS NOT NULL$x$,
       $x$UNION ALL SELECT 'button','act',makes FROM it WHERE makes IS NOT NULL
@@ -109,23 +123,32 @@ DO $do$ DECLARE x record; said text; BEGIN
   UNION ALL SELECT 'issue','act',i FROM north_star_internal.standing_issue_of(design,act) i WHERE i IS NOT NULL
   -- Of a document that is paid how: which payment is made, booked where, and used.
   UNION ALL SELECT 'issue','act',w FROM north_star_internal.standing_pays(design,act) w WHERE w IS NOT NULL
+  UNION ALL SELECT 'issue','act',z FROM north_star_internal.standing_pays(design,act) w, LATERAL north_star_internal.standing_rows(design,'operations') z WHERE z->>'operationId' IN (w->>'create',w->>'issue')
   UNION ALL SELECT s,'into',r FROM north_star_internal.standing_pays(design,act) w, unnest(ARRAY['openItems','openItemPostings']) s, LATERAL north_star_internal.standing_rows(design,s) r WHERE w IS NOT NULL AND w->>'by' IN (r->>'entityId',r->>'openItemEntityId')
   UNION ALL SELECT s,'into',r FROM unnest(ARRAY['openItemPostings','documentTaxes']) s, LATERAL north_star_internal.standing_rows(design,s) r, it
     WHERE north_star_internal.standing_issue_of(design,act) IS NOT NULL AND position('"'||it.on_type||'"' IN r::text)>0$x$),
     ($x$north_star_internal.standing_part_words(text,text)$x$, $x$WHEN part='act' THEN 'the act itself'$x$,
       $x$WHEN part='act' THEN 'the act itself' WHEN part='issue' THEN 'how the paper is issued' WHEN part='documentTaxes' THEN 'sales tax goes by it'$x$),
     ($x$north_star_internal.standing_act_never(jsonb,text,text)$x$, $x$(kind='transitionStateEffect') IS DISTINCT FROM (move IS NOT NULL)$x$,
-      $x$(kind='transitionStateEffect' OR family='issue') IS DISTINCT FROM (move IS NOT NULL)$x$),
+      $x$(kind='transitionStateEffect' OR family IN ('issue','pay')) IS DISTINCT FROM (move IS NOT NULL)$x$),
     ($x$north_star_internal.standing_act_never(jsonb,text,text)$x$, $x$  IF family='slip' AND ((o$x$,
       $x$  -- A plain bill, to a customer or of a supplier. A credit, a deposit, a payment, what pays in the same press and what is billed
   -- for goods that went back are a person's.
   IF family='issue' AND (north_star_internal.standing_issue_of(design,act)-'{schemaVersion,entityId,direction,side,counterpartyRelationId,currencyFieldId,numberFieldId,documentDateFieldId,dueDateFieldId,subtotalFieldId,totalFieldId,appliedFieldId,balanceFieldId,lines,amountFieldId,states,issue,void,carryIn,sending,dueTerms}'::text[]<>'{}'
-      OR north_star_internal.standing_issue_of(design,act)->>'side' IS DISTINCT FROM 'debit')
+      OR north_star_internal.standing_issue_of(design,act)->>'side' IS DISTINCT FROM 'debit'
+      -- And where it is booked: money that goes out at once, or is only held for somebody, is no bill. What is not in this
+      -- list nobody has looked at yet.
+      OR EXISTS (SELECT FROM north_star_internal.standing_rows(design,'openItemPostings') g, LATERAL (SELECT g#>>'{counterRole,defaultRoleId}' AS id UNION ALL SELECT jsonb_array_elements_text(g#>'{counterRole,allowedRoleIds}')) r
+        WHERE g->>'openItemEntityId'=type AND coalesce(r.id,'')<>ALL (SELECT 'northstar.ledger:role.'||n FROM unnest('{revenue,other_income,deferred_revenue,discounts_given,expense,cost_of_sales,other_expense,bank_fees,rounding_difference,prepaid_expense,other_current_asset,inventory_asset,fixed_asset,accrued_liability}'::text[]) n)))
     THEN RETURN 'it is no plain bill'; END IF;
+  -- The payment is made and issued by the ordinary operations, and nobody is there to answer what its issue asks.
+  IF family='pay' AND jsonb_array_length(coalesce(move->'argumentFields','[]'))>0 THEN RETURN 'it asks something that only a person answers'; END IF;
+  IF family='pay' AND EXISTS (SELECT FROM north_star_internal.standing_pays(design,act) w, LATERAL north_star_internal.standing_rows(design,'operations') z WHERE z->>'operationId' IN (w->>'create',w->>'issue')
+      AND z-'{confirmation,effect,generationTarget,kind,label,lifecycle,module,operationId,permission,precondition,readBack,schemaVersion,tier}'::text[]<>'{}') THEN RETURN 'it books, sends or moves something beside the record'; END IF;
   IF family='slip' AND ((o$x$),
     ($x$north_star_internal.standing_act_never(jsonb,text,text)$x$, $x$NOT IN ('act','button','formulaRules','workflows')$x$, $x$NOT IN ('act','button','issue','formulaRules','workflows')
       -- The number that a paper gets as it is issued belongs to its issue.
-      AND NOT (family='issue' AND p.part='fields' AND position(to_jsonb(act)::text IN (x.x-'numbering')::text)=0)$x$),
+      AND NOT (family IN ('issue','pay') AND p.part='fields' AND position(to_jsonb(coalesce(north_star_internal.standing_pays(design,act)->>'issue',act))::text IN (x.x-'numbering')::text)=0)$x$),
     ($x$north_star_internal.standing_yes_never(jsonb,text,text,platform.standing_yes_terms)$x$, $x$WHEN 'bill' THEN 'total' WHEN 'slip'$x$, $x$WHEN 'bill' THEN 'total' WHEN 'issue' THEN 'total' WHEN 'entry' THEN 'total' WHEN 'pay' THEN 'total' WHEN 'slip'$x$),
     ($x$north_star_internal.standing_yes_never(jsonb,text,text,platform.standing_yes_terms)$x$, $x$WHEN 'bill' THEN 'what it bills'$x$, $x$WHEN 'bill' THEN 'what it bills' WHEN 'issue' THEN 'its total' WHEN 'entry' THEN 'what it books' WHEN 'pay' THEN 'what it pays'$x$),
     ($x$north_star_internal.standing_counted_in(jsonb,text,text,platform.standing_yes_terms)$x$, $x$LATERAL (SELECT north_star_internal.standing_bill_lines(design,x.makes#>>'{target,documentEntityId}') AS b) b$x$,
@@ -139,18 +162,22 @@ DO $do$ DECLARE x record; said text; BEGIN
     ($x$north_star_internal.standing_act_writes(jsonb,text)$x$, $x$x.move IS NULL AND x.o#>>'{effect,kind}'<>'updateRecordEffect' AS engine$x$, $x$x.o#>>'{effect,kind}'='registeredCapabilityEffect' AS engine$x$),
     ($x$north_star_internal.standing_yes_beside(jsonb,text)$x$, $x$its lines are removed on its own page.' END$x$,
       $x$its lines are removed on its own page.'
-      WHEN 'issue' THEN 'What is counted is its total, with its tax. What is issued is in the books and owed: “Undo” does not take it back, a person voids it or gives a credit.'
-      WHEN 'pay' THEN 'What is counted is the payment that it books, for all that is left of the document. No bank is told. The program says the day, and the cash account where you have more than one. “Undo” does not take it back: a person takes the payment off the document and voids it.'
-      WHEN 'entry' THEN 'What is counted is all that it books, on the debit side. The program says the day. “Undo” does not take it back: '||CASE act WHEN 'northstar.steps:act.turn_back' THEN 'the journal is written again.' WHEN 'northstar.steps:act.costs_wait' THEN '“Take waiting cost back” does.' ELSE '“Put the cost so far on its account” does.' END END$x$),
+      WHEN 'issue' THEN 'What is counted is its total, with its tax. What is issued is in the books and owed: “Undo” does not take it back, a person voids it or gives a credit. A tax that you owe yourself is booked beside it and not counted. Which account stands behind each part of it is set in your books: changing that ends no yes.'
+      WHEN 'pay' THEN 'What is counted is the payment that it books, for all that is left of the document. No bank is told, and the payment stands in the list from which payment files are made, like any other. A difference in the rate of a currency is booked beside it. Which account stands behind it is set in your books: changing that ends no yes. The program says the day, and the cash account where you have more than one. “Undo” does not take it back: a person takes the payment off the document and voids it.'
+      WHEN 'entry' THEN CASE WHEN act='northstar.steps:act.turn_back' THEN 'It turns back any journal, also one that a person posted. ' ELSE '' END||'What is counted is all that it books, on the debit side. The program says the day. “Undo” does not take it back: '||CASE act WHEN 'northstar.steps:act.turn_back' THEN 'the journal is written again.' WHEN 'northstar.steps:act.costs_wait' THEN '“Take waiting cost back” does.' ELSE '“Put the cost so far on its account” does.' END END$x$),
     ($x$north_star_internal.standing_yes_terms_of(uuid,uuid,uuid,uuid,text,text,uuid)$x$, $x$WHEN 'total' THEN 'By what the lines that it makes come to, before tax, never by what the program says.'$x$,
       $x$WHEN 'total' THEN CASE WHEN a.act='northstar.steps:act.pay_whole' THEN 'By the payment that it books, for all that is left of the document, never by what the program says.' WHEN a.act LIKE 'northstar.steps:act.%' THEN 'By all that it books, on the debit side, never by what the program says.' WHEN north_star_internal.standing_issue_of(design,a.act) IS NOT NULL THEN 'By its total, with its tax, as it is issued, never by what the program says.' ELSE 'By what the lines that it makes come to, before tax, never by what the program says.' END$x$),
     ($x$north_star_internal.standing_yes_terms_of(uuid,uuid,uuid,uuid,text,text,uuid)$x$, $x$CASE WHEN y.measure<>'quantity' THEN NULL$x$, $x$CASE WHEN y.measure<>'quantity' AND y.word NOT IN ('aloneBooks','alonePays') THEN NULL$x$),
+    -- Who makes a bill and pays it: said on the page of either yes, whichever of the two is signed first.
+    ($x$north_star_internal.standing_yes_terms_of(uuid,uuid,uuid,uuid,text,text,uuid)$x$, $x$'goodToKnow',$x$, $x$'goodToKnow',CASE WHEN north_star_internal.standing_pays_its_own(design,a) THEN 'The same program may also make or issue the bills that it pays. Nobody reads any of them first. ' ELSE '' END||$x$),
+    ($x$north_star_internal.standing_yes_terms_of(uuid,uuid,uuid,uuid,text,text,uuid)$x$, $x$string_agg(north_star_internal.standing_yes_limits(z),'; ' ORDER BY b.authority_id)$x$, $x$string_agg('“'||(z.words->>'program')||'”, '||(z.words->>'act')||': '||north_star_internal.standing_yes_limits(z),'; ' ORDER BY b.authority_id)$x$),
     ($x$north_star_internal.standing_yes_figure(platform.workflow_proposals,platform.standing_yes_terms)$x$, $x$unit text; others integer;$x$, $x$paper jsonb; unit text; others integer;$x$),
     ($x$north_star_internal.standing_yes_figure(platform.workflow_proposals,platform.standing_yes_terms)$x$, $x$  IF y.measure='total' THEN
 $x$, $x$  IF y.word IN ('aloneBooks','alonePays') THEN
     -- Everything that this very transaction wrote into the books, in this company alone and dated on a day that was signed.
+    IF EXISTS (SELECT FROM platform.ledger_entries l WHERE (l.tenant_id,l.environment_id,l.written_xact)=(p.tenant_id,p.environment_id,pg_current_xact_id()) AND l.company_id<>p.company_id) THEN RAISE EXCEPTION 'standingYes.otherCompany'; END IF;
     IF EXISTS (SELECT FROM platform.ledger_entries l WHERE (l.tenant_id,l.environment_id,l.written_xact)=(p.tenant_id,p.environment_id,pg_current_xact_id())
-        AND (l.company_id<>p.company_id OR l.accounting_date NOT BETWEEN day-y.days_back AND day)) THEN RAISE EXCEPTION 'standingYes.otherDay'; END IF; END IF;
+        AND l.accounting_date NOT BETWEEN day-y.days_back AND day) THEN RAISE EXCEPTION 'standingYes.otherDay'; END IF; END IF;
   paper := north_star_internal.standing_pays(north_star_internal.standing_design(p.tenant_id,p.environment_id),p.act);
   IF paper IS NOT NULL THEN
     -- The payment that this use made, as it stands now: of a signed day and currency, and used whole on this document.
@@ -203,6 +230,12 @@ $x$),
     ($x$north_star_internal.tax_granted(uuid,text,text)$x$, $x$SELECT EXISTS (SELECT FROM platform.current_policy_memberships m$x$,
       $x$SELECT scope='company' AND north_star_internal.standing_may(company,permission,'northstar.tax:capability.tax_catalog') OR EXISTS (SELECT FROM platform.current_policy_memberships m$x$)
     ,($x$platform.standing_yes_prepare(uuid,text,text,text,jsonb,jsonb,text)$x$, $x$IF north_star_internal.standing_yes_kind(o,k)='goods' AND jsonb_typeof$x$, $x$IF (north_star_internal.standing_yes_kind(o,k)='goods' OR o ? 'gatheredCost') AND jsonb_typeof$x$)
+    -- A payment is made, issued and used under one use of a yes: each of the three says so in the history of it.
+    ,($x$platform.standing_yes_told(uuid[])$x$, $x$FROM platform.workflow_proposals p JOIN platform.standing_yes_asks q$x$, $x$FROM (SELECT w.tenant_id,w.environment_id,w.proposal_id,d.id AS change_document_id FROM unnest(documents) d(id) JOIN platform.workflow_proposals w ON w.change_document_id=d.id
+      UNION SELECT w.tenant_id,w.environment_id,w.proposal_id,c.change_document_id FROM platform.trust_business_change_documents c JOIN platform.semantic_operation_receipts r USING (tenant_id,environment_id,change_document_id)
+        JOIN platform.workflow_proposals w ON (w.tenant_id,w.environment_id,w.made_id::text)=(c.tenant_id,c.environment_id,c.record_id) AND w.act='northstar.steps:act.pay_whole'
+        JOIN platform.standing_yes_asks k ON (k.tenant_id,k.environment_id,k.proposal_id)=(w.tenant_id,w.environment_id,w.proposal_id) AND k.pairs @> jsonb_build_array(jsonb_build_object('key',r.idempotency_key))
+       WHERE c.change_document_id=ANY(documents)) p JOIN platform.standing_yes_asks q$x$)
     -- Which operation an act runs, for the pages: they compare its line and press it.
     ,($x$platform.standing_yes_row(uuid)$x$, $x$'act',p.act,$x$, $x$'act',p.act,'runs',north_star_internal.standing_runs(north_star_internal.standing_design(p.tenant_id,p.environment_id),p.act),$x$),
     -- What waits as cost has no field that says it, so its figure is told on the owner's list alone.
@@ -235,6 +268,7 @@ $x$),
 -- Which entries this very transaction wrote; as 0512 has it for stock, and never by xmin.
 ALTER TABLE platform.ledger_entries ADD COLUMN written_xact xid8 NOT NULL DEFAULT pg_current_xact_id();
 CREATE INDEX ledger_entries_written ON platform.ledger_entries (written_xact);
+CREATE INDEX workflow_proposals_paid_idx ON platform.workflow_proposals (tenant_id,environment_id,(made_id::text)) WHERE act='northstar.steps:act.pay_whole';
 -- Empty, `human_id` means what it always meant. Filled, nobody confirmed it: the posting stands on this use.
 ALTER TABLE platform.ledger_approval_grants ADD COLUMN standing_ask uuid;
 ALTER TABLE platform.open_item_approval_grants ADD COLUMN standing_ask uuid;
@@ -249,6 +283,6 @@ DO $do$ DECLARE place text; BEGIN
       VALUES (grant_key, capability, t, e, principal, human, released, fence, operation, request_key, input, channel, execution_mode, attempt, true, ask) ON CONFLICT (grant_id) DO NOTHING $q$$f$,place);
     EXECUTE format('REVOKE ALL ON FUNCTION platform.%s_attest_approval(uuid,text,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,jsonb,text,text,uuid,uuid) FROM PUBLIC',place);
     EXECUTE format('GRANT EXECUTE ON FUNCTION platform.%s_attest_approval(uuid,text,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,jsonb,text,text,uuid,uuid) TO north_star_approval_issuer',place); END LOOP; END $do$;
-REVOKE ALL ON FUNCTION north_star_internal.standing_issue_of(jsonb,text), north_star_internal.standing_runs(jsonb,text), north_star_internal.standing_pays(jsonb,text), north_star_internal.opened_key(uuid,text), north_star_internal.standing_pays_pairs(jsonb,text,uuid), north_star_internal.standing_linked(uuid,uuid,text,uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.standing_issue_of(jsonb,text), north_star_internal.standing_runs(jsonb,text), north_star_internal.standing_pays(jsonb,text), north_star_internal.standing_pays_its_own(jsonb,platform.standing_authorities), north_star_internal.opened_key(uuid,text), north_star_internal.standing_pays_pairs(jsonb,text,uuid), north_star_internal.standing_linked(uuid,uuid,text,uuid,text) FROM PUBLIC;
 INSERT INTO north_star_internal.erasing_columns (schema_name,table_name,column_name,answer)
   VALUES ('platform','ledger_approval_grants','standing_ask','none'),('platform','open_item_approval_grants','standing_ask','none');

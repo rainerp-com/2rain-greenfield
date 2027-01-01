@@ -107,7 +107,11 @@ export function payWholeOffers({
   operationsOf,
 }: DesignIndex): readonly StepOffer[] {
   const offers = new Map<string, StepOffer>();
-  for (const [apply, { by, on }] of settlingApplications(definition)) {
+  // Two ways to pay one type: the first by its name, here as in the database and its engine.
+  const ways = [...settlingApplications(definition)].sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  );
+  for (const [apply, { by, on }] of ways) {
     const issue = rows(definition, 'openItems').find(
       ({ entityId }) => entityId === by,
     )?.issue as Row | undefined;

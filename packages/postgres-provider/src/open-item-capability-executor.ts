@@ -3171,6 +3171,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let homeRate: HomeRate | undefined;
     let marked: MarkedReview | undefined;
     let accountsUntold = false;
+    // STANDING-YES-1: what a person reads before it goes on, and no program passes.
+    const differs: string[] = [];
     let counted:
       | {
           currency: string;
@@ -3462,10 +3464,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (plan.disposition === 'zeroTotal')
             detail = 'Zero total. No journal entry.';
           for (const { name, printed, computed } of plan.printedTax ?? [])
-            detail +=
-              printed === computed
-                ? ` ${name} is ${currency} ${printed}, as printed.`
-                : ` ${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`;
+            if (printed === computed)
+              detail += ` ${name} is ${currency} ${printed}, as printed.`;
+            else
+              differs.push(
+                `${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`,
+              );
           if (plan.homeRate)
             detail += homeWords(currency, total, plan.homeRate);
           // TAX-BOXES-1: tax to pay in the entry of a purchase is on no
@@ -3763,9 +3767,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         marked,
       );
       if (!read) return read;
-      const reviewed = accountsUntold
-        ? { ...read, columns: [], rows: [] }
-        : read;
+      const reviewed = withWarnings(
+        accountsUntold ? { ...read, columns: [], rows: [] } : read,
+        differs,
+      );
       if (creditedGoods)
         return {
           ...reviewed,
@@ -3779,9 +3784,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )}`,
         };
       if (otherPrice)
-        return {
-          ...reviewed,
-          summary: `${reviewed.summary} ${await priceDifferenceSummary(
+        return withWarnings(reviewed, [
+          await priceDifferenceSummary(
             this.context.queryGateway,
             view,
             company,
@@ -3789,8 +3793,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             otherPrice.difference,
             otherPrice.currency,
             otherPrice.minorUnit,
-          )}`,
-        };
+          ),
+        ]);
       if (!credits || !counted) return reviewed;
       const { currency, frees, used, unused } = counted;
       return {
