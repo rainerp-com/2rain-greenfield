@@ -36,7 +36,7 @@ import {
   type Tone,
   type TonePlacement,
 } from './surface-presentation-schema.js';
-import { lineSource, pageParts } from './surface-page-look.js';
+import { lineSource, pageParts, type PageParts } from './surface-page-look.js';
 
 type Row = Record<string, unknown>;
 export interface PresentationSource {
@@ -44,6 +44,7 @@ export interface PresentationSource {
   readonly surfaces: readonly Row[];
   readonly queries: readonly Row[];
   readonly operations?: readonly Row[];
+  readonly documentGenerations?: readonly Row[];
   readonly stateMachines?: readonly Row[];
   readonly calculatedDisplayFields?: readonly Row[];
   readonly rollups?: readonly Row[];
@@ -648,6 +649,7 @@ export function compilePresentation(
     subject,
     check,
   );
+  checkNextSteps(revision, parts, subject, check);
   const sized = new Set<string>();
   for (const entry of revision.sizing) {
     const key = sizingKey(entry);
@@ -854,6 +856,65 @@ function checkButtons(
           'This button stays on the record page; a Board moves stages in a list',
         );
     });
+}
+
+/** What one button of a stage is dropped by, when it is not there any more. */
+export const nextStepKey = (stateId: string, buttonId: string): string =>
+  `${stateId}/${buttonId}`;
+
+/** NEXT-STEP-1: the stages and buttons of this very page, each said once. */
+function checkNextSteps(
+  {
+    nextSteps = [],
+    buttons = [],
+  }: Pick<SurfacePresentationRevision, 'nextSteps' | 'buttons'>,
+  parts: PageParts,
+  subject: string,
+  check: (id: string, work: () => void) => void,
+) {
+  const making = new Set(
+    parts.buttons.flatMap((one) => (one.makes ? [one.id] : [])),
+  );
+  for (const { buttonId, goesTo } of buttons)
+    if (goesTo)
+      check(buttonId, () => {
+        if (!making.has(buttonId))
+          throw new PresentationProblem(
+            buttonId,
+            'This button makes no record a person could stand on afterwards',
+          );
+      });
+  if (new Set(nextSteps.map((one) => one.stateId)).size !== nextSteps.length)
+    throw new PresentationProblem(
+      subject,
+      'Say once what comes next at a stage',
+    );
+  const stages = new Set(parts.stages.map((one) => one.id));
+  const there = new Set(
+    [...parts.buttons, ...parts.listButtons].map((one) => one.id),
+  );
+  for (const { stateId, buttons: next } of nextSteps) {
+    if (new Set(next).size !== next.length)
+      throw new PresentationProblem(
+        stateId,
+        'Name a button once for each stage',
+      );
+    check(stateId, () => {
+      if (!stages.has(stateId))
+        throw new PresentationProblem(
+          stateId,
+          'This page shows no such stage of its record',
+        );
+    });
+    for (const buttonId of next)
+      check(nextStepKey(stateId, buttonId), () => {
+        if (!there.has(buttonId))
+          throw new PresentationProblem(
+            buttonId,
+            'The next step is not a button of this record',
+          );
+      });
+  }
 }
 
 /** A rule ready to evaluate: a tenant's declared rule, or one a release derives. */

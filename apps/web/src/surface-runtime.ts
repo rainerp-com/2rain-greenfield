@@ -604,6 +604,7 @@ import {
 import {
   ANSWER,
   FILL,
+  buttonLink,
   readButtonLink,
   START,
   turnedLink,
@@ -757,6 +758,7 @@ import {
   displayFieldOf,
   resourceLabel,
   type CompositionData,
+  type MadePage,
   type TaskInputReviewGateway,
   type TaskJournalGateway,
   reviewPairs,
@@ -916,6 +918,7 @@ import {
   type ChangedSince,
   type PressToldGateway,
 } from './press-told.js';
+import type { MadeByPressGateway } from '../../../packages/postgres-provider/src/made-by-press.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -1089,6 +1092,7 @@ import {
   labelsMark,
   loadRowButtons,
   type RowButton,
+  chosenNextButtons,
   pageLook,
 } from './page-look.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
@@ -1716,6 +1720,8 @@ export interface SurfaceRuntimeGateways {
   ) => Promise<string | null>;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
+  /** NEXT-STEP-1: the records a press made, by its own receipt. */
+  readonly madeByPress?: MadeByPressGateway;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines?: UnbilledLinesGateway;
   /** PART-FOR-JOB-1: ordered for a record, and what an order's lines are for. */
@@ -5095,13 +5101,14 @@ async function renderSurfaceRuntimeWithDataInContext(
       if (
         data.status === 'READY' &&
         data.records[0] &&
-        selection.selected.popupActions
+        (selection.selected.popupActions ||
+          chosenNextButtons(selection.selected, data.records[0])?.length)
       ) {
         data = {
           ...data,
           popupButtons: await recordPopupButtons(
             view,
-            selection.selected,
+            selection,
             data.records[0],
             url.pathname + url.search,
             compositionScope,
@@ -11835,7 +11842,7 @@ async function submitSurfaceRuntimeIntentInContext(
                 ? {
                     popupButtons: await recordPopupButtons(
                       view,
-                      selection.selected,
+                      selection,
                       data.record,
                       data.url,
                       data.scope,
@@ -11871,9 +11878,19 @@ async function submitSurfaceRuntimeIntentInContext(
     };
     const step: { render?: () => ReturnType<typeof renderStep> } = {};
     const deferred = Object.freeze({ html: '', statusCode: 0 });
-    const effects = {
-      cookies: new Map<string, { value: string; maxAge: number }>(),
-    };
+    const effects: NonNullable<Parameters<typeof submitCompositionAction>[6]> =
+      {
+        cookies: new Map<string, { value: string; maxAge: number }>(),
+        pageOf: (made) =>
+          madePageOf(
+            view,
+            gateways,
+            selection.surfaces,
+            binding,
+            requestUrl,
+            made,
+          ),
+      };
     const withCookies = (
       response: SurfaceRuntimeResponse,
     ): SurfaceRuntimeResponse =>
@@ -11912,6 +11929,13 @@ async function submitSurfaceRuntimeIntentInContext(
       },
       effects,
     );
+    // NEXT-STEP-1: done, and the company lets people go on to what it made.
+    if (effects.location !== undefined)
+      return withCookies({
+        statusCode: 303,
+        html: '',
+        location: effects.location,
+      });
     if (answered !== deferred || !step.render) return withCookies(answered);
     await loadPostedQueueCounts(view, selection, binding, requestUrl, gateways);
     return withCookies(await step.render());
@@ -14805,6 +14829,33 @@ async function submitSurfaceRuntimeIntentInContext(
     );
   }
   const notes = pressNotes(result.capabilityResult);
+  // NEXT-STEP-1: a move that also opened one record leads to it.
+  const opens = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operation.operationId)?.opens;
+  if (
+    opens &&
+    !boardOperation &&
+    !notes.notes.length &&
+    !takenOff.length &&
+    submission.idempotencyKey &&
+    pageLook(selection.selected, result.readBack)?.goesToMade(
+      operation.operationId,
+    )
+  ) {
+    const page = await madePageOf(
+      view,
+      gateways,
+      selection.surfaces,
+      binding,
+      requestUrl,
+      {
+        entityId: opens.entityId,
+        recordId: openedRecordKey(submission.idempotencyKey, 'record'),
+      },
+    );
+    if (page) return { html: '', statusCode: 303, location: page.href };
+  }
   const feedback = {
     intent,
     label: operation.label,
@@ -15028,6 +15079,33 @@ export async function mapFragment(
  * page its button stands on. The page says what it was pressed on; which action
  * it is, whether this person may and what is read is the gateway's.
  */
+/** NEXT-STEP-1: the page of a record that a press made, with its name, read
+ * under this person's own right; null where they may not open it. */
+async function madePageOf(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  binding: CompiledSurfaceDataBinding,
+  requestUrl: string,
+  made: { readonly entityId: string; readonly recordId: string },
+  company: string | null = legalEntitySelectionForSurface(
+    binding,
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  )[0] ?? null,
+): Promise<MadePage | null> {
+  const [page] = await openedRecords(
+    view,
+    gateways,
+    surfaces,
+    { entityId: made.entityId },
+    company,
+    [made],
+  );
+  return page?.href && page.title !== null
+    ? { href: page.href, title: page.title }
+    : null;
+}
+
 async function submitStepButton(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -15151,6 +15229,33 @@ async function submitStepButton(
       html: '',
       statusCode: 200,
     });
+  }
+  // NEXT-STEP-1: one record was made and nothing else has to be read here.
+  if (
+    answer.kind === 'done' &&
+    answer.made?.length === 1 &&
+    !answer.once &&
+    !answer.away &&
+    !answer.left?.length &&
+    !answer.stopped &&
+    !answer.goesOn &&
+    !answer.more &&
+    !answer.suggests &&
+    pageLook(selection.selected, null)?.goesToMade(asked.actionId)
+  ) {
+    const [made] = answer.made;
+    const page =
+      made &&
+      (await madePageOf(
+        view,
+        gateways,
+        selection.surfaces,
+        binding,
+        url.href,
+        made,
+        made.company ?? company,
+      ));
+    if (page) return { html: '', statusCode: 303, location: page.href };
   }
   await loadShellMenu(view, gateways);
   const ordinary =
@@ -15300,6 +15405,8 @@ async function pageStepButtons(
     stepButtons: actions,
     contactStaffOrigin,
   }: Pick<SurfaceRuntimeGateways, 'contactStaffOrigin' | 'stepButtons'>,
+  /** NEXT-STEP-1: those the company named for this stage, wherever they stand. */
+  named: readonly string[] = [],
 ): Promise<PopupButton[]> {
   if (
     !actions ||
@@ -15320,13 +15427,18 @@ async function pageStepButtons(
     .filter(
       // Those of a row or a part stand there (`partButtons`), and one for every
       // page stands in its frame.
-      ({ onward, place }) =>
-        !['row', 'part', 'everyPage'].includes(place) &&
+      ({ actionId, onward, place }) =>
+        (!['row', 'part', 'everyPage'].includes(place) ||
+          // One of a row needs its row.
+          (place !== 'row' && named.includes(actionId))) &&
         (!onward || contactStaffOrigin !== undefined),
     )
     .map((button) => ({
       actionId: button.actionId,
       html: stepButton(url, button),
+      ...(['part', 'everyPage'].includes(button.place) && {
+        elsewhere: true as const,
+      }),
     }));
 }
 
@@ -15403,19 +15515,86 @@ async function rowStepButtons(
     : undefined;
 }
 
+/**
+ * NEXT-STEP-1: a button over the ticked rows of a list, pressed from the page of
+ * one record: its form opens with that record ticked. Only where the company
+ * named it as the next step of this stage, and only for whom the list would let
+ * tick this very record.
+ */
+async function listNextButtons(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { selected, surfaces }: SelectedSurface,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: Pick<SurfaceRuntimeGateways, 'tickRun'>,
+): Promise<PopupButton[]> {
+  const chosen = chosenNextButtons(selected, record);
+  const { tickRun } = gateways;
+  if (!chosen?.length || !tickRun || record.archived) return [];
+  const found: PopupButton[] = [];
+  for (const list of surfaces) {
+    if (list.lifecycle !== 'active' || !list.list || !list.popupActions)
+      continue;
+    for (const { revision } of list.popupActions) {
+      if (
+        revision.status !== 'active' ||
+        revision.target.kind !== 'tickedRows' ||
+        !chosen.includes(revision.actionId) ||
+        surfaceSourceEntityId(view, list) !== record.entityId
+      )
+        continue;
+      const action = compiledTickActions(view.engines, list.surfaceId).find(
+        (one) => one.actionId === revision.actionId,
+      );
+      if (
+        !action ||
+        !(
+          await tickRun.own({ view, company: scope, action }, [
+            { ...record, rowId: record.recordId },
+          ])
+        ).has(record.recordId)
+      )
+        continue;
+      const link = buttonLink(
+        {
+          page: surfaceHref(list, undefined, false, {
+            view,
+            legalEntitySelection: scope ? [scope] : [],
+          }),
+          button: revision,
+          ticked: [record.recordId],
+          hiddenFieldIds: [],
+        },
+        {},
+      );
+      if ('href' in link)
+        found.push({
+          actionId: revision.actionId,
+          elsewhere: true,
+          html: `<a class="secondary-action" data-action-id="${escapeHtml(revision.actionId)}" href="${escapeHtml(link.href)}">${escapeHtml(revision.label.text)}</a>`,
+        });
+    }
+  }
+  return found;
+}
+
 async function recordPopupButtons(
   view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
+  selection: SelectedSurface,
   record: SemanticRecordDto,
   url: string,
   scope: string | null,
   gateways: Pick<
     SurfaceRuntimeGateways,
-    'contactStaffOrigin' | 'operationGateway' | 'stepButtons'
+    'contactStaffOrigin' | 'operationGateway' | 'stepButtons' | 'tickRun'
   >,
   composition?: CompositionData,
 ): Promise<PopupButton[]> {
-  if (!surface.popupActions) return [];
+  const surface = selection.selected;
+  const listed = await listNextButtons(view, selection, record, scope, gateways)
+    // The page itself still shows.
+    .catch(() => []);
+  if (!surface.popupActions) return listed;
   const gateway = gateways.operationGateway;
   const offered = await availablePopups(
     view,
@@ -15440,7 +15619,9 @@ async function recordPopupButtons(
           scope,
           record.recordId,
           gateways,
+          chosenNextButtons(surface, record),
         )),
+    ...listed,
   ];
 }
 

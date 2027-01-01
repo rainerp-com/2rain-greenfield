@@ -1367,6 +1367,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                         })),
                       })),
                       buttons: t.page.buttons,
+                      stages: t.page.stages,
+                      listButtons: t.page.listButtons,
                     },
                   }
                 : {}),
@@ -1379,6 +1381,9 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                     currentButtons: t.current.buttons,
                     currentMenus: t.current.menus ?? [],
                   }
+                : {}),
+              ...(t.current?.status === 'active' && t.current.nextSteps
+                ? { currentNextSteps: t.current.nextSteps }
                 : {}),
             }),
           ),

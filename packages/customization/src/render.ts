@@ -23,6 +23,7 @@ import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type {
   ButtonLook,
   ButtonMenu,
+  NextStepChoice,
 } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   pageParts,
@@ -3490,6 +3491,7 @@ export function renderReleaseDiff(input: {
       }[];
       buttons?: ButtonLook[];
       menus?: ButtonMenu[];
+      nextSteps?: NextStepChoice[];
       states?: {
         ruleId: string;
         effect: string;
@@ -7284,12 +7286,26 @@ function pageLookLines(
           one.purpose ? `looks ${one.purpose}` : '',
           one.icon ? `has the picture ${one.icon}` : '',
           one.onForm ? 'is also in the "…" menu of the form' : '',
+          one.goesTo
+            ? 'leads to the record it made, where it made exactly one'
+            : '',
         ]
           .filter(Boolean)
           .join(', '),
       ]),
     ]);
-  return [sizes, buttons].flatMap((of) => {
+  const steps = (look: PageLookLike | undefined) =>
+    new Map(
+      (look?.nextSteps ?? []).map((one): [string, string] => [
+        `the next step at ${named(parts.stages, one.stateId)}`,
+        one.buttons.length
+          ? `is ${one.buttons
+              .map((id) => named([...parts.buttons, ...parts.listButtons], id))
+              .join(', else ')}, whichever a person may press first`
+          : 'is none: the page offers nothing there',
+      ]),
+    );
+  return [sizes, buttons, steps].flatMap((of) => {
     const before = of(was);
     const after = of(now);
     return [
@@ -7314,6 +7330,7 @@ interface PageLookLike {
   }[];
   readonly buttons?: readonly ButtonLook[];
   readonly menus?: readonly ButtonMenu[];
+  readonly nextSteps?: readonly NextStepChoice[];
 }
 /** What one saved view shows, in what order, and which rows it keeps. */
 function savedViewLines(

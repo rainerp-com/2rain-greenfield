@@ -17,6 +17,7 @@ import { draftProofsRead } from './tax-proofs.js';
 import { appUncheckedRead } from './program-app-did.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
+import { madeByPressRead, type MadeByPressGateway } from './made-by-press.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
 import type { StandingYesHost } from './standing-yes.js';
@@ -539,6 +540,7 @@ export interface ComposedApplicationRuntime {
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
   readonly appUnchecked: ReturnType<typeof appUncheckedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
+  readonly madeByPress: MadeByPressGateway;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
   /** LINE-OWED-1, without what bills say of the lines. */
@@ -1096,6 +1098,7 @@ export async function createComposedApplicationRuntime(
       recordOrdered: recordOrderedRead(queryGateway),
       appUnchecked: appUncheckedRead(runtimePool),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      madeByPress: madeByPressRead(runtimePool),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       lineStockPosition: lineStockPositionRead(
         queryGateway,

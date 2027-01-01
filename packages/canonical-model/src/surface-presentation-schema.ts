@@ -24,6 +24,11 @@ export const PRESENTATION_BAR_SURFACE_READER = 278;
  * buttons, and what is hidden, greyed out or coloured when something is true.
  */
 export const PRESENTATION_PAGE_SURFACE_READER = 282;
+/**
+ * NEXT-STEP-1: which button a company says comes next at a stage, and a button
+ * after which a person stands on what it made. Provisional; renumbered at the join.
+ */
+export const PRESENTATION_NEXT_SURFACE_READER = 426;
 export const PRESENTATION_MEMBER_VERSION = 1;
 
 export const PLACEMENT_KINDS = [
@@ -122,6 +127,10 @@ export const PAGE_BUTTONS = ['edit', 'create', 'archive'] as const;
 export const MAX_BUTTON_LOOKS = 24;
 export const MAX_STATE_RULES = 24;
 export const MAX_BUTTON_MENUS = 6;
+/** Stages a page says a next step for: as many as a record type may have. */
+export const MAX_NEXT_STAGES = 12;
+/** The first of these that a person may press now is the next step. */
+export const MAX_NEXT_BUTTONS = 4;
 
 /**
  * The shared CONDITION block is the ADR-0076 kernel unchanged: comparisons,
@@ -348,8 +357,22 @@ export const ButtonLookSchema = z.strictObject({
     .optional(),
   /** It is also in the "…" menu of the record's own edit form. */
   onForm: z.literal(true).optional(),
+  /** Where it made exactly one record, the person stands on that one. */
+  goesTo: z.literal('made').optional(),
 });
 export type ButtonLook = z.infer<typeof ButtonLookSchema>;
+
+/**
+ * NEXT-STEP-1: what comes next while the record stands at a stage: the first of
+ * these buttons that the person may press then. None at all says that there is
+ * no next step. A stage that is not named is worked out by the page itself.
+ */
+export const NextStepSchema = z.strictObject({
+  schemaVersion: version,
+  stateId: id,
+  buttons: z.array(ButtonIdSchema).max(MAX_NEXT_BUTTONS),
+});
+export type NextStepChoice = z.infer<typeof NextStepSchema>;
 
 export const SizingSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -466,6 +489,7 @@ export function surfacePresentationRevisionSchema(
     buttons: z.array(ButtonLookSchema).min(1).max(MAX_BUTTON_LOOKS).optional(),
     menus: z.array(ButtonMenuSchema).min(1).max(MAX_BUTTON_MENUS).optional(),
     states: z.array(stateRule).min(1).max(MAX_STATE_RULES).optional(),
+    nextSteps: z.array(NextStepSchema).min(1).max(MAX_NEXT_STAGES).optional(),
   });
 }
 export type SurfacePresentationRevision = z.infer<

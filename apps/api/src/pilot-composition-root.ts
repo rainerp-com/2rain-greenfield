@@ -11,6 +11,7 @@ import {
 import { readFileSync } from 'node:fs';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
 import type { ReadyRole } from '../../../packages/customization/src/ready-role.js';
+import { madeByPressRead } from '../../../packages/postgres-provider/src/made-by-press.js';
 import {
   raisedFromRead,
   recordInvoicedRead,
@@ -371,6 +372,7 @@ export async function createPilotApplication(options: {
         recordOrdered: recordOrderedRead(queryGateway),
         appUnchecked: appUncheckedRead(pool),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
+        madeByPress: madeByPressRead(pool),
         // SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person.
         journalReversals: journalReversalsRead(pool),
         // BILL-LINES-STAGE-1: said before a move that ends the billing.
