@@ -5,9 +5,13 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
 import { pinnedCatalog } from '../../operations-agent/src/catalog.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   evaluateRegisteredOperationPrecondition,
   type RegisteredOperationDefinition,
@@ -20,12 +24,14 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { logicBlocksUsedOn } from './logic-block-binding.js';
 import { hasLines } from './lines-seen.js';
 import {
+  loadPinnedStorageTarget,
   ModuleRuntimeInterpreterError,
   parseMutationInput,
 } from './module-runtime-interpreter.js';
-import { storageOf } from './release-payload.js';
+import { withTrustedRequestRead } from './request-context.js';
 /** The question carries neither a record list nor a grant. Both the list
  * and the authority are resolved against the caller's pinned release. */
 export interface OlderFill {
@@ -137,12 +143,29 @@ export async function countOlderFill(
     )
       return unavailable;
   }
-  const storage = await storageOf(pool, view);
+  // A calculation can replace a proposed answer. A validation can refuse
+  // one even after its input and both images pass. Leave such edits to
+  // their ordinary writer until the whole decision can be made here.
+  const rules = view.projections.formulaRule;
+  if (
+    rules &&
+    parseFormulaValidationBindings(rules.payload).some(({ rule }) =>
+      rule.boundOperationIds.includes(operationId),
+    )
+  )
+    return unavailable;
+  const context = trustedContextForRequestRuntimeView(view);
+  const storage = await withTrustedRequestRead(pool, context, (client) =>
+    loadPinnedStorageTarget(client, { view, context }, () => undefined),
+  );
+  if (logicBlocksUsedOn(storage.logicBlockDefinition, entityId).length)
+    return unavailable;
   const entity = storage.entities.find((one) => one.entityId === entityId);
   const asks = entity?.asksNew?.filter((one) => one.whenEdited);
   if (
     !entity?.legalEntity ||
     entity.factStorage ||
+    entity.periodLock ||
     entity.confirmedFact ||
     asks?.length !== 1 ||
     asks[0]!.id !== fieldId ||
@@ -265,8 +288,17 @@ export async function countOlderFill(
         record.values,
         { absentUnknown: true },
       );
-      if (check.outcome === 'unsupported') return unavailable;
-      if (check.outcome === 'refused') {
+      const projected = evaluateRegisteredOperationPrecondition(
+        operation.precondition,
+        { ...record.values, [fieldId]: value },
+        { absentUnknown: true },
+      );
+      if (
+        check.outcome === 'unsupported' ||
+        projected.outcome === 'unsupported'
+      )
+        return unavailable;
+      if (check.outcome === 'refused' || projected.outcome === 'refused') {
         locked++;
         continue;
       }

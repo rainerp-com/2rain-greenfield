@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { OlderFill } from '../../packages/postgres-provider/src/older-fill.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
@@ -87,7 +88,8 @@ test(
       );
       assert.equal(await a.archive(gone, 'crates'), 'saved');
       // Cross the gateway's page boundary in every ordering.
-      for (let i = 0; i < 100; i++)
+      const checked = await a.add({ name: 'Checked' }, 'crates');
+      for (let i = 0; i < 99; i++)
         await a.add({ name: 'Other ' + String(i) }, 'crates');
       await a.ship(
         {
@@ -190,6 +192,7 @@ test(
       const free = (await a.world.list(question.queryId)).find(
         (one) =>
           one.recordId !== blank &&
+          one.recordId !== checked &&
           one.recordId !== set &&
           one.recordId !== done,
       )!;
@@ -254,5 +257,56 @@ test(
         }
       }
       assert.deepEqual(await count(), fewer);
+
+      // The input still fits its text field. An additional check runs at
+      // save time, so this proof can no longer promise an eligible count.
+      const node = (value: Record<string, unknown>) => ({
+        schemaVersion: VALIDATION_NODE_VERSION,
+        ...value,
+      });
+      await a.ship(
+        {
+          kind: 'addValidation',
+          rule: node({
+            kind: 'validationRule',
+            ruleId: id('rule', 'crates_seal_size'),
+            targetId: entity('crates'),
+            boundOperationIds: [
+              id('operation', 'crates_create'),
+              question.operationId,
+            ],
+            trigger: node({ kind: 'afterDefaultsOrChangedFields' }),
+            absence: node({ kind: 'validationThreeValued' }),
+            effect: 'refuse',
+            existingRecords: 'grandfather',
+            message: 'A seal has at most three letters.',
+            fieldAnchors: [question.fieldId],
+            predicate: node({
+              kind: 'comparison',
+              operator: 'lessThanOrEqual',
+              left: node({
+                kind: 'field',
+                fieldId: question.fieldId,
+                select: 'textLength',
+              }),
+              right: node({
+                kind: 'literal',
+                scalar: { kind: 'integer', value: '3' },
+              }),
+            }),
+          }),
+        },
+        'a check on the new field',
+      );
+      assert.match(
+        await a.edit(checked, { seal: question.value }, 'crates'),
+        /MODULE_VALIDATION_REFUSED|A seal has at most three letters/u,
+      );
+      assert.deepEqual(
+        await count(),
+        { status: 'unavailable' },
+        'a validation refused the answer that had been counted',
+      );
+      assert.equal(await a.edit(checked, { seal: 'Red' }, 'crates'), 'saved');
     }),
 );

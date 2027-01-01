@@ -24,7 +24,7 @@
       "name": "older-fill-locked",
       "claim": "A record the operation cannot edit is counted separately.",
       "file": "packages/postgres-provider/src/older-fill.ts",
-      "original": "if (check.outcome === 'refused') {",
+      "original": "if (check.outcome === 'refused' || projected.outcome === 'refused') {",
       "replacement": "if (false) {",
       "test": {
         "files": ["test/postgres/older-fill.test.ts"],
@@ -53,6 +53,24 @@
           "file": "test/postgres/older-fill.test.ts",
           "name": "one answer counts only old records the person may edit in this company",
           "expected": "a newer revision reused this review"
+        }
+      ]
+    },
+    {
+      "name": "older-fill-validation",
+      "claim": "An ordinary edit with a bound validation cannot be offered by an input-only count.",
+      "file": "packages/postgres-provider/src/older-fill.ts",
+      "original": "rule.boundOperationIds.includes(operationId),",
+      "replacement": "false,",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a validation refused the answer that had been counted"
         }
       ]
     }
