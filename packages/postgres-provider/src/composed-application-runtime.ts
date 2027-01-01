@@ -127,7 +127,10 @@ import {
   CustomizationLineageError,
   readCustomizationLineage,
 } from './customization-lineage.js';
-import type { UpgradePreparation } from './customization-service.js';
+import type {
+  PostgresCustomizationService,
+  UpgradePreparation,
+} from './customization-service.js';
 import {
   COMPILER_TRANSITION_FACTS_VERSION,
   EXECUTOR_APPLIED_STATE_EVIDENCE_VERSION,
@@ -1246,10 +1249,7 @@ async function clearUnfinishedChecksAtStart(
   context: TrustedRequestContext,
   service:
     | (() => Promise<
-        Pick<
-          import('./customization-service.js').PostgresCustomizationService,
-          'clearUnfinishedChecks'
-        >
+        Pick<PostgresCustomizationService, 'clearUnfinishedChecks'>
       >)
     | undefined,
 ): Promise<void> {
