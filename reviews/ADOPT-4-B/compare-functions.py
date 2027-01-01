@@ -1,5 +1,5 @@
 import json,difflib,sys
-L=lambda n:json.load(open(f'd/{n}.json'))
+L=lambda n:json.load(open(f'{n}.json'))
 def diff(a,b):
     A,B=L(a),L(b); return {f:[l for l in difflib.unified_diff((A.get(f)or'').split('\n'),(B.get(f)or'').split('\n'),lineterm='',n=0) if not l.startswith(('---','+++','@@')) or l.startswith('---acl')] for f in sorted(set(A)|set(B)) if A.get(f)!=B.get(f)}
 for a,b in [('a4_2','a2_4'),('b306_4_2','b306_2_4'),('b307_4_2','b307_2_4')]: print('ORDER',a,b,diff(a,b).keys())
