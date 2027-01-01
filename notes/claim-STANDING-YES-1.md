@@ -1,3 +1,3 @@
-by STANDING-YES-1, 2027-01-01T04:45Z
+by STANDING-YES-1, 2027-01-01T06:00Z
 
-STOPPED on the owner's word, 04:43Z. packet/STANDING-YES-1 at fdabe8f9fb82b9df233af9760650c9788a6a99f8: slices 4 and 5 cured, each needs its second read. packet/STANDING-YES-1-SLICE-3 at 57d9dcd2eb519187423c0f9cc15fd46b07018bd1: the accepted slice 3 alone for BATCH-308, migration 0512, NOT ready yet. What was tested and what was not stands in the Status line of docs/execution/packets/STANDING-YES-1.md on each branch. My asks to the desk (tests, two readers) are taken back; nobody had begun them.
+At work again since 05:57Z (GO-ON-owner-0101). packet/STANDING-YES-1-SLICE-3 at 09f420d7ef9510ba5d392f0d0d490602088ec589: slice 3 alone for BATCH-308, migration 0512, on 307 at 955b5576ec; its tests and the read of its join run, then one line on open-next-batch. packet/STANDING-YES-1 at a433a4578eb43f942b8ff4efed28501bc5ea192a: slices 4 and 5 cured (0513, 0514), in their second read (money, rights). Files: 0512 to 0514, standing-yes*, standing-authority, pay-whole-step and the kernel texts they exchange.
