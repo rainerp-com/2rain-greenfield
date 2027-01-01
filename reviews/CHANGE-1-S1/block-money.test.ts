@@ -70,12 +70,13 @@ test('an amount that a calculation of the company sets, after the calculation en
       const said = await draft({ kind: 'declareLiveChange', of: b });
       console.log('# ending it:', said);
       if (/^[0-9a-f-]{36}$/u.test(said)) {
-        console.log('# what the approver reads:', JSON.stringify((await service.status()).patches.find(({ patchId }) => patchId === said)).slice(0, 1800));
+        console.log('# what the approver reads:', JSON.stringify(await service.reviewChange(said)).slice(0, 900));
         await service.approve(said); await service.activate(said);
         assert.equal(await edit(without, { pieces: '3' }), 'saved');
         console.log('# without it: 3 x 10.00 =', await amount(without), await book(without), await booked(without));
         const late = await add('late');
         console.log('# a new one: 2 x 10.00 =', await amount(late), await book(late), await booked(late));
+        assert.notDeepEqual(await booked(without), ['2000'], 'MUST 1: 3 pieces at 10.00 are booked as 20.00');
       }
     } finally { await opened.close(); await app.close(); }
   }, LINEAGE_INSTALL_VOLUME);
