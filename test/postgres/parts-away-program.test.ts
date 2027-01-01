@@ -193,7 +193,7 @@ for (const away of [false, true])
             name: 'create' | 'update',
             record: string,
             revision: number | null,
-            given: Record<string, unknown>,
+            given?: Record<string, unknown>,
           ) => {
             await app.forgetCalls();
             const held = await app.taken({
@@ -212,27 +212,58 @@ for (const away of [false, true])
                 app.pools.program,
                 await app.contextOf(held),
                 async (client) => {
+                  if (!given) {
+                    const { rows } = await client.query<{ fills: string[] }>(
+                      "SELECT platform.program_act_stand($1)->'fills' AS fills",
+                      [act(name)],
+                    );
+                    assert.ok(rows[0]!.fills.includes(field('weight')));
+                    assert.ok(
+                      !rows[0]!.fills.includes(field('rate')),
+                      'the signed line offered an empty box as a filler',
+                    );
+                    return;
+                  }
                   await client.query(
                     'SELECT platform.program_act_open($1,$2,$3,$4,$5)',
                     [act(name), randomUUID(), live.p, live.r, live.f],
                   );
-                  await client.query(
-                    'SELECT platform.program_act_write($1,$2,$3)',
+                  const { rows } = await client.query<{ done: boolean }>(
+                    'SELECT platform.program_act_write($1,$2,$3) AS done',
                     [record, revision, JSON.stringify(given)],
                   );
+                  assert.equal(rows[0]!.done, true);
+                  // Stop immediately after the write, before the deferred
+                  // history check can supply an unrelated refusal.
+                  throw new Error('direct write reached the row');
                 },
               );
             } finally {
               await app.close(held);
             }
           };
+          await past('create', randomUUID(), null);
+          const withWeight = { [field('weight')]: '1' };
+          const directCreate = (values: Record<string, unknown>) =>
+            past('create', randomUUID(), null, named('Elm', values));
           await assert.rejects(
-            past(
-              'create',
-              randomUUID(),
-              null,
-              named('Elm', { [field('rate')]: '3' }),
-            ),
+            directCreate(withWeight),
+            /direct write reached the row/u,
+          );
+          for (const [values, problem] of [
+            [{ ...withWeight, [field('rate')]: '3' }, 'a box without a filler'],
+            [{ [field('weight')]: '3' }, 'another filler'],
+            [{}, 'an omitted filler'],
+            [{ [field('weight')]: null }, 'a null filler'],
+            [{ ...withWeight, [field('wind')]: GALE }, 'an absent answer'],
+          ] as const)
+            await assert.rejects(
+              directCreate(values),
+              /program\.beyondTheAct/u,
+              `database accepted ${problem}`,
+            );
+          await assert.rejects(
+            past('update', old, 2, { [field('wind')]: GALE }),
             /program\.beyondTheAct/u,
           );
           for (const sent of ['weight', 'rate'])

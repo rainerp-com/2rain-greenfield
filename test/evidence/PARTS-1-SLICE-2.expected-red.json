@@ -74,7 +74,7 @@
     },
     {
       "name": "parts1-app-writes-nothing-of-it",
-      "claim": "On a new record an app writes nothing into a box that is away: the database has only the boxes with a filler on its list, so it refuses even if the program that answers forgets to. (Without it the database takes the row, and only the audit of this test stops it.)",
+      "claim": "In the actual signed program line the only absent fields listed as fillers are those with a value to write.",
       "file": "packages/canonical-model/src/parts-away.ts",
       "original": "      'fill' in box && box.fill && box.entityId === entityId\n",
       "replacement": "      'fieldId' in box && box.entityId === entityId\n",
@@ -86,7 +86,7 @@
         {
           "file": "test/postgres/parts-away-program.test.ts",
           "name": "an app, with the parts away",
-          "expected": "wrote without an audit row"
+          "expected": "the signed line offered an empty box as a filler"
         }
       ]
     },
@@ -141,6 +141,42 @@
           "file": "test/unit/parts-away-wall.test.ts",
           "name": "a form and both rows of an old editor keep every address component for the refusal",
           "expected": "a stale page passed over an address component"
+        }
+      ]
+    },
+    {
+      "name": "parts1-program-fixed-value",
+      "claim": "The database requires the approved filler even when the caller writes the record directly.",
+      "file": "db/migrations/0512_program_parts.sql",
+      "original": "given->(box->>'fieldId') IS DISTINCT FROM box #> '{fill,value}'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "^an app, with the parts away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts away",
+          "expected": "database accepted another filler"
+        }
+      ]
+    },
+    {
+      "name": "parts1-program-keeps-answer-away",
+      "claim": "The database refuses an answer which belongs to an absent part, including on an otherwise writable field.",
+      "file": "db/migrations/0512_program_parts.sql",
+      "original": "answer->>'optionId' = given->>(box->>'fieldId')",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "^an app, with the parts away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts away",
+          "expected": "database accepted an absent answer"
         }
       ]
     }
