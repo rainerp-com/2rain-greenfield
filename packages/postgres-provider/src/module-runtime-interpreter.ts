@@ -15026,16 +15026,18 @@ async function storedIn(
   entity: StorageEntity,
   recordId: string,
   column: string,
+  company: string | undefined,
 ): Promise<unknown> {
+  const values: unknown[] = [recordId];
   const { rows } = await client.query<{ value: unknown }>(
     `SELECT ${quoted(column)} AS value
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
-        AND ${quoted(entity.recordIdentity.column)} = $1`,
-    [recordId],
+        AND ${quoted(entity.recordIdentity.column)} = $1${editCompanyClause(entity, values, company)}`,
+    values,
   );
-  return rows[0]?.value ?? null;
+  return rows.length === 1 ? rows[0]!.value : null;
 }
 
 /**
@@ -15069,7 +15071,13 @@ async function askedWhenEdited(
     if (key === undefined && Object.hasOwn(prior.values, of))
       value = prior.values[of];
     else if (key === undefined) {
-      value = await storedIn(client, entity, input.recordId, physicalName);
+      value = await storedIn(
+        client,
+        entity,
+        input.recordId,
+        physicalName,
+        input.editCompany,
+      );
     }
     if (!holdsNothing(value)) continue;
     const label = `“${isLink ? linkLabel(request.view, entity.entityId, id) : frozenFieldLabel(storage, of)}”`;
@@ -21612,16 +21620,26 @@ async function prepareLinkSet(
     ((!stockPlace && !later) || linkSet.target === null)
   )
     throw linkSetRefusal('required', relation.relationId);
-  // CHANGE-MUST: nor is one that older records may lack, where it has one.
+  // Read this link once, on the locked record in its own company. Use
+  // the same value for a must, the audit and the no-change check.
+  const priorValues: unknown[] = [input.recordId];
+  const previous = (
+    await client.query<{ target: string | null }>(
+      `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS target
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE ${quoted(entity.recordIdentity.column)} = $1${editCompanyClause(entity, priorValues, input.editCompany)}`,
+      priorValues,
+    )
+  ).rows;
+  if (previous.length !== 1)
+    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+  const priorLink = previous[0]!.target;
+  // A link newly required on future records cannot be cleared on an
+  // older one once that record has a value.
   if (
     linkSet.target === null &&
-    entity.asksNew?.some(({ id }) => id === relation.relationId) &&
-    (await storedIn(
-      client,
-      entity,
-      input.recordId,
-      relation.relationColumn.physicalName,
-    )) !== null
+    priorLink !== null &&
+    entity.asksNew?.some(({ id }) => id === relation.relationId)
   )
     throw linkSetRefusal('required', relation.relationId);
   const change = activeLinkChange({
@@ -21675,18 +21693,6 @@ async function prepareLinkSet(
       throw error;
     throw linkSetRefusal('state', relation.relationId);
   }
-  // The prior link value, for the audit row and the "nothing changed" case.
-  const priorValues: unknown[] = [input.recordId];
-  const priorLink = (
-    await client.query<{ target: string | null }>(
-      `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS target
-         FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE ${quoted(entity.recordIdentity.column)} = $1${editCompanyClause(entity, priorValues, input.editCompany)}`,
-      priorValues,
-    )
-  ).rows[0]?.target;
-  if (priorLink === undefined)
-    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   // Step 3 (P3, A5, B4, P7): one failure, one code, subject and message, for
   // an unknown, another company's, an archived or an unreadable target.
   const target = linkSet.target;

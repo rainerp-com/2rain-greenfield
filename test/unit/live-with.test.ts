@@ -6,11 +6,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  changesStandingRule,
+  touchesCompanyRule,
+} from '../../packages/customization/src/live-company-rules.js';
+import { cleaningRule } from '../helpers/company-rule-fixture.js';
 import { liveChangePage } from '../../apps/web/src/customize-live-change.js';
 import { liveChangeShown } from '../../packages/customization/src/live-change-shown.js';
 import { liveChangeWords } from '../../packages/customization/src/live-change-words.js';
 import type { LiveChange } from '../../packages/customization/src/what-stands.js';
-import { customizationTargets } from '../../packages/customization/src/index.js';
+import {
+  CustomizationPatchSchema,
+  customizationTargets,
+} from '../../packages/customization/src/index.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { same } from '../helpers/live-chance.js';
@@ -211,4 +219,31 @@ test('the page of a live change: each part that stands, and its boxes the other 
     [1],
   );
   assert.match(liveChangePage(null), /nothing of it to end/u);
+});
+
+test('an ending cannot take a company rule along or bring it back unnoticed', () => {
+  const { one, note } = zorbles();
+  const recorded = one.chain.at(-1)!.change;
+  const rule = CustomizationPatchSchema.parse(cleaningRule());
+  const later = '88888888-8888-4888-8888-888888888888';
+  const off = '99999999-9999-4999-8999-999999999999';
+  const chain = [recorded, rule];
+  const ids = [note, later];
+  const end: LiveChange = { kind: 'declareLiveChange', of: note };
+  const both: LiveChange = { ...end, with: [{ of: later, member: 0 }] };
+  assert.ok(touchesCompanyRule(rule));
+  assert.equal(changesStandingRule(chain, ids, [], end), false);
+  assert.equal(
+    changesStandingRule(chain, ids, [], both),
+    true,
+    'a companion took off a company rule',
+  );
+  assert.equal(
+    changesStandingRule([...chain, both], [...ids, off], [], {
+      kind: 'declareLiveChange',
+      of: off,
+    }),
+    true,
+    'undoing an ending restored a company rule',
+  );
 });

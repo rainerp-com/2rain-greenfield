@@ -2005,7 +2005,11 @@ export class PostgresMoveApprovalService {
       const missing = await missingBeforeYes(
         client,
         storage,
-        { entityId: entity.entityId, recordId: input.recordId },
+        {
+          entityId: entity.entityId,
+          recordId: input.recordId,
+          company: record.company,
+        },
         target.definition.effect as Parameters<typeof missingBeforeYes>[3],
         input.arguments,
       );

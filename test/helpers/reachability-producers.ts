@@ -498,6 +498,7 @@ export const reachabilityProducers = [
     'test/unit/fixed-once-examples.test.ts',
     'test/unit/standing-acts.test.ts',
     'test/unit/file-text-missed.test.ts',
+    'test/unit/live-with.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',

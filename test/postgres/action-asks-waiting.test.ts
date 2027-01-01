@@ -7,6 +7,7 @@
  * refused. On a record type that is made up here.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -134,7 +135,7 @@ test(
                 expectedRevision: (await world.read(KILN, recordId)).revision,
                 ...(Object.keys(values).length && { arguments: values }),
               },
-              { actor: 'buyer' },
+              { actor: 'buyer', recordCompanyId: COMPANY },
             )
             .then(
               ({ outcome }) => String(outcome),
@@ -233,6 +234,80 @@ test(
             /APPROVAL/u,
             'the yes of before was counted as given',
           );
+          // A direct request must pass the same check as Fire. A supplied
+          // blank cannot fall back to the old answer. Omission is different.
+          const saved = await world.create(KILN, {
+            name: 'Saved',
+            slip: 'Written',
+          });
+          const refused = async (
+            recordId: string,
+            values: Record<string, string>,
+            reason: string,
+          ) => {
+            const answer = await ask(recordId, values).then(
+              () => 'asked',
+              (error: Error & { cause?: Error }) =>
+                `${error.message} ${error.cause?.message ?? ''}`,
+            );
+            assert.match(answer, /“Slip” has to be filled in/u, reason);
+            assert.deepEqual(await open(recordId), []);
+          };
+          for (const slip of ['', '   ', '\u200B', '\u2800'])
+            await refused(
+              saved.recordId,
+              { [f('slip')]: slip },
+              'a blank request borrowed the saved answer',
+            );
+          // Same type and ID, different company. No request may use a
+          // reason entered on the other record.
+          const other = randomUUID();
+          const company = await world.invoke('legal_entity_create', {
+            recordId: other,
+            values: {
+              [`${NS}:field.legal_entity_code`]: 'LATER',
+              [`${NS}:field.legal_entity_name`]: 'Other company',
+              [`${NS}:field.legal_entity_is_default`]: false,
+              [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+            },
+          });
+          assert.equal(company.outcome, 'succeeded');
+          const same = randomUUID();
+          const twin = worldOver(
+            runtime,
+            database,
+            databaseUrl,
+            options.tenantSlug,
+            other,
+          );
+          await twin.create(
+            KILN,
+            { name: 'Elsewhere', slip: 'Other slip' },
+            {},
+            same,
+          );
+          await world.create(KILN, { name: 'Here' }, {}, same);
+          await refused(
+            same,
+            {},
+            'a request borrowed a slip from another company',
+          );
+          const own = randomUUID();
+          await twin.create(KILN, { name: 'Empty elsewhere' }, {}, own);
+          await world.create(
+            KILN,
+            { name: 'Ours', slip: 'Local answer' },
+            {},
+            own,
+          );
+          await ask(own);
+          await sayYes(own);
+          assert.equal(
+            await press(own),
+            'succeeded',
+            'a blank twin blocked a local answer',
+          );
+          assert.equal((await twin.read(KILN, own)).revision, 1);
           // Asked again with it, and done.
           await ask(given, { [f('slip')]: 'S-1' });
           await sayYes(given);

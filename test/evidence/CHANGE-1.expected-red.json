@@ -101,8 +101,8 @@
       "name": "ch1-sent-difference",
       "claim": "What a change does is worked out here and never taken from whoever sends it (silent harm: any right or posting rule, under the title of an ending).",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "    if (patch.difference || patch.leaves)\n",
-      "replacement": "    if (patch.difference && patch.leaves)\n",
+      "original": "    if (patch.difference || patch.leaves || patch.with || patch.names)\n",
+      "replacement": "    if ((patch.difference && patch.leaves) || patch.with || patch.names)\n",
       "test": {
         "files": ["test/postgres/live-change-stands.test.ts"]
       },

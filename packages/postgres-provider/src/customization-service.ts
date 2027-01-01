@@ -40,7 +40,10 @@ import type { DraftedRules } from '../../runtime/src/row-rule-trial.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
-import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
+import {
+  touchesCompanyRule,
+  changesStandingRule,
+} from '../../customization/src/live-company-rules.js';
 import {
   FILE_HANDED_IN_EVENT_TYPE,
   MAIL_RECEIVED_EVENT_TYPE,
@@ -11318,7 +11321,7 @@ export class PostgresCustomizationService {
       code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
       message,
     });
-    if (patch.difference || patch.leaves)
+    if (patch.difference || patch.leaves || patch.with || patch.names)
       return refuse(
         'What a change like this does is worked out here, never sent with it.',
       );
@@ -11404,9 +11407,20 @@ export class PostgresCustomizationService {
         };
       throw error;
     });
-    return 'patch' in made
-      ? { status: 'worked', patch: made.patch }
-      : refuse(made.refused);
+    if (!('patch' in made)) return refuse(made.refused);
+    if (
+      noCompanyRule &&
+      changesStandingRule(
+        chain,
+        patchIds,
+        state.upgrade?.answers ?? [],
+        made.patch,
+      )
+    )
+      return refuse(
+        'A company rule cannot be written or taken off here yet. Ask whoever runs your application.',
+      );
+    return { status: 'worked', patch: made.patch };
   }
 
   /** The live design's changes on a new first-party base, in one compile. */
@@ -12139,11 +12153,6 @@ function memberNamed(outcome: {
         }),
       };
 }
-
-/** COMPANY-RULES-1: a change that writes a company rule or takes one off. */
-const touchesCompanyRule = (patch: CustomizationPatch): boolean =>
-  patch.kind === 'removeCompanyRule' ||
-  (patch.kind === 'saveLogicBlock' && isCompanyRule(patch.block));
 
 function patchDisplayLabel(patch: CustomizationPatch): string | null {
   if (patch.kind === 'addPopupActionRevision') return patch.label.text;

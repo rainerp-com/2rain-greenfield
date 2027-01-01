@@ -81,6 +81,20 @@ test(
         await b.draft(ends(note.patchId)),
         /^That change is not in your live design any more\.$/u,
       );
+      // The names and companions on a stored change are calculated by
+      // the service. A caller cannot silently end a different part with it.
+      const first = (await standing(a))[0]!;
+      for (const extra of [
+        { with: [{ of: first.patchId, member: 0 }] },
+        { with: [{ of: first.patchId, member: 0, instead: look('teal') }] },
+        { names: { of: 'A different change', does: 'ends' } },
+      ]) {
+        assert.match(
+          await a.draft(ends(note.patchId, extra)),
+          /worked out here, never sent with it/u,
+          'a caller supplied a companion change or its name',
+        );
+      }
       const sent = {
         difference: [{ at: ['staffRoles'], now: [] }],
       };

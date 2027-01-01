@@ -1,4 +1,4 @@
-// postgres-suite: postgres-967 (estimate 260 s)
+// postgres-suite: postgres-916 (estimate 260 s)
 /**
  * CHANGE-JOIN-1, slice 4, in a real browser: the five examples of the design,
  * clicked in Customize from the list of changes: a rule ends; a box becomes a
@@ -301,10 +301,22 @@ test(
             await pressed(
               `[data-live-part="${String(endedTotalPatches.length)}"] [data-live-press="end"]`,
             );
-            const { read } = await yes();
+            const { read, patchId } = await yes();
             assert.match(
               read,
-              /books nothing from today\. What it booked stays in the books, and “.+” still turns each of it back\. Nothing that is booked changes\./u,
+              /stops posting new entries today\. Existing entries stay in the books\. You can still use “.+” to reverse an individual entry\./u,
+            );
+            assert.match(
+              read,
+              /You cannot bring this posting rule back by undoing this change/u,
+            );
+            assert.doesNotMatch(read, /You can take this back/u);
+            await open(patchId);
+            await pressed('[data-live-press="end"]');
+            assert.match(await said(), /holds money, stock or a signature/u);
+            assert.equal(
+              await page.locator('[data-customize-result="drafted"]').count(),
+              0,
             );
           });
 

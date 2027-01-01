@@ -29,10 +29,12 @@ export async function refuseUnasked(
   client: Pick<PoolClient, 'query'>,
   entity: {
     readonly physicalTableName: string;
+    readonly legalEntity?: unknown;
     readonly recordIdentity?: { readonly column: string };
     readonly asksNew?: readonly StorageAsked[];
   },
   recordIds: readonly string[],
+  company: string,
 ): Promise<void> {
   const asked = entity.asksNew ?? [];
   if (!asked.length || !recordIds.length) return;
@@ -46,8 +48,9 @@ export async function refuseUnasked(
        FROM north_star_module.${quotedIdentifier(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
-        AND ${quotedIdentifier(entity.recordIdentity?.column ?? 'record_id')} = ANY($1::uuid[])`,
-    [recordIds],
+        AND ${quotedIdentifier(entity.recordIdentity?.column ?? 'record_id')} = ANY($1::uuid[])
+        ${entity.legalEntity ? 'AND legal_entity_id=$2' : ''}`,
+    entity.legalEntity ? [recordIds, company] : [recordIds],
   );
   const first = rows[0]?.lacks[0];
   if (first === undefined) return;

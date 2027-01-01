@@ -141,7 +141,7 @@ export function liveChangeWords(
     const called = (step: unknown) =>
       `“${moves.get(String(step))?.label ?? 'its step'}”`;
     return [
-      `${called(rule.postStepId)} on ${name(String(rule.sourceTypeId))} books nothing from today. What it booked stays in the books, and ${called(rule.reverseStepId)} still turns each of it back. Nothing that is booked changes.`,
+      `${called(rule.postStepId)} on ${name(String(rule.sourceTypeId))} stops posting new entries today. Existing entries stay in the books. You can still use ${called(rule.reverseStepId)} to reverse an individual entry.`,
     ];
   });
   return [
@@ -166,8 +166,10 @@ export function liveChangeWords(
     ...booked,
     ...(goes ? [`With it go: ${goes}. All of it, or nothing.`] : []),
     ...(stays ? [`${capital(stays)} stays, without it.`] : []),
-    does === 'ends'
-      ? 'You can take this back: end this change in the list of changes, and all of it is as it was.'
-      : 'You can end this too, in the list of changes.',
+    booked.length
+      ? 'You cannot bring this posting rule back by undoing this change.'
+      : does === 'ends'
+        ? 'You can take this back by ending this change in the list of changes.'
+        : 'You can end this too, in the list of changes.',
   ];
 }

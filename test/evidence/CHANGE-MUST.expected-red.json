@@ -24,7 +24,7 @@
       "name": "older-may-lack-engine",
       "claim": "An engine that writes its records itself saves none without what a new record is asked for (stock).",
       "file": "packages/postgres-provider/src/record-creation-occurrences.ts",
-      "original": "  if (entity.asksNew?.length) await refuseUnasked(client, entity, recordIds);\n",
+      "original": "  if (entity.asksNew?.length)\n    await refuseUnasked(client, entity, recordIds, company);\n",
       "replacement": "  void refuseUnasked;\n",
       "test": {
         "files": ["test/postgres/older-may-lack-ways.test.ts"],

@@ -6,8 +6,10 @@
  * that no code names.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { COMPANY, NS } from '../agent/agent-world.js';
 import { linkLaterPages, reasonOf } from '../helpers/link-later-world.js';
 import { entity, id, type Json } from '../helpers/record-follows-fixture.js';
 import { field, oneCompany, ZORBLE } from '../helpers/taken-back-world.js';
@@ -40,6 +42,34 @@ test('an older record is asked for its link, and is given it', () =>
       },
       'shelves',
     );
+    // The other company has put a record of this type away before
+    // Shelf is asked for. Reusing its number here must remain possible.
+    const other = randomUUID();
+    const company = await a.world.invoke('legal_entity_create', {
+      recordId: other,
+      values: {
+        [`${NS}:field.legal_entity_code`]: 'LATER',
+        [`${NS}:field.legal_entity_name`]: 'Other company',
+        [`${NS}:field.legal_entity_is_default`]: false,
+        [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+      },
+    });
+    assert.equal(company.outcome, 'succeeded');
+    const same = randomUUID();
+    const elsewhere = await a.world.invoke('custom_zorble_create', {
+      recordId: same,
+      legalEntityId: other,
+      values: { [id('field', 'zorble_name')]: 'Elsewhere' },
+      relations: {},
+    });
+    assert.equal(elsewhere.outcome, 'succeeded');
+    assert.equal(
+      await a.invoke('custom_zorble_archive', {
+        recordId: same,
+        expectedRevision: 1,
+      }),
+      'saved',
+    );
     const old = await a.add({ name: 'Old' });
     const shelf = await a.add({ name: 'Left' }, 'shelf');
     // Alone nobody could choose it, so nobody could edit the record any more.
@@ -50,6 +80,21 @@ test('an older record is asked for its link, and is given it', () =>
     await a.ship(
       { kind: 'changeSet', patches: [LINK, LATER] },
       'a link that may be chosen later and is asked',
+    );
+    assert.equal(
+      await a.invoke('custom_zorble_create', {
+        recordId: same,
+        legalEntityId: COMPANY,
+        values: { [id('field', 'zorble_name')]: 'Here' },
+        relations: { [SHELF]: shelf },
+      }),
+      'saved',
+      'a missing link in another company stopped a new record',
+    );
+    assert.equal(
+      await a.edit(same, { name: 'Still here' }),
+      'saved',
+      'a missing link in another company stopped an edit',
     );
     assert.match(
       await a.edit(old, { name: 'x' }),
@@ -72,6 +117,15 @@ test('an older record is asked for its link, and is given it', () =>
       'changed',
     );
     assert.equal(await a.edit(old, { name: 'y' }), 'saved');
+    const cleared = await pages.change(
+      pages.ask('custom_zorble', 'shelf', same, null),
+    );
+    assert.equal(
+      reasonOf(cleared),
+      'said',
+      'a missing link in another company allowed clearing a required one',
+    );
+    assert.match((cleared as { sentence: string }).sentence, /required/u);
     assert.match(
       await a.draft({ ...LATER, change: 'no' }),
       /cannot be asked of an older record when it is edited/u,

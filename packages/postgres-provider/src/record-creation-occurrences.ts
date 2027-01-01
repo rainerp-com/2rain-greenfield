@@ -29,7 +29,8 @@ export async function recordCreations(
 ): Promise<void> {
   if (recordIds.length === 0) return;
   // Asked of a type that every company shares, too: nothing waits for it.
-  if (entity.asksNew?.length) await refuseUnasked(client, entity, recordIds);
+  if (entity.asksNew?.length)
+    await refuseUnasked(client, entity, recordIds, company);
   if (!entity.legalEntity) return;
   // The function refuses outside a governed write or after the seal, and
   // when a named record is not stored in this company: never a silent 0.

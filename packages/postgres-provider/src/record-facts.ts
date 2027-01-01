@@ -1071,7 +1071,7 @@ const textFact: Answer<'textGiven'> = async ({
 export async function isGiven(
   client: PoolClient,
   storage: Storage,
-  given: { readonly entityId: string; readonly recordId: string },
+  given: Pick<FactSubject, 'entityId' | 'recordId' | 'company'>,
   condition: Extract<CompiledMoveCondition, { kind: 'textGiven' }>,
 ): Promise<boolean> {
   const own = storage.entities.find((e) => e.entityId === given.entityId);
@@ -1086,10 +1086,11 @@ export async function isGiven(
        FROM north_star_module.${q(own.physicalTableName)} s
       WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
         AND s.environment_id = north_star_internal.trusted_environment_id()
-        AND s.${q(own.recordIdentity.column)} = $1`,
-    [given.recordId],
+        AND s.${q(own.recordIdentity.column)} = $1
+        ${own.legalEntity ? `AND s.${q(own.legalEntity.column)}=$2` : ''}`,
+    own.legalEntity ? [given.recordId, given.company] : [given.recordId],
   );
-  const stands = rows[0]?.given ?? null;
+  const stands = rows.length === 1 ? rows[0]!.given : null;
   return condition.value ? stands !== null : showsText(stands);
 }
 
