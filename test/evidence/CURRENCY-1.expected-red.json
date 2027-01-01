@@ -419,6 +419,11 @@
         },
         {
           "file": "test/postgres/currency-settle.test.ts",
+          "name": "one payment on three bills is one entry, and one bill alone comes back",
+          "expected": "the deferred check counted a repeated line in place of a missing one"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
           "name": "income when paid counts what was paid in dollars by itself, and nothing at home twice",
           "expected": "strictly equal"
         }
