@@ -378,7 +378,8 @@ test('another customer with two equal prices: refused, nothing half done', async
   const assigned = s.table('price_list_assignment');
   await s.w.admin.query(
     `INSERT INTO ${assigned.name} (tenant_id, environment_id, record_id, ${assigned.column('party_id')}, ${assigned.link('price_list')})
-     SELECT tenant_id, environment_id, gen_random_uuid(), $1, $2::uuid FROM ${assigned.name} LIMIT 1`,
+     SELECT tenant_id, environment_id, gen_random_uuid(), $1, $2::uuid FROM ${assigned.name}
+      WHERE environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL) LIMIT 1`,
     [second, id],
   );
   const order = await s.order(first);

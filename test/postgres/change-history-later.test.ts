@@ -348,8 +348,13 @@ test('changes told later, of many lines, and across companies', async (t) => {
                  'record_id',gen_random_uuid()))).*
                FROM platform.trust_business_change_documents d, generate_series(1,$2)
               WHERE d.change_document_id=(SELECT change_document_id FROM platform.trust_business_change_documents
-                                           WHERE record_type=$1 LIMIT 1)`,
-            [LINES, OTHER_CHANGES],
+                                           WHERE record_type=$1 AND (tenant_id,environment_id)=($3,$4) LIMIT 1)`,
+            [
+              LINES,
+              OTHER_CHANGES,
+              f.app.runtime.identity.tenantId,
+              f.app.runtime.identity.environmentId,
+            ],
           );
           await busy.query('ANALYZE platform.trust_business_change_documents');
           const { rows: plan } = await busy.query<{ 'QUERY PLAN': string }>(

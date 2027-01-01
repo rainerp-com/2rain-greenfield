@@ -56,18 +56,18 @@ test(
           } finally {
             await w.close();
           }
-          // The probe was asked for the item link, which the check before going
-          // live stored once, and for no other of this app: neither at its
-          // installation nor for the other link.
+          // No link of this app is probed: the check before going live stores its
+          // own in a place of its own (0523), so none stands here to be mistaken.
           const asked = async () =>
             (
               await pool.query<{ n: number }>(
                 "SELECT coalesce(sum(calls),0)::int AS n FROM pg_stat_user_functions WHERE funcname='module_links_unmatched'",
               )
             ).rows[0]!.n;
-          for (let n = 0; n < 50 && (await asked()) === 0; n += 1)
+          // What a closed session counted is there within a moment.
+          for (let n = 0; n < 10 && (await asked()) === 0; n += 1)
             await new Promise((resolve) => setTimeout(resolve, 200));
-          assert.equal(await asked(), 1, 'another link is probed too');
+          assert.equal(await asked(), 0, 'a link is probed without need');
         });
         await t.test('a stored link to nothing is still found', async () => {
           const db = await pool.connect();

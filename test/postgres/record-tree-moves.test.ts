@@ -299,7 +299,9 @@ test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
           const items = `north_star_module."${physicalNameFor('table', item)}"`;
           const { rows } = await pool.query<{ id: string }>(
             `UPDATE ${items} SET archived_at = NULL
-              WHERE record_id IN (SELECT record_id FROM ${items} ORDER BY record_id LIMIT 2)
+              WHERE record_id IN (SELECT record_id FROM ${items}
+                WHERE environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL)
+                ORDER BY record_id LIMIT 2)
               RETURNING record_id::text AS id`,
           );
           assert.equal(rows.length, 2);

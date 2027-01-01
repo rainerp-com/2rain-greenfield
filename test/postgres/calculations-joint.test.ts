@@ -12,8 +12,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { escapeIdentifier } from 'pg';
-
 import * as customization from '../../packages/customization/src/index.js';
 import {
   ensureScope,
@@ -38,17 +36,6 @@ import {
 import { startRuntime } from '../helpers/customization-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
-
-interface StoragePlan {
-  readonly entities: readonly {
-    readonly entityId: string;
-    readonly physicalTableName: string;
-    readonly columns: readonly {
-      readonly canonicalFieldId: string;
-      readonly physicalName: string;
-    }[];
-  }[];
-}
 
 const canonical = (value: unknown) =>
   typeof value === 'string'
@@ -142,42 +129,15 @@ test(
             discounted: of('discounted_total'),
           };
           const u = order.unit;
-          // Release verification wrote the types' fixed base unit and archived
-          // it, and an archived code stays reserved: restore that unit.
-          const { plan } = (
-            await pool.query<{ plan: StoragePlan }>(
-              `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
-                 FROM platform.active_release_pointers p
-                 JOIN platform.tenants tn ON tn.id = p.tenant_id
-                 JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
-                 JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
-                 JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash
-                   AND blob.artifact_kind = 'projectionChunk'
-                WHERE tn.slug = $1
-                  AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
-              [tenantSlug],
-            )
-          ).rows[0]!;
-          const units = plan.entities.find(
-            (entry) => entry.entityId === u.entityId,
-          )!;
-          const code = units.columns.find(
-            (entry) => entry.canonicalFieldId === u.codeId,
-          )!.physicalName;
-          const archived = await pool.query<{
-            record_id: string;
-            revision: string;
-          }>(
-            `SELECT record_id, revision
-               FROM north_star_module.${escapeIdentifier(units.physicalTableName)}
-              WHERE ${escapeIdentifier(code)} = $1
-                AND environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL)`,
-            [ORDER_UNIT],
-          );
-          assert.equal(archived.rowCount, 1);
-          await invoke('custom_measure_restore', {
-            recordId: archived.rows[0]!.record_id,
-            expectedRevision: Number(archived.rows[0]!.revision),
+          // The types' fixed base unit. Release verification tries the types in a
+          // place of its own (0523), so the company has to have the unit itself.
+          await invoke('custom_measure_create', {
+            recordId: randomUUID(),
+            values: {
+              [u.codeId]: ORDER_UNIT,
+              [u.labelId]: ORDER_UNIT,
+              [u.placesId]: '0',
+            },
           });
           const client = () =>
             invoke('custom_joint_client_create', {

@@ -169,21 +169,29 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
         },
       } as never);
       assert.equal(used.outcome, 'succeeded');
-      // As an issue is kept whose type had no rule to book it yet. This design
-      // has one from its first release, so the word is set past the kernel.
-      const db = await w.pool.connect();
-      try {
-        await db.query('BEGIN');
-        await db.query("SET LOCAL session_replication_role='replica'");
-        const { rowCount } = await db.query(
-          "UPDATE platform.open_item_post_dispositions SET not_posted='undeclared' WHERE record_id=$1 AND not_posted='booksNotStarted'",
-          [older.undeclared],
-        );
-        assert.equal(rowCount, 1);
-        await db.query('COMMIT');
-      } finally {
-        db.release();
-      }
+      // As an issue is kept whose type had no rule to book it yet: nobody can make
+      // it void, as a paper that only waited for the books can be since 0521. This
+      // design has a rule from its first release, so the word is set past the kernel.
+      const disposed = async (
+        bills: readonly string[],
+        from: 'booksNotStarted' | 'undeclared',
+        to: 'booksNotStarted' | 'undeclared',
+      ) => {
+        const db = await w.pool.connect();
+        try {
+          await db.query('BEGIN');
+          await db.query("SET LOCAL session_replication_role='replica'");
+          const { rowCount } = await db.query(
+            'UPDATE platform.open_item_post_dispositions SET not_posted=$3 WHERE record_id=ANY($1::uuid[]) AND not_posted=$2',
+            [bills, from, to],
+          );
+          assert.equal(rowCount, bills.length);
+          await db.query('COMMIT');
+        } finally {
+          db.release();
+        }
+      };
+      await disposed([older.undeclared], 'booksNotStarted', 'undeclared');
       await t.test('with no books an older bill is refused as ever', () =>
         w
           .draftBill(lots.wrong, [of('10')])
@@ -192,6 +200,14 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
       await actualReceiptBooks(w.pool, w.scope, undefined, true);
       await w.account('2000', 'payable');
       await w.account('5900', 'expense');
+      await disposed(
+        [
+          ...[older.wrong, older.named, older.pieces, older.both, older.later],
+          older.voidable,
+        ],
+        'booksNotStarted',
+        'undeclared',
+      );
 
       await t.test(
         'the right bill goes on, is told of the older one first, and the history keeps it',
@@ -400,6 +416,12 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
         'an older bill that is paid is told and passed too',
         async () => {
           const right = await w.draftBill(lots.paid, [of('10')]);
+          // Where it can be made void once its payment is off, that is the way.
+          await refusedWith(
+            w.review(right, op.issueBill),
+            /take the payment or credit off it first, then make it void/u,
+          );
+          await disposed([older.paid], 'booksNotStarted', 'undeclared');
           assert.match(
             (await issue(right)).summary,
             /10 EA came in .* for 10 EA\. That bill is in no books, and you cannot make it void\. Make sure the supplier is not paid twice\./u,
@@ -494,18 +516,8 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
         await w.draftBill(lots.voidable, [of('10')]),
         op.issueBill,
       );
-      // As a later packet lets papers of no books be made void.
-      const body = (
-        await w.pool.query<{ body: string }>(
-          "SELECT pg_get_functiondef('north_star_internal.open_item_post_v1(uuid,uuid,text,uuid)'::regprocedure) AS body",
-        )
-      ).rows[0]!.body;
-      const was =
-        "IF prior.not_posted IS DISTINCT FROM 'zeroTotal' THEN RAISE EXCEPTION 'openItemPost.voidBeforeBooks'; END IF;\n      disposition := 'zeroTotal';";
-      assert.equal(body.split(was).length, 2);
-      await w.pool.query(
-        body.replace(was, () => 'disposition := prior.not_posted;'),
-      );
+      // A paper that only waited for the books can be made void (0521).
+      await disposed([older.voidable], 'undeclared', 'booksNotStarted');
 
       await t.test(
         'once the older bill can be made void, the new one is refused and the advice works',
