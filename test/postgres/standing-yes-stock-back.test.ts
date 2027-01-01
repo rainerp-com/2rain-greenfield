@@ -258,7 +258,8 @@ test(
                 );
                 return rows[0]!.said;
               };
-              const { days_back: _, ...today } = PIECES;
+              const today = { ...PIECES };
+              delete today.days_back;
               const page = await signedText(today);
               assert.equal(page.dated, 'Today only.');
               assert.match(String(page.goodToKnow), undo);
@@ -648,7 +649,8 @@ test(
                 "INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary) VALUES ($1,$2,1,'2000-01-01',$3,'00:00')",
                 [w.scope[0], calendar, own],
               );
-              const { days_back: _, ...today } = PIECES;
+              const today = { ...PIECES };
+              delete today.days_back;
               await y.signed(RECEIVE, today);
               const arrived = async (name: string, ago: number) => {
                 const item = await w.item(name);
