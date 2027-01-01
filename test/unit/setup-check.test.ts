@@ -568,7 +568,7 @@ test('M9 a workflow that makes a record: what it puts in is not known, and what 
     ];
   };
   assert.deepEqual(run([`${b!}_create`]), [
-    ['notKnown open workflow'],
+    ['notKnown open workflow', 'notKnown open workflow run'],
     'notKnown',
   ]);
   assert.deepEqual(
@@ -577,7 +577,7 @@ test('M9 a workflow that makes a record: what it puts in is not known, and what 
         (one) => one.permissionId === permission('lantern_create'),
       )!.lifecycle = 'retired';
     }),
-    [['doesNotHold who workflow'], 'doesNotHold'],
+    [['doesNotHold who workflow', 'notKnown open workflow run'], 'doesNotHold'],
   );
 });
 

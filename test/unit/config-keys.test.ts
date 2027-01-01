@@ -29,6 +29,28 @@ import {
   shifts,
 } from '../helpers/config-booking.js';
 import {
+  eachLine,
+  eachLinked,
+  gathered,
+  movedLines,
+  oneOfItsOwn,
+  stamped,
+  undone,
+  whatIsShort,
+} from '../helpers/config-flow.js';
+import { inWords } from '../helpers/config-flow-cure.js';
+import {
+  asksFor,
+  comesTo,
+  COOL,
+  created,
+  isDue,
+  isHot,
+  notes,
+  saved,
+  stoves,
+} from '../helpers/config-flow-runs.js';
+import {
   designOf,
   entity,
   field,
@@ -55,6 +77,7 @@ import {
   splits,
   wages,
 } from '../helpers/config-ledger.js';
+import { flowRelease } from '../helpers/workflow-flow-world.js';
 
 test('the sweep: every key and every answer the schema has is read, asks nothing for a reason, or is said to be not known', (t) => {
   const swept = sweep();
@@ -391,7 +414,7 @@ function everyKey(): Row {
   put('documentGenerations', {
     ...{ operationId: operation('boat_create'), label: 'Bill it' },
     sourceEntityId: entity('boat'),
-    target: { kind: 'collect', documentEntityId: entity('trip') },
+    target: { kind: 'credit', documentEntityId: entity('trip') },
   });
   put(
     'workflows',
@@ -568,6 +591,59 @@ function everyKey(): Row {
  * action's own (`mergedSteps`), and read there. */
 const COPIED = /^\.logicBlocks\.uses\.proposes\.steps\.step\./u;
 
+/** SAY-FLOW: buttons that make records in every way, each list with all that a
+ * list can say. */
+const lamps = (): Row => {
+  const design = structuredClone(
+    designOf([
+      ...[...stamped(), ...eachLine(), ...whatIsShort(), ...oneOfItsOwn()],
+      ...[...eachLinked(true), ...undone(), ...movedLines()],
+      ...gathered(true, {
+        copy: [
+          {
+            from: field('wick_trip_name'),
+            to: field('trip_bills_lines_item'),
+          },
+        ],
+        words: undefined,
+      }),
+    ]),
+  );
+  const list = (one: string) => relation(`lamp_list_${one}`);
+  const plan = rows(design, 'documentGenerations')
+    .map((one) => one.target as Row)
+    .find(({ moreLines }) => moreLines !== undefined)!;
+  const more = rows(plan, 'moreLines')[0]!;
+  const who = rows(more, 'map')[0]!;
+  const answers = () => [{ from: 'one', to: 'other' }];
+  Object.assign(rows(plan.lines, 'map')[0]!, { options: answers() });
+  Object.assign(who, { options: answers() });
+  Object.assign(more, {
+    backLinkRelationId: list('hands_parent'),
+    shortfall: {
+      ...{ neededFieldId: who.from, haveFieldId: who.from },
+      toFieldId: who.to,
+    },
+  });
+  return design;
+};
+
+/** Workflows by every start that is stated. */
+const started = (): Row => {
+  const design = flowRelease(stoves()).authored;
+  return {
+    ...design,
+    workflows: [
+      ...[
+        ...[created, comesTo('cold'), isDue, isHot],
+        // A date with its time tells its unit too.
+        { ...isDue, fieldContract: { logicalType: 'dateTime' } },
+      ].map((trigger, at) => saved(notes(`note-${String(at)}`, trigger, true))),
+      saved(asksFor('cool-it', COOL, { read: true })),
+    ],
+  };
+};
+
 test('what is read is named, and what is named as read is read', () => {
   const tree = namedKeys();
   const read = new Set<unknown>();
@@ -577,6 +653,9 @@ test('what is read is named, and what is named as read is read', () => {
     // SAY-LEDGER: rules that book, one that ended, and a journal that repeats.
     ...[ledgerDesign(wages(), splits(), ended()), repeating()],
     designOf([...oilPapers(), ...oilCredits()]),
+    ...[lamps(), started()],
+    designOf(gathered()),
+    designOf(inWords('link')),
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),

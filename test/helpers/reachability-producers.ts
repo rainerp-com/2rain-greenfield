@@ -422,6 +422,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-answers-again.test.ts',
     'test/unit/prepared-credit-words.test.ts',
     'test/unit/config-later.test.ts',
+    'test/unit/config-flow.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -496,6 +497,7 @@ export const reachabilityProducers = [
     'test/unit/config-ledger-guards.test.ts',
     'test/unit/config-clock.test.ts',
     'test/unit/config-booking.test.ts',
+    'test/unit/config-flow-cure.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
