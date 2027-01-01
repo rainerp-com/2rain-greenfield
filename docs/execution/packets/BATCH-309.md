@@ -1,6 +1,6 @@
 # BATCH-309 — count each delivery once and keep approvals with the right company
 
-Status: BUILT. The join is awaiting the full run and final independent verdict.
+Status: BUILT. Independent acceptance at c79c1f2302. The final repairs and full run follow.
 CI tier: pull request
 
 This branch carries BATCH-308 at f9fe040764. See BATCH-308.md for 0512 and its four pieces.
@@ -65,7 +65,10 @@ Bills and lines retain their type throughout the review, locked write and histor
 The joined review preserves price, sales tax and older bill warnings together.
 
 The record checker finished on cf93d82f63. Its older reports are unrelated to billing.
+A missing record and one outside the signed company give the same refusal.
 The approval tests also place the same bill ID in two different companies.
+The next-step form keeps its saved values in a stable order. A list action
+shown beside one record keeps its own guide anchor, the ninth in the shell.
 The shared lists and database snapshot are regenerated on the join. The two
 new assistant fingerprints reflect workflow wishes in its schema and words.
 Targets, prompt and the release comparison are unchanged. The checks for the

@@ -2724,11 +2724,7 @@ function likelyNext(
   const on = open.flatMap((command) => {
     if (command.stateGuard) return [{ id: command.operationId, far: 0 }];
     const { transition } = command;
-    if (
-      !transition ||
-      !visibleTransition(context, command) ||
-      transition.ends
-    )
+    if (!transition || !visibleTransition(context, command) || transition.ends)
       return [];
     const by =
       stages.indexOf(transition.toStateId) -
