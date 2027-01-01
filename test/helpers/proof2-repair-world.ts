@@ -20,6 +20,10 @@ const as = (actor: DemoActor) => ({
 });
 const SHARED = ['party', 'party_role', 'item', 'location', 'legal_entity'];
 const NOW = '(SELECT instant FROM public.proof_clock)';
+/** The instant its books stand at: a paper of today is dated by it. The day of
+ * the machine is another one when a test goes on past the company's midnight. */
+let stands: number | null = null;
+export const booksNow = () => stands ?? Date.now();
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 
 async function openRepairWorld(
@@ -48,7 +52,10 @@ async function openRepairWorld(
   await pool.query(
     'CREATE TABLE public.proof_clock(instant timestamptz NOT NULL)',
   );
-  await pool.query('INSERT INTO public.proof_clock VALUES (now())');
+  stands = Date.now();
+  await pool.query('INSERT INTO public.proof_clock VALUES ($1)', [
+    new Date(stands),
+  ]);
   await pool.query('GRANT SELECT ON public.proof_clock TO PUBLIC');
   const { rows: timed } = await pool.query<{ sql: string }>(
     `SELECT pg_get_functiondef(p.oid) AS sql
