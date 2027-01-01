@@ -404,6 +404,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This is in the books already. Nothing was posted again.',
   'ledger.oneEntryPerTransaction':
     'This does two things that each make a journal entry, and the books take them only one at a time. Do them one after the other with their own buttons.',
+  'ledger.nameCurrency':
+    'That account does not take every currency this would be said for. Say it for the one currency it takes. Nothing was changed.',
+  'ledger.nameSplits':
+    'Another account of this kind still has papers that are not settled. Say that one is used, or settle its papers first. Nothing was changed.',
   'ledger.roleMisfit':
     'An account chosen for this posting is not of the kind it needs. Ask your bookkeeper to choose another account for it.',
   'ledger.unmappedRole':
@@ -501,7 +505,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'postingRule.recordPosted':
     'This record is posted. Take its reverse step before you change it.',
   'postingRule.worthChanged':
-    'What this is worth in the currency of the books changed since you read it, so nothing was booked. Open it again and read the new figure.',
+    'What this step books changed since you read it, so nothing was booked. Open it again and read the new figures.',
   'postingRule.worthUnread':
     'This step books an amount in another currency, and nobody read its rate yet. Open the record, press the step there and read it first. Nothing was booked.',
   'postingRule.roleUnmapped':
@@ -510,6 +514,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'More than one active account fits a part of this posting. Ask your bookkeeper to say which one is used.',
   'postingRule.roleSetAside':
     'The only account for a part of this posting is set aside for amounts between your own companies. Ask your bookkeeper to say which one is used.',
+
+  'postingRule.namedOff':
+    'The account that is used for a part of this posting is switched off. Ask your bookkeeper to switch it on again or to say another.',
+  'postingRule.still':
+    'This step books by a rule that has never booked, and nobody has switched it on yet. Whoever may change that rule can do it in Customize. Nothing was booked.',
+  'postingRule.beforeSwitchedOn':
+    'This record is dated before the day on which the rule of this step was switched on. It never books an earlier day. Nothing was booked.',
 
   // ---- Invoices, bills, payments and credits --------------------------------
   'listFile.again':

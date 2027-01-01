@@ -211,6 +211,8 @@ import type {
   PostingRuleDeclaration,
 } from '@north-star/canonical-model';
 import {
+  POSTING_RULE_SWITCHES_ON_SENTENCE,
+  postingRuleAccountsSentence,
   postingRuleLegRows,
   postingRuleSentence,
 } from '@north-star/canonical-model';
@@ -1743,6 +1745,10 @@ export function renderReleaseDiff(input: {
       ),
     );
     lines.push(
+      ...(rule.switchedOn === 'later' && prior?.switchedOn !== 'later'
+        ? [POSTING_RULE_SWITCHES_ON_SENTENCE]
+        : []),
+      postingRuleAccountsSentence(),
       `${prior ? 'Replaces the posting rule of' : 'Posts'} ${type} to the books on “${transitionLabel(rule.postStepId)}”, dated by “${fieldLabel(to, rule.dateFieldId)}”:`,
       ...legs.rows.map((row) => `  ${row.side} ${row.role}: ${row.amount}`),
       rule.reverseStepId

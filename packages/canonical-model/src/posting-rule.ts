@@ -5,6 +5,7 @@ import type {
   PostingRuleDeclaration,
   PostingRuleLeg,
 } from './posting-rule-schema.js';
+import { buttonNamed } from './button-words.js';
 import { minorText } from './money-text.js';
 
 /**
@@ -622,6 +623,8 @@ export interface PostingRuleCatalogEntry {
   readonly version: number;
   readonly sourceTypeId: string;
   readonly retired: boolean;
+  /** Left out: a rule of before RULE-ACCOUNT-1, which is still. */
+  readonly switchedOn?: 'made' | 'later';
   readonly stateFieldId: string;
   readonly post: PostingRuleCatalogStep;
   readonly reverse: PostingRuleCatalogStep | null;
@@ -685,6 +688,7 @@ export function postingRuleCatalog(
         version: rule.version,
         sourceTypeId: rule.sourceTypeId,
         retired: rule.retired === true,
+        ...(rule.switchedOn && { switchedOn: rule.switchedOn }),
         stateFieldId: machine?.stateField.fieldId ?? '',
         post: stepOf(rule.sourceTypeId, rule.postStepId) ?? {
           transitionId: rule.postStepId,
@@ -776,6 +780,8 @@ export interface PostingBooks {
   /** Every account by its own kind: where none is named, the only one in use
    * stands for it, and two are never chosen between. */
   readonly accounts?: readonly AccountDesignation[];
+  /** The day a rule of before was switched on, by rule. */
+  readonly rulesSince?: Readonly<Record<string, string>>;
 }
 
 export interface PostingEntryLine {
@@ -952,6 +958,12 @@ export function postingRuleLines(
   const minor = books.minorUnits[document.currency];
   if (minor === undefined) refuse('unknownCurrency');
   const resolve = (roleId: string) => {
+    // RULE-ACCOUNT-1: a rule of before books nothing until somebody switches it
+    // on, and then nothing of an earlier day.
+    const since =
+      rule.switchedOn === 'later' ? books.rulesSince?.[rule.ruleId] : '';
+    if (!rule.switchedOn || since === undefined) refuse('still');
+    if (document.date < since!) refuse('beforeSwitchedOn');
     const its = (d: AccountDesignation) =>
       d.companyId === document.companyId && d.roleId === roleId;
     const named = books.designations.filter(its);
@@ -1328,3 +1340,13 @@ export function postingRuleSentence(
       : `${rule.reverseStep} writes the exact opposite.`
   }`;
 }
+
+/** RULE-ACCOUNT-1: where each line of a rule goes, said to whoever makes or approves it. */
+export const postingRuleAccountsSentence = (): string =>
+  `Each line goes to the account that somebody named for its role with ${buttonNamed('nameAccount')}, or else to the only one in use. With two in use and none named the step is refused, and nothing is booked.`;
+/** Of a rule that stood in a design before that, on its own page. */
+export const POSTING_RULE_STILL_QUESTION =
+  'This rule has never booked. Switch it on?';
+/** What the yes to it means, for who gives it and for who approves it. */
+export const POSTING_RULE_SWITCHES_ON_SENTENCE =
+  'Until now this rule has never booked. It starts on the day this change goes live: it books records dated that day or later. It never books a record with an earlier date; the step of such a record stays refused.';

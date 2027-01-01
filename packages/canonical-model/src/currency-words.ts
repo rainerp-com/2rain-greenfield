@@ -140,6 +140,41 @@ export const worthWords = (
 ): string =>
   `${currency} ${told.amount} at ${told.rate} of ${told.day}: ${told.currency} ${told.worth}.`;
 
+/** RULE-ACCOUNT-1: what a step of a posting rule books, as the books tell it: one line
+ * for each account and side, in the order of the entry. */
+export interface RuleBooks {
+  readonly paper: string;
+  /** The day of the entry. */
+  readonly bookedOn: string;
+  /** In the money of the books. */
+  readonly home: boolean;
+  readonly lines: readonly {
+    readonly side: 'D' | 'C';
+    /** Its number and name. */
+    readonly account: string;
+    readonly amount: string;
+  }[];
+}
+const NO_AMOUNT = 'You may not see the amount.';
+/** The sentence before the yes, with its figures and as who may not see them reads it. */
+export const ruleBooksWords = (told: RuleBooks): readonly [string, string] => {
+  const on = `This step books on ${day(told.bookedOn)}`;
+  const side = (one: RuleBooks['lines'][number]) =>
+    `${one.account} (${one.side === 'D' ? 'debit' : 'credit'})`;
+  return [
+    `${on}: ${told.lines.map((one) => `${told.paper} ${one.amount} to ${side(one)}`).join(', ')}.`,
+    `${on} to ${told.lines.map(side).join(', ')}. ${NO_AMOUNT}`,
+  ];
+};
+/** Whether who read this sentence was not shown its amounts. */
+export const withoutAmount = (seen: string): boolean =>
+  seen.endsWith(NO_AMOUNT);
+/** Said where a press in the money of the books books otherwise than was read. */
+export const booksOtherwise = (now: string): string =>
+  `What this step books changed since you read it, so nothing was booked. It is now: ${now} Look again.`;
+/** Two days of a refusal, in words. */
+export const dayInWords = day;
+
 /** What the yes to a step of a posting rule was given to: the sentence that was read, word for
  * word. It travels with the confirmed input; the writer compares it with what was booked. */
 export const RULE_WORTH_SEEN = 'ruleWorthSeen';

@@ -139,6 +139,7 @@ export function postingRuleCustomized(extra: readonly unknown[] = []): {
 /** The forfeiture rule as the owner (or the drafter) states it in Customize. */
 export const forfeitMember = {
   kind: 'addPostingRule',
+  switchedOn: true,
   schemaVersion: 'v6',
   entity: DEPOSIT,
   postStep: step('deposit_forfeit'),
@@ -270,6 +271,7 @@ export const progressPatches = [
 
 export const orderMember = {
   kind: 'addPostingRule',
+  switchedOn: true,
   schemaVersion: 'v6',
   entity: ORDER,
   lineRelation: ORDER_LINES_PARENT,
@@ -298,6 +300,7 @@ export const orderMember = {
 /** The cost transfer: each line to expense, their sum out of prepaid expense. */
 export const transferMember = {
   kind: 'addPostingRule',
+  switchedOn: true,
   schemaVersion: 'v6',
   entity: TRANSFER,
   lineRelation: TRANSFER_LINES_PARENT,
@@ -454,6 +457,7 @@ export const mirrorGuardPatches = [
   },
   {
     kind: 'addPostingRule',
+    switchedOn: true,
     schemaVersion: 'v6',
     entity: CASH_SALE,
     postStep: step('cash_sale_post'),
@@ -479,6 +483,7 @@ export const mirrorGuardPatches = [
   },
   {
     kind: 'addPostingRule',
+    switchedOn: true,
     schemaVersion: 'v6',
     entity: ASSET_BUY,
     postStep: step('asset_purchase_approve'),
@@ -504,6 +509,7 @@ export const mirrorGuardPatches = [
   },
   {
     kind: 'addPostingRule',
+    switchedOn: true,
     schemaVersion: 'v6',
     entity: ASSET_SALE,
     postStep: step('asset_sale_approve'),
@@ -626,6 +632,7 @@ export const endedTotalPatches = [
 export const endedTotalRule = (totalFieldId: string = jobTicket('total')) => [
   {
     kind: 'addPostingRule',
+    switchedOn: true,
     schemaVersion: 'v6',
     entity: JOB_TICKET,
     postStep: step('job_ticket_post'),

@@ -111,7 +111,7 @@ test(
             const toll = await c.toll('40');
             assert.match(
               await c.step(toll),
-              /inactive/u,
+              /Account 6010 No 6010 is the one that is used for “Costs”, and it is switched off\. .*“Say which account is used \(account map\)”.* Nothing was booked/u,
               'the rule took the account that nobody said',
             );
             assert.equal(await c.stage(toll), 'open');

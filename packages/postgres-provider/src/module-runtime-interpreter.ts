@@ -4980,8 +4980,8 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
-  /** CURRENCY-1: what a posting rule books at home on this step, by itself, for the
-   * input of the yes; null in home money. */
+  /** CURRENCY-1, RULE-ACCOUNT-1: what a posting rule books on this step, by itself, for
+   * the input of the yes. */
   previewRuleWorth(
     request: Parameters<
       NonNullable<SemanticOperationExecutor['previewRuleWorth']>
@@ -4996,6 +4996,7 @@ export class PostgresModuleRuntimeInterpreter
         request.recordId,
         request.amount,
         await this.#asAnswered(client, request, null, request.answers),
+        request.abroad,
       ),
     );
   }

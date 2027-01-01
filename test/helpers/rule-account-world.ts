@@ -124,7 +124,7 @@ export function ruleAccountWorld(w: MonthlyBooksWorld) {
           },
         }),
       /** A record that nobody booked yet. */
-      async toll(amount: string, currency = 'CAD', type = TOLL) {
+      async toll(amount: string, currency = 'CAD', type = TOLL, day = DAY) {
         const recordId = randomUUID();
         const own = (local: string) => `${NS}:field.${type}_${local}`;
         await done(`${type}_create`, {
@@ -134,13 +134,13 @@ export function ruleAccountWorld(w: MonthlyBooksWorld) {
           values: {
             [own('name')]: 'Lock seven',
             [own('currency')]: currency,
-            [own('bought_on')]: DAY,
+            [own('bought_on')]: day,
             [own('amount')]: amount,
           },
         });
         return recordId;
       },
-      /** What the page of a step reads out before its yes: null in home money. */
+      /** What the page of a step reads out before its yes. */
       reads: (id: string, does: 'book' | 'turn_back' = 'book', type = TOLL) =>
         w.app.runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -153,8 +153,15 @@ export function ruleAccountWorld(w: MonthlyBooksWorld) {
             ),
         ),
       /** The step that its rule books on, or the one that takes it back. */
-      async step(id: string, does: 'book' | 'turn_back' = 'book', type = TOLL) {
-        const worth = await this.reads(id, does, type);
+      async step(
+        id: string,
+        does: 'book' | 'turn_back' = 'book',
+        type = TOLL,
+        /** What was read a while ago; left out, it is read now. */
+        read?: string | null,
+      ) {
+        const worth =
+          read === undefined ? await this.reads(id, does, type) : read;
         return press(`${type}_action_${does}`, {
           recordId: id,
           expectedRevision: await revisionOf(type, id),

@@ -143,17 +143,35 @@ test(
           async () => {
             const c = await opened('OFF', [EXPENSE, OWED]);
             const toll = await c.toll('40');
-            assert.equal(await c.reads(toll), null);
+            const read = await c.reads(toll);
+            assert.equal(
+              read,
+              'This step books on 10 June 2026: CAD 40.00 to 6000 No 6000 (debit), CAD 40.00 to 2300 No 2300 (credit).',
+            );
             await c.switched(...EXPENSE, 'no');
             assert.match(
-              await c.step(toll),
+              await c.step(toll, 'book', undefined, read),
               /no active account for “Costs” that takes CAD/u,
               'the account of another company was found',
             );
             assert.equal(await c.stage(toll), 'open');
             assert.equal(await c.entries(), 0);
+            // Nor on another account than was read, though there is one to book on.
+            await c.account('6010', 'expense');
+            const other = await c.step(toll, 'book', undefined, read);
+            assert.match(
+              other,
+              /changed since you read it, so nothing was booked\. It is now: .*6010 No 6010 \(debit\)/u,
+              'it was booked on an account that nobody read',
+            );
+            assert.equal(await c.stage(toll), 'open');
+            assert.equal(await c.entries(), 0);
+            await c.switched('6010', 'expense', 'no');
             await c.switched(...EXPENSE, 'yes');
-            assert.equal(await c.step(toll), 'succeeded');
+            assert.equal(
+              await c.step(toll, 'book', undefined, read),
+              'succeeded',
+            );
           },
         );
 

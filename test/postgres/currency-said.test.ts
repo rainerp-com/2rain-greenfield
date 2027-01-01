@@ -171,6 +171,7 @@ const hold = (label: string, asks: readonly string[], more: Json[] = []) => {
     ...more,
     {
       kind: 'addPostingRule',
+      switchedOn: true,
       schemaVersion: 'v6',
       entity: id('entity', ''),
       postStep: id('transition', '_keep'),

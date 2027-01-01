@@ -73,6 +73,7 @@ export const takingsRule = (authored: Json): Json => {
       .transitionId;
   return {
     kind: 'addPostingRule',
+    switchedOn: true,
     schemaVersion: 'v6',
     entity,
     postStep: step('Bank it'),
