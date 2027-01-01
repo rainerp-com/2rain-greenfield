@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "HELD-WORTH-COMPANY-1",
+  "entries": [
+    {
+      "name": "held-worth-draft",
+      "claim": "A draft may only name the record in its own company.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "AND ${companyOf(hold)}=$4",
+      "replacement": "AND $4::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"],
+        "namePattern": "a deposit and what the work is worth"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit above what the job is worth is refused, with what is still possible",
+          "expected": "a draft in another company was found"
+        }
+      ]
+    },
+    {
+      "name": "held-worth-price",
+      "claim": "A job and the lines giving its price belong to one company.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "AND h.${companyOf(source)}=$4 AND l.${companyOf(line)}=$4",
+      "replacement": "AND h.${companyOf(source)}=$4",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"],
+        "namePattern": "a deposit and what the work is worth"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit above what the job is worth is refused, with what is still possible",
+          "expected": "another company supplied the price"
+        }
+      ]
+    },
+    {
+      "name": "held-worth-held",
+      "claim": "An active hold of a second company is never added to the total.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "          AND ${companyOf(entity)}=$7",
+      "replacement": "          AND $7::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"],
+        "namePattern": "a deposit and what the work is worth"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit above what the job is worth is refused, with what is still possible",
+          "expected": "another company supplied the deposit"
+        }
+      ]
+    },
+    {
+      "name": "held-worth-paid",
+      "claim": "A payment applied to a bill elsewhere cannot consume the price here.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "AND a.${companyOf(funding)}=$5",
+      "replacement": "AND $5::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"],
+        "namePattern": "a deposit and what the work is worth"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit that was used on a bill of the job still counts",
+          "expected": "a payment in another company was counted"
+        }
+      ]
+    },
+    {
+      "name": "held-worth-type",
+      "claim": "The amount waived belongs to the priced source of the exact type.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "one.entityId === entity && one.id === source",
+      "replacement": "entity.length > 0 && one.id === source",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"],
+        "namePattern": "a deposit and what the work is worth"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a waived extra keeps its own price when two kinds of line have the same ID",
+          "expected": "a different type supplied the amount waived"
+        }
+      ]
+    },
+    {
+      "name": "held-worth-void",
+      "claim": "A waived amount needs the decision on this bill in this company.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "          CROSS JOIN LATERAL platform.open_item_voids_of(b.entity,ARRAY[$3::uuid],ARRAY[s.item_id]) v\n          WHERE NOT v.bill_again AND v.undone_on IS NULL",
+      "replacement": "          WHERE $3::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"],
+        "namePattern": "a deposit and what the work is worth"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a waived extra keeps its own price when two kinds of line have the same ID",
+          "expected": "a waiver in another company reduced the price"
+        }
+      ]
+    }
+  ]
+}
