@@ -49,6 +49,8 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   addRecordType: {
     [WITH_IT]:
       'key fields type required unique options code fieldLabel pricedLines quantityLabel companyOwnership companyAccessIndex kind:fixed kind:stored',
+    // LIST-LOOK-1: the word for one of them, on its button and its form.
+    [SHOWN]: 'one',
   },
   addField: {
     [WITH_IT]:

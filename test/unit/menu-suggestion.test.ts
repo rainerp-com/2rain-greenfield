@@ -21,7 +21,7 @@ for (const [trade, starter, expected] of [
     DISTRIBUTION_STARTER,
     {
       Sales: ['Sales orders', 'Customer invoices', 'Credit notes'],
-      Purchasing: ['Purchase orders', 'Goods receipts', 'Supplier bills'],
+      Buying: ['Purchase orders', 'Goods receipts', 'Supplier bills'],
       Payments: ['Customer payments', 'Customer refunds', 'Supplier payments'],
       off: ['Customer payment uses', 'Supplier payment uses', 'Refund uses'],
     },
@@ -31,7 +31,7 @@ for (const [trade, starter, expected] of [
     REPAIR_SHOP,
     {
       Sales: ['Repairs', 'Counter invoices'],
-      Purchasing: ['Parts orders', 'Parts received', 'Parts bills'],
+      Buying: ['Parts orders', 'Parts received', 'Parts bills'],
       Payments: ['Counter payments', 'Parts payments'],
       off: ['Counter payment uses', 'Parts payment uses'],
     },
@@ -48,7 +48,7 @@ for (const [trade, starter, expected] of [
     const names = Object.fromEntries(
       menu.groups.map((one) => [one.label, labels(one.entries)]),
     );
-    for (const group of ['Sales', 'Purchasing', 'Payments'] as const) {
+    for (const group of ['Sales', 'Buying', 'Payments'] as const) {
       const missing = expected[group].filter(
         (name) => !names[group]?.includes(name),
       );
@@ -56,7 +56,7 @@ for (const [trade, starter, expected] of [
     }
     // What comes first in the work comes first in the group.
     assert.equal(names.Sales![0], expected.Sales[0]);
-    assert.equal(names.Purchasing![0], expected.Purchasing[0]);
+    assert.equal(names.Buying![0], expected.Buying[0]);
     // What only stands under another record has no link.
     const off = labels(menu.noLink);
     for (const name of expected.off) assert.ok(off.includes(name), name);
