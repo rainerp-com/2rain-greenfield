@@ -28,6 +28,7 @@ import { storageOf } from './charge-so-far.js';
 import { calendarOfMoment, daySpans } from './day-spans.js';
 import { ledgerDimensionColumns } from './ledger-capability-executor.js';
 import { LineStockStorage } from './line-stock-guard.js';
+import { quoteFulfillmentIdentifier } from './fulfillment.js';
 import { queryOf } from './line-stock-position-read.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { companyAccountHorizon } from './open-item-detail.js';
@@ -64,7 +65,7 @@ type TurnBack =
       readonly digest: string | null;
     });
 
-/** Of one day more are not looked at: the first ones are named. */
+/** Up to this many posted journals can be compared. Never choose from a partial list. */
 const MOST_ALIKE = 50;
 const entry = (one: number) => `Journal entry ${String(one)}`;
 const refused = (reason: string, sentence?: string): StepRefused => ({
@@ -271,10 +272,20 @@ export function turnBackEngine(options: {
     const { documentPosting: binding } = found as unknown as {
       readonly documentPosting: {
         readonly roles: { readonly date: string; readonly memo: string };
+        readonly state: { readonly field: string; readonly to: string };
       };
     };
     const storage = new LineStockStorage(await storageOf(options.pool, view));
     const header = storage.entity(thing.entityId!);
+    // A draft on the same day cannot be turned back. Filter by the
+    // declared terminal posting state before taking the bounded list,
+    // even when the owner has given the state field a different name.
+    const derived = header.derivedStateFields.find(
+      ({ fieldId }) => fieldId === binding.state.field,
+    );
+    const stateColumn = derived
+      ? quoteFulfillmentIdentifier(derived.physicalName)
+      : storage.column(header, binding.state.field);
     // Posted that day, whatever day it is dated: the history of the type says it.
     const { days, posted } = await withTrustedRequestRead(
       options.pool,
@@ -337,12 +348,22 @@ export function turnBackEngine(options: {
           WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
             AND x.environment_id = north_star_internal.trusted_environment_id()
             AND x.${storage.company(header)} = $1::uuid AND x.${storage.archived(header)} IS NULL
+            AND x.${stateColumn} = $5
             AND (x.${storage.column(header, binding.roles.date)}::date = ANY ($2::date[])
               OR x.${storage.id(header)}::text = ANY ($4::text[]))
-          ORDER BY x.${storage.id(header)} = $3::uuid DESC, 1 LIMIT ${String(MOST_ALIKE)}`,
-        [thing.company, days, thing.recordId, posted.map(({ id }) => id)],
+          ORDER BY x.${storage.id(header)} = $3::uuid DESC, 1 LIMIT ${String(MOST_ALIKE + 1)}`,
+        [
+          thing.company,
+          days,
+          thing.recordId,
+          posted.map(({ id }) => id),
+          binding.state.to,
+        ],
       ),
     );
+    // An older or scheduled reversal may still be among these. The
+    // review of each entry below remains the final authority.
+    if (rows.length > MOST_ALIKE) return 'tooMany' as const;
     const others: StepAlike[] = [];
     for (const { id, memo } of rows) {
       const one = await read(view, { ...thing, recordId: id }, null);

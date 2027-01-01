@@ -100,7 +100,7 @@ export interface AssistantActs {
     thing: StepThing,
     /** Whether their words name this day. */
     means: (day: string) => boolean,
-  ): Promise<readonly StepAlike[]>;
+  ): Promise<readonly StepAlike[] | 'tooMany'>;
   /** The yes: read again, compared with `digest`, and done once for `key`. */
   run(
     view: RequestRuntimeView,

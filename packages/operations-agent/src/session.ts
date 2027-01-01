@@ -7343,6 +7343,10 @@ export class OperationsAgentSession {
         saysDay(words, day, today),
       ),
     );
+    if (alike === 'tooMany')
+      throw new ToolInputError(
+        `${where}: more records match that day than can be checked together. Open the exact record and use its own button. Nothing was planned.`,
+      );
     const meant = mayMean(this.#requestWords, alike);
     const which = [name, ...alike.map(({ recordId }) => recordId).sort()].join(
       ' ',

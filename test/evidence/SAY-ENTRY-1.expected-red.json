@@ -393,6 +393,23 @@
           "expected": "planId"
         }
       ]
+    },
+    {
+      "name": "se1-posted-before-limit",
+      "claim": "Unposted drafts do not crowd the other posted journal out of the choice.",
+      "file": "packages/postgres-provider/src/journal-turn-back.ts",
+      "original": "AND x.${stateColumn} = $5",
+      "replacement": "AND $5::text IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/say-entry-limits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-limits.test.ts",
+          "name": "fifty drafts on the same day cannot hide a second posted journal",
+          "expected": "drafts hid a posted journal"
+        }
+      ]
     }
   ]
 }

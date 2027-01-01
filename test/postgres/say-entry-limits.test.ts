@@ -318,13 +318,16 @@ test(
                 .at(-1)!
                 .steps.map(({ effect }) => /worked out by the/u.test(effect));
             };
-            const by = await w.journal(firstOf(0), '777', FUEL);
+            // Keep this pile of unreadied drafts off the day of the later
+            // posting test, including on the first day of a month.
+            const seenOn = firstOf(-6);
+            const by = await w.journal(seenOn, '777', FUEL);
             a.session.noteRequest('Cover from the bank');
-            const [own] = await a.does(head({ date: firstOf(0), memo: '777' }));
+            const [own] = await a.does(head({ date: seenOn, memo: '777' }));
             for (let at = 0; at < 50; at += 1)
               await a.look(
                 DRAFT,
-                await w.journal(firstOf(0), `Seen ${String(at)}`, FUEL),
+                await w.journal(seenOn, `Seen ${String(at)}`, FUEL),
               );
             assert.ok(
               !a.session
@@ -401,6 +404,56 @@ test(
             next.session.noteRequest('Take back the one from today');
             const said = await next.refused(act('turnBack', now));
             assert.match(said, /“Rent office”/u);
+          },
+        );
+
+        await t.test(
+          'fifty drafts on the same day cannot hide a second posted journal',
+          async () => {
+            const day = dayBefore(firstOf(-5));
+            const one = await journal('Tools paid', day);
+            const two = await journal('Freight paid', day);
+            // Keep the declarations and the dates identical. Only the two
+            // posted entries can be turned back, whatever their ID order.
+            const waiting: string[] = [];
+            for (let at = 0; at < 50; at += 1)
+              waiting.push(await w.journal(day, `Waiting ${String(at)}`, FUEL));
+            const a = assistantOf(w);
+            for (const id of [one, two]) await a.look(DRAFT, id);
+            a.session.noteRequest(`Take back the one from ${day}`);
+            const count = await made();
+            const answer = await a.refused(act('turnBack', one));
+            assert.match(
+              answer,
+              /fit 2 records/u,
+              'drafts hid a posted journal',
+            );
+            assert.match(answer, /“Tools paid”/u);
+            assert.match(answer, /“Freight paid”/u);
+            assert.equal(await made(), count);
+            // With 51 actual postings a partial list is unsafe too. Use the
+            // same drafts and real Post so only their state has changed.
+            for (const recordId of waiting.slice(0, 49)) {
+              await g.done('bookkeeping_draft_ready', {
+                recordId,
+                expectedRevision: 1,
+              });
+              await g.done('bookkeeping_draft_post', {
+                recordId,
+                expectedRevision: 2,
+              });
+            }
+            const many = assistantOf(w);
+            await many.look(DRAFT, one);
+            many.session.noteRequest(`Take back the one from ${day}`);
+            const before = await made();
+            assert.match(
+              await many.refused(act('turnBack', one)),
+              /more records match that day than can be checked together/u,
+              'a partial list was offered',
+            );
+            assert.equal(many.cards.length, 0);
+            assert.equal(await made(), before);
           },
         );
 
