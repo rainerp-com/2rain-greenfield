@@ -290,6 +290,21 @@ one commit, give all but the first `-f program=false`.
 Use a branch that contains the build job. Check the run for both the named files and the build.
 With `-f day=2027-01-02T12:00Z` the runner's clock, and the database with it, stands at that moment when each file starts (NEW-YEAR-1).
 
+## Checking a join before a pull request
+
+Push the commit to a branch with the join check and dispatch from that branch.
+
+```bash
+gh workflow run evidence.yml --ref <your-branch> -f mode=join -f ref=<full-sha>
+```
+
+The 21 parallel jobs share one resolved commit. Check the SHA in their names.
+They run all 11 unit parts, compile timing, upgrade replays, walkthroughs, both
+architecture suites, compiler, integration, agent, contracts and preflight.
+Preflight includes type checking. The test jobs build where CI does. For named
+files at the same commit, `-f program=false` avoids another build and type check.
+These jobs leave pull request checks and required evidence unchanged.
+
 ## PostgreSQL shard time budget (CI-9)
 
 Each `test/postgres` file's first line names its suite and its estimated CI time

@@ -113,6 +113,8 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     dispatched,
     dispatched,
     dispatched,
+    dispatched,
+    dispatched,
   ]);
   assert.equal(
     checkouts.length,
@@ -131,6 +133,8 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     'select-files',
     'program',
     'files',
+    'select-join',
+    'join',
   ]);
   // Beside named files the program is built and its types are checked.
   const program = workflowJob(workflow, 'program');
@@ -183,6 +187,8 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
       'DAY',
       'if',
       'DAY',
+      'if',
+      'REQUESTED_REF',
     ],
   );
   // Artifacts and citations name the commit read back from Git.
@@ -302,9 +308,95 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
   );
 });
 
+test('mode=join runs the fixed suites in parallel on one resolved commit', () => {
+  const workflow = readFileSync(workflowPath, 'utf8');
+  const select = workflowJob(workflow, 'select-join');
+  const suites = workflowJob(workflow, 'join');
+  assert.ok(
+    workflow.includes(
+      'options: [controls, snapshots, files, join]\n        default: controls',
+    ),
+  );
+  assert.ok(
+    select.includes(
+      "    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'join'\n",
+    ),
+  );
+  assert.ok(select.includes('head_sha: ${{ steps.resolve.outputs.head_sha }}'));
+  assert.ok(
+    select.includes(
+      'run: echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"',
+    ),
+  );
+  assert.ok(suites.includes('    needs: select-join\n'));
+  assert.doesNotMatch(suites, /^ {4}if:/mu);
+  assert.ok(
+    suites.includes('ref: ${{ github.sha }}\n          fetch-depth: 0'),
+  );
+  for (const job of [select, suites])
+    assert.ok(job.includes('persist-credentials: false'));
+  assert.deepEqual(inputUseLines(suites), []);
+
+  const fixed = [
+    ...Array.from({ length: 11 }, (_, i) => `test:unit:core:${String(i + 1)}`),
+    'test:unit:compile-perf',
+    'test:unit:upgrade',
+    'test:unit:walkthroughs',
+    'test:architecture',
+    'test:architecture:long',
+    'test:compiler',
+    'test:integration',
+    'test:agent',
+    'test:contracts',
+    'preflight',
+  ];
+  const scripts = (
+    JSON.parse(readFileSync('package.json', 'utf8')) as {
+      scripts: Record<string, string>;
+    }
+  ).scripts;
+  for (const name of fixed) assert.ok(Object.hasOwn(scripts, name), name);
+  assert.deepEqual(
+    suites
+      .slice(suites.indexOf('    strategy:'), suites.indexOf('    steps:'))
+      .trimEnd()
+      .split('\n'),
+    [
+      '    strategy:',
+      '      fail-fast: false',
+      '      matrix:',
+      '        suite:',
+      ...fixed.map((name) => `          - ${name}`),
+    ],
+    'only the fixed suite names can reach pnpm',
+  );
+  for (const required of [
+    'node-version-file: .node-version',
+    'run: corepack enable',
+    'run: bash scripts/ci-install.sh',
+    "if: ${{ !startsWith(matrix.suite, 'test:architecture') && matrix.suite != 'preflight' }}\n        run: corepack pnpm build",
+    "if: matrix.suite != 'preflight'\n        run: node --import tsx test/helpers/begin-reachability-run.ts",
+    "if: matrix.suite == 'test:integration'",
+    'sudo apparmor_parser -r /etc/apparmor.d/erp-code-room',
+    'sudo apt-get install -y --no-install-recommends tesseract-ocr=',
+    'SUITE: ${{ matrix.suite }}\n        run: corepack pnpm "$SUITE"',
+    "if: matrix.suite == 'preflight'",
+    "PREFLIGHT_CONCURRENCY: '1'",
+    'run: corepack pnpm preflight',
+    'git diff --exit-code',
+    'test -z "$(git status --porcelain --untracked-files=all)"',
+  ])
+    assert.ok(suites.includes(required), required);
+});
+
 test('a dispatch refuses a different commit before checkout in every mode', () => {
   const workflow = readFileSync(workflowPath, 'utf8');
-  for (const name of ['select-controls', 'select-files', 'snapshot-dispatch']) {
+  for (const name of [
+    'select-controls',
+    'select-files',
+    'snapshot-dispatch',
+    'select-join',
+  ]) {
     const job = workflowJob(workflow, name);
     const checkout = job.indexOf('uses: actions/checkout@');
     const verify = job.indexOf('- name: Verify the selected commit');
