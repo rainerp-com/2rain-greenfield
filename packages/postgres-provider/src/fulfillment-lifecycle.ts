@@ -1,3 +1,4 @@
+import { absentColumns, requireAllowedChange } from './absent-row.js';
 import { columnOf } from './record-table.js';
 import { exactText } from './exact-quantity.js';
 import { randomUUID } from 'node:crypto';
@@ -497,6 +498,14 @@ async function reserve(
     'reservation_state',
     'active',
   );
+  requireAllowedChange(
+    absentColumns(
+      binding.target,
+      request.view.projections.operation.payload,
+      binding.reservation.entityId,
+    ),
+    [[q(fulfillmentColumn(binding.reservation, 'reservation_state')), after]],
+  );
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.reservation)}
         SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
@@ -618,6 +627,20 @@ async function release(
     binding.reservation,
     'reservation_state',
     'released',
+  );
+  requireAllowedChange(
+    absentColumns(
+      binding.target,
+      request.view.projections.operation.payload,
+      binding.reservation.entityId,
+    ),
+    [
+      [q(fulfillmentColumn(binding.reservation, 'reservation_state')), after],
+      [
+        q(fulfillmentColumn(binding.reservation, 'reservation_reason')),
+        letGo?.allowed ? letGo.reason : reason,
+      ],
+    ],
   );
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.reservation)}
@@ -803,6 +826,19 @@ async function changeOrder(
         ],
       );
       if (!live.has(state)) continue;
+      requireAllowedChange(
+        absentColumns(
+          binding.target,
+          request.view.projections.operation.payload,
+          binding.reservation.entityId,
+        ),
+        [
+          [
+            q(fulfillmentColumn(binding.reservation, 'reservation_state')),
+            released,
+          ],
+        ],
+      );
       const changed = await client.query(
         `UPDATE ${fulfillmentTable(binding.reservation)}
             SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
@@ -880,6 +916,14 @@ async function changeOrder(
     recordId: prepared.recordId,
     legalEntityId: prepared.legalEntityId,
   });
+  requireAllowedChange(
+    absentColumns(
+      binding.target,
+      request.view.projections.operation.payload,
+      binding.order.entityId,
+    ),
+    [[q(stateColumn), after]],
+  );
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.order)} SET ${q(stateColumn)}=$5,revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2

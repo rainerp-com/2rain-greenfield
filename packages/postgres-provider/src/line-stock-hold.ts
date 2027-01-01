@@ -751,7 +751,10 @@ async function releaseHold(
   hold: LiveHold,
   reason: string,
 ): Promise<void> {
-  const problem = cols.absent.changeProblem([[cols.reason, reason]]);
+  const problem = cols.absent.changeProblem([
+    [cols.reason, reason],
+    [cols.state, cols.released],
+  ]);
   if (problem) throw problem;
   const updated = await client.query<{ company: string }>(
     `UPDATE ${cols.table}
@@ -1268,7 +1271,10 @@ export async function releaseLineStockHoldsOf(
 ): Promise<FreedStock[]> {
   const cols = holdWriteColumns(target, catalog);
   if (!cols) return [];
-  const problem = cols.absent.changeProblem([[cols.reason, reason]]);
+  const problem = cols.absent.changeProblem([
+    [cols.reason, reason],
+    [cols.state, cols.released],
+  ]);
   if (problem) {
     const holds = await liveHolds(client, cols, scope, company, hostId);
     if (holds.some((hold) => hold.state === cols.active)) throw problem;

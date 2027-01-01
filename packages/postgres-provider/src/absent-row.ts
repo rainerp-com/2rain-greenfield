@@ -41,6 +41,16 @@ export interface AbsentColumns {
   changeProblem(cells: Cells<unknown>): ModuleRuntimeInterpreterError | null;
 }
 
+// A direct UPDATE must account for every assignment. It cannot silently
+// drop a column as the ordinary editor can.
+export function requireAllowedChange(
+  absent: AbsentColumns,
+  cells: Cells<unknown>,
+): void {
+  const problem = absent.changeProblem(cells);
+  if (problem) throw problem;
+}
+
 interface CreateOperation {
   readonly effect?: {
     readonly kind?: unknown;

@@ -1,5 +1,9 @@
 import { toldShort } from '../../runtime/src/asked-short.js';
-import { absentColumns, type AbsentColumns } from './absent-row.js';
+import {
+  absentColumns,
+  requireAllowedChange,
+  type AbsentColumns,
+} from './absent-row.js';
 import { saysItWaits, settlePress } from './ready-before.js';
 import { isRuntimeLogin, worksAsRuntimeLogin } from './runtime-logins.js';
 import { currencySentence } from '../../canonical-model/src/currency-words.js';
@@ -979,7 +983,7 @@ interface TrackingBinding {
 interface PostingStorageBinding {
   /** PARTS-1: what the slip beside a document and its lines are held to, when
    * they are written and again when what was written is proved. */
-  absent: (entity: EntityBinding) => AbsentColumns;
+  absent: (entity: Pick<EntityBinding, 'entityId'>) => AbsentColumns;
   receipt: ReceiptBinding | null;
   fulfillment: FulfillmentBinding | null;
   /** HOLDS-HOME-1: the holds, whether or not the release has shipments. */
@@ -3476,6 +3480,19 @@ export class PostgresInventoryPostingService {
         );
         if (isReceiptPosting(posting)) {
           const b = this.#binding.receipt!;
+          const posted = receiptOption(
+            b.receipt,
+            'goods_receipt_state',
+            'posted',
+          );
+          requireAllowedChange(this.#binding.absent(b.receipt), [
+            [
+              quoteReceiptIdentifier(
+                receiptColumn(b.receipt, 'goods_receipt_state'),
+              ),
+              posted,
+            ],
+          ]);
           const updated = await client.query(
             `UPDATE ${receiptTable(b.receipt)} SET ${quoteReceiptIdentifier(receiptColumn(b.receipt, 'goods_receipt_state'))}=$5,revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${quoteReceiptIdentifier(b.receipt.legalEntity!.column)}=$3 AND record_id=$4 AND revision=$6`,
             [
@@ -3483,7 +3500,7 @@ export class PostgresInventoryPostingService {
               context.environmentId,
               parsed.legalEntityId,
               parsed.sourceId,
-              receiptOption(b.receipt, 'goods_receipt_state', 'posted'),
+              posted,
               parsed.sourceRevision,
             ],
           );
@@ -4662,7 +4679,7 @@ function resolvePostingStorage(
     holds: stockHoldBinding(target),
     movementPostingRoleByOption,
     postingRoles,
-    absent: ({ entityId }: EntityBinding) =>
+    absent: ({ entityId }: Pick<EntityBinding, 'entityId'>) =>
       absentColumns(target, releaseOperations, entityId),
     item,
     itemBaseUnitColumn: requiredField(item, 'item_base_unit').name,
@@ -8691,6 +8708,14 @@ async function writeShipmentConsequences(
     'shipment_state',
     'posted',
   );
+  requireAllowedChange(binding.absent(fulfillment.shipment), [
+    [
+      quoteFulfillmentIdentifier(
+        fulfillmentColumn(fulfillment.shipment, 'shipment_state'),
+      ),
+      posted,
+    ],
+  ]);
   const changed = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(fulfillment.shipment)}
         SET ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipment, 'shipment_state'))}=$5,
@@ -8810,6 +8835,13 @@ async function writeShipmentConsequences(
     };
   });
   if (changes.length) {
+    requireAllowedChange(
+      binding.absent(fulfillment.reservation),
+      changes.map(
+        ({ state }) =>
+          [quoteFulfillmentIdentifier(stateColumn), state] as const,
+      ),
+    );
     const updated = await client.query(
       `UPDATE ${fulfillmentTable(fulfillment.reservation)}
           SET ${quoteFulfillmentIdentifier(stateColumn)}=$5::jsonb->>record_id::text,
@@ -10238,6 +10270,16 @@ async function writeCompanionLineIdentities(
   // revision advances with it. Round 2 found the relation being written
   // while the revision stood still, which makes the mutation invisible to
   // any later operation holding a pre-posting expected revision.
+  requireAllowedChange(
+    binding.absent(binding.stockCountLine),
+    command.lines.map(
+      (line) =>
+        [
+          quoted(binding.stockCountLineRelationToTransactionLineColumn),
+          line.transactionLineId,
+        ] as const,
+    ),
+  );
   const updated = revisions(
     (
       await client.query<{ id: string; revision: number }>(
@@ -11667,6 +11709,18 @@ async function transitionStockCountToPosted(
   // evidence digest in the WHERE clause is computed from the pre-statement
   // snapshot -- it still measures the reviewed row, not the row this statement
   // is producing.
+  requireAllowedChange(binding.absent(binding.stockCount), [
+    [quoted(binding.counts.state), binding.counts.posted],
+    [quoted(binding.stockCountRecordedAtColumn), recordedAt],
+    [
+      quoted(binding.stockCountActorColumn),
+      actorEnvelope.actor.executionPrincipal.principalId,
+    ],
+    [
+      quoted(binding.stockCountRelationToTransactionColumn),
+      command.transactionId,
+    ],
+  ]);
   const result = await client.query<{ revision: number }>(
     `UPDATE ${table(binding, binding.stockCount)}
         SET ${quoted(binding.counts.state)} = $5,
@@ -11953,6 +12007,9 @@ async function transitionTransactionToPosted(
     binding.transaction,
     'inventory_transaction_source_id',
   ).name;
+  requireAllowedChange(binding.absent(binding.transaction), [
+    [quoted(binding.transactionStateColumn), binding.transactionPostedState],
+  ]);
   const result = await client.query(
     `UPDATE ${table(binding, binding.transaction)}
         SET ${quoted(binding.transactionStateColumn)} = $4,

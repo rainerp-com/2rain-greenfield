@@ -648,15 +648,15 @@ test('whoever writes over a stored record stands on a list of its own', () => {
   const WRITES: Readonly<Record<string, readonly [number, string]>> = {
     'billed-line-removal.ts': [1, STATE],
     'document-stock.ts': [1, STATE],
-    'fulfillment-lifecycle.ts': [4, STATE],
+    'fulfillment-lifecycle.ts': [4, CHANGED],
     'fulfillment-projections.ts': [1, STATE],
-    'inventory-posting-service.ts': [6, STATE],
+    'inventory-posting-service.ts': [6, CHANGED],
     'line-stock-draft.ts': [1, STATE],
     'line-stock-hold.ts': [5, CHANGED],
-    'line-stock-owed.ts': [1, OWN],
+    'line-stock-owed.ts': [1, CHANGED],
     'module-storage-materializer.ts': [2, OWN],
     'open-item-capability-executor.ts': [3, HELD],
-    'purchasing-order-lifecycle.ts': [2, OWN],
+    'purchasing-order-lifecycle.ts': [2, CHANGED],
     'received-quantity-projection.ts': [1, STATE],
     'set-parts.ts': [1, STATE],
     'settlement-capability-executor.ts': [1, HELD],
@@ -671,7 +671,11 @@ test('whoever writes over a stored record stands on a list of its own', () => {
     if (WRITES[name]?.[1] === HELD) assert.match(text, /\.edit\(/u, name);
     if (WRITES[name]?.[1] === CHANGED)
       assert.equal(
-        [...text.matchAll(/\.absent\.changeProblem\(/gu)].length,
+        [
+          ...text.matchAll(
+            /(?:\.absent\.changeProblem|\brequireAllowedChange)\(/gu,
+          ),
+        ].length,
         count,
         name,
       );

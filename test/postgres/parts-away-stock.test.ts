@@ -415,3 +415,55 @@ test(
     );
   },
 );
+
+test(
+  'a hold cannot enter an absent state when its order line goes',
+  { timeout: 600_000 },
+  async () => {
+    const design = changed(
+      withoutFollowing(),
+      followChange(JOB, { held: true, putBack: false, help: false }),
+    );
+    const away = without(
+      design,
+      kitePart('Letting go', {
+        choices: () => [
+          {
+            fieldId: `${NS}field.reservation_state`,
+            optionId: `${NS}option.reservation_state_released`,
+          },
+        ],
+      }),
+    );
+    await withEphemeralPostgres(
+      'parts-away-release',
+      async ({ connection, pool }) => {
+        const w = await linesFollowWorld(
+          away,
+          'parts-away-release',
+          connection,
+          pool,
+        );
+        try {
+          const job = w.of(JOB);
+          const item = await w.item('RELEASE');
+          await w.shelve(item, '10');
+          const order = await job.open('Hose', [[item, '8']]);
+          const line = order.lines[0]!;
+          assert.equal(await w.heldFor(line), 8);
+          assert.match(
+            await refusal(job.remove(line)),
+            /“released” belongs to “Letting go”/u,
+            'a hold entered an absent state',
+          );
+          assert.equal(await job.needs(line), 8);
+          assert.equal(await w.heldFor(line), 8);
+          assert.deepEqual(await w.shelf(item), { here: 10, held: 8, free: 2 });
+        } finally {
+          await w.runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

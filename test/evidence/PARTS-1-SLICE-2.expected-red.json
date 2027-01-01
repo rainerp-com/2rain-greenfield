@@ -3,6 +3,24 @@
   "packet": "PARTS-1-SLICE-2",
   "entries": [
     {
+      "name": "parts1-no-absent-hold-state",
+      "claim": "A release cannot write a state which is away, even when its reason is available.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "    [cols.state, cols.released],\n  ]);\n  if (problem) throw problem;\n  const updated = await client.query<{ company: string }>(",
+      "replacement": "  ]);\n  if (problem) throw problem;\n  const updated = await client.query<{ company: string }>(",
+      "test": {
+        "files": ["test/postgres/parts-away-stock.test.ts"],
+        "namePattern": "a hold cannot enter an absent state when its order line goes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-stock.test.ts",
+          "name": "a hold cannot enter an absent state when its order line goes",
+          "expected": "a hold entered an absent state"
+        }
+      ]
+    },
+    {
       "name": "parts1-no-lower-hidden-hold",
       "claim": "An edit to an order line cannot reduce a stored hold whose quantity is absent, or free the rest of its stock.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
