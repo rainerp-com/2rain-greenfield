@@ -190,29 +190,55 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
           const second = await came('4');
           // Two receipts in separate transactions can use the same ID for
           // lines of different types. Plant that pair in the test database.
-          const client = await w.pool.connect();
-          try {
-            await client.query('BEGIN');
-            await client.query("SET LOCAL session_replication_role='replica'");
-            const changed = await client.query(
-              `UPDATE platform.inventory_movement_facts
-              SET source_line_entity_id='made.here:entity.second_lines', source_line_id=$1
-              WHERE source_line_id=$2 AND company_id=$3`,
-              [first.lines[0], second.lines[0], COMPANY],
-            );
-            assert.equal(changed.rowCount, 1);
-            await client.query('COMMIT');
-          } finally {
-            client.release();
-          }
-          const wrong = await w.draftBill(first, [TEN]);
-          await assert.rejects(
-            w.review(wrong, op.issueBill),
-            /only 6 EA of it is left to bill/u,
-            'BILL-TWICE-1: six units borrowed the other four',
+          const {
+            rows: [saved],
+          } = await w.pool.query<{
+            movement_id: string;
+            source_line_entity_id: string;
+            source_line_id: string;
+          }>(
+            `SELECT movement_id, source_line_entity_id, source_line_id
+               FROM platform.inventory_movement_facts
+              WHERE source_line_id=$1 AND company_id=$2`,
+            [second.lines[0], COMPANY],
           );
-          assert.equal(await stateOf(wrong), 'draft');
-          await issue(await w.draftBill(first, [of('6')]));
+          assert.ok(saved);
+          const relink = async (type: string, line: string) => {
+            const client = await w.pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SET LOCAL session_replication_role='replica'",
+              );
+              const changed = await client.query(
+                `UPDATE platform.inventory_movement_facts
+                   SET source_line_entity_id=$1, source_line_id=$2
+                 WHERE movement_id=$3 AND company_id=$4`,
+                [type, line, saved.movement_id, COMPANY],
+              );
+              assert.equal(changed.rowCount, 1);
+              await client.query('COMMIT');
+            } catch (error) {
+              await client.query('ROLLBACK');
+              throw error;
+            } finally {
+              client.release();
+            }
+          };
+          await relink('made.here:entity.second_lines', first.lines[0]!);
+          try {
+            const wrong = await w.draftBill(first, [TEN]);
+            await assert.rejects(
+              w.review(wrong, op.issueBill),
+              /only 6 EA of it is left to bill/u,
+              'BILL-TWICE-1: six units borrowed the other four',
+            );
+            assert.equal(await stateOf(wrong), 'draft');
+            await issue(await w.draftBill(first, [of('6')]));
+          } finally {
+            // Future receipts check the entire history against its source.
+            await relink(saved.source_line_entity_id, saved.source_line_id);
+          }
         },
       );
 

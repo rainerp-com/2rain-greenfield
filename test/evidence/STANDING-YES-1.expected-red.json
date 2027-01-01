@@ -505,6 +505,40 @@
       ]
     },
     {
+      "name": "sy1-use-the-signed-payment",
+      "claim": "The money used on the bill must be the payment this proposal made. Matching totals alone do not identify it.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "IS DISTINCT FROM p.made_id THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
+      "replacement": "IS NULL THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-pays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-pays.test.ts",
+          "name": "a supplier’s bill is booked as paid by itself, whole and once, up to what was signed",
+          "expected": "the application used another payment"
+        }
+      ]
+    },
+    {
+      "name": "sy1-only-the-signing-company",
+      "claim": "The signed company owns each row read for a payment. The record ID can be the same in another company.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "AND %I=$4 AND %I IS NULL FOR NO KEY UPDATE",
+      "replacement": "AND (%I=$4 OR $4 IS NOT NULL) AND %I IS NULL FOR NO KEY UPDATE",
+      "test": {
+        "files": ["test/postgres/standing-yes-pays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-pays.test.ts",
+          "name": "a supplier’s bill is booked as paid by itself, whole and once, up to what was signed",
+          "expected": "the application belonged to another company"
+        }
+      ]
+    },
+    {
       "name": "sy1-payment-settles-the-bill",
       "claim": "A payment under the signed limit must clear the bill. Using the whole payment on the named bill can still leave part of the bill unpaid.",
       "file": "db/migrations/0519_standing_yes_books.sql",

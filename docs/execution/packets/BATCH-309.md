@@ -28,7 +28,8 @@ person still needs every right to make and post the correction.
 from an app grants nothing. If opened later, a program with prior approval could
 spend up to the signed limit on a party it chooses, including on drafts it creates.
 The owner must decide separately on these powers. A payment covering a whole
-bill must leave no balance on that bill.
+bill must leave no balance on that bill. Both links and every amount come from the
+company that signed. The pilot keeps these powers closed.
 
 ## Pieces and independent reads
 
@@ -53,7 +54,7 @@ The following numbers are final in this join. The original piece numbers can ove
 - 0517 adds three questions for the existing page login. stock_line_out with a type and line IDs counts only that company's movements of that type. open_item_outside_books finds old bills and checks permission to void. open_item_void_tried always rolls back and refuses an ID shared by two companies.
 - 0518 stores what an app asks for under the company's connection. The program login calls program_wishes_say and the revised program_asks. The page login reads standing_yes_askers. The module login checks standing_wishes_open.
 - 0519 adds written_xact to ledger_entries and standing_ask to both ledger_approval_grants and open_item_approval_grants. Two forms of ledger_attest_approval and open_item_attest_approval accept the request for the existing approval issuer. Triggers check it belongs to this use.
-- Seven internal helpers in 0519 check issue, payment, paired steps, record links, automatic work and the payer. They are standing_issue_of, standing_pays, opened_key, standing_pays_pairs, standing_linked, standing_runs and standing_pays_its_own.
+- Seven internal helpers in 0519 check issue, payment, paired steps, record links, automatic work and the payer. They are standing_issue_of, standing_pays, opened_key, standing_pays_pairs, standing_paper_value, standing_runs and standing_pays_its_own.
 
 ## Join checks
 
@@ -63,6 +64,8 @@ A shared creation notice can suppress only the receipt for the record opened.
 Bills and lines retain their type throughout the review, locked write and history.
 The joined review preserves price, sales tax and older bill warnings together.
 
+The record checker finished on cf93d82f63. Its older reports are unrelated to billing.
+The approval tests also place the same bill ID in two different companies.
 The shared lists and database snapshot are regenerated on the join. The two
 new assistant fingerprints reflect workflow wishes in its schema and words.
 Targets, prompt and the release comparison are unchanged. The checks for the

@@ -211,12 +211,23 @@ test(
           const link = use.column(
             `${NS}:relation.custom_office_allocation_bill`,
           );
+          const source = use.column(
+            `${NS}:relation.custom_office_allocation_payment`,
+          );
           const same = await w.bill(supplier, 'Same', '80');
           const onto = `UPDATE ${use.name} SET ${link}=$1 WHERE ${link}=$2`;
           assert.equal(await figure(onto, [rent, rent]), '8000');
           await assert.rejects(
             figure(onto, [same, rent]),
             /standing\.otherRecord/u,
+          );
+          await assert.rejects(
+            figure(
+              `UPDATE ${use.name} SET ${source}=gen_random_uuid() WHERE ${link}=$1`,
+              [rent],
+            ),
+            /standing\.otherRecord/u,
+            'the application used another payment',
           );
           // The same 80.00, all used on the right bill and below the limit,
           // cannot stand for payment in full of 120.00.
@@ -230,6 +241,45 @@ test(
             ),
             /standingYes\.otherFigure/u,
             'the payment left a balance',
+          );
+          // A matching record ID alone does not identify a company's row.
+          for (const [part, table, key, id] of [
+            ['application', use.name, link, rent],
+            [
+              'payment',
+              w.table(PAYMENT_TYPE).name,
+              'record_id',
+              openedRecordKey(one.at, 'settled record'),
+            ],
+            ['bill', bill.name, 'record_id', rent],
+          ] as const)
+            await assert.rejects(
+              figure(
+                `UPDATE ${table} SET legal_entity_id=gen_random_uuid() WHERE ${key}=$1`,
+                [id],
+              ),
+              /standingYes\.otherCompany/u,
+              `the ${part} belonged to another company`,
+            );
+          // Another company's open bill may have this ID. Only our paid bill counts.
+          const {
+            rows: [copy],
+          } = await w.pool.query<{ names: string; values: string }>(
+            `SELECT string_agg(quote_ident(attname),', ' ORDER BY attnum) AS names,
+                string_agg(CASE WHEN attname='legal_entity_id' THEN 'gen_random_uuid()'
+                  WHEN attname=$2 THEN '40' WHEN attname=$3 THEN '120'
+                  ELSE quote_ident(attname) END,', ' ORDER BY attnum) AS values
+              FROM pg_catalog.pg_attribute WHERE attrelid=$1::regclass AND attnum>0
+                AND NOT attisdropped AND attgenerated='' AND attidentity=''`,
+            [bill.name, balance.slice(1, -1), total.slice(1, -1)],
+          );
+          assert.equal(
+            await figure(
+              `INSERT INTO ${bill.name} (${copy!.names})
+                SELECT ${copy!.values} FROM ${bill.name} WHERE record_id=$1 AND legal_entity_id=$2`,
+              [rent, COMPANY],
+            ),
+            '8000',
           );
           assert.equal((await bills()).Rent, '0');
           const entry = (set: string) =>

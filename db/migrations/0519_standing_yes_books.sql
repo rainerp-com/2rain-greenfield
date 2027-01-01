@@ -18,7 +18,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 CREATE FUNCTION north_star_internal.standing_pays(design jsonb, act text) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH ends AS MATERIALIZED (SELECT r->>'relationId' AS id,r#>>'{targetEntity,targetId}' AS type FROM north_star_internal.standing_rows(design,'relations') r),
-  found AS (SELECT DISTINCT ON (o.type) o.type AS on_type,jsonb_build_object('on',o.type,'by',b.type,'apply',a->>'applyOperationId','issue',p#>>'{issue,operationId}','move',p#>>'{issue,transitionId}','use',a->>'entityId','target',a->>'targetRelationId',
+  found AS (SELECT DISTINCT ON (o.type) o.type AS on_type,jsonb_build_object('on',o.type,'by',b.type,'apply',a->>'applyOperationId','issue',p#>>'{issue,operationId}','move',p#>>'{issue,transitionId}','use',a->>'entityId','source',a->>'sourceRelationId','target',a->>'targetRelationId',
       'create',(SELECT min(c->>'operationId' COLLATE "C") FROM north_star_internal.standing_rows(design,'operations') c WHERE c#>>'{effect,kind}'='createRecordEffect' AND c#>>'{effect,entity,targetId}'=b.type),
       'currency',p->>'currencyFieldId','day',p->>'documentDateFieldId','total',p->>'totalFieldId','used',a->>'amountFieldId','applied',i->>'appliedFieldId','balance',i->>'balanceFieldId') AS way
     FROM north_star_internal.standing_rows(design,'openItemApplications') a JOIN ends b ON b.id=a->>'sourceRelationId' JOIN ends o ON o.id=a->>'targetRelationId'
@@ -44,16 +44,23 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         UNION ALL SELECT coalesce(m->>'stateField',m#>>'{stateField,targetId}') FROM north_star_internal.standing_rows(design,'stateMachines') m WHERE m#>>'{entity,targetId}'=way->>'by'
         UNION ALL VALUES (way->>'applied'),(way->>'balance'),('recordLifecycle'),('legalEntityId')) f(id) WHERE id IS NOT NULL) own
    WHERE way IS NOT NULL $$;
--- The record that a link of this one names.
-CREATE FUNCTION north_star_internal.standing_linked(t uuid, e uuid, type text, record uuid, link text) RETURNS uuid
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE target jsonb; col text; said uuid; BEGIN
-  SELECT north_star_internal.workflow_release_projection(t,e,x.release_id,'storage-target') INTO target FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(t,e);
-  SELECT k#>>'{relationColumn,physicalName}' INTO col FROM jsonb_array_elements(target->'relations') k WHERE k->>'relationId'=link;
-  SELECT x INTO target FROM jsonb_array_elements(target->'entities') x WHERE x->>'entityId'=type;
-  IF col IS NULL OR target IS NULL THEN RETURN NULL; END IF;
-  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 FOR SHARE',col,target->>'physicalTableName',target#>>'{recordIdentity,column}') INTO said USING t,e,record;
-  RETURN said; END $$;
+-- A record ID is unique within its company. Read and hold the company's row,
+-- including records created after the proposal was taken.
+CREATE FUNCTION north_star_internal.standing_paper_value(t uuid, e uuid, company uuid, type text, record uuid, field text, is_link boolean DEFAULT false) RETURNS text
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE catalog jsonb; target jsonb; col text; said text; BEGIN
+  SELECT north_star_internal.workflow_release_projection(t,e,x.release_id,'storage-target') INTO catalog FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(t,e);
+  SELECT x INTO target FROM jsonb_array_elements(catalog->'entities') x WHERE x->>'entityId'=type;
+  IF is_link THEN
+    SELECT k#>>'{relationColumn,physicalName}' INTO col FROM jsonb_array_elements(catalog->'relations') k WHERE k->>'relationId'=field;
+  ELSE
+    SELECT k->>'physicalName' INTO col FROM jsonb_array_elements(target->'columns') k WHERE k->>'canonicalFieldId'=field; END IF;
+  IF col IS NULL OR target->>'physicalTableName' IS NULL OR target#>>'{legalEntity,column}' IS NULL THEN RAISE EXCEPTION 'standingYes.noField'; END IF;
+  EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND %I=$4 AND %I IS NULL FOR NO KEY UPDATE',
+    col,target->>'physicalTableName',target#>>'{recordIdentity,column}',target#>>'{legalEntity,column}',target#>>'{archive,archivedAtColumn}')
+    INTO STRICT said USING t,e,record,company;
+  RETURN said;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'standingYes.otherCompany'; END $$;
 
 -- The operation by which an act of an engine writes into the books, on the one type of the design that has it; any
 -- other act is its own operation. These four are the acts whose engines were read: three are one entry on one record, under
@@ -186,16 +193,17 @@ $x$, $x$  IF y.word IN ('aloneBooks','alonePays') THEN
   paper := north_star_internal.standing_pays(north_star_internal.standing_design(p.tenant_id,p.environment_id),p.act);
   IF paper IS NOT NULL THEN
     -- The payment that this use made, as it stands now: of a signed day and currency, and used whole on this document.
-    IF coalesce(north_star_internal.standing_record_value(p.tenant_id,p.environment_id,paper->>'by',p.made_id,paper->>'day')::date NOT BETWEEN day-y.days_back AND day,true) THEN RAISE EXCEPTION 'standingYes.otherDay'; END IF;
-    IF north_star_internal.standing_record_value(p.tenant_id,p.environment_id,paper->>'by',p.made_id,paper->>'currency') IS DISTINCT FROM y.currency THEN RAISE EXCEPTION 'standingYes.otherCurrency'; END IF;
-    amount := north_star_internal.standing_cents(north_star_internal.standing_record_value(p.tenant_id,p.environment_id,paper->>'by',p.made_id,paper->>'total'));
+    IF coalesce(north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,paper->>'by',p.made_id,paper->>'day')::date NOT BETWEEN day-y.days_back AND day,true) THEN RAISE EXCEPTION 'standingYes.otherDay'; END IF;
+    IF north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,paper->>'by',p.made_id,paper->>'currency') IS DISTINCT FROM y.currency THEN RAISE EXCEPTION 'standingYes.otherCurrency'; END IF;
+    amount := north_star_internal.standing_cents(north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,paper->>'by',p.made_id,paper->>'total'));
     IF amount IS NULL OR amount=0 THEN RAISE EXCEPTION 'standingYes.noFigure'; END IF;
     on_record := north_star_internal.opened_key(p.proposal_id,'applied '||p.record_id::text);
-    IF north_star_internal.standing_linked(p.tenant_id,p.environment_id,paper->>'use',on_record,paper->>'target') IS DISTINCT FROM p.record_id THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;
-    IF north_star_internal.standing_cents(north_star_internal.standing_record_value(p.tenant_id,p.environment_id,paper->>'use',on_record,paper->>'used')) IS DISTINCT FROM amount THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;
+    IF north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,paper->>'use',on_record,paper->>'source',true)::uuid IS DISTINCT FROM p.made_id THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;
+    IF north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,paper->>'use',on_record,paper->>'target',true)::uuid IS DISTINCT FROM p.record_id THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;
+    IF north_star_internal.standing_cents(north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,paper->>'use',on_record,paper->>'used')) IS DISTINCT FROM amount THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;
     -- Applying the entire payment does not prove that it settled the entire bill.
     -- Read the balance after the application, also when part was paid earlier.
-    IF north_star_internal.standing_cents(north_star_internal.standing_record_value(p.tenant_id,p.environment_id,paper->>'on',p.record_id,paper->>'balance')) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;
+    IF north_star_internal.standing_cents(north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,paper->>'on',p.record_id,paper->>'balance')) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;
     RETURN amount::bigint; END IF;
   IF y.measure='total' AND p.act LIKE 'northstar.steps:act.%' THEN
     -- Every entry that this very transaction wrote, whichever part of the application wrote it.
@@ -215,10 +223,10 @@ $x$, $x$  IF y.word IN ('aloneBooks','alonePays') THEN
     paper := north_star_internal.standing_issue_of(north_star_internal.standing_design(p.tenant_id,p.environment_id),p.act);
     IF paper IS NOT NULL THEN
       -- The paper that was issued, as it stands now: its own day, its currency, and its total with its tax.
-      IF paper ? 'documentDateFieldId' AND coalesce(north_star_internal.standing_record_value(p.tenant_id,p.environment_id,p.record_type,p.record_id,paper->>'documentDateFieldId')::date NOT BETWEEN day-y.days_back AND day,true)
+      IF paper ? 'documentDateFieldId' AND coalesce(north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,p.record_type,p.record_id,paper->>'documentDateFieldId')::date NOT BETWEEN day-y.days_back AND day,true)
         THEN RAISE EXCEPTION 'standingYes.otherDay'; END IF;
-      IF north_star_internal.standing_record_value(p.tenant_id,p.environment_id,p.record_type,p.record_id,paper->>'currencyFieldId') IS DISTINCT FROM y.currency THEN RAISE EXCEPTION 'standingYes.otherCurrency'; END IF;
-      amount := north_star_internal.standing_cents(north_star_internal.standing_record_value(p.tenant_id,p.environment_id,p.record_type,p.record_id,paper->>'totalFieldId'));
+      IF north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,p.record_type,p.record_id,paper->>'currencyFieldId') IS DISTINCT FROM y.currency THEN RAISE EXCEPTION 'standingYes.otherCurrency'; END IF;
+      amount := north_star_internal.standing_cents(north_star_internal.standing_paper_value(p.tenant_id,p.environment_id,p.company_id,p.record_type,p.record_id,paper->>'totalFieldId'));
       IF amount IS NULL OR amount=0 THEN RAISE EXCEPTION 'standingYes.noFigure'; END IF;
       RETURN amount::bigint; END IF;
 $x$),
@@ -295,6 +303,6 @@ DO $do$ DECLARE place text; BEGIN
       VALUES (grant_key, capability, t, e, principal, human, released, fence, operation, request_key, input, channel, execution_mode, attempt, true, ask) ON CONFLICT (grant_id) DO NOTHING $q$$f$,place);
     EXECUTE format('REVOKE ALL ON FUNCTION platform.%s_attest_approval(uuid,text,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,jsonb,text,text,uuid,uuid) FROM PUBLIC',place);
     EXECUTE format('GRANT EXECUTE ON FUNCTION platform.%s_attest_approval(uuid,text,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,jsonb,text,text,uuid,uuid) TO north_star_approval_issuer',place); END LOOP; END $do$;
-REVOKE ALL ON FUNCTION north_star_internal.standing_issue_of(jsonb,text), north_star_internal.standing_runs(jsonb,text), north_star_internal.standing_pays(jsonb,text), north_star_internal.standing_pays_its_own(jsonb,platform.standing_authorities), north_star_internal.opened_key(uuid,text), north_star_internal.standing_pays_pairs(jsonb,text,uuid), north_star_internal.standing_linked(uuid,uuid,text,uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.standing_issue_of(jsonb,text), north_star_internal.standing_runs(jsonb,text), north_star_internal.standing_pays(jsonb,text), north_star_internal.standing_pays_its_own(jsonb,platform.standing_authorities), north_star_internal.opened_key(uuid,text), north_star_internal.standing_pays_pairs(jsonb,text,uuid), north_star_internal.standing_paper_value(uuid,uuid,uuid,text,uuid,text,boolean) FROM PUBLIC;
 INSERT INTO north_star_internal.erasing_columns (schema_name,table_name,column_name,answer)
   VALUES ('platform','ledger_approval_grants','standing_ask','none'),('platform','open_item_approval_grants','standing_ask','none');

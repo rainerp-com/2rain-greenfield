@@ -227,21 +227,31 @@ test(
             const offered = new Set(
               standingActs(free).map(({ actId }) => actId),
             );
-            const left: string[] = [];
-            for (const { operationId } of free.operations as {
-              operationId: string;
-            }[]) {
-              const type = await one<string | null>(
-                '(SELECT on_type FROM north_star_internal.standing_act_of($1::jsonb,$2))',
-                [J(free), operationId],
-              );
-              if (
-                type !== null &&
-                (await never(free, operationId, type)) === null &&
-                !offered.has(operationId)
+            // Ask about every operation in one call. Send the whole design only once.
+            const operations = (
+              free.operations as { operationId: string }[]
+            ).map(({ operationId }) => operationId);
+            const { rows } = await pool.query<{
+              act: string;
+              type: string | null;
+              reason: string | null;
+            }>(
+              `WITH asks AS MATERIALIZED (
+                SELECT act, (SELECT on_type FROM north_star_internal.standing_act_of($1::jsonb,act)) AS type
+                  FROM unnest($2::text[]) AS ops(act)
               )
-                left.push(operationId);
-            }
+              SELECT act, type, CASE WHEN type IS NOT NULL
+                THEN north_star_internal.standing_act_never($1::jsonb,act,type) END AS reason
+              FROM asks`,
+              [J(free), operations],
+            );
+            assert.equal(rows.length, operations.length);
+            const left = rows
+              .filter(
+                ({ act, type, reason }) =>
+                  type !== null && reason === null && !offered.has(act),
+              )
+              .map(({ act }) => act);
             assert.deepEqual(left, []);
           },
         );
