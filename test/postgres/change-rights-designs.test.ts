@@ -626,6 +626,191 @@ test('a live change follows the standing members and asks what the author holds 
         'an approval held by the effect was missed',
       );
       assert.equal(await needs(ask({ steps: [1] }), view()), null);
+      // An ending can make an existing calculated field writable on every
+      // record, even though the create and update operations have not changed.
+      await client.query('SAVEPOINT value_rights');
+      {
+        const fieldId = 'test.gliders:field.span';
+        const field = {
+          fieldId,
+          entity: { targetId: thing },
+          lifecycle: 'active',
+        };
+        const formula = { entityId: thing, fieldId, keepsSaved: true };
+        const make = 'test.gliders:permission.make';
+        const edit = 'test.gliders:permission.edit';
+        const other = 'test.gliders:permission.second_edit';
+        const writer = (permission: string, kind: string) => ({
+          operationId: permission.replace('permission.', 'operation.'),
+          lifecycle: 'active',
+          permission: { targetId: permission },
+          effect: { kind, entity: { targetId: thing } },
+        });
+        const create = writer(make, 'createRecordEffect');
+        const update = writer(edit, 'updateRecordEffect');
+        const another = writer(other, 'updateRecordEffect');
+        const permissions = [make, edit, other].map((permissionId) => ({
+          permissionId,
+          resource: { targetId: thing },
+          lifecycle: 'active',
+          action: permissionId === make ? 'create' : 'update',
+        }));
+        const plain = {
+          ...view(),
+          fields: [field],
+          permissions,
+          operations: [create, update],
+        };
+        const computed = { ...plain, derivedDecimals: [formula] };
+        const ending = (extra: object = {}) =>
+          needs({ ...computed, ...extra }, { ...plain, ...extra });
+        assert.equal(await needs(computed, computed), null);
+        assert.equal(await needs(plain, computed), null);
+        assert.equal(await needs(computed, { ...plain, fields: [] }), null);
+        assert.equal(
+          await needs(computed, {
+            ...plain,
+            fields: [{ ...field, lifecycle: 'retired' }],
+          }),
+          null,
+        );
+        assert.equal(await needs(computed, { ...plain, entities: [] }), null);
+        assert.equal(
+          await ending(),
+          owner,
+          'a calculation ended without the owner seat',
+        );
+        await role('staff-owner', null, seat);
+        assert.equal(
+          await ending(),
+          missing,
+          'the owner returned a writable field without its grants',
+        );
+        await add(east, make, thing);
+        await add(east, edit, thing);
+        await add(
+          east,
+          'northstar.runtime:permission.shared_names_read',
+          'northstar.runtime:scope.shared-names',
+        );
+        assert.equal(
+          await ending(),
+          missing,
+          'shared names turned company rights into global writes',
+        );
+        await add(seat, edit, thing);
+        assert.equal(
+          await ending(),
+          missing,
+          'a company create right was accepted for all companies',
+        );
+        await add(seat, make, thing);
+        assert.equal(
+          await ending(),
+          null,
+          'the owner holds both global rights',
+        );
+        const previous = 'test.gliders:entity.engine';
+        const entities = [
+          ...plain.entities,
+          { entityId: previous, lifecycle: 'active' },
+        ];
+        assert.equal(
+          await needs(
+            {
+              ...computed,
+              entities,
+              fields: [{ ...field, entity: { targetId: previous } }],
+              derivedDecimals: [{ ...formula, entityId: previous }],
+            },
+            { ...plain, entities },
+          ),
+          missing,
+          'a field moved to another record type when its calculation ended',
+        );
+        assert.equal(
+          await ending({ operations: [create] }),
+          missing,
+          'a missing update action was ignored',
+        );
+        assert.equal(
+          await ending({
+            operations: [update, { ...create, lifecycle: 'retired' }],
+          }),
+          missing,
+          'a retired create action counted',
+        );
+        assert.equal(
+          await ending({
+            permissions: permissions.map((p) =>
+              p.permissionId === make ? { ...p, lifecycle: 'retired' } : p,
+            ),
+          }),
+          missing,
+          'a retired permission counted',
+        );
+        assert.equal(
+          await ending({
+            permissions: permissions.map((p) =>
+              p.permissionId === edit
+                ? { ...p, resource: { targetId: 'test.gliders:entity.engine' } }
+                : p,
+            ),
+          }),
+          missing,
+          'a writer on the wrong resource counted',
+        );
+        assert.equal(
+          await ending({ operations: [create, update, another] }),
+          missing,
+          'a second update action escaped the grants check',
+        );
+        const withOther = {
+          ...plain,
+          operations: [
+            create,
+            update,
+            { ...another, effect: { kind: 'transitionStateEffect' } },
+          ],
+        };
+        const mixed = () =>
+          needs(
+            {
+              ...withOther,
+              derivedDecimals: [formula],
+              operationRoleNarrowings: [
+                { roleKey, operationId: another.operationId },
+              ],
+            },
+            withOther,
+          );
+        assert.equal(
+          await mixed(),
+          missing,
+          'the writer rights erased a second need in the same change',
+        );
+        await add(seat, other, thing);
+        assert.equal(await mixed(), null);
+        assert.equal(
+          await ending({ operations: [create, update, another] }),
+          null,
+        );
+        await client.query(
+          'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE role_id=$1 AND permission_id=$2',
+          [seat, edit],
+        );
+        assert.equal(
+          await ending(),
+          missing,
+          'a revoked global write still counted',
+        );
+        assert.equal(
+          await mixed(),
+          missing,
+          'a second change excused the missing global write',
+        );
+      }
+      await client.query('ROLLBACK TO SAVEPOINT value_rights');
       await role('staff-owner', null, seat);
       assert.equal(await needs(ask({ steps: [1] }), ask()), null);
       assert.equal(await needs(hidden, view()), null);
