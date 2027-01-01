@@ -270,7 +270,7 @@ registerConfigBlock({
     'surfaces.documentEditor.saveThen': 'an act it does after the save',
     'surfaces.list.rowActions': 'when a button of a row is there',
     ...Object.fromEntries(
-      ['madePlan', 'ordersInto', 'expected', 'expectedPlan'].map((key) => [
+      ['madePlan', 'expected', 'expectedPlan'].map((key) => [
         `surfaces.list.${key}`,
         'engine: what a plan needs before it makes something',
       ]),

@@ -110,6 +110,7 @@ export const reachabilityProducers = [
     'test/unit/role-tree-customize.test.ts',
     'test/unit/refused-goods.test.ts',
     'test/unit/config-booking-guards.test.ts',
+    'test/unit/config-taken.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
@@ -897,6 +898,7 @@ export const reachabilityProducers = [
     'test/unit/staff-draft-steps.test.ts',
     'test/unit/mail-parts.test.ts',
     'test/unit/work-plan-made-up-shops.test.ts',
+    'test/unit/config-stock-guards.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

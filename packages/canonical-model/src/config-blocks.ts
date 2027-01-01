@@ -8,7 +8,9 @@
  * check then answers "not known": the inside of an engine, a company's own code
  * without a ring (`code-ring.ts`).
  */
+import './config-blocks-list.js';
 import './config-blocks-shown.js';
+import { statedCredit } from './config-blocks-back.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
 import { statedBookingAct } from './config-blocks-booking.js';
 import { statedClockAct } from './config-blocks-clock.js';
@@ -18,8 +20,10 @@ import {
   readForChecks,
 } from './config-blocks-checks.js';
 import { statedMake } from './config-blocks-flow.js';
+import { inBooks, statedTakeBack } from './config-blocks-stock-books.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedLedgerAct } from './config-blocks-ledger.js';
+import { statedLinesAct } from './config-blocks-lines.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import './config-blocks-alone.js';
 import './config-blocks-found.js';
@@ -880,16 +884,29 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
 /** What an engine states of its own act; nothing: it does not yet. */
 const statedOf = (design: unknown, op: Json) =>
   statedPaperAct(design, String(op.operationId)) ??
-  statedGoodsAct(design, op) ??
+  inBooks(
+    ...([design, op] as const),
+    statedGoodsAct(design, op) ??
+      statedLinesAct(design, op) ??
+      statedTakeBack(design, op),
+  ) ??
   statedBookingAct(design, op) ??
   statedClockAct(design, op) ??
   statedLedgerAct(design, op);
+/** Of one that is stated: who makes the moves of its own documents with it. */
+const ownSteps = (stated: ReturnType<typeof statedOf>): string | undefined =>
+  stated && 'steps' in stated && typeof stated.steps === 'string'
+    ? stated.steps
+    : undefined;
 /** The act that makes this move. One operation of an engine may make several, so
  * each has a name of its own; one that is stated makes the one move it names. */
-const actOfMove = (design: unknown, op: Json, transitionId: string): string =>
-  effectOf(op).kind === 'transitionStateEffect' || statedOf(design, op)
+const actOfMove = (design: unknown, op: Json, transitionId: string): string => {
+  const stated = statedOf(design, op);
+  return effectOf(op).kind === 'transitionStateEffect' ||
+    (stated && !ownSteps(stated))
     ? String(op.operationId)
     : `${String(op.operationId)} ${transitionId}`;
+};
 
 /** Stages and the actions between them, with the values an action asks for. */
 registerConfigBlock({
@@ -970,9 +987,11 @@ registerConfigBlock({
           const inside =
             stated && 'inside' in stated ? stated.inside : undefined;
           const own = effectOf(op).kind === 'transitionStateEffect';
+          const steps = ownSteps(stated);
           if (
             !own &&
             !inside &&
+            !steps &&
             !open.some((one) => one.subject === `engine ${entityId}`)
           )
             open.push({
@@ -986,13 +1005,15 @@ registerConfigBlock({
             block: 'stage',
             label: String(t.label),
             entityId,
-            by: withRights(
-              person(design, op, narrowed),
-              // A check before it looks at other records, by the same eyes.
-              readForChecks(design, op.operationId).map((id) =>
-                target(readOf(design, id)?.permission),
-              ),
-            ),
+            by: steps
+              ? { kind: 'step', says: steps }
+              : withRights(
+                  person(design, op, narrowed),
+                  // A check before it looks at other records, by the same eyes.
+                  readForChecks(design, op.operationId).map((id) =>
+                    target(readOf(design, id)?.permission),
+                  ),
+                ),
             from: [target(t.fromState)],
             to: target(t.toState),
             ...(t.meaning === 'cancels' ? { cancels: true as const } : {}),
@@ -1083,10 +1104,14 @@ registerConfigBlock({
   },
   open: {
     ...Object.fromEntries(
-      // What a document of stock, a booking and a clock ask for stands with them
-      // (`goods that come in`, `booking`, `clock`).
+      // What a document of stock, lines that take it, a booking and a clock ask
+      // for stands with them (`goods that come in`, `lines that take stock`,
+      // `booking`, `clock`).
       ENGINE_KEYS.filter(
-        (key) => !['documentPosting', 'booking', 'timeClock'].includes(key),
+        (key) =>
+          !['documentPosting', 'lineStock', 'booking', 'timeClock'].includes(
+            key,
+          ),
       ).map((key) => [`operations.${key}`, 'engine: what it asks for inside']),
     ),
   },
@@ -1108,13 +1133,17 @@ registerConfigBlock({
         said.set(of, [...(said.get(of) ?? []), `“${label}”`]);
         // One that makes a move stands once, where that does (`stage`).
         if (!('act' in stated)) continue;
+        const by = withRights(
+          person(design, op, narrowed),
+          stated.sees.map((one) => target(readOf(design, one)?.permission)),
+        );
+        const { takenFrom = [] } = stated as {
+          readonly takenFrom?: readonly string[];
+        };
         acts.push({
           ...{ actId: String(op.operationId), block: stated.block },
           ...{ shows: [], fills: [], needs: [], ...stated.act },
-          by: withRights(
-            person(design, op, narrowed),
-            stated.sees.map((one) => target(readOf(design, one)?.permission)),
-          ),
+          by: { ...by, notRoles: [...by.notRoles, ...takenFrom] },
         });
         continue;
       }
@@ -2104,7 +2133,7 @@ registerConfigBlock({
   },
   open: {
     ...Object.fromEntries(
-      [...['correctedTime', 'credit', 'unusedTime']].map((kind) => [
+      [...['correctedTime', 'unusedTime']].map((kind) => [
         `documentGenerations.target:${kind}`,
         'engine: what a document of the books, of hours or of stock needs',
       ]),
@@ -2156,7 +2185,9 @@ registerConfigBlock({
       });
       const there = filledWhileThere(one);
       const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
-      const bill = statedBill(design, one);
+      const bill:
+        | (Pick<Act, 'from'> & NonNullable<ReturnType<typeof statedCredit>>)
+        | null = statedBill(design, one) ?? statedCredit(design, one);
       const make = statedMake(design, one);
       // One record for each that links here: their values are copied then.
       const each = (goal.perLinked ?? goal.perLine) as Json | undefined;
@@ -2677,7 +2708,7 @@ registerConfigBlock({
     },
     'rights on pages of ours, which no action of the design takes': {
       staffRoles: `manageStaff
-        choices=addFiles|addParties|customers|holdStock|items|locations|makePapers|openFiles|ownResult|prepareMonth|releaseStock|reportFigures|takeStock`,
+        choices=addFiles|addParties|customers|holdStock|items|locations|makePapers|openFiles|ownResult|prepareMonth|releaseStock|reportFigures`,
     },
   },
   open: {

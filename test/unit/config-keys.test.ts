@@ -66,6 +66,11 @@ import { readerDesign } from '../helpers/config-booking-reader.js';
 import { oilCredits, oilPapers } from '../helpers/config-papers.js';
 import { ALONE, everyStart } from '../helpers/config-alone.js';
 import { ORDINARY, withButtons } from '../helpers/config-ordinary.js';
+import {
+  dealsDesign,
+  listDesign,
+  takenDesign,
+} from '../helpers/config-taken.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
 import { errand, outing } from '../helpers/config-rows.js';
@@ -649,7 +654,7 @@ test('what is read is named, and what is named as read is read', () => {
   const read = new Set<unknown>();
   const unnamed = new Set<string>();
   for (const design of [
-    ...[everyKey(), madeUpDesign()],
+    ...[everyKey(), madeUpDesign(), takenDesign(), dealsDesign(), listDesign()],
     // SAY-LEDGER: rules that book, one that ended, and a journal that repeats.
     ...[ledgerDesign(wages(), splits(), ended()), repeating()],
     designOf([...oilPapers(), ...oilCredits()]),

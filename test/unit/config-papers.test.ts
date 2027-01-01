@@ -19,6 +19,7 @@ import {
   CURRENCY_NONE,
   CURRENCY_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-papers.js';
+import { stockActOn } from '../../packages/canonical-model/src/config-blocks-stock-books.js';
 import {
   NUMBERS_SETTING,
   STOCK_OUTSIDE,
@@ -383,15 +384,24 @@ test('goods that come in: only the check of a line is not followed; stock in the
   const [only, ...more] = told(goods, stock(STOCK_OUTSIDE), RECEIVE);
   // What is left is of the line's own check, which an ordinary block states.
   assert.deepEqual([only?.answer, more.length], ['notKnown', 0]);
-  assert.match(only!.story, /compares two stored values/u);
+  // Which of the two is said first is chance: that check, or what it does to a limit.
+  assert.match(
+    only!.story,
+    /compares two stored values|has a say in “Arrived”/u,
+  );
+  // SAY-2 states it for the books: it has to be switched on there.
   for (const said of [undefined, 'yes']) {
     const findings = told(goods, stock(said), RECEIVE);
-    assert.ok(findings.length > 0);
-    assert.ok(findings.every(({ answer }) => answer === 'notKnown'));
-    assert.match(
-      findings.map(({ story }) => story).join('\n'),
-      said === undefined ? /stock of the company in its books/u : /inside/u,
+    const open = findings.filter(({ answer }) => answer === 'notKnown');
+    assert.deepEqual(
+      findings.flatMap(({ answer, of }) => (answer === 'notKnown' ? [] : [of])),
+      [stockActOn(RECEIVE)],
     );
+    if (said === undefined)
+      assert.match(
+        open.map(({ story }) => story).join('\n'),
+        /stock of the company in its books/u,
+      );
   }
 });
 
