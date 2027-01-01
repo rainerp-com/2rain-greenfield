@@ -6151,27 +6151,11 @@ export class PostgresModuleRuntimeInterpreter
           }
           // Edits can be judged only with the locked record's company and
           // after role authorization. In particular a cleared link is a write.
-          if (
-            parsedInput.expectedRevision !== null &&
-            request.definition.inputContract
-          ) {
-            const absent = partBoxesAway(
-              currentEntity.entityId,
-              parsedInput.editCompany ?? null,
-              request.definition.inputContract,
-              'edit',
-            );
-            for (const one of absent) {
-              const id = absentId(one);
-              const sent =
-                parsedInput.linkSet?.relationId === id
-                  ? parsedInput.linkSet.target
-                  : parsedInput.patch[id];
-              const judged = judgeAbsent(one, sent, 'edit');
-              if (typeof judged === 'object' && 'refused' in judged)
-                throw notThereFailure(one, judged.refused);
-            }
-          }
+          checkPartEdit(
+            currentEntity.entityId,
+            request.definition,
+            parsedInput,
+          );
           assertOperationSystemInputStorageContract(
             request.definition,
             currentEntity,
@@ -9243,6 +9227,7 @@ export class PostgresModuleRuntimeInterpreter
                 editCompany: company,
                 ofSet: true,
               };
+        checkPartEdit(part.entityId, definition, seed);
         const filled =
           deed.kind === 'createRecordEffect'
             ? await resolveStartingValues(
@@ -34898,6 +34883,31 @@ function keptFromAbsent(
   }
   return patch;
 }
+function checkPartEdit(
+  entityId: string,
+  definition: Pick<RegisteredRecordOperationDefinition, 'inputContract'>,
+  parsedInput: MutationInput,
+): void {
+  if (parsedInput.expectedRevision !== null && definition.inputContract) {
+    const absent = partBoxesAway(
+      entityId,
+      parsedInput.editCompany ?? null,
+      definition.inputContract,
+      'edit',
+    );
+    for (const one of absent) {
+      const id = absentId(one);
+      const sent =
+        parsedInput.linkSet?.relationId === id
+          ? parsedInput.linkSet.target
+          : parsedInput.patch[id];
+      const judged = judgeAbsent(one, sent, 'edit');
+      if (typeof judged === 'object' && 'refused' in judged)
+        throw notThereFailure(one, judged.refused);
+    }
+  }
+}
+
 const notThereFailure = (one: AbsentInput, sentence: string) =>
   failure('MODULE_FIELD_VALUE_NOT_ALLOWED', sentence, absentId(one), {
     part: one.part,

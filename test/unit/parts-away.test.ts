@@ -17,6 +17,7 @@ import {
   PartBusyError,
 } from '../../packages/runtime/src/part-press.js';
 import { registerEnginePart } from '../../packages/canonical-model/src/engine-parts.js';
+import { LogicBlockDefinitionSchema } from '../../packages/canonical-model/src/logic-block.js';
 import { aloneActs } from '../../packages/canonical-model/src/app-alone.js';
 
 import { layoutCommand } from '../../packages/customization/src/index.js';
@@ -820,5 +821,70 @@ test('a new record keeps the company filler during an ending and a finishing pre
     at('6'),
     PartBusyError,
     'an older picture got past the write fence',
+  );
+});
+
+test('an owned company box cannot feed or be set by a calculation', () => {
+  const part = registerEnginePart({
+    ...kitePart('Advice', {
+      boxes: () => [{ fieldId: box('care'), fill: fixed('Plain') }],
+    }),
+    width: 'company',
+  });
+  const create = (
+    catalogue(whole, 'operation-catalog').operations as Parameters<
+      typeof parseMutationInput
+    >[0][]
+  ).find(
+    ({ operationId }) =>
+      operationId === N + 'operation.custom_kite_stand_create',
+  )!;
+  const ask = (id: string) =>
+    create.inputContract?.fields.find((field) => field.fieldId === id);
+  const problem = (from: string, into: string) => {
+    const block = LogicBlockDefinitionSchema.parse({
+      logicBlockId: 'stand-text',
+      label: 'Show the text',
+      description: 'Put the text of one box in the other.',
+      inputs: [{ key: 'source', label: 'From', type: 'text' }],
+      outputs: [{ key: 'target', label: 'To', type: 'text' }],
+      body: 'return { target: input.source };',
+      examples: [
+        {
+          label: 'Keep dry',
+          input: { source: 'Dry' },
+          output: { target: 'Dry' },
+        },
+      ],
+      uses: [
+        {
+          entityId: STAND,
+          inputs: [{ port: 'source', fieldId: box(from) }],
+          sets: [{ port: 'target', fieldId: box(into), when: 'always' }],
+          guards: [],
+        },
+      ],
+    });
+    return partsAwayProblem(
+      without({ ...design, logicBlocks: [block] }, part),
+      ask,
+    )?.rule;
+  };
+  assert.equal(problem('name', 'notes'), undefined);
+  assert.match(
+    problem('name', 'care') ?? '',
+    /still needs this company box/u,
+    'a calculation was allowed to overwrite an absent filler',
+  );
+  assert.match(
+    problem('care', 'notes') ?? '',
+    /still needs this company box/u,
+    'a calculation could read a hidden value',
+  );
+  const applied = applyChain([checks('care', box('care'), 'None')], design);
+  assert.ok(applied.status === 'applied', J(applied));
+  assert.match(
+    partsAwayProblem(without(applied.authored as Row, part), ask)?.rule ?? '',
+    /still needs this company box/u,
   );
 });

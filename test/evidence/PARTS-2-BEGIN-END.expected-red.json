@@ -181,6 +181,24 @@
           "expected": "the review turned a first choice into a beginning"
         }
       ]
+    },
+    {
+      "name": "p2b-box-calculation",
+      "claim": "A company box may never feed or be filled by a calculation that ignores that company's choice.",
+      "file": "packages/canonical-model/src/part-statement.ts",
+      "original": "if (owned && (readsFromAnother(design, id) || needed(id)))",
+      "replacement": "if (owned && readsFromAnother(design, id))",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "an owned company box cannot feed or be set by a calculation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "an owned company box cannot feed or be set by a calculation",
+          "expected": "a calculation was allowed to overwrite an absent filler"
+        }
+      ]
     }
   ]
 }

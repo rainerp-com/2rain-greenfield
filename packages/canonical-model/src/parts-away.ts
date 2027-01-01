@@ -291,7 +291,7 @@ function waits(
   };
 }
 
-function walked(design: Row, ids: ReadonlySet<string>) {
+function walked(design: Row, ids: ReadonlySet<string>, byCompany = false) {
   const still: StillNamed[] = [];
   /** The columns of the page that is walked which show what went. */
   let columns: ReadonlySet<string> = new Set();
@@ -311,7 +311,7 @@ function walked(design: Row, ids: ReadonlySet<string>) {
     if (path === 'surfaces[].layouts[].body.showWhen[]')
       return waits(row as unknown as LayoutShowWhen, ids, fills);
     // A check made when a record is saved, of boxes of this part alone.
-    if (path === 'formulaRules[]') {
+    if (!byCompany && path === 'formulaRules[]') {
       every ??= new Set([
         ...rows(design, 'fields').map((one) => String(one.fieldId)),
         ...rows(design, 'relations').map((one) => String(one.relationId)),
@@ -598,7 +598,7 @@ export function partsAwayProblem(
     design,
     all,
     partAwayOf,
-    (id) => walked(design as Row, new Set([id])).still.length > 0,
+    (id) => walked(design as Row, new Set([id]), true).still.length > 0,
   );
   if (invalid) return invalid;
   const fields = new Map(
