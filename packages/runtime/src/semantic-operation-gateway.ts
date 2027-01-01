@@ -248,6 +248,7 @@ import {
   type InvocationDecisionRead,
   withInvocationDecisionRead,
   trustedContextForRequestRuntimeView,
+  reviewedRecordEditOf,
   type CurrentPolicyDecision,
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
@@ -9898,10 +9899,26 @@ export class SemanticOperationGateway {
       // LINK-SET-LATER S1 (A3): a set addresses its record in the company
       // the entry names (pinned, digested). On a company-owned type the
       // writer refuses a set whose entry names none (S2, review N3).
+      // CHANGE-FILL-2. Select the approved company's row and bind its owner
+      // into the ordinary receipt. A company in a free request is no such pin.
+      const edit = reviewedRecordEditOf(view);
+      if (
+        edit &&
+        (invocation.channel !== 'UI' ||
+          definition.effect.kind !== 'updateRecordEffect' ||
+          request.operationId !== edit.operationId ||
+          invocation.recordCompanyId !== edit.company ||
+          !isRecord(request.input) ||
+          request.input.recordId !== edit.recordId)
+      )
+        throw new SemanticOperationInvocationContextError(
+          'the reviewed edit does not match its record',
+        );
       const recordCompanyId =
         (definition.effect.kind === 'transitionStateEffect' &&
           definition.effect.approval) ||
-        definition.effect.kind === 'setRelationEffect'
+        definition.effect.kind === 'setRelationEffect' ||
+        edit
           ? invocation.recordCompanyId
           : undefined;
       // ROLE-SHARED-1: only the press itself, and the company's own page behind

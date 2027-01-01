@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { digestOperationInput } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { readersOfOlderFill } from '../../packages/postgres-provider/src/older-fill-readers.js';
@@ -142,6 +143,11 @@ test(
         { recordCompanyId: second },
       );
       assert.equal(twin.outcome, 'succeeded', JSON.stringify(twin));
+      assert.match(
+        await a.edit(blank, { seal: 'Not reviewed' }, 'crates'),
+        /MODULE_RECORD_NOT_FOUND/u,
+        'a plain edit guessed an owner for a record in two companies',
+      );
 
       // Before trial isolation the live archive includes verification rows.
       // Count the visible blanks in each company independently. They remain
@@ -578,6 +584,34 @@ test(
         eastAnswer.rows,
         [{ answer: 'Other' }],
         'the job crossed companies',
+      );
+      const pin = await admin.query<{ input_digest: string }>(
+        `SELECT r.input_digest FROM platform.semantic_operation_receipts r
+         JOIN platform.trust_business_change_documents d USING (tenant_id,environment_id,invocation_id,change_document_id)
+         WHERE (r.tenant_id,r.environment_id,r.principal_id,r.action_id,d.record_id,d.revision)=($1,$2,$3,$4,$5,2)`,
+        [
+          actor.tenant,
+          actor.environment,
+          actor.person,
+          question.operationId,
+          blank,
+        ],
+      );
+      assert.deepEqual(
+        pin.rows,
+        [
+          {
+            input_digest: digestOperationInput({
+              input: {
+                recordId: blank,
+                expectedRevision: 1,
+                patch: { [question.fieldId]: question.value },
+              },
+              recordCompanyId: COMPANY,
+            }),
+          },
+        ],
+        'the ordinary receipt lost the selected company',
       );
       const last = await review();
       assert.ok(last.status === 'reviewed');

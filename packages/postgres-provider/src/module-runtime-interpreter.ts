@@ -16283,8 +16283,9 @@ async function readRecordCompany(
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
         AND ${quoted(entity.recordIdentity.column)} = $1
+        AND ($2::uuid IS NULL OR ${quoted(entity.legalEntity!.column)} = $2)
       ${unlocked ? '' : 'FOR NO KEY UPDATE'}`,
-    [recordId],
+    [recordId, pinnedCompany ?? null],
   );
   if (pinnedCompany != null) {
     const pinned = result.rows.filter((row) => row.owner === pinnedCompany);
