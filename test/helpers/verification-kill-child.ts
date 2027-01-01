@@ -15,6 +15,8 @@
  * first 7 archives of a serial cleanup, whose order a later run repeats exactly), or
  * `none`. `combined` (approve only): the Customize service runs the combined
  * business installed with that many of its changes (`installableRelease`).
+ * `beforeTrialPlaces`: the check runs in the company's own environment, as a
+ * program from before PUBLISH-CLEAN-1 slice 2 ran it (approve only).
  *
  * Exit code 0 means the run finished without being killed.
  */
@@ -28,6 +30,7 @@ import {
   verificationCleanupFault,
   type CleanupReport,
 } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
+import { beforeTrialPlaces } from './before-trial-places.js';
 import { installableRelease } from './combined-business.js';
 import { combinedBatches } from './combined-business-world.js';
 import { startRuntime } from './customization-fixture.js';
@@ -67,6 +70,7 @@ async function main(): Promise<void> {
     readonly patchId?: string;
     readonly killAt: KillAt;
     readonly combined?: number;
+    readonly beforeTrialPlaces?: boolean;
   };
   if (input.killAt === 'scenarios') {
     // Watch from a connection of its own; kill once the verification has
@@ -121,7 +125,9 @@ async function main(): Promise<void> {
     try {
       const approve = () =>
         verificationCleanupFault.run(fault, () =>
-          opened.service.approve(input.patchId!),
+          input.beforeTrialPlaces
+            ? beforeTrialPlaces(() => opened.service.approve(input.patchId!))
+            : opened.service.approve(input.patchId!),
         );
       const outcome =
         input.killAt === 'recovery'

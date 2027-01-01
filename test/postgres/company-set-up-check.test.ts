@@ -102,6 +102,9 @@ test(
             slug,
             patchId: drafted.patchId,
             killAt: 'beforeCleanup',
+            // PUBLISH-CLEAN-1: a check makes its companies in the trial place now.
+            // Those of an older program stand in the company's environment.
+            beforeTrialPlaces: true,
           });
           assert.equal(killed.signal, 'SIGKILL', killed.output.slice(-800));
           const left = (await live()).filter(

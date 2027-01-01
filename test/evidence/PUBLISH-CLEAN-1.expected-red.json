@@ -6,8 +6,8 @@
       "name": "publish-clean-1-start-clears",
       "file": "packages/postgres-provider/src/composed-application-runtime.ts",
       "claim": "The start of the program archives what a check that was killed left live, before anybody is served: without it a trial item stays in a company's lists and can be chosen until somebody publishes.",
-      "original": "    if (!findings.leftovers.length) return;\n    const cleared = service\n",
-      "replacement": "    if (findings) return;\n    const cleared = service\n",
+      "original": "    if (!leftovers.length) return;\n    const cleared = service\n",
+      "replacement": "    if (leftovers) return;\n    const cleared = service\n",
       "test": {
         "files": ["test/postgres/unfinished-check-cleared.test.ts"],
         "namePattern": "trial records of a check that was killed are archived by the next start and by the worker, with no publish"
@@ -24,8 +24,8 @@
       "name": "publish-clean-1-running-check-kept",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "claim": "The records of a check that runs are never archived under it: while somebody holds the release scope lock the worker touches nothing.",
-      "original": "    if (seen.held && !options.waits) return null;\n    if (!seen.held && !seen.findings.leftovers.length) {\n",
-      "replacement": "    if (!seen.findings.leftovers.length) {\n",
+      "original": "    if (held && !options.waits) return null;\n    if (!held && !leftIn(seen).length) {\n",
+      "replacement": "    if (!leftIn(seen).length) {\n",
       "test": {
         "files": ["test/postgres/unfinished-check-cleared.test.ts"],
         "namePattern": "trial records of a check that was killed are archived by the next start and by the worker, with no publish"
@@ -71,6 +71,96 @@
           "file": "test/postgres/unfinished-check-worker.test.ts",
           "name": "the staff worker archives the trial records of a check that was cut off, at its next pass",
           "expected": "the worker did not look for what the check left"
+        }
+      ]
+    },
+    {
+      "name": "publish-clean-1-trials-in-their-place",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "The trials of a version run in the trial place: in the company's own environment everybody who opens a list, a form or a report during a publish sees trial records and can choose them.",
+      "original": "    if (trial)\n      return this.#executeInTrialPlace(",
+      "replacement": "    if (!command)\n      return this.#executeInTrialPlace(",
+      "test": {
+        "files": ["test/postgres/trial-place.test.ts"],
+        "namePattern": "nobody in the company sees a trial record, at any moment of a publish or after a kill"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/trial-place.test.ts",
+          "name": "nobody in the company sees a trial record, at any moment of a publish or after a kill",
+          "expected": "a person saw trial records"
+        }
+      ]
+    },
+    {
+      "name": "publish-clean-1-right-taken-away",
+      "file": "db/migrations/0513_trial_places.sql",
+      "claim": "A right taken away from the check's identity in the company is taken away in the trial place: otherwise a version passes there that the company's own rights refuse.",
+      "original": "(t,e,g.role_id,g.permission_id) AND c.revoked_at IS NULL);",
+      "replacement": "(t,e,g.role_id,g.permission_id));",
+      "test": {
+        "files": ["test/postgres/trial-place.test.ts"],
+        "namePattern": "nobody in the company sees a trial record, at any moment of a publish or after a kill"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/trial-place.test.ts",
+          "name": "nobody in the company sees a trial record, at any moment of a publish or after a kill",
+          "expected": "a right taken away in the company stayed in the trial place"
+        }
+      ]
+    },
+    {
+      "name": "publish-clean-1-no-other-result",
+      "file": "db/migrations/0513_trial_places.sql",
+      "claim": "The proof of a company names one of the same version with the same results: otherwise a version goes live on the proof of another.",
+      "original": "    FOREIGN KEY (executed_tenant_id,executed_environment_id,executed_evidence_id,release_root,result_set_digest)\n    REFERENCES platform.release_verification_evidence\n      (tenant_id,environment_id,verification_evidence_id,release_root,result_set_digest);",
+      "replacement": "    FOREIGN KEY (executed_tenant_id,executed_environment_id,executed_evidence_id)\n    REFERENCES platform.release_verification_evidence\n      (tenant_id,environment_id,verification_evidence_id);",
+      "test": {
+        "files": ["test/postgres/trial-place.test.ts"],
+        "namePattern": "nobody in the company sees a trial record, at any moment of a publish or after a kill"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/trial-place.test.ts",
+          "name": "nobody in the company sees a trial record, at any moment of a publish or after a kill",
+          "expected": "a proof named one with another result"
+        }
+      ]
+    },
+    {
+      "name": "publish-clean-1-worker-takes-its-own-proof",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "claim": "The staff worker takes a proof that stands in the trial place only when its witness holds that digest: otherwise one that somebody else wrote there puts a version before the reviewer.",
+      "original": "          if (resultSetDigest !== (await witness.read())) throw notReproduced();\n          produced = resultSetDigest;",
+      "replacement": "          produced = resultSetDigest;",
+      "test": {
+        "files": ["test/postgres/staff-review-recovery.test.ts"],
+        "namePattern": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-recovery.test.ts",
+          "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
+          "expected": "the worker took a proof in the trial place that it did not make"
+        }
+      ]
+    },
+    {
+      "name": "publish-clean-1-left-by-an-older-program",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "claim": "The start looks for left trial records in the company's own environment as well, where a program from before the trial places put them.",
+      "original": "    for (const place of [\n      context,\n      await existingTrialContext(adminPool, context),\n    ])",
+      "replacement": "    for (const place of [await existingTrialContext(adminPool, context)])",
+      "test": {
+        "files": ["test/postgres/trial-place-refusals.test.ts"],
+        "namePattern": "a version is refused in the trial place for what it was refused for before, and a change of the tables goes live over older trials"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/trial-place-refusals.test.ts",
+          "name": "a version is refused in the trial place for what it was refused for before, and a change of the tables goes live over older trials",
+          "expected": "the start left what an older program had put in the company"
         }
       ]
     }
