@@ -19,7 +19,7 @@ import { placedButton, pressOnPage } from '../helpers/engine-press.js';
 import { entity, kennelTypes, link } from '../helpers/other-names-types.js';
 import { placed } from '../helpers/place-plan-fixture.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import { nobody, visitAs } from '../helpers/staff-colleague.js';
+import { colleagueWith, nobody, visitAs } from '../helpers/staff-colleague.js';
 import { CUSTOMIZE, signedInOwnerOf } from '../helpers/staff-engine-part.js';
 import {
   customizeForm,
@@ -121,6 +121,18 @@ test(
           assert.doesNotMatch(done.html, /data-step-done/u);
           assert.equal(await names(), red, 'changed without the right');
         }
+        // Who has every right but to edit a walk reads it and changes nothing.
+        const reader = await colleagueWith(f, colleague, {
+          without: ['northstar.app:permission.custom_walk_update'],
+        });
+        assert.match(pageSays((await reader(page)).html), /Round/u);
+        const tried = await pressOnPage(
+          (form) => reader(page, form as Record<string, string>),
+          button,
+          to,
+        );
+        assert.doesNotMatch(tried.done.html, /data-step-done/u);
+        assert.equal(await names(), red, 'changed by who may only read it');
         const { asked: review, done } = await pressOnPage(
           (form) => who.visit(page, form as Record<string, string>),
           button,
