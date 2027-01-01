@@ -1,53 +1,60 @@
-# RULE-ACCOUNT-1: a company's own booking rule finds its account
+# RULE-ACCOUNT-1 lets a company's posting rule find its account
 
-Status: STOP (the owner's order, 1 January 2027; the cure is written and read, four reds of its own in lists and controls stand open)
+Status: READY FOR JOIN
 CI tier: pull request
-**For the owner.** A company could make a rule that books ("when a canal toll is paid, cost against what we owe"), and it could never book. Now it finds its account as a bill does, and never guesses between two.
-- **An example.** One account for costs, 6000: a toll of 40.00 books there. A second one, 6010, comes: rule and bill both stop, book nothing and name both accounts. Somebody presses "Say which account is used", picks 6010, and the toll that waited goes there.
-- **Before the yes the person reads what is booked:** *"This step books on 10 June 2026: CAD 40.00 to 6000 No 6000 (debit), CAD 40.00 to 2300 No 2300 (credit)."* Who may not see amounts reads: *"This step books on 10 June 2026 to 6000 No 6000 (debit), 2300 No 2300 (credit). You may not see the amount."*
-- **What people who work today notice: nothing is booked by itself.** A rule that stood in a live design before this stays still. Its page in Customize asks "This rule has never booked. Switch it on?". It books from the day that change goes live, and never a record with an earlier date.
-- **What the company owes is never split.** A second account for it cannot be named while the first still holds papers or an amount. The refusal says which, how much, and the two ways on.
-- **Closed in the real sign-in until your yes:** the button "Say which account is used", and making or switching on such a rule. No new right: each needs the right it needs today.
+- A posting rule uses the account named for the role and currency, then the name for all currencies. Without a name it uses the only eligible active account. If several qualify it lists up to five, says how many more there are and books nothing.
+- For example, a toll of CAD 40.00 goes to cost account 6000. Add 6010 and the same rule waits for a choice. Use “Say which account is used” to name 6010 and the waiting toll goes there. A bill finds the same account.
+- The person confirming the step on the record sees the date, accounts and sides. People with permission to read the amounts see them too. Posting checks the confirmation against the actual entry in the same transaction.
+- An existing rule stays off until someone switches it on in Customize and the change goes live. It can then book records dated on or after that day. Publishing unrelated changes leaves it off.
+- An account cannot be named for a currency it cannot take. For an account that settles papers, an *empty* account cannot take over a currency while another account of the same kind holds a balance or an open paper in it. Limits of this protection are below.
+- Making or switching on rules and the account choice button stay closed in the real sign-in. No new permission or login.
 
-Branch `packet/RULE-ACCOUNT-1` from b058cad449, with `packet/BATCH-307` at 955b5576ec. Critical: money.
-**RULE ZERO. Which blocks make this, and can a company build the same?** The button block, the register of parts and the posting rule of Customize: a company puts the button on any page, words it, takes it off. Tested on made-up types (canal toll, bridge fee, harbour logs). No page by hand.
+**General blocks.** A company can put the button on any page, name or remove it and set up a posting rule in Customize. Tests use invented record types for canal tolls, bridge fees and harbour logs.
+**Branch.** `packet/RULE-ACCOUNT-1` includes `packet/BATCH-307` at `955b5576ec`. Critical work on the books and migration `0512_rule_account.sql`. The number is provisional.
 
 ## How it works
-- **One way for papers and rules:** the account named for the kind, the currency's own first; else the only active one that takes the currency; else refused. How a paper is booked does not change: the plan of before and the plan of now were asked the same in 387 states (in `rule-account`).
-- **Still or not** stands in the rule itself (`switchedOn`): left out is a rule of before, `made` one of after, `later` one of before that somebody switched on. Nothing stored told the two apart exactly, so the mark is new; old releases and changes keep their bytes.
-  - An upgrade or a copy of the design applies the stored change, which has no mark: still. A step back to a release without the mark makes it still again, and a later yes starts a new day. Changing a rule that was switched on keeps its day.
-  - Drafting the rule in Customize, by a person or the assistant, writes the mark; the review says in words that it switches on. It goes live only by the approval a rule needs today.
-- **The yes holds for what was read.** After the entry is written its own lines are told again and compared; another account, day or amount books nothing. In the money of the books a door with nobody at it goes on as before.
-- **Naming an account** (`bookkeeping_account_name` on the act `ledger_map_put`, under the right of "Put account"): refused where a currency of the company would find none that takes it, and where it would split a debt. The act refuses by itself, behind the lock every paper takes.
+- A stored rule without `switchedOn` stays off through upgrade or copy. New rules say `made`, an older rule explicitly switched on says `later`. Rollback to a version without that mark switches it off. A later approval starts a new day.
+- `posting_rule_switched` records when the live release switches a rule on or off in `posting_rule_switches`. The table refers only to the release and rule, so merging business records leaves it alone. No login can read or write it.
+- The application can call one new read, `ledger_account_name_read`. It shows the current choices and, on a refusal, the amount and count of open papers on another account. Only people who can set up that company's books get an answer.
+- The existing `posting_rule_worth_read` reads one entry at a time for whoever may take the step. `ledger_account_open` keeps balances and paper counts separate for each currency.
+- Other internal routines are `ledger_account_for`, `posting_rule_account`, `posting_rule_awake`, `ledger_account_name_problem` and `ledger_company_currencies`. The account choice uses `ledger_map_put` under the same right as “Put account”.
+- At integration, keep the edits in `open_item_post_account_plan`, `posting_rule_step` and `ledger_apply_map_put` and the complete definition of `posting_rule_worth_read`. A later definition of any of them could undo the changes.
+- In home currency, existing paths without a review of individual lines, including bulk actions, still work as before. In another currency the review remains mandatory.
 
-## New in the database: migration 0512 (the join makes it 0515; the runner refuses a gap)
-- **The application may call one, and it only reads:** `platform.ledger_account_name_read`, for whoever may set up the books of that company; anybody else gets nothing. When a name is refused it also tells how much another account still holds and how many of its papers are open.
-- **Called by the database alone:** `ledger_account_for`, `posting_rule_account`, `posting_rule_awake`, `ledger_account_open`, `ledger_account_name_problem`, `ledger_company_currencies`, and `posting_rule_switched`, a trigger when a release goes live.
-- **One table, `posting_rule_switches`:** since when a rule books. No login reads or writes it. No new right, no new login.
-- **Changed where it stands:** `open_item_post_account_plan`, `posting_rule_step` and `ledger_apply_map_put`, each by one place replaced in the text found there (it stops if the text is another). `posting_rule_worth_read` (0451) is stated again, whole.
-- **0498 to 0511 changed none of these four** (searched by name). `posting-rule-step.ts`: the first-day words of BOOKS-WORDS-1 and this change both stand.
+## Tests and review
+- The second independent review accepted the code at `f5607e79a5` with no required changes. See `reviews/RULE-ACCOUNT-1-2.md` at `cbd293dad2`. Subsequent changes cover tests, helpers, the CI matrix and this record.
+- Prior evidence includes 20 PostgreSQL files in run 53099073705 and 13 controls that failed as expected and were restored. The plan for a paper was compared with the previous implementation in 387 states.
+- Run 53103837201 passed eight files. Four archived binaries refused the current operation catalog at version 24 while the tests expected version 11. The fifth failure was a missing production build in the selected-files workflow.
+- The four reader tests now assert the exact account-map requirement and the old binary's supported version. The shard packer reassigned two files to keep all four affected shards at 475 seconds within the 480 second budget, with all estimates unchanged.
+- An independent review accepted the repair at `0d4d58e1d6`. The production build, all 21 cases in `merge-points-at`, `books-readers` and `expected-red-live-target`, and all 27 in `test-reachability` passed. All 10,415 controls still name live text.
+- Run 53109251957 verified `currency-rule-worth-asks-the-step` in 0512, including restoration. Both reassigned PostgreSQL files passed in 53109301328. Run 53109734141 passed the four archived readers and all 10 document-template cases with a build.
+- A local `line-logical-fields` run failed. Its detailed error was unavailable when the shared runner stopped. GitHub passed the same revision. At the join run both type checks, the combined build and the currency control against the final migration number.
+- The record check resolved 71 paths and three symbols. It also reported an existing duplicate `BILLING-RULES-REDO-1` in the ledger.
 
-## What ran (Node 22.24.0, PostgreSQL 16 without Docker)
-- **Second read: ACCEPT at f5607e79a5, no musts** (`reviews/RULE-ACCOUNT-1-2.md`, cbd293dad2). Only tests, helpers, controls and this record changed since.
-- **At f5607e79a5:** `pnpm typecheck` and the PostgreSQL files that name what is touched, here and 20 on GitHub (run 53099073705), green. `pnpm build` passed one commit before; only a test changed in between.
-- **All 13 controls red for what they declare, and restored:** the nine here, three that point into 0512, `b301-row-worth-unsaid`. Three needed their text put right first.
-- **Our application asks for operation reader 24 now** (the act of the account map). 96 files that measure a reader are green with that act left out of their base (`without-capability-moves.ts`).
-- **OPEN, red by this packet, not cured:**
-  1. `merge-points-at`: `posting_rule_switches` has no answer to what a merge does with it.
-  2. `books-readers`: a new function that reads the books has no answer in READERS.
-  3. `expected-red-live-target`: `currency-rule-worth-asks-the-step` has to point into 0512, and be run red there.
-  4. `test-reachability`: postgres-650 and postgres-660 are at 550 s of 480: move `rule-account-takes` and `rule-account-still` to lighter shards.
-- **Red in this sandbox:** `ci-checkout` (2) and `repository-hygiene` (1), the same at the base; `dependency-boundaries` (3), which want `docker ps`.
-- **Not run:** `pnpm build` and `pnpm typecheck` on the last commit; `preflight`, `record-claim-fidelity`, `test-lock-observability`; at least one of the last 86 unit files; the result of the 13 files asked for in `desk/ask-tests-RULE-ACCOUNT-2` is not read.
-
-## Filed
-- **Switching an account off splits a debt today; pressed on b8caa12979, not cured here.** First day; 6000, 1000, 2000; bill 40.00; add 2010 (payable); switch 2000 off; pay 40.00. Booked 1000 C, 2010 D: 2000 keeps 40.00 owed, 2010 stands 40.00 the other way. With 2010 only added the payment is refused (`ledger.ambiguousRole`) and nothing splits.
-- A name cannot be taken away again, only given to another account (the act of 0093 has no such way).
-- Read, not pressed: a post of the same content again, after a second account came, says "two accounts" and not "already booked". Nothing is written either way.
-- The assistant cannot plan "Say which account is used": a person says where money is booked.
-- To open the button in the real sign-in: move its part from `PARTS_AFTER_OWN_REVIEW` to `REVIEWED_PARTS`.
-
-- **Before the button is opened (second read):** when both accounts hold something the review is silent; and a payment taken back after the change, then paid again, leaves the debt on the old account. Lasting cure for these and the first point: a payment goes to the account its paper stands on.
+## Before the account choice is opened
+- When both accounts already hold amounts, the review is silent about what the other account holds.
+- A payment undone after a change and then paid again can leave the debt on the old account. Switching off an account with outstanding papers also does this on the base. A separate repair would have payments follow the account on the paper.
+- An account name can be reassigned but cannot be cleared. The assistant cannot plan this choice. Resubmitting the same posting after another account appears may report the ambiguity before it reports that the entry exists. Neither outcome writes a second entry.
 
 ## Test it yourself
-On a test company: first day, accounts 6000 (costs) and 2300 (other debts), a record type with an amount, a date and a currency, and a posting rule on it. Press its step: read the sentence, say yes, see the entry. Add 6010 (costs) and press the step on a second record: refused, both named. Put the button "Say which account is used" on a page, pick 6010, press the step again.
+In a test company start the books with cost account 6000 and other debt account 2300. Make a record type with an amount, date and currency. Add a posting rule and confirm a CAD 40.00 record. Check the debit to 6000 and credit to 2300. Add cost account 6010. A second record waits and names both accounts. Add the account choice button to a page, choose 6010 and retry. Only the second record should now debit 6010.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "RULE-ACCOUNT-1", "base": "955b5576ec2e9ae949fc7033c39dcf6bdad38011", "head": "0d4d58e1d6af6979585fe23730afc621d2dc02f4",
+ "changedPaths": [
+  ".github/workflows/ci.yml", "apps/web/release/app.authored.json", "apps/web/release/app.compiled/5ecc40dce74dd6cbcc9b219b76ee40bdbf7d00e6b7914155ac885f2342036ab7.json", "apps/web/release/app.compiled/index.json", "apps/web/src/customize-posting-rule.ts", "apps/web/src/customize-screen.ts", "apps/web/src/refusal-words.ts", "db/migrations/0512_rule_account.sql",
+  "db/schema.snapshot.json", "packages/canonical-model/src/books-acts.ts", "packages/canonical-model/src/currency-words.ts", "packages/canonical-model/src/posting-rule-schema.ts", "packages/canonical-model/src/posting-rule.ts", "packages/customization/src/apply/posting-rule.ts", "packages/customization/src/index.ts", "packages/customization/src/patch.ts",
+  "packages/customization/src/render.ts", "packages/customization/src/targets.ts", "packages/domain/src/bookkeeping/definition.ts", "packages/operations-agent/src/session.ts", "packages/postgres-provider/src/account-name-review.ts", "packages/postgres-provider/src/account-name-words.ts", "packages/postgres-provider/src/books-refused.ts", "packages/postgres-provider/src/bulk-jobs.ts",
+  "packages/postgres-provider/src/company-act-step.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/posting-rule-step.ts", "packages/postgres-provider/src/row-make.ts", "packages/postgres-provider/src/staff-review-kinds.ts", "packages/runtime/src/semantic-operation-gateway.ts", "test/architecture/books-readers.test.ts",
+  "test/architecture/expected-red-live-target.test.ts", "test/architecture/tenant-completeness.manifest.json", "test/evidence/BATCH-301.expected-red.json", "test/evidence/CURRENCY-1.expected-red.json", "test/evidence/G12-S2-TAXED-POST.expected-red.json", "test/evidence/G12-S3-PAYABLES.expected-red.json", "test/evidence/POSTING-RULES-1.expected-red.json", "test/evidence/RULE-ACCOUNT-1.expected-red.json",
+  "test/fixtures/company-rule-pins.json", "test/fixtures/g2/language-conformance/decisions/RULE-ACCOUNT-1.json", "test/helpers/bank-known-design.ts", "test/helpers/billing-drafts-fixture.ts", "test/helpers/books-design.ts", "test/helpers/books-hands-answers.ts", "test/helpers/card-posting-types.ts", "test/helpers/part-pairs-parts.ts",
+  "test/helpers/posting-rule-fixture.ts", "test/helpers/rule-account-world.ts", "test/helpers/without-capability-moves.ts", "test/postgres/agent-limits-amount.test.ts", "test/postgres/books-hands-walk.test.ts", "test/postgres/books-parts-older.test.ts", "test/postgres/currency-said.test.ts", "test/postgres/line-logical-fields.test.ts",
+  "test/postgres/logical-fields.test.ts", "test/postgres/open-item-issue-confirmation.test.ts", "test/postgres/open-item-taxed-posting.test.ts", "test/postgres/posting-rule-customize-form.test.ts", "test/postgres/posting-rule-step.test.ts", "test/postgres/presentation-list.test.ts", "test/postgres/report-company-reader-bytes.test.ts", "test/postgres/rule-account-named.test.ts",
+  "test/postgres/rule-account-still.test.ts", "test/postgres/rule-account-takes.test.ts", "test/postgres/rule-account.test.ts", "test/unit/customize-posting-rule.test.ts", "test/unit/merge-points-at.test.ts", "test/unit/posting-rule.test.ts", "test/unit/rows-pages-replay.test.ts"
+ ],
+ "symbols": [
+  {"path": "packages/postgres-provider/src/account-name-review.ts", "name": "accountNameReview"},
+  {"path": "packages/canonical-model/src/posting-rule.ts", "name": "postingRuleAccountsSentence"},
+  {"path": "test/helpers/rule-account-world.ts", "name": "ruleAccountWorld"}
+ ]}
+```
