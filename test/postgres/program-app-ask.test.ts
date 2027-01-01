@@ -679,11 +679,22 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             await client.query('ROLLBACK');
             return rows[0]!.answer;
           });
-        assert.equal(await take('north_star.ai_issuance_id'), 'refused');
-        assert.equal(await take('north_star.standing_authority_id'), 'refused');
-        assert.equal(await take(), 'taken');
+        const assistant = await take('north_star.ai_issuance_id');
+        const automatic = await take('north_star.standing_authority_id');
+        const human = await take();
         const back = await send('withdraw', { ask: id, key: 'back-quiet-01' });
         assert.deepEqual(back.body, { ask: id, stands: 'withdrawn' });
+        assert.equal(
+          assistant,
+          'refused',
+          'an assistant answered for a person',
+        );
+        assert.equal(
+          automatic,
+          'refused',
+          'an unsigned run answered for a person',
+        );
+        assert.equal(human, 'taken');
         assert.deepEqual(
           await send('withdraw', { ask: id, key: 'back-quiet-01' }),
           back,

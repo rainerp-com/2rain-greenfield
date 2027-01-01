@@ -866,6 +866,7 @@ const PINNED_UNCLASSIFIED = [
   'door-1b-member-of-nothing', // GRANT (0469: the answering login; the control makes it a member of the pages' login)
   'door-1b-no-rule-for-everybody', // GRANT (0469; the control adds a row rule for everybody after it)
   'door-1c-no-report-without-a-line', // GRANT (0469; the control gives the answering login one function more)
+  'door-2-an-unsigned-run-says-yes', // 0498 changes program_ask_answerable in place. No later migration replaces this guard.
   'erasing-cost-object', // INSERT seed (0486: the answer for the dimension sets of the books; nothing later rewrites the row)
   'erasing-no-login-more', // DO-block REVOKE (0486: every function of the rules is taken from everybody, then given by name)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)

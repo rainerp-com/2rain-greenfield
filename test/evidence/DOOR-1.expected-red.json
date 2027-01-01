@@ -1438,10 +1438,10 @@
     },
     {
       "name": "door-2-an-assistant-says-yes",
-      "claim": "Only a person by hand says yes to an app, never an assistant or a scheduled run.",
+      "claim": "An assistant may never answer an app for a person.",
       "file": "db/migrations/0469_program_door.sql",
-      "original": "coalesce(current_setting('north_star.ai_issuance_id', true), '') <> '' OR coalesce(current_setting('north_star.standing_authority_id', true), '') <> '' THEN RETURN 'refused'",
-      "replacement": "false THEN RETURN 'refused'",
+      "original": "coalesce(current_setting('north_star.ai_issuance_id', true), '') <> '' OR coalesce(current_setting('north_star.standing_authority_id', true), '')",
+      "replacement": "false OR coalesce(current_setting('north_star.standing_authority_id', true), '')",
       "test": {
         "files": ["test/postgres/program-app-ask.test.ts"]
       },
@@ -1449,7 +1449,24 @@
         {
           "file": "test/postgres/program-app-ask.test.ts",
           "name": "whoever may not do it is told nothing",
-          "expected": "Expected values to be strictly equal"
+          "expected": "an assistant answered for a person"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-unsigned-run-says-yes",
+      "claim": "A scheduled run with no matching signed authority cannot answer an app for a person.",
+      "file": "db/migrations/0498_standing_yes.sql",
+      "original": "OR (coalesce(current_setting(''north_star.standing_authority_id'', true), '''') <> '''' AND NOT north_star_internal.standing_yes_answers(asked.proposal_id)) THEN",
+      "replacement": "OR false THEN",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "whoever may not do it is told nothing",
+          "expected": "an unsigned run answered for a person"
         }
       ]
     },
