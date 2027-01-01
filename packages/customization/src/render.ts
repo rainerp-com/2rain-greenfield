@@ -2372,7 +2372,7 @@ export function renderReleaseDiff(input: {
               ({ fieldId }) => fieldId === id,
             )?.label;
             if (label !== undefined) return String(label);
-            const link = to.relations.find(
+            const link = to.relations?.find(
               ({ relationId }) => relationId === id,
             );
             return (
