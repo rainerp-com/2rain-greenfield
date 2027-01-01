@@ -38,14 +38,15 @@ const labelOf = (design: unknown, entityId: string) =>
   );
 const nameOf = (design: unknown, id: unknown) =>
   String(fieldOf(design, id)?.label ?? id);
-const LEDGER = 'northstar.ledger:capability.ledger_';
+const LEDGER = 'northstar.ledger';
+const ledger = (act: string) => `${LEDGER}:capability.ledger_${act}`;
 /** The right that an act of the ledger takes, wherever its button stands. */
 const rightOf = (design: unknown, act: string): string =>
   target(
     live(design, 'operations').find(
-      ({ effect }) => target((effect as Json).capability) === `${LEDGER}${act}`,
+      ({ effect }) => target((effect as Json).capability) === ledger(act),
     )?.permission,
-  ) || `${LEDGER}${act}`;
+  ) || ledger(act);
 
 /** Whether the books of a company have begun: until then a paper is issued and
  * nothing is booked, so no account is asked for (`plan`, booksNotStarted). */

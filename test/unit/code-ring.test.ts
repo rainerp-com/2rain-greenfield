@@ -35,7 +35,7 @@ import {
   RETURNED,
   RETURNED_OP,
 } from '../helpers/company-rule-fixture.js';
-import { customerAChanges } from '../helpers/company-rule-world.js';
+import { customerAChanges } from '../helpers/company-rule-hires.js';
 import {
   check,
   code,

@@ -17,8 +17,8 @@ import {
   worldOf,
   type World,
 } from '../helpers/config-machine-make.js';
-import type { Map_, Pressed } from '../helpers/config-machine-walk.js';
-import { taken } from '../helpers/config-machine-run.js';
+import type { Map_, Pressed } from '../helpers/config-machine-map.js';
+import { taken } from '../helpers/config-machine-taken.js';
 
 test('the same number is the same world, and another one is another', () => {
   const some = Array.from({ length: 300 }, (_, at) => at);
