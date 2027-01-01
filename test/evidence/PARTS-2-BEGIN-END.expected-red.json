@@ -82,12 +82,12 @@
       "replacement": "CASE WHEN n.wanted IS NULL THEN 'begun' WHEN n.wanted IS NOT NULL THEN CASE WHEN n.state='begun'",
       "test": {
         "files": ["test/postgres/part-go-live.test.ts"],
-        "namePattern": "a go-live and the parts of a company"
+        "namePattern": "a new company begins only the parts its owner named"
       },
       "kills": [
         {
           "file": "test/postgres/part-go-live.test.ts",
-          "name": "only for Tidewater: Harbour had it until now, so there it is ending",
+          "name": "a new company begins only the parts its owner named",
           "expected": "the switch began a part in a company outside the approval"
         }
       ]
@@ -100,12 +100,12 @@
       "replacement": "  INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,state,from_day,door,principal_id,changed_at) VALUES(t,e,company,'made.up:part.first','begun',current_date,'owner',current_setting('north_star.principal_id',true)::uuid,clock_timestamp());\n  RETURN CASE WHEN north_star_internal.company_stock_begin(t, e, company) THEN ARRAY['stock']",
       "test": {
         "files": ["test/postgres/part-go-live.test.ts"],
-        "namePattern": "a go-live and the parts of a company"
+        "namePattern": "a new company begins only the parts its owner named"
       },
       "kills": [
         {
           "file": "test/postgres/part-go-live.test.ts",
-          "name": "a go-live and the parts of a company",
+          "name": "a new company begins only the parts its owner named",
           "expected": "a new company was given a part before its owner chose one"
         }
       ]
@@ -215,6 +215,24 @@
           "file": "test/postgres/parts-away-program.test.ts",
           "name": "an app, with the parts by company",
           "expected": "a program omitted the company filler"
+        }
+      ]
+    },
+    {
+      "name": "p2b-registration-order",
+      "claim": "The same fixed values approved in a different order do not block the company's program.",
+      "file": "packages/canonical-model/src/part-statement.ts",
+      "original": "const expected = orderedPart(\n        entry.width === 'design' ? { ...of(part), width } : of(part),\n      );",
+      "replacement": "const expected = entry.width === 'design' ? { ...of(part), width } : of(part);",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "a release accepts an engine whose boxes were declared in the other order"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a release accepts an engine whose boxes were declared in the other order",
+          "expected": "differs from what its engine offers"
         }
       ]
     }
