@@ -82,7 +82,14 @@ $a$, $b$      -- CHANGE-MUST: a box or a link of records in use that becomes a m
 $b$),
       ('north_star_internal', 'staff_part_waits', $a$    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$a$, $b$    -- CHANGE-MUST: nor a box or a link of records in use that becomes a must.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRecordType" || @.kind == "addLineTable" || @.kind == "addField" || @.kind == "addLink").**.olderRecords')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$b$)) AS t(space, routine, was, becomes) LOOP
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$b$),
+      -- READ-CHANGE-MUST: a kind that needs no yes of its own was let through alone before anybody asked what is in it. It is
+      -- asked of every such kind, not of this part: what is closed is closed alone as well as in a set.
+      ('north_star_internal', 'staff_change_admitted', $a$    WHEN change->>'kind' IN ('saveStaffRole','requireApproval') THEN true
+    WHEN change->>'kind'='addField' AND channel='visualBuilder' THEN true
+$a$, $b$    WHEN change->>'kind' IN ('saveStaffRole','requireApproval') OR (change->>'kind'='addField' AND channel='visualBuilder')
+      THEN NOT north_star_internal.staff_member_closed_part(change)
+$b$)) AS t(space, routine, was, becomes) LOOP
     said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_catalog.pg_proc p
       WHERE p.pronamespace=one.space::regnamespace AND p.proname=one.routine));
     IF length(said) - length(replace(said, one.was, '')) IS DISTINCT FROM length(one.was) THEN

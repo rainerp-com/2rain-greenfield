@@ -15038,7 +15038,9 @@ async function storedIn(
  * CHANGE-MUST: an older record that somebody edits is asked for what became a
  * must "when next edited". An action or an archive is no edit, nor is what the
  * program works out again on a record because another one was changed (its
- * request has no change of its own).
+ * request has no change of its own). What every record has by the design is
+ * asked of one that comes back from the archive: a go-live leaves there what it
+ * only tried, and did not count it.
  */
 async function askedWhenEdited(
   client: PoolClient,
@@ -15048,11 +15050,14 @@ async function askedWhenEdited(
   input: MutationInput,
   prior: RawRecord,
 ): Promise<void> {
-  const asked = (entity.asksNew ?? []).filter(({ whenEdited }) => whenEdited);
-  if (!asked.length || request.definition.effect.kind !== 'updateRecordEffect')
-    return;
+  const { kind } = request.definition.effect;
+  const back = kind === 'restoreRecordEffect';
+  const asked = (entity.asksNew ?? []).filter((one) =>
+    back ? one.always : one.whenEdited,
+  );
+  if (!asked.length || (!back && kind !== 'updateRecordEffect')) return;
   const own = (request.input as { readonly patch?: unknown }).patch;
-  if (!isRecord(own) || !Object.keys(own).length) return;
+  if (!back && (!isRecord(own) || !Object.keys(own).length)) return;
   for (const { id, of = id, physicalName } of asked) {
     const isLink = storage.relations.some((one) => one.relationId === id);
     const key = [id, of].find((one) => Object.hasOwn(input.patch, one));
@@ -15063,12 +15068,14 @@ async function askedWhenEdited(
       value = await storedIn(client, entity, input.recordId, physicalName);
     }
     if (!holdsNothing(value)) continue;
-    const label = `“${frozenFieldLabel(storage, of)}”`;
+    const label = `“${isLink ? linkLabel(request.view, entity.entityId, id) : frozenFieldLabel(storage, of)}”`;
     throw failure(
       'MODULE_REQUIRED_FIELD_EMPTIED',
-      isLink
-        ? `${label} must be chosen now. Choose it first, then change the rest.`
-        : `${label} must be filled in now. Fill it in with this change.`,
+      back
+        ? `Every record has ${label} now, and this one has nothing in it, so it stays in the archive.`
+        : isLink
+          ? `${label} must be chosen now. Choose it first, then change the rest.`
+          : `${label} must be filled in now. Fill it in with this change.`,
       of,
     );
   }

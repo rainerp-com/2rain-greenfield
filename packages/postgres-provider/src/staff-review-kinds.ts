@@ -1008,9 +1008,18 @@ const onNoForm = (change: unknown): boolean => {
   );
 };
 
+/** READ-CHANGE-MUST: a kind that needs no yes of its own (`STAFF_REVIEWABLE`) is
+ * asked for its closed parts here; every other one where its kind is asked. */
+const closedAlone = (change: unknown): boolean =>
+  Object.values(STAFF_REVIEWABLE).some((kinds) =>
+    kinds.includes(String((change as { kind?: unknown }).kind)),
+  ) && holdsClosedPart(change as SingleCustomizationPatch);
+
 /** Whether a change holds a part that waits for a yes nobody gave here. */
 export const partWaits = (change: unknown, opened: OpenedKinds): boolean =>
-  onNoForm(change) || partsHeld(change).some((part) => !opened.has(part));
+  onNoForm(change) ||
+  closedAlone(change) ||
+  partsHeld(change).some((part) => !opened.has(part));
 
 /** Said in place of the part on its form while it is closed. */
 export const STAFF_PART_CLOSED =

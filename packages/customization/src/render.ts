@@ -3374,7 +3374,12 @@ export function renderReleaseDiff(input: {
     // A link added to a record type that already existed: its earlier
     // records keep the link empty and cannot be given it yet.
     const earlier = from.entities.some((entity) => entity.entityId === sourceId)
-      ? ` ${source} records created before this change keep it empty and cannot be given it yet.${
+      ? `${
+          // CHANGE-MUST says what holds for them, where it was said.
+          (relation as Json).olderMayLack === undefined
+            ? ` ${source} records created before this change keep it empty and cannot be given it yet.`
+            : ''
+        }${
           builtInExtension(sourceId)
             ? ` Going live checks the whole ${source} table of every company, however many records it has; saving there waits meanwhile.`
             : ''
@@ -5746,6 +5751,15 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
     return (machine.transitions as Json[]).flatMap((t) => {
       const id = String(t.transitionId);
       const was = known.get(id);
+      const right = String((t.permission as Json | undefined)?.targetId);
+      const shares = (to.operations ?? []).some(
+        (op) =>
+          op.lifecycle !== 'retired' &&
+          (op.effect as Json | undefined)?.kind === 'updateRecordEffect' &&
+          ((op.effect as Json).entity as Json | undefined)?.targetId ===
+            entity &&
+          (op.permission as Json | undefined)?.targetId === right,
+      );
       // CHANGE-ACT: an action that is there asks for something else.
       if (was) {
         const said = actionAskingSentence(
@@ -5757,6 +5771,7 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
           askingOf(was),
           askingOf(t),
           Boolean(was.approval && t.approval),
+          shares,
         );
         const rest = said ? restingButtons(from, to, id) : '';
         // An approval that comes, goes or asks for values says it itself.
@@ -5766,15 +5781,6 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
       }
       if (t.approval) return [];
       const asking = askingOf(t);
-      const right = String((t.permission as Json | undefined)?.targetId);
-      const shares = (to.operations ?? []).some(
-        (op) =>
-          op.lifecycle !== 'retired' &&
-          (op.effect as Json | undefined)?.kind === 'updateRecordEffect' &&
-          ((op.effect as Json).entity as Json | undefined)?.targetId ===
-            entity &&
-          (op.permission as Json | undefined)?.targetId === right,
-      );
       if (!asking.asks.length && !shares) return [];
       return [
         lifecycleActionSentence(

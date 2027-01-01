@@ -135,6 +135,18 @@ test('the database closes inside a set what it closes alone', async (t) => {
         },
       );
 
+      // READ-CHANGE-MUST: a kind that needs no yes of its own was let through
+      // alone before anybody looked into it. Everything is open here.
+      await t.test('each part that is closed, alone', async () => {
+        const open: string[] = [];
+        for (const { name, change } of closedInSets())
+          for (const channel of ['visualBuilder', 'conversationalAi'])
+            if (await admitted(change.patches[0], channel)) open.push(name);
+        assert.deepEqual(open, [], 'a closed part is let through alone');
+        for (const kind of ['addField', 'requireApproval', 'saveStaffRole'])
+          assert.equal(await admitted({ kind, entity: 'x' }), true, kind);
+      });
+
       // The set of a ready form has room for a signature alone, so the walk above
       // is stopped before this function is asked. Here it is asked by itself.
       await t.test('the parts of a work plan at a place', async () => {

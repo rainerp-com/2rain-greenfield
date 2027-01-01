@@ -340,6 +340,7 @@ export const reachabilityProducers = [
     'test/unit/paper-lines.test.ts',
     'test/unit/live-chance-1.test.ts',
     'test/unit/live-chance-4.test.ts',
+    'test/unit/live-joined.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -823,6 +824,7 @@ export const reachabilityProducers = [
     'test/unit/program-process.test.ts',
     'test/unit/list-look.test.ts',
     'test/unit/live-chance-5.test.ts',
+    'test/unit/older-links.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

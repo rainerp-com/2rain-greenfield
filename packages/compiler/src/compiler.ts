@@ -284,6 +284,7 @@ import { gatheredCostDeclarationProblem } from '../../canonical-model/src/gather
 import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
 import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
+import { olderLinksProblem } from '../../canonical-model/src/older-links.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
 import { askedWhenProblem } from '../../canonical-model/src/asked-when.js';
@@ -1740,16 +1741,17 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // LINK-SET-LATER S3: nor is a link changed that something fixed rests on.
-  const fixedLink = laterLinkProblem(
-    packageRevision,
-    (id) =>
-      packageRevision.entities.find(
-        ({ entityId }) =>
-          entityId ===
-          packageRevision.relations.find((r) => r.relationId === id)
-            ?.targetEntity.targetId,
-      )?.label ?? id,
-  );
+  const linkName = (id: string) =>
+    packageRevision.entities.find(
+      ({ entityId }) =>
+        entityId ===
+        packageRevision.relations.find((r) => r.relationId === id)?.targetEntity
+          .targetId,
+    )?.label ?? id;
+  // CHANGE-JOIN-1: nor is an older record asked for a link nobody can choose.
+  const fixedLink =
+    laterLinkProblem(packageRevision, linkName) ??
+    olderLinksProblem(packageRevision, linkName)?.message;
   if (fixedLink)
     return failure(
       [

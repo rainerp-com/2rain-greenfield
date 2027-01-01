@@ -240,6 +240,8 @@ export function actionAskingSentence(
   now: ReturnType<typeof askingOf>,
   /** It needs a yes first. */
   yes: boolean,
+  /** It has the right to edit the record: whoever does it may edit it too. */
+  edits = false,
 ): string {
   const key = (one: ReturnType<typeof askingOf>) =>
     JSON.stringify([[...one.asks].sort(), [...one.mustFill].sort()]);
@@ -252,6 +254,10 @@ export function actionAskingSentence(
   };
   const gone = before.asks.filter((id) => !now.asks.includes(id));
   const free = now.asks.filter((id) => !now.mustFill.includes(id));
+  // A link asks for the right to change it, and is never written over.
+  const written = now.asks.filter(
+    (id) => !before.asks.includes(id) && !id.includes(':relation.'),
+  );
   return [
     now.asks.length
       ? `From today “${action}” on ${type} asks for ${said(now.asks)}.`
@@ -263,6 +269,11 @@ export function actionAskingSentence(
       : []),
     ...(free.length && now.mustFill.length
       ? [`${said(free)} may stay empty.`]
+      : []),
+    ...(written.length && !edits
+      ? [
+          `Access change: whoever may do “${action}” writes ${said(written)} with it, also over what is there already, without the right to edit ${type}.`,
+        ]
       : []),
     ...(gone.length
       ? [
