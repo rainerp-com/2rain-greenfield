@@ -77,16 +77,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT jsonb_agg(jsonb_build_object('entity', d.entity_id, 'record', d.record_id)) INTO listed FROM platform.open_item_post_dispositions d
     WHERE (d.tenant_id, d.environment_id, d.company_id, d.reason_code, d.not_posted) = (t, e, of_company, 'openItem.issue', 'booksNotStarted')
       AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id) =
-        (t, e, d.entity_id, d.record_id) AND v.reason_code IN ('openItem.void', 'openItem.carryIn'));
+        (t, e, d.entity_id, d.record_id) AND v.company_id = of_company AND v.reason_code IN ('openItem.void', 'openItem.carryIn'));
   IF listed IS NULL THEN RETURN; END IF;
-  RETURN QUERY WITH RECURSIVE facts AS MATERIALIZED (SELECT * FROM north_star_internal.open_item_adopt_read(released, listed)),
-      uses AS MATERIALIZED (SELECT u.source_id, u.target_id FROM north_star_internal.open_item_uses_of(released, ARRAY(SELECT f.record FROM facts f)) u),
-      ends(one, other) AS (SELECT source_id, target_id FROM uses UNION ALL SELECT target_id, source_id FROM uses),
-      waiting(record) AS (SELECT f.record FROM facts f WHERE f.balance <> 0
-        UNION SELECT x.other FROM waiting w JOIN ends x ON x.one = w.record)
+  RETURN QUERY WITH RECURSIVE facts AS MATERIALIZED (SELECT * FROM north_star_internal.open_item_adopt_read(released, listed, of_company)),
+      uses AS MATERIALIZED (SELECT * FROM north_star_internal.open_item_uses_of(released, of_company, listed)),
+      ends(kind, one, other_kind, other) AS (
+        SELECT source_entity, source_id, target_entity, target_id FROM uses
+        UNION ALL SELECT target_entity, target_id, source_entity, source_id FROM uses),
+      waiting(entity, record) AS (SELECT f.entity, f.record FROM facts f WHERE f.balance <> 0
+        UNION SELECT x.other_kind, x.other FROM waiting w JOIN ends x ON (x.kind, x.one) = (w.entity, w.record))
     SELECT l->>'entity', (l->>'record')::uuid, f.item, f.revision, f.currency, f.total, f.balance, f.day, f.number, f.party,
         -- Of a kind this design no longer issues nothing is known, so it is never said that nothing is open.
-        f.record IS NULL OR EXISTS (SELECT FROM waiting w WHERE w.record = f.record)
+        f.record IS NULL OR EXISTS (SELECT FROM waiting w WHERE (w.entity, w.record) = (f.entity, f.record))
       FROM jsonb_array_elements(listed) l LEFT JOIN facts f ON (f.entity, f.record) = (l->>'entity', (l->>'record')::uuid); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_older(uuid, uuid) FROM PUBLIC;
 
@@ -128,10 +130,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''direction'', $5::text, ''currency'', s.currency, ''open'', s.open)), ''[]'')'
         ' FROM (SELECT h.%1$I::text AS currency, sum(h.%2$I::numeric) * $6 AS open FROM north_star_module.%3$I h'
         ' WHERE (h.tenant_id, h.environment_id, h.legal_entity_id) = ($1, $2, $3) AND h.archived_at IS NULL AND h.%2$I::numeric <> 0'
-        ' AND EXISTS (SELECT FROM platform.open_item_post_dispositions d WHERE (d.tenant_id, d.environment_id, d.entity_id, d.record_id) = ($1, $2, $4, h.record_id)'
+        ' AND EXISTS (SELECT FROM platform.open_item_post_dispositions d WHERE (d.tenant_id, d.environment_id, d.entity_id, d.record_id) = ($1, $2, $4, h.record_id) AND d.company_id = $3'
         ' AND d.reason_code IN (''openItem.issue'', ''openItem.carryIn'') AND d.entry_id IS NOT NULL)'
         ' AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id, v.reason_code)'
-        ' = ($1, $2, $4, h.record_id, ''openItem.void'')) GROUP BY 1) s',
+        ' = ($1, $2, $4, h.record_id, ''openItem.void'') AND v.company_id = $3) GROUP BY 1) s',
         at->>(kind.item->>'currencyFieldId'), at->>(kind.item->>'balanceFieldId'), header->>'physicalTableName')
       INTO own USING t, e, of_company, kind.entity, kind.item->>'direction',
         CASE WHEN (kind.item->>'side' = 'debit') = (kind.item->>'direction' = 'receivable') THEN 1 ELSE -1 END;
@@ -154,7 +156,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object('entry', x.entry_number, 'currency', x.currency_code, 'account', a.account_code || ' ' || a.label,
       'amount', trim_scale(l.amount / power(10::numeric, y.minor_unit))::text, 'owes', l.side = 'C', 'late', coalesce(x.recorded_at > since, false)) ORDER BY x.currency_code, a.account_code), '[]')
     FROM platform.ledger_currencies y CROSS JOIN LATERAL north_star_internal.ledger_opening_stands(of_company, y.currency_code) x
-      JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
+      JOIN platform.ledger_lines l ON l.company_id = of_company AND (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
       JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
       JOIN platform.ledger_core_roles r ON r.role_id = a.kind_role_id
     WHERE x.entry_id IS NOT NULL AND r.role_class IN ('asset', 'liability') AND split_part(a.kind_role_id, 'role.', 2) <> ALL (ARRAY['cash', 'undeposited_funds',
@@ -186,8 +188,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM north_star_internal.open_item_adopt_whys(released, of_company, books.books_start,
         (SELECT coalesce(jsonb_agg(p), '[]') FROM jsonb_array_elements(papers) p WHERE (p->>'waits')::boolean AND (p->>'known')::boolean)) w;
   EXCEPTION WHEN raise_exception THEN problem := SQLERRM; END;
-  SELECT coalesce(jsonb_agg(jsonb_build_array(u.source_id, u.target_id)), '[]') INTO uses FROM north_star_internal.open_item_uses_of(released,
-    ARRAY(SELECT (p->>'record')::uuid FROM jsonb_array_elements(papers) p WHERE (p->>'waits')::boolean)) u;
+  -- The agreed format carries IDs alone for pairs. A use to an unlisted
+  -- kind is a refusal above, never a link to a namesake of another kind.
+  WITH waiting AS MATERIALIZED (SELECT p.entity, p.record FROM jsonb_to_recordset(papers) p(entity text, record uuid, waits boolean) WHERE p.waits)
+  SELECT coalesce(jsonb_agg(jsonb_build_array(u.source_id, u.target_id)), '[]') INTO uses
+    FROM north_star_internal.open_item_uses_of(released, of_company, papers) u
+    JOIN waiting s ON (s.entity, s.record) = (u.source_entity, u.source_id)
+    JOIN waiting d ON (d.entity, d.record) = (u.target_entity, u.target_id);
   -- The two accounts of each side and currency, and the rate of the day they come in on; or why there is none.
   FOR k IN SELECT DISTINCT p->>'direction' AS direction, p->>'currency' AS currency FROM jsonb_array_elements(papers) p
       WHERE problem IS NULL AND (p->>'waits')::boolean AND (p->>'known')::boolean ORDER BY 1, 2 LOOP
@@ -216,7 +223,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       'in', (SELECT coalesce(jsonb_agg(n.n ORDER BY n.n), '[]') FROM jsonb_array_elements(y.groups) WITH ORDINALITY n(one, n)
         WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(n.one) p WHERE NOT EXISTS (SELECT FROM platform.open_item_post_dispositions d
           WHERE (d.tenant_id, d.environment_id, d.entity_id, d.record_id, d.reason_code)
-            = (y.tenant_id, y.environment_id, p->>'entity', (p->>'record')::uuid, 'openItem.carryIn')))))
+            = (y.tenant_id, y.environment_id, p->>'entity', (p->>'record')::uuid, 'openItem.carryIn') AND d.company_id = y.company_id))))
     FROM platform.open_item_adopt_yeses y JOIN platform.ledger_approval_grants g USING (tenant_id, environment_id, grant_id)
     WHERE (y.tenant_id, y.environment_id, y.principal_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
         nullif(current_setting('north_star.principal_id', true), '')::uuid)
@@ -241,7 +248,7 @@ DO $$ DECLARE said text; pair text[]; BEGIN
   IF jsonb_array_length(papers) > 250 THEN RAISE EXCEPTION ''openItemAdopt.groupSize: 250''; END IF;
 '],
       ['ORDER BY (p->>''record'')::uuid), jsonb_agg(p || ''{"group":1}'') INTO records, papers FROM', 'ORDER BY (p->>''record'')::uuid) INTO records FROM'],
-      ['''group'', group_number)', '''group'', (SELECT p->''group'' FROM jsonb_array_elements(papers) p WHERE p->>''record'' = paper.record::text))']] LOOP
+      ['''group'', group_number)', '''group'', (SELECT p->''group'' FROM jsonb_array_elements(papers) p WHERE p->>''entity'' = paper.entity AND (p->>''record'')::uuid = paper.record))']] LOOP
     IF length(said) - length(replace(said, pair[1], '')) IS DISTINCT FROM length(pair[1]) THEN
       RAISE EXCEPTION 'older papers: the press of a group no longer says "%"', pair[1]; END IF;
     said := replace(said, pair[1], pair[2]); END LOOP;
@@ -260,14 +267,14 @@ DO $$ DECLARE x record; said text; BEGIN
     ('north_star_internal.open_item_carried_with_its_money()', 'DECLARE outside uuid; BEGIN
 ', 'DECLARE outside uuid; BEGIN
   IF EXISTS (SELECT FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) =
-      (NEW.tenant_id, NEW.environment_id, pg_current_xact_id()) AND NEW.record_id = ANY (s.adopts)) THEN RETURN NULL; END IF;
+      (NEW.tenant_id, NEW.environment_id, pg_current_xact_id()) AND s.company_id = NEW.company_id AND NEW.record_id = ANY (s.adopts)) THEN RETURN NULL; END IF;
 '),
     ('north_star_internal.ledger_adopts_complete()', '  -- Each came in with its total, never with what was left on it.
 ', '  -- No live use lies between one of them and a paper that is not in the books.
-  IF EXISTS (SELECT FROM north_star_internal.open_item_uses_of(released, NEW.adopts) u
+  IF EXISTS (SELECT FROM north_star_internal.open_item_uses_of(released, NEW.company_id, papers) u
       CROSS JOIN LATERAL (VALUES (u.source_entity, u.source_id), (u.target_entity, u.target_id)) x(entity, record)
       WHERE NOT EXISTS (SELECT FROM platform.open_item_post_dispositions d WHERE (d.tenant_id, d.environment_id, d.entity_id, d.record_id)
-          = (NEW.tenant_id, NEW.environment_id, x.entity, x.record) AND d.reason_code IN (''openItem.issue'', ''openItem.carryIn'') AND d.entry_id IS NOT NULL))
+          = (NEW.tenant_id, NEW.environment_id, x.entity, x.record) AND d.company_id = NEW.company_id AND d.reason_code IN (''openItem.issue'', ''openItem.carryIn'') AND d.entry_id IS NOT NULL))
     THEN RAISE EXCEPTION ''openItemAdopt.usedOutside''; END IF;
   -- Each came in with its total, never with what was left on it.
 ')) AS v(routine, was, becomes) LOOP
@@ -293,10 +300,12 @@ DO $$ DECLARE x record; said text; BEGIN
     ('platform.ledger_posting_coverage(uuid,uuid,bigint,text,date,date,jsonb,integer)', 'CASE WHEN i.record_id IS NULL THEN ''noDisposition''
               WHEN i.not_posted IS NOT NULL THEN i.not_posted', 'CASE WHEN n.entry_id IS NULL AND i.record_id IS NULL THEN ''noDisposition''
               WHEN n.entry_id IS NULL AND i.not_posted IS NOT NULL THEN i.not_posted'),
+    ('platform.ledger_posting_coverage(uuid,uuid,bigint,text,date,date,jsonb,integer)', '=($1,$2,$6::text,h.%1$I,''openItem.issue'')',
+      '=($1,$2,$6::text,h.%1$I,''openItem.issue'') AND i.company_id=$3'),
     ('platform.ledger_posting_coverage(uuid,uuid,bigint,text,date,date,jsonb,integer)', '=($1,$2,$6::text,h.%1$I,''openItem.void'')
-', '=($1,$2,$6::text,h.%1$I,''openItem.void'')
+', '=($1,$2,$6::text,h.%1$I,''openItem.void'') AND v.company_id=$3
           LEFT JOIN platform.open_item_post_dispositions n ON (n.tenant_id,n.environment_id,n.entity_id,n.record_id,n.reason_code)
-            =($1,$2,$6::text,h.%1$I,''openItem.carryIn'')
+            =($1,$2,$6::text,h.%1$I,''openItem.carryIn'') AND n.company_id=$3
 '),
     -- Asking for an online payment: whether the books hold the paper.
     ('north_star_internal.pay_stand(uuid,text,uuid,boolean)', 'SELECT d.entry_id IS NOT NULL INTO booked FROM', 'SELECT bool_or(d.entry_id IS NOT NULL) INTO booked FROM'),

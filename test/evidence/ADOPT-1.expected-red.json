@@ -100,7 +100,7 @@
     {
       "name": "adopt-tax-inside",
       "claim": "A paper with sales tax on it stays out until an accountant has said how it comes in.",
-      "file": "db/migrations/0506_adopt_older_papers.sql",
+      "file": "db/migrations/0520_papers_without_books.sql",
       "original": "(a.tax_total > 0 OR north_star_internal.tax_owed_by_us(a.assessment_id))",
       "replacement": "north_star_internal.tax_owed_by_us(a.assessment_id)",
       "test": {
@@ -122,7 +122,7 @@
     {
       "name": "adopt-tax-owed-by-us",
       "claim": "Tax the company owes itself is on no total of the paper, and keeps it out all the same.",
-      "file": "db/migrations/0506_adopt_older_papers.sql",
+      "file": "db/migrations/0520_papers_without_books.sql",
       "original": "a.tax_total > 0 OR north_star_internal.tax_owed_by_us(a.assessment_id)",
       "replacement": "a.tax_total > 0",
       "test": {

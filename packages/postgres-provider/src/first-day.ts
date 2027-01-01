@@ -51,12 +51,13 @@ export const firstDayOfRecord = async (
   releaseId: string,
   entityId: string,
   recordId: string,
+  company?: string | null,
 ): Promise<FirstDay> =>
   told(
     (
       await client.query<Row>(
-        'SELECT * FROM platform.books_first_day_of($1,$2,$3)',
-        [releaseId, entityId, recordId],
+        'SELECT * FROM platform.books_first_day_of($1,$2,$3,$4)',
+        [releaseId, entityId, recordId, company ?? null],
       )
     ).rows[0],
   );
