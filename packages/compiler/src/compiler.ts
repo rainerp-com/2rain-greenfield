@@ -232,7 +232,12 @@ import {
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
 import { lineTotalsOf } from './projections.js';
-import { withoutUnplaced } from './unplaced.js';
+import {
+  partsAwayProblem,
+  usedOf,
+} from '../../canonical-model/src/parts-away.js';
+import type { FieldValueContract } from '../../canonical-model/src/field-value.js';
+import { withAbsentInputs, withoutUnplaced } from './unplaced.js';
 import {
   bindOpenItems,
   declaresOpenItems,
@@ -588,6 +593,49 @@ export function reproduceHistoricalApplication(
   }
   return result;
 }
+
+/** What is worked out of the declarations of a design before it is lowered. */
+const boundOf = (revision: VersionedNormalizedApplicationPackage) => ({
+  formula: compileLiteralFormulaRules(revision),
+  displays: compileCalculatedDisplayFields(revision),
+  documents: compileDocuments(revision),
+  address: compileAddressBindings(revision),
+  dateTime: compileDateTimeFields(revision),
+  logical: compileLogicalFields(revision),
+});
+type Bound = ReturnType<typeof boundOf>;
+const payloadOf = <P>(
+  bound:
+    { readonly payload: P } | { readonly message: string } | null | undefined,
+): P | undefined => (bound && 'payload' in bound ? bound.payload : undefined);
+/** The first of them that cannot be. */
+const refusedOf = (bound: Bound) =>
+  Object.values(bound).flatMap((one) =>
+    one && 'message' in one
+      ? [one as { readonly message: string; readonly subjectId?: string }]
+      : [],
+  )[0];
+
+/** PARTS-1: a box as whoever writes a record is told of it. */
+const fieldContractOf = (
+  plans: readonly { readonly familyId: string; readonly payload: unknown }[],
+  fieldId: string,
+): FieldValueContract | undefined =>
+  (
+    plans.find(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )?.payload as {
+      readonly operations: readonly {
+        readonly inputContract?: {
+          readonly fields: readonly (FieldValueContract & {
+            readonly fieldId: string;
+          })[];
+        };
+      }[];
+    }
+  ).operations
+    .flatMap(({ inputContract }) => inputContract?.fields ?? [])
+    .find((one) => one.fieldId === fieldId);
 
 function compileApplicationInternal(
   input: CompilerInput,
@@ -1480,22 +1528,34 @@ function compileApplicationInternal(
       )
     : null;
   let basePlans: ReturnType<typeof decorateV3ProjectionPlans>;
-  try {
-    basePlans = decorateV3ProjectionPlans(
+  const lowered = (
+    revision: typeof packageRevision,
+    { formula, displays, documents, address, dateTime, logical }: Bound,
+  ) =>
+    decorateV3ProjectionPlans(
       lowerBaseProjectionPayloads(
-        projectionDispatchRevision(packageRevision),
+        projectionDispatchRevision(revision),
         isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
-        packageRevision,
+        revision,
         input.profile.compilerSemanticProfileVersion,
         formula.status === 'compiled' ? formula.payload : null,
-        displays.fields,
-        documents?.payload,
-        address?.payload,
-        dateTime?.payload,
-        logical?.payload,
+        displays.status === 'compiled' ? displays.fields : [],
+        payloadOf(documents),
+        payloadOf(address),
+        payloadOf(dateTime),
+        payloadOf(logical),
       ),
-      packageRevision,
+      revision,
     );
+  try {
+    basePlans = lowered(packageRevision, {
+      formula,
+      displays,
+      documents,
+      address,
+      dateTime,
+      logical,
+    });
   } catch (error) {
     if (error instanceof AccountLinkDeclarationError)
       return failure(
@@ -1915,6 +1975,58 @@ function compileApplicationInternal(
   }
 
   const whole = transition ? [...emittedBase, transition] : emittedBase;
+  // PARTS-1: the design was checked whole, and its storage is whole. All the rest
+  // is lowered from the design as the company uses it.
+  const inUse = usedOf(packageRevision);
+  const awayProblem = partsAwayProblem(
+    packageRevision,
+    (fieldId) => fieldContractOf(basePlans, fieldId),
+    inUse,
+  );
+  if (awayProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.partsAway',
+            awayProblem.subject,
+          ),
+          rule: awayProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  const used = inUse.design;
+  if (used !== packageRevision) {
+    const bound = boundOf(used);
+    const refused = refusedOf(bound);
+    if (refused)
+      return failure(
+        [
+          {
+            ...compilerDiagnostic(
+              'COMPILER_TYPE_INVALID',
+              'typeCheck',
+              '$.partsAway',
+              refused.subjectId ?? null,
+            ),
+            rule: refused.message,
+          },
+        ],
+        maximumDiagnostics,
+      );
+    const plans = lowered(used, bound).map((plan) =>
+      plan.familyId === PROJECTION_FAMILY_IDS.storageTarget
+        ? basePlans.find(({ familyId }) => familyId === plan.familyId)!
+        : plan.familyId === PROJECTION_FAMILY_IDS.operationCatalog
+          ? withAbsentInputs(plan, packageRevision)
+          : plan,
+    );
+    appendWorkflowProjection(plans, used, options.workflowsKept);
+    basePlans = plans;
+  }
   const completenessDiagnostics = verifyCompleteness(packageRevision, whole);
   if (completenessDiagnostics.length > 0) {
     return failure(
@@ -1925,19 +2037,16 @@ function compileApplicationInternal(
   }
   // BOOKS-PARTS-1: the design is checked whole. What it did not place of an
   // engine's parts is then retired in what is released, as the last thing.
-  const unplaced = unplacedThings(packageRevision);
-  const emitted = unplaced.size
-    ? [
-        ...emit(
-          withoutUnplaced(
-            basePlans,
-            unplaced,
-            untriedOf(packageRevision, unplaced),
+  const unplaced = unplacedThings(used);
+  const emitted =
+    unplaced.size || used !== packageRevision
+      ? [
+          ...emit(
+            withoutUnplaced(basePlans, unplaced, untriedOf(used, unplaced)),
           ),
-        ),
-        ...(transition ? [transition] : []),
-      ]
-    : whole;
+          ...(transition ? [transition] : []),
+        ]
+      : whole;
   const stagedArtifacts = sortArtifacts(flattenArtifacts(emitted));
 
   const totalStagedBytes = stagedArtifacts.reduce(

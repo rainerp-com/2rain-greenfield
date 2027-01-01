@@ -121,6 +121,7 @@ import {
 } from './source-report.js';
 import { noBillYetSchemas } from './no-bill-yet.js';
 import { monthlyBookSchemas } from './monthly-books.js';
+import { partsAwaySchemas } from './parts-away-schema.js';
 import { placedThingSchemas } from './placed-things-schema.js';
 import { readySetSchemas } from './ready-set-schema.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
@@ -4067,6 +4068,8 @@ const monthlyBooks = {
 };
 // BOOKS-PARTS-1: the pages and statements of engines' parts that are placed.
 const placedThings = placedThingSchemas(CanonicalIdSchema);
+// PARTS-1: the boxes and answers a company put away with a part.
+const partsAway = partsAwaySchemas(CanonicalIdSchema);
 const readySets = readySetSchemas(CanonicalIdSchema);
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
 const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
@@ -4751,6 +4754,7 @@ const v6NormalizedShape = {
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...partsAway,
   ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,
@@ -4966,6 +4970,7 @@ const v6AuthoredShape = {
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...partsAway,
   ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,

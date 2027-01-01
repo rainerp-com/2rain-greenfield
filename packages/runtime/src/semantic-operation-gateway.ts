@@ -260,6 +260,10 @@ import {
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
 } from './request-runtime-view.js';
+import {
+  parseAbsentInputs,
+  type AbsentInput,
+} from '../../canonical-model/src/parts-away.js';
 import type { DocumentEmailBinding } from '../../canonical-model/src/document-email.js';
 import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
 import type { BillAgainBinding } from '../../canonical-model/src/open-item-void.js';
@@ -681,6 +685,8 @@ export interface RegisteredOperationInputContract {
   readonly totalledRelations?: readonly CompiledTotalledRelation[];
   /** G16-LINKED-READS-S2: the lines a header write re-derives. */
   readonly headerDependents?: readonly CompiledHeaderDependent[];
+  /** PARTS-1: boxes and answers of a part that this company put away. */
+  readonly absentInputs?: readonly AbsentInput[];
   readonly writableFieldIds: readonly string[];
 }
 
@@ -12066,6 +12072,8 @@ function assertOperationInputContract(
       'totalledRelations',
       'quantityEntries',
       'headerDependents',
+      // PARTS-1.
+      'absentInputs',
     ] as const
   ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
@@ -12147,7 +12155,9 @@ function assertOperationInputContract(
     (Object.hasOwn(value, 'totalledRelations') &&
       parseCompiledTotalledRelations(value.totalledRelations) === null) ||
     (Object.hasOwn(value, 'headerDependents') &&
-      parseCompiledHeaderDependents(value.headerDependents) === null)
+      parseCompiledHeaderDependents(value.headerDependents) === null) ||
+    (Object.hasOwn(value, 'absentInputs') &&
+      parseAbsentInputs(value.absentInputs) === null)
   )
     throw invalid('pinned line-total contract has an invalid shape');
   if (

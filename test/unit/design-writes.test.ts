@@ -244,6 +244,8 @@ const SECTION_EXEMPT: Exempt = {
   'the copy writes each field from the same field of the first record':
     'recordCopies',
   'which pages and statements of an engine a company placed': 'placedThings',
+  'what is written for a box that was put away stands in the design, and is copied from no field':
+    'partsAway',
   'in what order work at a place is reached and what may stand on what: it is worked out and read; its three buttons are ruled on as steps':
     'placePlans',
   'which lists have to be empty before a step: it only refuses': 'readyBefore',

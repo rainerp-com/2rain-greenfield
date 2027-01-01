@@ -1,3 +1,4 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -976,8 +977,10 @@ async function loadReleaseMetadata(
   }
   let definition: VersionedNormalizedApplicationPackage;
   try {
-    definition = VersionedNormalizedApplicationPackageSchema.parse(
-      JSON.parse(new TextDecoder().decode(row.desired_state)) as unknown,
+    definition = designInUse(
+      VersionedNormalizedApplicationPackageSchema.parse(
+        JSON.parse(new TextDecoder().decode(row.desired_state)) as unknown,
+      ),
     );
   } catch {
     throw new SavedFilterContractError(
