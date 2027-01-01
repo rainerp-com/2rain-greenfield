@@ -86,6 +86,7 @@ async function main(): Promise<void> {
             });
             before = after;
           });
+          console.log(`${name}: ${String((steps as Step[]).length)} steps`);
         } catch (error) {
           missed.push(`${name}: ${(error as Error).message.slice(0, 160)}`);
         }
