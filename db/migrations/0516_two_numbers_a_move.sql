@@ -54,8 +54,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       JOIN jsonb_array_elements(lines) WITH ORDINALITY AS z(l,n) ON (z.l->>'item')::uuid=f.item
      WHERE isfinite(f.since) AND f.since>=was.effective_at
      ORDER BY z.n,c.leg LIMIT 1;
-    IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.followedSince: %',bad; END IF;
-  END IF;
+    IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.followedSince: %',bad; END IF; END IF;
   IF jsonb_typeof(lines) IS DISTINCT FROM 'array' OR jsonb_array_length(lines) NOT BETWEEN 1 AND 100 OR EXISTS (SELECT FROM jsonb_array_elements(lines) l
       WHERE coalesce(l->>'quantity','') !~ '^(0|[1-9][0-9]{0,17})([.][0-9]{1,18})?$' OR (l->>'quantity')::numeric<=0
         OR num_nulls(l->>'line',l->>'item',l->>'unit',l->>'from',l->>'to',l->>'fromLine',l->>'toLine')<>0
