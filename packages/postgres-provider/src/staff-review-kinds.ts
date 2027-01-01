@@ -281,9 +281,12 @@ export function isReviewedPart(partId: string): boolean {
   const known = Object.hasOwn(REVIEWED_PARTS, partId)
     ? REVIEWED_PARTS[partId]!
     : undefined;
-  const { acts = [], lists = [] } = enginePart(partId) ?? {};
+  const { acts = [], lists = [], boxes, choices } = enginePart(partId) ?? {};
   return (
     !!known &&
+    // PARTS-1: no part with boxes or answers was reviewed yet.
+    !boxes &&
+    !choices &&
     acts.every((act) => known.acts.includes(act)) &&
     lists.every((list) => known.lists?.includes(list))
   );

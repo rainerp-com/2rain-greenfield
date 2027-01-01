@@ -288,6 +288,16 @@ import {
 import { storedStructureCycle } from './structure-read.js';
 import { RecordTreeStoredRefusal } from './record-tree-swap.js';
 import {
+  countPartsAway,
+  partsAwayCounted,
+  PartStillHeldRefusal,
+} from './part-away-count.js';
+import { designInUse } from '../../canonical-model/src/parts-away.js';
+import {
+  comesBackAlone,
+  newBoxOfAwayPart,
+} from '../../customization/src/engine-part-plan.js';
+import {
   numbersThere,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
@@ -486,6 +496,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED'
   // RECORD-TREE-1: records that are there already do not fit the new tree.
   | 'CUSTOMIZE_RECORD_TREE_STORED'
+  // PARTS-1: records hold another value in a box that would go.
+  | 'CUSTOMIZE_PART_STILL_HELD'
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
   | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
   | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
@@ -1761,7 +1773,8 @@ function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
       return 'ROLE_NOT_DELEGABLE';
     if (
       error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS' ||
-      error.code === 'CUSTOMIZE_RECORD_TREE_STORED'
+      error.code === 'CUSTOMIZE_RECORD_TREE_STORED' ||
+      error.code === 'CUSTOMIZE_PART_STILL_HELD'
     )
       return 'STORAGE_REFUSED';
     // STAFF-APPROVAL-MERGE-1 (review I4): a calculation that fails its own
@@ -4871,8 +4884,11 @@ export class PostgresCustomizationService {
     const key = `${context.tenantId}/${context.environmentId}/${revisionId}/${String(fence)}`;
     const held = this.#offers;
     if (held?.key === key) return held;
-    const definition = parseNormalizedApplicationPackageJson(
-      await this.#desiredState(context, revisionId),
+    // PARTS-1: a company arranges and changes what it sees.
+    const definition = designInUse(
+      parseNormalizedApplicationPackageJson(
+        await this.#desiredState(context, revisionId),
+      ),
     ) as unknown as Parameters<typeof customizationTargets>[0];
     const { targets: all, whole } = readOffers(definition, {
       costs: await this.#formerCosts(context),
@@ -5339,6 +5355,19 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_LINE_FILL_INVALID',
         message: fillLeavesOut,
       };
+    // PARTS-1: a new box of a part that the company put away.
+    const ofAwayPart = newBoxOfAwayPart(
+      parseNormalizedApplicationPackageJson(
+        live.normalizedDefinitionBytes,
+      ) as unknown as Record<string, unknown>,
+      normalized as unknown as Record<string, unknown>,
+    );
+    if (ofAwayPart !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_ENGINE_PART_INVALID',
+        message: ofAwayPart,
+      };
     const queryIssues = companyQueryIssues(
       normalized,
       parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
@@ -5574,10 +5603,39 @@ export class PostgresCustomizationService {
             true,
           )
         : null;
-      const change =
+      // PARTS-1: why boxes cannot go is known here, with no compile.
+      if (
+        made?.status === 'refused' &&
+        made.code === 'CUSTOMIZE_ENGINE_PART_INVALID'
+      )
+        return made;
+      const alone =
+        made?.status === 'applied' &&
+        comesBackAlone(
+          authored as unknown as Record<string, unknown>,
+          made.authored as Record<string, unknown>,
+        );
+      if (alone)
+        return {
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_ENGINE_PART_INVALID',
+          message: alone,
+        };
+      const counted = await this.#partsCounted(
+        context,
+        active,
+        design,
         made?.status === 'applied'
           ? withEngineButtons(drawing.change, authored, made.authored)
-          : drawing.change;
+          : drawing.change,
+      );
+      if ('refused' in counted)
+        return {
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_ENGINE_PART_INVALID',
+          message: counted.refused,
+        };
+      const { change } = counted;
       const provisional = recordedChange(change, design);
       // PUBLISH-SET-1: a set too large to record is refused before compiling.
       const tooLarge = oversizedChange(provisional);
@@ -10270,7 +10328,21 @@ export class PostgresCustomizationService {
       ? await withTrustedRequestTransaction(
           this.connection.runtimePool,
           context,
-          (client) => partClockSentence(client, patch),
+          async (client) =>
+            [
+              await partClockSentence(client, patch),
+              await partsAwayCounted(
+                client,
+                context,
+                active.releaseId,
+                parseNormalizedApplicationPackageJson(
+                  (await this.#live(context, active)).normalizedDefinitionBytes,
+                ),
+                patch,
+              ),
+            ]
+              .filter(Boolean)
+              .join(' ') || null,
         )
       : null;
     if (!members.some(({ kind }) => kind === 'requireApproval')) return clock;
@@ -10326,6 +10398,38 @@ export class PostgresCustomizationService {
             view: { projections: { query } } as never,
           },
           patch,
+        ),
+    );
+  }
+
+  /** PARTS-1: a part that is put away, with what every record holds. */
+  async #partsCounted(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    live: Parameters<typeof canonicalAuthoredProjection>[0],
+    change: CustomizationPatch,
+  ) {
+    const members = change.kind === 'changeSet' ? change.patches : [change];
+    if (
+      !members.some(
+        (one) => one.kind === 'declareEnginePart' && one.writes?.away,
+      )
+    )
+      return { change };
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        countPartsAway(
+          client,
+          context,
+          active.releaseId,
+          live,
+          canonicalAuthoredProjection(live) as unknown as Record<
+            string,
+            unknown
+          >,
+          change,
         ),
     );
   }
@@ -11613,7 +11717,10 @@ function refuseOnLiveRows(error: unknown): never {
       'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
       error.message,
     );
-  if (error instanceof RecordTreeStoredRefusal)
+  if (
+    error instanceof RecordTreeStoredRefusal ||
+    error instanceof PartStillHeldRefusal
+  )
     throw new CustomizationServiceRefusal(error.code, error.message);
   throw stockUnitsOut(error) ?? error;
 }

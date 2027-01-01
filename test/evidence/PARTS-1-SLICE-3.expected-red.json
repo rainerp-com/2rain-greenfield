@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "packet": "PARTS-1-SLICE-3",
+  "entries": [
+    {
+      "name": "parts1-switch-counts-again",
+      "claim": "An item saved in another unit between the reading and the yes stops the switch by which its box goes, for a go-live and for a rollback: 8 kg never read as 8 pieces.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "          await assertPartsAwayHold(\n",
+      "replacement": "          if (locked.release_id === null) await assertPartsAwayHold(\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "one value everywhere is the filler; another one before the switch stops it",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "a rollback by which a box goes counts as well",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "parts1-archived-records-count",
+      "claim": "An archived record with another value keeps its box there: a restore writes no value, and it would read wrong.",
+      "file": "db/migrations/0498_part_boxes_held.sql",
+      "original": "        real AS (SELECT h.id, h.gone FROM held h WHERE NOT (h.gone\n",
+      "replacement": "        real AS (SELECT h.id, h.gone FROM held h WHERE NOT h.gone AND NOT (h.gone\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "several values: refused by name, an archived one as well",
+          "expected": "Charlie"
+        },
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "one value everywhere is the filler; another one before the switch stops it",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "parts1-count-for-two-logins",
+      "claim": "Only the two logins of the switch may ask what records hold in a box: no other login learns it.",
+      "file": "db/migrations/0498_part_boxes_held.sql",
+      "original": "  TO north_star_runtime, north_star_activation_verifier;\n",
+      "replacement": "  TO north_star_runtime, north_star_activation_verifier, north_star_identity;\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "nobody but the two logins of the switch may ask the count",
+          "expected": "deep-equal"
+        }
+      ]
+    }
+  ]
+}

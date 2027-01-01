@@ -528,6 +528,7 @@ const suiteDefinitions = [
       'test/unit/part-pairs-8.test.ts',
       'test/unit/part-pairs-9.test.ts',
       'test/unit/part-pairs.test.ts',
+      'test/unit/part-put-away.test.ts',
       'test/unit/parts-away-places.test.ts',
       'test/unit/parts-away-read.test.ts',
       'test/unit/parts-away.test.ts',

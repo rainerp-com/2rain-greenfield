@@ -14,6 +14,7 @@ import {
 import { firstPagesOf } from '../../../canonical-model/src/first-page.js';
 import { ownPagesOf } from '../../../canonical-model/src/own-page.js';
 import { active, rows } from '../../../canonical-model/src/record-fact.js';
+import { partAwaySchema } from '../../../canonical-model/src/parts-away-schema.js';
 import { buttonEntry } from '../../../canonical-model/src/step-catalog.js';
 import { partsInTasks } from '../acts-that-go.js';
 import { applyEnginePart } from '../apply/declare-engine-part.js';
@@ -21,8 +22,10 @@ import {
   enginePartPages,
   enginePartPlan,
   ownListsOver,
+  partGoesAway,
   PartReads,
 } from '../engine-part-plan.js';
+import { partAwaySentences } from '../part-away-words.js';
 import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
 import type { CustomizationTargets } from '../targets.js';
 import { defineChangeKind } from './descriptor.js';
@@ -68,6 +71,8 @@ export const EnginePartPatch = EnginePartInput.extend({
       buttons: z.array(EngineButtonSchema).max(64),
       lists: z.array(draftId).max(32),
       things: z.array(draftId).max(64),
+      away: partAwaySchema(draftId).optional(),
+      back: z.literal(true).optional(),
     })
     .optional(),
 });
@@ -88,14 +93,19 @@ export function enginePartOffers(
         show,
       };
       const plan = enginePartPlan(definition, asked, reads);
-      return typeof plan === 'string'
+      // PARTS-1: boxes that something still needs are offered all the same: who
+      // presses it reads what needs them.
+      const asks =
+        typeof plan !== 'string' ||
+        (!show && !part.acts?.length && partGoesAway(definition, part));
+      return !asks
         ? []
         : [
             {
               ...asked,
               label: `${part.label}${page ? `: ${page.label}` : ''} (${show ? 'add it' : 'take it off'})`,
               about: part.about,
-              make: plan.make,
+              make: typeof plan === 'string' ? [] : plan.make,
               ...(show &&
                 inTasks.some(
                   (one) => one.part === part && one.page === page?.surfaceId,
@@ -246,7 +256,7 @@ export function enginePartSentences(from: Row, to: Row): string[] {
     }
     return lines;
   });
-  return [...told, ...pagesThatLose(from, to)];
+  return [...told, ...partAwaySentences(from, to), ...pagesThatLose(from, to)];
 }
 
 /** BOOKS-PARTS-1 descriptor: one schema for the form and the drafter. */
@@ -258,13 +268,13 @@ export const enginePartKind = defineChangeKind({
     code: 'CUSTOMIZE_ENGINE_PART_INVALID',
     repairable: true,
     rules: [
-      'declareEnginePart names one listed part and one listed page it can stand on (no page for a part without buttons). show true adds it there, show false takes it off. It is refused when nothing would change, and when the page has no room.',
+      'declareEnginePart names one listed part and one listed page it can stand on (no page for a part without buttons). show true adds it there, show false takes it off. It is refused when nothing would change, when the page has no room, and when something else still needs a box of it.',
     ],
   },
   writes: (patch, before) => {
-    const { writes: _writes, ...asked } = patch;
-    void _writes;
-    const plan = enginePartPlan(before, asked);
+    const { writes: prior, ...asked } = patch;
+    // What was counted in the records stays as it was counted.
+    const plan = enginePartPlan(before, asked, undefined, prior?.away);
     return typeof plan === 'string'
       ? asked
       : {
@@ -273,6 +283,8 @@ export const enginePartKind = defineChangeKind({
             buttons: plan.buttons.map((one) => EngineButtonSchema.parse(one)),
             lists: [...plan.lists],
             things: [...plan.things],
+            ...(plan.away && { away: plan.away as never }),
+            ...(plan.back && { back: true }),
           },
         };
   },

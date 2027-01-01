@@ -34,32 +34,37 @@ export const AbsentInputSchema = z.union([
 ]);
 export type AbsentInput = z.infer<typeof AbsentInputSchema>;
 
+/** A part that is away, as the design holds it. */
+export const partAwaySchema = (id: z.ZodType<string>) =>
+  z.strictObject({
+    partId: id,
+    /** As the register calls it on that day: what a refusal names. */
+    label: z.string().trim().min(1).max(80),
+    /** A box is a field, or a link to another record. Which record an empty
+     * link would name is data: a link has no filler. `oneValue`: it is counted
+     * without a filler as well, and has to be empty in every record. */
+    boxes: z
+      .array(
+        z.union([
+          z.strictObject({
+            fieldId: id,
+            entityId: id,
+            fill: PartFillSchema.optional(),
+            oneValue: z.literal(true).optional(),
+          }),
+          z.strictObject({
+            relationId: id,
+            entityId: id,
+            oneValue: z.literal(true).optional(),
+          }),
+        ]),
+      )
+      .max(MOST),
+    choices: z.array(z.strictObject({ fieldId: id, optionId: id })).max(MOST),
+  });
 export const partsAwaySchemas = (id: z.ZodType<string>) => ({
   partsAway: z
-    .array(
-      z.strictObject({
-        partId: id,
-        /** As the register calls it on that day: what a refusal names. */
-        label: z.string().trim().min(1).max(80),
-        /** A box is a field, or a link to another record. Which record an empty
-         * link would name is data: a link has no filler. */
-        boxes: z
-          .array(
-            z.union([
-              z.strictObject({
-                fieldId: id,
-                entityId: id,
-                fill: PartFillSchema.optional(),
-              }),
-              z.strictObject({ relationId: id, entityId: id }),
-            ]),
-          )
-          .max(MOST),
-        choices: z
-          .array(z.strictObject({ fieldId: id, optionId: id }))
-          .max(MOST),
-      }),
-    )
+    .array(partAwaySchema(id))
     .max(MOST)
     .refine(
       (all) => new Set(all.map(({ partId }) => partId)).size === all.length,

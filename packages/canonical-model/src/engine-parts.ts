@@ -71,9 +71,16 @@ export interface EnginePart {
       };
 }
 
+/** `readByEngine`: an engine reads it by itself, past every page and list (the way
+ * an item is followed), so it is no place of the design. Such a box goes only
+ * while every record holds the same in it, or nothing, filler or not. */
 export type PartBox =
-  | { readonly fieldId: string; readonly fill?: PartFill }
-  | { readonly relationId: string };
+  | {
+      readonly fieldId: string;
+      readonly fill?: PartFill;
+      readonly readByEngine?: true;
+    }
+  | { readonly relationId: string; readonly readByEngine?: true };
 
 const parts = new Map<string, EnginePart>();
 const whole = (text: string) => /^\S.*[.!?]$/su.test(text);

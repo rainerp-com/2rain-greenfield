@@ -200,6 +200,7 @@ test('a report by a link, or by a box of the linked record, keeps it', () => {
 });
 
 test('a longer ID that only begins like it is another one', () => {
+  const STAGE = `${NS}:derived_state_field.state-machine.kite`;
   const beside = (text: string) => ({
     label: 'A kite shop',
     workflows: [{ label: 'A step', reads: text }],
@@ -207,7 +208,11 @@ test('a longer ID that only begins like it is another one', () => {
       {
         partId: 'made.up:part.x',
         label: 'X',
-        boxes: [{ fieldId: `${NS}:field.care`, entityId: STAND }],
+        boxes: [
+          { fieldId: `${NS}:field.care`, entityId: STAND },
+          // The grammar of an ID allows more pieces, and a hyphen.
+          { fieldId: STAGE, entityId: STAND },
+        ],
         choices: [],
       },
     ],
@@ -216,6 +221,7 @@ test('a longer ID that only begins like it is another one', () => {
     `${NS}:linked.relation.a.to.field.care_twice`,
     `${NS}:linked.relation.field.to.field.scare`,
     `other.app:linked.relation.a.to.field.care`,
+    `${NS}:linked.relation.a.to.derived_state_field.state-machine.kite_two`,
     'Take care of field.care',
   ])
     assert.deepEqual(stillNamed(beside(text)), [], text);
@@ -223,6 +229,8 @@ test('a longer ID that only begins like it is another one', () => {
     `${NS}:field.care`,
     `${NS}:linked.relation.a.to.field.care`,
     `${NS}:link_to.field.care.to.relation.b`,
+    STAGE,
+    `${NS}:linked.relation.a.to.derived_state_field.state-machine.kite`,
   ])
     assert.equal(stillNamed(beside(text)).length, 1, text);
 });
