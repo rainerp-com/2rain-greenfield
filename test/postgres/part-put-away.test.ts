@@ -231,6 +231,7 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
               made.renderedDiff,
               /“Tips” is put away\. On no form, page, list or file any more: “Care”, “Maker”/u,
             );
+            assert.doesNotMatch(made.renderedDiff, /Removes/u);
             assert.equal(await stored(alpha, box('care')), 'Keep dry');
             // What Customize offers meanwhile is what the company sees.
             const targets = await service.targets();

@@ -37,7 +37,7 @@
         {
           "file": "test/postgres/part-put-away.test.ts",
           "name": "several values: refused by name, an archived one as well",
-          "expected": "Charlie"
+          "expected": "“Sizes” is put away"
         },
         {
           "file": "test/postgres/part-put-away.test.ts",

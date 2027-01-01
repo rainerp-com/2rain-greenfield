@@ -3,6 +3,7 @@
  * a part, or come back: told from the two designs alone, without the register. How
  * many records hold something is counted beside it (`part-away-count.ts`).
  */
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { linkLabels } from '../../canonical-model/src/link-labels.js';
 import {
   boxId,
@@ -78,6 +79,36 @@ function listsThatGo(from: Row, to: Row): string[] {
 
 const same = (a: PartAway | undefined, b: PartAway | undefined) =>
   JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * A box that goes out of use with a part, or is back with it, is neither removed
+ * nor new: the sentence of the part says what happens to it. Only where the box
+ * itself is the same in both designs; anything else about it is told as ever.
+ */
+export function goesWithPart(
+  {
+    changeKind,
+    subjectId,
+  }: { readonly changeKind: string; readonly subjectId: string },
+  from: unknown,
+  to: unknown,
+): boolean {
+  const without =
+    changeKind === 'removed' ? to : changeKind === 'added' ? from : null;
+  if (
+    without === null ||
+    !partsAwayOf(without).some(({ boxes }) =>
+      boxes.some((box) => boxId(box) === subjectId),
+    )
+  )
+    return false;
+  const rowIn = (design: unknown) =>
+    [...rows(design, 'fields'), ...rows(design, 'relations')].find(
+      (one) => (one.fieldId ?? one.relationId) === subjectId,
+    );
+  const [before, after] = [rowIn(from), rowIn(to)];
+  return !!before && !!after && canonicalize(before) === canonicalize(after);
+}
 
 export function partAwaySentences(from: Row, to: Row): string[] {
   const [before, after] = [partsAwayOf(from), partsAwayOf(to)];

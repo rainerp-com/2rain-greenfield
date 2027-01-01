@@ -31,6 +31,8 @@ import {
   comesBackAlone,
   newBoxOfAwayPart,
 } from '../../packages/customization/src/engine-part-plan.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
+import { diffSemanticModels } from '../../packages/compiler/src/diff.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { isReviewedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { asSaved } from '../helpers/as-saved.js';
@@ -168,6 +170,41 @@ test('whoever says yes reads what goes, what is filled in, and what comes back',
   );
   // A company that put nothing away reads what it read.
   assert.deepEqual(enginePartSentences(base, design), []);
+});
+
+test('whoever says yes is told of no box that is removed or new, unless it is another', () => {
+  const norm = (design: Row) => JSON.parse(normalized(design)) as Row;
+  const text = (from: Row, to: Row) =>
+    renderReleaseDiff({
+      diff: {
+        changes: diffSemanticModels(
+          designInUse(from) as never,
+          designInUse(to) as never,
+        ),
+      } as never,
+      from: from as never,
+      to: to as never,
+      storage: [],
+    }).text;
+  const [there, away] = [norm(base), norm(press(base, TIPS, false))];
+  for (const said of [text(there, away), text(away, there)]) {
+    assert.match(said, /“Tips” is (?:put away|there again)/u);
+    assert.doesNotMatch(said, /Removes (?:field|relation)|New field/u);
+  }
+  // A box that comes back as another one is told.
+  const other = structuredClone(there);
+  (other.fields as Row[]).find(
+    ({ fieldId }) => fieldId === box('care'),
+  )!.label = 'Care later';
+  assert.match(text(away, other), /New field on Kite stand: Care later/u);
+  // So is a box that is really taken off.
+  const gone = {
+    ...there,
+    fields: (there.fields as Row[]).filter(
+      ({ fieldId }) => fieldId !== box('dry'),
+    ),
+  };
+  assert.match(text(there, gone), /Removes field/u);
 });
 
 test('what still needs a box is named, every place, and nothing goes', () => {
