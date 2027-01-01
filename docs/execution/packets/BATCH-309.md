@@ -1,6 +1,6 @@
 # BATCH-309 — count each delivery once and keep approvals with the right company
 
-Status: BUILT. Independent acceptance at 598391b6af. Review of the speed change follows.
+Status: BUILT. Independent reads include the report fix at c9aab072e7 and the pinned join checks.
 CI tier: pull request
 
 This branch carries BATCH-308 at f9fe040764. See BATCH-308.md for 0512 and its four pieces.
@@ -31,6 +31,9 @@ The owner must decide separately on these powers. A payment covering a whole
 bill must leave no balance on that bill. Both links and every amount come from the
 company that signed. The pilot keeps these powers closed.
 
+A print of 500 bills checks each document once to get both parts of its link.
+The amount and the people allowed to open each bill stay the same.
+
 ## Pieces and independent reads
 
 | Work | Source and review | Migration |
@@ -41,6 +44,8 @@ company that signed. The pilot keeps these powers closed.
 | OPEN-MORE-1 | e840e2de51, read-OPEN-MORE-1-2 at b8ea15e4a2 | 0516 |
 | BILL-TWICE-1 | cf93d82f63, read-BILL-TWICE-1-3, repairs through 40d1ef0d96 | 0517 |
 | STANDING-YES-1 slices 4 and 5 | ab1935e259, e1993a9f75, review of 2d4c69786b | 0518 and 0519 |
+| REPORT-PAGE-1 | c9aab072e7, access and 500 documents verified in 53134224924 | 0520 |
+| EARLY-UNIT-1 | 12f20199b8, event commit selection as reviewed in b67f1f8ad0 | None |
 
 ## Database changes and access
 
@@ -55,6 +60,8 @@ The following numbers are final in this join. The original piece numbers can ove
 - 0518 stores what an app asks for under the company's connection. The program login calls program_wishes_say and the revised program_asks. The page login reads standing_yes_askers. The module login checks standing_wishes_open.
 - 0519 adds written_xact to ledger_entries and standing_ask to both ledger_approval_grants and open_item_approval_grants. Two forms of ledger_attest_approval and open_item_attest_approval accept the request for the existing approval issuer. Triggers check it belongs to this use.
 - Seven internal helpers in 0519 check issue, payment, paired steps, record links, automatic work and the payer. They are standing_issue_of, standing_pays, opened_key, standing_pays_pairs, standing_paper_value, standing_runs and standing_pays_its_own.
+
+- 0520 keeps one visibility result per displayed row inside tax_report_page. Report limits, tax treatment and grants stay as before.
 
 ## Join checks
 

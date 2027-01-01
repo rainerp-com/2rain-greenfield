@@ -44,7 +44,6 @@ the list could lead someone to choose the wrong one.
 | BOOKING-SET-FORM-1 | 54d45345fb, joined at 933b5f5a51 | None |
 | COPY-LEFT-1 | 19df1c5472, 94edc56dc2, joined at 4045079ec8 | None |
 | ROAD-SIGNED-2 opening | 19f8ace305, joined at 11f92c469b | 0525 |
-| EARLY-UNIT-1 | 12f20199b8 | None |
 | CONTROL-REPAIRS-1 and approval checks | bf729d08cf, b8bce64a82, 6222f6ee9e, 69902c433c | None |
 | Journal reversal choices | 136c15ee88 | None |
 
