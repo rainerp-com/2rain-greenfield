@@ -7,6 +7,7 @@ import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { linkLabels } from '../../canonical-model/src/link-labels.js';
 import {
   boxId,
+  ofOneCompany,
   partsAwayOf,
   usedOf,
   type PartAway,
@@ -125,6 +126,12 @@ export function partAwaySentences(from: Row, to: Row): string[] {
   for (const part of after) {
     const was = before.find(({ partId }) => partId === part.partId);
     if (same(was, part)) continue;
+    if (ofOneCompany(part)) {
+      lines.push(
+        `“${part.label}” is chosen by company. Where it ends nothing new starts. What is open can still be finished. Saved values stay as they are.`,
+      );
+      continue;
+    }
     const fresh: PartAway = {
       ...part,
       boxes: part.boxes.filter(
@@ -146,9 +153,12 @@ export function partAwaySentences(from: Row, to: Row): string[] {
   }
   for (const part of before)
     if (!after.some(({ partId }) => partId === part.partId))
-      lines.push(
-        `“${part.label}” is there again: ${quoted(named(part))}, each where it stood and with what was typed. What has to be filled in has to be filled in again, and who may not see it still does not.`,
-      );
+      if (ofOneCompany(part))
+        lines.push(`“${part.label}” is there again in every company.`);
+      else
+        lines.push(
+          `“${part.label}” is there again: ${quoted(named(part))}, each where it stood and with what was typed. What has to be filled in has to be filled in again, and who may not see it still does not.`,
+        );
   const lists = listsThatGo(from, to);
   if (lists.length)
     lines.push(

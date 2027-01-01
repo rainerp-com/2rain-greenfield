@@ -45,19 +45,11 @@ export interface PartsOfRequest {
     readonly company: string;
     readonly part: string;
     readonly state: string;
+    readonly open?: boolean;
   }[];
   /** The companies in which this person has a role; null is every one. */
   readonly mine: readonly string[] | null;
 }
-
-/** Whether something of a part that is ending is still open in a company. */
-type StillOpen = 'yes' | 'no' | 'notKnown';
-/**
- * The place where that is answered: for one company, never by the rights of the
- * person, and yes where it cannot be read. Nothing answers it yet, so a part that
- * is ending stays visible.
- */
-const stillOpen = (): StillOpen => 'notKnown';
 
 const KINDS = ['reads', 'pages', 'boxes'] as const;
 export type PartThing = (typeof KINDS)[number];
@@ -163,8 +155,9 @@ export function bindParts(
       }
   }
   const there = parts.rows.filter(
-    ({ state }) =>
-      state === 'there' || (state === 'ending' && stillOpen() !== 'no'),
+    // The database asks for one company. Missing or unreadable stays visible.
+    ({ state, open }) =>
+      state === 'there' || (state === 'ending' && open !== false),
   );
   known.set(view, {
     request: parts,

@@ -6,6 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { companyQuestion } from '../../packages/postgres-provider/src/part-away-count.js';
 
 import {
   partsGoLive,
@@ -27,6 +29,11 @@ import {
 
 test('a go-live and the parts of a company', { timeout: 600_000 }, (t) =>
   partsWorld('part-go-live', async (w) => {
+    assert.deepEqual(
+      await w.written(),
+      [],
+      'a new company was given a part before its owner chose one',
+    );
     const states = () =>
       w.as({}, async (client) => {
         const { of } = await readPartStates(
@@ -122,15 +129,79 @@ test('a go-live and the parts of a company', { timeout: 600_000 }, (t) =>
       },
     );
 
+    const source = LOANS.replace(':query.', ':source.records_of_');
+    const borrow = randomUUID();
+    await t.test(
+      'new work in an omitted company makes the switch ask again',
+      async () => {
+        const question = () =>
+          w.as({}, (client) =>
+            companyQuestion(client, first[0]!.release_id, LENDING, source),
+          );
+        const before = await question();
+        const own = (one: typeof before, company: string) =>
+          one.companies.find((row) => row.company === company)!;
+        assert.equal(own(before, HARBOUR).many, 0);
+        await w.invoke('custom_kite_loan_create', {
+          recordId: borrow,
+          legalEntityId: HARBOUR,
+          relations: {},
+          values: { [PLEDGE.replace('_pledge', '_name')]: 'Loan still out' },
+        });
+        const after = await question();
+        assert.equal(own(after, HARBOUR).many, 1);
+        assert.deepEqual(own(after, HARBOUR).few, [borrow]);
+        assert.equal(
+          own(after, TIDEWATER).many,
+          0,
+          'another company counted the loan',
+        );
+        assert.notEqual(before.review, after.review);
+        await assert.rejects(
+          w.goLive({
+            parts: [lending({ open: source })],
+            change: {
+              ...nameCompanies(LENDING, { [TIDEWATER]: 'begun' }),
+              writes: { companyReview: before.review },
+            },
+          }),
+          /part\.reviewChanged/u,
+          'the switch kept an out-of-date count of open work',
+        );
+        assert.deepEqual(await w.written(), []);
+        assert.deepEqual(await things(), []);
+        const { rows } = await w.pool.query(
+          'SELECT release_id FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2',
+          [w.scope.tenantId, w.scope.environmentId],
+        );
+        assert.deepEqual(
+          rows,
+          first,
+          'a refused switch changed the live release',
+        );
+        await assert.rejects(
+          w.as({ principal: randomUUID() }, (client) =>
+            companyQuestion(client, first[0]!.release_id, LENDING, source),
+          ),
+          /part\.denied/u,
+        );
+      },
+    );
+
     let entry = '';
     await t.test(
       'only for Tidewater: Harbour had it until now, so there it is ending',
       async () => {
         entry = await w.goLive({
-          parts: [lending()],
+          parts: [lending({ open: source })],
           change: only({ [TIDEWATER]: 'begun' }),
           role: 'north_star_activation_verifier',
         });
+        assert.equal(
+          (await w.written()).filter((line) => line.includes('begun')).length,
+          1,
+          'the switch began a part in a company outside the approval',
+        );
         assert.deepEqual((await w.written()).toSorted(), [
           `Harbour ${LENDING} ending goLive`,
           `Tidewater ${LENDING} begun goLive`,
@@ -145,6 +216,48 @@ test('a go-live and the parts of a company', { timeout: 600_000 }, (t) =>
           [TIDEWATER],
         );
         assert.deepEqual(others, [{ state: 'ending' }], 'every other company');
+      },
+    );
+
+    await t.test(
+      'an ending asks about work in that company only and says no number',
+      async () => {
+        const open = () =>
+          w.as({}, async (client) => {
+            const { rows } = await client.query<{
+              stands: { company: string; state: string; open?: boolean }[];
+            }>('SELECT stands FROM platform.part_reads($1)', [[LENDING]]);
+            const one = rows[0]!.stands.find((row) => row.company === HARBOUR)!;
+            assert.equal(one.state, 'ending');
+            assert.equal('many' in one, false);
+            assert.equal('few' in one, false);
+            return one.open;
+          });
+        assert.equal(await open(), true);
+        const { rows: catalog } = await w.pool.query<{ table_name: string }>(
+          'SELECT north_star_internal.part_table($1,$2,$3) AS table_name',
+          [
+            w.scope.tenantId,
+            w.scope.environmentId,
+            lending().boxes[0]!.entityId,
+          ],
+        );
+        const done = await w.pool.query(
+          `UPDATE north_star_module.${catalog[0]!.table_name} SET archived_at=clock_timestamp()
+        WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4`,
+          [w.scope.tenantId, w.scope.environmentId, HARBOUR, borrow],
+        );
+        assert.equal(done.rowCount, 1);
+        assert.equal(
+          await open(),
+          false,
+          'the last open loan went away but its page did not',
+        );
+        assert.deepEqual(
+          await states(),
+          ['there', 'ending'],
+          'a page never changes the answer for a press',
+        );
       },
     );
 

@@ -62,7 +62,12 @@ export interface EnginePartPlan extends EnginePartWrites {
   /** Sources whose ready list the company does not have yet. */
   readonly make: readonly string[];
 }
+export interface CompanyPart {
+  readonly company: string;
+  readonly state: 'chosen' | 'begun';
+}
 export interface EnginePartAsked {
+  readonly companies?: readonly CompanyPart[] | undefined;
   readonly part: string;
   readonly page?: string | undefined;
   readonly show: boolean;
@@ -132,6 +137,7 @@ export function partGoesAway(
   /** What was counted for it already (`part-away-count.ts`): it stays so. */
   counted?: PartAway,
 ): PartAway | null {
+  if ((part.width ?? 'design') !== 'design') return null;
   if (!part.boxes && !part.choices) return null;
   const now = partsAwayOf(design).find(({ partId }) => partId === part.partId);
   const retired = new Set(
@@ -270,13 +276,53 @@ export function comesBackAlone(before: Design, after: Design): string | null {
 /** What it would do, or in words why it cannot be done. */
 export function enginePartPlan(
   design: Design,
-  { part: partId, page, show }: EnginePartAsked,
+  { part: partId, page, show, companies }: EnginePartAsked,
   reads = new PartReads(design),
   counted?: PartAway,
 ): EnginePartPlan | string {
   const part = enginePart(partId);
   if (!part) return `There is no part “${partId}”. Choose one of the list.`;
   const { acts = [], lists = [], needs = [], label } = part;
+  const byCompany = (part.width ?? 'design') !== 'design';
+  if (companies !== undefined) {
+    if (!byCompany)
+      return `“${label}” belongs to the whole design. Leave the companies out.`;
+    if (page !== undefined)
+      return 'Choose companies and a page in separate changes.';
+    if (show !== companies.length > 0)
+      return 'Name every company that will have this part, or take it off in all of them.';
+    if (
+      new Set(companies.map(({ company }) => company.toLowerCase())).size !==
+      companies.length
+    )
+      return 'Choose each company once.';
+    // The lists and buttons remain in the release. An omitted company may
+    // still have to finish work that was started while it had the part.
+    return {
+      part,
+      buttons: [],
+      lists: [],
+      things: [],
+      along: [],
+      make: [],
+      away: partAwayOf(design, part),
+    };
+  }
+  if (byCompany && !show)
+    return `Say which companies will keep “${label}”, even if none will.`;
+  if (byCompany && partsAwayOf(design).some((one) => one.partId === partId)) {
+    if (page !== undefined)
+      return 'Put this part back for every company before changing where its buttons stand.';
+    return {
+      part,
+      buttons: [],
+      lists: [],
+      things: [],
+      along: [],
+      make: [],
+      back: true,
+    };
+  }
   const surface = pagesNow(design).find(({ surfaceId }) => surfaceId === page);
   if (acts.length && surface?.surfaceRole !== 'record')
     return `Say on which page of a record “${label}” stands.`;

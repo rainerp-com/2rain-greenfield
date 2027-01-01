@@ -6,6 +6,10 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  changeKindSubmission,
+  renderChangeKindForm,
+} from '../../apps/web/src/customize-screen.js';
 
 import {
   registerEnginePart,
@@ -35,7 +39,10 @@ import {
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { diffSemanticModels } from '../../packages/compiler/src/diff.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { countPartsAway } from '../../packages/postgres-provider/src/part-away-count.js';
+import {
+  countPartsAway,
+  decideCompanyPart,
+} from '../../packages/postgres-provider/src/part-away-count.js';
 import { isReviewedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { asSaved } from '../helpers/as-saved.js';
 import { shows } from '../helpers/change-history-fixture.js';
@@ -539,4 +546,216 @@ test('an arranged form and page are read again, whatever of them is away', () =>
 test('a part with boxes is closed in the real sign-in until it is reviewed', () => {
   for (const part of [TIPS, SIZES, GALES])
     assert.equal(isReviewedPart(part.partId), false);
+});
+
+test('the owner chooses every company on the issued form and a new company is not inferred', () => {
+  const registered = registerEnginePart({
+    ...kitePart('Fabric', {
+      boxes: () => [{ fieldId: box('weight'), fill: fixed('1') }],
+    }),
+    width: 'company',
+  });
+  const first = '41000000-0000-4000-8000-000000000001';
+  const second = '41000000-0000-4000-8000-000000000002';
+  const third = '41000000-0000-4000-8000-000000000003';
+  const kind = 'declareEnginePart';
+  const offer = {
+    part: registered.partId,
+    label: 'Fabric',
+    about: registered.about,
+    make: [],
+    show: true,
+    companies: [
+      { company: first, label: 'Shore', state: 'begun' },
+      { company: second, label: 'Dunes', state: null },
+    ],
+  };
+  const targets = { enginePartOffers: [offer] } as never;
+  const html = renderChangeKindForm(enginePartKind, targets, 0);
+  const source = /name="source" value="([^"]+)"/u.exec(html)?.[1];
+  assert.ok(source);
+  for (const label of ['Shore', 'Dunes', 'Choose it for later'])
+    assert.ok(html.includes(label));
+  assert.ok(!html.includes(third));
+  const form = {
+    offer: '0',
+    source,
+    ['partCompany:' + first]: 'away',
+    ['partCompany:' + second]: 'chosen',
+  };
+  const chosen = changeKindSubmission(enginePartKind, targets, form);
+  assert.deepEqual(chosen, {
+    kind,
+    part: registered.partId,
+    show: true,
+    companies: [{ company: second, state: 'chosen' }],
+  });
+  assert.throws(
+    () =>
+      changeKindSubmission(enginePartKind, targets, {
+        ...form,
+        ['partCompany:' + third]: 'begun',
+      }),
+    /current companies/u,
+    'a company outside the issued form was accepted',
+  );
+  assert.throws(
+    () =>
+      changeKindSubmission(enginePartKind, targets, {
+        ...form,
+        source: 'changed',
+      }),
+    /Reopen/u,
+  );
+  assert.throws(
+    () =>
+      changeKindSubmission(enginePartKind, targets, {
+        ...form,
+        ['partCompany:' + first]: 'maybe',
+      }),
+    /every company/u,
+  );
+  const before = kiteDesign();
+  const next = asSaved(before, chosen);
+  assert.equal(partsAwayOf(next)[0]!.width, 'company');
+  assert.equal(designInUse(next), next);
+  assert.equal(
+    J(partsAwayOf(next)).includes(second),
+    false,
+    'the design held a company selection',
+  );
+  assert.ok(
+    enginePartSentences(before, next).some((line) =>
+      line.includes('by company'),
+    ),
+  );
+  const changed = asSaved(next, {
+    ...chosen,
+    companies: [{ company: first, state: 'begun' }],
+  });
+  assert.deepEqual(partsAwayOf(changed), partsAwayOf(next));
+  const all = asSaved(next, { kind, part: registered.partId, show: true });
+  assert.deepEqual(partsAwayOf(all), []);
+  for (const more of [
+    {
+      companies: [
+        { company: first, state: 'begun' },
+        { company: first, state: 'chosen' },
+      ],
+    },
+    { companies: [] },
+    { page: PAGE },
+    { part: TIPS.partId },
+  ]) {
+    const result = customization.applyCustomizationPatches(before, [
+      { ...chosen, ...more } as never,
+    ]);
+    assert.equal(result.status, 'refused', J(more));
+  }
+});
+
+test('an owner decision checks permission, the exact company and open count after the lock', async () => {
+  const part = registerEnginePart({
+    ...kitePart('Finishing', {
+      boxes: () => [{ fieldId: box('weight'), fill: fixed('1') }],
+    }),
+    width: 'company',
+  });
+  const request = {
+    part: part.partId,
+    company: '41000000-0000-4000-8000-000000000001',
+    becomes: 'ending' as const,
+  };
+  const live = asSaved(base, {
+    kind: 'declareEnginePart',
+    part: part.partId,
+    show: true,
+    companies: [{ company: request.company, state: 'begun' }],
+  });
+  let epoch = 'a',
+    owner = true;
+  const events: string[] = [];
+  const answers = [
+    {
+      company: request.company,
+      label: 'Shore',
+      active: true,
+      state: 'begun',
+      many: 1,
+      few: [],
+    },
+    {
+      company: '41000000-0000-4000-8000-000000000002',
+      label: 'Dunes',
+      active: true,
+      state: 'begun',
+      many: 0,
+      few: [],
+    },
+  ];
+  const ask = (review?: string, company = request.company) =>
+    decideCompanyPart(
+      {
+        query: async (sql: string, params: readonly unknown[]) => {
+          if (sql.includes('current_policy_memberships'))
+            return { rows: [{ all: true }] };
+          if (sql.includes('stock_tracking_owner'))
+            return { rows: [{ owner }] };
+          if (sql.includes('part_alone')) {
+            events.push('lock');
+            return { rows: [] };
+          }
+          if (sql.includes('part_boxes_held')) {
+            events.push('count');
+            return {
+              rows: [
+                { answer: { review: epoch.repeat(64), companies: answers } },
+              ],
+            };
+          }
+          assert.match(sql, /part_row_add/u);
+          events.push('write');
+          assert.deepEqual(params.slice(0, 5), [
+            request.company,
+            request.part,
+            null,
+            null,
+            'ending',
+          ]);
+          return { rows: [{ change: '23' }] };
+        },
+      } as never,
+      {} as never,
+      'live',
+      live,
+      { ...request, company, ...(review && { review }) },
+    );
+  const read = await ask();
+  assert.ok(read.review);
+  assert.match(read.message, /Shore/u);
+  assert.doesNotMatch(read.message, /Dunes/u);
+  owner = false;
+  await assert.rejects(ask(read.review), /owner/u);
+  assert.deepEqual(
+    events,
+    ['count'],
+    'a person no longer in the seat could still ask',
+  );
+  owner = true;
+  await assert.rejects(ask(read.review, answers[1]!.company), /changed/u);
+  epoch = 'b';
+  await assert.rejects(ask(read.review), /changed/u, 'a stale yes wrote a row');
+  assert.deepEqual(
+    events,
+    ['count', 'lock', 'count', 'lock', 'count'],
+    'a decision counted open work before locking the release',
+  );
+  const fresh = await ask();
+  assert.ok(fresh.review);
+  await ask(fresh.review);
+  assert.deepEqual(
+    events.slice(-3),
+    ['lock', 'count', 'write'],
+    'counting must follow the lock',
+  );
 });

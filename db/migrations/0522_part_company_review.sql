@@ -1,0 +1,109 @@
+-- PARTS-2. Count the same work at the owner's question and at the switch.
+-- Each of these helpers runs only inside an existing, scoped database function.
+-- No application login receives an execute grant.
+CREATE FUNCTION north_star_internal.part_work(t uuid,e uuid,released uuid,c uuid,source text,first_only boolean)
+RETURNS TABLE(many bigint,few uuid[]) LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
+DECLARE design jsonb; directory jsonb; entity text; list text; BEGIN
+  IF source IS NULL THEN RETURN QUERY SELECT 0::bigint,'{}'::uuid[]; RETURN; END IF;
+  -- The shared sorts of work already counted by CHANGE-1.
+  IF source IN ('clock','out','held') THEN
+    RETURN QUERY SELECT coalesce(sum(w.many),0)::bigint,'{}'::uuid[]
+      FROM north_star_internal.under_way(t,e,c) w WHERE w.sort=source; RETURN; END IF;
+  -- A source consisting of the records of one company list. Its records
+  -- themselves are the work still open. A source needing a different reader
+  -- fails the count. It never makes an ending disappear.
+  IF strpos(source,':source.records_of_')=0 THEN RAISE EXCEPTION 'part.unknownSource'; END IF;
+  list:=replace(source,':source.records_of_',':surface.');
+  SELECT convert_from(v.desired_state,'UTF8')::jsonb INTO STRICT design FROM platform.tenant_releases r
+    JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
+    WHERE (r.tenant_id,r.environment_id,r.release_id)=(t,e,released);
+  SELECT q#>>'{sourceEntity,targetId}' INTO STRICT entity FROM jsonb_array_elements(design->'surfaces') f
+    JOIN jsonb_array_elements(design->'queries') q ON q->>'queryId'=f#>>'{dataSource,targetId}'
+    WHERE f->>'surfaceId'=list AND f->>'lifecycle' IS DISTINCT FROM 'retired' AND q->>'lifecycle' IS DISTINCT FROM 'retired'
+      AND f->>'surfaceRole'='list' AND q ? 'legalEntityScope';
+  SELECT x INTO STRICT directory FROM jsonb_array_elements(
+    north_star_internal.booking_projection(t,e,released,'storageTargetPayload')->'entities') x
+    WHERE x->>'entityId'=entity AND x#>>'{legalEntity,column}' IS NOT NULL;
+  EXECUTE format('WITH open AS MATERIALIZED (
+      SELECT %1$I AS id FROM north_star_module.%2$I
+      WHERE (tenant_id,environment_id,%3$I)=($1,$2,$3) AND %4$I IS NULL LIMIT $4)
+    SELECT count(*),ARRAY(SELECT id FROM open ORDER BY id LIMIT 3) FROM open',
+    directory#>>'{recordIdentity,column}',directory->>'physicalTableName',
+    directory#>>'{legalEntity,column}',directory#>>'{archive,archivedAtColumn}')
+    INTO many,few USING t,e,c,CASE WHEN first_only THEN 1 ELSE NULL END;
+  RETURN NEXT; END $$;
+
+-- The page learns only whether to keep showing the part. Nobody's right to
+-- read a list changes the answer. A source that cannot answer is left visible.
+CREATE FUNCTION north_star_internal.part_still_open(t uuid,e uuid,c uuid,named text)
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
+DECLARE source text; released uuid; found_work boolean; BEGIN
+  SELECT x.open,x.release_id INTO STRICT source,released FROM north_star_internal.part_things_now(t,e) x WHERE x.part=named;
+  IF source IS NULL THEN RETURN true; END IF;
+  SELECT w.many>0 INTO STRICT found_work FROM north_star_internal.part_work(t,e,released,c,source,true) w;
+  RETURN coalesce(found_work,true);
+  EXCEPTION WHEN query_canceled OR OTHERS THEN RETURN true; END $$;
+
+-- The company directory includes an archived company too. It might be restored.
+-- Change numbers keep a stop and restart from looking like an unchanged part.
+CREATE FUNCTION north_star_internal.part_company_review(t uuid,e uuid,released uuid,named text,source text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
+DECLARE master jsonb; company record; detail jsonb:='[]'; number bigint; ids uuid[]; current_state text; changed bigint; BEGIN
+  SELECT x INTO STRICT master FROM jsonb_array_elements(
+    north_star_internal.booking_projection(t,e,released,'storageTargetPayload')->'entities') x WHERE x ? 'legalEntityMaster';
+  FOR company IN EXECUTE format('SELECT record_id AS id,%1$I::text AS name,archived_at IS NULL AND %2$I=$3 AS active
+      FROM north_star_module.%3$I WHERE (tenant_id,environment_id)=($1,$2) ORDER BY record_id',
+      master#>>'{legalEntityMaster,fieldColumns,name}',master#>>'{legalEntityMaster,fieldColumns,status}',master->>'physicalTableName')
+      USING t,e,master#>>'{legalEntityMaster,activeStatusValue}' LOOP
+    SELECT r.state,r.change_no INTO current_state,changed FROM platform.part_rows r
+      WHERE (r.tenant_id,r.environment_id,r.company_id,r.part)=(t,e,company.id,named) AND r.thing_id IS NULL
+      ORDER BY r.change_no DESC LIMIT 1;
+    IF NOT EXISTS (SELECT FROM north_star_internal.part_things_now(t,e) x WHERE x.part=named AND x.width<>'design') THEN
+      current_state:='begun'; END IF;
+    SELECT w.many,w.few INTO STRICT number,ids FROM north_star_internal.part_work(t,e,released,company.id,source,false) w;
+    detail:=detail||jsonb_build_array(jsonb_build_object('company',company.id,'label',company.name,
+      'active',company.active,'state',current_state,'seen',changed,'many',number,'few',ids)); END LOOP;
+  RETURN jsonb_build_object('companies',detail,'review',
+    encode(sha256(convert_to(jsonb_build_array(named,source,detail)::text,'UTF8')),'hex')); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.part_work(uuid,uuid,uuid,uuid,text,boolean),
+  north_star_internal.part_still_open(uuid,uuid,uuid,text),
+  north_star_internal.part_company_review(uuid,uuid,uuid,text,text) FROM PUBLIC;
+
+-- Keep all earlier checks, including the check of who really approved each member.
+-- Replace a clause only where the earlier body has exactly one occurrence of it.
+DO $$ DECLARE said text; was constant text:=$old$'state',s.state)$old$; BEGIN
+  said:=pg_catalog.pg_get_functiondef('platform.part_reads(text[])'::regprocedure);
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN RAISE EXCEPTION 'part_reads changed'; END IF;
+  EXECUTE replace(said,was,$new$'state',s.state)||CASE WHEN s.state='ending' THEN
+        jsonb_build_object('open',north_star_internal.part_still_open(a.t,a.e,s.company,s.part)) ELSE '{}'::jsonb END$new$); END $$;
+
+DO $$ DECLARE said text; was constant text:=$old$box := one->>'box'; col := NULL;$old$; BEGIN
+  said:=pg_catalog.pg_get_functiondef('north_star_internal.part_boxes_held(uuid,jsonb)'::regprocedure);
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN RAISE EXCEPTION 'part.denied'; END IF;
+  EXECUTE replace(said,was,$new$
+    IF one->>'holds'='partInCompanies' THEN
+      IF NOT north_star_internal.part_owner() OR NOT EXISTS (SELECT FROM platform.active_release_pointers a
+        WHERE (a.tenant_id,a.environment_id,a.release_id)=(t,e,released)) THEN
+        RAISE EXCEPTION 'part.denied' USING ERRCODE='42501'; END IF;
+      box:=north_star_internal.part_company_review(t,e,released,one->>'box',one->>'source')::text;
+      many:=0; few:='{}'; RETURN NEXT; CONTINUE; END IF;
+    $new$||was); END $$;
+
+DO $$ DECLARE said text; was constant text:=$old$WITH now AS (SELECT c.id,(SELECT r.state$old$; BEGIN
+  said:=pg_catalog.pg_get_functiondef('north_star_internal.part_go_live()'::regprocedure);
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN RAISE EXCEPTION 'part.companyUnknown'; END IF;
+  EXECUTE replace(said,was,$new$
+      IF (SELECT count(*) FROM jsonb_array_elements(named))<>(SELECT count(DISTINCT (x->>'company')::uuid) FROM jsonb_array_elements(named) x)
+        THEN RAISE EXCEPTION 'part.companyUnknown'; END IF;
+      IF (SELECT m#>>'{writes,companyReview}' FROM jsonb_array_elements(members) WITH ORDINALITY x(m,place)
+          WHERE m->>'part'=one.part ORDER BY place DESC LIMIT 1) IS DISTINCT FROM
+        (north_star_internal.part_company_review(t,e,went.previous_release_id,one.part,wide->one.part->>'open')->>'review')
+        THEN RAISE EXCEPTION 'part.reviewChanged'; END IF;
+      $new$||was); END $$;
+
+DO $$ DECLARE said text; was constant text:='SELECT EXISTS (SELECT FROM (VALUES'; BEGIN
+  said:=pg_catalog.pg_get_functiondef('north_star_internal.staff_member_closed_part(jsonb)'::regprocedure);
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN RAISE EXCEPTION 'staff_member_closed_part changed'; END IF;
+  EXECUTE replace(said,was,was||$new$
+      ('declareEnginePart','$.**.companies'),
+      ('declareEnginePart','$.**.companyReview'),$new$); END $$;

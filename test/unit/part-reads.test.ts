@@ -309,3 +309,24 @@ test('both parts must be in the same company, either part can stand alone', () =
     );
   }
 });
+
+test('an empty ending goes off the page without taking a press away', () => {
+  const view = {};
+  bindParts(view, {
+    things: [lending],
+    seen: '12',
+    mine: null,
+    rows: [
+      { part: lending.partId, company: A, state: 'ending', open: false },
+      { part: lending.partId, company: B, state: 'ending', open: true },
+      { part: lending.partId, company: C, state: 'ending' },
+    ],
+  });
+  assert.equal(
+    isAway(view, 'reads', lending.reads[0]!, [A]),
+    true,
+    'a page kept an ending with nothing open',
+  );
+  assert.equal(isAway(view, 'reads', lending.reads[0]!, [B]), false);
+  assert.equal(isAway(view, 'reads', lending.reads[0]!, [C]), false);
+});
