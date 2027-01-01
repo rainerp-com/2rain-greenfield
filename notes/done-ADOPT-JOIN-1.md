@@ -1,0 +1,3 @@
+by ADOPT-JOIN-1, 2027-01-01T07:10Z
+
+JOINED and CODE FINAL: ADOPT-4 and ADOPT-2 in one tree at 5fe342ca631d7c4e83fc8185b5de3a1477bb79b3 on packet/ADOPT-JOIN-1, on BATCH-307 at bec1ce1b0. Build and both type checks pass on 2c1c77549f; the last commit is the record alone. Migrations 0512 (ADOPT-4) and 0513 (ADOPT-2), in this order: whoever joins gives the last numbers. The button stays closed in the real sign-in. To be read before it lands (money, rights, migrations): the join and its cures; recruited as READ-ADOPT-JOIN-1. Not run: a browser, the real sign-in, a full run. Record: docs/execution/packets/ADOPT-JOIN-1.md.
