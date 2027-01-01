@@ -246,7 +246,10 @@ import {
 } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
 import { companyQueryLabels } from '../../canonical-model/src/company-query.js';
-import { standingWishWords } from '../../canonical-model/src/standing-wish.js';
+import {
+  standingWishWords,
+  WISH_ALLOWS_NOTHING,
+} from '../../canonical-model/src/standing-wish.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
@@ -2350,16 +2353,16 @@ export function renderReleaseDiff(input: {
               )}. It does none of these itself: each waits until a person who may do it reads it and says yes, unless an owner signed beforehand that it may.`,
           ]
         : []),
-      ...(workflow.wishes ?? []).map(
-        (wish) =>
-          `Its author would like it to do this by itself: ${actWords(wish.act, to)}. ${standingWishWords(
-            wish,
-            (id) =>
-              String(
-                to.fields.find(({ fieldId }) => fieldId === id)?.label ?? id,
-              ),
-          )} This allows nothing. An owner signs it under “Let a program do something by itself”, with numbers of their own, or does not.`,
-      ),
+      ...(workflow.wishes ?? []).flatMap((wish) => [
+        `Its author would like it to do this by itself: ${actWords(wish.act, to)}. ${standingWishWords(
+          wish,
+          (id) =>
+            String(
+              to.fields.find(({ fieldId }) => fieldId === id)?.label ?? id,
+            ),
+        )}`,
+        WISH_ALLOWS_NOTHING,
+      ]),
       ...unshownFlowTypes(to, workflow).map((typeId) => {
         const label = String(
           to.entities.find(({ entityId }) => entityId === typeId)?.label ??

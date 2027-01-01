@@ -307,6 +307,8 @@ export interface StepAsking {
   readonly later?: readonly string[];
   /** What an ask holds now that nobody answered it: what the file proposes. */
   readonly fills?: StepAnswers;
+  /** What a box holds until somebody had it before them: emptied, it stays empty. */
+  readonly first?: StepAnswers;
   /** What is wrong with what was filled in. */
   readonly problem: string | null;
   /** The ask it is about, where it is about one: it is said beside it. */
@@ -582,6 +584,9 @@ export interface StepEngine {
       /** STANDING-YES-1: the asks that still hold what a program stated: nobody
        * typed them. */
       readonly stated?: readonly string[];
+      /** STANDING-YES-1: the boxes that stood on the page that was sent, empty or
+       * not. What a form starts with is put into the others alone. */
+      readonly seenBefore?: readonly string[];
       /** An act of a ready-made set: what it says is final, also where it says
        * nothing (an account that is new has no name yet), so what the act knows
        * is not filled in over it. */
@@ -900,6 +905,8 @@ export interface StepAskShown {
   readonly private?: true;
   /** What others offer depends on it, so it can be brought up to date. */
   readonly decides?: true;
+  /** The page sends back what it was (`BEFORE`): another one is another form. */
+  readonly startsAnew?: true;
   /** BOOKS-EASE-1: how many there are, where that is more than a form carries:
    * `choices` then holds the one that is chosen, and letters find the others. */
   readonly many?: number;
@@ -1134,6 +1141,8 @@ export const STEP_FILE_BYTES = 4 * 1024 * 1024;
 
 /** How a sealed answer begins (`StepEngine.seal`). */
 export const SEALED_ANSWER = 'sealed.';
+/** After the name of an ask: what it held on the page that was sent. */
+export const BEFORE = '.before';
 const DECIMAL = /^\d{1,24}(?:\.\d{1,12})?$/u;
 const realDay = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
@@ -1788,6 +1797,29 @@ export function createStepButtonGateway(options: {
     return found;
   };
 
+  /** What is left of a form in which another one was chosen of what all the rest is
+   * about: that choice alone. Where none was chosen before, what somebody typed stays. */
+  const startedAnew = (button: Button, typed: StepTyped | null) => {
+    const ask = wordedAsks(button).top.find(
+      (one) => one.ask.type !== 'lines' && one.ask.startsAnew,
+    )?.ask;
+    const before = ask && typed?.answers[`${ask.id}${BEFORE}`];
+    if (!typed || before === undefined) return { typed, anew: false };
+    if (before === (typed.answers[ask!.id] ?? ''))
+      return { typed, anew: false };
+    return {
+      typed: {
+        ...typed,
+        answers: Object.fromEntries(
+          Object.entries(typed.answers).filter(
+            ([id, value]) => id === ask!.id || (before === '' && value !== ''),
+          ),
+        ),
+      },
+      anew: before !== '',
+    };
+  };
+
   const problemOf = (
     button: Button,
     answers: StepAnswers,
@@ -1906,6 +1938,7 @@ export function createStepButtonGateway(options: {
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
       ...(ask.takes && { takes: ask.takes }),
       ...(key === ask.id && deciding.has(key) && { decides: true as const }),
+      ...(ask.startsAnew && { startsAnew: true as const }),
       // A secret is typed again, never drawn, not even sealed.
       value:
         ask.type === 'secret'
@@ -1914,7 +1947,8 @@ export function createStepButtonGateway(options: {
             said(key) ??
             (typed && !fresh.has(key)
               ? ''
-              : ((ask.starts === 'now' ? asking.starts[key] : undefined) ??
+              : (asking.first?.[key] ??
+                (ask.starts === 'now' ? asking.starts[key] : undefined) ??
                 // The only one there is to pick stands there already.
                 (ask.from && ask.type === 'choice' && ask.required
                   ? choices?.length === 1
@@ -2434,6 +2468,7 @@ export function createStepButtonGateway(options: {
         byButton: Object.keys(before).filter(
           (id) => before[id] === answers[id],
         ),
+        ...(typed && { seenBefore: Object.keys(typed.answers) }),
       });
       if (seen.kind !== 'ask') {
         // Something is still wrong or missing: it is asked, never run.
@@ -2926,13 +2961,15 @@ export function createStepButtonGateway(options: {
   async function look(
     view: RequestRuntimeView,
     press: StepPress,
-    typed: StepTyped | null,
-    editing: boolean,
+    sent: StepTyped | null,
+    edits: boolean,
     requestKey?: string,
     linked = false,
   ): Promise<StepAnswer | null> {
     const found = await opened(view, press);
     if (!found) return null;
+    const { anew, typed } = startedAnew(found.button, sent);
+    const editing = edits || anew;
     const { thing } = found;
     // With what was answered so far, and again with all of it below: a right in
     // another company is known only once that company is.

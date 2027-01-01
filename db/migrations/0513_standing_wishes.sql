@@ -19,6 +19,10 @@ DO $$ DECLARE said text := pg_catalog.pg_get_functiondef('north_star_internal.pr
   IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN RAISE EXCEPTION 'standing yes: the guard of the login of programs no longer asks what is exchanged here'; END IF;
   EXECUTE replace(said,was,'TG_RELID = ANY (ARRAY[''platform.workflow_proposals'',''platform.program_wishes'']::regclass[]) AND EXISTS'); END $$;
 
+-- Whether an app may say what it would like here at all: with programs, and only where one may act alone.
+CREATE FUNCTION north_star_internal.standing_wishes_open() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.code_open('programs') AND north_star_internal.code_open('aloneRecords') $$;
 -- What the app that is calling would like: all of it each time, so a wish that it does not say again is gone. Only of
 -- acts that its role lets it ask for; whether one can be signed for at all the form of the owner says.
 CREATE FUNCTION platform.program_wishes_say(wished jsonb) RETURNS boolean
@@ -27,6 +31,7 @@ DECLARE c platform.connections; live uuid; BEGIN
   -- The word that shuts the programs of a company (0507) shuts this door of theirs as well.
   IF NOT north_star_internal.code_open('programs') THEN RAISE EXCEPTION 'programs.closed' USING ERRCODE = '42501'; END IF;
   c := north_star_internal.program_asking();
+  IF NOT north_star_internal.standing_wishes_open() THEN RETURN false; END IF;
   SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(c.tenant_id,c.environment_id) FOR SHARE;
   IF EXISTS (SELECT FROM jsonb_array_elements(wished) x WHERE north_star_internal.program_act_line(c,live,x->>'act') IS NULL) THEN RETURN false; END IF;
   INSERT INTO platform.program_wishes AS w (tenant_id,environment_id,company_id,connection_id,wishes) VALUES (c.tenant_id,c.environment_id,c.company_id,c.connection_id,wished)
@@ -51,18 +56,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
      AND north_star_internal.standing_is_owner(p.tenant_id,p.environment_id,north_star_internal.address_principal()) AND north_star_internal.schedule_member(c)
 $$;
 
--- How an app's own questions stand (0469), and now also which of them were done at once, under a standing yes. Not whose
+-- How an app's own questions stand (0469), and now also which of them were done at once: under a yes that stood when it
+-- asked, and not one that waited and went with what waits already. Not whose
 -- yes, not its numbers, and of one that waits not why.
 DROP FUNCTION platform.program_asks(uuid);
 CREATE FUNCTION platform.program_asks(only_ask uuid) RETURNS TABLE (ask uuid, act text, stands text, record uuid, asked_at timestamptz, until_at timestamptz, at_once boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT q.proposal_id, q.act, CASE WHEN now.why IS NOT NULL THEN 'lapsed' ELSE q.status END, CASE WHEN q.status = 'done' AND q.made_type = q.record_type THEN q.made_id END, q.proposed_at, to_timestamp(q.until_at / 1000.0),
-      q.status = 'done' AND EXISTS (SELECT FROM platform.standing_yes_asks k WHERE (k.tenant_id, k.environment_id, k.proposal_id, k.state) = (q.tenant_id, q.environment_id, q.proposal_id, 'done'))
+      q.status = 'done' AND EXISTS (SELECT FROM platform.standing_yes_asks k JOIN platform.standing_authorities a USING (tenant_id, environment_id, authority_id)
+        WHERE (k.tenant_id, k.environment_id, k.proposal_id, k.state) = (q.tenant_id, q.environment_id, q.proposal_id, 'done') AND a.granted_at <= q.proposed_at)
     FROM north_star_internal.program_scope() s JOIN platform.connections c ON (c.tenant_id, c.environment_id, c.company_id, c.service_principal) = (s.tenant_id, s.environment_id, s.company_id, s.principal_id)
     JOIN platform.workflow_proposals q ON q.connection_id = c.connection_id
     LEFT JOIN north_star_internal.program_asks_stand(s.tenant_id, s.environment_id, NULL, c.connection_id, only_ask) now ON now.ask = q.proposal_id
    WHERE only_ask IS NULL OR q.proposal_id = only_ask ORDER BY q.proposed_at DESC, q.proposal_id LIMIT 200
 $$;
-REVOKE ALL ON FUNCTION platform.program_wishes_say(jsonb),platform.standing_yes_askers(uuid),platform.program_asks(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.standing_wishes_open(),platform.program_wishes_say(jsonb),platform.standing_yes_askers(uuid),platform.program_asks(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.program_wishes_say(jsonb),platform.program_asks(uuid) TO north_star_program;
 GRANT EXECUTE ON FUNCTION platform.standing_yes_askers(uuid) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.standing_wishes_open() TO north_star_module_runtime;

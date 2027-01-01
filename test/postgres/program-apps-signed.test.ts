@@ -224,6 +224,15 @@ test('the word shuts every door of an app, and the two processes start by it alo
       });
 
       await openPrograms(pool);
+      // What an app would like to do alone is asked for only where one may act alone.
+      assert.equal(
+        (
+          await pool.query<{ open: boolean }>(
+            'SELECT north_star_internal.standing_wishes_open() AS open',
+          )
+        ).rows[0]!.open,
+        false,
+      );
       // The login has ten connections, and this test's own pools rest on some.
       await pool.query(
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='north_star_program' AND state='idle'",

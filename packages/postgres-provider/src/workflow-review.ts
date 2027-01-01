@@ -113,10 +113,10 @@ export function renderWorkflowReview(
       (act) =>
         `Nobody here may do ${label(act)} today, so nobody could say yes to it. Give somebody that right first.`,
     ),
-    ...(workflow.wishes ?? []).map(
-      (wish) =>
-        `Its author would like it to do ${label(wish.act)} by itself. ${standingWishWords(wish, label)} Saying yes here does not allow that. An owner signs it apart, under “Let a program do something by itself”.`,
-    ),
+    ...(workflow.wishes ?? []).flatMap((wish) => [
+      `Its author would like it to do ${label(wish.act)} by itself. ${standingWishWords(wish, label)}`,
+      'Saying yes here does not allow that. An owner signs it apart, under “Let a program do something by itself”.',
+    ]),
     ...paperLines(workflow.grants.papers ?? [], label, doubtsShown, handedIn),
     ...roleLines(workflow, label),
     'Calls in the script',

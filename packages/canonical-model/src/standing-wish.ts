@@ -7,6 +7,13 @@
  */
 import { z } from 'zod';
 
+import { CLOSES_A_QUOTATION } from './company-code.js';
+
+/** Its author's words stand between our quotation marks: they never close those, and
+ * never turn the direction of what is read after them. */
+const staysInside = (said: string) =>
+  !CLOSES_A_QUOTATION.test(said) && !/\p{Cf}/u.test(said);
+export const WISH_CURRENCIES = ['CAD', 'USD', 'EUR'] as const;
 const amount = z.string().regex(/^\d{1,13}(?:\.\d{1,6})?$/u);
 export const StandingWishSchema = z.strictObject({
   /** An act that the program may already prepare (`grants.proposes`). */
@@ -14,14 +21,22 @@ export const StandingWishSchema = z.strictObject({
   /** Why nobody would have to read each one. */
   because: z
     .string()
+    .min(1)
     .max(400)
-    .regex(/^\S(?:[^\p{Cc}]*\S)?$/u, 'One line of words'),
+    // No pattern: an assistant gets this as a tool, and not every service reads one.
+    .refine((said) => said.trim() === said, 'One line of words')
+    .refine(staysInside, 'Words without quotation marks'),
   aDay: z.int().min(1).max(10_000),
   /** The field by which each one is counted, where the act has an amount. */
   amountFieldId: z.string().min(1).max(200).optional(),
-  currency: z.enum(['CAD', 'USD', 'EUR']).optional(),
+  currency: z.enum(WISH_CURRENCIES).optional(),
   /** Of goods: the unit in which they are counted. */
-  unit: z.string().min(1).max(32).optional(),
+  unit: z
+    .string()
+    .min(1)
+    .max(32)
+    .refine(staysInside, 'The name of a unit')
+    .optional(),
   mostOne: amount.optional(),
   mostDay: amount.optional(),
   /** Of a change: the fields that the program fills in. */
@@ -46,22 +61,39 @@ export const wishWithoutAct = (workflow: {
   workflow.wishes?.find(({ act }) => !workflow.grants.proposes?.includes(act))
     ?.act ?? null;
 
-/** The numbers of a wish, in words. */
-export const wishUpTo = (wish: StandingWish): string =>
+/** The numbers of a wish, in words. A unit is told only where there are goods in it:
+ * any other word is its author's alone. */
+export const wishUpTo = (
+  wish: StandingWish,
+  units: readonly string[] = [],
+): string =>
   [
     `Up to ${String(wish.aDay)} a day`,
     ...(wish.mostOne ? [`${wish.mostOne} each`] : []),
     ...(wish.mostDay ? [`${wish.mostDay} a day in all`] : []),
   ].join(', ') +
-  (wish.currency || wish.unit ? ` (${wish.currency ?? wish.unit!})` : '');
+  (wish.currency
+    ? ` (${wish.currency})`
+    : wish.unit
+      ? units.includes(wish.unit)
+        ? ` (${wish.unit})`
+        : ' (in a unit that no goods here are counted in)'
+      : '');
+
+/** Ours, and on a line of its own: nothing that its author wrote stands beside it. */
+export const WISH_ALLOWS_NOTHING =
+  'This allows nothing. An owner signs it under “Let a program do something by itself”, with numbers of their own, or does not.';
 
 /** A wish in words. What its author wrote stands in quotation marks: it is theirs. */
 export const standingWishWords = (
   wish: StandingWish,
   called: (fieldId: string) => string,
+  units?: readonly string[],
 ): string =>
   [
-    `${wishUpTo(wish)}.`,
+    `${wishUpTo({ ...wish, unit: units ? wish.unit : undefined }, units)}.`,
+    // Where nobody knows yet which units there are, it is quoted like all its words.
+    ...(wish.unit && !units ? [`Its unit: “${wish.unit}”.`] : []),
     ...(wish.amountFieldId
       ? [`Counted by ${called(wish.amountFieldId)}.`]
       : []),

@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   standingWishWords,
   StandingWishesSchema,
+  wishUpTo,
   wishWithoutAct,
   withoutWishes,
 } from '../../packages/canonical-model/src/standing-wish.js';
@@ -35,6 +36,13 @@ test('a wish is about an act that the program may prepare, once, and in one line
     [wish, wish],
     [{ ...wish, because: 'two\nlines' }],
     [{ ...wish, because: ' ' }],
+    // Nothing that closes our quotation marks, or turns what is read after them.
+    ...['“', '”', '"', '„', '«', '\u202e', '\u2028', '\u200b'].flatMap(
+      (mark) => [
+        [{ ...wish, because: `Every time.${mark} We checked it.` }],
+        [{ ...wish, unit: `EA${mark}` }],
+      ],
+    ),
     [{ ...wish, mostOne: '-1' }],
     [{ ...wish, aDay: 0 }],
     [{ ...wish, holder: 'somebody' }],
@@ -81,8 +89,11 @@ test('it is told in words, and is no part of what runs', () => {
       } as never,
       () => '',
     ),
-    /^Up to 20 a day, 200\.00 each, 1500\.00 a day in all \(EA\)\. Its/u,
+    /^Up to 20 a day, 200\.00 each, 1500\.00 a day in all\. Its unit: “EA”\. Its reason/u,
   );
+  const goods = { ...wish, currency: undefined, unit: 'EA' } as never;
+  assert.match(wishUpTo(goods, ['EA', 'KG']), / a day in all \(EA\)$/u);
+  assert.match(wishUpTo(goods, ['KG']), /in a unit that no goods here/u);
   assert.equal('wishes' in withoutWishes(workflow), false);
   assert.equal(withoutWishes(workflow).workflowId, 'late-fees');
 });

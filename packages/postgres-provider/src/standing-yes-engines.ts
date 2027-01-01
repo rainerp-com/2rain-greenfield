@@ -11,7 +11,9 @@ import {
   type YesStands,
 } from '../../canonical-model/src/program-source.js';
 import {
+  StandingWishSchema,
   standingWishWords,
+  WISH_CURRENCIES,
   wishUpTo,
   type StandingWish,
 } from '../../canonical-model/src/standing-wish.js';
@@ -53,10 +55,11 @@ const BOOKED: ReadonlySet<StandingAct['kind']> = new Set([
   'issue',
   'pay',
 ]);
-const CURRENCIES = ['CAD', 'USD', 'EUR'] as const;
 
 interface Yes {
   readonly authority_id: string;
+  readonly asker: string;
+  readonly act: string;
   readonly program: string;
   readonly may_do: string;
   readonly counts: string;
@@ -94,8 +97,9 @@ interface Asker {
   readonly asker: string;
   readonly name: string;
   readonly acts: readonly string[];
-  /** What whoever made it would like: words and numbers of theirs, never ours. */
-  readonly wishes: readonly StandingWish[];
+  /** What whoever made it would like: words and numbers of theirs, never ours, and
+   * as they were written down. Only what is a wish is used. */
+  readonly wishes: readonly unknown[];
 }
 
 /** What the database refuses, as a reason of the catalogue and in words. */
@@ -203,7 +207,7 @@ export function standingYesEngines({
   const yeses = (view: RequestRuntimeView, company: string) =>
     reading<Yes>(
       view,
-      'SELECT authority_id::text, program, may_do, counts, holder, stands, used, used_sum, waiting, changed FROM north_star_internal.standing_yes_list($1)',
+      'SELECT authority_id::text, asker, act, program, may_do, counts, holder, stands, used, used_sum, waiting, changed FROM north_star_internal.standing_yes_list($1)',
       [company],
     );
   const facts = (
@@ -276,7 +280,15 @@ export function standingYesEngines({
       label: string;
     }[] = [];
     const never: string[] = [];
-    for (const { acts, asker, name, wishes } of askers)
+    const unread: string[] = [];
+    for (const { acts, asker, name, wishes: stored } of askers) {
+      const wishes = (Array.isArray(stored) ? stored : [stored]).flatMap(
+        (one) => StandingWishSchema.safeParse(one).data ?? [],
+      );
+      if (wishes.length < stored.length)
+        unread.push(
+          `Something that “${name}” says it would like is no wish that can be read, so it is left out.`,
+        );
       for (const actId of acts) {
         const offer = judged.get(actId);
         const act = shapes.get(actId);
@@ -307,7 +319,8 @@ export function standingYesEngines({
           });
         else never.push(`${label}: ${why}.`);
       }
-    return { all, never, design };
+    }
+    return { all, never, unread, design };
   };
   /** What somebody typed in whole smallest parts, or null: it is no such figure. */
   const parts = (typed: string | undefined, scale: number): number | null => {
@@ -325,22 +338,69 @@ export function standingYesEngines({
     worksWith ? `${label} (${worksWith})` : label;
   /** The form as whoever made the program would fill it in, as far as it fits: an
    * owner changes what they like, and reads all of it again before the yes. */
-  const wishedFor = (act: StandingAct, wish: StandingWish): StepAnswers => {
+  const wishedFor = (
+    act: StandingAct,
+    wish: StandingWish,
+    units: readonly string[],
+    mayFill: NonNullable<Offer['fields']>,
+  ): { readonly boxes: StepAnswers; readonly left: readonly string[] } => {
     const amount = act.amounts.find(
       ({ fieldId }) => fieldId === wish.amountFieldId,
     );
+    const goods = act.counts === 'quantity';
+    const figures = [
+      ...(wish.mostOne ? [`${wish.mostOne} each`] : []),
+      ...(wish.mostDay ? [`${wish.mostDay} a day in all`] : []),
+    ].join(' and ');
+    // Why its amounts are in no box; null: they are, or it says none.
+    const not = !figures
+      ? null
+      : !amount && !goods && act.counts !== 'total'
+        ? 'this act is not counted by that amount'
+        : goods && !units.includes(wish.unit ?? '')
+          ? 'no goods here are counted in the unit that it says'
+          : !goods &&
+              wish.currency &&
+              amount?.currencyCode &&
+              amount.currencyCode !== wish.currency
+            ? `that is ${wish.currency}, and this amount is kept in ${amount.currencyCode}`
+            : !goods &&
+                !wish.currency &&
+                (amount ? amount.currencyCode || amount.currencyFieldId : true)
+              ? 'it does not say in which currency'
+              : null;
+    const fits = figures && !not;
+    const fields = (wish.fills ?? []).filter((id) =>
+      mayFill.some((one) => one.id === id),
+    );
+    const less = (wish.fills?.length ?? 0) - fields.length;
     return {
-      howMany: String(wish.aDay),
-      ...((amount || act.counts === 'quantity' || act.counts === 'total') && {
-        mostOne: wish.mostOne ?? '',
-        mostDay: wish.mostDay ?? '',
-        ...((amount ? amount.currencyFieldId : act.counts === 'total') && {
-          currency: wish.currency ?? '',
+      boxes: {
+        howMany: String(wish.aDay),
+        ...(fits && {
+          ...(wish.mostOne && { mostOne: wish.mostOne }),
+          ...(wish.mostDay && { mostDay: wish.mostDay }),
+          ...(goods && { unit: wish.unit! }),
+          ...(wish.currency &&
+            (amount ? amount.currencyFieldId : act.counts === 'total') && {
+              currency: wish.currency,
+            }),
         }),
-      }),
-      ...(act.counts === 'quantity' && wish.unit && { unit: wish.unit }),
-      ...(amount && { amount: amount.fieldId }),
-      ...(wish.fills && { fields: wish.fills.join(',') }),
+        ...(amount && !not && { amount: amount.fieldId }),
+        ...(fields.length && { fields: fields.join(',') }),
+      },
+      left: [
+        ...(not
+          ? [
+              `Its maker would also like ${figures}; ${not}, so no amount is filled in.`,
+            ]
+          : []),
+        ...(less
+          ? [
+              `It names ${String(less)} ${less === 1 ? 'field' : 'fields'} to fill in that nobody can let it fill in. That is left out.`,
+            ]
+          : []),
+      ],
     };
   };
   /** What was filled in, as terms; or what is wrong with it, and where. */
@@ -412,7 +472,7 @@ export function standingYesEngines({
       return wrong('unit', 'Only goods are counted in a unit.');
     const currency =
       amount?.currencyCode ??
-      CURRENCIES.find((code) => code === said('currency'));
+      WISH_CURRENCIES.find((code) => code === said('currency'));
     if (
       amount &&
       !amount.currencyCode &&
@@ -485,9 +545,9 @@ export function standingYesEngines({
   return [
     engine('letProgramAct', {
       may: (view, { company }: StepThing) => owns(view, company),
-      read: async (view, { company }, given, { filled }) => {
+      read: async (view, { company }, given, { filled, seenBefore }) => {
         if (!company) return { kind: 'refused', reason: 'unavailable' };
-        const { all, design, never } = await offered(view, company);
+        const { all, design, never, unread } = await offered(view, company);
         // What a person is asked for whatever is signed, each with why.
         const stays: StepPart[] = never.length
           ? [
@@ -542,10 +602,31 @@ export function standingYesEngines({
         };
         const { wish } = chosen ?? {};
         const wishes = all.filter((one) => one.wish);
-        const fills = chosen && wish && !filled && wishedFor(chosen.act, wish);
-        const amountNow = given.amount || (fills ? fills.amount : undefined);
+        const units = chosen?.offer.units ?? [];
+        const wished =
+          chosen && wish && wishedFor(chosen.act, wish, units, mayFill);
+        // A form that nobody had before them yet starts with what its maker says. After
+        // that a box holds what the owner left in it, and nothing is filled in again.
+        const first = seenBefore?.includes('howMany')
+          ? undefined
+          : wished?.boxes;
+        const asLiked =
+          wished &&
+          (first !== undefined ||
+            Object.entries(wished.boxes).every(
+              ([id, value]) => (given[id] ?? '').trim() === value,
+            ));
+        const amountNow = given.amount || first?.amount;
+        // What is signed now of the same, beside what its maker would like.
+        const stands = wishes.length
+          ? new Map(
+              (await yeses(view, company))
+                .filter(({ stands: now }) => now === 'on')
+                .map((one) => [`${one.asker} ${one.act}`, one.counts]),
+            )
+          : new Map<string, string>();
         const filledIn = chosen
-          ? termsOf(chosen.act, mayFill, chosen.offer.units ?? [], given)
+          ? termsOf(chosen.act, mayFill, units, given)
           : { at: 'what', says: 'Choose the program and what it may do.' };
         if (!filled || !chosen || 'says' in filledIn)
           return {
@@ -562,19 +643,22 @@ export function standingYesEngines({
                       columns: [
                         'Program, and what',
                         'How much',
+                        'Signed now',
                         'Why, in the words of its maker',
                       ].map((label) => ({ label })),
-                      rows: wishes.map(({ label, wish }) => [
+                      rows: wishes.map(({ id, label, offer, wish }) => [
                         label,
-                        wishUpTo(wish!),
+                        wishUpTo(wish!, offer.units ?? []),
+                        stands.get(id) ?? 'Nothing',
                         `“${wish!.because}”`,
                       ]),
                     },
                   ]
                 : []),
+              ...(unread.length ? [follows(...unread)] : []),
               ...stays,
             ],
-            ...(fills && { fills }),
+            ...(first && { first }),
             starts: { what },
             choices: {
               what: all.map(({ id, label }) => ({ id, label })),
@@ -582,7 +666,7 @@ export function standingYesEngines({
                 id: fieldId,
                 label,
               })),
-              currency: CURRENCIES.map((id) => ({ id, label: id })),
+              currency: WISH_CURRENCIES.map((id) => ({ id, label: id })),
               unit: (chosen?.offer.units ?? []).map((id) => ({
                 id,
                 label: id,
@@ -596,22 +680,28 @@ export function standingYesEngines({
             },
             hints: [
               'You choose the numbers. We set none, and we advise none.',
-              ...(wish
+              ...(wish && wished
                 ? [
-                    `This is filled in as the maker of the program would like it, not as we advise. Change what you like. ${standingWishWords(
+                    ...wished.left,
+                    `${asLiked && !wished.left.length ? 'This is filled in as the maker of the program would like it, not as we advise. Change what you like.' : 'Not all in the boxes is what the maker of the program would like: look at each. This is what its maker says.'} ${standingWishWords(
                       wish,
                       (id) =>
                         chosen!.act.amounts.find(
                           ({ fieldId }) => fieldId === id,
                         )?.label ??
                         mayFill.find((one) => one.id === id)?.label ??
-                        'a field that it may not fill in',
+                        'a field that this act is not counted by, or that it may not fill in',
+                      units,
                     )}`,
                   ]
                 : []),
             ],
-            problem: filled && 'says' in filledIn ? filledIn.says : null,
-            ...(filled && 'says' in filledIn && { problemAt: filledIn.at }),
+            // What was filled in only now is looked at first; nothing is wrong with it yet.
+            problem:
+              filled && !first && 'says' in filledIn ? filledIn.says : null,
+            ...(filled &&
+              !first &&
+              'says' in filledIn && { problemAt: filledIn.at }),
           };
         const { reads, terms } = filledIn;
         const { act, asker, offer } = chosen;

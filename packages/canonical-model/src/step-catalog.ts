@@ -4891,6 +4891,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         type: 'choice',
         required: true,
         starts: 'now',
+        startsAnew: true,
       },
       {
         id: 'howMany',
