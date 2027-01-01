@@ -342,9 +342,8 @@ async function reserve(
   assertReleasedOrder(binding, order);
   await assertActiveCustomer(client, binding, request, order);
 
-  const before = String(
-    reservation[fulfillmentColumn(binding.reservation, 'reservation_state')],
-  );
+  const holdState = fulfillmentColumn(binding.reservation, 'reservation_state');
+  const before = String(reservation[holdState]);
   const draft = fulfillmentOption(
     binding.reservation,
     'reservation_state',
@@ -510,11 +509,11 @@ async function reserve(
       request.view.projections.operation.payload,
       binding.reservation.entityId,
     ),
-    [[q(fulfillmentColumn(binding.reservation, 'reservation_state')), after]],
+    [[q(holdState), after]],
   );
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.reservation)}
-        SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
+        SET ${q(holdState)}=$5,
             revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2
         AND ${q(binding.reservation.legalEntity!.column)}=$3
@@ -568,6 +567,10 @@ async function release(
   // line has no such move, and a person lets it go here.
   const orderLine = holdOrderLineColumn(binding);
   const hold = orderLine === null || typeof reservation[orderLine] !== 'string';
+  const holdReason = fulfillmentColumn(
+    binding.reservation,
+    'reservation_reason',
+  );
   const letGo = hold
     ? await lineStockHoldLetGo(
         client,
@@ -584,9 +587,7 @@ async function release(
           ],
         ),
         {
-          reason: reservation[
-            fulfillmentColumn(binding.reservation, 'reservation_reason')
-          ] as string | null,
+          reason: reservation[holdReason] as string | null,
           number: String(
             reservation[
               fulfillmentColumn(binding.reservation, 'reservation_number')
@@ -600,14 +601,12 @@ async function release(
       'FULFILLMENT_RESERVATION_STATE_CONFLICT',
       'A hold is released by its own record, not here',
     );
-  const before = String(
-    reservation[fulfillmentColumn(binding.reservation, 'reservation_state')],
-  );
+  const holdState = fulfillmentColumn(binding.reservation, 'reservation_state');
+  const before = String(reservation[holdState]);
   const releasable = ['active', 'partially_consumed'].map((state) =>
     fulfillmentOption(binding.reservation, 'reservation_state', state),
   );
-  const reason =
-    reservation[fulfillmentColumn(binding.reservation, 'reservation_reason')];
+  const reason = reservation[holdReason];
   if (
     !releasable.includes(before) ||
     typeof reason !== 'string' ||
@@ -634,6 +633,7 @@ async function release(
     'reservation_state',
     'released',
   );
+  const releaseReason = letGo?.allowed ? letGo.reason : reason;
   requireAllowedChange(
     absentColumns(
       binding.target,
@@ -641,17 +641,14 @@ async function release(
       binding.reservation.entityId,
     ),
     [
-      [q(fulfillmentColumn(binding.reservation, 'reservation_state')), after],
-      [
-        q(fulfillmentColumn(binding.reservation, 'reservation_reason')),
-        letGo?.allowed ? letGo.reason : reason,
-      ],
+      [q(holdState), after],
+      [q(holdReason), releaseReason],
     ],
   );
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.reservation)}
-        SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
-            ${q(fulfillmentColumn(binding.reservation, 'reservation_reason'))}=$7,
+        SET ${q(holdState)}=$5,
+            ${q(holdReason)}=$7,
             revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2
         AND ${q(binding.reservation.legalEntity!.column)}=$3
@@ -664,7 +661,7 @@ async function release(
       prepared.recordId,
       after,
       prepared.expectedRevision,
-      letGo?.allowed ? letGo.reason : reason,
+      releaseReason,
     ],
   );
   if (updated.rows.length !== 1)
@@ -678,7 +675,7 @@ async function release(
     await recordTransitions(
       client,
       binding.reservation,
-      fulfillmentColumn(binding.reservation, 'reservation_state'),
+      holdState,
       prepared.legalEntityId,
       prepared.recordId,
       before,
@@ -826,11 +823,11 @@ async function changeOrder(
       ),
     );
     for (const reservation of reservationRows.rows) {
-      const state = String(
-        reservation[
-          fulfillmentColumn(binding.reservation, 'reservation_state')
-        ],
+      const holdState = fulfillmentColumn(
+        binding.reservation,
+        'reservation_state',
       );
+      const state = String(reservation[holdState]);
       if (!live.has(state)) continue;
       requireAllowedChange(
         absentColumns(
@@ -838,16 +835,11 @@ async function changeOrder(
           request.view.projections.operation.payload,
           binding.reservation.entityId,
         ),
-        [
-          [
-            q(fulfillmentColumn(binding.reservation, 'reservation_state')),
-            released,
-          ],
-        ],
+        [[q(holdState), released]],
       );
       const changed = await client.query(
         `UPDATE ${fulfillmentTable(binding.reservation)}
-            SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
+            SET ${q(holdState)}=$5,
                 revision=revision+1
           WHERE tenant_id=$1 AND environment_id=$2
             AND ${q(binding.reservation.legalEntity!.column)}=$3
