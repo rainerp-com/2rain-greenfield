@@ -975,7 +975,9 @@ const linksThatChange = ({
     of.set(entityId, [...(of.get(entityId) ?? []), operationId]);
   return [...of].map(([entityId, operationIds]) => ({
     entityId,
-    operationIds,
+    // In one order, however the design holds them: a signed-in person's change
+    // is worked out once more from its stored form, and has to come out the same.
+    operationIds: [...operationIds].sort(),
     needs: 'any',
   }));
 };
@@ -1041,7 +1043,9 @@ const tripsThatBook = ({
   // Which of them it takes, its bookings say; the engine asks that one.
   return [...of].map(([entityId, operationIds]) => ({
     entityId,
-    operationIds,
+    // In one order, however the design holds them: a signed-in person's change
+    // is worked out once more from its stored form, and has to come out the same.
+    operationIds: [...operationIds].sort(),
     needs: 'any',
   }));
 };
