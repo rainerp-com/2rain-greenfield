@@ -4702,22 +4702,6 @@
       "versions": []
     }
   },
-  "declareMenu": {
-    "change": {
-      "kind": "declareMenu",
-      "groups": [
-        {
-          "name": "Work",
-          "entries": ["northstar.app:surface.custom_repair_order_list"]
-        }
-      ]
-    },
-    "writes": {
-      "ids": [],
-      "types": {},
-      "versions": []
-    }
-  },
   "declareMenuCount": {
     "change": {
       "kind": "declareMenuCount",
@@ -5330,6 +5314,32 @@
     },
     "writes": {
       "ids": ["northstar.app:erasing.custom_old_repairs"],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareMenu": {
+    "change": {
+      "kind": "declareMenu",
+      "groups": [
+        {
+          "name": "Work",
+          "entries": ["northstar.app:surface.custom_repair_order_list"]
+        },
+        {
+          "name": "Things",
+          "entries": [
+            "northstar.app:surface.item_list",
+            "northstar.app:surface.custom_ladders_list"
+          ]
+        }
+      ]
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:menu.custom_things",
+        "northstar.app:menu.custom_work"
+      ],
       "types": {},
       "versions": []
     }

@@ -54,10 +54,10 @@ export function costSourceRollbackSentence(
   target: Definition,
 ): string | null {
   const now = ownCostSources(live as unknown as Model);
-  const then = new Set(
-    ownCostSources(target as unknown as Model)?.map((r) => r.entityId),
-  );
-  const labels = (now ?? [])
+  const back = ownCostSources(target as unknown as Model);
+  if (!now || !back) return null;
+  const then = new Set(back.map((r) => r.entityId));
+  const labels = now
     .filter(({ entityId }) => !then.has(entityId))
     .map(
       ({ entityId }) =>
