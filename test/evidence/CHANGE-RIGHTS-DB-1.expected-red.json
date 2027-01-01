@@ -3,6 +3,57 @@
   "packet": "CHANGE-RIGHTS-DB-1",
   "entries": [
     {
+      "name": "change-db-returned-tick",
+      "claim": "A tick on a superseded role still needs its own admission.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "FROM jsonb_array_elements(design->'staffRoles') v WHERE v ? 'choices'",
+      "replacement": "FROM jsonb_array_elements(design->'staffRoles') v WHERE false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a superseded tick came back while its own admission was closed"
+        }
+      ]
+    },
+    {
+      "name": "change-db-returned-approval",
+      "claim": "An older approval cannot restore a closed approval step.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "WHERE m->>'lifecycle' IS DISTINCT FROM 'retired' AND v ? 'approval'",
+      "replacement": "WHERE false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a superseded approval came back with its steps still closed"
+        }
+      ]
+    },
+    {
+      "name": "change-db-returned-template",
+      "claim": "An earlier document layout has to pass the current admission when its pointer comes back.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "WHERE p->>'activeRevisionId' IS NOT NULL",
+      "replacement": "WHERE false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "an inactive template returned through the pointer without its check"
+        }
+      ]
+    },
+    {
       "name": "change-db-members",
       "claim": "An ending of a change with a dependency asks the admission of both effective members.",
       "file": "db/migrations/0514_change_rights.sql",

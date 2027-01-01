@@ -315,6 +315,61 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       THEN 'RIGHT_COMES_BACK' END
 $$;
 
+-- Ending the second save of a role can expose a tick on the first save.
+-- That first member did not move. The same is true for earlier revisions,
+-- approvals and rules. Compare effective rows, preserving the owning object
+-- and translating stored names back to the names the existing gates ask.
+-- These projections are for admission only, never for replay or grants.
+CREATE FUNCTION north_star_internal.staff_live_returns(t uuid,e uuid,channel text,prior jsonb,later jsonb)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH forms AS MATERIALIZED (
+    SELECT d.side,r.content||jsonb_build_object('kind',r.kind) AS member
+      FROM (VALUES (1,prior),(2,later)) d(side,design)
+      CROSS JOIN LATERAL (
+        SELECT 'saveStaffRole' AS kind,jsonb_build_object('role',v) AS content
+          FROM jsonb_array_elements(design->'staffRoles') v WHERE v ? 'choices'
+        UNION ALL SELECT 'declareRoleReads',v||jsonb_build_object('ownUnder',v->'ownTreeId')
+          FROM jsonb_array_elements(design->'roleReads') v WHERE v ? 'ownTreeId'
+        UNION ALL SELECT 'requireApproval',(v->'approval')||jsonb_build_object('transition',v->'transitionId')
+          FROM jsonb_array_elements(design->'stateMachines') m,jsonb_array_elements(m->'transitions') v
+         WHERE m->>'lifecycle' IS DISTINCT FROM 'retired' AND v ? 'approval'
+        UNION ALL SELECT 'requireApproval',jsonb_build_object('operation',v->'operationId','changes',v->'changeApproval')
+          FROM jsonb_array_elements(design->'operations') v
+         WHERE v->>'lifecycle' IS DISTINCT FROM 'retired' AND v ? 'changeApproval'
+        UNION ALL SELECT 'addPopupActionRevision',v||jsonb_build_object('surface',s->'surfaceId')
+          FROM jsonb_array_elements(design->'surfaces') s,jsonb_array_elements(s->'popupActions') v
+         WHERE s->>'lifecycle' IS DISTINCT FROM 'retired' AND v->>'status' IS DISTINCT FROM 'retired'
+        UNION ALL SELECT kind,s->field FROM jsonb_array_elements(design->'surfaces') s
+          CROSS JOIN (VALUES ('report','addReportRevision'),('measure','addMeasureRevision')) x(field,kind)
+         WHERE s->>'lifecycle' IS DISTINCT FROM 'retired' AND s ? field
+        UNION ALL SELECT 'addDocumentTemplateRevision',v
+          FROM jsonb_array_elements(design->'documentTemplatePointers') p
+          LEFT JOIN jsonb_array_elements(design->'documentTemplateRevisions') v
+            ON (p->'templateId',p->'activeRevisionId')=(v->'templateId',v->'revisionId')
+         WHERE p->>'activeRevisionId' IS NOT NULL
+        UNION ALL SELECT 'declareMatching',v||jsonb_build_object('byItself',v->'itself')
+          FROM jsonb_array_elements(design->'amountMatching') v WHERE v ? 'itself'
+        UNION ALL SELECT 'declareRowRule',v FROM jsonb_array_elements(design->'rowRules') v WHERE v ? 'alone'
+        UNION ALL SELECT 'declareStartingValue',v FROM jsonb_array_elements(design->'resolvedValues') v
+         WHERE v#>'{remembers,guess}' IS NOT NULL
+        UNION ALL SELECT 'declareRecordCodes',v FROM jsonb_array_elements(design->'recordCodes') v WHERE v ? 'camera'
+        UNION ALL SELECT 'declareNumbering',jsonb_build_object('fieldId',v->'fieldId','numbering',v->'numbering')
+          FROM jsonb_array_elements(design->'fields') v
+         WHERE v->>'lifecycle' IS DISTINCT FROM 'retired' AND v#>'{numbering,onMoves}' IS NOT NULL
+        UNION ALL SELECT 'declareFollower',v FROM jsonb_array_elements(design->'recordFollowers') v
+         WHERE v#>'{date,stopOf}' IS NOT NULL
+        UNION ALL SELECT 'declareFirstPage',jsonb_build_object('page',v->'pageId','asks',a)
+          FROM jsonb_array_elements(design->'ownPages') v,jsonb_array_elements(v->'parts') a
+         WHERE a->>'kind'='try'
+      ) r),
+  restored AS (
+    SELECT member FROM forms WHERE side=2 EXCEPT SELECT member FROM forms WHERE side=1)
+  SELECT prior IS NOT NULL AND later IS NOT NULL AND NOT EXISTS (
+    SELECT FROM restored WHERE member IS NULL
+      OR north_star_internal.staff_change_admitted(t,e,channel,member) IS NOT TRUE
+      OR north_star_internal.staff_member_closed_part(member) IS NOT FALSE)
+$$;
+
 -- One check for the review and the decision. No worker-supplied grant,
 -- app, account or list of effective members reaches this interface.
 CREATE FUNCTION north_star_internal.staff_live_refusal(t uuid,e uuid,source uuid,k platform.customization_patches)
@@ -349,6 +404,8 @@ DECLARE change jsonb:=convert_from(k.payload,'UTF8')::jsonb; forms jsonb; member
     THEN RETURN 'OWNER_SEAT_REQUIRED'; END IF;
   prior:=platform.document_app(t,e,source);
   later:=platform.document_app(t,e,k.resulting_release_id);
+  IF north_star_internal.staff_live_returns(t,e,k.channel,prior,later) IS NOT TRUE
+    THEN RETURN 'KIND_NOT_ADMITTED'; END IF;
   RETURN north_star_internal.staff_live_needs(t,e,k.authored_by,prior,later); END $$;
 
 -- Count people, not grants. Use the candidate selections and tick pairs
@@ -414,6 +471,7 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_live_current(platform.release_a
   north_star_internal.staff_live_forms(jsonb,uuid,jsonb),
   north_star_internal.staff_live_holds(uuid,uuid,uuid,jsonb),
   north_star_internal.staff_live_needs(uuid,uuid,uuid,jsonb,jsonb),
+  north_star_internal.staff_live_returns(uuid,uuid,text,jsonb,jsonb),
   north_star_internal.staff_live_refusal(uuid,uuid,uuid,platform.customization_patches),
   north_star_internal.staff_live_holders(uuid,uuid,uuid) FROM PUBLIC;
 

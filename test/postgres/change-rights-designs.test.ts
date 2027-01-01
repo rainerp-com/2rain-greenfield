@@ -259,6 +259,138 @@ test('a live change follows the standing members and asks what the author holds 
             },
           ],
         });
+      // A second save of a role can cover up the earlier tick. Its position
+      // in the chain is unchanged when the second save ends. Check the result
+      // separately from what the author holds, even with ordinary roles open.
+      const admits = async (prior: object, later: object) =>
+        (
+          await client.query<{ ok: boolean }>(
+            "SELECT north_star_internal.staff_live_returns($1,$2,'visualBuilder',$3,$4) AS ok",
+            [...scope, prior, later],
+          )
+        ).rows[0]!.ok;
+      const allow = async (...parts: string[]) =>
+        client.query(
+          `INSERT INTO north_star_internal.staff_change_admissions
+            (tenant_id,environment_id,change_kind,opened,ruling)
+            SELECT $1,$2,name,true,'Isolated test of returning forms' FROM unnest($3::text[]) name`,
+          [...scope, parts],
+        );
+      const desk = grant([read]);
+      const close = grant([read], { choices: ['closeMonth'] });
+      assert.equal(await admits(view(), desk), true);
+      assert.equal(await admits(close, close), true);
+      assert.equal(await admits(close, desk), true);
+      await allow('roleChoices');
+      assert.equal(
+        await admits(desk, close),
+        false,
+        'a superseded tick came back while its own admission was closed',
+      );
+      await allow('roleMonthClose');
+      assert.equal(await admits(desk, close), true);
+      const popup = (kind: string) =>
+        view({
+          surfaces: [
+            {
+              surfaceId: 'one',
+              popupActions: [{ actionId: 'a', target: { kind } }],
+            },
+          ],
+        });
+      const template = (activeRevisionId: string) =>
+        view({
+          documentTemplatePointers: [
+            { templateId: 'letter', activeRevisionId },
+          ],
+          documentTemplateRevisions: [
+            {
+              templateId: 'letter',
+              revisionId: 'a',
+              layout: { kind: 'linkedTable' },
+            },
+            { templateId: 'letter', revisionId: 'b', layout: { kind: 'text' } },
+          ],
+        });
+      await allow(
+        'addPopupActionRevision',
+        'addDocumentTemplateRevision',
+        'addReportRevision',
+        'addMeasureRevision',
+        'declareRoleReads',
+        'declareMatching',
+        'declareRowRule',
+        'declareStartingValue',
+        'declareRecordCodes',
+        'declareNumbering',
+        'declareFollower',
+        'declareFirstPage',
+      );
+      assert.equal(await admits(view(), popup('update')), true);
+      assert.equal(await admits(template('a'), template('b')), true);
+      assert.equal(
+        await admits(template('b'), template('a')),
+        false,
+        'an inactive template returned through the pointer without its check',
+      );
+      for (const [kind, design] of [
+        ['button', popup('tickedRows')],
+        [
+          'report',
+          view({ surfaces: [{ report: { body: { kind: 'chart' } } }] }),
+        ],
+        [
+          'measure',
+          view({ surfaces: [{ measure: { body: { raised: true } } }] }),
+        ],
+        [
+          'tree',
+          view({ roleReads: [{ roleKey, entityId: thing, ownTreeId: 'elm' }] }),
+        ],
+        [
+          'bank match',
+          view({ amountMatching: [{ account: null, itself: {} }] }),
+        ],
+        ['row rule', view({ rowRules: [{ ruleId: 'one', alone: true }] })],
+        [
+          'guess',
+          view({
+            resolvedValues: [{ fieldId: 'one', remembers: { guess: true } }],
+          }),
+        ],
+        ['camera', view({ recordCodes: [{ entityId: thing, camera: true }] })],
+        [
+          'numbering',
+          view({
+            fields: [{ fieldId: 'id', numbering: { onMoves: ['send'] } }],
+          }),
+        ],
+        [
+          'follower',
+          view({
+            recordFollowers: [{ operationId: 'one', date: { stopOf: 'work' } }],
+          }),
+        ],
+        [
+          'page question',
+          view({
+            ownPages: [
+              { pageId: 'one', parts: [{ kind: 'try', question: 'held' }] },
+            ],
+          }),
+        ],
+      ] as const) {
+        assert.equal(
+          await admits(view(), design),
+          false,
+          `a closed ${kind} came back`,
+        );
+        assert.equal(
+          await admits(design, design),
+          true,
+          `an unchanged ${kind} interfered`,
+        );
+      }
       await add(east, read, thing);
       const former = view({
         operations: [
@@ -415,6 +547,16 @@ test('a live change follows the standing members and asks what the author holds 
             },
           ],
         });
+      assert.equal(await admits(ask(), ask({ decider: 'yes' })), true);
+      assert.equal(
+        await admits(ask(), ask({ steps: [1] })),
+        false,
+        'a superseded approval came back with its steps still closed',
+      );
+      assert.equal(await admits(view(), view({ operations: [edit] })), false);
+      await allow('approvalAmount');
+      assert.equal(await admits(ask(), ask({ steps: [1] })), true);
+      assert.equal(await admits(ask(), ask({ argumentFields: ['a'] })), false);
       assert.equal(
         await needs(ask({ steps: [1] }), ask({ steps: [2] })),
         owner,
