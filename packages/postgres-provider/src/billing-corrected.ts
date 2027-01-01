@@ -33,6 +33,8 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   creditNotesOn,
+  creditsFromButton,
+  suppliedPapers,
   looseCreditsOn,
   unusedTimeCreditsOnPage,
   type CreditReads,
@@ -291,6 +293,8 @@ export function addedUp(
     readonly cents: string;
   }[],
   credited: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
     readonly number: string;
     readonly lineId: string;
     readonly cents: bigint;
@@ -312,10 +316,20 @@ export function addedUp(
       cents: String(cents),
     }));
   };
+  const credits = new Map<string, { number: string; cents: bigint }>();
+  for (const note of credited) {
+    const id = JSON.stringify([note.entityId, note.recordId]);
+    const amount = credits.get(id) ?? { number: note.number, cents: 0n };
+    amount.cents += note.cents;
+    credits.set(id, amount);
+  }
   return {
     issued: total(lines.filter((row) => own.has(row.line))),
     byHand: total(lines.filter((row) => !own.has(row.line))),
-    credits: byNumber(credited.map((one) => [one.number, one.cents])),
+    credits: [...credits.values()].map(({ number, cents }) => ({
+      number,
+      cents: String(cents),
+    })),
     // Those a person made first: a credit there changes nothing the charges bill.
     invoices: byNumber([
       ...[...lines]
@@ -361,7 +375,9 @@ export async function standingOf(
     loose: [],
   };
   if (!item.lines || !counterparties.length) return nothing;
-  const target = new OpenItemStorage(reads.storage).item(item);
+  const storage = new OpenItemStorage(reads.storage);
+  const target = storage.item(item);
+  const lineCompany = storage.company(storage.entity(item.lines.entityId));
   const { open, partiallySettled, settled } = item.states;
   const own = new Set(lines.map((line) => line.lineId));
   const read = async (asked: readonly StandingAsk[]) => {
@@ -374,11 +390,11 @@ export async function standingOf(
           `SELECT l.record_id::text AS line, h.record_id::text AS id, h.${target.column(item.numberFieldId)}::text AS number,
               coalesce(round(l.${target.lines!.amount}*100),0)::text AS cents,
               h.${target.column(item.totalFieldId)} IS DISTINCT FROM (SELECT sum(x.${target.lines!.amount}) FROM ${target.lines!.table} x
-                WHERE (x.tenant_id,x.environment_id,x.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id) AND x.archived_at IS NULL) AS taxed,
+                WHERE (x.tenant_id,x.environment_id,x.${lineCompany},x.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.${target.company},h.record_id) AND x.archived_at IS NULL) AS taxed,
               h.${target.counterparty}::text AS party,
               ARRAY(SELECT mark FROM unnest($7::text[]) mark WHERE strpos(upper(to_jsonb(l)::text),mark)>0) AS marks
          FROM ${target.table} h JOIN ${target.lines!.table} l
-           ON (l.tenant_id,l.environment_id,l.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id)
+           ON (l.tenant_id,l.environment_id,l.${lineCompany},l.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.${target.company},h.record_id)
         WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${target.company}=$3
           AND h.${target.counterparty}=ANY($4::uuid[]) AND h.${target.column(item.stateFieldId)}=ANY($5)
           AND h.archived_at IS NULL AND l.archived_at IS NULL
@@ -423,20 +439,15 @@ export async function standingOf(
   );
   // A line of a charge says its rule in words; only a person's is by hand.
   const marked = rows.filter((row) => !own.has(row.line));
-  const supplied = await pageSetRead(
-    'supplied-state',
+  const supplied = await suppliedPapers(
+    onClient,
+    reads,
     marked.map((row) => row.line),
-    async (lineIds) => {
-      const { rows } = await onClient((client) =>
-        client.query<{ line_id: string }>(
-          'SELECT line_id::text FROM platform.open_item_supplied_state($1)',
-          [[...lineIds]],
-        ),
-      );
-      return new Map(rows.map((row) => [row.line_id, true]));
-    },
   );
-  const standing = rows.filter((row) => !supplied.has(row.line));
+  const standing = rows.filter((row) => {
+    const paper = supplied.get(row.line);
+    return paper?.entityId !== item.entityId || paper.recordId !== row.id;
+  });
   if (!standing.length) return nothing;
   const credited = await creditNotesOn(
     onClient,
@@ -451,16 +462,17 @@ export async function standingOf(
     standing.map((row) => row.line),
     true,
   );
-  const button = new Set(
+  const button = await creditsFromButton(
+    onClient,
+    reads,
+    drafts,
     drafts.length
-      ? (
-          await unusedTimeCreditsOnPage(
-            onClient,
-            reads.scope.company,
-            billed.entityId,
-            billed.recordId,
-          )
-        ).map((line) => line.creditLineId)
+      ? await unusedTimeCreditsOnPage(
+          onClient,
+          reads.scope.company,
+          billed.entityId,
+          billed.recordId,
+        )
       : [],
   );
   return {
@@ -478,7 +490,7 @@ export async function standingOf(
     // An issued total above its own lines is the tax it was issued with.
     ...(standing.some((row) => row.taxed) && { taxed: true as const }),
     drafted: drafts
-      .filter((one) => !button.has(one.creditLineId))
+      .filter((one) => !button.has(one))
       .map(({ entityId, recordId, cents }) => ({
         entityId,
         recordId,

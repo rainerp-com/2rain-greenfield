@@ -166,8 +166,11 @@ test('typed and line credits together never take more than the invoice billed, i
       );
 
       // ---- before the books start the review still names earlier credits
+      // The draft is another kind of credit with the same ID as the
+      // earlier one. The review must still mention the earlier use of 40.
       const atStart = await c.credit(elsewhere, lines(elsewhere, '1'), {
         party: other,
+        recordId: split.id,
       });
       const {
         rows: [start],
@@ -221,6 +224,18 @@ test('typed and line credits together never take more than the invoice billed, i
         /taken off this invoice: 1 credit not shown here\./u,
       );
       assert.doesNotMatch(hidden, /GC-/u, 'an unreadable credit was named');
+      await booksStart(null);
+      const beforeBooks = await words(atStart);
+      await booksStart(start!.day);
+      assert.match(
+        beforeBooks,
+        /taken off this invoice: 1 credit not shown here\./u,
+      );
+      assert.doesNotMatch(
+        beforeBooks,
+        /GC-|CAD 40\.00/u,
+        'a restricted review disclosed the other credit',
+      );
     },
     {
       drafts: true,
