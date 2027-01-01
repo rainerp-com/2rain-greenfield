@@ -2187,6 +2187,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     scope: { readonly tenantId: string; readonly environmentId: string },
     credit: string,
     recordId: string,
+    company: string,
   ): Promise<void> {
     for (const op of parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -2205,10 +2206,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         `SELECT 1 FROM ${lines.table} a
            JOIN ${hold.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(a.tenant_id,a.environment_id,a.${lines.target})
           WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.${lines.source}=$3
+            AND a.${lines.company}=$6
+            AND h.${hold.company}=$6
             AND a.archived_at IS NOT NULL AND h.archived_at IS NULL
             AND h.${hold.column(binding.issue.item.stateFieldId)} IN ($4,$5)
           LIMIT 1`,
-        [scope.tenantId, scope.environmentId, recordId, open, partiallySettled],
+        [
+          scope.tenantId,
+          scope.environmentId,
+          recordId,
+          open,
+          partiallySettled,
+          company,
+        ],
       );
       if (found.rows.length) return refused(HOLD_NOT_VOIDED);
     }
@@ -2241,6 +2251,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     plan: ReturnType<typeof heldWorthPlan> | undefined,
     told: ReadonlySet<string>,
     hold: {
+      readonly company: string;
+      readonly entityId: string;
       readonly holdId: string;
       readonly currency: string;
       readonly amount: string;
@@ -2831,7 +2843,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return ` + coalesce((SELECT sum(a.${this.#storage.column(entity, application.amountFieldId)})
               FROM ${this.#storage.table(entity)} a
              WHERE (a.tenant_id,a.environment_id,a.${this.#storage.relation(entity, application.sourceRelationId)})
-                 =(h.tenant_id,h.environment_id,h.record_id) AND a.archived_at IS NULL),0)`;
+                 =(h.tenant_id,h.environment_id,h.record_id) AND a.archived_at IS NULL
+               AND a.${this.#storage.company(entity)}=h.${owner}),0)`;
           })
           .join('');
       const total = `h.${column(item.totalFieldId)}`;
@@ -2851,7 +2864,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               AND h.${column(item.stateFieldId)} = ANY($6) AND h.archived_at IS NULL
               AND (h.${column(item.stateFieldId)} = ANY($8) OR ${day} >= (SELECT i.${this.#storage.column(billed, credits.invoice.documentDateFieldId)}
                     FROM ${this.#storage.table(billed)} i
-                   WHERE i.tenant_id=$1 AND i.environment_id=$2 AND i.record_id=$7))) c
+                   WHERE i.tenant_id=$1 AND i.environment_id=$2 AND i.record_id=$7
+                     AND i.${this.#storage.company(billed)}=$3))) c
           WHERE amount > 0`,
         [
           request.context.tenantId,
@@ -3902,6 +3916,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               context,
               fields.entityId,
               credit.source,
+              owner,
             ),
           );
           if (
@@ -3952,7 +3967,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               context,
               worth,
               toldWorth,
-              { holdId: recordId, currency, amount: total },
+              {
+                company: owner,
+                entityId: target.issue.item.entityId,
+                holdId: recordId,
+                currency,
+                amount: total,
+              },
               false,
             ),
           );
@@ -4357,6 +4378,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     prepared: Prepared,
     binding: OpenItemTypeBinding,
+    /** On void the customer is already locked, before the drafts are read. */
+    draftsToLock?: readonly string[],
   ): Promise<void> {
     const credits = binding.credits;
     if (!credits) return;
@@ -4365,13 +4388,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const invoice = this.#storage.entity(credits.invoice.entityId);
     const scope = [request.context.tenantId, request.context.environmentId];
     await withModuleRuntimeRole(client, async () => {
-      await this.#counterparty(client, request, item, prepared);
+      if (!draftsToLock)
+        await this.#counterparty(client, request, item, prepared);
       const read = async () =>
         (
           await client.query<{ invoice: string | null }>(
             `SELECT ${link}::text AS invoice FROM ${item.table}
-              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-            [...scope, prepared.recordId],
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
+            [...scope, prepared.recordId, prepared.company],
           )
         ).rows[0]?.invoice;
       const named = await read();
@@ -4382,35 +4406,33 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             CREDIT_REFUSALS.creditInvoiceUnavailable!,
           ),
         );
+      // The invoice and the credit are different types even when they
+      // have the same ID. Lock the invoice first in a tie, as on issue.
+      const bills = new Set([named, ...(draftsToLock ?? [])]);
       const locks = [
-        async () => {
-          await this.#lock(
-            client,
-            request,
-            item,
-            prepared.company,
-            prepared.recordId,
+        ...[...bills].map((id) => ({ id, credit: false })),
+        { id: prepared.recordId, credit: true },
+      ].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      for (const { id, credit } of locks) {
+        if (credit) {
+          await this.#lock(client, request, item, prepared.company, id);
+          continue;
+        }
+        const held = await client.query(
+          `SELECT 1 FROM ${this.#storage.table(invoice)}
+            WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+              AND ${this.#storage.company(invoice)}=$4
+            FOR NO KEY UPDATE`,
+          [...scope, id, prepared.company],
+        );
+        if (id === named && held.rows.length !== 1)
+          return refused(
+            ofDirection(
+              binding.direction,
+              CREDIT_REFUSALS.creditInvoiceUnavailable!,
+            ),
           );
-        },
-        async () => {
-          const held = await client.query(
-            `SELECT 1 FROM ${this.#storage.table(invoice)}
-              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
-                AND ${this.#storage.company(invoice)}=$4
-              FOR NO KEY UPDATE`,
-            [...scope, named, prepared.company],
-          );
-          if (held.rows.length !== 1)
-            return refused(
-              ofDirection(
-                binding.direction,
-                CREDIT_REFUSALS.creditInvoiceUnavailable!,
-              ),
-            );
-        },
-      ];
-      for (const lock of prepared.recordId < named ? locks : locks.reverse())
-        await lock();
+      }
       if ((await read()) !== named) return refused('openItem.recordChanged');
     });
   }
@@ -4557,12 +4579,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       `SELECT FROM ${fulfillmentTable(heldFor)} r
         WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.record_id=
           (SELECT h.${quoteFulfillmentIdentifier(link.relationColumn.physicalName)} FROM ${hold.table} h
-            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3)
+            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3 AND h.${hold.company}=$4)
+          ${heldFor.legalEntity ? `AND r.${this.#storage.company(heldFor)}=$4` : ''}
         FOR SHARE`,
       [
         request.context.tenantId,
         request.context.environmentId,
         prepared.recordId,
+        prepared.company,
       ],
     );
   }
@@ -4654,6 +4678,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           this.#heldWorthPlan(request.view, binding),
           told,
           {
+            company: prepared.company,
+            entityId: binding.issue.item.entityId,
             holdId: prepared.recordId,
             currency,
             amount: decimal(total, scale),
@@ -4708,11 +4734,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         (
           await client.query<Row>(
             `SELECT * FROM ${target.table}
-              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${target.company}=$4`,
             [
               request.context.tenantId,
               request.context.environmentId,
               prepared.recordId,
+              prepared.company,
             ],
           )
         ).rows[0],
@@ -4856,28 +4883,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const { credits } = binding;
     if (!credits) return;
     const now = await this.#billedSince(client, request, prepared);
-    const item = this.#storage.item(binding);
-    const invoice = this.#storage.entity(credits.invoice.entityId);
-    const link = this.#storage.relation(item.entity, credits.invoiceRelationId);
-    const scope = [request.context.tenantId, request.context.environmentId];
-    await withModuleRuntimeRole(client, async () => {
-      const { rows } = await client.query<{ invoice: string | null }>(
-        `SELECT ${link}::text AS invoice FROM ${item.table}
-          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-        [...scope, prepared.recordId],
-      );
-      const locked = new Set([
-        prepared.recordId,
-        ...rows.flatMap((row) => row.invoice ?? []),
-        ...now.flatMap((row) => (row.issued ? [] : [row.item])),
-      ]);
-      for (const id of [...locked].sort())
-        await client.query(
-          `SELECT 1 FROM ${id === prepared.recordId ? item.table : this.#storage.table(invoice)}
-            WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR NO KEY UPDATE`,
-          [...scope, id],
-        );
-    });
+    await this.#lockCreditedInvoice(
+      client,
+      request,
+      prepared,
+      binding,
+      now.flatMap((row) => (row.issued ? [] : [row.item])),
+    );
     await client.query(
       'SELECT platform.open_item_credit_origins($1,$2,$3)',
       this.#credited(request, prepared) as unknown as string[],
@@ -5873,6 +5885,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         request.context,
         binding.source.entityId,
         prepared.recordId,
+        prepared.company,
       );
       const currencyOf = (item: ItemStorage, row: Row) =>
         row[unquote(item.column(item.binding.currencyFieldId))];
@@ -6220,11 +6233,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         const { rows } = await withModuleRuntimeRole(client, () =>
           client.query<{ state: string }>(
             `SELECT ${item.column(binding.item.stateFieldId)}::text AS state FROM ${item.table}
-              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
             [
               request.context.tenantId,
               request.context.environmentId,
               prepared.recordId,
+              prepared.company,
             ],
           ),
         );
@@ -6326,12 +6340,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
               AND ${this.#storage.relation(credit, creditor.invoiceRelationId)}=$3
               AND ${this.#storage.column(credit, creditor.stateFieldId)} = ANY($4)
+              AND ${this.#storage.company(credit)}=$5
             LIMIT 1`,
           [
             request.context.tenantId,
             request.context.environmentId,
             prepared.recordId,
             creditor.live,
+            prepared.company,
           ],
         );
         if (live.rows.length)
