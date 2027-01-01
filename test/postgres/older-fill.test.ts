@@ -4,6 +4,17 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import type { PoolClient } from 'pg';
+import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  commitRecordWrites,
+  withRecordWriterChildRequest,
+} from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { readersOfOlderFill } from '../../packages/postgres-provider/src/older-fill-readers.js';
@@ -638,5 +649,474 @@ test(
         'a validation refused the answer that had been counted',
       );
       assert.equal(await a.edit(checked, { seal: 'Red' }, 'crates'), 'saved');
+    }),
+);
+
+// CHANGE-FILL-3. Keep the server's ticket in this test process. Nothing
+// about it belongs to the public job or to an ordinary record history.
+test(
+  'a confirmed answer can resume only the approved edits in the same company',
+  { timeout: 900_000 },
+  () =>
+    oneCompany('older-fill-saved', async (a, admin) => {
+      const { runtime } = a;
+      const runs = runtime.bulkJobs!.olderFill;
+      const pool = runtime.bulkJobs!['pool'];
+      const no = { status: 'unavailable' };
+      const review = () =>
+        runtime.entry.run(headers, (view) => runs.review(view, question));
+      const resume = (ticket: Buffer, more: Partial<OlderFill> = {}) =>
+        runtime.entry.run(headers, (view) =>
+          runs.resume(view, { ...question, ...more }, ticket),
+        );
+      const next = (job: OlderFillJob) =>
+        runtime.entry.run(headers, (view) => runs.next(view, job));
+      const begin = async () => {
+        const seen = await review();
+        assert.ok(seen.status === 'reviewed');
+        const secrets: Buffer[] = [];
+        const confirm = () =>
+          runtime.entry.run(headers, (view) =>
+            runs.confirm(view, seen, async (ticket) => {
+              secrets.push(ticket);
+            }),
+          );
+        const [first, also] = await Promise.all([confirm(), confirm()]);
+        assert.ok(
+          first.status === 'started',
+          'a real confirmation could not start',
+        );
+        assert.equal(first, also, 'one review started twice');
+        assert.equal(
+          secrets.length,
+          1,
+          'a repeated start issued another grant',
+        );
+        assert.deepEqual(first, { status: 'started' });
+        assert.deepEqual(
+          await runtime.entry.run(headers, (view) => runs.start(view, seen)),
+          no,
+          'a second kind of start reused the consent',
+        );
+        const ticket = secrets[0]!;
+        return {
+          job: first,
+          ticket,
+          id: ticket.toString('ascii', 0, 36),
+          secret: ticket.subarray(36),
+        };
+      };
+      await a.ship(
+        {
+          kind: 'addRecordType',
+          label: 'Crates',
+          companyOwnership: 'entityOwned',
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        'the older records',
+      );
+      const second = randomUUID();
+      assert.equal(
+        (
+          await a.world.invoke('legal_entity_create', {
+            recordId: second,
+            values: {
+              [NS + ':field.legal_entity_code']: 'EAST',
+              [NS + ':field.legal_entity_name']: 'East',
+              [NS + ':field.legal_entity_is_default']: false,
+              [NS + ':field.legal_entity_status']:
+                NS + ':option.legal_entity_status_active',
+            },
+          })
+        ).outcome,
+        'succeeded',
+      );
+      for (const name of ['Apple', 'Pear', 'Fan', 'Desk']) {
+        const recordId = await a.add({ name }, 'crates');
+        assert.equal(
+          (
+            await a.world.invoke(
+              'custom_crates_create',
+              {
+                recordId,
+                legalEntityId: second,
+                values: { [id('field', 'crates_name')]: 'East ' + name },
+                relations: {},
+              },
+              { recordCompanyId: second },
+            )
+          ).outcome,
+          'succeeded',
+        );
+      }
+      await a.ship(
+        {
+          kind: 'addField',
+          entity: entity('crates'),
+          field: {
+            label: 'Seal',
+            type: 'text',
+            required: true,
+            olderRecords: 'whenEdited',
+          },
+        },
+        'the new question',
+      );
+      const pending = await begin();
+      const run = await begin();
+      const read = () =>
+        admin.query<{
+          record_id: string;
+          revision: string;
+          child_key: string;
+          state: string;
+          terms: string;
+          grant_ref: Buffer;
+        }>(
+          'SELECT r.record_id,r.revision,r.child_key,r.state,j.terms,j.grant_ref FROM platform.older_fill_rows r JOIN platform.older_fill_runs j USING (tenant_id,environment_id,run_id) WHERE j.run_id=$1 ORDER BY ordinal',
+          [run.id],
+        );
+      const { rows } = await read();
+      assert.equal(rows.length, 4);
+      const row = rows[0]!;
+      const args = [run.secret, run.id, row.terms];
+      const { rows: tables } = await admin.query<{ name: string }>(
+        "SELECT table_name AS name FROM information_schema.columns WHERE table_schema='north_star_module' AND column_name=$1",
+        [physicalNameFor('column', question.fieldId)],
+      );
+      assert.equal(tables.length, 1);
+      const table = tables[0]!.name,
+        column = physicalNameFor('column', question.fieldId);
+      const twins = async () =>
+        (
+          await admin.query<{ answer: string | null; revision: string }>(
+            `SELECT "${column}" AS answer,revision FROM north_star_module."${table}" WHERE record_id=$1`,
+            [row.record_id],
+          )
+        ).rows;
+      const writer = <T>(
+        work: (client: PoolClient, view: RequestRuntimeView) => Promise<T>,
+      ) =>
+        runtime.entry.run(headers, (view) =>
+          commitRecordWrites(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            randomUUID(),
+            (client) => work(client, view),
+          ),
+        );
+      const take = 'SELECT platform.older_fill_take($1,$2,$3,$4) AS turn';
+      const mark = 'SELECT platform.older_fill_mark($1,$2,$3,$4,$5)';
+      const refusal = /olderFill\.unavailable/u;
+      await assert.rejects(
+        writer((client) =>
+          client.query(take, [row.grant_ref, run.id, row.terms, 1]),
+        ),
+        refusal,
+        'a stored digest stood in for the server ticket',
+      );
+      await assert.rejects(
+        writer(async (client) => {
+          await client.query(take, [...args, 2]);
+          throw new Error('out of order take answered');
+        }),
+        refusal,
+        'a later row jumped the approved order',
+      );
+      await assert.rejects(
+        writer((client) => client.query(take, [...args, 1])),
+        refusal,
+        'a take without its mark survived commit',
+      );
+      await assert.rejects(
+        writer((client) => client.query(mark, [...args, 1, randomUUID()])),
+        refusal,
+        'a mark needed no take',
+      );
+      await assert.rejects(
+        writer(async (client) => {
+          await client.query(take, [...args, 1]);
+          await client.query(mark, [...args, 1, randomUUID()]);
+        }),
+        refusal,
+        'an invented receipt advanced a row',
+      );
+      await assert.rejects(
+        writer((client) =>
+          client.query('SELECT platform.older_fill_start($1,$2,$3)', [
+            run.secret,
+            [
+              'northstar.runtime:approval.older_fill_v1',
+              run.id,
+              COMPANY,
+              randomUUID(),
+              'northstar.current-policy/0',
+              question.queryId,
+              'read',
+              'read',
+              question.operationId,
+              'edit',
+              'edit',
+              entity('crates'),
+              question.fieldId,
+              '0'.repeat(64),
+              row.terms,
+              '1'.repeat(64),
+            ],
+            [[row.record_id, row.revision, row.child_key, '0'.repeat(64)]],
+          ]),
+        ),
+        refusal,
+        'a fabricated start bypassed the issuer',
+      );
+      const prior = (
+        await admin.query<{ invocation_id: string }>(
+          'SELECT invocation_id FROM platform.trust_business_change_documents WHERE record_id=$1 AND record_type=$2 LIMIT 1',
+          [row.record_id, entity('crates')],
+        )
+      ).rows[0]!;
+      // An actual ordinary receipt for the same principal, key, type,
+      // record, revision and answer but the other company must fail.
+      const other = async (
+        company: string,
+        finish: 'wrong company' | 'wrong receipt' | 'interrupt',
+      ) =>
+        writer(async (client, view) => {
+          await client.query(take, [...args, 1]);
+          const result = await withRecordWriterChildRequest(view, (child) =>
+            runs['operations'].invoke(
+              child as never,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId: question.operationId,
+                idempotencyKey: row.child_key,
+                input: {
+                  recordId: row.record_id,
+                  expectedRevision: Number(row.revision),
+                  patch: { [question.fieldId]: question.value },
+                },
+                confirmationGrant: null,
+              },
+              runs['mediation'].issueInvocation(child as never, 'UI', company),
+            ),
+          );
+          assert.ok(
+            result.outcome === 'succeeded' && result.trust,
+            'an ordinary edit failed before the receipt check',
+          );
+          await client.query(mark, [
+            ...args,
+            1,
+            finish === 'wrong receipt'
+              ? prior.invocation_id
+              : result.trust.invocationId,
+          ]);
+          if (finish === 'interrupt') throw new Error('stopped before commit');
+        });
+      await assert.rejects(
+        other(second, 'wrong company'),
+        refusal,
+        'the twin company supplied an ordinary receipt',
+      );
+      await assert.rejects(
+        other(COMPANY, 'wrong receipt'),
+        refusal,
+        'an unrelated earlier receipt advanced a row',
+      );
+      await assert.rejects(
+        other(COMPANY, 'interrupt'),
+        /stopped before commit/u,
+      );
+      assert.deepEqual(
+        await twins(),
+        [
+          { answer: null, revision: '1' },
+          { answer: null, revision: '1' },
+        ],
+        'a rolled-back turn edited a record',
+      );
+      assert.ok((await read()).rows.every((one) => one.state === 'waiting'));
+      assert.deepEqual(
+        await resume(run.ticket, { value: 'Green' }),
+        no,
+        'a different answer could resume',
+      );
+      assert.deepEqual(
+        await resume(run.ticket, { company: second }),
+        no,
+        'a different company could resume',
+      );
+      assert.deepEqual(
+        await runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=buyer' } },
+          (view) => runs.resume(view, question, run.ticket),
+        ),
+        no,
+        'a different person could resume',
+      );
+      assert.deepEqual(await resume(Buffer.alloc(68, 0)), no);
+
+      // Lose a whole record's reply. A fresh host knows only the same ticket
+      // and question. A retry of that ordinal must not take its successor.
+      const recovered = await resume(run.ticket);
+      assert.ok(recovered.status === 'started');
+      await next(run.job);
+      assert.deepEqual(
+        await next(recovered),
+        { status: 'working', applied: 1, skipped: 0 },
+        'a lost reply advanced two turns',
+      );
+      assert.equal(
+        (await twins()).filter((x) => x.answer === 'Blue' && x.revision === '2')
+          .length,
+        1,
+      );
+      assert.equal((await twins()).filter((x) => x.answer === null).length, 1);
+      assert.equal(
+        await a.edit(rows[1]!.record_id, { seal: 'Mine' }, 'crates'),
+        'saved',
+      );
+      const unversioned = async (record: string, value: string | null) =>
+        assert.equal(
+          (
+            await admin.query(
+              `UPDATE north_star_module."${table}" SET "${column}"=$1 WHERE legal_entity_id=$2 AND record_id=$3`,
+              [value, COMPANY, record],
+            )
+          ).rowCount,
+          1,
+        );
+      await unversioned(rows[2]!.record_id, 'Kept');
+      const later = await a.add({ name: 'Later', seal: 'Once' }, 'crates');
+      await unversioned(later, null);
+      const again = await resume(run.ticket);
+      assert.ok(again.status === 'started');
+      assert.deepEqual(
+        await next(again),
+        { status: 'working', applied: 1, skipped: 1 },
+        'a revised record was substituted',
+      );
+      assert.deepEqual(
+        await next(again),
+        { status: 'working', applied: 1, skipped: 2 },
+        'an unversioned answer was replaced',
+      );
+      assert.deepEqual(await next(again), {
+        status: 'done',
+        applied: 2,
+        skipped: 2,
+      });
+      assert.deepEqual(await next(again), {
+        status: 'done',
+        applied: 2,
+        skipped: 2,
+      });
+      assert.equal(
+        (await a.read(later, 'crates')).values[question.fieldId],
+        null,
+        'a later record entered the job',
+      );
+      assert.equal(
+        (await a.read(rows[1]!.record_id, 'crates')).values[question.fieldId],
+        'Mine',
+      );
+      assert.equal(
+        (await a.read(rows[2]!.record_id, 'crates')).values[question.fieldId],
+        'Kept',
+      );
+      assert.deepEqual(
+        (await read()).rows.map((x) => x.state),
+        ['applied', 'skipped', 'skipped', 'applied'],
+      );
+      const history = async () =>
+        (
+          await admin.query(
+            `SELECT FROM platform.trust_business_change_documents d
+     JOIN platform.semantic_operation_receipts r USING (tenant_id,environment_id,invocation_id,change_document_id)
+     WHERE r.idempotency_key=ANY($1::uuid[])`,
+            [rows.map((one) => one.child_key)],
+          )
+        ).rowCount;
+      assert.equal(await history(), 2, 'the edits and history differ');
+
+      await admin.query(
+        "UPDATE platform.confirmation_grants SET expires_at=clock_timestamp()-interval '25 hours' WHERE single_use_id=$1",
+        [run.id],
+      );
+      assert.deepEqual(
+        await resume(run.ticket),
+        no,
+        'an expired approval resumed',
+      );
+      assert.deepEqual(
+        await next(again),
+        no,
+        'an expired approval returned counts',
+      );
+      const worker = rolePool(
+        a.world.databaseUrl,
+        'north_star_workflow_worker',
+        1,
+      );
+      try {
+        await worker.query('SELECT platform.confirmation_grant_sweep(500)');
+        await assert.rejects(
+          worker.query(take, [...args, 0]),
+          /permission denied/u,
+        );
+      } finally {
+        await worker.end();
+      }
+      assert.equal(
+        (await read()).rows.length,
+        0,
+        'expired work survived its approval',
+      );
+      assert.equal(
+        await history(),
+        2,
+        'approval cleanup removed ordinary history',
+      );
+      const current = await resume(pending.ticket);
+      assert.ok(
+        current.status === 'started',
+        'cleanup affected another approval',
+      );
+      const actor = await runtime.entry.run(headers, async (view) => [
+        view.tenantId,
+        view.environmentId,
+        view.principalId,
+      ]);
+      const rights = (when: string) =>
+        admin.query(
+          `UPDATE platform.current_policy_permission_grants g SET revoked_at=${when}
+     FROM platform.current_policy_memberships m WHERE (g.tenant_id,g.environment_id,g.role_id)=(m.tenant_id,m.environment_id,m.role_id)
+     AND (g.tenant_id,g.environment_id,m.principal_id,g.permission_id)=($1,$2,$3,$4)`,
+          [...actor, id('permission', 'crates_update')],
+        );
+      assert.ok((await rights('clock_timestamp()')).rowCount);
+      try {
+        assert.deepEqual(
+          await resume(pending.ticket),
+          no,
+          'a revoked right could resume',
+        );
+        assert.deepEqual(await next(current), no, 'a revoked right could work');
+        await assert.rejects(
+          writer((client) =>
+            client.query(take, [pending.secret, pending.id, row.terms, 0]),
+          ),
+          refusal,
+          'a changed epoch disclosed progress',
+        );
+      } finally {
+        await rights('NULL');
+      }
+      assert.deepEqual(
+        await resume(pending.ticket),
+        no,
+        'restoring rights revived a review',
+      );
+      assert.equal(await history(), 2);
     }),
 );

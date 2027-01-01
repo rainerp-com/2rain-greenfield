@@ -35,6 +35,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   billing_charge_lines: 'the lines of a charge set, which is asked',
   bulk_job_records:
     'what a change to many records did to each; the change it left on the record is asked',
+  older_fill_rows:
+    'an expiring selection by revision. A completed edit has its own ordinary change, which is asked',
   communication_admission: 'the setting of a thread, which is asked',
   communication_participants: 'who takes part in a thread, which is asked',
   communication_record: 'a type of the thread table, which is asked',

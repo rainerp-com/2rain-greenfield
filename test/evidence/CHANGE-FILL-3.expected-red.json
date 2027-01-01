@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "CHANGE-FILL-3",
+  "entries": [
+    {
+      "name": "fill-saved-company",
+      "claim": "Only the locked reviewed company row can prove a blank changed, even with an otherwise matching receipt.",
+      "file": "db/migrations/0514_older_fill.sql",
+      "original": "IF at_row.rev IS DISTINCT FROM s.revision+1 OR at_row.archived OR at_row.same IS NOT TRUE",
+      "replacement": "IF false",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "a confirmed answer can resume only the approved edits in the same company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "a confirmed answer can resume only the approved edits in the same company",
+          "expected": "the twin company supplied an ordinary receipt"
+        }
+      ]
+    },
+    {
+      "name": "fill-saved-receipt",
+      "claim": "A real edit cannot be credited against an unrelated invocation.",
+      "file": "db/migrations/0514_older_fill.sql",
+      "original": "s.child_key,s.input_digest,invocation)",
+      "replacement": "s.child_key,s.input_digest,r.invocation_id)",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "a confirmed answer can resume only the approved edits in the same company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "a confirmed answer can resume only the approved edits in the same company",
+          "expected": "an unrelated earlier receipt advanced a row"
+        }
+      ]
+    },
+    {
+      "name": "fill-saved-commit",
+      "claim": "A transaction that took a reviewed row cannot commit without resolving it.",
+      "file": "db/migrations/0514_older_fill.sql",
+      "original": "IF EXISTS (SELECT FROM platform.older_fill_runs j WHERE",
+      "replacement": "IF false AND EXISTS (SELECT FROM platform.older_fill_runs j WHERE",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "a confirmed answer can resume only the approved edits in the same company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "a confirmed answer can resume only the approved edits in the same company",
+          "expected": "a take without its mark survived commit"
+        }
+      ]
+    },
+    {
+      "name": "fill-saved-order",
+      "claim": "Only the approved next turn can be taken.",
+      "file": "db/migrations/0514_older_fill.sql",
+      "original": "IF wanted IS DISTINCT FROM j.applied+j.skipped+1 OR j.active_xid IS NOT NULL",
+      "replacement": "IF j.active_xid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "a confirmed answer can resume only the approved edits in the same company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "a confirmed answer can resume only the approved edits in the same company",
+          "expected": "a later row jumped the approved order|out of order take answered"
+        }
+      ]
+    },
+    {
+      "name": "fill-saved-blank",
+      "claim": "An answer added without changing revision must be left alone.",
+      "file": "db/migrations/0514_older_fill.sql",
+      "original": "IF at_row.rev<>s.revision OR at_row.archived OR NOT at_row.blank THEN",
+      "replacement": "IF at_row.rev<>s.revision OR at_row.archived THEN",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "a confirmed answer can resume only the approved edits in the same company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "a confirmed answer can resume only the approved edits in the same company",
+          "expected": "an unversioned answer was replaced"
+        }
+      ]
+    },
+    {
+      "name": "fill-saved-expiry",
+      "claim": "An expired confirmation cannot be used to resume a run or read progress.",
+      "file": "db/migrations/0514_older_fill.sql",
+      "original": "OR NOT EXISTS (SELECT FROM platform.confirmation_grant_read(j.grant_ref,j.tenant_id,j.environment_id,actor,NULL) g",
+      "replacement": "OR false AND NOT EXISTS (SELECT FROM platform.confirmation_grant_read(j.grant_ref,j.tenant_id,j.environment_id,actor,NULL) g",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "a confirmed answer can resume only the approved edits in the same company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "a confirmed answer can resume only the approved edits in the same company",
+          "expected": "an expired approval resumed"
+        }
+      ]
+    },
+    {
+      "name": "fill-saved-answer",
+      "claim": "The host that recovers an approved run must present the same answer.",
+      "file": "packages/postgres-provider/src/older-fill-store.ts",
+      "original": "q.value,\n      readers,",
+      "replacement": "'fixed',\n      readers,",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "a confirmed answer can resume only the approved edits in the same company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "a confirmed answer can resume only the approved edits in the same company",
+          "expected": "a different answer could resume"
+        }
+      ]
+    }
+  ]
+}
