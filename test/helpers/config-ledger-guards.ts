@@ -136,6 +136,12 @@ const FIRST = (codes: string) =>
 /** bank_resolve is one function for all steps of the bank. */
 const OTHER_STEP = (codes: string) =>
   all('of another step at the bank: it names no such thing', codes);
+// 0525 changes the first receipt lookup inside the step = 'deposit'
+// branch of bank_resolve. Matching checks its own entries separately.
+const RECEIPT_ONLY = all(
+  'only a deposit looks up its first receipt to read the currency of the expected total',
+  'bank.notUndepositedReceipt bank.entryUnknown',
+);
 const BANK_ENTRY = {
   ...{ ...PLAIN, ...NO_MARK, ...NO_RECORD, ...KINDS },
   ...{ ...TAKES_NOTHING_BACK, ...LATER, ...NO_CLOCK },
@@ -267,6 +273,7 @@ export const LOOKS: Readonly<Record<string, Look>> = {
     runs: ['bank_apply_deposit_void'],
     not: {
       ...{ ...BANK_ENTRY, ...COPIED, ...FIRST('ledger.accountInactive') },
+      ...RECEIPT_ONLY,
       ...OTHER_STEP(
         'bank.accountUnknown bank.amountInvalid bank.reconciliationAmbiguous bank.reconciliationUnavailable',
       ),
@@ -279,6 +286,7 @@ export const LOOKS: Readonly<Record<string, Look>> = {
   [`${OP}bank_statement`]: {
     runs: ['bank_apply_statement'],
     not: {
+      ...RECEIPT_ONLY,
       ...OTHER_STEP(
         'bank.depositUnavailable bank.reconciliationAmbiguous bank.reconciliationUnavailable',
       ),
@@ -300,6 +308,7 @@ export const LOOKS: Readonly<Record<string, Look>> = {
     runs: ['bank_apply_match'],
     not: {
       ...{ ...BANK_ENTRY, ...COPIED },
+      ...but(RECEIPT_ONLY, 'bank.entryUnknown'),
       ...OTHER_STEP('bank.amountInvalid bank.depositUnavailable'),
     },
     unknown: {
@@ -318,6 +327,7 @@ export const LOOKS: Readonly<Record<string, Look>> = {
     not: {
       ...but(BANK_ENTRY, 'ledger.beforeBooksStart'),
       ...FIRST('ledger.accountInactive'),
+      ...RECEIPT_ONLY,
       ...OTHER_STEP('bank.amountInvalid bank.depositUnavailable'),
     },
     unknown: {
@@ -335,7 +345,10 @@ export const LOOKS: Readonly<Record<string, Look>> = {
       `${OP}bank_${step}`,
       {
         runs: [`bank_apply_${step}`],
-        not: OTHER_STEP('bank.amountInvalid bank.depositUnavailable'),
+        not: {
+          ...RECEIPT_ONLY,
+          ...OTHER_STEP('bank.amountInvalid bank.depositUnavailable'),
+        },
         unknown: { [open('bank_match')]: 'bank.reconciliationAmbiguous' },
       },
     ]),
@@ -344,6 +357,7 @@ export const LOOKS: Readonly<Record<string, Look>> = {
     runs: ['bank_apply_discard'],
     not: {
       ...{ ...BANK_ENTRY, ...COPIED },
+      ...RECEIPT_ONLY,
       ...OTHER_STEP('bank.amountInvalid bank.depositUnavailable'),
       ...all(
         'it writes no entry: a match that did has to be taken back before (bank.postedLinesBound)',
@@ -473,7 +487,10 @@ export const RULE_LOOKS: Readonly<Record<'post' | 'reverse', Look>> = {
       ...{ ...TAKES_NOTHING_BACK, ...RULE },
     },
     unknown: RULE_UNKNOWN,
-    accounts: { 'the account named for each kind': 'ledger.accountInactive' },
+    accounts: {
+      'the account named for each kind': 'postingRule.namedOff',
+      'the account used at the journal writer': 'ledger.accountInactive',
+    },
   },
   reverse: {
     runs: ['posting_rule_step'],
@@ -483,6 +500,11 @@ export const RULE_LOOKS: Readonly<Record<'post' | 'reverse', Look>> = {
         'only of the action that books',
         `postingRule.negativeAmount postingRule.amountMissing postingRule.roleUnmapped
          postingRule.fractionalMinorUnit postingRule.forwardDate`,
+      ),
+      ...all(
+        'the reverse returns the opposite of the held entry before the first nonzero leg asks about its rule or picks an account',
+        `postingRule.roleAmbiguous postingRule.roleSetAside postingRule.namedOff
+         postingRule.still postingRule.beforeSwitchedOn`,
       ),
       ...all(
         'the exact opposite takes accounts and jobs as they are',

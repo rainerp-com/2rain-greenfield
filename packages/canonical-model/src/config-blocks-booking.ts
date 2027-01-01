@@ -767,7 +767,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
     const { design, operationId, booking, thing, ask, keeps } = at;
     // The booking keeps it from then on, so no later act asks for it.
     ask(
-      'booking.endpointUnavailable',
+      'booking.noCalendar',
       'the hours are read in the time zone of the whole business',
       { kind: 'filled', value: BUSINESS_ZONE.id },
       zoneCure(design),

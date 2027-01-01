@@ -412,6 +412,7 @@ export const BY_HAND: Readonly<
       STATED,
       `booking.correctionNotLast booking.endpointUnavailable booking.exchangeNoStage
        booking.invalidCorrection booking.invalidInterval booking.invalidQuantity
+       booking.noCalendar
        booking.invalidSwap booking.startHandedOver booking.unresolvedBoundary
        booking.datesReviewRequired`,
     ),

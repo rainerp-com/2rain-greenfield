@@ -32,13 +32,14 @@ const SAID = {
   missing: 'postingRule.amountMissing|posts is empty',
   negative: 'postingRule.negativeAmount|is negative',
   decimals: 'postingRule.fractionalMinorUnit|more decimals than its currency',
-  unnamed: 'postingRule.roleUnmapped|no account designated for',
+  unnamed: 'postingRule.roleUnmapped|no active account for',
+  ambiguous: 'postingRule.roleAmbiguous|active accounts for',
   forward: 'postingRule.forwardDate|date is after today',
   closed: 'ledger.closedBooks|books are closed through',
   shut: 'ledger.closedBooks|in a period that is closed through',
   before: 'ledger.beforeBooksStart|before the books start',
   notBegun: 'ledger.booksNotStarted|have not started',
-  off: 'ledger.accountInactive|is inactive',
+  off: 'postingRule.namedOff|is switched off',
   posted: 'postingRule.recordPosted|This record is posted',
   left: 'postingRule.leftPosted|Only its reverse step',
 } as const;
@@ -103,11 +104,19 @@ atTheLedger(
         }),
       );
     await does(
-      'both accounts there, none named',
+      'only one account of each kind, none named',
+      'lamp_pledge',
+      'keep_it',
+      await pledge(desk),
+      null,
+    );
+    await books.account('other_income', '4901');
+    await does(
+      'two active accounts of the same kind, none named',
       'lamp_pledge',
       'keep_it',
       first,
-      SAID.unnamed,
+      SAID.ambiguous,
     );
     for (const kind of KINDS) await books.named(kind);
     await does('all there', 'lamp_pledge', 'keep_it', first, null);

@@ -353,6 +353,11 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'Choose money that came in.',
       ],
       [
+        'bank.entryUnknown',
+        'the first receipt must name an entry in this company’s books',
+        'Choose a receipt in this company.',
+      ],
+      [
         'bank.notUndepositedReceipt',
         'it has to be money that waits to go to the bank',
         'Choose money that waits.',
