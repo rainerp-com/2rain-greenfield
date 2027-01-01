@@ -1,0 +1,8 @@
+# READ-STOCK-REASON-1
+
+**Binding first: `READ-COMMON-0101.md` beside this file** (`lane-briefs` on `origin/claude/fit-brief`). NAME is `STOCK-REASON-1`.
+You read `packet/STOCK-REASON-1` at 3562d9b8f2, which holds `packet/STOCK-ADD-1` with the cures of its read (a813b63241). Records `STOCK-REASON-1.md`, `STOCK-ADD-1.md`; the first read `reviews/STOCK-ADD-1.md` on `claude/review-STOCK-ADD-1` (REVISE: M1, S1 to S4); orders `STOCK-REASON-1.md` and `STOCK-ADD-CURE.md`. **Critical: stock, rights, companies apart, two migrations. Its last commit of code (0499) OPENS two buttons in the real sign-in;** give a verdict on that commit alone as well: "opening: yes" or "opening: no, because".
+1. **M1 and S1 to S4:** cured? Press each. What the program fills in by itself is read before the yes, by every road.
+2. **The worst the two buttons could do:** to the piece and cent; who sees and presses them in the real sign-in, and could those people do the same yesterday by another page? A robot, the assistant, a list, an app, own code. An item followed by number, held, booked, in another own company's place, a place whose stock is offered, closed months, goods that wait for the books.
+3. **The switch:** who, for which company, two at once, a count that is open meanwhile, an older request for a yes, an update of ours, a customer with five companies. Who is asked today is still asked. Does a new company notice? What is missing later for an accountant who asks why, and is that said when one switches?
+4. Each place that asked for a reason (order, section "other settings"): is one left where a person must fill in something that no page shows?

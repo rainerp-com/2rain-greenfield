@@ -1,0 +1,8 @@
+# RULE-ACCOUNT-CURE
+
+**Binding first: `BUILD-COMMON-0101.md` beside this file** (`lane-briefs` on `origin/claude/fit-brief`). NAME is `RULE-ACCOUNT-CURE`.
+**Work on `packet/RULE-ACCOUNT-1`** (its last is 4e5ebd81bf). Its read: REVISE, `reviews/RULE-ACCOUNT-1.md` on `origin/claude/review-RULE-ACCOUNT-1`, its tests beside it. How entries are booked is right and does not change.
+1. **Must 1 as the review says,** with its three cases as tests, the review and then the press. Also: a currency of the company for which no account is left after the yes is named before the yes, and the yes is refused if it takes away one that works today.
+2. **Must 2, decided: refused, not only told.** For a kind that papers settle (`control_subledger_id`) another account cannot be named while the one used until now still has papers open or a balance: it would split a debt that no journal can put together again. The refusal names the account, its amount, and the two ways on that work: name the account used until now, or settle first. Naming the one that holds the balance always goes. Press both ways on. The same split by switching an account off or adding a second one (READ by the reader, not pressed): press it on the base. If it is so today, do not cure it here; write it in the record under "Filed" with the steps.
+3. Both shoulds: the named account that is switched off is said with its name and the button; where a rule is approved it says that it books on the only account of its kind and is refused when there are two.
+4. Filed for before such a step is opened (not here): the accounts, amounts and the day before the yes (`posting_rule_worth_read` answers always).

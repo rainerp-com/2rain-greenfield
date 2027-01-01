@@ -1,0 +1,9 @@
+# CHANGE-JOIN-1
+
+**Binding first: `BUILD-COMMON-0101.md` beside this file** (`lane-briefs` on `origin/claude/fit-brief`). NAME is `CHANGE-JOIN-1`.
+**New branch `packet/CHANGE-JOIN-1`** from `packet/BATCH-306` at 97e68af1e8. If it exists: stop. **The three slices of the live changes become one branch:** `packet/CHANGE-1` at 23f2d0a75b (slice 1), `packet/CHANGE-MUST` at 77c865d22b, `packet/CHANGE-ACT` at 61cdb811b1. Each has a reader at work (`claude/review-CHANGE-1-S1`, `-CHANGE-MUST`, `-CHANGE-ACT`, file `reviews/<name>.md`): fetch them after every part; a must is cured HERE, by you, with a test that was red.
+1. Merge in that order; each conflict in one line of the record. The three migrations get the next free numbers; what they state whole is compared with the last definition on 306.
+2. **What the records ask of each other** ("For the lanes beside this one" in `CHANGE-1.md`): the mark for old records under both answers goes through `carryMarks` and `workOutLiveChange`; the refusal of a link that becomes a must goes out of `newMusts`; a must that comes back brings its answer; a form of an action with the new word is changed, ended and brought back; what is under way when its action ends is told.
+3. **Twelve chains of your own across the three,** each ended, ended again, upgraded to our next version and stepped back, on PostgreSQL with records and a waiting yes.
+4. **A file that refuses to merge with `packet/PARTS-1-AWAY` or `packet/PARTS-2-ROWS` later** (`customization-service.ts`, `upgrade-replay.ts`, `release-activation-service.ts`): keep your lines in files of your own.
+Then **slice 4** of the design (section 12: what goes with a change in one press; the words before the yes; the five examples of section 9 clicked through), as a second part, commit `JOINED CHANGE-JOIN-1` before it. Slice 5 (who may) is another lane's after you.
