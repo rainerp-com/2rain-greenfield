@@ -50,7 +50,12 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
     async ({ connection, pool }) => {
       const line = await prepareLineStockWorld(connection, pool, 'shop-pick', {
         lineStock: false,
-        before: [PICKS, lotButtons(), TAKES_BUTTON()],
+        before: [
+          {
+            kind: 'changeSet',
+            patches: [PICKS, ...lotButtons().patches, TAKES_BUTTON()],
+          },
+        ],
       });
       try {
         const { world } = line;

@@ -226,6 +226,7 @@ const NEVER_A_STEP = {
   MODULE_POSTED_VALUE_FROZEN: 'a step changes no field',
   MODULE_NAMED_RECORD_MERGED: 'a step names no record',
   MODULE_MERGE_STOCK_MOVED: 'a step restores nothing',
+  MODULE_COMPANY_NOT_SET_UP: 'a step makes and restores nothing',
   ORDERED_FOR_EXTRA: 'a step writes no line',
   // DROP-SHIP-1.
   MODULE_DIRECT_ORDER_REFUSED: 'a step writes no line',

@@ -83,6 +83,7 @@ import type { SignableActs } from './standing-yes-terms.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { answerAskEngine, personAsks } from './person-asks.js';
 import { sendEngine } from './send-step.js';
+import { whereProgramsAre } from './programs-here.js';
 import { workflowEngines } from './workflow-acts.js';
 import {
   serveWorkflowClocks,
@@ -1578,8 +1579,10 @@ export function composeServingGateways(
       landing: (view, documents) =>
         recordMerges.landing(view as never, documents),
     }),
-    ...workflowEngines(workflowAnswers, preparedActs),
-    ...workflowClockEngines(workflowClocks),
+    ...whereProgramsAre(workflowAnswers.here, [
+      ...workflowEngines(workflowAnswers, preparedActs),
+      ...workflowClockEngines(workflowClocks),
+    ]),
     answerAskEngine(runtimePool, queryGateway),
     // AI-SEND-1: the local demo only, as the list the messages stand in.
     ...(options.localDemoIdentity

@@ -69,6 +69,8 @@ const post=async(path,body)=>{
 // OWNER-SEAT-3: a decision the verifier refused says why, in plain words.
 const reasons={'decision target unavailable':'the person can no longer be named or removed this way: their account or approval role changed after you reviewed it',
   'reviewed decision changed':'the terms changed after you reviewed them',
+  // ROAD-SIGNED-1: the review was about the version that was live then.
+  'another version went live':'something else went live after you reviewed it, so it is about a version that is not live any more',
   'decision authority refused':'you no longer have the authority to make this decision',
   'decision requires a separate approver':'nobody may decide about themself',
   // SOLE-OWNER-APPROVAL-1: a second approver appeared after the press.
@@ -78,13 +80,20 @@ const reasons={'decision target unavailable':'the person can no longer be named 
 // SIGNIN-YES-1: the same refusals, said about a step of a workflow.
 const stepReasons={...reasons,'decision target unavailable':'this step no longer waits for you: it was decided, cancelled or changed, or you may no longer decide it',
   'decision requires a separate approver':'your own entry started this, and someone else can now approve it'};
-const notApplied=(reason,kind)=>{const known=kind==='workflow'?stepReasons:reasons;
+// ANSWERS-SIGNED-1: the same words would be refused again, so it is sent anew.
+const notApplied=(reason,kind)=>{if(reason==='reviewed text differs')
+    return 'Not recorded, and nothing was approved or changed: the text you read is not the one that belongs to this change now. Whoever sent the change can withdraw it and send it for review again. If it is a new version of the application, tell whoever runs your application.';
+  const known=kind==='workflow'?stepReasons:reasons;
   return 'Not applied, because '+(Object.hasOwn(known,reason||'')?known[reason]:'the decision was refused')+'. Review the decision again.';};
+const ranOut='Not applied, because the confirmation expired before it was processed. Review the decision again.';
 const recheck=async(proof)=>{
   if(!status.textContent.startsWith('Confirmed. Decision reference '+proof))return;
   const receipt=await post('/receipt',{reference:proof}).catch(()=>null);
   if(receipt&&receipt.refusal==='not-applied'&&status.textContent.startsWith('Confirmed. Decision reference '+proof))
     status.textContent=notApplied(receipt.reason,receipt.decision)+' Decision reference '+proof;
+  // ANSWERS-SIGNED-1: nobody took it over while it was valid, and nobody can now.
+  else if(receipt&&receipt.expired&&!receipt.decidedAt&&!receipt.refusal&&status.textContent.startsWith('Confirmed. Decision reference '+proof))
+    status.textContent=ranOut+' Decision reference '+proof;
 };
 // OWNER-SEAT-3: pending decisions, then the people the owner may name (by
 // name search, a page at a time; the last row says when more match).
@@ -257,7 +266,7 @@ form.addEventListener('submit',async event=>{
       status.textContent=receipt.refusal==='not-applied'?notApplied(receipt.reason,receipt.decision):receipt.refusal==='role-ceiling-changed'?'You no longer have permission to assign this role. Ask someone with permission to review the assignment.':
         receipt.refusal==='review-required'?'The staff assignment changed. Review the current assignment and confirm again.':
         receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
-        (receipt.attempts.length?' · Activation attempts '+receipt.attempts.join(', '):''):receipt.expired?'Not applied, because the confirmation expired before it was processed. Review the decision again.':'Awaiting decision processing.';
+        (receipt.attempts.length?' · Activation attempts '+receipt.attempts.join(', '):''):receipt.expired?ranOut:'Awaiting decision processing.';
       return;
     }
     if(action==='company-roles'){await companyRoles();return;}
@@ -294,23 +303,29 @@ form.addEventListener('submit',async event=>{
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
         paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
-        let own=0,versions=0;
+        let own=0,versions=0,backs=0;
         for(const item of terms.targets){
           const heading=document.createElement('h2'),facts=document.createElement('dl');
           heading.textContent=selected.textContent;
           preview.append(heading);
           // SOLE-OWNER-APPROVAL-1: the sole owner approves their own change.
-          if(item.ownApproval){own+=1;if(item.upgrade)versions+=1;
+          if(item.ownApproval){own+=1;if(item.upgrade)versions+=1;if(item.stepBack)backs+=1;
             const note=document.createElement('p');note.setAttribute('data-own-approval','');
             const strong=document.createElement('strong');
             // UPGRADE-REPAIR-1: a design reviewer approves no new version.
-            const way=item.upgrade?'name a second approver':'name a reviewer';
+            // OWNER-WHEN-STUCK-1: one who made changes is there already.
+            const stuck=item.ownApproval.reason==='owner-when-stuck';
+            // ROAD-SIGNED-1: nor the way back from one.
+            const ours=item.upgrade||(item.stepBack&&item.stepBack.version);
+            const way=stuck?'name a second approver who has made no changes':ours?'name a second approver':'name a reviewer';
             strong.textContent=item.ownApproval.sentence.replace(new RegExp(way+'[.]$'),'');
             const link=document.createElement('a');link.href='/staff';link.textContent=way;
             note.append(strong,link,document.createTextNode('.'));
             // Review L8: naming a reviewer starts with inviting the person.
             const help=document.createElement('p');help.setAttribute('data-own-approval-help','');
-            help.textContent=item.upgrade?'Invite the person on Staff first, then choose “Name second approver” here on Decisions. A design reviewer cannot approve a new version.':'Invite the person on Staff first, then name them a reviewer here on Decisions.';
+            help.textContent=ours?'Invite the person on Staff first, then choose “Name second approver” here on Decisions. A design reviewer cannot approve '+(item.stepBack?'the step back from a new version.':'a new version.'):'Invite the person on Staff first, then name them a reviewer here on Decisions.';
+            for(const maker of item.ownApproval.makers||[]){const line=document.createElement('span');line.setAttribute('data-own-approval-maker','');
+              line.textContent=' '+(maker.name||maker.person)+' can approve new versions too, and made changes that this one carries.';help.append(line);}
             // Ruling 4: everyone who could approve and stopped counting in the last 30 days.
             for(const gone of item.ownApproval.departures||[]){const line=document.createElement('span');line.setAttribute('data-own-approval-departure','');
               line.textContent=' In the last 30 days '+(gone.name||gone.person)+' was '+gone.how+' by '+(gone.byName||gone.by||'an operator')+' at '+gone.at+'.';help.append(line);}
@@ -319,13 +334,13 @@ form.addEventListener('submit',async event=>{
           preview.append(facts);
           if(item.diff)paragraph(facts,'Proposed changes',item.diff);
           for(const [key,value] of Object.entries(item)){
-            if(key!=='diff' && key!=='ownApproval' && value!==null)paragraph(facts,key.replace(/([a-z])([A-Z])/g,'$1 $2'),value);
+            if(key!=='diff' && key!=='ownApproval' && key!=='stepBack' && value!==null)paragraph(facts,key.replace(/([a-z])([A-Z])/g,'$1 $2'),value);
           }
         }
         reviewed={...choice,reviewed:result.digest};
         const confirmButton=document.querySelector('[value=decision]');
         // Review L6: a batch with someone else's change as well names both.
-        confirmButton.textContent=own===0?'Confirm with passkey':own===terms.targets.length?(versions===own?'Approve this new version myself':'Approve my own change'):'Approve, including my own change';
+        confirmButton.textContent=own===0?'Confirm with passkey':own===terms.targets.length?(versions===own?'Approve this new version myself':backs===own?'Approve my own step back':'Approve my own change'):'Approve, including my own change';
         confirmButton.disabled=false;
         return;
       }
@@ -344,7 +359,7 @@ form.addEventListener('submit',async event=>{
     if(result.proof){reviewed=undefined;status.textContent='Confirmed. Decision reference '+result.proof;
       // OWNER-SEAT-3: the staff worker applies it later; a refusal replaces this line.
       if(form.elements.reference){form.elements.reference.value=result.proof;
-        for(const wait of [35000,95000])setTimeout(()=>recheck(result.proof),wait);}
+        for(const wait of [35000,95000,310000])setTimeout(()=>recheck(result.proof),wait);}
       return;}
     if(result.handoff){location.replace(document.body.dataset.erp+'/auth/callback#'+result.handoff);return;}
     if(result.enrolled){status.textContent='Passkey enrolled. ';const a=document.createElement('a');a.href=document.body.dataset.erp;a.textContent='Sign in to the ERP';status.append(a);return;}
@@ -767,8 +782,12 @@ export function identityHandler(
         error instanceof Error &&
         (error as { code?: unknown }).code === 'P0001' &&
         error.message === 'decision requires a separate approver' &&
-        (error as { detail?: unknown }).detail ===
-          'another approver can now decide'
+        [
+          'another approver can now decide',
+          // OWNER-WHEN-STUCK-1: everybody who can approve made a part of it.
+          'the owner can decide',
+          'nobody can decide',
+        ].includes((error as { detail?: string }).detail ?? '')
       ) {
         res.statusCode = 409;
         // Ruling 3: only people re-enrolling a lost passkey: what to do.

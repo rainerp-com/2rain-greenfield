@@ -787,6 +787,21 @@ export function withRecordRead<T>(
 export const insideRecordWrite = (): boolean =>
   held.getStore()?.active === true;
 
+/** Whether a read of this request can join the write that is under way: not
+ * while a child of that write runs, for its children go one after another. */
+export function mayJoinRecordWrite(
+  pool: Pool,
+  context: TrustedRequestContext,
+): boolean {
+  const writer = held.getStore();
+  return (
+    writer?.active === true &&
+    !writer.pending &&
+    writer.pool === pool &&
+    writer.context === context
+  );
+}
+
 export type RecordWriterMode = 'commit' | 'rehearsal';
 
 /** Each (job revision, row, step) is stable across retries in one mode. A

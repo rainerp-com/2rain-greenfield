@@ -1192,8 +1192,8 @@
       "name": "credit-limit-approval-old-count",
       "claim": "What is approved is counted again, and a difference is said.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "is what is true.\n        binding = withStoredSharingReport(\n          binding,\n          patch && (await this.#countedAtZero(context, active, patch)),",
-      "replacement": "is what is true.\n        binding = withStoredSharingReport(\n          binding,\n          patch,",
+      "original": "            now: await this.#countedAtZero(context, active, patch),\n",
+      "replacement": "            now: patch,\n",
       "test": {
         "files": ["test/postgres/credit-limit-again.test.ts"]
       },

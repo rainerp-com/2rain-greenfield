@@ -1,6 +1,6 @@
-// postgres-suite: postgres-869 (estimate 120 s)
+// postgres-suite: postgres-908 (estimate 120 s)
 /**
- * STANDING-YES-1 on PostgreSQL: the day on which a store with yeses of 0498 alone
+ * STANDING-YES-1 on PostgreSQL: the day on which a store with yeses of before 0512
  * takes what came after it. The yes still acts and still counts on from what the day
  * holds, a wish in hand is done, its figure is told to who reads the field and to
  * nobody else; and a yes whose act the design has no more ends and stops no update.
@@ -65,7 +65,7 @@ test(
   { timeout: 600_000 },
   async () => {
     const older = mkdtempSync(join(tmpdir(), 'standing-yes-'));
-    for (const file of readdirSync(ALL).filter((name) => name < '0499'))
+    for (const file of readdirSync(ALL).filter((name) => name < '0512'))
       cpSync(join(ALL, file), join(older, file));
     try {
       await withEphemeralPostgres(
@@ -85,15 +85,15 @@ test(
                   'SELECT name FROM north_star_internal.schema_migrations ORDER BY ordinal DESC LIMIT 1',
                 )
               ).rows[0]!.name;
-            assert.match(await newest(), /^0498/u);
+            assert.match(await newest(), /^0511/u);
             // The application of today asks who answers with the operations beside it; that
-            // one answer 0499 brings, and it drops whatever stood there before.
+            // one answer 0512 brings, and it drops whatever stood there before.
             const identity =
               /DROP FUNCTION platform\.standing_yes_identity\(uuid,uuid\);[\s\S]*?END \$\$;/u.exec(
                 readFileSync(
                   join(
                     ALL,
-                    readdirSync(ALL).find((name) => name.startsWith('0499'))!,
+                    readdirSync(ALL).find((name) => name.startsWith('0512'))!,
                   ),
                   'utf8',
                 ),
@@ -134,7 +134,7 @@ test(
             } finally {
               client.release();
             }
-            assert.doesNotMatch(await newest(), /^0498/u);
+            assert.doesNotMatch(await newest(), /^0511/u);
 
             const { rows } = await pool.query<{
               id: string;

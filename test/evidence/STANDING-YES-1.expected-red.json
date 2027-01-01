@@ -220,7 +220,7 @@
     {
       "name": "sy1-a-use-is-of-its-own-transaction",
       "claim": "Kernel 1: the owner answers for an act only in the transaction that took the proposal. Without it one use of a yes answers for every later posting.",
-      "file": "db/migrations/0499_standing_yes_stock.sql",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
       "original": "AND p.taken_xid=pg_current_xact_id() AND q.used_lease IS NOT NULL",
       "replacement": "AND q.used_lease IS NOT NULL",
       "test": {
@@ -237,7 +237,7 @@
     {
       "name": "sy1-a-grant-needs-its-lease",
       "claim": "Kernel 3: a grant names a robot only under the lease that its own yes has now. Without it a page server writes one for any robot at any time.",
-      "file": "db/migrations/0499_standing_yes_stock.sql",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
       "original": "AND a.allowed @> jsonb_build_array(jsonb_build_object('operation',NEW.operation_id)))\n    THEN RAISE",
       "replacement": "AND a.allowed @> jsonb_build_array(jsonb_build_object('operation',NEW.operation_id)))\n    AND false THEN RAISE",
       "test": {
@@ -254,7 +254,7 @@
     {
       "name": "sy1-the-grant-names-its-use",
       "claim": "Kernel 4: at the commit the grant has to name the very use that this transaction took. Without it a grant of one proposal posts another one.",
-      "file": "db/migrations/0499_standing_yes_stock.sql",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
       "original": "WHERE (w.person,w.ask) IS NOT DISTINCT FROM (NEW.human_id,NEW.standing_ask))'",
       "replacement": "WHERE w.person IS NOT DISTINCT FROM NEW.human_id)'",
       "test": {
@@ -271,7 +271,7 @@
     {
       "name": "sy1-a-right-is-for-its-own-act",
       "claim": "Kernel 5: a right signed for one act answers for no other. Without it the right to one posting is the right to all.",
-      "file": "db/migrations/0499_standing_yes_stock.sql",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
       "original": "AND (x->>'operation' IS NULL OR x->>'operation'=a.act OR q.pairs @> jsonb_build_array(jsonb_build_object('operation',x->>'operation')))",
       "replacement": "",
       "test": {
@@ -288,7 +288,7 @@
     {
       "name": "sy1-the-companies-of-the-owner",
       "claim": "Kernel 6: what things cost is asked in every company where the owner works. Without it the robot, who works in none, sees costs that its owner may not.",
-      "file": "db/migrations/0499_standing_yes_stock.sql",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
       "original": "=(a.tenant_id,a.environment_id,a.holder_principal_id)\n   WHERE coalesce(",
       "replacement": "=(a.tenant_id,a.environment_id,a.robot_principal_id)\n   WHERE coalesce(",
       "test": {
@@ -337,7 +337,7 @@
     {
       "name": "sy1-what-a-draft-sets-off",
       "claim": "Everything of which an act makes records is part of what is signed: a workflow that starts by a draft or by a line of it stands on the page of the signature.",
-      "file": "db/migrations/0499_standing_yes_stock.sql",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
       "original": "->>'type']) m WHERE m IS NOT NULL",
       "replacement": "->>'type']) m WHERE false",
       "test": {
@@ -371,7 +371,7 @@
     {
       "name": "sy1-finished-goods-stay-a-persons",
       "claim": "What takes finished goods out again carries the cost of a job as the finish does: the database follows it back to the finish.",
-      "file": "db/migrations/0499_standing_yes_stock.sql",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
       "original": "WHERE u.posting ? 'gathers')",
       "replacement": "WHERE u.posting ? 'gathered')",
       "test": {
@@ -405,7 +405,7 @@
     {
       "name": "sy1-a-wish-is-for-an-act-it-may-ask",
       "claim": "Slice 5: an app says what it would like only of an act that its role lets it ask for. Without it the form of the owner tells of acts that the app was never given.",
-      "file": "db/migrations/0500_standing_wishes.sql",
+      "file": "db/migrations/0513_standing_wishes.sql",
       "original": "IS NULL) THEN RETURN false; END IF;",
       "replacement": "IS NULL AND false) THEN RETURN false; END IF;",
       "test": {
@@ -422,7 +422,7 @@
     {
       "name": "sy1-at-once-is-only-under-a-yes",
       "claim": "Slice 5: an app is told that an ask was done at once only where a standing yes did it. Without it a person’s yes reads as nobody’s.",
-      "file": "db/migrations/0500_standing_wishes.sql",
+      "file": "db/migrations/0513_standing_wishes.sql",
       "original": "q.status = 'done' AND EXISTS (SELECT FROM platform.standing_yes_asks k",
       "replacement": "q.status <> 'gone' OR EXISTS (SELECT FROM platform.standing_yes_asks k",
       "test": {
@@ -439,7 +439,7 @@
     {
       "name": "sy1-an-issue-names-its-use",
       "claim": "Kernel 9.4 for papers: at the commit the grant of an issue names the very use that this transaction took. Without it a grant of one proposal issues another one.",
-      "file": "db/migrations/0501_standing_yes_books.sql",
+      "file": "db/migrations/0514_standing_yes_books.sql",
       "original": "      $x$AND EXISTS (SELECT FROM north_star_internal.invocation_answers(i) w WHERE (w.person,w.ask) IS NOT DISTINCT FROM (NEW.human_id,NEW.standing_ask))$x$),\n    -- What a tax",
       "replacement": "      $x$AND EXISTS (SELECT FROM north_star_internal.invocation_answers(i) w WHERE w.person=NEW.human_id)$x$),\n    -- What a tax",
       "test": {
@@ -456,7 +456,7 @@
     {
       "name": "sy1-one-post-carries-two-acts",
       "claim": "The Post of a journal also turns one back. Without the look at what was confirmed, a yes to turning back posts journals.",
-      "file": "db/migrations/0501_standing_yes_books.sql",
+      "file": "db/migrations/0514_standing_yes_books.sql",
       "original": "ELSE g.input#>>'{arguments,act}'='back' END) THEN RAISE EXCEPTION 'standing.otherStep'; END IF;",
       "replacement": "ELSE g.input#>>'{arguments,act}'='back' END) AND false THEN RAISE EXCEPTION 'standing.otherStep'; END IF;",
       "test": {
@@ -473,7 +473,7 @@
     {
       "name": "sy1-a-paper-of-another-day",
       "claim": "A paper is dated on a day that was signed. Without it a program issues into any month that is open.",
-      "file": "db/migrations/0501_standing_yes_books.sql",
+      "file": "db/migrations/0514_standing_yes_books.sql",
       "original": "IF paper ? 'documentDateFieldId' AND coalesce(",
       "replacement": "IF false AND coalesce(",
       "test": {
@@ -490,7 +490,7 @@
     {
       "name": "sy1-a-payment-is-for-this-document",
       "claim": "What was paid is the document that the program named. Without it a page server that somebody took over pays any bill under a yes for another one.",
-      "file": "db/migrations/0501_standing_yes_books.sql",
+      "file": "db/migrations/0514_standing_yes_books.sql",
       "original": "IS DISTINCT FROM p.record_id THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
       "replacement": "IS NULL AND false THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
       "test": {

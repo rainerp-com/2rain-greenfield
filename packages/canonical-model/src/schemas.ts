@@ -142,6 +142,7 @@ import { erasingSchemas } from './erasing-schema.js';
 import { outsidePageSchemas } from './outside-page-schema.js';
 import { outsideViewSchemas } from './outside-view-schema.js';
 import { menuCountSchemas } from './menu-count.js';
+import { ownMenuSchemas } from './own-menu.js';
 import { CompanyLookSchema } from './company-look.js';
 import { StandingWishesSchema } from './standing-wish.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
@@ -4021,7 +4022,11 @@ const outsideViews = {
   // and, beside it, how long what they gave is kept.
   ...erasingSchemas(CanonicalIdSchema),
 };
-const menuCounts = menuCountSchemas(CanonicalIdSchema);
+const menuCounts = {
+  ...menuCountSchemas(CanonicalIdSchema),
+  // ARRANGE-MENU-1: and where its entries stand.
+  ...ownMenuSchemas(CanonicalIdSchema, NavigationIconSchema),
+};
 const stepDeadlines = {
   ...stepDeadlineSchemas(CanonicalIdSchema),
   // ROUTES-3: work that is at a place, and what may stand on what.

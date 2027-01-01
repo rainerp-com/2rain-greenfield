@@ -85,6 +85,37 @@ export interface ChangeKindDraftConversion {
   readonly prior: readonly unknown[];
 }
 
+/** ARRANGE-MENU-1: things that stand in groups with names, in an order a person
+ * gives them, or in none. The form hands on `top`, `groups` and `noLink`. */
+export interface PlacesOffer {
+  readonly things: readonly {
+    readonly value: string;
+    readonly label: string;
+    readonly note?: string;
+    /** Why it cannot be left out. */
+    readonly stays?: string;
+  }[];
+  readonly now: PlacesNow;
+  readonly suggested?: PlacesNow;
+  /** What stands above all of it and is not arranged. */
+  readonly head?: string;
+  readonly icons: readonly string[];
+  readonly mostGroups: number;
+  readonly longestName: number;
+  /** Whether there is an arrangement to take off (`asItComes`). */
+  readonly canGoBack: boolean;
+}
+export interface PlacesNow {
+  readonly top: readonly string[];
+  readonly groups: readonly {
+    readonly groupId?: string;
+    readonly label: string;
+    readonly icon?: string;
+    readonly entries: readonly string[];
+  }[];
+  readonly noLink: readonly string[];
+}
+
 /** One field of a declarative builder form (see `builder.fields`). */
 export interface ChangeKindBuilderField {
   /** The drafter input key the field fills. */
@@ -93,7 +124,8 @@ export interface ChangeKindBuilderField {
   /** `ordered`: so many choices, one under the other, kept in that order.
    * `texts`: so many text boxes; one that is empty keeps its place.
    * `groups`: so many times the same few boxes (`of`), one thing each;
-   * one that is empty keeps its place, as null. */
+   * one that is empty keeps its place, as null.
+   * `places`: listed things in named groups, in order (`places`, below). */
   readonly control:
     | 'text'
     | 'textarea'
@@ -102,6 +134,7 @@ export interface ChangeKindBuilderField {
     | 'ordered'
     | 'texts'
     | 'groups'
+    | 'places'
     | 'colour';
   /** Asked, and handed on, only while another choice has this value. */
   readonly when?: { readonly field: string; readonly value: string };
@@ -113,8 +146,9 @@ export interface ChangeKindBuilderField {
   readonly options?: (
     offer: unknown,
   ) => readonly { readonly value: string; readonly label: string }[];
-  /** For ordered, texts and groups: how many places. */
-  readonly places?: number;
+  /** For ordered, texts and groups: how many places; for `places`: what stands
+   * where. */
+  readonly places?: number | ((offer: unknown) => PlacesOffer);
   /** For ordered, texts and checkboxes: what stands in them, or is ticked, now. */
   readonly chosen?: (offer: unknown) => readonly string[];
   /** For groups: the boxes of each. A group counts once its first box says
@@ -210,6 +244,10 @@ export interface ChangeKindDescriptor<
     patch: PatchOf<K>,
     context: ChangeKindApplyContext,
   ) => Outcome | null;
+  /** ARRANGE-MENU-1: what is asked of the change while it is drafted, on the
+   * design it stands on, and never again of a recorded one: neither on the way
+   * to a newer version of ours nor beside a later change. */
+  readonly askedOnce?: (authored: Json, patch: PatchOf<K>) => Outcome | null;
   /** The AI drafter's registration: the same input the builder submits. */
   readonly drafter: {
     readonly input: z.ZodType;

@@ -756,6 +756,32 @@ test(
             },
           );
 
+          await t.test(
+            'an owner takes the role of the workflow away: what it had asked for is done, and it asks for nothing more',
+            async () => {
+              await w.signed(AGREE, LATE_FEES);
+              const asked = await agreed();
+              // As `workflow_role_consume` leaves it: the last choice that was signed is none.
+              const past = (statement: string) =>
+                pool.query(
+                  `BEGIN; SET LOCAL session_replication_role=replica; ${statement}; COMMIT;`,
+                );
+              await past(
+                `INSERT INTO platform.workflow_roles (tenant_id,environment_id,company_id,workflow_id,chosen_by,proof_id,signed_at)
+                   VALUES ('${w.tenantId}','${w.environmentId}','${COMPANY}','nudges','${w.owner.principalId}',gen_random_uuid(),clock_timestamp())`,
+              );
+              const ends = await done(asked);
+              assert.equal(ends?.state, 'done', J(ends));
+              await assert.rejects(agreed(), /nothing was prepared/u);
+              const [told] = await w.asOwner<{ stands: string }>(
+                "SELECT stands FROM north_star_internal.standing_yes_list($1) WHERE act=$2 AND stands NOT IN ('ended','unsigned')",
+                [COMPANY, AGREE],
+              );
+              assert.equal(told?.stands, 'live');
+              await past('DELETE FROM platform.workflow_roles');
+            },
+          );
+
           await t.test('a yes ends with its last day', async () => {
             await w.signed(CHANGE, {
               most_count: 5,

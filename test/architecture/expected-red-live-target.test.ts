@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3303;
+const CLASSIFIED = 3351;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -826,6 +826,8 @@ const PINNED_UNCLASSIFIED = [
   'a6-files-closed-in-sets', // DO block (0473, the same for staff_part_waits)
   'a6-store-not-counted', // DO block (0484, what carry_record_files asks of the room; nothing later restates it)
   'a6-undo-over-added-file', // DO block (0473 changes press_touched in place; nothing later restates it)
+  'answers-row-asks-again', // DO block (0511 changes staff_upgrade_maker in place; run red, nothing later restates it)
+  'answers-sender-approves', // DO block (0511, the same for staff_release_target)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
   'ask-own-person-answers',
   'aw-row-in-the-database', // DO block (0472, the row it puts into staff_member_closed_part; nothing later restates it)
@@ -852,6 +854,9 @@ const PINNED_UNCLASSIFIED = [
   'c6-without-a-page', // DO block (0483 changes outside_sorted in place; nothing later restates it)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
+  'changed-terms-told-to-nobody', // DO block (0509 changes staff_apply_decision in place; run red, nothing later restates it)
+  'code-flow-signed-in-rows-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'company-set-up-grant', // GRANT EXECUTE of a function of 0502, granted once and never again
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
@@ -894,6 +899,19 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
+  // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
+  'pas1-open-call-goes-on',
+  'pas1-word-lapses-questions', // the same (0508), in program_asks_off
+  'ps1-failed-runs-hide-no-decision', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-answer-is-taken', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-clock-is-set', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-retry-while-shut', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-run-is-ended-by-the-older-door', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-run-is-stopped-from-outside', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-start-by-mail-is-chosen', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-waiting-start-begins', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'ps1-the-program-is-read-before-it-is-signed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'ps1-the-word-is-off', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'role-tree-open-in-the-database', // DO block (0495, the row it puts into staff_member_closed_part; nothing later restates it)
   'rt-closed-in-sign-in', // DO block (0477, the row it puts into staff_member_closed_part; nothing later restates it)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
@@ -902,13 +920,15 @@ const PINNED_UNCLASSIFIED = [
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
   'signed-terms-decide-at-the-migration', // UPDATE backfill (0390 approved_changes; runs once, nothing later rewrites it)
+  'step-back-design-reviewer', // DO block (0509, the same for staff_upgrade_preparation)
+  'step-back-worker-names-another', // DO block (0509, the same for staff_insert_review_preparation)
   'supplier-return-grant-row-implied', // INSERT seed (0234 capability_engine_grants; no later migration rewrites the row)
-  'sy1-a-paper-of-another-day', // DO-block text (0501 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
-  'sy1-a-payment-is-for-this-document', // DO-block text (0501 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
-  'sy1-an-issue-names-its-use', // DO-block text (0501 puts it into the guard of the open-item grants; nothing later restates it); read by hand, and run red
-  'sy1-finished-goods-stay-a-persons', // DO-block text (0499 puts it into standing_act_never; nothing later restates it); read by hand, and run red
-  'sy1-one-post-carries-two-acts', // DO-block text (0501 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
-  'sy1-the-grant-names-its-use', // DO-block text (0499 puts it into the guard of the inventory grants; nothing later restates it); read by hand, and run red
+  'sy1-a-paper-of-another-day', // DO-block text (0514 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
+  'sy1-a-payment-is-for-this-document', // DO-block text (0514 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
+  'sy1-an-issue-names-its-use', // DO-block text (0514 puts it into the guard of the open-item grants; nothing later restates it); read by hand, and run red
+  'sy1-finished-goods-stay-a-persons', // DO-block text (0512 puts it into standing_act_never; nothing later restates it); read by hand, and run red
+  'sy1-one-post-carries-two-acts', // DO-block text (0514 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
+  'sy1-the-grant-names-its-use', // DO-block text (0512 puts it into the guard of the inventory grants; nothing later restates it); read by hand, and run red
   't1-rights-no-wider', // INSERT seed (0296 capability_engine_grants; no later migration rewrites the rows)
   'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0213 runtime log_parameter_max_length; nothing later resets it)
   'tax-forced-rls', // DO-block dynamic SQL (0072)
@@ -922,6 +942,8 @@ const PINNED_UNCLASSIFIED = [
   'wear-plan-needs-the-right', // DO-block clause (0436 fixed_asset_review; nothing later restates it)
   'wear-sold-before-it-is-worn', // DO-block clause (0436 fixed_asset_dispose; nothing later restates it)
   'work-log-read-not-for-customers', // GRANT (0134 work_log_for_record to the staff runtime only)
+  'workflow-yes-closed-not-listed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'workflow-yes-ships-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'x14-sign-flag-grant', // GRANT (0128 signature_seal_flag to the staff runtime only)
   'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)

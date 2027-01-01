@@ -283,6 +283,49 @@ test('FILE-ROOM-1: a photo is made smaller before it is sent, a kind the server 
   }
 });
 
+test('FILE-SEARCH-3: beside a file stands why a search does not look into it, until it does; where nothing reads files it is said once', async ({
+  page,
+}) => {
+  await serve(
+    page,
+    viewWith([category('photo', ['image/png'], 1 << 20)], 4),
+    4,
+  );
+  let off = true;
+  let words: string | undefined;
+  await page.route(/\/documents\?/u, (route) => {
+    const mode = new URL(route.request().url()).searchParams.get('mode');
+    if (mode !== 'list')
+      return route.fulfill({ contentType: 'image/png', body: PNG });
+    return route.fulfill({
+      json: [{ ...record(1), ...(words && { notSearched: words }) }, record(2)],
+      ...(off && { headers: { 'x-files-unread': '1' } }),
+    });
+  });
+  await page.goto('https://app.test/');
+  await expect(page.locator('.files-item')).toHaveCount(2);
+  await expect(page.locator('[data-files-unread]')).toHaveText(
+    'Words inside files are not searched here yet: no file has been read.',
+  );
+  const note = page.locator('[data-file-not-searched]');
+  await expect(note).toHaveCount(0);
+  off = false;
+  words = 'Not searched yet: its words are still to be read.';
+  await page.reload();
+  await expect(note).toHaveText(words);
+  await expect(page.locator('[data-files-unread]')).toHaveCount(0);
+  await expect(
+    page.locator('.files-item', { has: note }).getByRole('link', {
+      name: 'Open photo-1.png',
+    }),
+  ).toBeVisible();
+  // The list is read again on the same page: its tiles stay, the note goes.
+  words = undefined;
+  await page.evaluate(() => document.dispatchEvent(new Event('files-turned')));
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('.files-item')).toHaveCount(2);
+});
+
 test('the words follow the file category and the answer, and failures are said once and tied to Retry', async ({
   page,
 }) => {

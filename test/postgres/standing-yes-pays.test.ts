@@ -1,4 +1,4 @@
-// postgres-suite: postgres-889 (estimate 150 s)
+// postgres-suite: postgres-895 (estimate 150 s)
 /**
  * STANDING-YES-1, slice 4, on PostgreSQL: one supplier's bill is booked as paid, whole,
  * by a company's own program under a standing yes; and by a person at the same button.

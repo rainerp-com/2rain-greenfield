@@ -1,4 +1,4 @@
-// postgres-suite: postgres-870 (estimate 200 s)
+// postgres-suite: postgres-910 (estimate 200 s)
 /**
  * STANDING-YES-1, slice 5, clicked in a real browser: an app says what it would
  * like to do by itself. It allows nothing; the owner finds it filled in, changes a

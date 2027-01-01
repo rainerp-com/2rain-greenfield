@@ -70,6 +70,7 @@ import {
   rehearseConfirmedSteps,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { programsHereOf } from './programs-here.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { MOST_LINES, recordLines } from './record-lines-read.js';
 import { readsCounted } from './standing-yes-told.js';
@@ -415,6 +416,8 @@ export interface FlowRunTold {
   readonly ownerName: string | null;
   /** It failed at a step that can be tried again. */
   readonly mayGoOn: boolean;
+  /** It may, and that takes a passkey on Decisions. */
+  readonly goesOnSigned: boolean;
   /** Whose rights it has, when they are no part of the company: it cannot go on,
    * whoever presses. An empty name: it is not known. */
   readonly gone: string | null;
@@ -1739,7 +1742,10 @@ export function createWorkflowAnswers(options: {
       )[0]!.decided,
   });
 
+  const here = programsHereOf(pool);
   const answers = Object.freeze({
+    /** Whether programs are open in this store, and what takes a passkey. */
+    here,
     /** The open proposals this person may be told of, oldest first. `more`: the
      * look ended at its limit; nothing is ever said of the ones left out. */
     async open(
@@ -2023,6 +2029,7 @@ export function createWorkflowAnswers(options: {
       readonly more: boolean;
     }> {
       const nobody = await unanswerable(view, only.company);
+      const { signs } = await here(view);
       const { rows, mayStop } = await withTrustedRequestTransaction(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -2071,7 +2078,9 @@ export function createWorkflowAnswers(options: {
         byFile: beganByFile(row),
         mine: row.mine === true,
         ownerName: row.owner_name,
-        mayGoOn: row.may_go_on === true,
+        // PROGRAMS-SIGNED-1: with the real sign-in it goes on by a signed Retry.
+        mayGoOn: row.may_go_on === true && !signs,
+        goesOnSigned: row.may_go_on === true && signs,
         gone: row.gone ? (row.gone_name ?? '') : null,
         status: row.status,
         reason: row.reason,

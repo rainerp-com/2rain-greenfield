@@ -107,9 +107,9 @@
     {
       "name": "wf3-created-binding-keys",
       "claim": "A recordCreated approval binding gains no key (B4).",
-      "file": "db/migrations/0418_workflow_clock.sql",
-      "original": "           || CASE WHEN d.to_state IS NULL THEN '{}'::jsonb",
-      "replacement": "           || CASE WHEN false THEN '{}'::jsonb",
+      "file": "db/migrations/0507_programs_word.sql",
+      "original": "|| CASE WHEN d.to_state IS NULL THEN '{}'::jsonb",
+      "replacement": "|| CASE WHEN false THEN '{}'::jsonb",
       "test": {
         "files": ["test/postgres/workflow-record-created-occurrences.test.ts"]
       },

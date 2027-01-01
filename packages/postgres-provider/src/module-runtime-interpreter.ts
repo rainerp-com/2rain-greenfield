@@ -28,6 +28,7 @@ import {
   type MadeTotalPlan,
 } from './made-totals-read.js';
 import { companyDayWords } from '../../runtime/src/company-time.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import type {
   CompiledMadeSource,
   UnreadTotal,
@@ -3193,96 +3194,93 @@ export class PostgresModuleRuntimeInterpreter
     );
     if (company !== null && !uuidPattern.test(company)) return [];
     const given = values;
-    return withTrustedRequestTransaction(
-      this.pool,
-      request.context,
-      async (client) => {
-        const storage = await this.#loadPinnedStorageTarget(client, request);
-        const entity = requiredEntity(
-          storage,
-          definition.effect.entity.targetId,
-        );
-        const contract = definition.inputContract?.systemInput;
-        const input: MutationInput = {
-          recordId: randomUUID(),
-          expectedRevision: null,
-          patch: {},
-          relations: links,
-          systemInput:
-            contract && company !== null ? { contract, value: company } : null,
-        };
-        const reads = this.#startReads(request, null);
-        return withModuleRuntimeRole(client, async () => {
-          const found: SuggestedStart[] = [];
-          for (const rule of proposedStarts(definition.inputContract)) {
-            const typed = given[rule.fieldId];
-            if (
-              relations[rule.fieldId] ||
-              (typed !== undefined && typed !== null && typed !== '')
-            )
-              continue;
-            // CHOICE-MEMORY-1: with what was proposed for the ones before it.
-            const before =
-              rule.remembers &&
-              (await rememberedFor(
-                client,
-                storage,
-                entity,
-                rule,
-                {
-                  values: {
-                    ...given,
-                    ...Object.fromEntries(
-                      found.map((one) => [one.fieldId, one.value]),
-                    ),
-                  },
-                  links: {
-                    ...links,
-                    ...Object.fromEntries(
-                      found.flatMap((one) =>
-                        one.link ? [[one.fieldId, String(one.value)]] : [],
-                      ),
-                    ),
-                  },
-                  ...(above && { above }),
-                },
-                company,
-                reads,
-                request.view,
-              ));
-            if (before) {
-              found.push({
-                fieldId: rule.fieldId,
-                value: before.value,
-                link: rule.linkTo !== undefined,
-                ...(before.told && { told: before.told }),
-              });
-              continue;
-            }
-            // Where nothing was chosen before, only what is but suggested.
-            if (!rule.suggest) continue;
-            const { value, basis } = await readPlaces(
+    // OPEN-FOUR-1: a link that moves inside a press asks here too: then on the
+    // press's connection, which holds the session of a signed-in person.
+    // Never inside a page's snapshot: it locks what it looks at. The gateway
+    // that routes by release leaves the snapshot before it asks.
+    return withRecordRead(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const entity = requiredEntity(storage, definition.effect.entity.targetId);
+      const contract = definition.inputContract?.systemInput;
+      const input: MutationInput = {
+        recordId: randomUUID(),
+        expectedRevision: null,
+        patch: {},
+        relations: links,
+        systemInput:
+          contract && company !== null ? { contract, value: company } : null,
+      };
+      const reads = this.#startReads(request, null);
+      return withModuleRuntimeRole(client, async () => {
+        const found: SuggestedStart[] = [];
+        for (const rule of proposedStarts(definition.inputContract)) {
+          const typed = given[rule.fieldId];
+          if (
+            relations[rule.fieldId] ||
+            (typed !== undefined && typed !== null && typed !== '')
+          )
+            continue;
+          // CHOICE-MEMORY-1: with what was proposed for the ones before it.
+          const before =
+            rule.remembers &&
+            (await rememberedFor(
               client,
               storage,
               entity,
               rule,
-              input,
-              links,
-              0,
+              {
+                values: {
+                  ...given,
+                  ...Object.fromEntries(
+                    found.map((one) => [one.fieldId, one.value]),
+                  ),
+                },
+                links: {
+                  ...links,
+                  ...Object.fromEntries(
+                    found.flatMap((one) =>
+                      one.link ? [[one.fieldId, String(one.value)]] : [],
+                    ),
+                  ),
+                },
+                ...(above && { above }),
+              },
+              company,
               reads,
-            );
-            if (value !== null && basis !== null)
-              found.push({
-                fieldId: rule.fieldId,
-                value,
-                link: rule.linkTo !== undefined,
-                from: basis,
-              });
+              request.view,
+            ));
+          if (before) {
+            found.push({
+              fieldId: rule.fieldId,
+              value: before.value,
+              link: rule.linkTo !== undefined,
+              ...(before.told && { told: before.told }),
+            });
+            continue;
           }
-          return found;
-        });
-      },
-    );
+          // Where nothing was chosen before, only what is but suggested.
+          if (!rule.suggest) continue;
+          const { value, basis } = await readPlaces(
+            client,
+            storage,
+            entity,
+            rule,
+            input,
+            links,
+            0,
+            reads,
+          );
+          if (value !== null && basis !== null)
+            found.push({
+              fieldId: rule.fieldId,
+              value,
+              link: rule.linkTo !== undefined,
+              from: basis,
+            });
+        }
+        return found;
+      });
+    });
   }
 
   /**
@@ -16987,6 +16985,11 @@ async function prepareMutationBody(
   // or restored with its Sub-list set, a Sub-list set later, a list
   // restored) is checked here, in this write's transaction, under the
   // structure type's advisory key, before anything is written.
+  const lineMove = activeLineMoving({
+    entityId: entity.entityId,
+    recordId: input.recordId,
+    effectKind: kind,
+  });
   await requireAcyclicStructure(
     client,
     storage,
@@ -16997,6 +17000,7 @@ async function prepareMutationBody(
       recordId: input.recordId,
       relations: input.relations,
       linkSet: input.linkSet,
+      movedTo: lineMove?.to,
       company: async () =>
         input.editCompany ??
         writerCompany(entity, input) ??
@@ -17050,11 +17054,6 @@ async function prepareMutationBody(
   // line or archive write waits for the hold's release. Same transaction.
   // LINES-MOVE-1: a line that goes to another record changes nothing its hold
   // stands for; the hold goes with it (`holdsFollowLine`).
-  const lineMove = activeLineMoving({
-    entityId: entity.entityId,
-    recordId: input.recordId,
-    effectKind: kind,
-  });
   const letGo = lineMove
     ? []
     : await applyLineStockHold(
@@ -20674,6 +20673,8 @@ async function insertRecord(
   // DOOR-2: written by the database, which asks it all again. Such an act is of
   // no record that stands on an approval (`aloneActs`).
   if (changesNoRole(client)) {
+    // COMPANY-2: it leaves this writer early, so it never makes a company.
+    if (entity.legalEntityMaster) throw companyNotSetUp(entity, true);
     requireMutation(
       await writeOfApp(client, input.recordId, null, {
         ...input.patch,
@@ -20752,7 +20753,41 @@ async function insertRecord(
       );
     await recordCreations(client, entity, company, [input.recordId]);
   }
+  await setUpCompany(client, entity, input.recordId, mode, true);
 }
+
+/**
+ * COMPANY-2: a company is made or brought back with all that has to stand beside
+ * it, in this very write, or not at all. Which type is the company, the storage
+ * plan says. Our own check of a version makes companies that are nobody's: they
+ * get nothing, for the version it checks is not live yet.
+ */
+async function setUpCompany(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  mode: DocumentNumberMode,
+  creating: boolean,
+): Promise<void> {
+  if (!entity.legalEntityMaster || mode === 'verificationSentinel') return;
+  try {
+    await client.query('SELECT north_star_internal.company_set_up($1)', [
+      recordId,
+    ]);
+  } catch (error) {
+    // A stop, or two writes that hold each other up, stays what it is, so that
+    // it is tried again. Everything else is told in words.
+    if (uncertainFailure(error)) throw error;
+    throw Object.assign(companyNotSetUp(entity, creating), { cause: error });
+  }
+}
+
+const companyNotSetUp = (entity: StorageEntity, creating: boolean) =>
+  failure(
+    'MODULE_COMPANY_NOT_SET_UP',
+    `The company was not ${creating ? 'made' : 'brought back'}, because its stock could not be prepared. Nothing was saved.`,
+    entity.entityId,
+  );
 
 /** SMALL-GAPS-275: release verification fills every link of its made-up records
  * with a record of its own, so two of them never agree. As with a company's
@@ -22906,10 +22941,12 @@ async function setArchiveState(
   requireMutation(result.rowCount);
   await withinTaken();
   await amountKept();
-  if (!archive)
+  if (!archive) {
     await requireOwnCode(client, { view, storage }, entity, input.recordId);
-  if (!archive && linksJudged(mode))
-    await requireTreePlace(client, { view, storage }, entity, input);
+    if (linksJudged(mode))
+      await requireTreePlace(client, { view, storage }, entity, input);
+    await setUpCompany(client, entity, input.recordId, mode, false);
+  }
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */

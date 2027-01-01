@@ -1,8 +1,8 @@
 -- STANDING-YES-1, slice 4 (docs/execution/packets/STANDING-YES-1-kernel.md): the books by a standing yes. First the
 -- paper that is issued: a bill to a customer or of a supplier, whole, by its total with its tax. The three places at
--- which the database asks at the commit who confirmed a posting get one answer more, as the stock document did in 0499:
+-- which the database asks at the commit who confirmed a posting get one answer more, as the stock document did in 0512:
 -- nobody did, and this very transaction took one use of what an owner signed. A person's posting takes the same way as
--- before and leaves the same rows. What 0498 and 0499 say is taken as it stands and exchanged at one place each.
+-- before and leaves the same rows. What 0498 and 0512 say is taken as it stands and exchanged at one place each.
 ALTER TABLE platform.standing_yes_terms DROP CONSTRAINT standing_yes_terms_word_check,
   ADD CONSTRAINT standing_yes_terms_word_check CHECK (word IN ('aloneRecords','aloneStock','aloneBooks','alonePays')),
   DROP CONSTRAINT standing_yes_terms_counted,
@@ -232,7 +232,7 @@ $x$),
       RAISE EXCEPTION 'standing yes: % no longer says what is exchanged here: %', x.routine, x.was; END IF;
     EXECUTE replace(said, x.was, x.becomes); END LOOP; END $do$;
 
--- Which entries this very transaction wrote; as 0499 has it for stock, and never by xmin.
+-- Which entries this very transaction wrote; as 0512 has it for stock, and never by xmin.
 ALTER TABLE platform.ledger_entries ADD COLUMN written_xact xid8 NOT NULL DEFAULT pg_current_xact_id();
 CREATE INDEX ledger_entries_written ON platform.ledger_entries (written_xact);
 -- Empty, `human_id` means what it always meant. Filled, nobody confirmed it: the posting stands on this use.

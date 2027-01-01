@@ -3,6 +3,7 @@ import {
   createServer,
   request as localRequest,
   type IncomingMessage,
+  type RequestListener,
   type Server,
   type ServerResponse,
 } from 'node:http';
@@ -28,8 +29,8 @@ import {
  * for a pass and hands the call on, over a socket on this machine, to the
  * process that answers.
  *
- * Nothing starts it: there is no command, no port and no configuration for it.
- * Whoever makes one decides where it listens, and in this slice that is a test.
+ * `staff door` starts it (`door-main.ts`), only where programs are open. No
+ * installation does.
  */
 export interface ProgramDoorOptions {
   /** Logged in as `north_star_door`. */
@@ -37,7 +38,35 @@ export interface ProgramDoorOptions {
   /** The local socket of the process that answers. */
   readonly answerSocket: string;
   readonly now?: () => number;
+  /** Who calls; null: one of our own servers in front did not say. Without it,
+   * the address of the connection. */
+  readonly from?: (request: IncomingMessage) => string | null;
+  /** Told what of ours does not work, never whose call it was. */
+  readonly failed?: (what: 'database' | 'answer' | 'proxy') => void;
 }
+
+/** What the server is made with, and how many connections it holds. */
+export const DOOR_CONNECTIONS = Object.freeze({
+  times: Object.freeze({
+    handshakeTimeout: 5_000,
+    headersTimeout: 5_000,
+    requestTimeout: 15_000,
+    maxHeaderSize: 8 * 1024,
+    keepAliveTimeout: 5_000,
+    // How often the times above are looked at: Node's own is 30 seconds.
+    connectionsCheckingInterval: 1_000,
+  }),
+  /** An app has two calls at once: a few apps behind one address fit. */
+  bounds: Object.freeze({
+    all: 200,
+    address: 20,
+    network: 40,
+    arriveMs: 15_000,
+    idleMs: 5_000,
+    takenMs: 60_000,
+    stopMs: 70_000,
+  }),
+});
 
 const ADDRESS =
   /^\/v1\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(?:list|do|ask|asks|withdraw|wishes)$/u;
@@ -156,14 +185,23 @@ export function sendRefusal(
   );
 }
 
-/** The server, not listening. */
-export function createProgramDoor(options: ProgramDoorOptions): Server {
+/** What the front does with one call. */
+export function programDoorHandler(
+  options: ProgramDoorOptions,
+): RequestListener {
   const counter = refusedCallCounter(options.now ?? (() => performance.now()));
   const answer = async (
     request: IncomingMessage,
     response: ServerResponse,
   ): Promise<void> => {
-    const source = sourceOf(request.socket.remoteAddress);
+    const from = options.from
+      ? options.from(request)
+      : request.socket.remoteAddress;
+    if (from === null) {
+      options.failed?.('proxy');
+      return sendRefusal(response, 'notNow');
+    }
+    const source = sourceOf(from);
     const wait = counter.wait(source);
     if (wait) return sendRefusal(response, 'tooMany', wait);
     const path = request.url ?? '';
@@ -222,11 +260,13 @@ export function createProgramDoor(options: ProgramDoorOptions): Server {
       body,
     ).catch(() => null);
     // An act that was handed on may be done, whatever became of the answer.
-    if (!answered)
+    if (!answered) {
+      options.failed?.('answer');
       return sendRefusal(
         response,
         PROGRAM_WRITES.has(programPart(path)) ? 'unknown' : 'notNow',
       );
+    }
     sendJson(
       response,
       answered.status,
@@ -234,23 +274,24 @@ export function createProgramDoor(options: ProgramDoorOptions): Server {
       answered.retryAfter ? { 'retry-after': answered.retryAfter } : {},
     );
   };
+  return (request, response) => {
+    answer(request, response).catch(() => {
+      // Neither the key nor the call is written anywhere, and nobody is told
+      // what went wrong here. A caller that went away is no fault of ours.
+      if (!request.destroyed || request.complete) options.failed?.('database');
+      if (response.headersSent) response.destroy();
+      else sendRefusal(response, 'notNow');
+    });
+  };
+}
+
+/** A server without a certificate, not listening: what the tests knock at. */
+export function createProgramDoor(options: ProgramDoorOptions): Server {
   const server = createServer(
-    {
-      headersTimeout: 5_000,
-      requestTimeout: 15_000,
-      maxHeaderSize: 8 * 1024,
-      keepAliveTimeout: 5_000,
-    },
-    (request, response) => {
-      answer(request, response).catch(() => {
-        // Neither the key nor the call is written anywhere, and nobody is told
-        // what went wrong here.
-        if (response.headersSent) response.destroy();
-        else sendRefusal(response, 'notNow');
-      });
-    },
+    DOOR_CONNECTIONS.times,
+    programDoorHandler(options),
   );
-  server.maxConnections = 200;
+  server.maxConnections = DOOR_CONNECTIONS.bounds.all;
   return server;
 }
 

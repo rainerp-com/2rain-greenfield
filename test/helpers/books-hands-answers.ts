@@ -140,6 +140,7 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   startNow: CLOCK,
   holdClock: CLOCK,
   giveWorkflow: CLOCK,
+  giveWorkflowRole: APP,
   answerFailed: CLOCK,
   nameStatementAccount: STATEMENT,
   bringInStatement: STATEMENT,

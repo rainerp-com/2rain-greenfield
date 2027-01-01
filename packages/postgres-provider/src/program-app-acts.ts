@@ -19,6 +19,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { programsHereOf, whereProgramsAre } from './programs-here.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -263,7 +264,7 @@ export function programAppEngines({
   const SIGN =
     'Then open Decisions, choose “Connect a provider account” and sign it with your passkey. Nothing new is read before that.';
 
-  return [
+  const all: readonly StepEngine[] = [
     engine('connectApp', {
       may: async (view, { company }) => (await rights(view, company)).owner,
       read: (view, { company }, given, { filled }) => {
@@ -544,7 +545,20 @@ export function programAppEngines({
       done: 'It is ended.',
     }),
   ];
+  // Where programs are closed nothing is given to an app, and the page says so.
+  // What takes away stays: an owner can always turn one off and end it.
+  const here = programsHereOf(pool);
+  return all.flatMap((one) =>
+    GIVES.has(one.kind) ? whereProgramsAre(here, [one]) : [one],
+  );
 }
+/** The acts by which an app comes to something. */
+const GIVES: ReadonlySet<string> = new Set<StepEngineKind>([
+  'connectApp',
+  'chooseAppRole',
+  'newAppKey',
+  'turnAppOn',
+]);
 /** What a new app starts with; the owner reads it, and may change or empty it. */
 const A_DAY = 1_000;
 const aDayWords = (most: number | null): string =>

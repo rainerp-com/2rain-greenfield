@@ -23,7 +23,10 @@ DO $$ DECLARE said text := pg_catalog.pg_get_functiondef('north_star_internal.pr
 -- acts that its role lets it ask for; whether one can be signed for at all the form of the owner says.
 CREATE FUNCTION platform.program_wishes_say(wished jsonb) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE c platform.connections := north_star_internal.program_asking(); live uuid; BEGIN
+DECLARE c platform.connections; live uuid; BEGIN
+  -- The word that shuts the programs of a company (0507) shuts this door of theirs as well.
+  IF NOT north_star_internal.code_open('programs') THEN RAISE EXCEPTION 'programs.closed' USING ERRCODE = '42501'; END IF;
+  c := north_star_internal.program_asking();
   SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(c.tenant_id,c.environment_id) FOR SHARE;
   IF EXISTS (SELECT FROM jsonb_array_elements(wished) x WHERE north_star_internal.program_act_line(c,live,x->>'act') IS NULL) THEN RETURN false; END IF;
   INSERT INTO platform.program_wishes AS w (tenant_id,environment_id,company_id,connection_id,wishes) VALUES (c.tenant_id,c.environment_id,c.company_id,c.connection_id,wished)
@@ -38,13 +41,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT 'workflow:'||d.workflow_id,north_star_internal.standing_program_called(p.tenant_id,p.environment_id,c,'workflow:'||d.workflow_id),ARRAY(SELECT jsonb_array_elements_text(d.grants->'proposes')),
       coalesce((SELECT w->'wishes' FROM drawn, north_star_internal.standing_rows(drawn.design,'workflows') w WHERE w->>'workflowId'=d.workflow_id),'[]')
     FROM platform.active_release_pointers p JOIN platform.workflow_definitions d USING (tenant_id,environment_id,release_id)
-   WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND jsonb_typeof(d.grants->'proposes')='array'
+   WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND jsonb_typeof(d.grants->'proposes')='array' AND north_star_internal.code_open('programs')
      AND north_star_internal.standing_is_owner(p.tenant_id,p.environment_id,north_star_internal.address_principal()) AND north_star_internal.schedule_member(c)
   UNION ALL
   SELECT 'app:'||k.connection_id::text,north_star_internal.standing_name_beside(x.name),ARRAY(SELECT o->>'operationId' FROM jsonb_array_elements(north_star_internal.workflow_release_projection(p.tenant_id,p.environment_id,p.release_id,'operation-catalog')->'operations') o
         WHERE o->>'lifecycle'='active' AND north_star_internal.program_act_line(k,p.release_id,o->>'operationId') IS NOT NULL),coalesce((SELECT w.wishes FROM platform.program_wishes w WHERE w.connection_id=k.connection_id),'[]')
     FROM platform.active_release_pointers p JOIN platform.connections k USING (tenant_id,environment_id) JOIN platform.connection_programs x USING (connection_id)
-   WHERE (p.tenant_id,p.environment_id,k.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AND k.status='active'
+   WHERE (p.tenant_id,p.environment_id,k.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AND k.status='active' AND north_star_internal.code_open('programs')
      AND north_star_internal.standing_is_owner(p.tenant_id,p.environment_id,north_star_internal.address_principal()) AND north_star_internal.schedule_member(c)
 $$;
 

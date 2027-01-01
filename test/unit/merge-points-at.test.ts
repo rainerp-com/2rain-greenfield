@@ -136,6 +136,8 @@ const HISTORY: Answers = {
     words('row_makes'),
   'that a rule was looked at before anybody agreed to it, word for word as it was then':
     words('row_rule_looks'),
+  'the yes a person gave to a list of older papers, kept word for word; it ends within a day':
+    words('open_item_adopt_yeses'),
   'the locks one posting took, read only inside its own transaction': words(
     `
     ledger_entry_plans`,
@@ -370,7 +372,7 @@ const NO_RECORD = [
     workflow_body_blobs workflow_deferred_starts workflow_definitions
     workflow_effect_outbox workflow_event_occurrences
     workflow_event_sources workflow_event_waits workflow_journal
-    workflow_owners workflow_pending_approvals
+    workflow_owners workflow_roles workflow_pending_approvals
     workflow_receipt_scan_positions
     workflow_record_dispositions workflow_record_start_skips
     workflow_retry_decisions workflow_runs workflow_timers
@@ -523,6 +525,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'firstPages',
       'ownPages',
       'menuCounts',
+      'ownMenu',
       'formulaRules',
       'hashAlgorithm',
       'impactAnalyses',
