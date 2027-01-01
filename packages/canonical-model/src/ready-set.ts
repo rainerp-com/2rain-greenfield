@@ -56,7 +56,10 @@ export const setActLabel = (act: string): string =>
 /** The acts a set may hold, in the order of the catalogue. */
 export const actsForSets = (): readonly SetActKind[] =>
   Object.values(STEP_CATALOG).flatMap(({ kind, inSet }) =>
-    (inSet && buttonEntry(kind)) || actOnList(kind) ? [kind as SetActKind] : [],
+    // A list read from the records is closed to the ordinary set builder.
+    (inSet && !inSet.reviewedList && buttonEntry(kind)) || actOnList(kind)
+      ? [kind as SetActKind]
+      : [],
   );
 
 /** A page of "Records from a file" of this design that a step brings a list by. */
@@ -152,6 +155,25 @@ export function readySetProblem(set: ReadySet, design: unknown): string | null {
   if (new Set(set.steps.map(({ stepId }) => stepId)).size !== set.steps.length)
     return 'Two of its steps have the same ID.';
   for (const step of set.steps) {
+    const review = inSetOf(step.act)?.reviewedList;
+    if (review) {
+      if (
+        step.when ||
+        step.each ||
+        step.answers.some((one) => {
+          const question = one.answer ? questions.get(one.answer) : null;
+          return !question || question.type === 'rows' || !question.required;
+        }) ||
+        new Set(step.answers.map((one) => one.answer)).size !==
+          step.answers.length ||
+        set.steps.some((other) => other !== step && other.act === step.act)
+      )
+        return `“${step.label}” must be read once and answered by the person who agrees.`;
+      const prior = set.steps
+        .slice(0, set.steps.indexOf(step))
+        .find((one) => review.before.some((kind) => kind === one.act));
+      if (prior) return `“${step.label}” has to come before “${prior.label}”.`;
+    }
     const problem = actOnList(step.act)
       ? listStepProblem(step, questions)
       : stepProblem(step, questions);

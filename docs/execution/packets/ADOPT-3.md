@@ -1,0 +1,28 @@
+# ADOPT-3 — Older papers in Start the books
+
+**For the owner.** In the demo a yard that billed 123.45 before it began its books can read that invoice alongside the first day and the accounts it is about to add.
+Its customer will owe the same 123.45 in the books. A paid invoice with nothing open leaves the yard free to start.
+If another paper turns up after review, read the set again. A debt already entered in balances must be resolved first.
+**The worst mistake would be counting a debt twice.** The list goes before any balances. A person must answer separately about sales tax and repeated debt.
+A sales tax line still stops here for the accountant. No tax treatment is decided.
+**The ordinary sign-in stays closed** and the starter offered there stays as it was.
+
+Status: IN PROGRESS
+CI tier: pull request
+Base: BATCH-310 at 136c15ee88. Critical review for money and rights.
+
+## RULE ZERO
+
+A ready-made set can ask an existing act to read its list from the records after earlier steps are rehearsed. The order, which later steps depend on this list, and the right for the act belong to its declaration. The runner names no particular act, paper or starter. The trial starter is ordinary set data. The closed act is absent from the ordinary set builder and the live sign-in.
+
+## What holds the yes
+
+Rehearsal undoes the first day and accounts together. Reading the list makes no paper approval. The set holds the review and a mark of the paper groups, amounts, revisions, day and accounts by their real codes and names. The account IDs on a rehearsal die with it. The review keeps no party names. It requires whole access to the contributing kinds, and asks again on every visit.
+
+After the set is agreed, the list is recomputed. Only the same list can obtain the existing one-day approval. Its receipt, the receipts of intermediate groups and the final receipt have distinct keys. Only the last counts as the completed step. A changed or incomplete list stops the set. Papers already entered stay in the books. A separate right or posting route is never created.
+
+## Checks
+
+- The ready-set unit covers the starter, a renamed set, mandatory order and separate answers.
+- The PostgreSQL proof covers the local form, rehearsal, repeated yes, changed list, paid invoice, tax and repeated debt.
+- The two ADOPT-3 controls move balances first or accept the same debt twice. Results and independent read are pending.

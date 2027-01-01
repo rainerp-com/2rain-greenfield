@@ -27,6 +27,10 @@ import {
   type ReadySet,
 } from '../../packages/canonical-model/src/ready-set.js';
 import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
+import {
+  START_THE_BOOKS,
+  START_WITH_OLDER_PAPERS,
+} from '../../packages/domain/src/starters/start-the-books.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { readySetKind } from '../../packages/customization/src/change-kinds/index.js';
 import {
@@ -253,6 +257,44 @@ test('a set is saved, changed and taken off, and nothing else of the design move
   );
   assert.match(readySetSentences(changed, off).join(' '), /is taken off/u);
   assert.deepEqual(readySetSentences(saved, saved), []);
+});
+
+test('a set reads its older papers before balances and asks the person both questions', () => {
+  const set = readySetsOf({ readySets: [START_WITH_OLDER_PAPERS] })[0]!;
+  assert.equal(readySetProblem(set, base), null);
+  assert.ok(START_THE_BOOKS.offered.unless);
+  assert.ok(!actsForSets().includes('bringOlderPapersIn'));
+  const older = set.steps.find((one) => one.act === 'bringOlderPapersIn')!;
+  const rest = set.steps.filter((one) => one !== older);
+  const renamed = {
+    ...set,
+    label: 'Open the old yard',
+    steps: set.steps.map((one) =>
+      one === older ? { ...older, label: 'What is still owed' } : one,
+    ),
+  };
+  assert.equal(readySetProblem(renamed, base), null);
+  const before = (steps: ReadySet['steps']) =>
+    readySetProblem({ ...set, steps }, base);
+  for (const act of ['carryIn', 'openBooks', 'oldBooks']) {
+    const first = rest.find((one) => one.act === act)!;
+    assert.match(
+      before([first, older]) ?? '',
+      /has to come before/u,
+      'a later balance went ahead of the papers',
+    );
+  }
+  const [tax, same] = older.answers;
+  for (const step of [
+    { ...older, when: 'olderTax' },
+    { ...older, answers: [{ ask: 'tax', says: 'no' }, same!] },
+    { ...older, answers: [tax!, { ask: 'same', answer: 'olderTax' }] },
+  ])
+    assert.match(before([step]) ?? '', /answered by the person/u);
+  assert.match(
+    before([older, { ...older, stepId: 'again' }]) ?? '',
+    /read once/u,
+  );
 });
 
 test('what a set may not be is refused in words', () => {

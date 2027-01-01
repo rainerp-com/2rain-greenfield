@@ -1,0 +1,153 @@
+/** ADOPT-3. The starter renamed at a yard in a local demo. */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { START_WITH_OLDER_PAPERS } from '../../packages/domain/src/starters/start-the-books.js';
+import { withOlderPapersAct } from '../helpers/older-papers-act.js';
+import { INVOICE, PAYMENT, START } from '../helpers/older-papers-world.js';
+import { readySetPages, type SetPage } from '../helpers/ready-set-world.js';
+
+const own = {
+  ...START_WITH_OLDER_PAPERS,
+  label: 'Open the quay',
+  setId: 'northstar.app:ready_set.custom_open_the_quay',
+};
+const answers = {
+  day: START,
+  place: 'other',
+  olderTax: 'no',
+  sameDebt: 'no',
+  'accounts.0.code': '1100',
+  'accounts.0.kind': 'receivable',
+  'accounts.0.name': 'Customers',
+  'accounts.1.code': '3900',
+  'accounts.1.kind': 'opening_balance',
+  'accounts.1.name': 'Opening balances',
+};
+
+test(
+  'a company reads its older papers in the set that begins its books',
+  { timeout: 600_000 },
+  async (t) => {
+    await withOlderPapersAct(
+      'adopt-set',
+      async (w) => {
+        const party = await w.supplier('Barge yard');
+        const pages = readySetPages(w.app.baseUrl);
+        const setFor = (at: string) => pages.at(own.setId, at);
+        const yeses = async (at: string) =>
+          (
+            await w.one<{ n: number }>(
+              'SELECT count(*)::int AS n FROM platform.open_item_adopt_yeses WHERE company_id=$1',
+              [at],
+            )
+          ).n;
+        const review = async (
+          at: string,
+          more: Readonly<Record<string, string>> = {},
+        ) => {
+          const set = setFor(at);
+          const page = await set.open();
+          assert.equal(page.status, 200, page.text.slice(0, 1000));
+          return set.save(page, { ...answers, ...more }, 'review');
+        };
+        const finish = async (at: string, seen: SetPage) => {
+          const set = setFor(at);
+          let page = await set.yes(seen);
+          for (let i = 0; i < 8 && page.html.includes('value="goOn"'); i++)
+            page = await set.press(page.form('goOn'));
+          assert.match(
+            page.text,
+            /All of it is done/u,
+            page.text.slice(0, 2000),
+          );
+        };
+        await t.test(
+          'a day and accounts rehearsed with an older paper leave no consent or entry until the yes',
+          async () => {
+            const at = await w.company('QUAY');
+            await w.paper(at, INVOICE, party, '123.45');
+            const seen = await review(at);
+            assert.equal(seen.status, 200, seen.text.slice(0, 1800));
+            assert.match(
+              seen.text,
+              /123\.45/u,
+              'the paper was missing from the review',
+            );
+            assert.equal(
+              await yeses(at),
+              0,
+              'the adoption was agreed before the person said yes',
+            );
+            assert.equal(await w.entriesOf(at), 0);
+            await finish(at, seen);
+            assert.equal(await yeses(at), 1);
+            await w.stands(at, 12345, 'the opening owes what the paper says');
+            await setFor(at).yes(seen);
+            assert.equal(await yeses(at), 1);
+            await w.stands(at, 12345, 'a repeated yes added a second opening');
+          },
+        );
+        await t.test(
+          'a changed list needs another review before the first day is put there',
+          async () => {
+            const at = await w.company('PIER');
+            await w.paper(at, INVOICE, party, '70');
+            const seen = await review(at);
+            assert.equal(seen.status, 200, seen.text.slice(0, 1500));
+            await w.paper(at, INVOICE, party, '8');
+            const refused = await setFor(at).yes(seen);
+            assert.doesNotMatch(refused.text, /All of it is done/u);
+            assert.equal(
+              await yeses(at),
+              0,
+              'a different paper received the old yes',
+            );
+            assert.equal(await w.entriesOf(at), 0);
+            await finish(at, await review(at));
+            await w.stands(at, 7800, 'the new yes is held to both papers');
+          },
+        );
+        await t.test(
+          'a paid invoice leaves the set free to begin the books without an adoption',
+          async () => {
+            const at = await w.company('LEDGE');
+            const bill = await w.paper(at, INVOICE, party, '45');
+            const paid = await w.paper(at, PAYMENT, party, '45');
+            await w.use([PAYMENT, paid], [bill, '45']);
+            const seen = await review(at);
+            assert.equal(seen.status, 200, seen.text.slice(0, 1500));
+            await finish(at, seen);
+            assert.equal(await yeses(at), 0);
+            assert.equal(await w.entriesOf(at), 0);
+          },
+        );
+        await t.test(
+          'tax in a line and an amount entered twice both stop the set',
+          async () => {
+            const at = await w.company('BOAT');
+            await w.paper(at, INVOICE, party, '92');
+            for (const key of ['olderTax', 'sameDebt']) {
+              const seen = await review(at, { [key]: 'yes' });
+              assert.equal(
+                seen.status,
+                422,
+                'the set accepted a tax line or repeated debt',
+              );
+              assert.match(
+                seen.text,
+                key === 'sameDebt'
+                  ? /debt would stand in the books twice/u
+                  : /Ask your accountant first/u,
+              );
+              assert.doesNotMatch(seen.html, /Yes, do all of this/u);
+            }
+            assert.equal(await yeses(at), 0);
+            assert.equal(await w.entriesOf(at), 0);
+          },
+        );
+      },
+      [{ kind: 'declareReadySet', show: true, set: own }],
+    );
+  },
+);

@@ -536,6 +536,28 @@ export interface StepHeldAgainst {
 }
 export interface StepEngine {
   readonly kind: string;
+  /** A list the act itself reads after the earlier steps of a set.
+   * Review has no request key and cannot write. Only the last receipt
+   * counts as completion, even when a list takes several presses. */
+  readonly reviewedList?: {
+    may(view: RequestRuntimeView, company: string): Promise<boolean>;
+    read(
+      view: RequestRuntimeView,
+      company: string,
+      answers: StepAnswers,
+      requestKey?: string,
+    ): Promise<
+      | StepRefused
+      | StepNothing
+      | {
+          readonly kind: 'review';
+          readonly digest: string;
+          readonly parts: readonly StepPart[];
+          readonly coming: readonly StepComing[];
+          readonly run?: () => Promise<'more' | 'done' | StepRefused>;
+        }
+    >;
+  };
   /** STANDING-YES-1A: what this very thing asks beside the asks of the entry: an
    * act that stands behind a row asks of whoever does it what its own button
    * asks. Empty for who may not be told of the thing. */

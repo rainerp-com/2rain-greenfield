@@ -54,6 +54,7 @@ import {
 } from '../../canonical-model/src/file-import.js';
 import {
   buttonEntry,
+  catalogueActId,
   STEP_CATALOG,
   stepEffects,
   type StepAsk,
@@ -531,7 +532,8 @@ export function createReadySetGateway(options: {
         });
     };
     for (const kind of kinds) {
-      const asksFor = buttonEntry(kind)?.button.asksFor;
+      const reviewed = buttonEntry(kind)?.inSet?.reviewedList;
+      const asksFor = reviewed?.asksFor ?? buttonEntry(kind)?.button.asksFor;
       names.set(kind, nameOf(kind));
       press(
         kind,
@@ -542,6 +544,9 @@ export function createReadySetGateway(options: {
             effect.capability.targetId === asksFor,
         ),
       );
+      const first = found.get(kind);
+      if (first && reviewed)
+        found.set(kind, { ...first, operation: catalogueActId(kind) });
     }
     const pages = fileImportDeclarations(design);
     for (const { entityId, page, act } of lists) {
@@ -683,9 +688,11 @@ export function createReadySetGateway(options: {
       if (
         found.has(kind) &&
         !lacking.includes(kind) &&
-        !(await engines
+        (!(await engines
           .of(kind)
-          ?.may(view, thing(company), withCompany(kind, company, {})))
+          ?.may(view, thing(company), withCompany(kind, company, {}))) ||
+          (buttonEntry(kind)?.inSet?.reviewedList &&
+            !(await engines.of(kind)?.reviewedList?.may(view, company))))
       )
         lacking.push(kind);
     // The same of each page of a list, as the page itself asks: the books want
@@ -930,6 +937,25 @@ export function createReadySetGateway(options: {
     }
     return did;
   };
+  const reviewList = async (
+    view: RequestRuntimeView,
+    company: string,
+    step: Pick<Wanted, 'key' | 'act' | 'answers'>,
+    requestKey?: string,
+  ) => {
+    const list = engines.of(step.act as StepEngineKind)?.reviewedList;
+    if (!list) throw new Stopped(step.key, 'This list cannot be read here.');
+    const seen = await list.read(view, company, step.answers, requestKey);
+    if (seen.kind === 'refused')
+      throw new Stopped(
+        step.key,
+        seen.sentence ??
+          buttonEntry(step.act)!.button.refusals[seen.reason] ??
+          'This list cannot be read here.',
+      );
+    return seen;
+  };
+
   const actRead = (
     view: RequestRuntimeView,
     company: string,
@@ -1113,6 +1139,26 @@ export function createReadySetGateway(options: {
             const posts =
               list !== undefined || buttonEntry(way.act)?.onlyByYes === 'posts';
             try {
+              if (buttonEntry(way.act)?.inSet?.reviewedList) {
+                // What the earlier steps put here is in this transaction.
+                // No receipt or consent is made as part of rehearsal.
+                const seen = await withConfirmedStepRequest(
+                  view,
+                  randomUUID(),
+                  (child) => reviewList(child, company, way),
+                );
+                if (seen.kind === 'nothing') {
+                  other.set(step.key, 'pass');
+                  refusals.set(step.key, seen.says);
+                } else {
+                  said.set(step.key, {
+                    digest: seen.digest,
+                    parts: seen.parts,
+                  });
+                  if (coming) coming = [...coming, ...seen.coming];
+                }
+                break;
+              }
               said.set(
                 step.key,
                 posts
@@ -1124,10 +1170,12 @@ export function createReadySetGateway(options: {
               if (!(error instanceof Stopped)) throw error;
               if (!refusals.has(step.key))
                 refusals.set(step.key, error.sentence);
-              const next = other.has(step.key)
-                ? await thereAlready(view, company, step, refusals)
-                : (otherwise(step) ??
-                  (await thereAlready(view, company, step, refusals)));
+              const next = buttonEntry(way.act)?.inSet?.reviewedList
+                ? null
+                : other.has(step.key)
+                  ? await thereAlready(view, company, step, refusals)
+                  : (otherwise(step) ??
+                    (await thereAlready(view, company, step, refusals)));
               if (next) other.set(step.key, next);
               else stopped = step.key;
               again = next !== null && posts;
@@ -1521,6 +1569,14 @@ export function createReadySetGateway(options: {
     const problems = [
       ...(held ? [held] : []),
       ...missingAnswers(set, answers),
+      ...all
+        .filter(
+          ({ key, act }) =>
+            left.has(key) && buttonEntry(act)?.inSet?.reviewedList,
+        )
+        .map(
+          ({ label }) => `“${label}” must be checked before this can go on.`,
+        ),
       ...typedForNothing(set, answers),
       ...(all.length > READY_SET_STEPS
         ? [
@@ -1948,6 +2004,24 @@ export function createReadySetGateway(options: {
           const enter = () =>
             go(view, at, found.needs, 'step', { key: step.key });
           let left: readonly string[] = [];
+          // Even where nothing was waiting at the yes, a record could
+          // have arrived before the step that depends on the list.
+          if (run.state === 'agreed') {
+            for (const one of found.set.steps) {
+              const list = buttonEntry(one.act)?.inSet?.reviewedList;
+              if (!list?.before.some((kind) => kind === step.act)) continue;
+              const pending = await reviewList(view, at.company, {
+                key: step.key,
+                act: one.act as SetActKind,
+                answers: {},
+              });
+              if (pending.kind !== 'nothing')
+                throw new Stopped(
+                  step.key,
+                  `“${one.label}” changed. Review the set again.`,
+                );
+            }
+          }
           if (step.list) {
             const came = await listDone(
               view,
@@ -1960,6 +2034,46 @@ export function createReadySetGateway(options: {
             if (came.kind === 'going') return { ...shownOf(found), stop: null };
             if (came.kind === 'stopped') throw new Stopped(step.key, came.why);
             ({ left } = came);
+          } else if (buttonEntry(step.act)?.inSet?.reviewedList) {
+            const result = await commitConfirmedSteps(
+              pool,
+              trustedContextForRequestRuntimeView(view),
+              randomUUID(),
+              async () => {
+                await enter();
+                return withConfirmedStepRequest(
+                  view,
+                  randomUUID(),
+                  async (child) => {
+                    const seen = await reviewList(
+                      child,
+                      at.company,
+                      step,
+                      step.request,
+                    );
+                    if (
+                      seen.kind !== 'review' ||
+                      seen.digest !== step.digest ||
+                      !seen.run
+                    )
+                      throw new Stopped(
+                        step.key,
+                        'The day, records, amounts or accounts have changed. Review the set again.',
+                      );
+                    const did = await seen.run();
+                    if (typeof did !== 'string')
+                      throw new Stopped(
+                        step.key,
+                        did.sentence ??
+                          buttonEntry(step.act)!.button.refusals[did.reason] ??
+                          'This list cannot go on.',
+                      );
+                    return did;
+                  },
+                );
+              },
+            );
+            if (result === 'more') continue;
           } else
             await commitConfirmedSteps(
               pool,

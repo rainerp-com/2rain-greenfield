@@ -15,6 +15,7 @@ const PLACES = {
   'CA-SK': 'Saskatchewan',
   other: 'Another country: I type my own accounts',
 } as const;
+
 /** The kinds of account the ledger knows, in the words of its lists. */
 const KINDS = {
   cash: 'Cash and bank',
@@ -170,5 +171,43 @@ export const START_THE_BOOKS = {
       lists: true,
       answers: [],
     },
+  ],
+} as const;
+
+/** ADOPT-3. Kept separate while the ordinary sign-in remains closed to
+ * this act. The answers belong to the person who reads the set. */
+export const START_WITH_OLDER_PAPERS = {
+  ...START_THE_BOOKS,
+  offered: {
+    noneIn: START_THE_BOOKS.offered.noneIn,
+    says: START_THE_BOOKS.offered.says,
+  },
+  questions: [
+    ...START_THE_BOOKS.questions,
+    {
+      questionId: 'olderTax',
+      label: 'Was sales tax typed as an ordinary line on an older paper?',
+      type: 'yesNo',
+      required: true,
+    },
+    {
+      questionId: 'sameDebt',
+      label: 'Is a debt on an older paper also in the balances you entered?',
+      type: 'yesNo',
+      required: true,
+    },
+  ],
+  steps: [
+    ...START_THE_BOOKS.steps.slice(0, 3),
+    {
+      stepId: 'older',
+      label: 'Papers issued before the books began',
+      act: 'bringOlderPapersIn',
+      answers: [
+        { ask: 'tax', answer: 'olderTax' },
+        { ask: 'same', answer: 'sameDebt' },
+      ],
+    },
+    ...START_THE_BOOKS.steps.slice(3),
   ],
 } as const;

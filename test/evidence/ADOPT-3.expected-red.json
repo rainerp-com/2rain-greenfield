@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "packet": "ADOPT-3",
+  "entries": [
+    {
+      "name": "adopt-balances-before-papers",
+      "claim": "Older papers must be reviewed before the balances that depend on them.",
+      "file": "packages/canonical-model/src/ready-set.ts",
+      "original": "if (prior) return `“${step.label}” has to come before “${prior.label}”.`;",
+      "replacement": "if (prior && !review) return `“${step.label}” has to come before “${prior.label}”.`;",
+      "test": { "files": ["test/unit/declare-ready-set-customize.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/declare-ready-set-customize.test.ts",
+          "name": "a set reads its older papers before balances and asks the person both questions",
+          "expected": "a later balance went ahead of the papers"
+        }
+      ]
+    },
+    {
+      "name": "adopt-same-debt-in-the-set",
+      "claim": "The yes must stop when a debt on a paper is included in balances too.",
+      "file": "packages/postgres-provider/src/older-papers-step.ts",
+      "original": "if (answers.same !== 'no') return refused('same');",
+      "replacement": "if (answers.same === undefined) return refused('same');",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "tax in a line and an amount entered twice both stop the set",
+          "expected": "the set accepted a tax line or repeated debt"
+        }
+      ]
+    }
+  ]
+}

@@ -29,6 +29,7 @@ import {
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
+import { booksAccounts } from './books-told.js';
 import { ledgerOwnerType } from './ledger-owner-type.js';
 import { uuidV5 } from './linked-step-runner.js';
 import {
@@ -39,6 +40,7 @@ import {
   olderPapers,
   olderPaperWords,
   olderRights,
+  readPapers,
   stillSeen,
   type Direction,
   type OlderAccount,
@@ -382,8 +384,9 @@ export function olderPapersEngine(options: {
     requestKey: string,
     yes: string,
     groups: readonly number[],
+    finalKey?: string,
   ) => {
-    const key = uuidV5(requestKey, `papers ${groups.join(',')}`);
+    const key = finalKey ?? uuidV5(requestKey, `papers ${groups.join(',')}`);
     return pressed(
       view,
       company,
@@ -579,8 +582,174 @@ export function olderPapersEngine(options: {
     };
   };
 
+  // A review may outlive this request. Do not keep names of other
+  // records in it, or let somebody with a smaller view read it later.
+  const rightsInSet = async (view: RequestRuntimeView, company: string) => {
+    const rights = approvalPool ? await rightsOf(view, company) : null;
+    return rights &&
+      rights.mayRead.size === rights.labels.size &&
+      [...rights.mayRead.values()].every((own) => !own.length)
+      ? { ...rights, who: false }
+      : null;
+  };
+  const reviewedList: NonNullable<StepEngine['reviewedList']> = {
+    may: async (view, company) => (await rightsInSet(view, company)) !== null,
+    async read(view, company, answers, requestKey) {
+      const rights = await rightsInSet(view, company);
+      if (!rights) return refused('notAllowed');
+      // Always read afresh. A single press can put the day, accounts and
+      // several batches of papers here, each in its own transaction.
+      const plan = await readPapers(pool, view, company, rights.mayRead);
+      if (plan.problem) return refused('refused', plan.problem);
+      if (plan.unseen) return refused('notAllowed');
+      const wrong = apart(plan.ties);
+      if (wrong.length) return refused('changed', differs(wrong));
+      if (!plan.papers.length)
+        return {
+          kind: 'nothing',
+          says:
+            nothingWords(plan.nothing) ||
+            'No older paper is waiting to come into the books.',
+        };
+      const stays = plan.papers.find((one) => one.stays !== null);
+      if (stays)
+        return refused('refused', `${stays.number} ${stays.stays!}`.trim());
+      if (answers.tax !== 'no') return refused('tax');
+      if (answers.same !== 'no') return refused('same');
+      if (plan.beside.length) return typedSince(plan.beside);
+      const { groups, more } = within(plan.groups);
+      if (!groups.length || more)
+        return refused(
+          'refused',
+          'There are too many papers for one yes. Bring older papers in separately before entering balances.',
+        );
+      const input = agreedPapers(company, plan, groups);
+      const approvalKey = requestKey
+        ? uuidV5(requestKey, 'agreement to the list')
+        : undefined;
+      const kept = approvalKey ? await keptUnder(view, approvalKey) : null;
+      if (kept && !applies(kept, view, company)) return refused('changed');
+      const agreed = kept?.input ?? input;
+      const inAlready = new Set(kept?.in ?? []);
+      const pending = agreed.arguments.groups.flatMap((group, index) =>
+        inAlready.has(index + 1) ? [] : [{ number: index + 1, group }],
+      );
+      if (kept) {
+        if (kept.beside.length) return typedSince(kept.beside);
+        if (input.arguments.booksStart !== agreed.arguments.booksStart)
+          return refused(
+            'changed',
+            'The first day changed. Review the set again.',
+          );
+        if (
+          paperMark(pending.map((one) => one.group)) !==
+          paperMark(input.arguments.groups)
+        )
+          return refused(
+            'changed',
+            'The papers or the amounts still open have changed. Review the set again.',
+          );
+        if (
+          !input.arguments.accounts.every((one) =>
+            agreed.arguments.accounts.some(
+              (before) => paperMark(before) === paperMark(one),
+            ),
+          )
+        )
+          return refused(
+            'changed',
+            'An account changed. Review the set again.',
+          );
+      }
+      // During rehearsal accounts made by the set have temporary IDs.
+      // Their actual codes, names and use must be the ones read then.
+      const named = new Map<string, { code: string; label: string }>();
+      for (const currency of new Set(
+        agreed.arguments.accounts.map((one) => one.currency),
+      )) {
+        const accounts = await booksAccounts(pool)(view, company, currency);
+        if (!accounts)
+          return refused(
+            'refused',
+            'The accounts of the papers could not be read.',
+          );
+        for (const { accountId, code, label } of accounts)
+          named.set(accountId, { code, label });
+      }
+      const accounts = agreed.arguments.accounts.map((one) => ({
+        ...one,
+        control: named.get(one.control),
+        against: named.get(one.against),
+      }));
+      if (accounts.some((one) => !one.control || !one.against))
+        return refused(
+          'changed',
+          'An account of the papers is missing. Check the accounts again.',
+        );
+      const digest = paperMark({
+        ...agreed,
+        arguments: { ...agreed.arguments, accounts },
+      });
+      const parts = await partsOf(
+        pool,
+        queryGateway,
+        view,
+        company,
+        plan,
+        groups,
+        more,
+        rights,
+      );
+      const coming = groups.flat().map((one) => ({
+        accountKind: one.direction,
+        currency: one.currency,
+        amount: debit(one, one.left),
+      }));
+      if (!requestKey || !approvalKey)
+        return { kind: 'review', digest, parts, coming };
+      return {
+        kind: 'review',
+        digest,
+        parts,
+        coming,
+        async run() {
+          try {
+            // Only the last batch gives the step itself its receipt. Every
+            // earlier receipt is distinct and safe to look up on resuming.
+            if (!kept)
+              return (await agree(view, company, approvalKey, input)) ?? 'more';
+            const next: number[] = [];
+            let count = 0;
+            for (const { number, group } of pending) {
+              if (count && count + group.length > AT_ONCE) break;
+              next.push(number);
+              count += group.length;
+            }
+            const final = next.length === pending.length;
+            await enter(
+              view,
+              company,
+              requestKey,
+              kept.yes,
+              next,
+              final ? requestKey : undefined,
+            );
+            const apartNow = apart(await tiesNow(view, company));
+            if (apartNow.length) return refused('changed', differs(apartNow));
+            return final ? 'done' : 'more';
+          } catch (error) {
+            if (uncertainFailure(error)) throw error;
+            const why = wholeRefusal(error);
+            if (!why) throw error;
+            return why;
+          }
+        },
+      };
+    },
+  };
   return Object.freeze({
     kind: KIND,
+    reviewedList,
     may: async (view, { company }) =>
       approvalPool !== undefined &&
       company !== null &&
@@ -665,32 +834,7 @@ export function olderPapersEngine(options: {
       if (answers.tax === 'yes') return refused('tax');
       if (plan.beside.length && answers.same !== 'no')
         return answers.same === 'yes' ? refused('same') : asking;
-      const input: Agreed = {
-        recordId: company,
-        expectedRevision: plan.revision,
-        arguments: {
-          booksStart: plan.start!,
-          accounts: accountsOf(plan, groups).map(
-            ({ direction, currency, control, against, rate, home }) => ({
-              direction,
-              currency,
-              control,
-              against,
-              rate,
-              home,
-            }),
-          ),
-          groups: groups.map((group) =>
-            group.map(({ entity, record, revision, total, left }) => ({
-              entity,
-              record,
-              revision,
-              total,
-              left,
-            })),
-          ),
-        },
-      };
+      const input = agreedPapers(company, plan, groups);
       return reviewOf(input, parts, async (yes) => {
         if (!yes.stillAgreed(input) || yes.carry) return refused('changed');
         try {
@@ -716,6 +860,37 @@ export function olderPapersEngine(options: {
 }
 
 /** Read again by whoever gave this yes and came back to the same form. */
+const paperMark = (of: unknown) => canonicalizeAndHash({ of }).contentHash;
+const agreedPapers = (
+  company: string,
+  plan: OlderPapers,
+  groups: OlderPapers['groups'],
+): Agreed => ({
+  recordId: company,
+  expectedRevision: plan.revision,
+  arguments: {
+    booksStart: plan.start!,
+    accounts: accountsOf(plan, groups).map(
+      ({ direction, currency, control, against, rate, home }) => ({
+        direction,
+        currency,
+        control,
+        against,
+        rate,
+        home,
+      }),
+    ),
+    groups: groups.map((group) =>
+      group.map(({ entity, record, revision, total, left }) => ({
+        entity,
+        record,
+        revision,
+        total,
+        left,
+      })),
+    ),
+  },
+});
 const agreedAlready = (kept: Kept): readonly StepPart[] => {
   const { groups } = kept.input.arguments;
   const all = groups.reduce((sum, group) => sum + group.length, 0);
