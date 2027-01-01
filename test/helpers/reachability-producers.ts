@@ -583,6 +583,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-left-out-stays.test.ts',
     'test/unit/standing-yes-reads.test.ts',
     'test/unit/config-reader.test.ts',
+    'test/unit/next-step.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
