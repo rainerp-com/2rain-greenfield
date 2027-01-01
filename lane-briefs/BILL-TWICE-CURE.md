@@ -8,3 +8,6 @@
 3. The shoulds: on a bill before its goods say the way on that was pressed (enter the payment alone, take the goods in, issue, use the payment); on a paid bill "take the payment off first, then make it void".
 4. Controls for M1, for the credit that is counted, and for the old bill that comes in by a list. The two unit tests that change are named in the record with why.
 5. 500 lines took 0.97 s at Issue and 2.6 s on the page: see whether one statement for all lines does it; if it is more than an hour, leave it and say so.
+
+## Added 1 January 00:14Z, part of M3
+Going on in spite of older bills outside the books: the notice before the yes names those bills (or says that there are some, to a person who may not see them), and **the record shows afterwards that this person went on in spite of it**, with the day and the bills. Use the history that records have; a test reads it back.

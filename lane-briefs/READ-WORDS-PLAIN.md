@@ -6,3 +6,6 @@ You read `packet/WORDS-PLAIN` at 8f7ef28ede (from cdc865f746), record `WORDS-PLA
 2. **The words.** Press ten refusals of your own choice at pages, a list, the assistant, an outside program and a file: true, for the right cause, with help that works, and nothing told that this person may not see. Above all the sentence about goods that wait for the books.
 3. `carriedRefusal`: does any text from the database (a name, a value, a table) reach a person through it? Does somebody who decides by the OLD code (a retry, a test of a code, another layer) now decide otherwise?
 4. Three functions changed in place: only the named phrase? The closed list of 411 codes: does it shrink only?
+
+## Added 1 January 00:14Z
+The desk says yes to refusing to archive a record while somebody is clocked in on it, **if** the refusal names who it is, or only says "somebody" to a person who may not see that, and says what to do. Read exactly this, for both kinds of person; if it does not, that is a must.
