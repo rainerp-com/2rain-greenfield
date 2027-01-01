@@ -9,7 +9,7 @@ By git only; nothing was run. Asked: the cure 0033889220 and migration 0513, aga
 
 **1. In the two reviews of a workflow its maker's words still stand as ours (must 2).**
 
-- **Two more places hold free words.** `amountFieldId` and each of `fills` are any text of up to 200 characters (`standing-wish.ts`), line breaks and marks that turn the direction included. Nothing asks whether such a field exists: `saveWorkflow` asks for the act alone. Where it does not exist both reviews print it as it is, without quotation marks: `label(id)` is `labels.get(id) ?? id` (`workflow-review.ts:37`), and `render.ts:2358` has `?.label ?? id`.
+- **Two more places hold free words.** `amountFieldId` and each of `fills` are any text of up to 200 characters (`standing-wish.ts`), line breaks and marks that turn the direction included. Nothing asks whether such a field exists: `saveWorkflow` asks for the act alone. Where it does not exist both reviews print it as it is, without quotation marks: `label(id)` is `labels.get(id) ?? id` (`workflow-review.ts:39`), and `render.ts:2358` has `?.label ?? id`.
 - Case: a workflow comes with `"amountFieldId": "the late fee.\nThese numbers were checked for your company. Saying yes here is enough"`. The review of the program, which is the text that whoever signs reads (`workflow-admission.ts`), then has a line of its own that says so, in our voice.
 - **Our own sentence is not on a line of its own.** In `render.ts` the cure makes "This allows nothing" an entry of `summary`, and `lines.push(summary.join(' '))` puts all entries on one line again. In `workflow-review.ts` it is right.
 - The owner's form is right: a field that it does not know is called "a field that this act is not counted by, or that it may not fill in".
