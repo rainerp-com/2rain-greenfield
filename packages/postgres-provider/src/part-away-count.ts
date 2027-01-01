@@ -281,8 +281,9 @@ export async function partReadProblem(
   scope: TrustedRequestContext,
   live: unknown,
   change: CustomizationPatch,
+  design: unknown = live,
 ): Promise<string | null> {
-  const words = boxWords(live);
+  const words = boxWords(design);
   const types = new Set(
     rows(live, 'entities').map(({ entityId }) => String(entityId)),
   );
@@ -293,7 +294,7 @@ export async function partReadProblem(
     if (member.kind !== 'declareEnginePart' || !member.writes?.away) continue;
     const part = member.writes.away;
     for (const entityId of [
-      ...together(live, part.boxes)
+      ...together(design, part.boxes)
         .filter((group) => group.some(isCounted))
         .flatMap((group) => group.map((box) => box.entityId)),
       ...part.choices.map(({ fieldId }) => words.typeOf(fieldId)),
@@ -520,8 +521,6 @@ export async function countPartsAway(
   { readonly change: CustomizationPatch } | { readonly refused: string }
 > {
   const members = change.kind === 'changeSet' ? change.patches : [change];
-  const unread = await partReadProblem(client, scope, live, change);
-  if (unread) return { refused: unread };
   const counted: (typeof members)[number][] = [];
   try {
     for (const member of members) {
@@ -533,6 +532,10 @@ export async function countPartsAway(
         ? applyCustomizationPatches(authored, [...counted])
         : null;
       const design = at?.status === 'applied' ? at.authored : authored;
+      // A prior member may have made a field copy another one. Check the
+      // same grouping we are about to count, with the rights of the live release.
+      const unread = await partReadProblem(client, scope, live, member, design);
+      if (unread) return { refused: unread };
       const away = await countedEntry(
         client,
         scope,

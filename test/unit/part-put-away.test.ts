@@ -47,6 +47,7 @@ import {
   kiteDesign,
   kitePart,
   LINK,
+  MAKER,
   N,
   STAND,
   without,
@@ -198,6 +199,44 @@ test('an empty counted box and an absent answer cannot acquire a default on the 
   const proposed = await draft(notes);
   assert.ok('refused' in proposed, 'an empty counted box passed the draft');
   assert.match(proposed.refused, /a new record would get the default value/u);
+});
+
+test('a new copy on a form requires the source read before counting', async () => {
+  const name = `${N}field.custom_kite_maker_name`;
+  const design = {
+    ...base,
+    surfaces: [{ fieldId: box('care'), presentation: { sourceFieldId: name } }],
+  };
+  const part = kitePart('Advice', {
+    boxes: () => [
+      { fieldId: box('care'), fill: fixed('Dry') },
+      { fieldId: name },
+    ],
+  });
+  const result = await countPartsAway(
+    {
+      query: (sql: string, args: unknown[]) => {
+        assert.match(
+          sql,
+          /current_policy_memberships/u,
+          'counted before checking the source read',
+        );
+        return Promise.resolve({ rows: [{ all: !args.includes(MAKER) }] });
+      },
+    } as never,
+    {} as never,
+    'release',
+    base,
+    design,
+    {
+      kind: 'declareEnginePart',
+      part: part.partId,
+      show: false,
+      writes: { away: without(design, part).partsAway[0] },
+    } as never,
+  );
+  assert.ok('refused' in result);
+  assert.match(result.refused, /every box on every “Kite maker”/u);
 });
 
 test('whoever says yes reads what goes, what is filled in, and what comes back', () => {
