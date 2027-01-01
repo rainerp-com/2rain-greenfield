@@ -312,7 +312,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
     standing: 'afterTheCount attribution onlyLists otherField otherRecord',
     standingYes:
-      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherDay otherFigure otherUnit otherWords',
+      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherFigure otherWords',
     stockAccounting: 'incomplete',
     readyBefore: 'boundaryUnnamed kept noPress noSuchCheck notPassable unasked',
     supplierCredit: 'postingRequired',
@@ -1962,6 +1962,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Somebody else can approve too, so that person has to confirm this rule.',
   'erasing.unavailable':
     'This is not there any more, or you may not read it. Look again.',
+  'standingYes.otherUnit':
+    'These goods use a different unit from the one approved. Check the unit before you continue.',
+  'standingYes.otherDay':
+    'The date falls outside the approved period. Check the date and ask for a new approval if it is correct.',
   'standingYes.otherCompany':
     'This approval covers one company. Check that each record belongs to that company.',
   'standingYes.closed':

@@ -126,7 +126,7 @@
     {
       "name": "p2j-return-slip-type",
       "claim": "The same line ID on a different slip type cannot supply a different item or time for a return.",
-      "file": "db/migrations/0530_item_followed.sql",
+      "file": "db/migrations/0531_item_followed.sql",
       "original": "AND m.source_entity_id=slip_type AND m.source_record_id=slip",
       "replacement": "AND m.source_record_id=slip",
       "test": {
@@ -160,7 +160,7 @@
     {
       "name": "p2j-return-tracking-restart",
       "claim": "The locked move plan refuses to reuse a number after a company has stopped and restarted tracking, even if both modes take numbers.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "WHERE isfinite(f.since) AND f.since>=was.effective_at",
       "replacement": "WHERE false",
       "test": {
@@ -194,7 +194,7 @@
     {
       "name": "p2j-answer-by-link",
       "claim": "A customer’s yes by a link begins nothing of a part that the company has not got (stock, rights). The mutant never finds a part in the way.",
-      "file": "db/migrations/0532_part_press_outside.sql",
+      "file": "db/migrations/0533_part_press_outside.sql",
       "original": "  IF operation IS NULL THEN RETURN false; END IF;",
       "replacement": "  RETURN false;",
       "test": {
@@ -228,7 +228,7 @@
     {
       "name": "p2j-equipment-old-number",
       "claim": "Own equipment comes back into stock over the day on which its company began to follow it (stock). The mutant takes the number it left with.",
-      "file": "db/migrations/0533_pieces_followed.sql",
+      "file": "db/migrations/0534_pieces_followed.sql",
       "original": "f.since>=was.effective_at) THEN",
       "replacement": "f.since>=was.effective_at AND false) THEN",
       "test": {
@@ -250,7 +250,7 @@
     {
       "name": "p2j-kind-by-old-number",
       "claim": "Machines in stock are free of their kind after an end (stock). The mutant goes by the number that lies nowhere any more.",
-      "file": "db/migrations/0533_pieces_followed.sql",
+      "file": "db/migrations/0534_pieces_followed.sql",
       "original": "ARRAY[a.i::uuid],''''infinity'''') f WHERE f.answer=''''none'''')",
       "replacement": "ARRAY[a.i::uuid],''''infinity'''') f WHERE f.answer=''''never'''')",
       "test": {
@@ -267,7 +267,7 @@
     {
       "name": "p2j-unit-gone-by-old-number",
       "claim": "A unit in stock can be booked after an end (stock). The mutant goes by the number that lies nowhere any more.",
-      "file": "db/migrations/0533_pieces_followed.sql",
+      "file": "db/migrations/0534_pieces_followed.sql",
       "original": "::uuid],''''infinity'''') f WHERE f.answer=''''none'''') AND NOT')",
       "replacement": "::uuid],''''infinity'''') f WHERE f.answer=''''never'''') AND NOT')",
       "test": {

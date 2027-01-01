@@ -5,6 +5,15 @@
  */
 import assert from 'node:assert/strict';
 
+import { namedAccount } from '../../packages/canonical-model/src/config-blocks-ledger.js';
+import {
+  BOOKS_BEGUN,
+  BOOKS_SETTING,
+} from '../../packages/canonical-model/src/config-blocks-papers.js';
+import {
+  CALENDAR,
+  type Company,
+} from '../../packages/canonical-model/src/config-contract.js';
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
@@ -22,6 +31,20 @@ import {
   type,
 } from './config-made-up.js';
 import { kindOfAccount } from './config-papers.js';
+
+/** A company whose books have begun, with an account named for these kinds. */
+export const bookkeeping = (
+  kinds: readonly string[],
+  more: Company = { name: 'north' },
+): Company => ({
+  ...more,
+  settings: { [BOOKS_SETTING]: BOOKS_BEGUN, ...more.settings },
+  setUp: [
+    CALENDAR.id,
+    ...kinds.map((one) => namedAccount(kindOfAccount(one))),
+    ...(more.setUp ?? []),
+  ],
+});
 
 const HEAD: readonly Row[] = [
   { label: 'Currency', type: 'currency', required: true },

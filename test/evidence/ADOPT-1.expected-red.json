@@ -83,7 +83,7 @@
     {
       "name": "adopt-other-company",
       "claim": "Only the selected company supplies the papers for review and consent.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "AND h.legal_entity_id = $6 AND h.record_id = ANY ($3)",
       "replacement": "AND h.record_id = ANY ($3)",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "adopt-use-company",
       "claim": "A use and both of its papers belong to the company being read.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "AND u.legal_entity_id = $6 AND u.archived_at",
       "replacement": "AND u.archived_at",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "adopt-use-source",
       "claim": "A payment must be of the source type of the use.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "FILTER (WHERE p->>'entity' = kind.source_type)",
       "replacement": "",
       "test": {
@@ -134,7 +134,7 @@
     {
       "name": "adopt-use-target",
       "claim": "A payment must be applied to that type of record.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "FILTER (WHERE p->>'entity' = kind.target_type)",
       "replacement": "",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "adopt-day-company",
       "claim": "The first day is read for the selected company even when local IDs repeat.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": " AND ($4::uuid IS NULL OR h.legal_entity_id = $4)",
       "replacement": "",
       "test": {
@@ -168,7 +168,7 @@
     {
       "name": "adopt-tax-inside",
       "claim": "A paper with sales tax on it stays out until an accountant has said how it comes in.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "(a.tax_total > 0 OR north_star_internal.tax_owed_by_us(a.assessment_id))",
       "replacement": "north_star_internal.tax_owed_by_us(a.assessment_id)",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "adopt-tax-owed-by-us",
       "claim": "Tax the company owes itself is on no total of the paper, and keeps it out all the same.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "a.tax_total > 0 OR north_star_internal.tax_owed_by_us(a.assessment_id)",
       "replacement": "a.tax_total > 0",
       "test": {

@@ -47,10 +47,10 @@ can describe an unknown input without predicting a certain refusal.
 
 ## Database and access
 
-- 0525 looks for running clocks by company, type and record. It also checks
+- 0526 looks for running clocks by company, type and record. It also checks
   the lines withdrawn from a bill. Two internal helpers are private. The
   archive check takes the locked company on its existing module login.
-- 0526 reads the last signed workflow role after waiting for an earlier
+- 0527 reads the last signed workflow role after waiting for an earlier
   decision and explains what removing the role will do. Both routines
   retain their existing callers. No new login or role is created.
 
@@ -60,3 +60,12 @@ Run 53123975151 replayed both database snapshots at 878562eb36. Both
 matched byte for byte. The subsequent default repair changes no migration.
 The checks of the pieces and their limits are recorded in their own packets.
 The build, type checks, all unit groups and architecture precede the full run.
+
+At the join with 310 the clock and role changes move to 0526 and 0527.
+The form and the setup check read the design in use. An independent read
+covered the setup panel in Customize, the two named readers of the stored
+design, the approval history query and the renewal example. The check with
+a part put away and brought back ran alongside the staff examples. All 84
+passed. Kept the ledger examples that need a database separate from the
+unit tests. The seven document previews retain their rendered pages and
+pin the reviewed form script.

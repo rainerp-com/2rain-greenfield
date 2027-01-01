@@ -15,10 +15,10 @@ import {
   pledges,
   splits,
   wages,
+  bookkeeping,
 } from '../helpers/config-ledger.js';
 import {
   atTheLedger,
-  bookkeeping,
   type LedgerDesk,
 } from '../helpers/config-ledger-world.js';
 import {

@@ -76,7 +76,7 @@
     {
       "name": "pf-a-way-nobody-answers",
       "claim": "A go-live that would lose how an item is followed is refused (migration). The mutant carries the rest over and says nothing.",
-      "file": "db/migrations/0530_item_followed.sql",
+      "file": "db/migrations/0531_item_followed.sql",
       "original": "  IF other IS NOT NULL THEN RAISE EXCEPTION 'part.followedOtherwise' USING DETAIL=other::text; END IF;",
       "replacement": "  other:=NULL;",
       "test": {

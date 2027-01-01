@@ -105,7 +105,7 @@
     {
       "name": "ss1-switch-by-a-colleague",
       "claim": "Only the owner seat turns a part on or off. The mutant lets anybody.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "IF NOT platform.stock_tracking_owner() THEN RAISE EXCEPTION 'stockLot.ownerOnly'; END IF;",
       "replacement": "IF false THEN RAISE EXCEPTION 'stockLot.ownerOnly'; END IF;",
       "test": {

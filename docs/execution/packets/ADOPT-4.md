@@ -27,7 +27,7 @@ Slice 4 of `ADOPT-1-design.md` (N4, N5), from bdef2f2612 with `packet/BOOKS-WORD
 | `platform.books_first_day`, `_of` | login `north_star_runtime`, as before | one answer more, `day_set` |
 | table `platform.open_item_old_numbers` | no login reads or writes it | the old number of a bill without an entry; a row changes once, by its void |
 
-Changed at one place each, from the text that stands: `open_item_post_account_plan`, `open_item_post_v1`, `open_item_carry_in`, `currency_paper_plan`, `pay_stand`, `open_items_not_waiting`, `open_item_sends_read`, `opening_bills_read`, `opening_bills_taken_back`, `ledger_posting_coverage`. Slice 2 changes three of them too, at other words. No right is new. Migration `0520_papers_without_books.sql`; 0498 of BOOKS-WORDS-1 became 0499 here. Numbers are given at the join.
+Changed at one place each, from the text that stands: `open_item_post_account_plan`, `open_item_post_v1`, `open_item_carry_in`, `currency_paper_plan`, `pay_stand`, `open_items_not_waiting`, `open_item_sends_read`, `opening_bills_read`, `opening_bills_taken_back`, `ledger_posting_coverage`. Slice 2 changes three of them too, at other words. No right is new. Migration `0521_papers_without_books.sql`; 0498 of BOOKS-WORDS-1 became 0499 here. Numbers are given at the join.
 
 ## Decisions
 - **What has an entry always goes back by its opposite**, also when the clock of the company is put back before the first day.

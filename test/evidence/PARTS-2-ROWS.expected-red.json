@@ -5,7 +5,7 @@
     {
       "name": "p2r-row-of-another-company",
       "claim": "What one own company has is never told of another (companies apart). The mutant takes the newest row of any company.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "WHERE (r.tenant_id,r.environment_id,r.company_id,r.part)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c.id,p.id)",
       "replacement": "WHERE (r.tenant_id,r.environment_id,r.part)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),p.id)",
       "test": {
@@ -52,7 +52,7 @@
     {
       "name": "p2r-thing-of-another-company",
       "claim": "How one company follows a shared thing is never told of another (companies apart, stock). The mutant reads the rows of all.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "(SELECT r.state,r.answer FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.company_id,r.question,r.thing_id)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,asked,i.id) AND r.from_day<=on_day",
       "replacement": "(SELECT r.state,r.answer FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.question,r.thing_id)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),asked,i.id) AND r.from_day<=on_day",
       "test": {
@@ -69,7 +69,7 @@
     {
       "name": "p2r-another-customer",
       "claim": "A row of another customer answers nobody here (companies apart). The mutant asks only for the company and the part.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "WHERE (r.tenant_id,r.environment_id,r.company_id,r.part)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c.id,p.id)",
       "replacement": "WHERE (r.company_id,r.part)=(c.id,p.id)",
       "test": {
@@ -91,7 +91,7 @@
     {
       "name": "p2r-row-by-a-colleague",
       "claim": "Only a person in the owner seat begins or ends a part (permission). The mutant lets whoever is signed in.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "SELECT platform.stock_tracking_owner() AND NOT",
       "replacement": "SELECT NOT",
       "test": {
@@ -123,7 +123,7 @@
     {
       "name": "p2r-made-elsewhere",
       "claim": "The making of a thing writes its row only in the very write (permission, stock). The mutant takes any thing at any time.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "IF NOT north_star_internal.part_written_here(written) THEN RAISE EXCEPTION 'part.notInTheWrite'",
       "replacement": "IF false THEN RAISE EXCEPTION 'part.notInTheWrite'",
       "test": {
@@ -140,7 +140,7 @@
     {
       "name": "p2r-edit-over-a-day",
       "claim": "An edit never takes back a beginning on a day: that thing has moved (stock). The mutant writes over it.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "IF one.from_day>'-infinity' THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -157,7 +157,7 @@
     {
       "name": "p2r-older-picture",
       "claim": "Whoever looked at the part before it ended does not save afterwards, at REPEATABLE READ (stock, money). The mutant locks the row and leaves it as it was.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "UPDATE platform.active_release_pointers p SET parts_change=p.parts_change+1\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL;",
       "replacement": "PERFORM FROM platform.active_release_pointers p\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL FOR UPDATE;",
       "test": {
@@ -174,7 +174,7 @@
     {
       "name": "p2r-ending-without-the-lock",
       "claim": "The ending waits for a press that is under way (stock, money). The mutant does not take the live version for a company.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "IF thing IS NULL THEN PERFORM platform.part_alone();",
       "replacement": "IF thing IS NULL THEN NULL;",
       "test": {
@@ -196,7 +196,7 @@
     {
       "name": "p2r-older-picture-of-a-thing",
       "claim": "A posting with an older picture of how a thing is followed does not save (stock). The mutant locks its row and leaves it.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "UPDATE north_star_module.%I SET revision=revision WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)",
       "replacement": "SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) FOR UPDATE",
       "test": {
@@ -213,7 +213,7 @@
     {
       "name": "p2r-unnamed-company-has-nothing",
       "claim": "A company that had the part and is not named gets an ending, so what is out can be taken back (stock, bookings). The mutant writes it nothing.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "AND NOT one.was_away THEN 'ending' END AS becomes",
       "replacement": "AND NOT one.was_away THEN NULL END AS becomes",
       "test": {
@@ -255,7 +255,7 @@
     {
       "name": "p2r-altered-change",
       "claim": "A go-live takes the companies only from the change that was approved (permission). The mutant does not compare it.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "IF payload IS NULL OR encode(sha256(payload),'hex')<>one.digest THEN",
       "replacement": "IF payload IS NULL THEN",
       "test": {
@@ -272,7 +272,7 @@
     {
       "name": "p2r-after-the-switch",
       "claim": "Companies are named in the switch alone, never by a call afterwards (permission). The mutant answers at any time.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "IF written IS NULL OR NOT north_star_internal.part_written_here(written) THEN RAISE EXCEPTION 'part.notInTheSwitch'",
       "replacement": "IF written IS NULL THEN RAISE EXCEPTION 'part.notInTheSwitch'",
       "test": {
@@ -289,7 +289,7 @@
     {
       "name": "p2r-carried-switch-is-on",
       "claim": "A date of a lot or a pick list that was off stays off (migration, stock). The mutant carries every row over as on.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "CASE WHEN s.turned_on THEN 'begun' ELSE 'ending' END",
       "replacement": "'begun'",
       "test": {

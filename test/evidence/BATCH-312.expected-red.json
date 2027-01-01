@@ -56,7 +56,7 @@
     {
       "name": "b312-part-db-finishes",
       "claim": "The database closes a finishing exception even inside a nested change for a reviewed part.",
-      "file": "db/migrations/0536_part_boxes_held.sql",
+      "file": "db/migrations/0537_part_boxes_held.sql",
       "original": "      ('declareEnginePart','$.**.finishes'),\n",
       "replacement": "",
       "test": {

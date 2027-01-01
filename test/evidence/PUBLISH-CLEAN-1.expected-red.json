@@ -94,7 +94,7 @@
     },
     {
       "name": "publish-clean-1-right-taken-away",
-      "file": "db/migrations/0522_trial_places.sql",
+      "file": "db/migrations/0523_trial_places.sql",
       "claim": "A right taken away from the check's identity in the company is taken away in the trial place: otherwise a version passes there that the company's own rights refuse.",
       "original": "(t,e,g.role_id,g.permission_id) AND c.revoked_at IS NULL);",
       "replacement": "(t,e,g.role_id,g.permission_id));",
@@ -112,7 +112,7 @@
     },
     {
       "name": "publish-clean-1-no-other-result",
-      "file": "db/migrations/0522_trial_places.sql",
+      "file": "db/migrations/0523_trial_places.sql",
       "claim": "The proof of a company names one of the same version with the same results: otherwise a version goes live on the proof of another.",
       "original": "    FOREIGN KEY (executed_tenant_id,executed_environment_id,executed_evidence_id,release_root,result_set_digest)\n    REFERENCES platform.release_verification_evidence\n      (tenant_id,environment_id,verification_evidence_id,release_root,result_set_digest);",
       "replacement": "    FOREIGN KEY (executed_tenant_id,executed_environment_id,executed_evidence_id)\n    REFERENCES platform.release_verification_evidence\n      (tenant_id,environment_id,verification_evidence_id);",

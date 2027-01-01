@@ -9,7 +9,7 @@ You have to decide nothing. No button offers a beginning or an end yet.
 
 Status: BUILT, code final. Opens: nothing.
 CI tier: pull request
-Branch `packet/PARTS-2-FOLLOWED` from `packet/BATCH-304` cdc865f746, with `packet/PARTS-2-ROWS` merged. **Critical: stock, company separation, a migration** (`0530_item_followed.sql`, provisional, behind ROWS' 0498). An independent read is owed.
+Branch `packet/PARTS-2-FOLLOWED` from `packet/BATCH-304` cdc865f746, with `packet/PARTS-2-ROWS` merged. **Critical: stock, company separation, a migration** (`0531_item_followed.sql`, provisional, behind ROWS' 0498). An independent read is owed.
 **RULE ZERO.** No block, page or type is added. The stock engine asks a question ("how is this followed?"); which part answers it stands in the rows. The proof uses two made-up parts, a type an owner built, two own companies.
 
 ## What is new

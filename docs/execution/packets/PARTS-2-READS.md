@@ -14,7 +14,7 @@ Base cdc865f746, with PARTS-2-ROWS at c85fa7944 (its last). Critical: rights, co
 ## How it asks
 | Where | What |
 |---|---|
-| `0528_part_reads.sql` (provisional; two new functions, no table, no new right) | `part_things_read()`: what the parts are made of, read with a release. `part_reads(parts)`: how they stand in all companies, and which companies are the person's; one statement for each request. They write nothing. The login of outside programs is told only of the company of its live call |
+| `0529_part_reads.sql` (provisional; two new functions, no table, no new right) | `part_things_read()`: what the parts are made of, read with a release. `part_reads(parts)`: how they stand in all companies, and which companies are the person's; one statement for each request. They write nothing. The login of outside programs is told only of the company of its live call |
 | `part-read-states.ts`, `request-runtime-view-service.ts` | Asked when a request is let in, before a page holds a connection. It fails: nobody is let in. No such part: nothing is asked |
 | `part-reads.ts` | The answer of the request, a look-up without a wait. No row, a state nobody knows, another company: away. A thing of two parts is there with one of them. A type that all companies share: there where one of the person's companies has it |
 | `authorizeCurrentPolicy` | **The wall:** each question to the policy that names a query is answered no where the query is away. So labels, totals, search, figures, previews and what an engine rests on need no line of their own |

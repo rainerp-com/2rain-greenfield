@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { checkedSetUp } from '../../packages/canonical-model/src/config-told.js';
 import {
   engineParts,
   registerEnginePart,
@@ -695,6 +696,18 @@ test('the answer to an outside program reads the whole design, and only closes m
   assert.equal(text.match(/normalizedDefinitionBytes/gu)?.length, 1);
 });
 
+test('the setup check sees the same boxes as the running company, including when a part comes back', () => {
+  const whole = kiteDesign();
+  const stored = without(whole, PARTS.care);
+  const live = designInUse(stored);
+  assert.deepEqual(stillNamed(stored), []);
+  const withCare = checkedSetUp(whole);
+  const withoutCare = checkedSetUp(live);
+  assert.notDeepEqual(withCare, withoutCare);
+  assert.deepEqual(checkedSetUp(stored), withoutCare);
+  assert.deepEqual(checkedSetUp({ ...stored, partsAway: [] }), withCare);
+});
+
 test('whoever runs a stored release reads the design in use; the others are named, with why', () => {
   const WHOLE: Readonly<Record<string, string>> = {
     'credit-limit-zero.ts': 'compares two designs at a switch',
@@ -711,6 +724,7 @@ test('whoever runs a stored release reads the design in use; the others are name
     'reviewed-additions.ts': 'compares two designs for whoever says yes',
     'reviewed-text.ts': 'compares two designs for whoever says yes',
     'serving-gateways.ts': 'hands the bytes on; what it reads is still needed',
+    'setup-findings.ts': 'hands the saved bytes to the worker for checkedSetUp',
     'staff-approval-draft.ts': 'Customize works on the whole design',
     'staff-charge-sources.ts': 'Customize works on the whole design',
     'staff-design-draft.ts': 'Customize works on the whole design',
@@ -718,6 +732,8 @@ test('whoever runs a stored release reads the design in use; the others are name
     'staff-import-field.ts': 'Customize works on the whole design',
     'staff-refund-draft.ts': 'Customize works on the whole design',
     'staff-role-draft.ts': 'Customize works on the whole design',
+    'staff-roster.ts':
+      'hands the saved bytes to checkedPeople and checkedSetUp',
     'stored-charge-preview.ts': 'reads charges, which still need their boxes',
     'workflow-admission.ts': 'says the text that Customize showed its author',
   };
