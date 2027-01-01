@@ -184,6 +184,14 @@ export async function probeCreditReview(client: PoolClient, p: Review) {
     ['200', '4000', '6000'],
     'a line with another parent counted towards the bill',
   );
+  const mine = await creditsFromButton(onClient, reads, notes, [
+    { creditLineId: local, invoiceLineId: line, count: 1, issued: true },
+  ]);
+  assert.deepEqual(
+    [...mine].map((n) => n.entityId),
+    ['credit'],
+    'a second type borrowed the supplied credit line',
+  );
   const parent = storage.relations.find(
     (r) =>
       r.sourceEntityId === note.lines!.entityId &&
@@ -228,14 +236,6 @@ export async function probeCreditReview(client: PoolClient, p: Review) {
     'the supply accepted two identical parent links',
   );
   await client.query('ROLLBACK TO SAVEPOINT duplicate_parent');
-  const mine = await creditsFromButton(onClient, reads, notes, [
-    { creditLineId: local, invoiceLineId: line, count: 1, issued: true },
-  ]);
-  assert.deepEqual(
-    [...mine].map((n) => n.entityId),
-    ['credit'],
-    'a second type borrowed the supplied credit line',
-  );
   assert.deepEqual(
     await looseCreditsOn(onClient, reads, 'bill', [bill]),
     [{ number: 'GC', cents: '2500' }],
