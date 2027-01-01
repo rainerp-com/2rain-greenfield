@@ -46,6 +46,8 @@ export interface LiveGrant {
   readonly permission: string;
   readonly resource: string;
   readonly shared?: true;
+  /** Editing a field for every company needs a workspace-wide grant. */
+  readonly global?: true;
 }
 
 export interface RestoredRights {
@@ -86,6 +88,7 @@ export function restoredRights(
     id: unknown,
     resource: unknown = resources.get(id),
     shared = false,
+    global = false,
   ) => {
     if (
       typeof id !== 'string' ||
@@ -101,6 +104,7 @@ export function restoredRights(
       permission: id,
       resource,
       ...(shared && { shared: true as const }),
+      ...(global && { global: true as const }),
     };
     grants.set(JSON.stringify(grant), grant);
   };
@@ -292,6 +296,56 @@ export function restoredRights(
       );
     }
   }
+  // Losing a calculation can let someone type a number even though the
+  // operation IDs and their permission IDs do not change. The author must
+  // hold all the writers across the workspace. A shared list of names is
+  // never permission to edit records in another company.
+  const calculated = new Set(
+    list(now, 'derivedDecimals').map((row) => row.fieldId),
+  );
+  const typed = new Set<string>();
+  for (const old of list(then, 'derivedDecimals')) {
+    if (calculated.has(old.fieldId)) continue;
+    const field = list(now, 'fields').find(
+      (one) => one.fieldId === old.fieldId && active(one),
+    );
+    if (!field) continue;
+    const entity = target(field.entity);
+    if (
+      !list(now, 'entities').some(
+        (one) => one.entityId === entity && active(one),
+      )
+    )
+      continue;
+    owner = true;
+    said.push(`people may enter “${String(field.label)}” by hand again`);
+    if (entity !== old.entityId)
+      problem = 'The record type of the calculated field changed.';
+    typed.add(entity);
+  }
+  for (const entity of typed) {
+    for (const kind of ['createRecordEffect', 'updateRecordEffect']) {
+      const writers = list(now, 'operations').filter((one) => {
+        const effect = one.effect as Json | undefined;
+        return (
+          active(one) &&
+          effect?.kind === kind &&
+          target(effect.entity) === entity
+        );
+      });
+      if (!writers.length)
+        problem =
+          'The rights to create or change these records could not be checked.';
+      for (const writer of writers) {
+        const permission = target(writer.permission);
+        if (resources.get(permission) !== entity)
+          problem =
+            'The permission to edit the calculated field belongs to a different record type.';
+        requireGrant(permission, entity, false, true);
+      }
+    }
+  }
+
   // The same action, behind another right; or one that was away.
   const acts = new Map(
     list(then, 'operations').map((one) => [one.operationId, one]),

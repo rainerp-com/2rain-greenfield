@@ -33,7 +33,7 @@ export async function restoredRightsProblem(
           AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
      ), needed AS (
        SELECT * FROM jsonb_to_recordset($4::jsonb)
-       AS n(permission text,resource text,shared boolean)
+       AS n(permission text,resource text,shared boolean,global boolean)
      ), scope AS (
        SELECT NULL::uuid AS company UNION SELECT company FROM held
      )
@@ -44,6 +44,7 @@ export async function restoredRightsProblem(
                   AND h.resource_id=n.resource
                   AND (h.company IS NULL OR h.company=scope.company)
                   AND (n.shared IS NOT TRUE OR h.shared)
+                  AND (n.global IS NOT TRUE OR h.company IS NULL)
               )
             )) AS held`,
     [

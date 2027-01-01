@@ -20,6 +20,21 @@ import { workLogRevision } from './work-log.js';
 /** What a change can hold that is lost without it. */
 export type Held = 'right' | 'check' | 'money' | 'stock';
 
+/** A plain ending must still leave this exact field or pair of record types.
+ * Only the stored declaration can name it, never the incoming request. */
+export type KeptAtEnd =
+  | {
+      readonly table: 'derivedDecimals' | 'resolvedValues';
+      readonly entity: string;
+      readonly field: string;
+    }
+  | {
+      readonly table: 'documentGenerations';
+      readonly entity: string;
+      readonly made: string;
+      readonly operation: string;
+    };
+
 export type TakenOff<P = SingleCustomizationPatch> =
   | {
       /** It is never left out as if it had never been made, and why, in plain
@@ -48,6 +63,9 @@ export type TakenOff<P = SingleCustomizationPatch> =
         patch: P,
         design: Readonly<Record<string, unknown>>,
       ) => SingleCustomizationPatch | null;
+      /** A previously saved value or a draft stands on its own without
+       * this rule. No replacement, automatic removal or undo is implied. */
+      readonly keepsAtEnd?: (patch: P) => KeptAtEnd | null;
       /** CHANGE-1: this form is a place where somebody signs. */
       readonly signed?: (patch: P) => boolean;
       /** It holds a digest of its own choices: made again after somebody chose
@@ -166,7 +184,17 @@ const STATED = Object.freeze({
       revision: workLogRevision(patch.blockId, patch.choices),
     }),
   },
-  addDerivedValue: holds('money'),
+  addDerivedValue: {
+    holds: ['money'],
+    // ADR-0094. Only the express promise to keep saved values on an
+    // existing field works in both directions. Never a price or a total.
+    keepsAtEnd: ({ entity, value }) =>
+      value.kind === 'derived' &&
+      value.savedRecords === 'keep' &&
+      !value.pricing
+        ? { table: 'derivedDecimals', entity, field: value.fieldId }
+        : null,
+  },
   addValidation: holds('check'),
   guardMove: {
     holds: ({ requires }) => ['check', ...GUARDS[requires.kind]],
@@ -219,7 +247,30 @@ const STATED = Object.freeze({
   setTimeClockRules: holds('check', 'money'),
   addRatePlanVersion: holds('money'),
   bindRatePlan: holds('money'),
-  declareDocumentGeneration: holds('money', 'stock'),
+  declareDocumentGeneration: {
+    holds: ['money', 'stock'],
+    // An ordinary button copying a header to another company-owned
+    // record. Taking, billing, collections and shared lines remain closed.
+    keepsAtEnd: ({ source, target, ids }) =>
+      target.kind === 'create' &&
+      ids?.operationId &&
+      target.backLink &&
+      /:entity[.]custom_/u.test(target.entity) &&
+      !target.lines &&
+      !target.moreLines &&
+      !target.ownLine &&
+      !target.perLine &&
+      !target.perLinked &&
+      !target.mark &&
+      !target.stamp
+        ? {
+            table: 'documentGenerations',
+            entity: source,
+            made: target.entity,
+            operation: ids.operationId,
+          }
+        : null,
+  },
   declareDocumentTax: holds('money', 'check'),
   declareDocumentMatch: holds('money', 'check'),
   declareJournalCostObject: holds('money', 'check'),

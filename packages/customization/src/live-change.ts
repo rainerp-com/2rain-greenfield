@@ -31,7 +31,8 @@ import { relationLabels } from './relation-labels.js';
 import { plainWords, refusedWords } from './refused-words.js';
 import { authoredOfStored } from './stored-design.js';
 import { lessOf } from './live-less.js';
-import { heldBy } from './taken-off.js';
+import { heldBy, type KeptAtEnd } from './taken-off.js';
+import { keptAsPromised } from './live-kept.js';
 import { membersOf, type UpgradeAnswer } from './upgrade-answers.js';
 import type { ReplayOrigin, UpgradeFinding } from './upgrade-diagnostics.js';
 import { replayCustomizationPatches } from './upgrade-replay.js';
@@ -102,7 +103,7 @@ function askable(
   patch: LiveChange,
   { chain, origins, answers }: LiveChangeInput,
   live: Json,
-): { readonly leaves: Leaves } | string {
+): { readonly leaves: Leaves; readonly kept?: KeptAtEnd } | string {
   const patchIds = origins.map(({ patchId }) => patchId);
   const at = patchIds.indexOf(patch.of);
   if (at < 0) return NOT_THERE;
@@ -144,6 +145,11 @@ function askable(
   for (const { form, member } of parts) {
     const ends = endsOf(form, live);
     if (!ends) {
+      const statement = takenOffOf(form.kind);
+      if (parts.length === 1 && 'keepsAtEnd' in statement) {
+        const kept = statement.keepsAtEnd?.(form);
+        if (kept) return { leaves: [], kept };
+      }
       const problem = silent([form].filter(holdsOnLive));
       if (problem) return problem;
       continue;
@@ -327,6 +333,12 @@ export function workOutLiveChange(
     ? next.design
     : onLive(live, edits(now.design, next.design), true)!;
 
+  // Recheck the actual result after replay and all the later changes.
+  if (may.kept && !keptAsPromised(may.kept, live, again))
+    return {
+      refused:
+        'A different rule would take its place or the records would lose a field. Check what changed before ending this.',
+    };
   const naming = namesOfGone(plain, plainOf(again));
   if (naming.length)
     return {
