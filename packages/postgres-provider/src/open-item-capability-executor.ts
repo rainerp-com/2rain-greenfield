@@ -92,7 +92,10 @@ import {
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { withWarnings } from '../../runtime/src/review-warnings.js';
-import { firstDayWords } from '../../canonical-model/src/first-day-words.js';
+import {
+  beforeTheFirstDay,
+  firstDayWords,
+} from '../../canonical-model/src/first-day-words.js';
 import { firstDayOf } from './first-day.js';
 import { HELD_ABOVE_WORTH, heldWorth, heldWorthPlan } from './held-worth.js';
 import { writeOwnMove } from './record-holds.js';
@@ -3460,6 +3463,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return refused('openItem.postingRequired');
           if (plan.disposition === 'zeroTotal')
             detail = 'Zero total. No journal entry.';
+          // ADOPT-4: who sets up the books reads what waits for this paper.
+          if (plan.disposition === 'booksNotStarted')
+            detail += beforeTheFirstDay(books, binding.tax !== undefined);
           for (const { name, printed, computed } of plan.printedTax ?? [])
             detail +=
               printed === computed

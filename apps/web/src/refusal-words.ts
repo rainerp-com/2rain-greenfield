@@ -584,8 +584,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line says it is not taxed but not why, or for which tax. Fill in both, or neither.',
   'openItemPost.allocationMissing':
     'The tax of a line has not been worked out. Look at the document again, then issue it.',
-  'openItemPost.carryInRequired':
-    'That document is from before the books started and was never brought in. Bring it in with the open bills first.',
+  'openItemPost.carryInRequired': `That document was issued before the books started and is not in them yet, so nothing new goes on it. ${buttonNamed('bringOlderPapersIn')} brings it in, from the list of papers issued before the books began. One with sales tax inside waits until your accountant has said how it comes in. If you have no such button, ask whoever sets up the books.`,
   'openItemPost.costObjectRole':
     'Only a line of income or cost can name a record that collects costs. Choose such an account for the line, or clear its record.',
   'openItemPost.creditAccountRetired': `An account that the invoice was booked on is switched off, and its credit has to go back there. ${BOOKKEEPER} to switch it on.`,

@@ -21,3 +21,7 @@ export const booksStartOperation = (
   );
   return found && String(found.operationId);
 };
+
+/** What a paper issued before the first day waits for, once that day has come. */
+export const OLDER_PAPERS_WAIT =
+  'From that day on a paper that was issued before it, and on which something is open, takes no new money until it is brought into the books. One with sales tax inside stays out of them until your accountant has said how it comes in.';

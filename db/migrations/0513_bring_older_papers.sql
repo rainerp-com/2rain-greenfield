@@ -13,7 +13,8 @@
 --   platform.open_item_adopt_count   has PostgreSQL count its two ledger tables (ANALYZE), for whoever has a living yes. It
 --                                    gives no right over a table and changes no row.
 -- For no login: open_item_adopt_whys (0506's check, but every reason and not the first), open_item_older (the papers that are
--- in no books, and whether something is open in their group), ledger_wrote_here (whose a counter row is).
+-- in no books, and whether something is open in their group), open_item_older_any (whether there is one), open_item_typed (the typed
+-- balances), ledger_wrote_here (whose a counter row is). ledger_start_stands (0454) is made anew with one question more.
 
 -- ---- An entry written inside a savepoint is this transaction's own ------------------------------------------------------
 -- 0272, 0273 and 0506 looked for the counter row of an entry by the ID of the transaction. One written in a savepoint has the
@@ -89,18 +90,56 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM jsonb_array_elements(listed) l LEFT JOIN facts f ON (f.entity, f.record) = (l->>'entity', (l->>'record')::uuid); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_older(uuid, uuid) FROM PUBLIC;
 
+-- Whether one of them waits, for whoever goes by there being none ("Start the books", at each look). One that waits has
+-- something open itself, or leads to one that has; so the first that has is the answer, and no use and no group is read.
+CREATE FUNCTION north_star_internal.open_item_older_any(released uuid, of_company uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  storage jsonb; one text; item jsonb; header jsonb; kinds text[]; there boolean; BEGIN
+  SELECT array_agg(DISTINCT d.entity_id) INTO kinds FROM platform.open_item_post_dispositions d
+    WHERE (d.tenant_id, d.environment_id, d.company_id, d.reason_code, d.not_posted) = (t, e, of_company, 'openItem.issue', 'booksNotStarted')
+      AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id) =
+        (t, e, d.entity_id, d.record_id) AND v.reason_code IN ('openItem.void', 'openItem.carryIn'));
+  IF kinds IS NULL THEN RETURN false; END IF;
+  storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
+  FOREACH one IN ARRAY kinds LOOP
+    item := NULL; header := NULL;
+    SELECT k.item INTO item FROM north_star_internal.open_item_issue_kinds(released) k WHERE k.entity = one;
+    SELECT h INTO header FROM jsonb_array_elements(storage->'entities') h WHERE h->>'entityId' = one AND h ? 'legalEntity';
+    -- Of a kind this design no longer issues nothing is known, so it is never said that nothing is open.
+    IF item IS NULL OR header IS NULL THEN RETURN true; END IF;
+    EXECUTE format('SELECT EXISTS (SELECT FROM platform.open_item_post_dispositions d LEFT JOIN north_star_module.%1$I h'
+        ' ON (h.tenant_id, h.environment_id, h.record_id) = (d.tenant_id, d.environment_id, d.record_id) AND h.archived_at IS NULL'
+        ' WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.reason_code, d.not_posted) = ($1, $2, $3, $4, ''openItem.issue'', ''booksNotStarted'')'
+        ' AND (h.record_id IS NULL OR h.%2$I::numeric <> 0) AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v'
+        ' WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id) = ($1, $2, $4, d.record_id) AND v.reason_code IN (''openItem.void'', ''openItem.carryIn'')))',
+        header->>'physicalTableName', (SELECT c->>'physicalName' FROM jsonb_array_elements(header->'columns') c WHERE c->>'canonicalFieldId' = item->>'balanceFieldId'))
+      INTO there USING t, e, of_company, one;
+    IF there THEN RETURN true; END IF; END LOOP;
+  RETURN false; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.open_item_older_any(uuid, uuid) FROM PUBLIC;
+
 -- "Papers issued before the books began" named papers that never enter, and a set that waits for none would have waited for good.
-CREATE OR REPLACE FUNCTION north_star_internal.ledger_start_stands(company uuid) RETURNS TABLE (what text, first_day date, entity text, record uuid)
+-- `asked`: this alone is asked, so that whether the books have begun does not read every paper. `any`: whether a paper waits, in one
+-- row, `any` or `none`; no row at all is no answer, for who may not ask.
+DROP FUNCTION north_star_internal.ledger_start_stands(uuid);
+CREATE FUNCTION north_star_internal.ledger_start_stands(company uuid, asked text DEFAULT NULL) RETURNS TABLE (what text, first_day date, entity text, record uuid)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   IF north_star_internal.ledger_may(ledger_start_stands.company, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books') IS NOT TRUE
     THEN RETURN; END IF;
-  RETURN QUERY SELECT 'begun', c.books_start, NULL::text, NULL::uuid FROM platform.ledger_companies c
-    WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, ledger_start_stands.company) AND c.books_start IS NOT NULL;
-  RETURN QUERY SELECT 'issued', NULL::date, o.entity, o.record FROM platform.active_release_pointers p
+  IF asked = 'any' THEN
+    RETURN QUERY SELECT CASE WHEN north_star_internal.open_item_older_any(p.release_id, ledger_start_stands.company) THEN 'any' ELSE 'none' END,
+      NULL::date, NULL::text, NULL::uuid FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (t, e);
+    RETURN; END IF;
+  IF asked IS NULL OR asked = 'begun' THEN RETURN QUERY SELECT 'begun', c.books_start, NULL::text, NULL::uuid FROM platform.ledger_companies c
+    WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, ledger_start_stands.company) AND c.books_start IS NOT NULL; END IF;
+  IF asked IS NULL OR asked = 'issued' THEN RETURN QUERY SELECT 'issued', NULL::date, o.entity, o.record FROM platform.active_release_pointers p
       CROSS JOIN LATERAL north_star_internal.open_item_older(p.release_id, ledger_start_stands.company) o
-    WHERE (p.tenant_id, p.environment_id) = (t, e) AND o.waits; END $$;
+    WHERE (p.tenant_id, p.environment_id) = (t, e) AND o.waits; END IF; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.ledger_start_stands(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.ledger_start_stands(uuid, text) TO north_star_module_runtime;
 
 -- ---- What a person reads before the yes -------------------------------------------------------------------------------------
 -- What stands open on the papers that are in the books, against what the account holds, for each side and currency.
@@ -136,6 +175,20 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         AND a.kind_role_id IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.payable') GROUP BY 1, 2) b USING (direction, currency)
     WHERE coalesce(p.open, 0) <> 0 OR coalesce(b.held, 0) <> 0 ORDER BY 1, 2; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_ties(uuid, uuid) FROM PUBLIC;
+
+-- Balances somebody typed: what they hold as owed to the company or by it, on any other account than the two sides' own. `late`:
+-- whether it was typed after `since`, the moment of a yes.
+CREATE FUNCTION north_star_internal.open_item_typed(of_company uuid, since timestamptz DEFAULT NULL) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('entry', x.entry_number, 'currency', x.currency_code, 'account', a.account_code || ' ' || a.label,
+      'amount', trim_scale(l.amount / power(10::numeric, y.minor_unit))::text, 'owes', l.side = 'C', 'late', coalesce(x.recorded_at > since, false)) ORDER BY x.currency_code, a.account_code), '[]')
+    FROM platform.ledger_currencies y CROSS JOIN LATERAL north_star_internal.ledger_opening_stands(of_company, y.currency_code) x
+      JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
+      JOIN platform.ledger_core_roles r ON r.role_id = a.kind_role_id
+    WHERE x.entry_id IS NOT NULL AND r.role_class IN ('asset', 'liability') AND split_part(a.kind_role_id, 'role.', 2) <> ALL (ARRAY['cash', 'undeposited_funds',
+      'currency_clearing', 'inventory_asset', 'fixed_asset', 'accumulated_depreciation', 'receivable', 'payable', 'tax_payable', 'tax_recoverable']) $$;
+REVOKE ALL ON FUNCTION north_star_internal.open_item_typed(uuid, timestamptz) FROM PUBLIC;
 
 CREATE FUNCTION platform.open_item_adopt_ties(released uuid, expected_fence bigint, of_company uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
@@ -179,21 +232,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('revision', stored, 'start', to_char(books.books_start, 'YYYY-MM-DD'), 'eve', to_char(books.books_start - 1, 'YYYY-MM-DD'),
     'problem', problem, 'papers', papers, 'whys', whys, 'uses', uses, 'accounts', accounts,
     'ties', platform.open_item_adopt_ties(released, expected_fence, of_company),
-    -- Balances somebody typed: what they hold as owed to the company or by it, on any other account than the two sides' own.
-    'beside', (SELECT coalesce(jsonb_agg(jsonb_build_object('entry', x.entry_number, 'currency', x.currency_code, 'account', a.account_code || ' ' || a.label,
-        'amount', trim_scale(l.amount / power(10::numeric, y.minor_unit))::text, 'owes', l.side = 'C') ORDER BY x.currency_code, a.account_code), '[]')
-      FROM platform.ledger_currencies y CROSS JOIN LATERAL north_star_internal.ledger_opening_stands(of_company, y.currency_code) x
-        JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
-        JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
-        JOIN platform.ledger_core_roles r ON r.role_id = a.kind_role_id
-      WHERE x.entry_id IS NOT NULL AND r.role_class IN ('asset', 'liability') AND split_part(a.kind_role_id, 'role.', 2) <> ALL (ARRAY['cash', 'undeposited_funds',
-        'currency_clearing', 'inventory_asset', 'fixed_asset', 'accumulated_depreciation', 'receivable', 'payable', 'tax_payable', 'tax_recoverable']))); END $$;
+    'beside', north_star_internal.open_item_typed(of_company)); END $$;
 
 -- The yes this person gave under this form, as they gave it: a page that goes on by itself sends no list again. Of nobody
--- else's yes it says anything, not even that there is one.
+-- else's yes it says anything, not even that there is one. `beside`: the typed balances that stand now, and which of them came
+-- after the yes, for it was not asked about those; told only to who may still set up the books.
 CREATE FUNCTION platform.open_item_adopt_yes(operation text, request_key uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT jsonb_build_object('yes', y.yes_id, 'company', y.company_id, 'release', y.release_id, 'input', g.input, 'over', clock_timestamp() >= y.ends_at,
+      'beside', CASE WHEN north_star_internal.ledger_may(y.company_id, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books')
+        THEN north_star_internal.open_item_typed(y.company_id, y.given_at) ELSE '[]' END,
       'in', (SELECT coalesce(jsonb_agg(n.n ORDER BY n.n), '[]') FROM jsonb_array_elements(y.groups) WITH ORDINALITY n(one, n)
         WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(n.one) p WHERE NOT EXISTS (SELECT FROM platform.open_item_post_dispositions d
           WHERE (d.tenant_id, d.environment_id, d.entity_id, d.record_id, d.reason_code)

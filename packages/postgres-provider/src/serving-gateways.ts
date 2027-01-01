@@ -1867,6 +1867,7 @@ export function composeServingGateways(
     engines,
     queryGateway,
     rowsOfSource: sourceLists.rowsOfRecord,
+    anyOfSource: sourceLists.anyOf,
     lists: () => fileLists,
     ...(options.filePages && { filePages: options.filePages }),
     definition: async (releaseId) =>

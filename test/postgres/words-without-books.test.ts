@@ -408,12 +408,21 @@ test(
           async () => {
             const bill = await l.bill(READY);
             const paid = await l.payment(READY, '25');
-            const issue = [
-              ...(await l.pressed(BILL, bill.id, 'action_issue')),
-              ...(await l.pressed(PAYMENT, paid, 'action_issue')),
-            ];
-            assert.match(issue.at(-1)!, /25\.00 CAD/u);
-            silent('a page', issue);
+            // Who sets up the books reads at Issue what will wait for the paper.
+            const told = await l.pressed(BILL, bill.id, 'action_issue');
+            assert.match(
+              told.join(' '),
+              /is still to come, so this is not booked\. From that day on it takes no new money until it is brought into the books\./u,
+            );
+            await w.without(CONFIGURE, async () => {
+              const other = await l.bill(READY);
+              const issue = [
+                ...(await l.pressed(BILL, other.id, 'action_issue')),
+                ...(await l.pressed(PAYMENT, paid, 'action_issue')),
+              ];
+              assert.match(issue.at(-1)!, /25\.00 CAD/u);
+              silent('a page', issue);
+            });
             silent('what is owed', [await main(owed)]);
             const AWAITED =
               /first day of this company's books is still to come/u;

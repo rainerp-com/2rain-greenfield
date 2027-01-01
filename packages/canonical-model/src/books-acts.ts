@@ -20,6 +20,7 @@ import { STORED_CURRENCY_CODES } from './logical-field.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
 import { BANK_LEFT_SOURCE } from './standing-open-sources.js';
+import { OLDER_PAPERS_WAIT } from './older-papers-place.js';
 import type { StepInSet } from './step-catalog.js';
 
 export type BooksActKind =
@@ -74,6 +75,8 @@ export interface BooksAsk {
   readonly company?: true;
   /** A yes that stands for the very list of papers the form tells of. */
   readonly agrees?: true;
+  /** What follows from saying this, for the review: a person reads it before the yes. */
+  readonly follows?: string;
 }
 export interface BooksAct {
   readonly kind: BooksActKind;
@@ -217,6 +220,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       {
         ...day('date', 'Books start'),
         none: 'No first day: this company keeps no books here from then on',
+        follows: OLDER_PAPERS_WAIT,
       },
       day('expectedPrior', 'Current books start (empty the first time)', true),
     ],

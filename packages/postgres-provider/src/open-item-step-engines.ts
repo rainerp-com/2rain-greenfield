@@ -399,7 +399,7 @@ export function carryInEngine(
         sentences: [
           start
             ? `Each is one entry on ${now.day!}, the day before the books start on ${start}. No sale, cost or tax is counted again.`
-            : 'Each comes in with its old number and what is left of it. No sale, cost or tax is counted again.',
+            : 'This is for bills of another program only; one you make here is issued the ordinary way. Each comes in with its old number and what is left of it. No sale, cost or tax is counted again.',
           // BILL-CONTROL-1: only where the ordinary way asks somebody.
           ...(asksApproval
             ? [

@@ -82,8 +82,9 @@ DO $$ DECLARE x record; said text; BEGIN
     -- An issue of the first version, and every void. What has an entry is always turned back by its opposite.
     ('north_star_internal.open_item_post_v1(uuid,uuid,text,uuid)',
       '    today := north_star_internal.ledger_business_day(company, clock_timestamp());',
-      '    IF original.entry_id IS NULL AND NOT north_star_internal.books_begun(company) THEN period.books_start := NULL; END IF;
-    today := north_star_internal.ledger_business_day(company, clock_timestamp());'),
+      '    today := north_star_internal.ledger_business_day(company, clock_timestamp());
+    -- Asked after today: at midnight sharp a paper is refused, and is never left outside books that have begun.
+    IF original.entry_id IS NULL AND NOT north_star_internal.books_begun(company) THEN period.books_start := NULL; END IF;'),
     ('north_star_internal.open_item_post_v1(uuid,uuid,text,uuid)',
       '      IF prior.not_posted IS DISTINCT FROM ''zeroTotal'' THEN RAISE EXCEPTION ''openItemPost.voidBeforeBooks''; END IF;
       disposition := ''zeroTotal'';',
@@ -176,14 +177,17 @@ DO $$ DECLARE x record; said text; BEGIN
 
 -- What may be said of the books (0504): `begun` is the answer of the one question above, so before their first day nobody
 -- reads of them. `day_set`: there is such a day, still to come or not; it is told to who sets up the books, and to nobody else.
+-- `eve`: the day before it has come too, on which opening amounts are booked; told to who reads the journal they stand in.
 DROP FUNCTION platform.books_first_day_of(uuid,text,uuid);
 DROP FUNCTION platform.books_first_day(uuid);
-CREATE FUNCTION platform.books_first_day(company uuid) RETURNS TABLE (begun boolean, sets_up boolean, reads boolean, day_set boolean)
+CREATE FUNCTION platform.books_first_day(company uuid) RETURNS TABLE (begun boolean, sets_up boolean, reads boolean, day_set boolean, eve boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT north_star_internal.books_begun($1), m.sets_up, coalesce(north_star_internal.ledger_may_read($1), false),
+  SELECT north_star_internal.books_begun($1), m.sets_up, m.reads,
       m.sets_up AND EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) =
-        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1) AND c.books_start IS NOT NULL)
-    FROM (SELECT coalesce(north_star_internal.ledger_may($1, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books'), false) AS sets_up) m
+        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1) AND c.books_start IS NOT NULL),
+      m.reads AND north_star_internal.books_begun($1, true)
+    FROM (SELECT coalesce(north_star_internal.ledger_may($1, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books'), false) AS sets_up,
+      coalesce(north_star_internal.ledger_may_read($1), false) AS reads) m
     WHERE EXISTS (SELECT FROM platform.current_policy_memberships m WHERE (m.tenant_id, m.environment_id, m.principal_id) =
         (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), nullif(current_setting('north_star.principal_id', true), '')::uuid)
       AND m.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id = $1))
@@ -194,7 +198,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 -- The same of the company a stored record belongs to. Where the books of every company have begun there is nothing to word
 -- otherwise: no row, and no design is opened for it.
-CREATE FUNCTION platform.books_first_day_of(released uuid, entity text, record uuid) RETURNS TABLE (begun boolean, sets_up boolean, reads boolean, day_set boolean)
+CREATE FUNCTION platform.books_first_day_of(released uuid, entity text, record uuid) RETURNS TABLE (begun boolean, sets_up boolean, reads boolean, day_set boolean, eve boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); held text; owner uuid; BEGIN
@@ -204,7 +208,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF held IS NULL THEN RETURN; END IF;
   EXECUTE format('SELECT h.legal_entity_id FROM north_star_module.%I h WHERE (h.tenant_id, h.environment_id, h.record_id) = ($1, $2, $3)', held)
     INTO owner USING t, e, record;
-  RETURN QUERY SELECT f.begun, f.sets_up, f.reads, f.day_set FROM platform.books_first_day(owner) f; END $$;
+  RETURN QUERY SELECT f.begun, f.sets_up, f.reads, f.day_set, f.eve FROM platform.books_first_day(owner) f; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.books_begun(uuid, boolean),
   north_star_internal.open_item_old_number_free(uuid, text, uuid, text, text, boolean),

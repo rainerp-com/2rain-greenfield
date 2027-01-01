@@ -17,6 +17,9 @@ export interface FirstDay {
   readonly daySet: boolean;
   /** May read the journal of the company, and so its accounts. */
   readonly readsJournal: boolean;
+  /** The day before the first day has come, on which opening amounts are booked;
+   * told to who reads the journal they stand in. */
+  readonly eve: boolean;
 }
 
 const ASK = 'Ask who set it up.';
@@ -63,6 +66,16 @@ export const firstDayWords = (
   if (!person?.setsUp) return words.others;
   return (person.daySet && words.awaited) || words.setsUp;
 };
+
+/** What is said of the first day at the issue of a paper before it, to who sets up the books; else nothing. */
+export const beforeTheFirstDay = (
+  { begun, setsUp, daySet }: Pick<FirstDay, 'begun' | 'setsUp' | 'daySet'>,
+  /** One of its kind may have sales tax. */
+  mayBeTaxed: boolean,
+): string =>
+  begun || !setsUp || !daySet
+    ? ''
+    : ` The first day of this company's books is still to come, so this is not booked. From that day on it takes no new money until it is brought into the books.${mayBeTaxed ? ' If sales tax is inside, it stays out of them until your accountant has said how it comes in.' : ''}`;
 
 /** Whether nothing may be said of books here: not begun, and not theirs to set. */
 export const booksUnsaid = (day: FirstDay): boolean =>

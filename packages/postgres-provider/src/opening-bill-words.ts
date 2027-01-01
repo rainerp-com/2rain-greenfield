@@ -8,6 +8,9 @@ import {
 } from '../../canonical-model/src/button-words.js';
 
 const WORDS: Readonly<Record<string, string>> = {
+  // Old open bills come in without books. What still waits for them, such as the
+  // papers issued here before they began (`older-papers.ts`), says it with this.
+  'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.cutoverSealed':
     'The start of the books is closed for opening amounts.',
   'openItemCarryIn.legacyNumberTaken':

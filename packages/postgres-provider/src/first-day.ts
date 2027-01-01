@@ -12,6 +12,7 @@ interface Row {
   readonly sets_up: boolean;
   readonly reads: boolean;
   readonly day_set: boolean;
+  readonly eve: boolean;
 }
 /** Who is nobody in the company is told what everybody was told before. */
 const UNTOLD: FirstDay = {
@@ -19,6 +20,7 @@ const UNTOLD: FirstDay = {
   setsUp: false,
   readsJournal: false,
   daySet: false,
+  eve: true,
 };
 const told = (row: Row | undefined): FirstDay =>
   row
@@ -27,6 +29,7 @@ const told = (row: Row | undefined): FirstDay =>
         setsUp: row.sets_up,
         readsJournal: row.reads,
         daySet: row.day_set,
+        eve: row.eve,
       }
     : UNTOLD;
 

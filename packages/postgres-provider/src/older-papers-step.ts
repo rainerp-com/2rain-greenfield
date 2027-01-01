@@ -44,6 +44,7 @@ import {
   type OlderPapers,
   type OlderRights,
   type Tie,
+  type TypedBalance,
 } from './older-papers.js';
 import { openingBillSentence } from './opening-bill-words.js';
 import {
@@ -98,6 +99,8 @@ interface Kept {
   readonly over: boolean;
   /** The groups that are in, counted from 1. */
   readonly in: readonly number[];
+  /** The balances somebody typed that stand now. */
+  readonly beside: readonly TypedBalance[];
 }
 interface Pressed {
   readonly invocationId: string;
@@ -122,6 +125,19 @@ const owed = (direction: Direction, debit: string) =>
       : /[1-9]/u.test(debit)
         ? `-${debit}`
         : debit;
+/** A yes that was never asked about these balances: the list asks, read again. */
+const typedSince = (typed: readonly TypedBalance[]): StepRefused =>
+  refused(
+    'changed',
+    `Balances were typed since you read this list: ${typed
+      .map(
+        ({ account, currency, amount }) =>
+          `${account}, ${currency} ${moneyText(amount)}`,
+      )
+      .join(
+        '; ',
+      )}. One of them may be the same debt as one of these papers, and it would then stand in the books twice. Read the list again: it asks you. What is in the books stays there.`,
+  );
 const refused = (reason: string, sentence?: string): StepRefused => ({
   kind: 'refused',
   reason,
@@ -520,7 +536,9 @@ export function olderPapersEngine(options: {
             left: stayed(),
             stopped:
               why.sentence ??
-              'Something changed since you read the list. Read it again.',
+              (why.reason === 'notAllowed'
+                ? 'You do not have the right to set up the books any more, so nothing more was brought in. Ask whoever gives out access.'
+                : 'Something changed since you read the list. Read it again.'),
             more: 'What is not in the books yet stands in the list. Press again to go on with it.',
           }
         : why;
@@ -579,6 +597,8 @@ export function olderPapersEngine(options: {
             'changed',
             'Your yes to this list has ended. Read the list again. What is in the books stays there.',
           );
+        const late = kept.beside.filter((one) => one.late);
+        if (late.length) return typedSince(late);
         return reviewOf(kept.input, agreedAlready(kept), async (yes) => {
           const at = counting(yes.carry?.at);
           return !yes.stillAgreed(kept.input) ||
@@ -669,6 +689,11 @@ export function olderPapersEngine(options: {
           return why;
         }
         const now = await keptUnder(view, yes.requestKey);
+        // Those this list did not name: typed while it was read.
+        const late = (now?.beside ?? []).filter(
+          ({ entry }) => !plan.beside.some((one) => one.entry === entry),
+        );
+        if (late.length) return typedSince(late);
         return now
           ? goOn(view, company, yes.requestKey, now, rights, 0, 0)
           : refused('changed');

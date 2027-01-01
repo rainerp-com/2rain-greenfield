@@ -7578,7 +7578,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       refusals: {
         ...BUTTON_REFUSALS,
         notAllowed:
-          'Whoever may set the first day of the books, and may issue these papers, can bring them in.',
+          'You do not have the right to set the first day of the books, or to issue these papers, so nothing was brought in now. Ask whoever gives out access. A yes you gave goes on once you have the right again, until its day is over.',
         changed:
           'Something changed since you read this. Read the list again. What is in the books stays there.',
         refused: 'The books refused it. Nothing more was brought in.',

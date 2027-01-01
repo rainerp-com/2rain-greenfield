@@ -85,13 +85,17 @@ interface Stored {
       }
   )[];
   readonly ties: readonly Tie[];
-  readonly beside: readonly {
-    readonly entry: number;
-    readonly currency: string;
-    readonly account: string;
-    readonly amount: string;
-    readonly owes: boolean;
-  }[];
+  readonly beside: readonly TypedBalance[];
+}
+/** What a balance somebody typed holds as owed to the company, or by it. */
+export interface TypedBalance {
+  readonly entry: number;
+  readonly currency: string;
+  readonly account: string;
+  readonly amount: string;
+  readonly owes: boolean;
+  /** It was typed after the yes that is gone on with. */
+  readonly late: boolean;
 }
 export type OlderPaper = Omit<
   Stored['papers'][number],

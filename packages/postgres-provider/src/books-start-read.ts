@@ -19,7 +19,7 @@ import {
 import { olderNames, olderPapers } from './older-papers.js';
 
 const stands = (what: string) =>
-  `north_star_internal.ledger_start_stands($1) s WHERE s.what='${what}'`;
+  `north_star_internal.ledger_start_stands($1,'${what}') s`;
 
 registerEngineSourceReader({
   provider: START_PROVIDER,
@@ -79,10 +79,20 @@ registerEngineSourceReader({
             ? rows.filter(({ rowId }) => only.rowIds!.includes(rowId))
             : rows,
         // The list says how many more there are; that this is not all of them is
-        // known to whoever goes by its being empty.
-        ...(unseen > 0 && { partly: true as const }),
+        // known to whoever goes by its being empty. Every paper was looked at,
+        // also of a kind this person may not read: with none unseen, this is all.
+        ...(unseen > 0 ? { partly: true as const } : { whole: true as const }),
       };
     })();
+  },
+  // Books that have not begun ask this at each look ("Start the books").
+  any: async ({ client, company }, sourceId) => {
+    if (sourceId !== ISSUED_BEFORE_SOURCE) return null;
+    const { rows } = await client.query<{ what: string }>(
+      `SELECT what FROM ${stands('any')}`,
+      [company],
+    );
+    return rows[0] ? rows[0].what === 'any' : null;
   },
   source: (at, sourceId) => {
     const company = [at.companies[0]!.company];
