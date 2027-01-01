@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { IDS } from '../helpers/finish-world.js';
 import { unitsWorld } from '../helpers/made-unit-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,

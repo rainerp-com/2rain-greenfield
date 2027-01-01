@@ -9,6 +9,7 @@
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { stockedTypeBeside } from './inventory-write-invariants.js';
 import { typeLabel } from './pick-list-read.js';
 import {
   readRecordLabels,
@@ -87,7 +88,7 @@ export async function namedWaits(
     ).get(id) ?? UNOPENABLE_RECORD;
   const [document, ware] = [
     await labels(type, record),
-    await labels(`${type.split(':')[0]!}:entity.item`, item),
+    await labels(stockedTypeBeside(type), item),
   ];
   const shown = (label: string) =>
     label !== UNOPENABLE_RECORD && label !== UNTITLED_RECORD;
