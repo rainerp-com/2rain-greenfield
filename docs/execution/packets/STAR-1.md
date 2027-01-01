@@ -1,6 +1,6 @@
 # STAR-1: a form is drawn from what its save really asks
 
-Status: STOP (handed over on 1 January 2027; the gates are not finished)
+Status: STOP (stopped again on 1 January 2027, on the owner's order as another session passed it on; what is left stands under Gates)
 CI tier: pull request
 **For the owner.** A box that has to be filled in says so, also when it has to only because of another answer.
 - **An example.** A company's check says: above 100 barrels somebody says why. Until now the form said nothing, took 101, was sent, and came back refused. Now "Reason" gets its star the moment 101 is typed, with the sentence of the company's check under it, and loses it at 100. Pressing Save without it says the same sentence beside the box, and nothing is sent.
@@ -43,10 +43,13 @@ Branch `packet/STAR-1`, from `packet/CHECK-JOIN-1` at 154b806074. Critical paths
 | Wick | `Hours` | `Hours * — “Hours” has to be filled in, because “Wick length” reads it.` |
 | Rope, Call, Bell | nothing | the same, letter for letter |
 
-## Gates, run in the sandbox at 7157a05e00 (Node 22.24.0, not the pinned 22.22.2)
-- **Green:** both type checks, eslint and prettier on the touched files, `regen-shared --check`, `check-expected-red.sh`; `form-musts` unit 10 of 10, PostgreSQL 5 of 5, lines 1 of 1. (Types and prettier ran before the last small change to `form-musts.test.ts` was final or beside it: repeat them.)
-- **Unit, integration and compiler files that name what is touched:** 80 of 187 ran, 78 green. `surface-data-binding` was red: its recorded pages were older than the last script. Written again (only the address of the style and the script differ); that one test passes, the whole file was not run again. `report-company-access` is red on the base too: this checkout lacked old commits. They were fetched after; not run again.
-- **PostgreSQL:** 12 of 86 chosen files ran, all green; stopped in the middle: `config-alone.proof`, `config-ordinary.proof`.
-- **Not run:** `pnpm build`, `test/architecture`, the other 107 and 74 files, the time of the largest form before and after.
-- **Measured:** the contract of the largest design (`togetherDesign`) takes 88 to 135 ms, once for a release. Bell, Call and Rope are byte for byte as on the base, without the script and the numbers made for each request.
-- **The join:** against `packet/CHECK-JOIN-2` at e92e5ec5bb git cannot decide `ci.yml`, `package.json`, `surface-client.ts` and the recorded pages. Batch 307 is not merged here.
+## Gates, in the sandbox (Node 22.24.0, not the pinned 22.22.2), with batch 307 at 955b5576ec merged in
+- **At the merge, 8dbf782759:** both type checks and `pnpm build` green. After it came the shards, one style rule, one line in the list of `surface-runtime-seam.ts` and the recorded pages.
+- **Unit, integration and compiler files that name what is touched, 187:** all green, 78 of them only before the merge, the others after it. `zone-data-entries` is green with Node 22.22.2; `report-company-access` wanted old commits.
+- **PostgreSQL, 86 chosen files:** all green, 12 of them only before the merge. Among them the proofs `config-alone`, `config-ordinary`, `config-check` and `config-worked`.
+- **Architecture, 64 files:** green but the "matrix ..." tests of `dependency-boundaries` and `repository-hygiene`, which want a real Docker. Not run: `preflight`, `record-claim-fidelity`, `test-lock-observability`.
+- **Two faults of mine found there and cured:** the star on other pages lifted a box above "+ New" in a task, which could not be pressed any more (`new-beside-task-clicks`); it stands before the words now. `form-boxes.ts` was not in the list of files that may read a compiled form; it is, with its reason. A reader should look at that line.
+- **Not done on the last code:** both type checks, `pnpm build`, eslint, `check-expected-red.sh`, `regen-shared --check`. Most PostgreSQL files ran with the star in its older place.
+- **Time:** the contract of the largest design (`togetherDesign`) takes 88 to 135 ms, once for a release. Its form with the most boxes (16) took 130 ms in the middle, on a busy machine. The time **before** is not measured, so there is no comparison yet.
+- **Bytes:** Bell, Call and Rope are as on the base, without the script and the numbers made for each request (measured before the merge).
+- **Left:** the lines above, then the independent read. `packet/CHECK-JOIN-2` is not merged here.
