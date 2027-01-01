@@ -803,6 +803,11 @@ test('a calculation that an issued or posted paper takes an amount from stays', 
     documentsReadIt(kept, { openItems: [{ totalFieldId: field('amount') }] }),
     'an issued total lost what it was worked out from',
   );
+  assert.ok(
+    documentsReadIt(kept, {
+      documentTaxes: [{ taxPointFieldId: field('amount') }],
+    }),
+  );
   // Through another formula, and through a saved calculation.
   assert.ok(
     documentsReadIt(kept, {

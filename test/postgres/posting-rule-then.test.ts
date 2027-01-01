@@ -31,6 +31,8 @@ const SHIFT = entity('shift');
 const shift = (local: string) => id('field', `shift_${local}`);
 const WORKER = entity('worker');
 const workerOf = id('relation', 'shift_worker');
+const CREW = entity('crew');
+const crewOf = id('relation', 'shift_crew');
 const LINES = entity('job_ticket_lines');
 const LINES_PARENT = id('relation', 'job_ticket_lines_parent');
 /** The sentence of this guard, not that of the one for the design in force. */
@@ -69,7 +71,67 @@ const shiftPatches: Json[] = [
       { label: 'Undo', from: 'Posted', to: 'Draft' },
     ],
   },
+  {
+    kind: 'addRecordType',
+    label: 'Crew',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  { kind: 'addLink', entity: CREW, label: 'Lead', target: WORKER },
+  { kind: 'addLink', entity: SHIFT, label: 'Crew', target: CREW },
   { kind: 'addLink', entity: SHIFT, label: 'Worker', target: WORKER },
+  // The worker of a shift is the lead of its crew, and follows a new one.
+  {
+    kind: 'declareStartingValue',
+    entity: SHIFT,
+    fieldId: workerOf,
+    from: `${crewOf} ${id('relation', 'crew_lead')}`,
+  },
+];
+/** What the lines are worth to nobody's books: the ticket's "Undo" asks for
+ * the surcharge that it is worked out from. */
+const estimatePatches: Json[] = [
+  {
+    kind: 'addField',
+    entity: JOB_TICKET,
+    field: { label: 'Surcharge', type: 'decimal', scale: 2 },
+  },
+  {
+    kind: 'addField',
+    entity: LINES,
+    field: { label: 'Estimate', type: 'decimal', scale: 2 },
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: LINES,
+    value: {
+      kind: 'derived',
+      fieldId: jobTicketLine('estimate'),
+      expression: {
+        kind: 'arithmetic',
+        operator: 'add',
+        left: {
+          kind: 'path',
+          relationIds: [LINES_PARENT],
+          fieldId: jobTicket('surcharge'),
+        },
+        right: {
+          kind: 'path',
+          relationIds: [LINES_PARENT],
+          fieldId: jobTicket('surcharge'),
+        },
+      },
+    },
+  },
+  ...[true, false].map((required) => ({
+    kind: 'requireApproval',
+    entity: JOB_TICKET,
+    action: 'Undo',
+    ...(required
+      ? { argumentFields: [jobTicket('surcharge')] }
+      : { required: false }),
+  })),
 ];
 const calculation: Json = {
   kind: 'addDerivedValue',
@@ -116,6 +178,7 @@ test('what a record was posted from is kept while its entry stands', (t) =>
             entity: JOB_TICKET,
             field: { label: 'Fee', type: 'decimal', scale: 2 },
           },
+          ...estimatePatches,
           ...shiftPatches,
         ],
       },
@@ -180,6 +243,7 @@ test('what a record was posted from is kept while its entry stands', (t) =>
             [jobTicket('currency')]: 'CAD',
             [jobTicket('ticket_date')]: '2026-12-12',
             [jobTicket('fee')]: '7',
+            [jobTicket('surcharge')]: '1',
           },
         }),
         'saved',
@@ -204,6 +268,10 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         a.invoke(`custom_job_ticket_action_${action}`, {
           recordId: ticket,
           expectedRevision: (await a.read(ticket, 'job_ticket')).revision,
+          // A new surcharge, so that the step works its lines out again.
+          ...(action === 'undo' && {
+            arguments: { [jobTicket('surcharge')]: '3' },
+          }),
         });
       const adjust = async (at = 0) =>
         a.invoke('custom_job_ticket_lines_action_adjust', {
@@ -223,52 +291,59 @@ test('what a record was posted from is kept while its entry stands', (t) =>
       const other = await ticketed();
       assert.equal(await act('post'), 'saved');
       await a.takeBack();
-      assert.match(
-        await act('undo'),
-        /the rule that posted it is not in your application now/u,
-        'a step back that books nothing was let through',
-      );
-      assert.match(
-        await adjust(),
-        HELD,
-        'a line changed under its entry without any rule',
-      );
-      // "Move lines": the parent it goes to stands beside the edit.
-      const line = await a.read(lines[1]!, 'job_ticket_lines');
-      assert.match(
-        await whileLineMoves(
-          {
-            entityId: LINES,
-            recordId: lines[1]!,
-            relationId: LINES_PARENT,
-            from: ticket,
-            to: other.ticket,
-            all: null,
-          },
-          () =>
-            a.invoke('custom_job_ticket_lines_update', {
+      let gone = true;
+      try {
+        assert.match(
+          await act('undo'),
+          /the rule that posted it is not in your application now/u,
+          'a step back that books nothing was let through',
+        );
+        assert.match(
+          await adjust(),
+          HELD,
+          'a line changed under its entry without any rule',
+        );
+        // "Move lines": the parent it goes to stands beside the edit.
+        const line = await a.read(lines[1]!, 'job_ticket_lines');
+        assert.match(
+          await whileLineMoves(
+            {
+              entityId: LINES,
               recordId: lines[1]!,
-              expectedRevision: line.revision,
-              patch: { [jobTicketLine('line_number')]: '3' },
-            }),
-        ),
-        HELD,
-        'a line left the record that was posted with it',
-      );
-      assert.deepEqual(await booked(ticket), ['postingRule.post 3000']);
-      // The same change once more is the same release, and its rule answers.
-      await a.ship(ofTotal, 'the same rule once more');
-      assert.match(await adjust(), /is read by its posting rule/u);
-      assert.equal(await act('undo'), 'saved');
-      assert.deepEqual(await booked(ticket), [
-        'postingRule.post 3000',
-        'postingRule.reverse 3000',
-      ]);
-      assert.equal(
-        await adjust(),
-        'saved',
-        'an entry that was reversed still held the line',
-      );
+              relationId: LINES_PARENT,
+              from: ticket,
+              to: other.ticket,
+              all: null,
+            },
+            () =>
+              a.invoke('custom_job_ticket_lines_update', {
+                recordId: lines[1]!,
+                expectedRevision: line.revision,
+                patch: { [jobTicketLine('line_number')]: '3' },
+              }),
+          ),
+          HELD,
+          'a line left the record that was posted with it',
+        );
+        assert.deepEqual(await booked(ticket), ['postingRule.post 3000']);
+        // The same change once more is the same release, and its rule answers.
+        await a.ship(ofTotal, 'the same rule once more');
+        gone = false;
+        assert.match(await adjust(), /is read by its posting rule/u);
+        assert.equal(await act('undo'), 'saved');
+        assert.deepEqual(await booked(ticket), [
+          'postingRule.post 3000',
+          'postingRule.reverse 3000',
+        ]);
+        assert.equal(
+          await adjust(),
+          'saved',
+          'an entry that was reversed still held the line',
+        );
+      } finally {
+        // The next parts replace a rule, whatever this one found.
+        if (gone) await a.ship(ofTotal, 'the rule for the parts that follow');
+      }
     });
 
     await t.test('a release that is taken back', async () => {
@@ -330,7 +405,11 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         'a rule that was replaced held what it never posted',
       );
       // Reversed and posted again, it is the new rule's as well.
-      assert.equal(await before.act('undo'), 'saved');
+      assert.equal(
+        await before.act('undo'),
+        'saved',
+        'the reverse step was held by the entry it takes back',
+      );
       assert.equal(await before.act('post'), 'saved');
       assert.deepEqual(await booked(before.ticket), [
         'postingRule.post 3000',
@@ -347,12 +426,26 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         await a.add({ name: 'Ann', rate: '8' }, 'worker'),
         await a.add({ name: 'Bea', rate: '9' }, 'worker'),
       ];
+      const led = async (lead: string) => {
+        const recordId = randomUUID();
+        assert.equal(
+          await a.invoke('custom_crew_create', {
+            recordId,
+            legalEntityId: COMPANY,
+            values: { [id('field', 'crew_name')]: 'Crew' },
+            relations: { [id('relation', 'crew_lead')]: lead },
+          }),
+          'saved',
+        );
+        return recordId;
+      };
+      const [first, second] = [await led(ann), await led(bea)];
       const worked = randomUUID();
       assert.equal(
         await a.invoke('custom_shift_create', {
           recordId: worked,
           legalEntityId: COMPANY,
-          relations: { [workerOf]: ann },
+          relations: { [crewOf]: first },
           values: {
             [shift('name')]: 'Night',
             [shift('currency')]: 'CAD',
@@ -403,18 +496,18 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         {
           kind: 'declareLinkLater',
           entity: SHIFT,
-          links: [workerOf],
+          links: [workerOf, crewOf],
           change: 'yes',
         },
         'the worker may be changed later',
       );
-      const change = async () => {
+      const change = async (relationId = workerOf, to = bea) => {
         const at = {
           entityId: SHIFT,
-          relationId: workerOf,
+          relationId,
           recordId: worked,
           company: COMPANY,
-          to: bea,
+          to,
         };
         return a.runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -434,6 +527,12 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         await change(),
         HELD,
         'the worker behind a posted cost changed after the calculation ended',
+      );
+      // A new crew is no matter of the books, but its lead would follow.
+      assert.match(
+        await change(crewOf, second),
+        HELD,
+        'the worker behind a posted cost followed the crew',
       );
       assert.equal(await act('undo'), 'saved');
       assert.equal(

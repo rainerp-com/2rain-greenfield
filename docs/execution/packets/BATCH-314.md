@@ -30,8 +30,9 @@ works for everybody from the first day, because it refuses and opens nothing.
 | CHANGE-RULE-WORDS-1, -PATH-1, CHANGE-RULE-THEN-1 with -HOLD-1, -SOURCE-1, -LINES-1 | with the join | 0558, 0559 |
 | CHANGE-BANK-SCOPE-1 | with the join | None |
 
-Two reads of the joined work at 4613e321e8 found four musts and one of the cures
-at 3bb90a6b63 found four more. All are cured in CHANGE-RULE-THEN-1 and CHANGE-COUNT-5.
+Two reads of the joined work at 4613e321e8 found four musts. Reads of the cures
+found four more at 3bb90a6b63 and three at dc2a5c98aa. Each is answered in
+CHANGE-RULE-THEN-1 or CHANGE-COUNT-5, and the last answers are read once more.
 
 ## Database and access
 
@@ -39,8 +40,8 @@ No new login, role or business permission.
 
 - 0548 adds `without_words`, `release_asks` and `asks_otherwise` for the database's owner alone. It writes `under_way_kept`, `under_way_before` and `move_approvals_taken_back` again and changes `move_approval_answers`, `staff_member_closed_part` and `staff_part_waits`: a request whose action asks something else now is taken back, and its owner is told.
 - 0549 adds `only_tried` (private), `musts_lacking` (may be run by `north_star_runtime` and `north_star_activation_verifier`) and `must_label` (`north_star_runtime`, `north_star_module_runtime`): how many records lack what becomes a must, and what its box is called. It changes `staff_change_admitted`, `staff_member_closed_part` and `staff_part_waits`.
-- 0550 adds nine private functions, `staff_live_history`, `_places`, `_forms`, `_holds`, `_needs`, `_returns`, `_refusal`, `_holders` and `_current`: what an ending gives back, and whether its author holds it. It changes `staff_review_refusal`, `staff_release_terms` and `staff_activation_approved`.
-- 0551 adds the tables `older_fill_runs` and `older_fill_rows`, which no login reads or writes, with their triggers and five private functions. `older_fill_start`, `older_fill_take` and `older_fill_mark` may be run by `north_star_runtime`: one confirmed answer for older records, each written by an ordinary edit.
+- 0550 adds nine private functions, `staff_live_history`, `_places`, `_forms`, `_holds`, `_needs`, `_returns`, `_refusal`, `_holders` and `_current`: what an ending gives back, and whether its author holds it. It changes `staff_review_refusal`, `staff_release_terms` and `staff_activation_approved`, and the last is now marked VOLATILE, as one that may write.
+- 0551 adds the tables `older_fill_runs` and `older_fill_rows`, which no login reads or writes, with their triggers and private functions, and two rows that say what erasing does with them. `older_fill_start`, `older_fill_take` and `older_fill_mark` may be run by `north_star_runtime`: one confirmed answer for older records, each written by an ordinary edit.
 - 0552 changes `staff_live_holds` and `staff_live_needs`: typing a number that was calculated needs the owner and the right in every company.
 - 0553 to 0557 add seven private functions that count what still rests on a part. Nothing calls them yet.
 - 0558 adds the private `posting_rule_source` and changes `posting_rule_step`. 0559 adds `posting_rule_types`, `posting_rule_standing` and `posting_rule_then`, run by `north_star_module_runtime` and, in a live call alone, by `north_star_program`. CHANGE-RULE-THEN-1 says what they tell.

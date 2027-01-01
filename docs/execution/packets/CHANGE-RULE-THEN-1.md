@@ -5,30 +5,31 @@ CI tier: pull request
 
 ## For the owner
 
-A ticket with lines of 10 and 20 was posted for 30. The company then lets its
-rule post the fee instead. Until now a line of that old ticket could be changed
-to 15, so the lines said 35 and the books still said 30, and nobody was told.
-The same could happen after a step back to an earlier version, and with the
-hours behind a posted cost once their calculation ended. Now the ticket answers
-"This record is posted. Take its reverse step before changing it." After that
-step it is free again. A ticket posted by the new rule is held by what the new
-rule read and by nothing else.
+A ticket with lines of 10 and 20 was posted for 30. The company then lets its rule
+post the fee instead. Until now a line of that old ticket could be changed to 15,
+so the lines said 35 and the books still said 30, and nobody was told. The same
+could happen after a step back to an earlier version, and with the hours behind a
+posted cost once their calculation ended. Now the ticket answers "This record is
+posted. Take its reverse step before changing it." After that step it is free
+again. A ticket posted by the new rule is held by what the new rule read and by
+nothing else.
 
-After a step back to a version without the rule, "Undo" would have left the
-books as they are. It now says so and asks for the rule to be brought back first.
+After a step back to a version without the rule, "Undo" would have left the books
+as they are. It now says so and asks for the rule to be brought back first.
 
-A calculation that an issued bill or a posted paper takes an amount from cannot
-be ended. Those papers have no reverse step that would let it go.
+A calculation that an issued bill or a posted paper takes an amount from cannot be
+ended. Those papers have no reverse step that would let it go.
 
 ## What it is made of
 
-Before a record is made, edited, moved on, put away or brought back, before one
-of its links is set and before a line goes to another record, the release that
-made its entry is asked what it had frozen, by the same two lists as the release
-in force. It works on every record type with a posting rule, and the code names
-none. While such an entry stands, stored amounts are not worked out again. This
-record also covers CHANGE-RULE-HOLD-1, CHANGE-RULE-SOURCE-1 and
-CHANGE-RULE-LINES-1.
+Before a record is made, edited, moved on, put away or brought back, before one of
+its links is set and before a line goes to another record, the release that made
+its entry is asked what it had frozen, by the same two lists as the release in
+force. A link that follows another one is asked too. It works on every record type
+with a posting rule, and the code names none. While a document stands in the stage
+it was posted in, its stored amounts are not worked out again. This record also
+covers CHANGE-RULE-SOURCE-1, CHANGE-RULE-LINES-1 (a replaced rule keeps its line
+table) and CHANGE-RULE-HOLD-1 (an ended rule asks for the company of the write).
 
 - `posting_rule_source` (0558): the rule that made an entry, found by the one
   receipt of its own write. Only the posting step asks it. No login may run it.
@@ -42,31 +43,33 @@ CHANGE-RULE-LINES-1.
   release, as far as they say what it read for one record type.
 
 Two logins may run the three functions of 0559: `north_star_module_runtime`, which
-saves records, and `north_star_program`, which saves what a connected app may do by
-itself. The app's login is refused without a live call, and sees only entries of
-the company of that call. They give record types, IDs, releases and design: no
-amount, day, account or person. No table, index, trigger, sign-in or opening is
-added. If the release of an entry cannot be proved, the record and its lines are
-held whole.
-
-A rule that reads lines keeps its line table when it is replaced
-(CHANGE-RULE-LINES-1), and an ended rule asks for the company of the write
-(CHANGE-RULE-HOLD-1).
+saves records, and `north_star_program`, which saves what a connected app may do
+by itself. The app's login is refused without a live call, and sees only entries
+of the company of that call. `posting_rule_types` is wider: it tells that login
+which record types have entries in any company of the workspace. They give record
+types, IDs, releases and design: no amount, day, account or person. No table,
+index, trigger, sign-in or opening is added. If the release of an entry cannot be
+proved, the record and its lines are held whole.
 
 ## Checks
 
 posting-rule-then goes the four roads on made-up record types, each up to the
-reversal, with a changed link and a moved line among them. live-change-posting has
-the namesake in another company and the kernel's own check, program-app-do the
-app's login, live-read-s1 the papers that keep their calculation. Eight controls,
-one for each way it could fail without a word.
+reversal, with a changed link, a followed link and a moved line among them.
+live-change-posting has the namesake in another company and the kernel's own
+check, program-app-do the app's login, live-read-s1 the papers that keep their
+calculation. Ten controls, one for each way it could fail without a word.
 
 ## Known and left open
 
-- The refusal names a field. Somebody who may not read that field learns its
-  name, as with the guard for the design in force.
+- The refusal names a field, also to somebody who may not read it, as today.
 - An issued bill is held by today's design. A calculation that is replaced, not
   ended, by another one on the same field is older than this work and not asked.
+- A customer's answer on a link (`contact_decide`) moves a record in the database
+  and does not meet this guard once no rule is left on its type.
+- No test sends a connected app to a line of a posted record. Its login may not
+  run `posting_rule_holds`, which is older than this.
+- A stored amount that nobody posted stays as it was on a posted record, even if
+  the lines under it may change.
 
 ## Test it yourself
 

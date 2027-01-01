@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/posting-rule-customize-form.test.ts",
           "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
-          "expected": "a stored formula of a record that really posted under an ended rule was recalculated"
+          "expected": "a record that really posted under an ended rule was not held by that rule"
         },
         {
           "file": "test/postgres/posting-rule-customize-form.test.ts",

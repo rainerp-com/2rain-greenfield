@@ -31,7 +31,8 @@ export interface WriteOfPosted {
   readonly fromStateId?: string;
   readonly recordId: string;
   readonly patch: Readonly<Record<string, unknown>>;
-  readonly relations: Readonly<Record<string, string>>;
+  /** The links it writes; null: emptied. */
+  readonly relations: Readonly<Record<string, string | null>>;
   readonly linkSet?: { readonly relationId: string } & {
     readonly target: string | null;
   };
@@ -77,6 +78,8 @@ interface Over {
   /** The link by which the record belongs to what was posted; null: itself. */
   readonly link: StorageTargetPayloadV1['relations'][number] | null;
   readonly type: string;
+  readonly id: string;
+  readonly company: string | null;
   readonly then: Then | null;
 }
 
@@ -123,11 +126,56 @@ export async function changesWhatWasPosted(
   return null;
 }
 
-/** Whether an entry stands over the record, so that what the platform works
- * out on it stays as it was posted. */
-export const standsPosted = async (
-  ...asked: Parameters<typeof standingOver>
-): Promise<boolean> => (await standingOver(...asked)).length > 0;
+/**
+ * Whether an entry stands over the record, so that what the platform works out
+ * on it stays as it was posted. Only while the document is in the stage it was
+ * posted in: its own reverse step has left that one before the kernel books the
+ * reversal, and works its lines out again on the way.
+ */
+export async function standsPosted(
+  client: Client,
+  scope: Scope,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  write: WriteOfPosted,
+): Promise<boolean> {
+  for (const { type, id, company, then } of await standingOver(
+    client,
+    scope,
+    storage,
+    entity,
+    write,
+  )) {
+    const document = storage.entities.find(({ entityId }) => entityId === type);
+    for (const rule of (then?.rules ?? []) as readonly PostsInto[]) {
+      const stage = document?.columns.find(
+        ({ canonicalFieldId }) => canonicalFieldId === rule.stateFieldId,
+      )?.physicalName;
+      if (!document || stage === undefined) continue;
+      const owner = document.legalEntity?.column;
+      const { rows } = await client.query<{ posted: boolean }>(
+        `SELECT ${quote(stage)}::text = $2 AS posted
+           FROM north_star_module.${quote(document.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quote(document.recordIdentity.column)} = $1${
+              owner ? ` AND ($3::uuid IS NULL OR ${quote(owner)} = $3)` : ''
+            }`,
+        owner
+          ? [id, rule.post?.toStateId, company]
+          : [id, rule.post?.toStateId],
+      );
+      if (rows.some(({ posted }) => posted)) return true;
+    }
+  }
+  return false;
+}
+
+interface PostsInto {
+  readonly sourceTypeId?: unknown;
+  readonly stateFieldId?: unknown;
+  readonly post?: { readonly toStateId?: unknown };
+}
 
 /** The kernel reverses, or refuses, a step out of the posted stage only under
  * a rule of this type that posts into the same stage. */
@@ -137,15 +185,7 @@ function leavesUnbooked(
   { stateFieldId, fromStateId }: WriteOfPosted,
 ): boolean {
   const posts = (rule: unknown) => {
-    const {
-      sourceTypeId,
-      stateFieldId: field,
-      post,
-    } = rule as {
-      readonly sourceTypeId?: unknown;
-      readonly stateFieldId?: unknown;
-      readonly post?: { readonly toStateId?: unknown };
-    };
+    const { sourceTypeId, stateFieldId: field, post } = rule as PostsInto;
     return (
       sourceTypeId === type &&
       field === stateFieldId &&
@@ -233,7 +273,7 @@ async function standingOver(
         (then
           ? linksHeld(then, entity.entityId).has(link.relationId)
           : link.ownership === 'parentScopedChild');
-      if (belongs) over.push({ link, type, then });
+      if (belongs) over.push({ link, type, id, company: stored.company, then });
     }
   return over;
 }

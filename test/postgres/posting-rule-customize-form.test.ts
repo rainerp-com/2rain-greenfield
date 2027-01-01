@@ -594,8 +594,8 @@ test(
           assert.equal((await service.activate(endId)).status, 'activated');
           assert.match(
             await edit({ [field('kept')]: '90' }),
-            /MODULE_POSTING_RULE_REFUSED This record is posted\. Take its reverse step before changing it\./u,
-            'a record that really posted under an ended rule was edited',
+            /MODULE_POSTING_RULE_REFUSED This record is posted\. Take its reverse step before changing it\. \(“[^”]+” is read by its posting rule\.\)/u,
+            'a record that really posted under an ended rule was not held by that rule',
           );
           // Only the platform's freeze answers this one: the kernel compares
           // what the rule posted, and Amount is not read by it.

@@ -15053,7 +15053,15 @@ function askedOfEntries(
       }),
       recordId: input.recordId,
       patch: input.patch,
-      relations: input.relations,
+      // LINK-START-1: a link that follows another one changes beside it.
+      relations: {
+        ...input.relations,
+        ...Object.fromEntries(
+          Object.entries(input.startedLinks ?? {})
+            .filter(({ 1: link }) => link.target !== link.before)
+            .map(([relationId, { target }]) => [relationId, target]),
+        ),
+      },
       ...(linkSet && { linkSet }),
       prior: prior?.values ?? null,
       company: input.editCompany ?? writerCompany(entity, input),

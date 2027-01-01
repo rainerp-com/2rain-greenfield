@@ -182,6 +182,40 @@
           "expected": "a line left the record that was posted with it"
         }
       ]
+    },
+    {
+      "name": "posted-then-followed",
+      "claim": "A link that follows another one does not leave what was posted behind.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            .filter(({ 1: link }) => link.target !== link.before)",
+      "replacement": "            .filter(({ 1: link }) => link.target !== link.before && false)",
+      "test": {
+        "files": ["test/postgres/posting-rule-then.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a calculation that ended",
+          "expected": "the worker behind a posted cost followed the crew"
+        }
+      ]
+    },
+    {
+      "name": "posted-then-reverses",
+      "claim": "The reverse step is not held by the entry that it takes back.",
+      "file": "packages/postgres-provider/src/posting-rule-then.ts",
+      "original": "      if (rows.some(({ posted }) => posted)) return true;",
+      "replacement": "      if (rows.length) return true;",
+      "test": {
+        "files": ["test/postgres/posting-rule-then.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a rule that is replaced",
+          "expected": "the reverse step was held by the entry it takes back"
+        }
+      ]
     }
   ]
 }
