@@ -1540,7 +1540,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A correction belongs to one posted count at the same place. Choose that count.',
   INVENTORY_COUNT_EXPECTED_STALE:
     'Stock moved here since it was counted. Count again.',
-  INVENTORY_COUNT_REASON_REQUIRED: 'Say why the count differs.',
+  INVENTORY_COUNT_REASON_REQUIRED:
+    'Say why the count differs: choose a Reason, and write in Narrative what happened.',
   INVENTORY_COUNTED_LATER:
     'A later count of the same stock is posted already. Put this one away; if something is still wrong, count again.',
   INVENTORY_DOCUMENT_APPROVAL_REQUIRED:
@@ -2011,6 +2012,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company does not do this step with stock that is kept in the books. Ask whoever looks after the application.',
   INVENTORY_STOCK_BOOKED:
     'This stock is booked, or is out on a booking. Return it or cancel its booking first.',
+  INVENTORY_TRANSFER_REASON_REQUIRED:
+    'Say why the goods are moved: press Edit and choose a Reason. Then post it again.',
   INVENTORY_UNIT_RESERVED:
     'It is kept for an order. Let that order go first, or choose another one.',
   LINE_COST_OTHER_RECORD:

@@ -154,7 +154,28 @@ test(
         });
 
         const kim = await managerIsOwner(fixture as never, pool, at);
+        await t.test(
+          'a company that is added begins as the first',
+          async () => {
+            assert.equal((await asks(harbour)).asked, 'codeOnly');
+            await w.settings('codeAndNarrative');
+            const { recordId: asking } = await fixture.create(
+              'legal_entity',
+              {
+                code: 'JETTY',
+                name: 'Jetty Lamps',
+                status: `${N}option.legal_entity_status_active`,
+                is_default: false,
+              },
+              {},
+              false,
+            );
+            assert.equal((await asks(asking)).asked, 'codeAndNarrative');
+            await w.settings('codeOnly');
+          },
+        );
         await t.test('a company without its stock row says so', async () => {
+          await w.notSetUp(harbour);
           assert.match(
             (await press('manager', harbour, true)).refusal ?? 'it was changed',
             /its stock has to be set up first/u,

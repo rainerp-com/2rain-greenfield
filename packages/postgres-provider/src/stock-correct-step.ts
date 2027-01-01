@@ -460,6 +460,20 @@ export function stockCorrectEngines(options: {
       ? { summary: shown.summary, columns: shown.columns, rows: shown.rows }
       : null;
 
+  /** What was chosen, where the list has it: one sent by hand that no list
+   * offers is asked for again. A design without a list takes what is said. */
+  const listedReason = (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+    answers: StepAnswers,
+  ): string | null => {
+    const said = answers.reason?.trim();
+    const listed = reasonsOf(view, docs);
+    return said && (!listed.length || listed.some(({ id }) => id === said))
+      ? said
+      : null;
+  };
+
   /** How many are there now, where this person may read the movements. */
   const onHand = async (
     view: RequestRuntimeView,
@@ -975,7 +989,7 @@ export function stockCorrectEngines(options: {
             quantity,
             // Only what is asked is read: a value for a box that is not drawn
             // would be one the review says nothing of.
-            reason: (now.words && answers.reason?.trim()) || null,
+            reason: now.words ? listedReason(view, docs, answers) : null,
             happened: (now.words && answers.happened?.trim()) || null,
             cost: answers.cost?.trim() || null,
             day: now.day,

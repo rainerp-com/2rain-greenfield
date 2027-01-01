@@ -312,6 +312,17 @@ test(
             await said('takeOffStock', tool, { number: 'T-1' });
             // Where the words are asked, the review says them again.
             await w.settings('codeAndNarrative');
+            // One that no list offers, sent by hand, is as good as none.
+            assert.match(
+              sentence(
+                await c.read('addStock', cress, {
+                  quantity: '1',
+                  reason: 'NO_SUCH',
+                  happened: 'Behind the shelf',
+                }),
+              ),
+              /wants to know now why stock is corrected/u,
+            );
             for (const way of ['addStock', 'takeOffStock'] as const) {
               const facts = await said(way, cress, {
                 quantity: '1',
@@ -739,6 +750,7 @@ test(
               {},
               false,
             );
+            await w.notSetUp(second.recordId);
             const seen = await c.read('addStock', peas);
             assert.deepEqual(boxes(seen), ['company', 'quantity', 'place']);
             assert.equal(

@@ -136,12 +136,6 @@ test(
                 operationMediation.issueInvocation(view, 'UI'),
               ),
           );
-          await pool.query(
-            `INSERT INTO platform.inventory_posting_configurations
-                 SELECT (jsonb_populate_record(NULL::platform.inventory_posting_configurations,to_jsonb(c)||jsonb_build_object('legal_entity_id',$1::text))).*
-                   FROM platform.inventory_posting_configurations c`,
-            [SECOND],
-          );
           await choose(SECOND, false);
         } finally {
           await first.close();

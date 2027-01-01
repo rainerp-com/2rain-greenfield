@@ -744,9 +744,25 @@ export async function correctedStock(fixture: StockFixture) {
            FROM platform.inventory_posting_configurations c WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)`,
       [...scope, fixture.scope, company],
     );
+  /** A company whose stock nobody set up: since 0502 a new one begins set up. */
+  const notSetUp = async (company: string) => {
+    const client = await pool.connect();
+    try {
+      await client.query("SET session_replication_role='replica'");
+      const { rowCount } = await client.query(
+        'DELETE FROM platform.inventory_posting_configurations WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)',
+        [...scope, company],
+      );
+      assert.equal(rowCount, 1);
+    } finally {
+      await client.query("SET session_replication_role='origin'");
+      client.release();
+    }
+  };
   return {
     byThePage,
     everything,
+    notSetUp,
     onHand,
     onlyPlace,
     place,

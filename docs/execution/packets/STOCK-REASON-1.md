@@ -1,8 +1,8 @@
-When you count your shelf and correct the stock, a new company does not ask you why any more. A company that wants to know can switch the question on, and off again.
+When you count your shelf and correct the stock, a new customer is not asked why any more; a company you add later begins as your first one is set that day. A company that wants to know can switch the question on, and off again.
 Example: Mira has two companies, Tidewater and Harbour Kites. In Tidewater she types "2" and is done. For Harbour she opens Customize, "Why stock is corrected", reads what changes, and says yes: from then on everybody there also chooses a reason and writes what happened.
 Only the owner can switch it, for one company at a time, and the page says who did it and when. What was written before stays as it was.
 Who is asked today is still asked, also after an update. The history always says who, when and how many; where nobody is asked it does not say why.
-The two buttons "Add" and "Take off" may now be used in the real sign-in, once whoever installs the system opens them for a customer. Nobody gets a right by it: only who may correct stock today sees them. This was decided for you by the desk on 31 December 2026, on our advice. It is not a word of yours about stock, and it can be turned back.
+The two buttons "Add" and "Take off" may now be used in the real sign-in, once whoever installs the system opens them for a customer. Nobody gets a right by it: only who may correct stock today sees them. This was decided for you by the desk on 31 December 2026, on our advice. It is not a word of yours about stock. The names can be closed again; a button that stands on a page by then stays there.
 
 # STOCK-REASON-1
 
