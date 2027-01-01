@@ -587,7 +587,7 @@
         {
           "file": "test/postgres/ready-set-lists.test.ts",
           "name": "one yes does all of it",
-          "expected": "6,540\\.00 CAD"
+          "expected": "the resumed list did not start with just the agreed papers"
         },
         {
           "file": "test/postgres/ready-set-lists.test.ts",

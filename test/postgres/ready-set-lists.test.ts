@@ -81,6 +81,7 @@ test(
       });
 
       let review = await at.open();
+      const papers = { '1100': 150000, '2000': -45000, '3900': -105000 };
       await t.test('a wrong name is known before the yes', async () => {
         const wrong = await w.give(at, review, 'papers|Supplier', [
           WE_OWE[0]!,
@@ -120,7 +121,6 @@ test(
           const cut = await w.toEnd(at, await at.yes(review));
           await w.pool.query('DROP FUNCTION public.lists_gone() CASCADE');
           assert.match(cut.text, /not known yet/u, cut.text.slice(0, 1500));
-          const papers = { '1100': 150000, '2000': -45000, '3900': -105000 };
           assert.deepEqual(await w.net(), papers);
           // The rest would now be another one than was read.
           const more = await w.confirm(
@@ -153,6 +153,11 @@ test(
         // The list takes longer than one press has. What stopped it before is
         // over: the page goes on by itself and says nothing of it.
         const stopped = await at.open();
+        assert.deepEqual(
+          await w.net(),
+          papers,
+          'the resumed list did not start with just the agreed papers',
+        );
         assert.match(stopped.text, /It stopped here/u);
         await w.pool
           .query(`CREATE FUNCTION public.lists_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN

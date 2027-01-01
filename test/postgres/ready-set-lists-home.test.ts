@@ -126,13 +126,13 @@ test(
             const { pool } = w;
             await openStockDifferences(pool, false, 'openPapersHome');
             const shut = await at.save(await at.open(), {}, 'review');
-            await openStockDifferences(pool, true, 'openPapersHome');
-            const open = await at.save(await at.open(), {}, 'review');
             assert.doesNotMatch(
               shut.text,
               /your books are kept in CAD/u,
               'BATCH-304 the currency of the books was told before the yes',
             );
+            await openStockDifferences(pool, true, 'openPapersHome');
+            const open = await at.save(await at.open(), {}, 'review');
             assert.match(
               shut.text,
               /Which currency your books are kept in is not told here yet/u,
