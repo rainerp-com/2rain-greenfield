@@ -21,7 +21,7 @@
     },
     {
       "name": "taken-not-more-than-out",
-      "file": "db/migrations/0323_void_asks.sql",
+      "file": "db/migrations/0542_credit_freed_company.sql",
       "claim": "A drafted bill of goods that came back is not issued (wrong amount): without the check at issue a bill for 7 is issued after the 7 were put back.",
       "original": "          AND s.quantity > o.quantity_out) THEN",
       "replacement": "          AND false) THEN",
@@ -981,7 +981,7 @@
     },
     {
       "name": "taken-credit-void-after-billing",
-      "file": "db/migrations/0323_void_asks.sql",
+      "file": "db/migrations/0542_credit_freed_company.sql",
       "claim": "A credit is not voided once something of the order line was billed in its place: the same goods would stand on two bills.",
       "original": "AND n.released_at IS NULL AND n.line_id <> ALL (c.beside)",
       "replacement": "AND false",
@@ -1041,7 +1041,7 @@
     },
     {
       "name": "taken-credits-voided-in-turn",
-      "file": "db/migrations/0323_void_asks.sql",
+      "file": "db/migrations/0542_credit_freed_company.sql",
       "claim": "A later credit answers for what was billed because of the earlier one it stands in for: otherwise both are voided and 10 stay billed for 8 goods.",
       "original": "AND p.released_at IS NULL AND p.quantity IS NOT NULL AND o.line_id <> ALL (p.beside)))",
       "replacement": "AND false))",
@@ -1066,7 +1066,7 @@
     },
     {
       "name": "taken-credit-not-over-quantity",
-      "file": "db/migrations/0262_supplied_quantity_claims.sql",
+      "file": "db/migrations/0542_credit_freed_company.sql",
       "claim": "A credit never takes back a greater quantity than the bill line was billed for, less what other credits took: both the review and the issue ask this one figure.",
       "original": "      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3),",
       "replacement": "      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3) - 1000,",

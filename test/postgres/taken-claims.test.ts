@@ -17,6 +17,12 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
+import {
+  BILL,
+  paperGrant,
+  paperRelease,
+  probeCreditCompany,
+} from '../helpers/credit-papers.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const SUPPLIER = 'northstar.docgen:capability.generate';
@@ -38,6 +44,7 @@ function world(pool: Pool) {
     environment = randomUUID(),
     principal = randomUUID(),
     company = randomUUID();
+  const scope = { tenant, environment, principal, release: randomUUID() };
   const setUp = async () => {
     await pool.query('INSERT INTO platform.tenants(id,slug) VALUES ($1,$2)', [
       tenant,
@@ -46,6 +53,9 @@ function world(pool: Pool) {
     await pool.query(
       "INSERT INTO platform.environments(tenant_id,id,slug) VALUES ($1,$2,'main')",
       [tenant, environment],
+    );
+    await transaction((client) =>
+      asOwner(client, () => paperRelease(client, scope)),
     );
   };
   /** Written past foreign keys: only the rows the rules read are needed. */
@@ -169,23 +179,24 @@ function world(pool: Pool) {
     lines: readonly string[] | null,
   ) =>
     transaction(async (client) => {
-      const grant = randomUUID();
-      await asOwner(client, () =>
-        client.query(
-          `INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,
-             human_id,release_id,fence,operation_id,request_key,input,channel,consumed_at,invocation_id,consumed_xact)
-           VALUES ($1,$2,$3,$4,$5,$5,$6,1,$7,$6,$8,'UI',now(),$6,pg_current_xact_id())`,
-          [
-            tenant,
-            environment,
-            grant,
-            `northstar.openitem:capability.${capability}`,
-            principal,
-            randomUUID(),
-            OPERATION,
-            JSON.stringify({ recordId: item }),
-          ],
-        ),
+      // A real addressable paper and its typed lines are part of the fence.
+      await client.query(
+        `INSERT INTO north_star_module.probe_bill VALUES ($1,$2,$3,$4,NULL) ON CONFLICT DO NOTHING`,
+        [tenant, environment, company, item],
+      );
+      await client.query(
+        `INSERT INTO north_star_module.probe_bill_line
+         SELECT tenant_id,environment_id,legal_entity_id,line_id,NULL,item_id,amount_minor/100.0
+         FROM platform.open_item_supplied_lines
+         WHERE (tenant_id,environment_id,legal_entity_id,item_id)=($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+        [tenant, environment, company, item],
+      );
+      const grant = await paperGrant(
+        client,
+        scope,
+        BILL,
+        item,
+        capability === 'open_item_issue',
       );
       await client.query('SET LOCAL ROLE north_star_runtime');
       await client.query(
@@ -214,6 +225,7 @@ function world(pool: Pool) {
     }
   };
   return {
+    scope,
     company,
     live,
     move,
@@ -487,7 +499,9 @@ test('BILL-TAKEN-1: the database bills a taken quantity once, never more than is
              FROM pg_proc p
              JOIN pg_namespace n ON n.oid = p.pronamespace
              CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) a
-            WHERE p.proname IN ('stock_line_out','open_item_lock_origins') AND a.grantee <> p.proowner
+            WHERE p.proname IN ('stock_line_out','open_item_lock_origins',
+              'open_item_paper_at','open_item_paper_lines','open_item_credit_claims','open_item_credit_named',
+              'open_item_credit_whole','open_item_freed_for','open_item_freed_billed') AND a.grantee <> p.proowner
             ORDER BY p.pronargs, name, role`,
         );
         assert.deepEqual(granted.rows, [
@@ -502,6 +516,32 @@ test('BILL-TAKEN-1: the database bills a taken quantity once, never more than is
             delegable: false,
           },
         ]);
+      },
+    );
+
+    await t.test(
+      'the bill, its credit and the next draft stay in their company',
+      async () => {
+        const other = randomUUID();
+        for (const [held, twin] of [
+          [w.company, other],
+          [other, w.company],
+        ] as const) {
+          const slipLine = randomUUID();
+          await w.move(slipLine, '-1', held);
+          await w.move(slipLine, '-1', twin);
+          // The deliberately bare confirmations have no committed business
+          // receipt. Roll back only after exercising the real writer and reads.
+          const done = new Error('completed the company check');
+          await w
+            .transaction(async (client) => {
+              await probeCreditCompany(client, w.scope, held, twin, slipLine);
+              throw done;
+            })
+            .catch((err: unknown) => {
+              if (err !== done) throw err;
+            });
+        }
       },
     );
   });
