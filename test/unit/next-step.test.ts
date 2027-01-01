@@ -201,7 +201,8 @@ test('on another base what went is named, and a button that was taken off is pas
     message: 'removed button',
   });
   // Taken off a live design: the stage keeps its other button.
-  const { kind: _, ...revision } = member;
+  const revision: Row = { ...member };
+  delete revision.kind;
   pageIn(without).presentation = revision;
   const target = roundPage(without);
   assert.deepEqual(target.inert, [`${LOADING}/${SEND}`]);
