@@ -18,6 +18,23 @@
           "expected": "an invoice with supplied lines stopped a payment with the same ID"
         }
       ]
+    },
+    {
+      "name": "payment-id-void",
+      "claim": "A payment without lines can be voided without asking about shares of another document with its ID.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "if (binding.item.lines) {\n      const later = await withModuleRuntimeRole(client, () =>",
+      "replacement": "{\n      const later = await withModuleRuntimeRole(client, () =>",
+      "test": {
+        "files": ["test/postgres/payment-typed-id.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-typed-id.proof.ts",
+          "name": "a payment on two bills and its removal use the right ends",
+          "expected": "a bill with the same ID stopped the void of the payment"
+        }
+      ]
     }
   ]
 }

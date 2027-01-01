@@ -6225,24 +6225,28 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (problem !== null) return refused(sayFor([problem], told)[0]!.text);
     }
     // BILLED-STANDS-1: shares of one agreed price are taken back last first.
-    const later = await withModuleRuntimeRole(client, () =>
-      laterSharesStand(
-        {
-          client,
-          storage: this.#storage.target,
-          view: request.view,
-          company: prepared.company,
-        },
-        prepared.recordId,
-        binding.item.entityId,
-        () => this.#counterparty(client, request, item, prepared),
-        {
-          company: () => Promise.resolve(prepared.company),
-          mayOpen: (queryId) => Promise.resolve(told.has(queryId)),
-        },
-      ),
-    );
-    if (later) return refusedInWords('openItem.notOpen', later);
+    // A paper without a line type owns no shares. Its ID alone can also
+    // name a bill whose shares must still be checked on that bill's void.
+    if (binding.item.lines) {
+      const later = await withModuleRuntimeRole(client, () =>
+        laterSharesStand(
+          {
+            client,
+            storage: this.#storage.target,
+            view: request.view,
+            company: prepared.company,
+          },
+          prepared.recordId,
+          binding.item.entityId,
+          () => this.#counterparty(client, request, item, prepared),
+          {
+            company: () => Promise.resolve(prepared.company),
+            mayOpen: (queryId) => Promise.resolve(told.has(queryId)),
+          },
+        ),
+      );
+      if (later) return refusedInWords('openItem.notOpen', later);
+    }
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.
