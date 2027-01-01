@@ -1,7 +1,7 @@
-by DESK, 2027-01-01T00:05Z
+by DESK, 2027-01-01T04:08Z
 
-YOUR WORK: NEXT-STEP-1, on packet/NEXT-STEP-1, from packet/BATCH-307. Claim it first. RULE ZERO: one general block for every record type, made-up ones too; orders and bills are only the example.
-WHAT A PERSON MEETS (a company made from the distribution starter, main 3b152e75cf): an open order marks "Close" as its next step, before anything was received or shipped. After a bill or an invoice is issued the page offers nothing at all, no Pay and no Take payment. And a button that makes a record ("Bill lines") leaves the person on the old page, who then searches the new one.
-WHY: progression.next is in the model, but Customize always writes it empty (packages/customization/src/apply/lifecycle.ts, `next: []`); recordNextStep (apps/web/src/component-registry.ts) then takes the first move into a stage with a good role, in the order of operation IDs.
-DONE WHEN: (1) in Customize a company says for each stage which button is the next step, or that there is none; any button of the record counts, also one that makes another record, and one that opens the work of a linked engine (paying a document). It can be changed and taken back on a live design. (2) Without a choice the page guesses better: never an action that only ends or cancels while others stand there. A company that pressed nothing keeps its design byte for byte. (3) After a button that made exactly one record the person can stand on that record, as the company chooses. (4) The shipped starters choose their own next steps. (5) Proven by clicks in the real sign-in, on a made-up type the code never names.
-Small, no migration expected. Look first for what is there and widen it. ARRANGE-MENU-1 and LIST-LOOK-1 (both in 307) touched surface-runtime.ts and the starters. Opening: decided by the desk, yes, after the read; put it in a commit of its own. Then recruit READ-NEXT-STEP-1.
+NEXT-STEP-1, started again after the stop (agreement takeover-0101). Your branch is at 893ffaf714 (4c4437b44a was read ACCEPT, no must; you had merged packet/BATCH-307 after it). What is left:
+1. open-for-NEXT-STEP-1-tests: 17 green, 2 not. "build and typecheck" fell, and starter-complete-trading, which waits for "Take order lines from stock: done" and stands on the slip, "Sale 1/1 is Ready". Find out whether the program or the test is wrong: your piece says where a person stands after a button, and which button comes first.
+2. Build and both type checks on your last commit; what you changed after 4c4437b44a is read again as a difference if it is more than a test.
+3. One line on open-next-batch with the commit to take, for BATCH-308 (held by BATCH-306).
+Your first handoff said what the piece is: it is in the history of this note.
