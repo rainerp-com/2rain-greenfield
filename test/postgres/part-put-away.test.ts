@@ -23,6 +23,7 @@ import {
 } from '../../packages/canonical-model/src/engine-parts.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { layoutCommand } from '../../packages/customization/src/index.js';
+import { readsEvery } from '../../packages/postgres-provider/src/part-away-count.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -409,6 +410,83 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
               dry.renderedDiff,
               /each new “Kite stand” gets “Yes” in “Dry” by itself/u,
             );
+          },
+        );
+
+        await t.test(
+          'records are named only to who reads every one, in every company',
+          async () => {
+            const { rows: found } = await pool.query<{ design: string }>(
+              `SELECT convert_from(v.desired_state, 'UTF8') AS design
+                 FROM platform.tenant_releases r
+                 JOIN platform.app_package_revisions v
+                   ON (v.tenant_id, v.revision_id) = (r.tenant_id, r.app_package_revision_id)
+                WHERE r.release_id = $1`,
+              [await live()],
+            );
+            const design = JSON.parse(found[0]!.design) as Record<
+              string,
+              unknown
+            > & {
+              readonly queries: readonly {
+                readonly queryType: string;
+                readonly sourceEntity: { readonly targetId: string };
+                readonly permission: { readonly targetId: string };
+              }[];
+            };
+            const { permission } = design.queries.find(
+              (one) =>
+                one.queryType === 'get' && one.sourceEntity.targetId === STAND,
+            )!;
+            const { tenantId, environmentId } = app.runtime.identity;
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              const roleId = randomUUID();
+              await client.query(
+                `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+                 VALUES ($1, $2, $3, 'staff-business:helper:' || $3::uuid::text)`,
+                [tenantId, environmentId, roleId],
+              );
+              await client.query(
+                `INSERT INTO platform.current_policy_permission_grants
+                   (tenant_id, environment_id, role_id, permission_id, resource_id)
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [tenantId, environmentId, roleId, permission.targetId, STAND],
+              );
+              const holds = async (company: string | null) => {
+                const principalId = randomUUID();
+                await client.query(
+                  `INSERT INTO platform.current_policy_memberships
+                     (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+                   VALUES ($1, $2, gen_random_uuid(), $3, $4, $5)`,
+                  [tenantId, environmentId, principalId, roleId, company],
+                );
+                return principalId;
+              };
+              const reads = (principalId: string, of: unknown = design) =>
+                readsEvery(
+                  client,
+                  { tenantId, environmentId, principalId } as never,
+                  of,
+                  STAND,
+                );
+              const everywhere = await holds(null);
+              assert.equal(await reads(everywhere), true);
+              assert.equal(await reads(await holds(COMPANY)), false, 'of one');
+              assert.equal(await reads(randomUUID()), false, 'a stranger');
+              // A role that is kept from a box, or to its own records.
+              const cut = {
+                ...design,
+                roleReads: [
+                  { roleKey: 'helper', entityId: STAND, hiddenFieldIds: [] },
+                ],
+              };
+              assert.equal(await reads(everywhere, cut), false, 'kept from it');
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
           },
         );
 

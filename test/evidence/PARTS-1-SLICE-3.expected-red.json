@@ -62,6 +62,23 @@
           "expected": "deep-equal"
         }
       ]
+    },
+    {
+      "name": "parts1-records-named-to-who-reads-all",
+      "claim": "Who may read records of one company only is told of no record by name when a part cannot go.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "          AND m.legal_entity_id IS NULL AND g.permission_id = $4\n",
+      "replacement": "          AND g.permission_id = $4\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "records are named only to who reads every one, in every company",
+          "expected": "of one"
+        }
+      ]
     }
   ]
 }
