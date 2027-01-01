@@ -1,4 +1,4 @@
-// postgres-suite: postgres-774 (estimate 200 s)
+// postgres-suite: postgres-725 (estimate 200 s)
 /**
  * FORMULAS-1 in Chromium: on a record type of its own a company writes, by hand
  * in Customize, a full name from two texts, "Overdue" as yes or no, the end of

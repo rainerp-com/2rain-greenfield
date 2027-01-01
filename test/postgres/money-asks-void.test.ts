@@ -10,8 +10,10 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 
 import { chromium } from '@playwright/test';
+import type { PoolClient } from 'pg';
 
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { letGoLines } from '../../packages/postgres-provider/src/let-go.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { BILL, HELD, JOB, PAYMENT } from '../helpers/money-asks-design.js';
 import {
@@ -262,6 +264,176 @@ test('a void asks', { timeout: 900_000 }, (t) =>
           COMPLETE,
         );
         assert.match(await w.page(PAYMENT, money), /Voided by .+: Bounced/u);
+      },
+    );
+
+    await t.test(
+      '“Bill it again” gives back only what stands on this very bill',
+      async () => {
+        const job = await w.priced(JOB, 'Same number', REPAIR);
+        const bill = await w.billAndIssue(JOB, job.id);
+        // Another company, listed before this one wherever both are read.
+        const other = '00000000-0000-4000-8000-000000000313';
+        // Lines of its bill, and of a bill of another type in this company,
+        // that have the very same ID. Both are live and were never let go.
+        const theirs = randomUUID();
+        const otherType = randomUUID();
+        const asSetup = async (
+          run: (client: PoolClient) => Promise<unknown>,
+        ) => {
+          const client = await w.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query('SET LOCAL session_replication_role=replica');
+            await run(client);
+            await client.query('COMMIT');
+          } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+          } finally {
+            client.release();
+          }
+        };
+        const bills = await w.tableOf(BILL);
+        // The other company's paper with this ID, removed or live.
+        const twin = (archived: boolean) =>
+          asSetup(async (client) => {
+            await client.query(
+              `DELETE FROM north_star_module.${bills} WHERE record_id=$1 AND legal_entity_id=$2`,
+              [bill, other],
+            );
+            const { rows: stored } = await client.query<{ names: string }>(
+              `SELECT string_agg(quote_ident(attname),',') AS names FROM pg_attribute
+                WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+              [`north_star_module.${bills}`],
+            );
+            const names = stored[0]!.names;
+            const { rowCount } = await client.query(
+              `INSERT INTO north_star_module.${bills} (${names})
+                 SELECT ${names} FROM (
+                   SELECT (jsonb_populate_record(b, jsonb_build_object('legal_entity_id',$2::uuid,
+                     'archived_at',CASE WHEN $3 THEN clock_timestamp() END))).*
+                     FROM north_star_module.${bills} b
+                    WHERE b.record_id=$1 AND b.legal_entity_id=$4) twin`,
+              [bill, other, archived, COMPANY],
+            );
+            assert.equal(rowCount, 1);
+            // Ours is written again, so a read without its company meets theirs first.
+            await client.query(
+              `UPDATE north_star_module.${bills} SET record_id=record_id WHERE record_id=$1 AND legal_entity_id=$2`,
+              [bill, COMPANY],
+            );
+          });
+        const forget = (lines: string[]) =>
+          asSetup((client) =>
+            client.query(
+              'DELETE FROM platform.open_item_supplied_lines WHERE line_id=ANY($1::uuid[])',
+              [lines],
+            ),
+          );
+        const standing = async () =>
+          (
+            await w.pool.query<{ line: string }>(
+              `SELECT line_id::text AS line FROM platform.open_item_supplied_lines
+                WHERE item_id=$1 AND released_at IS NULL ORDER BY 1`,
+              [bill],
+            )
+          ).rows.map(({ line }) => line);
+        await twin(true);
+        assert.equal(
+          await voiding(w, bill, { reason: 'x', again: 'notBilled' }),
+          'succeeded',
+        );
+        const { rows: kept } = await w.pool.query<{ company: string }>(
+          'SELECT company_id::text AS company FROM platform.open_item_voids WHERE record_id=$1',
+          [bill],
+        );
+        assert.deepEqual(
+          kept,
+          [{ company: COMPANY }],
+          'the void was kept for the company of a removed bill',
+        );
+        const own = await standing();
+        assert.equal(own.length, 1, 'the line left unbilled was not kept');
+        const copy = (client: PoolClient, line: string, company: string) =>
+          client.query(
+            `INSERT INTO platform.open_item_supplied_lines
+               SELECT (jsonb_populate_record(s, jsonb_build_object(
+                 'line_id',$2::uuid,'legal_entity_id',$3::uuid,'supply_key',$2::text))).*
+                 FROM platform.open_item_supplied_lines s WHERE s.line_id=$1`,
+            [own[0], line, company],
+          );
+        await asSetup(async (client) => {
+          await copy(client, theirs, other);
+          await copy(client, otherType, COMPANY);
+        });
+        try {
+          // What a person let go in one company is not let go in the other.
+          const reader = await w.pool.connect();
+          let letGo: string[];
+          try {
+            await reader.query('BEGIN');
+            await reader.query(
+              `SELECT set_config('north_star.tenant_id',tenant_id::text,true),
+                      set_config('north_star.environment_id',environment_id::text,true)
+                 FROM platform.open_item_supplied_lines WHERE line_id=$1`,
+              [own[0]],
+            );
+            letGo = [...(await letGoLines(reader, [own[0]!, theirs])).keys()];
+          } finally {
+            await reader.query('ROLLBACK');
+            reader.release();
+          }
+          assert.deepEqual(
+            letGo,
+            own,
+            'a void here let go of the line of another company',
+          );
+          const again = async () =>
+            w.tried(
+              AGAIN,
+              await w.onRecord(BILL, bill, { reason: 'They pay after all' }),
+            );
+          // While a line of another type stands on the same number nobody can
+          // say whose it is, so nothing is given back.
+          assert.match(await again(), /notOpen/u);
+          assert.deepEqual(
+            await standing(),
+            [own[0]!, theirs, otherType].sort(),
+            'a bill of another type can be billed twice',
+          );
+          await forget([otherType]);
+          // Two live papers with one ID are not one paper to press on.
+          await twin(false);
+          assert.match(
+            await again(),
+            /recordMissing/u,
+            'a press chose one of two companies’ bills',
+          );
+          assert.deepEqual(await standing(), [own[0]!, theirs].sort());
+          await twin(true);
+          assert.equal(
+            await again(),
+            'succeeded',
+            'a removed bill of another company stood in for this one',
+          );
+          assert.deepEqual(
+            await standing(),
+            [theirs],
+            'the bill of another company can be billed twice',
+          );
+        } finally {
+          await forget([theirs, otherType]);
+          await asSetup((client) =>
+            client.query(
+              `DELETE FROM north_star_module.${bills} WHERE record_id=$1 AND legal_entity_id=$2`,
+              [bill, other],
+            ),
+          );
+        }
+        assert.deepEqual(await w.amounts((await w.bill(JOB, job.id))!), [
+          '182.00',
+        ]);
       },
     );
 

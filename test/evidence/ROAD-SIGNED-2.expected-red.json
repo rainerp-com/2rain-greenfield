@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/staff-upgrade-answers-guards.test.ts",
           "name": "answers are sent, prepared and approved by nobody who may not, and never others than were sent",
-          "expected": "the answers were not put up as those of the person who sent them"
+          "expected": "the worker answered as itself"
         }
       ]
     },

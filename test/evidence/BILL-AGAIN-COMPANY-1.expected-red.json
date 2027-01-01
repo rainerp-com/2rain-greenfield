@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "BILL-AGAIN-COMPANY-1",
+  "entries": [
+    {
+      "name": "bill-again-own-company",
+      "claim": "“Bill it again” frees only the lines of the bill’s own company.",
+      "file": "db/migrations/0548_bill_again_company.sql",
+      "original": "(s.tenant_id,s.environment_id,s.legal_entity_id,s.item_id)=(t,e,company,record)\n      AND s.line_id = ANY(owned) AND s.released_at IS NULL",
+      "replacement": "(s.tenant_id,s.environment_id,s.item_id)=(t,e,record) AND s.released_at IS NULL",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” gives back only what stands on this very bill",
+          "expected": "the bill of another company can be billed twice"
+        }
+      ]
+    },
+    {
+      "name": "let-go-own-company",
+      "claim": "A line counts as “not to be billed again” only through a void of its own company.",
+      "file": "db/migrations/0548_bill_again_company.sql",
+      "original": "\n      AND x.company_id = s.legal_entity_id",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” gives back only what stands on this very bill",
+          "expected": "a void here let go of the line of another company"
+        }
+      ]
+    },
+    {
+      "name": "void-keeps-the-live-company",
+      "claim": "A void is kept for the company of the one live bill it voided.",
+      "file": "db/migrations/0548_bill_again_company.sql",
+      "original": " AND archived_at IS NULL HAVING count(*)=1",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” gives back only what stands on this very bill",
+          "expected": "the void was kept for the company of a removed bill"
+        }
+      ]
+    },
+    {
+      "name": "bill-again-locks-its-own",
+      "claim": "The bill is locked in the company of its void, and not a removed one elsewhere.",
+      "file": "db/migrations/0548_bill_again_company.sql",
+      "original": " AND ($4 IS NULL OR %1$I=$4)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” gives back only what stands on this very bill",
+          "expected": "a removed bill of another company stood in for this one"
+        }
+      ]
+    },
+    {
+      "name": "bill-again-one-paper",
+      "claim": "Two live bills with one ID are never pressed as one.",
+      "file": "packages/postgres-provider/src/document-send.ts",
+      "original": "return rows.length === 1",
+      "replacement": "return rows.length > 0",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” gives back only what stands on this very bill",
+          "expected": "a press chose one of two companies’ bills"
+        }
+      ]
+    }
+  ]
+}

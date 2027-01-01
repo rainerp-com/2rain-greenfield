@@ -30,7 +30,7 @@ import {
   isHeldMoney,
   isOpenItemTargetIssue,
 } from '../../canonical-model/src/open-item.js';
-import { isCustomerInvoice } from '../../canonical-model/src/open-item-void.js';
+import { billsACustomer } from '../../canonical-model/src/open-item-void.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import {
   readableRecordTypes,
@@ -140,7 +140,7 @@ export function heldWorthPlan(
   const billTypes = invoiceTypesOf(operation, '');
   const invoices = new Map(
     billTypes
-      .filter(({ item }) => isCustomerInvoice(item))
+      .filter(({ item }) => billsACustomer(item))
       .map((issue) => [issue.item.entityId, issue]),
   );
   const generations =
@@ -246,7 +246,7 @@ export function heldWorthPlan(
     const binding = 'openItem' in one ? one.openItem : undefined;
     return binding?.bindingVersion === 'openItem.apply/v1' &&
       paid.has(binding.source.entityId) &&
-      isCustomerInvoice(binding.target)
+      billsACustomer(binding.target)
       ? [
           {
             funding: binding.application,
@@ -476,7 +476,7 @@ export async function heldWorth(
         above: null,
       };
     }
-    if (!isCustomerInvoice(actual.binding.item)) continue;
+    if (!billsACustomer(actual.binding.item)) continue;
     const type = actual.binding.item.entityId;
     const ids = documents.get(type) ?? new Set<string>();
     ids.add(bill);

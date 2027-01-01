@@ -1,4 +1,4 @@
-// postgres-suite: postgres-730 (estimate 90 s)
+// postgres-suite: postgres-686 (estimate 90 s)
 /**
  * LEDGER-FILE-1 on PostgreSQL, all lines of an account in one read: the lines
  * and running balances of the ledger page to its end, held against that page's

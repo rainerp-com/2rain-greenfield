@@ -242,10 +242,15 @@ test(
         await give({ company: w.f.scope });
         const { rows: held } = await w.f.pool.query<{ key: string }>(
           `UPDATE platform.current_policy_roles r SET role_key=CASE WHEN r.role_key=$2 THEN 'former-'||$2 ELSE $2 END
-             WHERE r.tenant_id=$1 AND (r.role_key=$2 OR r.role_id IN (
+             WHERE (r.tenant_id,r.environment_id)=($1,$4) AND (r.role_key=$2 OR r.role_id IN (
                SELECT m.role_id FROM platform.current_policy_memberships m
-                WHERE (m.tenant_id,m.principal_id)=($1,$3) AND m.revoked_at IS NULL)) RETURNING r.role_key AS key`,
-          [w.f.app.runtime.identity.tenantId, ROLE, w.principals.buyer],
+                WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$4,$3) AND m.revoked_at IS NULL)) RETURNING r.role_key AS key`,
+          [
+            w.f.app.runtime.identity.tenantId,
+            ROLE,
+            w.principals.buyer,
+            w.f.app.runtime.identity.environmentId,
+          ],
         );
         assert.ok(held.some(({ key }) => key === ROLE));
         await w.f.pool.query(

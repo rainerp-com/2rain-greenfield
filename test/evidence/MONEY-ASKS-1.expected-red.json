@@ -166,6 +166,11 @@
         },
         {
           "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” gives back only what stands on this very bill",
+          "expected": "the line left unbilled was not kept"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
           "name": "an invoice typed by hand has nothing to leave out",
           "expected": "voidNothingDue"
         },

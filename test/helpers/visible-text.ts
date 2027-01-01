@@ -149,15 +149,15 @@ export function scriptElements(
   return found;
 }
 
-/** Drops each `<name …>…</name …>` whole, leaving one space in its place. */
-function withoutElement(html: string, name: string): string {
+/** Drops each `<name …>…</name …>` whole, leaving `gap` in its place. */
+export function withoutElement(html: string, name: string, gap = ' '): string {
   let out = '';
   let at = 0;
   let open = tagStart(html, name, 0);
   while (open !== -1) {
     const close = tagStart(html, `/${name}`, open + 1);
     const end = close === -1 ? -1 : html.indexOf('>', close);
-    out += `${html.slice(at, open)} `;
+    out += html.slice(at, open) + gap;
     at = end === -1 ? html.length : end + 1;
     open = tagStart(html, name, at);
   }

@@ -39,6 +39,7 @@ opened, no tax treatment is decided, and nothing posts or pays by itself.
 | CREDIT-FREED-COMPANY-1, CREDIT-AMOUNT-TYPED-1 | ACCEPT at f4ec48f9d7 | 0544, 0547 |
 | PAYMENT-EARNED-DATE-1, PAYMENT-TARGET-COMPANY-1 | ACCEPT at f4ec48f9d7 | 0545, 0546 |
 | OPEN-DRAFT-COMPANY-1 with its five pieces | ACCEPT at 918e9f4d90 | None |
+| BILL-AGAIN-COMPANY-1 | ACCEPT at 0a017f73d7 | 0548 |
 
 ## Database and access
 
@@ -54,10 +55,11 @@ No new table, login, role or business permission.
 - 0545 changes the inner `open_item_post`: an earned date counts only for the paper's own lines.
 - 0546 writes `open_item_verify_credits` again: the bill is looked up in the company that pays.
 - 0547 adds the private `open_item_invoice_credits_typed` and writes `open_item_invoice_credits` and `open_item_post_base_facts` again.
+- 0548 writes `open_item_note_void`, `open_item_bill_again` and the private `open_item_lines_let_go` again: a void is kept for the company of the bill it voided, "Bill it again" frees only its own bill's lines, and a void counts only in its own company.
 
 ## Known and left open
 
-- Older than this batch: "Bill it again" on a voided bill (`open_item_bill_again`, 0323) frees lines by the bill's ID alone. Another company's bill with that ID could be billed twice. Both readers of the migrations found it. It needs its own piece.
+- Two types of bill with one ID in one company: a void of one also marks the other's work as not to be billed again. A credit on the other bill could come out too low, and its goods could be billed once more when they come back without a credit and go out again. Older than this batch.
 - Before the books start, the review of a credit shows earlier credits without their tax. The database counts the tax and sets the limit.
 - A bill whose type is gone from the release stops a payment check or a deposit. It could name that bill.
 

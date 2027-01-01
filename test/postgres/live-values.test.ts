@@ -1,4 +1,4 @@
-// postgres-suite: postgres-918 (estimate 240 s)
+// postgres-suite: postgres-570 (estimate 240 s)
 /** CHANGE-VALUES-1. The only service with the reviewed return of a right
  * is opened explicitly in this disposable tenant. */
 import assert from 'node:assert/strict';

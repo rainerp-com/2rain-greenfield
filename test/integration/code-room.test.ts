@@ -17,6 +17,7 @@ import {
   type RoomRank,
   companyCodeRunsIn,
 } from '../../packages/postgres-provider/src/company-code-place.js';
+import { ROOM_LIMITS } from '../../packages/postgres-provider/src/code-room.js';
 import { askCodeRoomHealth } from '../../packages/postgres-provider/src/code-room-client.js';
 import {
   framed,
@@ -546,6 +547,15 @@ test('while the server starts no process at all a question finds no room, and th
       CALCULATION_LIMITS,
     );
   try {
+    // The keeper says that it is there at its first ready room. All of them have
+    // to stand, or one that comes late is given away between two refusals.
+    const { run, step } = ROOM_LIMITS.ready;
+    for (let at = 0; ; at += 1) {
+      const health = await askCodeRoomHealth(keeper.socket);
+      if (typeof health === 'object' && health.ready === run + step) break;
+      assert.ok(at < 200, `its rooms never stood ready: ${String(health)}`);
+      await sleep(50);
+    }
     const file = join(keeper.folder, 'stuck');
     writeFileSync(file, '');
     const seen = [];

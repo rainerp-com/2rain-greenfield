@@ -1,4 +1,4 @@
-// postgres-suite: postgres-767 (estimate 220 s)
+// postgres-suite: postgres-675 (estimate 220 s)
 /**
  * LINES-FOLLOW-1, part 4, on PostgreSQL: a line in words alone, its item chosen
  * later, for a repair and for a sale. Until then nothing is held or taken for

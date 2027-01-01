@@ -1,4 +1,4 @@
-// postgres-suite: postgres-307 (estimate 120 s)
+// postgres-suite: postgres-767 (estimate 120 s)
 /**
  * BUDGET-CHARTS-1, clicked in a real browser: an owner names a type of their
  * own as the budget, which writes the page “Paste rows” (IMPORT-BOOKS-1: the

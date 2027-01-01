@@ -1,4 +1,4 @@
-// postgres-suite: postgres-737 (estimate 160 s)
+// postgres-suite: postgres-776 (estimate 160 s)
 /**
  * RENT-STOPS-1 beside LOST-UNIT-1B: what was collected cannot have been lost by
  * the customer before that; one that is lost on its way back is charged until

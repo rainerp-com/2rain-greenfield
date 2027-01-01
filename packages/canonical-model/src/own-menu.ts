@@ -4,6 +4,7 @@ import { ownPagesOf } from './own-page.js';
 import { unplacedThings } from './placed-things.js';
 import { active, rows, target } from './record-fact.js';
 import { hasSource } from './source-list.js';
+import { withoutLastWord } from './words-at-end.js';
 
 /**
  * ARRANGE-MENU-1: the menu as a company arranged it. One optional v6 key,
@@ -214,7 +215,7 @@ export function arrangedMenu(
       entry,
       label:
         one.surfaceRole === 'list'
-          ? String(one.label).replace(/\s+list$/iu, '')
+          ? withoutLastWord(String(one.label), /list$/iu)
           : String(one.label),
       ownPage: false,
       occasional: workspaceOf(one).membership === 'setup',

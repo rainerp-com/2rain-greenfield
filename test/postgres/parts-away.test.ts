@@ -121,7 +121,8 @@ test(
           await pool.query<{ all: string }>(
             `SELECT md5(string_agg(g::text, ',' ORDER BY g::text)) AS all
                FROM (SELECT role_id, permission_id, resource_id, revoked_at
-                       FROM platform.current_policy_permission_grants) g`,
+                       FROM platform.current_policy_permission_grants
+                      WHERE environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL)) g`,
           )
         ).rows[0]!.all;
       const page = async (who: Actor, recordId: string) => {

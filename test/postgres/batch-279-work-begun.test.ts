@@ -1,4 +1,4 @@
-// postgres-suite: postgres-752 (estimate 200 s)
+// postgres-suite: postgres-232 (estimate 200 s)
 /**
  * BATCH-279: SHOP-PLAN-2 with CLOCKS-1. Work on which clocks run has begun: its
  * start is neither compared nor written, and the time until now is taken off.

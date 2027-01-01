@@ -95,8 +95,8 @@ async function inCustomersTurn(
   const scope = trustedContextForRequestRuntimeView(view);
   const { rows } = await client.query<{ party: string | null }>(
     `SELECT ${at.counterparty}::text AS party FROM ${at.table}
-      WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-    [scope.tenantId, scope.environmentId, recordId],
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${at.company}=$4`,
+    [scope.tenantId, scope.environmentId, recordId, company],
   );
   const party = rows[0]?.party;
   if (typeof party === 'string')

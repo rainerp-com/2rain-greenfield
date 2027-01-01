@@ -41,7 +41,6 @@ All in the cloud, by hand; no GitHub run.
 
 ## Left for others, and limits
 - RESTATE-1: the restating itself, also of what is booked or held, and must 3. The tests write such goods over by hand.
-- **Whoever offers a beginning:** a limit a customer made that counts items by "Tracking" is not asked when a beginning changes that box. Ask it there, or refuse such a limit (`record-table-writes.test.ts` names it as open).
 - MOVES: the two numbers of a line; it can ask `itemFollowed` for each company.
 - A slip that goes back only whole, goods sent back to a supplier and taken in again, and "Take back all that one press made" cannot say a number across a start: refused with the reason. An adjustment by hand is the way out. Nobody can come there before a beginning is offered.
 - `packet/STOCK-ADD-1` has `stock-correct-step.ts` with the old call: at the join the type check names it.

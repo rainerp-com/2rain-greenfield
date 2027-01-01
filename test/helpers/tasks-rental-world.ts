@@ -279,7 +279,8 @@ export async function rentalOver(w: ProofWorld) {
            FROM platform.current_policy_memberships m
            JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
            JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-          WHERE m.principal_id=$1 AND m.revoked_at IS NULL AND g.revoked_at IS NULL GROUP BY 1`,
+          WHERE m.principal_id=$1 AND m.revoked_at IS NULL AND g.revoked_at IS NULL
+            AND m.environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL) GROUP BY 1`,
         [await principalOf(w.app.runtime, 'buyer')],
       )
     ).rows;

@@ -1319,8 +1319,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         const count = async (table: string, company?: string) =>
           (
             await pool.query<{ n: number }>(
-              `SELECT count(*)::int AS n FROM ${table} WHERE tenant_id=$1 AND ($2::uuid IS NULL OR to_jsonb(${table.split('.').pop()})->>'legal_entity_id'=$2::text)`,
-              [tenant, company ?? null],
+              `SELECT count(*)::int AS n FROM ${table} WHERE (tenant_id,environment_id)=($1,$3) AND ($2::uuid IS NULL OR to_jsonb(${table.split('.').pop()})->>'legal_entity_id'=$2::text)`,
+              [tenant, company ?? null, environment],
             )
           ).rows[0]!.n;
         const a = await seen({});
