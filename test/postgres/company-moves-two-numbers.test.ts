@@ -500,6 +500,11 @@ test(
           const { moved } = await m.move(
             m.goods(VAN, HUT, [{ item: wax, quantity: '3', number: 'W-1' }]),
           );
+          assert.equal(
+            (await m.preview({ undoes: moved.moveId })).kind,
+            'preview',
+            'the immediate return lost the number it arrived under',
+          );
           // What lies there is restated on the day it begins.
           await m.adjust(HUT, wax, '-3');
           await apart.follows(HUT, wax, 'batch');
@@ -523,6 +528,42 @@ test(
             m.goods(VAN, HUT, [{ item: wax, quantity: '3', number: 'H-1' }]),
           );
           assert.deepEqual(await under(HUT, wax), { '-': 3 });
+        },
+      );
+      await t.test(
+        'a tracking restart invalidates the old move even with the same number',
+        async () => {
+          for (const next of ['number', 'batch'] as const) {
+            const item = await w.item(next === 'number' ? 'PITCH' : 'TAR');
+            await apart.follows(VAN, item, 'batch');
+            await m.adjust(VAN, item, '1', 'L');
+            const { moved } = await m.move(
+              m.goods(VAN, HUT, [{ item, quantity: '1', number: 'L' }]),
+            );
+            const back = { undoes: moved.moveId };
+            const prior = await m.preview(back);
+            assert.equal(
+              prior.kind,
+              'preview',
+              'the original take-back was unavailable',
+            );
+            await apart.ends(VAN, item, 'batch');
+            await apart.follows(VAN, item, next);
+            const words =
+              /VAN has begun to follow .*Send it back as a new move\./u;
+            await m.refused(back, words);
+            // The earlier confirmation reaches the locked plan even if the
+            // application missed the change. A lot must never become a serial.
+            const late = await apart.unasked(() =>
+              m.confirm(back, m.said(prior)),
+            );
+            assert.ok(
+              late.kind === 'refused' && words.test(late.sentence),
+              'the database missed a tracking restart on the other side',
+            );
+            assert.deepEqual(await under(HUT, item), { '-': 1 });
+            assert.deepEqual(await under(VAN, item), {});
+          }
         },
       );
     }),

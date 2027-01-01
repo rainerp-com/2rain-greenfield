@@ -3,13 +3,13 @@ import type { Pool } from 'pg';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
-import { itemFollowed, type FollowedMode } from './item-followed.js';
+import { itemFollowed, type ItemFollowed } from './item-followed.js';
 import { moduleRead } from './stock-numbers-read.js';
 
 /** How the company the goods leave follows an item, and the one they come to. */
 export interface FollowedHere {
-  readonly from: FollowedMode;
-  readonly to: FollowedMode;
+  readonly from: ItemFollowed;
+  readonly to: ItemFollowed;
 }
 export type FollowedInBoth = ReadonlyMap<string, FollowedHere>;
 
@@ -45,10 +45,7 @@ export const companyMoveFollowed = {
       const from = await itemFollowed(client, target, pair.from, items);
       const to = await itemFollowed(client, target, pair.to, items);
       return new Map(
-        items.map((item) => [
-          item,
-          { from: from(item).mode, to: to(item).mode },
-        ]),
+        items.map((item) => [item, { from: from(item), to: to(item) }]),
       );
     });
   },
@@ -73,7 +70,7 @@ export function numbersOf(
     } {
   const number = canonicalStockTrackingNumber(typed.number ?? '') || null;
   const arrives = canonicalStockTrackingNumber(typed.arrives ?? '') || null;
-  if (!how || how.from === how.to)
+  if (!how || how.from.mode === how.to.mode)
     return arrives !== null && arrives !== number
       ? { wrong: 'alike', side: 'to' }
       : { number };
@@ -81,7 +78,7 @@ export function numbersOf(
     ['from', number],
     ['to', arrives],
   ] as const)
-    if ((how[side] === 'none') !== (said === null))
+    if ((how[side].mode === 'none') !== (said === null))
       return { wrong: said === null ? 'needed' : 'none', side };
   return arrives === number ? { number } : { number, arrives };
 }

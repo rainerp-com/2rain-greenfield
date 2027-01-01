@@ -3,6 +3,23 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-return-tracking-restart",
+      "claim": "The locked move plan refuses to reuse a number after a company has stopped and restarted tracking, even if both modes take numbers.",
+      "file": "db/migrations/0516_two_numbers_a_move.sql",
+      "original": "WHERE isfinite(f.since) AND f.since>=was.effective_at",
+      "replacement": "WHERE false",
+      "test": {
+        "files": ["test/postgres/company-moves-two-numbers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "a tracking restart invalidates the old move even with the same number",
+          "expected": "the database missed a tracking restart on the other side"
+        }
+      ]
+    },
+    {
       "name": "p2j-return-other-company",
       "claim": "A return on either half of a move checks both companies even when the form asks for none.",
       "file": "packages/postgres-provider/src/company-move-step.ts",

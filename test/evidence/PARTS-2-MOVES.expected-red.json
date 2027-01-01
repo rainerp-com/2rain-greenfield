@@ -105,7 +105,12 @@
         {
           "file": "test/postgres/company-moves-two-numbers.test.ts",
           "name": "the other company began since: send it back as a new move",
-          "expected": "did not match the regular expression"
+          "expected": "the immediate return lost the number it arrived under"
+        },
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "a tracking restart invalidates the old move even with the same number",
+          "expected": "the original take-back was unavailable"
         }
       ]
     }

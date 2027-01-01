@@ -38,6 +38,7 @@ import {
   type CompanyMoveNames,
 } from './company-move-words.js';
 import { BOOKED_STOCK_CODE } from './booked-stock-refusal.js';
+import { recordedBefore } from './item-followed.js';
 import {
   HELD_FOR_SOMEBODY,
   InventoryPostingError,
@@ -542,6 +543,9 @@ export function createCompanyMoveGateway(options: {
       // A company that began or stopped following since keeps these goods in
       // another way now: they no longer go back as they came.
       const followed = await followedIn(view, back, byCompany);
+      // The move holds a millisecond instant. Its stored JSON includes the
+      // database's offset, while a change of tracking is read in UTC.
+      const movedAt = new Date(stored.at).toISOString();
       for (const l of back.lines) {
         const how = followed?.get(l.item);
         if (!how) continue;
@@ -549,7 +553,10 @@ export function createCompanyMoveGateway(options: {
           ['from', l.number],
           ['to', arrivesUnder(l)],
         ] as const)
-          if ((how[side] === 'none') !== (number === null))
+          if (
+            recordedBefore(movedAt, how[side].since) ||
+            (how[side].mode === 'none') !== (number === null)
+          )
             throw new Refused(
               `companyMove.followedSince: ${side} ${l.line}`,
               back,
@@ -1090,7 +1097,7 @@ export function createCompanyMoveGateway(options: {
         companies: await named(view, ids),
         byCompany,
         apart: [...(followed?.values() ?? [])].some(
-          (how) => how.from !== how.to,
+          (how) => how.from.mode !== how.to.mode,
         ),
       };
     },
