@@ -162,9 +162,15 @@ test(
         );
         const going = await at.press(stopped.form('goOn'));
         await w.pool.query('DROP FUNCTION public.lists_slow() CASCADE');
+        // Finish this run before checking the page we captured. Even a page
+        // that lost its automatic continuation still has the manual button.
+        const done = await w.toEnd(at, await at.press(going.form('goOn')));
+        assert.doesNotMatch(
+          going.text,
+          /It stopped here/u,
+          'the running list repeated its old stop',
+        );
         assert.match(going.html, /data-step-go-on/u, going.text.slice(0, 900));
-        assert.doesNotMatch(going.text, /It stopped here/u);
-        const done = await w.toEnd(at, going);
         assert.match(done.text, /All of it is done/u, done.text.slice(0, 3000));
         assert.equal(await w.firstDay(), DAY);
         assert.deepEqual(await w.net(), OPENED);

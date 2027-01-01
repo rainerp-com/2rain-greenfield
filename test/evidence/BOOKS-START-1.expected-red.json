@@ -700,7 +700,7 @@
         {
           "file": "test/postgres/ready-set-lists.test.ts",
           "name": "one yes does all of it",
-          "expected": "It stopped here"
+          "expected": "the running list repeated its old stop"
         }
       ]
     },
@@ -859,17 +859,22 @@
         {
           "file": "test/postgres/ready-set-lists-home.test.ts",
           "name": "typed balances in another currency",
-          "expected": "200 !== 422"
+          "expected": "typed USD balances lost the CAD refusal"
         },
         {
           "file": "test/postgres/ready-set-lists-home.test.ts",
           "name": "a list of balances in another currency",
-          "expected": "200 !== 422"
+          "expected": "uploaded USD balances lost the CAD refusal"
         },
         {
           "file": "test/postgres/ready-set-lists-home.test.ts",
           "name": "papers in another currency",
-          "expected": "1100 Customers holds 1,000\\.00 USD here"
+          "expected": "USD papers lost the CAD refusal"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "behind a real sign-in it waits for its word",
+          "expected": "a signed-in review lost the closed currency refusal"
         }
       ]
     },
@@ -930,22 +935,7 @@
         {
           "file": "test/postgres/ready-set-lists-only.test.ts",
           "name": "a list under way is not put away",
-          "expected": "Missing expected rejection"
-        },
-        {
-          "file": "test/postgres/ready-set-lists-only.test.ts",
-          "name": "without an entry of its own it goes back",
-          "expected": "no form for reviewBack"
-        },
-        {
-          "file": "test/postgres/ready-set-lists-only.test.ts",
-          "name": "an own invoice holds all of it",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/ready-set-lists-only.test.ts",
-          "name": "told in full only to who may read the books",
-          "expected": "Expected values to be strictly equal|Missing expected rejection|ledger\\.unavailable"
+          "expected": "the database accepted putting away a list under way"
         }
       ]
     },
