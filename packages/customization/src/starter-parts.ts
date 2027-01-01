@@ -116,6 +116,9 @@ interface OnlyWhen {
   readonly without?: string;
 }
 export type StarterPart = OnlyWhen & StarterForm;
+/** A button of a record's page, by its name or by what it does. */
+type StarterButton = string | { readonly does: 'takesLinesFromStock' };
+
 type StarterForm =
   /** One listed form that is one change; its names are looked up. */
   | { readonly form: 'change'; readonly change: Data }
@@ -215,14 +218,16 @@ type StarterForm =
       readonly does: StepKind;
     }
   /** NEXT-STEP-1: what the page of a record marks as its next step, by the
-   * names of its stages and buttons. A button that is not there is left out; a
-   * stage without any says that nothing comes next. */
+   * names of its stages and buttons. The button that takes its lines from stock
+   * carries the company's own word for them, so it is named by what it does. A
+   * button that is not there is left out; a stage without any says that nothing
+   * comes next. */
   | {
       readonly form: 'nextSteps';
       readonly on: StarterTypeRef;
-      readonly stages: Readonly<Record<string, readonly string[]>>;
+      readonly stages: Readonly<Record<string, readonly StarterButton[]>>;
       /** After these a person stands on the one record they made. */
-      readonly goesTo?: readonly string[];
+      readonly goesTo?: readonly StarterButton[];
     }
   /** TICK-ACT-1: a button over the ticked rows of a list: the act of this kind
    * that is done with a record of this type. */
@@ -1048,10 +1053,27 @@ function drafted(
           `${target.label.replace(/ detail$/iu, '')} has a look of its own here. Say under “Looks and rules” what comes next, and leave this step out.`,
         );
       const { stages, buttons, listButtons } = target.page;
-      const named = (labels: readonly string[]) =>
-        labels.flatMap((label) =>
+      const takes = new Set(
+        rows(design, 'operations')
+          .filter(
+            (one) =>
+              active(one) &&
+              ((one.lineStock as Row | undefined)?.host as Row | undefined)
+                ?.entity === typeOf(place, part.on),
+          )
+          // As the change that adds the button names it.
+          .map((one) =>
+            String(one.operationId).replace(':operation.', ':action.'),
+          ),
+      );
+      const named = (asked: readonly StarterButton[]) =>
+        asked.flatMap((button) =>
           [...listButtons, ...buttons]
-            .filter((one) => same(one.label, label))
+            .filter((one) =>
+              typeof button === 'string'
+                ? same(one.label, button)
+                : takes.has(one.id),
+            )
             .slice(0, 1)
             .map(({ id }) => id),
         );

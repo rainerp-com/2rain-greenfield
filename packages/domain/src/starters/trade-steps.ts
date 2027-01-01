@@ -52,6 +52,8 @@ const OWED = ['Name', 'Number', 'Document date', 'Total', 'Balance', 'Status'];
 const PAY = 'Pay';
 const TAKE = 'Take payment';
 const BILL_LINES = 'Bill lines';
+/** Called after the company's own word for its lines. */
+const TAKES_LINES = { does: 'takesLinesFromStock' } as const;
 const PAID_INVOICE = 'For invoice';
 const CREDIT_OF_ITS_LINES = 'northstar.openitem:credit.invoice_lines';
 const PRICE_DIFFERENCE = 'northstar.ledger:role.purchase_price_variance';
@@ -578,9 +580,9 @@ export function tradeSteps({
           on: orders,
           stages: {
             Draft: [OPEN],
-            [OPEN]: ['Take order lines from stock', BILL_LINES],
+            [OPEN]: [TAKES_LINES, BILL_LINES],
           },
-          goesTo: ['Take order lines from stock', BILL_LINES],
+          goesTo: [TAKES_LINES, BILL_LINES],
         },
         ...[
           { on: bills, label: PAY, goesTo: [] },

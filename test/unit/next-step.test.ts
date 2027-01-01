@@ -23,7 +23,10 @@ import {
   PRESENTATION_PAGE_SURFACE_READER,
 } from '../../packages/canonical-model/src/surface-presentation-schema.js';
 import { stageOfStep } from '../../packages/canonical-model/src/surface-page-look.js';
-import { presentationReplayProblem } from '../../packages/customization/src/presentation-revision.js';
+import {
+  presentationReplayProblem,
+  presentationTargets,
+} from '../../packages/customization/src/presentation-revision.js';
 import { renderReleaseDiff } from '../../packages/customization/src/index.js';
 import { pageManifest, ROUND, surface } from '../helpers/first-page-fixture.js';
 import {
@@ -38,6 +41,8 @@ import {
 } from '../helpers/next-step-design.js';
 import { changed } from '../helpers/part-for-record-designs.js';
 import { shop } from '../helpers/role-reads-fixture.js';
+import { REPAIR_SHOP } from '../helpers/starter-repair-shop.js';
+import { company, takeAll } from '../helpers/starter-rounds.js';
 
 type Row = Record<string, unknown>;
 const { authored } = shop(...YARD_WITH_PAPERS) as unknown as { authored: Row };
@@ -266,4 +271,25 @@ test('the form says what stands, drafts what the assistant would, and the approv
     /the next step at Loading is Send off, else Leave, whichever a person may press first\./u,
   );
   assert.match(said, /the next step at Back is none/u);
+});
+
+test('a ready-made step finds the button whatever the company calls its lines', () => {
+  const made = company(REPAIR_SHOP);
+  takeAll(made);
+  const order = presentationTargets(
+    normalizeApplicationPackage(made.design() as never) as never,
+  ).find((one) => /custom_repairs_detail$/u.test(one.surfaceId))!;
+  const label = (id: string) =>
+    order.page!.buttons.find((one) => one.id === id)?.label;
+  const [, open] = order.current!.nextSteps!;
+  assert.deepEqual(open!.buttons.map(label), [
+    'Take parts and work from stock',
+    'Bill lines',
+  ]);
+  assert.deepEqual(
+    order.current!.buttons?.flatMap((one) =>
+      one.goesTo === 'made' ? [label(one.buttonId)] : [],
+    ),
+    ['Take parts and work from stock', 'Bill lines'],
+  );
 });

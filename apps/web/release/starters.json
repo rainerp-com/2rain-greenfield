@@ -1185,9 +1185,19 @@
             },
             "stages": {
               "Draft": ["Open"],
-              "Open": ["Take order lines from stock", "Bill lines"]
+              "Open": [
+                {
+                  "does": "takesLinesFromStock"
+                },
+                "Bill lines"
+              ]
             },
-            "goesTo": ["Take order lines from stock", "Bill lines"]
+            "goesTo": [
+              {
+                "does": "takesLinesFromStock"
+              },
+              "Bill lines"
+            ]
           },
           {
             "form": "nextSteps",
