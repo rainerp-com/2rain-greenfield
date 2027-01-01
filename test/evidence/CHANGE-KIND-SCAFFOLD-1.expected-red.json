@@ -9,7 +9,8 @@
       "original": "  context: ChangeKindApplyContext,\n): Outcome | null {\n  const descriptor = BY_KIND.get(patch.kind) as ChangeKindDescriptor<",
       "replacement": "  context: ChangeKindApplyContext,\n): Outcome | null {\n  const descriptor = BY_KIND.get(CHANGE_KINDS[0].kind) as ChangeKindDescriptor<",
       "test": {
-        "files": ["test/unit/change-kind-descriptors.test.ts"]
+        "files": ["test/unit/change-kind-descriptors.test.ts"],
+        "namePattern": "^(addCalendarViewRevision|addCalendarResourceRowsRevision|addTimelineViewRevision|declareBookingSet|declarePermissionByName|declareLabourCost): apply dispatches"
       },
       "kills": [
         {
@@ -41,11 +42,6 @@
           "file": "test/unit/change-kind-descriptors.test.ts",
           "name": "declareLabourCost: apply dispatches to the descriptor's own apply",
           "expected": "\\{\"kind\":\"declareLabourCost\""
-        },
-        {
-          "file": "test/unit/change-kind-descriptors.test.ts",
-          "name": "addMeterReading: apply dispatches to the descriptor's own apply",
-          "expected": "\\{\"kind\":\"addMeterReading\""
         }
       ]
     },
