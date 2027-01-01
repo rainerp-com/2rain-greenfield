@@ -11,9 +11,15 @@ import test from 'node:test';
 import {
   absentAnswer,
   absentNamed,
+  judgeAbsent,
   plainNumber,
   sameValue,
 } from '../../packages/canonical-model/src/absent-values.js';
+import { absentInputs } from '../../packages/canonical-model/src/parts-away.js';
+import {
+  profileCsv,
+  readRows,
+} from '../../packages/runtime/src/import-profile/plan.js';
 import type { AbsentInput } from '../../packages/canonical-model/src/parts-away-schema.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
@@ -312,10 +318,52 @@ test('numbers are one number in any spelling, and words are not', () => {
   assert.equal(plainNumber('10'), '10');
   assert.equal(plainNumber('0.50'), '0.5');
   assert.equal(plainNumber('01'), '01');
-  assert.ok(sameValue('1.00', '1'));
-  assert.ok(!sameValue('kg', 'piece'));
-  assert.ok(!sameValue('true', true));
-  assert.ok(!sameValue(1, '1'));
+  const statements = absentInputs(
+    without(
+      kiteDesign(),
+      FILLED.height,
+      kitePart('Advice', {
+        boxes: () => [{ fieldId: box('care'), fill: fixed('1') }],
+      }),
+    ),
+    STAND,
+  );
+  const weight = absentNamed(statements, 'Weight')!;
+  const care = absentNamed(statements, 'Care')!;
+  assert.ok(sameValue(weight, '1.00', '1'));
+  assert.ok(!sameValue(weight, 'kg', 'piece'));
+  assert.ok(!sameValue(weight, 'true', true));
+  assert.ok(!sameValue(weight, 1, '1'));
+  assert.deepEqual(judgeAbsent(weight, '1.00', 'new'), { write: '1' });
+  assert.deepEqual(judgeAbsent(care, '1', 'new'), { write: '1' });
+  assert.deepEqual(
+    judgeAbsent(care, '1.00', 'new'),
+    {
+      refused: '“Care” belongs to “Advice”, which this company does not have.',
+    },
+    'text was compared as a number',
+  );
+  const headers = ['Care', 'Weight'];
+  const read = (given: string) => {
+    const rows = [[given, '1.00']];
+    return readRows(
+      headers,
+      rows,
+      profileCsv(headers, rows, 'CAD'),
+      [null, null],
+      [],
+      new Set(),
+      statements,
+    ).stops;
+  };
+  assert.deepEqual(read('1'), []);
+  assert.deepEqual(
+    read('1.00'),
+    [
+      'Row 2 says "1.00" under "Care". “Care” belongs to “Advice”, which this company does not have. Take that column out of the file.',
+    ],
+    'a file compared text as a number',
+  );
 });
 
 test('what a file or a button calls by a name is found, a box and an answer', () => {

@@ -229,7 +229,7 @@ function awayStops(
         (fill === undefined ||
           !(typeof fill === 'boolean'
             ? (fill ? /^(?:true|yes)$/iu : /^(?:false|no)$/iu).test(text)
-            : sameValue(text, fill)))
+            : sameValue(away, text, fill)))
       );
     });
     return said

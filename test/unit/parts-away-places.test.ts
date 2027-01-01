@@ -432,6 +432,13 @@ test('what an engine writes past the wall stays until that engine asks', () => {
       ].map((name) => ({ fieldId: `${N}field.${name}`, fill: fixed('piece') })),
   });
   assert.equal(problem(without(design, units)), null);
+  const empty = kitePart('Units', {
+    boxes: () => [{ fieldId: `${N}field.item_base_unit`, fill: fixed('   ') }],
+  });
+  assert.match(
+    problem(without(design, empty)) ?? 'accepted blank unit',
+    /“Base unit”.*is no value it can have/u,
+  );
   assert.deepEqual(writersOf(design, STAND), []);
   assert.deepEqual(writersOf(design, MAKER), []);
   assert.deepEqual(writersOf(design, `${N}entity.item`), []);

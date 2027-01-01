@@ -89,6 +89,42 @@
           "expected": "wrote without an audit row"
         }
       ]
+    },
+    {
+      "name": "parts1-fixed-text-is-text",
+      "claim": "A numeric-looking word in a hidden text box is accepted only when the exact word matches the fixed text.",
+      "file": "packages/canonical-model/src/absent-values.ts",
+      "original": "  ('numericKind' in one &&\n    one.numericKind !== undefined &&\n    typeof fill === 'string' &&",
+      "replacement": "  (typeof fill === 'string' &&",
+      "test": {
+        "files": ["test/unit/parts-away-wall.test.ts"],
+        "namePattern": "numbers are one number in any spelling, and words are not"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-wall.test.ts",
+          "name": "numbers are one number in any spelling, and words are not",
+          "expected": "text was compared as a number"
+        }
+      ]
+    },
+    {
+      "name": "parts1-no-empty-unit",
+      "claim": "A required text box cannot be hidden behind a fixed value made entirely of spaces.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "box.fill.value.trim() === ''",
+      "replacement": "box.fill.value === ''",
+      "test": {
+        "files": ["test/unit/parts-away-places.test.ts"],
+        "namePattern": "what an engine writes past the wall stays until that engine asks"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-places.test.ts",
+          "name": "what an engine writes past the wall stays until that engine asks",
+          "expected": "accepted blank unit"
+        }
+      ]
     }
   ]
 }

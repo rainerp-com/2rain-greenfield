@@ -26,7 +26,7 @@ export const absentId = (one: AbsentInput): string =>
 /** The whole box is away, and not only some of its answers. */
 export const boxAway = (one: AbsentInput): boolean => !('options' in one);
 
-/** Whether two values are one value of a box: "1.00" is "1". */
+/** Whether a value and a filler agree for the kind of box. */
 export type Same = (sent: unknown, fill: string | boolean) => boolean;
 const DECIMAL = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?$/u;
 /** A number without the zeros that say nothing; any other text as it is. */
@@ -38,9 +38,15 @@ export function plainNumber(text: string): string {
   const plain = end ? `${whole}.${part.slice(0, end)}` : whole;
   return plain === '0' ? plain : `${sign!}${plain}`;
 }
-export const sameValue: Same = (sent, fill) =>
+export const sameValue = (
+  one: AbsentInput,
+  sent: unknown,
+  fill: string | boolean,
+): boolean =>
   sent === fill ||
-  (typeof fill === 'string' &&
+  ('numericKind' in one &&
+    one.numericKind !== undefined &&
+    typeof fill === 'string' &&
     typeof sent === 'string' &&
     plainNumber(sent) === plainNumber(fill));
 
@@ -58,7 +64,7 @@ export function judgeAbsent(
   one: AbsentInput,
   sent: unknown,
   writes: 'new' | 'edit',
-  same: Same = sameValue,
+  same: Same = (given, fill) => sameValue(one, given, fill),
 ): Judged {
   if ('options' in one) {
     const answer = one.options.find(({ optionId }) => optionId === sent);
