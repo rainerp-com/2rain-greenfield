@@ -823,6 +823,7 @@ function docgenExecutor(
                   [sourceId],
                 );
             let lines: CopiedLine[] = [];
+            let copyProblem: string | undefined;
             for (const list of lists) {
               const copied = (
                 await copiedLines(
@@ -836,7 +837,12 @@ function docgenExecutor(
                   !replay,
                 )
               ).get(sourceId);
-              if (copied?.problem) refused(copied.problem);
+              // Even a line number can tell which line still needs something.
+              // Check what the person may see before giving the first reason.
+              if (copied?.problem) {
+                copyProblem = copied.problem;
+                break;
+              }
               lines.push(
                 ...(copied?.cells ?? []).map((cells, at) =>
                   lineOf(list, cells, copied!.from[at]),
@@ -950,7 +956,14 @@ function docgenExecutor(
                 )
               ).rows;
             }
-            return { values: row.values, lines, each, stood, leftBehind };
+            return {
+              values: row.values,
+              lines,
+              each,
+              stood,
+              leftBehind,
+              copyProblem,
+            };
           });
           if (!perLine)
             return {
@@ -1066,6 +1079,7 @@ function docgenExecutor(
         ))
       )
         refused(`${generation.label}: ${LEFT_UNSEEN}`);
+      if (read.copyProblem) refused(read.copyProblem);
       // MANY-MAKERS-1: by name, only what the person may see, at most a cap.
       const chosen =
         linked && !read.replay

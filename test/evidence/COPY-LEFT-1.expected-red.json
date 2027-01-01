@@ -42,6 +42,23 @@
       }
     },
     {
+      "name": "cl-problem-before-visibility",
+      "claim": "A person who cannot see what a figure counts learns nothing from a line problem, even when the figure has no value.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "                copyProblem = copied.problem;",
+      "replacement": "                refused(copied.problem);",
+      "kills": [
+        {
+          "file": "test/postgres/copy-left-press.test.ts",
+          "name": "who may not see all that came is refused and told no number",
+          "expected": "a line problem revealed a hidden figure"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/copy-left-press.test.ts"]
+      }
+    },
+    {
       "name": "cl-no-value-is-nothing",
       "claim": "Wrong quantity: a figure that has no value is refused, never taken for nothing.",
       "file": "packages/postgres-provider/src/docgen-copied-lines.ts",

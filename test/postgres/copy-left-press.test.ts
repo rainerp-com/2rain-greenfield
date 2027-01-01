@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import { LEFT_UNSEEN } from '../../packages/postgres-provider/src/docgen-copied-lines.js';
 import { registeredSemanticQueryFromPinnedView } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
@@ -177,13 +178,14 @@ test('a button copies what is left and never more', { timeout: 600_000 }, (t) =>
           assert.deepEqual(await came('Pink'), ['12', '8']);
         });
 
+        // The same line before and after the person loses the right to read it.
+        const incomplete = await wish({ kite: 'Teal', wanted: '20' });
+        await crate(incomplete, incomplete.lines[0]!, 'Teal', '12');
         await t.test(
           'a figure without a value is never taken for nothing',
           async () => {
-            const one = await wish({ kite: 'Teal', wanted: '20' });
-            await crate(one, one.lines[0]!, 'Teal', '12');
             await assert.rejects(
-              press(one),
+              press(incomplete),
               /what it has cannot be worked out/u,
               'a figure without a value was taken for nothing, and too much was copied',
             );
@@ -222,6 +224,14 @@ test('a button copies what is left and never more', { timeout: 600_000 }, (t) =>
                 'a figure was told to somebody who may not see what it counts',
               );
               assert.doesNotMatch(error.message, /\d/u);
+              return true;
+            });
+            await assert.rejects(press(incomplete), (error: Error) => {
+              assert.equal(
+                error.message,
+                `Next crate: ${LEFT_UNSEEN}`,
+                'a line problem revealed a hidden figure',
+              );
               return true;
             });
             assert.equal(
