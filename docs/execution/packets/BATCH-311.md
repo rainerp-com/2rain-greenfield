@@ -47,10 +47,10 @@ can describe an unknown input without predicting a certain refusal.
 
 ## Database and access
 
-- 0525 looks for running clocks by company, type and record. It also checks
+- 0526 looks for running clocks by company, type and record. It also checks
   the lines withdrawn from a bill. Two internal helpers are private. The
   archive check takes the locked company on its existing module login.
-- 0526 reads the last signed workflow role after waiting for an earlier
+- 0527 reads the last signed workflow role after waiting for an earlier
   decision and explains what removing the role will do. Both routines
   retain their existing callers. No new login or role is created.
 

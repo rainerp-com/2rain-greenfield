@@ -948,12 +948,23 @@ import {
   type LogicBlockForm,
 } from '../../../packages/customization/src/logic-block-draft.js';
 import { canonicalize as canonicalJson } from '../../../packages/canonical-model/src/canonicalize.js';
-import { SETUP_WAIT_MS } from '../../../packages/canonical-model/src/config-told.js';
+import {
+  HINT_KINDS,
+  type HintKind,
+} from '../../../packages/canonical-model/src/config-check.js';
+import {
+  SETUP_WAIT_MS,
+  SETUP_WORDS,
+  type ToldFault,
+  type ToldSetUp,
+  type ToldType,
+} from '../../../packages/canonical-model/src/config-told.js';
+import { findingsList, type FindingRow } from './findings-list.js';
 import { withinTime } from '../../../packages/runtime/src/request-deadline.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 import {
+  LIVE_SETUP,
   pageOf,
-  setupFindingsPanel,
   type SetUpTelling,
 } from './setup-findings-page.js';
 
@@ -4360,6 +4371,65 @@ export const SIGNED_IN_FORMS: Readonly<
   takeOffStock: ({ popupActions = [] }) =>
     missingButtons(onAnyPage(popupActions, 'takeOffStock')),
 });
+
+const NO_FORM_HERE =
+  'There is no form for it on your Customize page: tell whoever runs your application.';
+const unfollowed = (types: readonly ToldType[]): string =>
+  types.length
+    ? `<p data-cannot-follow="${String(types.length)}">${escapeHtml(SETUP_WORDS.cannotFollow(types, 6))}</p>`
+    : '';
+
+export function setupFindingsPanel(
+  said: ToldSetUp | null,
+  cured: (changes: readonly string[]) => FindingRow['page'],
+  /** Of the live design alone, on a page of its own. */
+  live = false,
+): string {
+  if (!said) return '';
+  const panel = (body: string) =>
+    `<section class="panel" data-setup-findings="${said.state}"><h2>Does it fit together?</h2>${body}</section>`;
+  if (said.state !== 'checked')
+    return panel(`<p role="status">${SETUP_WORDS[said.state]}</p>`);
+  const rows = (all: readonly ToldFault[]): FindingRow[] =>
+    all.map(({ says, cure, changes }) => {
+      const page = cured(changes);
+      return page
+        ? { says, cure, page }
+        : { says, cure: `${cure} ${NO_FORM_HERE}` };
+    });
+  const first = live ? said.stood : said.brings;
+  const unknown = live ? said.couldNotFollow : said.cannotFollow;
+  const kinds = (Object.keys(HINT_KINDS) as HintKind[]).flatMap((kind) => {
+    const of = said.hints.filter((one) => one.kind === kind);
+    return of.length ? [{ kind, of }] : [];
+  });
+  return panel(
+    [
+      '<p>This is a warning, and it stops nothing. It is checked as if somebody works in every role.</p>',
+      first.length
+        ? `<h3>${live ? 'What does not fit in what is live' : 'This change brings'}: ${String(first.length)}</h3>${findingsList(rows(first))}`
+        : `<p role="status" data-nothing-found>${live ? '' : 'In what this change brings: '}${SETUP_WORDS.nothing}</p>`,
+      unfollowed(unknown),
+      kinds.length
+        ? `<details data-setup-hints><summary>Good to know: ${String(said.hints.length)}</summary>${kinds
+            .map(
+              ({ kind, of }) =>
+                `<h4>${escapeHtml(HINT_KINDS[kind].charAt(0).toUpperCase() + HINT_KINDS[kind].slice(1))}</h4>${findingsList(of)}`,
+            )
+            .join('')}</details>`
+        : '',
+      !live && (said.stood.length || said.couldNotFollow.length)
+        ? `<details data-setup-stood="${String(said.stood.length)}"><summary>${said.stood.length ? `Stood already: ${String(said.stood.length)}` : 'What it could not follow before either'}</summary>${findingsList(rows(said.stood))}${unfollowed(said.couldNotFollow)}</details>`
+        : '',
+      said.leftOut
+        ? `<p data-setup-left-out="${String(said.leftOut)}">${escapeHtml(SETUP_WORDS.leftOut(said.leftOut))}</p>`
+        : '',
+      live
+        ? ''
+        : `<p><a href="${escapeHtml(LIVE_SETUP)}">Everything of what is live, in one list</a></p>`,
+    ].join(''),
+  );
+}
 
 /** GATE-1: the findings of a change, or of the live design, each with the part of
  * this very page where it is cured. */

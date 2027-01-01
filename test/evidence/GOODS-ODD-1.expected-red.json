@@ -88,7 +88,7 @@
     {
       "name": "goods-odd-put-away",
       "claim": "A record is not put away while goods used on it stand open.",
-      "file": "db/migrations/0525_clock_keeps_record.sql",
+      "file": "db/migrations/0526_clock_keeps_record.sql",
       "original": "AND l.quantity>0)\n    THEN RAISE EXCEPTION 'goodsOdd.stillOpen'",
       "replacement": "AND false)\n    THEN RAISE EXCEPTION 'goodsOdd.stillOpen'",
       "test": {

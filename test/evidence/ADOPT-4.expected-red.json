@@ -5,7 +5,7 @@
     {
       "name": "old-number-twice",
       "claim": "An old number comes in once in a company, also once its books began: a second one would be the same debt twice.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "= (t, e, company, entity, scope, lower(number)) AND c.released_at IS NULL)\n    THEN",
       "replacement": "= (t, e, company, entity, scope, lower(number)) AND c.released_at IS NULL AND NOT booked)\n    THEN",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "void-outside-with-tax",
       "claim": "A paper with sales tax that is in no books is not made void once the books began, until an accountant has said how its tax comes back.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "      IF prior.not_posted = ''booksNotStarted'' AND north_star_internal",
       "replacement": "      IF false AND north_star_internal",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "issued-into-books-that-began",
       "claim": "Once the first day has come nothing is issued into the time before it, and what is issued has its entry.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "      '  IF NOT north_star_internal.books_begun(company) THEN period.books_start := NULL; END IF;\n  SELECT m.version",
       "replacement": "      '  period.books_start := NULL;\n  SELECT m.version",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "void-of-an-entry-before-the-day",
       "claim": "What has an entry is made void by its opposite, also where the clock of the company says that the first day is still to come.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "    IF original.entry_id IS NULL AND NOT north_star_internal.books_begun(company)",
       "replacement": "    IF NOT north_star_internal.books_begun(company)",
       "test": {
@@ -88,7 +88,7 @@
     {
       "name": "old-bill-past-an-approval",
       "claim": "In a company without books no bill comes in past the approval that Issue of its type asks for: nothing tells an old one from one of today.",
-      "file": "db/migrations/0520_papers_without_books.sql",
+      "file": "db/migrations/0521_papers_without_books.sql",
       "original": "THEN RAISE EXCEPTION ''openItemCarryIn.approvalAsked''; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {

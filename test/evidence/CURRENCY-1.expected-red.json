@@ -827,7 +827,7 @@
     {
       "name": "currency-rule-worth-asks-the-step",
       "claim": "Only who may take the step reads what a posting rule would book.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": " OR NOT north_star_internal.ledger_may(doc.company, op->>'permissionId', rule->>'sourceTypeId')",
       "replacement": "",
       "test": {
