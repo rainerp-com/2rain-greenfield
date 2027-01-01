@@ -155,7 +155,7 @@ function roleLines(
       : []),
   ];
   return [
-    `A record starts this workflow, not a person, so it needs a role of its own: one made for programs that lets it ${needs.join(', and ')}. Once it is live an owner gives it that role on the list of clocks, with “Give it a role”. Until then it stands still at the first step that needs one, unless it has a role already: then it works with that one at once.`,
+    `A record starts this workflow, not a person, so it needs a role of its own: one made for programs that lets it ${needs.join(', and ')}. Once it is live an owner gives it that role on the list of clocks, with “Give it a role”. Until then it stands still at the first step that needs one. A workflow that is live now keeps the role it has, also in this version; a role that one taken off the design left behind counts for nothing.`,
     'It never may more than whoever approves this version, or any later change of the design, may do themselves.',
   ];
 }
