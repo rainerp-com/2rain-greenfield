@@ -38,6 +38,7 @@ import {
   type LineMoveDeclaration,
 } from './line-move.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { mustBeGiven } from './older-may-lack.js';
 import {
   boundTakeBacks,
   takeBackProblem,
@@ -68,6 +69,9 @@ const from = (design: unknown, relationId: unknown) =>
 const isMust = (design: unknown, id: unknown) =>
   fieldOf(design, id)?.presence === 'required' ||
   linkOf(design, id)?.required === true;
+/** CHANGE-MUST: the same of a new record, where older ones may lack it. */
+const isAsked = (design: unknown, id: unknown) =>
+  mustBeGiven(fieldOf(design, id) ?? linkOf(design, id));
 const ids = (value: unknown) => (value as readonly string[] | undefined) ?? [];
 
 /** What the engine says in a sentence of its own, all under one code. */
@@ -113,7 +117,7 @@ const putInto = (
 ): Put => {
   const became = pairs.filter(({ options }) => options !== undefined);
   const loose = became.filter(
-    ({ from, to }) => !isMust(design, from) && !isMust(design, to),
+    ({ from, to }) => !isMust(design, from) && !isAsked(design, to),
   );
   const rules = JSON.stringify(live(design, 'formulaRules'));
   return loose.some(({ to }) => rules.includes(`"${String(to)}"`))
@@ -269,7 +273,7 @@ export function statedMake(design: unknown, button: Json): StatedMake | null {
     if (!at) continue;
     const pairs = rows(list, 'map').map(pairOf);
     for (const { from: one, to } of pairs)
-      if (isMust(design, to))
+      if (isAsked(design, to))
         ask(
           `${nameOf(design, one)} has to be filled in on every line, because each new ${labelOf(design, into)} needs it`,
           filledOnEach(design, one),
@@ -436,7 +440,7 @@ function statedLinked(
     .flatMap((one) => rows(one.target, 'header'))
     .filter(({ to }) => !mapped.has(String(to)) && mapped.add(String(to)));
   for (const { from: one, to } of header.map(pairOf))
-    if (isMust(design, to))
+    if (isAsked(design, to))
       ask(
         `${nameOf(design, one)} has to be filled in on each ${of}, because the new ${labelOf(design, String(goal.entityId))} needs it`,
         filledOnEach(design, one),
@@ -493,7 +497,7 @@ function statedLinked(
       .flatMap((list) => rows(list, 'map').map(pairOf))
       .find(
         (pair) =>
-          isMust(design, pair.to) &&
+          isAsked(design, pair.to) &&
           !isMust(design, pair.from) &&
           !alwaysFilled(design, pair.from),
       );
@@ -1036,7 +1040,7 @@ function statedCollect(design: unknown, button: Json): StatedMake {
     );
     for (const { from: id, to } of rows(one, 'copy').map(pairOf))
       if (
-        isMust(design, to) &&
+        isAsked(design, to) &&
         !isMust(design, id) &&
         !alwaysFilled(design, id)
       )
@@ -1047,7 +1051,7 @@ function statedCollect(design: unknown, button: Json): StatedMake {
     const words = one.words as Json | undefined;
     const chosen = (words?.link as Json | undefined)?.relationId;
     const itself = words?.ownFieldId;
-    if (words && isMust(design, words.toFieldId)) {
+    if (words && isAsked(design, words.toFieldId)) {
       // `readableWords`: a line says only what whoever presses may read.
       if (itself !== undefined) sees.push(type);
       if (chosen !== undefined)
@@ -1414,7 +1418,7 @@ function statedWorkflow(
     const other = live(design, 'relations').find(
       (link) =>
         target(link.sourceEntity) === made &&
-        link.required === true &&
+        mustBeGiven(link) &&
         target(link.targetEntity) !== type,
     );
     if (other)

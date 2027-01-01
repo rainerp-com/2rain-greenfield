@@ -30,6 +30,9 @@ works for everybody from the first day, because it refuses and opens nothing.
 | CHANGE-RULE-WORDS-1, -PATH-1, CHANGE-RULE-THEN-1 with -HOLD-1, -SOURCE-1, -LINES-1 | with the join | 0558, 0559 |
 | CHANGE-BANK-SCOPE-1 | with the join | None |
 
+Where older records may lack a box that new ones must fill, the setup check asks
+it of each new record, and never takes it for certain of an older one.
+
 Two reads of the joined work at 4613e321e8 found four musts. Reads of the cures
 found four more at 3bb90a6b63 and three at dc2a5c98aa. Each is answered in
 CHANGE-RULE-THEN-1 or CHANGE-COUNT-5, and the last answers are read once more.

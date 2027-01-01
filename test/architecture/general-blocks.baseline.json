@@ -158,7 +158,8 @@
     "LIVE_DOOR": "the parts that show rows of any source by their form (a talk, what runs, tasks): what a page asks of the one door they share; proof test/postgres/live-parts.test.ts",
     "apps/web/src/side-place.ts#*": "the same parts: which of the doors an address asks for, by the name each door gives itself; proof test/postgres/live-parts.test.ts",
     "SIDE_PARAMETER": "the page block: which panel of the company's own design is read, the page that stands beside every other (CHAT-BLOCK-1; test/postgres/side-page-clicks.test.ts, on a made-up type)",
-    "'at'": "the page block: the page such a panel stands beside, whose company it is read for"
+    "'at'": "the page block: the page such a panel stands beside, whose company it is read for",
+    "'liveChange'": "the change block: which earlier change of the company, of any kind, is ended or given another form; proof test/postgres/live-ends-page.test.ts"
   },
   "handMadePages": {
     "BOOKS": {

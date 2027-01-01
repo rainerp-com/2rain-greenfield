@@ -80,14 +80,17 @@ const shiftPatches: Json[] = [
   { kind: 'addLink', entity: CREW, label: 'Lead', target: WORKER },
   { kind: 'addLink', entity: SHIFT, label: 'Crew', target: CREW },
   { kind: 'addLink', entity: SHIFT, label: 'Worker', target: WORKER },
-  // The worker of a shift is the lead of its crew, and follows a new one.
-  {
-    kind: 'declareStartingValue',
-    entity: SHIFT,
-    fieldId: workerOf,
-    from: `${crewOf} ${id('relation', 'crew_lead')}`,
-  },
 ];
+/** The worker of a shift is the lead of its crew, and follows a new one. */
+const follows: Json = {
+  kind: 'declareStartingValue',
+  entity: SHIFT,
+  fieldId: workerOf,
+};
+const fromCrew: Json = {
+  ...follows,
+  from: `${crewOf} ${id('relation', 'crew_lead')}`,
+};
 /** What the lines are worth to nobody's books: the ticket's "Undo" asks for
  * the surcharge that it is worked out from. */
 const estimatePatches: Json[] = [
@@ -180,6 +183,13 @@ test('what a record was posted from is kept while its entry stands', (t) =>
           },
           ...estimatePatches,
           ...shiftPatches,
+          fromCrew,
+          {
+            kind: 'declareLinkLater',
+            entity: SHIFT,
+            links: [crewOf],
+            change: 'yes',
+          },
         ],
       },
       'the two record types',
@@ -419,13 +429,57 @@ test('what a record was posted from is kept while its entry stands', (t) =>
       assert.equal(await before.adjust(), 'saved');
     });
 
-    await t.test('a calculation that ended', async () => {
-      const calculated = await shipped(calculation, 'hours times rate');
-      await a.ship(shiftRule, 'a rule that posts the cost');
-      const [ann, bea] = [
-        await a.add({ name: 'Ann', rate: '8' }, 'worker'),
-        await a.add({ name: 'Bea', rate: '9' }, 'worker'),
-      ];
+    const pressed = async (recordId: string, action: 'post' | 'undo') =>
+      a.invoke(`custom_shift_action_${action}`, {
+        recordId,
+        expectedRevision: (await a.read(recordId, 'shift')).revision,
+      });
+    const shiftOf = async (relations: Record<string, string>) => {
+      const recordId = randomUUID();
+      assert.equal(
+        await a.invoke('custom_shift_create', {
+          recordId,
+          legalEntityId: COMPANY,
+          relations,
+          values: {
+            [shift('name')]: 'Night',
+            [shift('currency')]: 'CAD',
+            [shift('day')]: '2026-12-12',
+            [shift('hours')]: '3',
+          },
+        }),
+        'saved',
+      );
+      return recordId;
+    };
+    const change = async (recordId: string, relationId: string, to: string) => {
+      const at = {
+        entityId: SHIFT,
+        relationId,
+        recordId,
+        company: COMPANY,
+        to,
+      };
+      return a.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (view) => {
+          const seen = await a.runtime.linkChanges.preview(view as never, at);
+          if (seen.kind !== 'preview') return JSON.stringify(seen);
+          const said = await a.runtime.linkChanges.confirm(view as never, {
+            ...at,
+            ...seen.confirmation,
+            requestKey: randomUUID(),
+          });
+          return said.kind === 'changed' ? 'saved' : JSON.stringify(said);
+        },
+      );
+    };
+    const [ann, bea] = [
+      await a.add({ name: 'Ann', rate: '8' }, 'worker'),
+      await a.add({ name: 'Bea', rate: '9' }, 'worker'),
+    ];
+
+    await t.test('a link that follows another one', async () => {
       const led = async (lead: string) => {
         const recordId = randomUUID();
         assert.equal(
@@ -440,27 +494,39 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         return recordId;
       };
       const [first, second] = [await led(ann), await led(bea)];
-      const worked = randomUUID();
-      assert.equal(
-        await a.invoke('custom_shift_create', {
-          recordId: worked,
-          legalEntityId: COMPANY,
-          relations: { [crewOf]: first },
-          values: {
-            [shift('name')]: 'Night',
-            [shift('currency')]: 'CAD',
-            [shift('day')]: '2026-12-12',
-            [shift('hours')]: '4',
-          },
-        }),
-        'saved',
+      const worked = await shiftOf({ [crewOf]: first });
+      // What a calculation reads through may not follow. One version stops the
+      // following and posts; the one before it, taken back to, does neither.
+      await a.ship(
+        {
+          kind: 'changeSet',
+          patches: [{ ...follows, remove: 'yes' }, calculation, shiftRule],
+        },
+        'a cost that is posted',
       );
-      const act = async (action: 'post' | 'undo') =>
-        a.invoke(`custom_shift_action_${action}`, {
-          recordId: worked,
-          expectedRevision: (await a.read(worked, 'shift')).revision,
-        });
-      assert.equal(await act('post'), 'saved');
+      assert.equal(await a.edit(worked, { hours: '4' }, 'shift'), 'saved');
+      assert.equal(await pressed(worked, 'post'), 'saved');
+      assert.deepEqual(await booked(worked), ['postingRule.post 3200']);
+      await a.takeBack();
+      // The crew itself is no matter of the books, so it changes. Its lead would
+      // follow, and stays, and the record says so.
+      assert.equal(await change(worked, crewOf, second), 'saved');
+      assert.match(
+        String(
+          (await a.read(worked, 'shift')).values[shift('worker_comes_from')],
+        ),
+        /^Stays as it was: /u,
+        'the worker behind a posted cost followed the crew',
+      );
+    });
+
+    await t.test('a calculation that ended', async () => {
+      const worked = await shiftOf({ [workerOf]: ann });
+      await a.ship({ ...follows, remove: 'yes' }, 'the worker does not follow');
+      const calculated = await shipped(calculation, 'hours times rate');
+      await a.ship(shiftRule, 'a rule that posts the cost');
+      assert.equal(await a.edit(worked, { hours: '4' }, 'shift'), 'saved');
+      assert.equal(await pressed(worked, 'post'), 'saved');
       assert.deepEqual(await booked(worked), ['postingRule.post 3200']);
 
       await ownerOf(admin, calculated);
@@ -496,51 +562,23 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         {
           kind: 'declareLinkLater',
           entity: SHIFT,
-          links: [workerOf, crewOf],
+          links: [workerOf],
           change: 'yes',
         },
         'the worker may be changed later',
       );
-      const change = async (relationId = workerOf, to = bea) => {
-        const at = {
-          entityId: SHIFT,
-          relationId,
-          recordId: worked,
-          company: COMPANY,
-          to,
-        };
-        return a.runtime.entry.run(
-          { headers: { cookie: 'northstar-demo-actor=manager' } },
-          async (view) => {
-            const seen = await a.runtime.linkChanges.preview(view as never, at);
-            if (seen.kind !== 'preview') return JSON.stringify(seen);
-            const said = await a.runtime.linkChanges.confirm(view as never, {
-              ...at,
-              ...seen.confirmation,
-              requestKey: randomUUID(),
-            });
-            return said.kind === 'changed' ? 'saved' : JSON.stringify(said);
-          },
-        );
-      };
       assert.match(
-        await change(),
+        await change(worked, workerOf, bea),
         HELD,
         'the worker behind a posted cost changed after the calculation ended',
       );
-      // A new crew is no matter of the books, but its lead would follow.
-      assert.match(
-        await change(crewOf, second),
-        HELD,
-        'the worker behind a posted cost followed the crew',
-      );
-      assert.equal(await act('undo'), 'saved');
+      assert.equal(await pressed(worked, 'undo'), 'saved');
       assert.equal(
         await a.edit(worked, { hours: '5' }, 'shift'),
         'saved',
         'an entry that was reversed still held the hours',
       );
-      assert.equal(await change(), 'saved');
+      assert.equal(await change(worked, workerOf, bea), 'saved');
       assert.deepEqual(await booked(worked), [
         'postingRule.post 3200',
         'postingRule.reverse 3200',

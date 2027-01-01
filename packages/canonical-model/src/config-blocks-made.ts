@@ -27,6 +27,7 @@ import {
 } from './config-contract.js';
 import { operandsOf } from './config-condition.js';
 import { linksKeptAfterArchive } from './kept-records.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { rows, target, type Json } from './record-fact.js';
 
 const makes = (by: string): Nature => ({
@@ -47,7 +48,7 @@ const partOf = (design: unknown, id: string) => {
   const link = rowOf(design, 'relations', 'relationId', id);
   return {
     of: target(field?.entity ?? link?.sourceEntity),
-    must: field?.presence === 'required' || link?.required === true,
+    must: mustBeGiven(field ?? link),
   };
 };
 
@@ -218,7 +219,8 @@ registerConfigBlock({
       for (const [id] of along) {
         const link = rowOf(design, 'relations', 'relationId', id);
         if (
-          link?.required === true &&
+          link &&
+          mustBeGiven(link) &&
           (stay.has(id) || link.archiveBehavior !== 'restrict')
         )
           ask(

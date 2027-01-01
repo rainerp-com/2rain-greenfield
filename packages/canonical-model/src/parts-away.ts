@@ -14,6 +14,7 @@
  * there still needs it: the part is not put away, and that place is named.
  */
 import type { EnginePart } from './engine-parts.js';
+import { mustBeGiven } from './older-may-lack.js';
 import {
   statementOf,
   statementProblem,
@@ -653,7 +654,7 @@ export function partsAwayProblem(
       if (!('fieldId' in box)) {
         if (row.ownership !== 'reference')
           return refuse(id, name, 'it says which record a line stands under.');
-        if (row.required)
+        if (mustBeGiven(row))
           return refuse(
             id,
             name,
@@ -668,10 +669,7 @@ export function partsAwayProblem(
             name,
             'the records are empty here, but a new record would get the default value.',
           );
-        if (
-          row.presence === 'required' &&
-          row.defaultSemantics !== 'declaredDefault'
-        )
+        if (mustBeGiven(row) && row.defaultSemantics !== 'declaredDefault')
           return refuse(
             id,
             name,
@@ -693,7 +691,7 @@ export function partsAwayProblem(
       if (
         !contract ||
         fieldValueProblem(contract, box.fill.value) ||
-        (row.presence === 'required' &&
+        (mustBeGiven(row) &&
           contract.fieldKind === 'textFieldType' &&
           typeof box.fill.value === 'string' &&
           box.fill.value.trim() === '') ||
@@ -731,7 +729,7 @@ export function partsAwayProblem(
       const past = written(optionId, name, target(row.entity));
       if (past) return past;
       if (
-        row.presence === 'required' &&
+        mustBeGiven(row) &&
         !boxes.some((box) => boxId(box) === fieldId) &&
         options.every((one) => answers.has(String(one.optionId)))
       )

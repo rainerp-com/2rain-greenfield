@@ -111,7 +111,7 @@ export const liveChangeKind = defineChangeKind({
       names: true,
     }),
     guidance:
-      'End an earlier change of this company from today, or give it another form. Name it by its ID. Publishing adds no permissions.',
+      'End an earlier change of this company, or give it another form from today. Name it by its ID. Publishing adds no permissions.',
     hidden: ['difference', 'leaves', 'with', 'names'],
     examples: [
       {

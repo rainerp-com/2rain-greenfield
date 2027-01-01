@@ -433,6 +433,11 @@ export const PART_SQL_DOORS: readonly {
   },
   {
     door: 'inTransaction',
+    why: 'One answer for older records takes and counts one record at a time. The edit between the two comes in by the gateway, in the same transaction, and is asked as a press.',
+    functions: ['older_fill_mark', 'older_fill_take'],
+  },
+  {
+    door: 'inTransaction',
     why: 'The button for older papers agrees to one list and enters groups under the same act. Its writing transactions check the part.',
     functions: [
       'open_item_adopt_agree',
@@ -504,6 +509,7 @@ export const PART_SQL_DOORS: readonly {
       'begin_record_writer_attempt',
       'confirmation_grant_read',
       'credit_limit_begin',
+      'older_fill_start',
       'staff_activation_settings_set',
       'staff_propose_customization',
       'staff_request_customize_review',

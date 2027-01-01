@@ -3,7 +3,8 @@
     "contract": 1
   },
   "apps/web/src/component-registry.ts": {
-    "contract": 12
+    "contract": 12,
+    "own": 3
   },
   "apps/web/src/control-semantics.ts": {
     "contract": 1
@@ -23,6 +24,9 @@
   "apps/web/src/files-fields.ts": {
     "contract": 2
   },
+  "apps/web/src/form-boxes.ts": {
+    "contract": 2
+  },
   "apps/web/src/new-beside.ts": {
     "contract": 2
   },
@@ -30,7 +34,7 @@
     "contract": 1
   },
   "apps/web/src/step-button.ts": {
-    "contract": 4
+    "contract": 5
   },
   "apps/web/src/surface-composition.ts": {
     "contract": 8
@@ -42,7 +46,7 @@
     "contract": 13
   },
   "apps/web/src/tick-actions.ts": {
-    "contract": 5
+    "contract": 6
   },
   "apps/web/src/tick-press.ts": {
     "contract": 2
@@ -152,6 +156,9 @@
   "db/migrations/0498_standing_yes.sql": {
     "own": 2
   },
+  "db/migrations/0551_older_fill.sql": {
+    "stored": 2
+  },
   "packages/canonical-model/src/approval-lines.ts": {
     "every": 1
   },
@@ -170,6 +177,40 @@
   },
   "packages/canonical-model/src/company-budget.ts": {
     "every": 1
+  },
+  "packages/canonical-model/src/config-blocks-alone.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/config-blocks-bills.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/config-blocks-booking.ts": {
+    "contract": 4,
+    "every": 3
+  },
+  "packages/canonical-model/src/config-blocks-buttons.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/config-blocks-checks.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/config-blocks-flow.ts": {
+    "every": 4
+  },
+  "packages/canonical-model/src/config-blocks-found.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/config-blocks-marks.ts": {
+    "every": 1
+  },
+  "packages/canonical-model/src/config-blocks-shown.ts": {
+    "own": 1
+  },
+  "packages/canonical-model/src/config-blocks.ts": {
+    "every": 2
+  },
+  "packages/canonical-model/src/config-check.ts": {
+    "every": 3
   },
   "packages/canonical-model/src/declared-report-v2.ts": {
     "every": 1
@@ -280,7 +321,7 @@
     "own": 1
   },
   "packages/canonical-model/src/ready-set.ts": {
-    "own": 1
+    "own": 2
   },
   "packages/canonical-model/src/record-condition.ts": {
     "every": 1
@@ -337,7 +378,7 @@
     "stored": 3
   },
   "packages/compiler/src/projections.ts": {
-    "every": 3,
+    "every": 4,
     "stored": 1
   },
   "packages/compiler/src/storage.ts": {
@@ -592,6 +633,9 @@
   "packages/postgres-provider/src/layout-admission.ts": {
     "contract": 2
   },
+  "packages/postgres-provider/src/line-fill-action.ts": {
+    "stored": 1
+  },
   "packages/postgres-provider/src/lines-moved.ts": {
     "contract": 2
   },
@@ -600,6 +644,9 @@
   },
   "packages/postgres-provider/src/link-change-gateway.ts": {
     "stored": 2
+  },
+  "packages/postgres-provider/src/logic-block-verification.ts": {
+    "every": 1
   },
   "packages/postgres-provider/src/match-papers.ts": {
     "stored": 2
@@ -620,6 +667,9 @@
   },
   "packages/postgres-provider/src/open-item-voids.ts": {
     "contract": 2
+  },
+  "packages/postgres-provider/src/part-away-count.ts": {
+    "every": 2
   },
   "packages/postgres-provider/src/place-plan-engines.ts": {
     "stored": 1
@@ -667,7 +717,7 @@
     "every": 2
   },
   "packages/runtime/src/semantic-operation-gateway.ts": {
-    "contract": 5
+    "contract": 6
   },
   "packages/runtime/src/semantic-query-gateway.ts": {
     "own": 1

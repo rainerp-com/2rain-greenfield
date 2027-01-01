@@ -291,10 +291,12 @@ const staysOf = (
   !forms.some((one) => holdsOnLive(one))
     ? 'nothing has to'
     : forms.every((one) => {
-          const { ends } = takenOffOf(one.kind) as {
+          const { ends, keepsAtEnd } = takenOffOf(one.kind) as {
             ends?: (patch: never, design: Json) => unknown;
+            // CHANGE-VALUES-1: the last answer stays as what somebody typed.
+            keepsAtEnd?: (patch: never) => unknown;
           };
-          return ends?.(one as never, design);
+          return ends?.(one as never, design) ?? keepsAtEnd?.(one as never);
         })
       ? 'said'
       : 'not said yet';

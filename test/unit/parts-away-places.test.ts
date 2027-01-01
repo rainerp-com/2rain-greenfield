@@ -714,6 +714,8 @@ test('whoever runs a stored release reads the design in use; the others are name
     'derived-value-admission.ts': 'compares what two designs work out',
     'drawings.ts': 'a program of a company still needs what it draws',
     'former-starting-values.ts': 'reads what designs of before said',
+    'live-change-numbers.ts': 'counts against the design of before',
+    'musts-swap.ts': 'compares two designs at a switch',
     'part-away-count.ts': 'compares two designs at a switch',
     'published-stock-access-read.ts': 'Customize works on the whole design',
     'record-file-import.ts': 'takes labels by the IDs the release names',

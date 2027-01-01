@@ -21,6 +21,7 @@ import {
 } from './config-contract.js';
 import { TAXED_BY } from './document-tax-schema.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 const live = (design: unknown, section: string) =>
@@ -39,6 +40,9 @@ const nameOf = (design: unknown, id: unknown) =>
 const isMust = (design: unknown, id: unknown) =>
   live(design, 'fields').find(({ fieldId }) => fieldId === id)?.presence ===
   'required';
+/** CHANGE-MUST: the same of a new record, where older ones may lack it. */
+const isAsked = (design: unknown, id: unknown) =>
+  mustBeGiven(live(design, 'fields').find(({ fieldId }) => fieldId === id));
 /** Whether a form of its type shows this field, or this link. */
 export const isShown = (design: unknown, id: string): boolean => {
   const of = target(
@@ -383,13 +387,13 @@ export function statedBill(
     ...{ from: String(from), to: String(to) },
   }));
   for (const { from, to } of copies)
-    if (isMust(design, to))
+    if (isAsked(design, to))
       onLines(from, 'because the line of the paper needs it');
   // B, “has no words for …, which the invoice line requires”.
   const words = lines.words as Json | undefined;
   const chosen = words?.link as Json | undefined;
   const sees: string[] = [];
-  if (words && isMust(design, words.toFieldId)) {
+  if (words && isAsked(design, words.toFieldId)) {
     const from = [words.ownFieldId, chosen?.relationId].filter(
       (one) => typeof one === 'string',
     );

@@ -195,7 +195,7 @@
       "kills": [
         {
           "file": "test/postgres/posting-rule-then.test.ts",
-          "name": "a calculation that ended",
+          "name": "a link that follows another one",
           "expected": "the worker behind a posted cost followed the crew"
         }
       ]
