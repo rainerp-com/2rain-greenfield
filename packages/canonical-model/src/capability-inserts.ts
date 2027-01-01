@@ -343,6 +343,11 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       LEDGER_TABLES,
       'none',
     ),
+    'northstar.ledger:capability.ledger_older_papers': one(
+      'none',
+      'open_item_adopt_agree and open_item_adopt_groups write approvals, ledger entries and carry-in notes only. They read existing papers without moving a stage (0506, 0521).',
+      'none',
+    ),
     'northstar.ledger:capability.ledger_intercompany_designate': one(
       'none',
       LEDGER_TABLES,

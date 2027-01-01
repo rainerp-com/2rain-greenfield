@@ -140,9 +140,7 @@
         }
       ],
       "test": {
-        "files": [
-          "test/unit/copy-left.test.ts"
-        ]
+        "files": ["test/unit/copy-left.test.ts"]
       }
     }
   ]
