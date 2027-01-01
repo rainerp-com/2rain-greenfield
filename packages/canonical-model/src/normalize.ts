@@ -853,6 +853,9 @@ function normalizeParsed(
           compareCodeUnits(left.formId, right.formId),
         ),
       }),
+    // ARRANGE-MENU-1: emitted only when declared, in the company's order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.ownMenu && { ownMenu: authored.ownMenu }),
     // MENU-COUNT-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.menuCounts && {

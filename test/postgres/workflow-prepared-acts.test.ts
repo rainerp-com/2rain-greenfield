@@ -1,4 +1,4 @@
-// postgres-suite: postgres-975 (estimate 200 s)
+// postgres-suite: postgres-897 (estimate 200 s)
 /**
  * STANDING-YES-1, slice 1, on PostgreSQL. A workflow of a company prepares, on
  * types that no code names, an act that posts to the books, one that an engine
@@ -28,6 +28,7 @@ import {
 } from '../helpers/workflow-prepared-world.js';
 import { field } from '../helpers/workflow-flow-world.js';
 import { flowDesk } from '../helpers/workflow-flow-desk.js';
+import { openPrograms } from '../helpers/programs-word.js';
 import {
   line,
   note,
@@ -346,12 +347,9 @@ test(
             async () => {
               const id = await draft('60');
               const asked = await prepared('issue', id);
-              // Say that answering what a workflow proposes were open there: every
-              // question of that kind is taken out, and this word stands alone.
-              await pool.query(`DO $$ DECLARE f oid; BEGIN
-                FOR f IN SELECT p.oid FROM pg_proc p WHERE p.proname LIKE 'workflow\\_%' AND p.prosrc LIKE '%mode=''pilot''%' LOOP
-                  EXECUTE replace(pg_get_functiondef(f),'mode=''pilot''','mode=''nowhere''');
-                END LOOP;
+              // Programs are open there, and this word stands alone.
+              await openPrograms(pool);
+              await pool.query(`DO $$ BEGIN
                 SET LOCAL session_replication_role='replica';
                 DELETE FROM north_star_internal.staff_store_mode;
                 INSERT INTO north_star_internal.staff_store_mode(mode) VALUES ('pilot'); END $$`);

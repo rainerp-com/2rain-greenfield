@@ -25,3 +25,6 @@ a71aa33157ac35f54dd3c9e4f36bd65b5c5e0861:test/postgres/trust-substrate.test.ts:g
 # `secretFixtureValue`, the invented value of test/postgres/trust-substrate.test.ts, which stands on main in the
 # open. Not a credential. The history scan covers every ref, so this one spot reds every run until listed.
 ba8c70f78fa100a5b56ce18bbb98bf41bf057953:test/postgres/trust-substrate.test.js:generic-api-key:38
+# PROGRAMS-APPS-SIGNED-1: `finish-alder-01`, the invented number by which a test asks for one act twice and gets it
+# once. Not a credential. The history scan covers every ref, so this one spot reds every run until listed.
+7defdb4cd43a6fbb47c7079e9ad90fdf97b73c87:test/postgres/program-apps-signed-clicks.test.ts:generic-api-key:291

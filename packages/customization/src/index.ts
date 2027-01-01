@@ -119,6 +119,8 @@ export {
   type ChangeKindBuilderField,
   type ChangeKindDescriptor,
   type DescribedChangeKind,
+  placesOf,
+  type PlacesOffer,
 } from './change-kinds/index.js';
 export { farDatesSentences } from './change-kinds/declare-far-dates.js';
 export { takenLimitSentences } from './change-kinds/declare-taken-limit.js';

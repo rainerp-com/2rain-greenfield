@@ -1,4 +1,4 @@
-// postgres-suite: postgres-891 (estimate 240 s)
+// postgres-suite: postgres-120 (estimate 250 s)
 /**
  * TAX-IN-COST-1: whoever may issue a bill may issue it with tax that is not
  * claimed back; where that tax went is told only to who may read what the goods
@@ -86,13 +86,11 @@ test('TAX-IN-COST-1: who may, who is told, and what does not stop a bill', async
           const page = JSON.stringify(seen.review);
           for (const secret of ['5.04', '3.36', job])
             assert.ok(!page.includes(secret), `the page tells ${secret}`);
-          assert.ok(
-            seen.review.rows.some(
-              (row) => row[0] === 'Goods on this bill' && row[3] === '8.40',
-            ),
-            page,
-          );
+          // BOOKS-WORDS-1: who may not read the journal reads no accounts; the
+          // database still answers with the one total of the goods.
+          assert.deepEqual([seen.review.columns, seen.review.rows], [[], []]);
           const answers = await raw(bill);
+          assert.match(JSON.stringify(answers.review), /"amount": ?"840"/u);
           for (const answer of [answers.review, answers.preview]) {
             assert.equal(answer.priceDifference, undefined);
             for (const secret of ['"504"', '"336"', job])

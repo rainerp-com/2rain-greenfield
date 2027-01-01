@@ -145,7 +145,13 @@ test('a request that the list does not tell is named at its address', async (t) 
       'the menu leads to no list that is not there and cannot be made',
       async () => {
         const menu = /<a href="\/\?myTime">/u;
-        const { html } = await open(w.ana, '/');
+        // With several companies the first page leads to the main one.
+        const first = async () => {
+          const { status, to } = await open(w.ana, '/');
+          assert.deepEqual([status, to.includes(COMPANY)], [303, true], to);
+          return open(w.ana, to);
+        };
+        const { html } = await first();
         assert.match(html, /<a href="\/\?recordApprovals">/u);
         assert.doesNotMatch(html, menu, 'My time leads where nobody can go on');
         const typed = await open(w.ana, '/?myTime');
@@ -158,7 +164,7 @@ test('a request that the list does not tell is named at its address', async (t) 
           [null, false],
         ] as const) {
           w.makesLists(true, sources);
-          assert.match((await open(w.ana, '/')).html, menu);
+          assert.match((await first()).html, menu);
           assert.equal(
             (await open(w.ana, '/?myTime')).html.includes(
               'Lists that are ready for you',

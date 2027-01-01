@@ -4,7 +4,7 @@
  * documents taken over from an old system beside ones issued here, the
  * document's own date, and a company without a business calendar. The
  * carry-in is the kernel's (0155), written by hand as in
- * `open-item-carry-in.test.ts`.
+ * `open-item-carry-in.test.ts`; what was issued here enters whole (ADOPT-1).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -20,6 +20,7 @@ import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { adoptByHand } from '../helpers/adopt-by-hand.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import {
   issuedPapersApplication,
@@ -181,7 +182,7 @@ test(
             );
 
           /** The executor's carry-in transaction, by hand (0155). */
-          const carry = async (recordId: string, mode: 'create' | 'adopt') => {
+          const carry = async (recordId: string) => {
             const projection = async (family: string) =>
               (
                 await pool.query<{ p: Record<string, never[]> }>(
@@ -218,10 +219,7 @@ test(
                   ({ canonicalFieldId }) => canonicalFieldId === fieldId,
                 )!.physicalName,
               );
-            const facts =
-              mode === 'create'
-                ? `,${column(item.stateFieldId!)}='${item.states.open!}',${column(item.numberFieldId!)}='OLD-1',${[item.totalFieldId!, item.subtotalFieldId!, item.balanceFieldId!].map((id) => `${column(id)}=40`).join()},${column(item.appliedFieldId!)}=0`
-                : '';
+            const facts = `,${column(item.stateFieldId!)}='${item.states.open!}',${column(item.numberFieldId!)}='OLD-1',${[item.totalFieldId!, item.subtotalFieldId!, item.balanceFieldId!].map((id) => `${column(id)}=40`).join()},${column(item.appliedFieldId!)}=0`;
             const client = await pool.connect();
             try {
               await client.query('BEGIN');
@@ -251,7 +249,7 @@ test(
                   JSON.stringify({
                     recordId,
                     expectedRevision: Number(revision) - 1,
-                    arguments: { mode, outstanding: '40.00' },
+                    arguments: { mode: 'create', outstanding: '40.00' },
                   }),
                 ],
               );
@@ -299,8 +297,10 @@ test(
               'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
               [...scope, COMPANY, code, `northstar.ledger:role.${kind!}`],
             );
-          await carry(carried, 'create');
-          await carry(adopted, 'adopt');
+          await carry(carried);
+          await adoptByHand(pool, { tenant, environment, release }, COMPANY, [
+            [[NOTE, adopted]],
+          ]);
 
           await t.test(
             'a document taken over is not waiting; one adopted and one issued here are',

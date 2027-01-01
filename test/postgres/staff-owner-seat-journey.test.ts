@@ -22,6 +22,7 @@ import {
 } from '../helpers/staff-browser-sign-in.js';
 import { staffStartBooks } from '../helpers/staff-books-start.js';
 import { confirm, pending } from '../helpers/staff-passkey-review.js';
+import { openPrograms } from '../helpers/programs-word.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
 import { field, ownerSession } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
@@ -655,6 +656,7 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
 
             // Workflow retry and cancel: on a suspended run, the reviewer's
             // workflow_apply_remedy changes nothing; the owner's cancels it.
+            // With programs shut nobody ends one (PROGRAMS-SIGNED-1).
             const run = randomUUID();
             await bar.query(
               `INSERT INTO platform.workflow_runs
@@ -686,6 +688,8 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
                   [run],
                 )
               ).rows[0]!.status;
+            assert.equal(await remedy(owner), false, 'programs are shut');
+            await openPrograms(bar);
             assert.equal(
               await remedy(reviewer),
               false,

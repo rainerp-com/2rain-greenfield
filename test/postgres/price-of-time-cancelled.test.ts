@@ -1,4 +1,4 @@
-// postgres-suite: postgres-860 (estimate 120 s)
+// postgres-suite: postgres-201 (estimate 84 s)
 /**
  * OUTSIDE-1 with CANCELLED-CHARGES-1 on PostgreSQL: a record that was
  * cancelled and never went out comes to 0.00, and it and each of its lines say

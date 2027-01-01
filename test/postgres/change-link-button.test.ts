@@ -1,4 +1,4 @@
-// postgres-suite: postgres-211 (estimate 60 s)
+// postgres-suite: postgres-211 (estimate 49 s)
 /**
  * BUTTON-ACTS-2, door 1: a link of a saved record goes to another one behind a
  * company's own button, on record types no line of the program names: the

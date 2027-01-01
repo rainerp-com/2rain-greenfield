@@ -10,6 +10,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryReadModelExecutor } from '../../runtime/src/semantic-query-gateway.js';
 import { pageBatchedRead } from './charge-page.js';
+import { withRecordRead } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
 import {
   SERVICE_USE_EARLIEST,
@@ -107,8 +108,11 @@ export function bookingOwnerUsageReadModel(
     )
       throw new Error('booking.invalidUsageBinding');
     const selected = usageArgument(args.usage);
+    // OPEN-FOUR-1: inside a press that writes it reads on that connection, as
+    // the record itself is read. One of its own would wait for the session of a
+    // signed-in person, which the press holds.
     const alone = () =>
-      withTrustedRequestRead(
+      withRecordRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) => {

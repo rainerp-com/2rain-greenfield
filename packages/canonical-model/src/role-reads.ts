@@ -419,6 +419,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   firstPages: 'the first page of a role',
   ownPages: 'a page of your own',
   menuCounts: 'a number in the menu',
+  ownMenu: 'the menu',
   recordTrees: 'a tree of records',
   formulaRules: 'a check made when a record is saved',
   ledgerDimensions: 'the books',

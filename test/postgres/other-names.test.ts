@@ -1,4 +1,4 @@
-// postgres-suite: postgres-899 (estimate 90 s)
+// postgres-suite: postgres-861 (estimate 59 s)
 /**
  * OTHER-NAMES-1 on PostgreSQL: a record is found by what people call it,
  * wherever it is looked for, and by which name is said. The types are a made-up

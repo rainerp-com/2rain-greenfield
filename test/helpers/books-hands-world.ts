@@ -21,10 +21,14 @@ import {
 } from '../../packages/operations-agent/src/run-rights.js';
 import type { ConfirmationSettings } from '../../packages/operations-agent/src/risk.js';
 import { refusalWords } from '../../apps/web/src/refusal-words.js';
-import { BUSINESS_CALENDAR, COMPANY } from '../agent/agent-world.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { PRICE_RULES, PRICE_SETUP } from './line-prices-fixture.js';
 import { booksAuthored, NS, type Json } from './monthly-books-designs.js';
-import { today, type MonthlyBooksWorld } from './monthly-books-world.js';
+import {
+  BOOKS_CALENDAR,
+  today,
+  type MonthlyBooksWorld,
+} from './monthly-books-world.js';
 
 export const DOCKET = 'custom_quarry_docket';
 export const PAID = 'custom_quarry_payment';
@@ -153,7 +157,7 @@ export function assistantOf(
     runtime: w.app.runtime,
     personHeaders: { cookie: `northstar-demo-actor=${actor}` },
     companyId: company,
-    businessCalendar: BUSINESS_CALENDAR,
+    businessCalendar: BOOKS_CALENDAR,
     immediateEdits: firstPartyImmediateEdits(),
     refusalWords,
     ...(parts && { parts }),

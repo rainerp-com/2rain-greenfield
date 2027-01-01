@@ -435,10 +435,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         ],
         'the exact bill was not reviewed as clearing its receipt against payable',
       );
-      assert.match(
-        exact.review.summary,
-        /^Total CAD 20\.00\. Account map \d+\.$/u,
-      );
+      assert.match(exact.review.summary, /^Total CAD 20\.00\.$/u);
       assert.equal(exact.review.input.recordId, recordId);
       assert.equal(exact.review.input.expectedRevision, 1);
       const reviewed = exact.review.input.arguments as {

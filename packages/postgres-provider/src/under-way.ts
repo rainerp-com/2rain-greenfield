@@ -111,6 +111,28 @@ export interface LeftOpen {
   readonly says: readonly string[];
   readonly refused: boolean;
 }
+/** ROAD-SIGNED-1: what stays open after a step back, in sentences. */
+export const stepBackSays = (
+  rows: readonly UnderWay[],
+  parts: readonly PartThatRuns[],
+): readonly string[] => said(rows, parts, untilWords);
+/** The same as it is counted now, before the way back to `back`. */
+export async function underWayRows(
+  runtime: pg.Pool,
+  context: TrustedRequestContext,
+  back: string,
+): Promise<readonly UnderWay[]> {
+  const { rows } = await withTrustedRequestTransaction(
+    runtime,
+    context,
+    (client) =>
+      client.query<UnderWay>(
+        'SELECT sort, part, many FROM platform.under_way_before($1::uuid[]) ORDER BY sort, part COLLATE "C"',
+        [[back]],
+      ),
+  );
+  return rows.map((row) => ({ ...row, many: Number(row.many) }));
+}
 /** What a press would leave open, before it, for each release that somebody may
  * make live now. A way back is never refused. */
 export async function underWayBefore(

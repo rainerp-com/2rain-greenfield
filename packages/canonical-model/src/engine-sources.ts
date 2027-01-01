@@ -510,12 +510,12 @@ export interface EngineSourceDeclaration {
    * FIND-AND-NOTICE-1: its rows are what the words typed into the list's own
    * search box find: the engine is given the words, the list does not compare
    * them again, and without any there is no row. The search on every page leads
-   * to the first list over such a source that this person may open.
+   * to the first list over such a source that this person may open. What it says
+   * of its answer (`said`) stands above the rows.
    */
   readonly answersText?: true;
   /** LOT-TRACE-1: of such a source: it answers one kind of word only (a number),
-   * so the search on every page is not led to it. What it says of its answer
-   * (`said`) stands above the rows. */
+   * so the search on every page is not led to it. */
   readonly ownWords?: true;
   /** FIND-AND-NOTICE-1: its rows call for the person looking, so every page says
    * how many there are and leads to the first list over it. */

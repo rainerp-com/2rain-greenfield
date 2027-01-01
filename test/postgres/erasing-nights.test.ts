@@ -1,4 +1,4 @@
-// postgres-suite: postgres-868 (estimate 90 s)
+// postgres-suite: postgres-456 (estimate 41 s)
 /**
  * OUTSIDE-1, E (migration `erasing_rules`): the list in which every record stands
  * seven nights before its day, what holds a record, "Do not erase", and the two

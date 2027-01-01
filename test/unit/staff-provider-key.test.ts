@@ -33,10 +33,11 @@ test('the key of the AI provider is given to the ERP service and to no other', (
       service === 'erp' ? Object.keys(KEYS) : [],
       `${service} was given the wrong provider settings`,
     );
-    // OUTSIDE-1: the site is told what it names itself, and no realm.
+    // OUTSIDE-1: the site is told what it names itself, and no realm; nor are
+    // the two processes for apps of others.
     assert.equal(
       child.STAFF_TENANT_ID,
-      service === 'site' ? undefined : 'tenant',
+      ['site', 'door', 'answer'].includes(service) ? undefined : 'tenant',
     );
   }
   // A provider nobody named yet is withheld too.
@@ -89,6 +90,12 @@ async function started(services: readonly StaffService[]) {
         HOME: '/nonexistent',
         STAFF_SERVICES: services.join(','),
         STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
+        // OPEN-FOUR-1: without both, the reader of files stops the supervisor.
+        ...(services.includes('files') && {
+          NORTH_STAR_FILE_TEXT: 'on',
+          NORTH_STAR_FILE_TEXT_DATABASE_URL:
+            'postgresql://north_star_file_reader@127.0.0.1:1/none',
+        }),
         ...KEYS,
       },
       stdio: ['ignore', 'pipe', 'pipe'],

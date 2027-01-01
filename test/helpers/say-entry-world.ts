@@ -16,8 +16,9 @@ import {
   type AiLimit,
 } from '../../packages/operations-agent/src/run-rights.js';
 import { refusalWords } from '../../apps/web/src/refusal-words.js';
-import { BUSINESS_CALENDAR, COMPANY } from '../agent/agent-world.js';
+import { COMPANY } from '../agent/agent-world.js';
 import {
+  BOOKS_CALENDAR,
   NS,
   type Json,
   type MonthlyBooksWorld,
@@ -74,7 +75,7 @@ export function limitedAssistant(
     runtime: w.app.runtime,
     personHeaders: { cookie: 'northstar-demo-actor=manager' },
     companyId: COMPANY,
-    businessCalendar: BUSINESS_CALENDAR,
+    businessCalendar: BOOKS_CALENDAR,
     immediateEdits: firstPartyImmediateEdits(),
     refusalWords,
     approve: (card) => {

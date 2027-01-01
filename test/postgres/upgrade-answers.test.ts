@@ -1,4 +1,4 @@
-// postgres-suite: postgres-956 (estimate 560 s)
+// postgres-suite: postgres-881 (estimate 560 s)
 /**
  * UPGRADE-REPAIR-1, slice 2: a company answers what stops its platform upgrade.
  * Saved values stay through "put away", a second upgrade and the step back.

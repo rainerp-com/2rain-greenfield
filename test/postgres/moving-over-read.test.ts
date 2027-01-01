@@ -1,4 +1,4 @@
-// postgres-suite: postgres-951 (estimate 200 s)
+// postgres-suite: postgres-226 (estimate 95 s)
 /**
  * BOOKS-IN-1, part 2: who reads the old books by month. Every reader of entries or
  * balances is asked for the first old month, for the month in which the books

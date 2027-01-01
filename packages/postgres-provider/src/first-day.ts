@@ -1,0 +1,48 @@
+/**
+ * BOOKS-WORDS-1: has this company a first day of its books, and may this person
+ * set them up? Asked here and nowhere else (migration 0504), by everything that
+ * would say a word about books. What is then said stands in `first-day-words.ts`.
+ */
+import type { PoolClient } from 'pg';
+
+import type { FirstDay } from '../../canonical-model/src/first-day-words.js';
+
+interface Row {
+  readonly begun: boolean;
+  readonly sets_up: boolean;
+  readonly reads: boolean;
+}
+/** Who is nobody in the company is told what everybody was told before. */
+const UNTOLD: FirstDay = { begun: true, setsUp: false, readsJournal: false };
+const told = (row: Row | undefined): FirstDay =>
+  row
+    ? { begun: row.begun, setsUp: row.sets_up, readsJournal: row.reads }
+    : UNTOLD;
+
+export const firstDayOf = async (
+  client: PoolClient,
+  company: string,
+): Promise<FirstDay> =>
+  told(
+    (
+      await client.query<Row>('SELECT * FROM platform.books_first_day($1)', [
+        company,
+      ])
+    ).rows[0],
+  );
+
+/** The same of the company a stored record belongs to. */
+export const firstDayOfRecord = async (
+  client: PoolClient,
+  releaseId: string,
+  entityId: string,
+  recordId: string,
+): Promise<FirstDay> =>
+  told(
+    (
+      await client.query<Row>(
+        'SELECT * FROM platform.books_first_day_of($1,$2,$3)',
+        [releaseId, entityId, recordId],
+      )
+    ).rows[0],
+  );

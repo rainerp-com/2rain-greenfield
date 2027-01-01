@@ -2,6 +2,10 @@ import { designInUse } from '../../canonical-model/src/parts-away.js';
 import { randomBytes } from 'node:crypto';
 import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/formula-validation.js';
 import {
+  isCompanyEntity,
+  ITEM_COST_POLICY_INPUT_KIND,
+} from '@north-star/canonical-model';
+import {
   canonicalize,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
@@ -328,6 +332,16 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       bindings,
       operations,
     );
+    // PROGRAMS-ROLE-1: a list that all companies share, by the mark for exactly
+    // this list on the role of the robot: the rule of an app, not a second one.
+    const markedForPrograms = new PostgresCurrentPolicyGateway(
+      this.pool,
+      bindings,
+      operations,
+      undefined,
+      undefined,
+      { companyId: run.legal_entity_id },
+    );
     const activationPolicy = new PostgresCurrentPolicyGateway(
       this.pool,
       bindings,
@@ -425,12 +439,33 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
           heldRoleGroups,
           sharedRecord,
         } = await current.authorize(request);
-        const actorDecision = { decision, decisionVersion, policyVersion };
         // ROLE-LINE-1: only the rule of a line takes a tick for an answer; it
         // needs one, or the read itself, on both sides.
         const { decisionInput } = request;
-        const ofRule =
-          asObject(decisionInput).kind === LINKED_RULE_READ_POLICY_INPUT_KIND;
+        const { kind } = asObject(decisionInput);
+        const ofRule = kind === LINKED_RULE_READ_POLICY_INPUT_KIND;
+        // Never the list of companies, nor what an item costs. The approver is
+        // asked below as for any other read: for all companies.
+        const marked =
+          decision !== 'ALLOW' &&
+          !ofRule &&
+          kind !== ITEM_COST_POLICY_INPUT_KIND &&
+          binding?.action === 'read' &&
+          binding.scopeMode !== 'membershipOnly' &&
+          !isCompanyEntity(binding.resourceId) &&
+          scope.status === 'valid' &&
+          scope.legalEntityIds.length === 0
+            ? await markedForPrograms.authorize(request)
+            : null;
+        const actorDecision = {
+          decision:
+            marked?.decision === 'ALLOW' &&
+            marked.policyVersion === policyVersion
+              ? marked.decision
+              : decision,
+          decisionVersion,
+          policyVersion,
+        };
         if (
           !binding ||
           scope.status !== 'valid' ||
@@ -667,14 +702,31 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         );
         const company = registered?.legalEntityScope?.operand.parameterId;
         const selected = company && asObject(call.input)[company];
+        // PROGRAMS-ROLE-1: a list that all companies share names none. It is asked
+        // whole, by the mark of the robot's role and as its approver.
+        const shared =
+          registered !== undefined &&
+          !registered.legalEntityScope &&
+          !isCompanyEntity(registered.sourceEntityId);
+        const marked =
+          shared &&
+          (
+            await authorizeCurrentPolicy(
+              markedForPrograms,
+              actor,
+              registered.permissionId,
+              { kind: 'registeredSemanticQueryPolicyInput' },
+            )
+          ).decision === 'ALLOW';
         if (
-          !company ||
-          (selected !== run.legal_entity_id &&
-            !(
-              Array.isArray(selected) &&
-              selected.length === 1 &&
-              selected[0] === run.legal_entity_id
-            ))
+          !(marked && !byClock) &&
+          (!company ||
+            (selected !== run.legal_entity_id &&
+              !(
+                Array.isArray(selected) &&
+                selected.length === 1 &&
+                selected[0] === run.legal_entity_id
+              )))
         ) {
           await denialRecorder.recordDenied({
             context: trustedContextForRequestRuntimeView(reader),
@@ -682,7 +734,11 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
             queryId: call.id,
             view: reader,
           });
-          throw new WorkflowEffectRefusal('query-company-scope-refused');
+          throw new WorkflowEffectRefusal(
+            shared && !byClock
+              ? 'current-policy-refused'
+              : 'query-company-scope-refused',
+          );
         }
         const gateway = new SemanticQueryGateway(
           intersection,

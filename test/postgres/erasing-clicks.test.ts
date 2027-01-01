@@ -1,4 +1,4 @@
-// postgres-suite: postgres-935 (estimate 120 s)
+// postgres-suite: postgres-467 (estimate 62 s)
 /**
  * OUTSIDE-1, E: the page of a rule, clicked on an installed application with a
  * real passkey in a real browser: an owner looks at what is due, writes the rule

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-881 (estimate 180 s)
+// postgres-suite: postgres-593 (estimate 325 s)
 /**
  * COST-RATE-1, in the books: what is made takes its hours at the very rates
  * the job shows, by a field of a record one link away, and an hour that is in

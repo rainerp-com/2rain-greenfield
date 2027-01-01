@@ -1,4 +1,4 @@
-// postgres-suite: postgres-958 (estimate 420 s)
+// postgres-suite: postgres-883 (estimate 420 s)
 /**
  * UPGRADE-REPAIR-1, slice 2: what can come between a company's answers and its
  * new version. Two people at once, two starts at once, a change of the company,

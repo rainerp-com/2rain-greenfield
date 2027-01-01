@@ -168,6 +168,18 @@ export async function didRelation(
   };
 }
 
+/** STANDING-YES-1: an owner may have signed for a button of the design. Its own
+ * opposite, if there is one, stands on the page of the record. */
+const actedByButton = (view: RequestRuntimeView, did: Did): string | null => {
+  const kind = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(({ operationId }) => operationId === did.operation)?.effect.kind;
+  if (kind === 'transitionStateEffect')
+    return 'It moved the record to another stage. Look at the page of the record for a button that moves it back.';
+  return kind === 'registeredCapabilityEffect'
+    ? 'A button of your design made this record. Put it away on its own page.'
+    : null;
+};
 const SINCE =
   'Somebody worked on this record since. It is left as it is: change it or put it away on its own page.';
 
@@ -293,6 +305,8 @@ export function appUndoEngine({
         reason: 'changed',
         sentence,
       });
+      const byButton = actedByButton(view, did);
+      if (byButton) return refused(byButton);
       let input: Record<string, ImmutableJsonValue>;
       let becomes: StepPart;
       if (did.makes) {

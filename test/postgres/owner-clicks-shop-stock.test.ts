@@ -48,7 +48,13 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
     'owner-clicks-shop-stock',
     async ({ connection, pool }) => {
       const w = await prepareLineStockWorld(connection, pool, 'shop-clicks', {
-        before: [LOTS, PICKS, lotButtons(), TAKES_BUTTON()],
+        // One change: each that goes live is checked with thousands of records.
+        before: [
+          {
+            kind: 'changeSet',
+            patches: [LOTS, PICKS, ...lotButtons().patches, TAKES_BUTTON()],
+          },
+        ],
       });
       const browser = await chromium.launch({
         ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),

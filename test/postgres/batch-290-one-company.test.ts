@@ -1,4 +1,4 @@
-// postgres-suite: postgres-870 (estimate 200 s)
+// postgres-suite: postgres-295 (estimate 183 s)
 /**
  * BATCH-290: the pieces about lines, totals, copies and counts in ONE company of
  * its own types, with its stock in the books. Worked out by hand, all invented:

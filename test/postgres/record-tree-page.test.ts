@@ -1,4 +1,4 @@
-// postgres-suite: postgres-915 (estimate 90 s)
+// postgres-suite: postgres-874 (estimate 90 s)
 /**
  * RECORD-TREE-3 on PostgreSQL: the tree on a page, read by two people. A site
  * all companies share holds machines, a machine jobs, a job jobs. Ana sees all;
@@ -372,14 +372,19 @@ test('a tree on a page', async (t) => {
       const said = (answer: LinkChangeAnswer) =>
         answer.kind === 'refused' ? answer.sentence : answer.kind;
       // By the same link, and by the other one.
-      for (const [link, to] of [
-        ['part_of', lowest],
-        ['machine', pump],
-      ] as const)
-        assert.match(
-          String(said(await move(w.ben, link, to))),
+      for (const [link, to, words] of [
+        [
+          'part_of',
+          lowest,
+          /It stands in a record that you may not open\. Somebody who may open both places has to move it/u,
+        ],
+        [
+          'machine',
+          pump,
           /It stands in a record that you may not open, so you cannot move it/u,
-        );
+        ],
+      ] as const)
+        assert.match(String(said(await move(w.ben, link, to))), words);
       assert.equal(said(await move(w.ana, 'machine', pump)), 'changed');
       const moved = await w.get(w.ana, JOB, mid);
       assert.ok(moved);

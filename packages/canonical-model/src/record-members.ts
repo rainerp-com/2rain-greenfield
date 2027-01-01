@@ -368,6 +368,11 @@ export const addRecordType = z
   .strictObject({
     kind: z.literal('addRecordType'),
     label,
+    one: label
+      .optional()
+      .describe(
+        'What one of them is called, such as Sales order for Sales orders.',
+      ),
     key: labelKey,
     fields: z.array(CustomFieldSchema).min(1).max(24),
     pricedLines: z
