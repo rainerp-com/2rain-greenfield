@@ -92,7 +92,6 @@ import {
   type ResolvedOperand,
 } from './formula-validation.js';
 import { roleChoiceGrants } from './role-choices.js';
-import { companyRoleKey } from './role-reads.js';
 import { OWNER_SEAT_ROLE } from './time-clock.js';
 import { companyRoleKey } from './role-reads.js';
 
