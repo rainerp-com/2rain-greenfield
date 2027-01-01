@@ -149,8 +149,12 @@ test(
 
           await job('set up the accounts', async (j) => {
             await company(fresh);
-            await act(j, 'setBooksStart', () =>
-              j.day('Books start', firstOf(-3)),
+            await act(
+              j,
+              'setBooksStart',
+              () => j.day('Books start', firstOf(-3)),
+              // ADOPT-4: what waits once that day has come is read before the yes.
+              /takes no new money until it is brought into the books.*until your accountant has said/u,
             );
             await company(fresh);
             await act(j, 'setUpChart', () =>

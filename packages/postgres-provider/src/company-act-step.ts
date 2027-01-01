@@ -527,6 +527,8 @@ export function companyActEngines(options: {
         inputs = { ...inputs, ...seen.carried };
       }
     }
+    for (const { id, follows } of asks)
+      if (follows && inputs[id]) notices.push(follows);
     // CURRENCY-1: what it books is worth this at home, before the yes and bound by it.
     const worth = books ? await worthAtHome(pool, view, books) : null;
     if (books) notices.push(...wordsAtHome(books.currency, worth));

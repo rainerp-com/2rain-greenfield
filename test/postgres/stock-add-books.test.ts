@@ -1,4 +1,4 @@
-// postgres-suite: postgres-660 (estimate 80 s)
+// postgres-suite: postgres-830 (estimate 80 s)
 /**
  * STOCK-ADD-1 in a company that keeps its stock in the books, on PostgreSQL. By
  * hand: 10 found at 4.00 are 40.00; two taken off leave at the average, 8.00, so

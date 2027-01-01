@@ -1,4 +1,4 @@
-// postgres-suite: postgres-686 (estimate 75 s)
+// postgres-suite: postgres-833 (estimate 75 s)
 /**
  * STOCK-REASON-1: a new company corrects its stock with a number alone, and an
  * owner says for each company whether it asks why. Made-up companies of one

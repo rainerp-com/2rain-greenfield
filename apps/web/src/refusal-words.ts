@@ -584,8 +584,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line says it is not taxed but not why, or for which tax. Fill in both, or neither.',
   'openItemPost.allocationMissing':
     'The tax of a line has not been worked out. Look at the document again, then issue it.',
-  'openItemPost.carryInRequired':
-    'That document is from before the books started and was never brought in. Bring it in with the open bills first.',
+  'openItemPost.carryInRequired': `That document was issued before the books started and is not in them yet, so nothing new goes on it. ${buttonNamed('bringOlderPapersIn')} brings it in, from the list of papers issued before the books began. One with sales tax inside waits until your accountant has said how it comes in. If you have no such button, ask whoever sets up the books.`,
   'openItemPost.costObjectRole':
     'Only a line of income or cost can name a record that collects costs. Choose such an account for the line, or clear its record.',
   'openItemPost.creditAccountRetired': `An account that the invoice was booked on is switched off, and its credit has to go back there. ${BOOKKEEPER} to switch it on.`,
@@ -596,7 +595,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'openItemPost.creditCurrencyDiffers': `A credit note has the currency of its invoice. ${CREDIT}`,
   'openItemPost.creditInvoiceAccounts': `It cannot be read any more which accounts that invoice was booked on, so its lines cannot be credited. ${BOOKKEEPER}.`,
   'openItemPost.creditInvoiceNotPosted':
-    'That invoice is not in the books, so it cannot be credited there. Void it, or bring it into the books first.',
+    'That invoice was issued before the books began, so they do not say which account each of its lines stands on, and a credit cannot take lines of it back. Make a credit that names no invoice, a credit that stands by itself, and use it on that invoice.',
   'openItemPost.creditInvoiceTaxed':
     'That invoice has sales tax and this credit note has none, or the other way round. Use a credit note of the same kind.',
   'openItemPost.creditInvoiceUnavailable': `The invoice is still a draft, was made void, or cannot be found. Choose an issued one. ${CREDIT}`,
@@ -639,6 +638,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'It cannot be told whether the older document can be made void. Open it to see how it stands, then try again. Nothing was changed.',
   'openItemPost.voidBeforeBooks':
     'This was issued before the books started, so its void cannot be booked. Ask your bookkeeper how to correct it.',
+  'openItemPost.voidTaxBeforeBooks':
+    'This was issued before the books started and holds sales tax. Your accountant has to say how that tax is taken back, so it cannot be made void here yet.',
   'openItemCarryIn.amountMismatch':
     'The amounts of this open bill do not fit together. Check its total and what is left to pay.',
   'openItemCarryIn.alreadyCarried': 'This open bill was brought in already.',
@@ -657,7 +658,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'openItemAdopt.alreadyIn':
     'This document is in the books already. Look at the list again.',
   'openItemAdopt.datedInsideTheBooks':
-    'This document has a date on or after the first day of the books, so it is no older paper. While nothing is booked yet, the first day can be moved.',
+    'This document has a date on or after the first day of the books, so it is no older paper. While nothing is booked yet, the first day can be moved. Or make this document void and issue it again.',
   'openItemAdopt.groupSize':
     'More than 250 documents hold each other’s money, too many to enter in one go. Take an older use of a payment off, so that they come apart.',
   'openItemAdopt.listSize':

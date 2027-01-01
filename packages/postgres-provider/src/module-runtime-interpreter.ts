@@ -31450,6 +31450,35 @@ async function isOwnRecord(
   return rows[0]?.own === true;
 }
 
+/** ADOPT-1: `isOwnRecord` of many records of one type at once: those of them that
+ * meet the condition. A record that is not there is not among them. */
+export async function areOwnRecords(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  recordIds: readonly string[],
+  plans: readonly OwnRecordsPlan[],
+): Promise<ReadonlySet<string>> {
+  const entity = requiredEntity(storage, plans[0]!.entityId);
+  const values: unknown[] = [recordIds];
+  const own: string[] = [];
+  appendQueryFilterPredicates(
+    entity,
+    plans.map((plan) => resolveOwnRecords(storage, plan)),
+    values,
+    own,
+  );
+  const id = quoted(entity.recordIdentity.column);
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT ${id}::text AS id FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${id} = ANY($1::uuid[])
+      GROUP BY 1 HAVING bool_and((${own.join(' AND ')}) IS TRUE)`,
+    values,
+  );
+  return new Set(rows.map((row) => row.id));
+}
+
 /** READ-SCOPE-1: an `OwnRecordsPlan` with the columns of this release. */
 interface ResolvedOwnRecords extends OwnRecordsPlan {
   /** The column that names the person, on the record itself or its parent;

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-650 (estimate 80 s)
+// postgres-suite: postgres-825 (estimate 80 s)
 /**
  * PARTS-1, slice 1, on PostgreSQL: one company, three releases, on record types
  * that no code names. A box that a role may not see and a link go with a part and

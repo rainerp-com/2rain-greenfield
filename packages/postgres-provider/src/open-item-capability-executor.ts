@@ -92,7 +92,10 @@ import {
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { withWarnings } from '../../runtime/src/review-warnings.js';
-import { firstDayWords } from '../../canonical-model/src/first-day-words.js';
+import {
+  beforeTheFirstDay,
+  firstDayWords,
+} from '../../canonical-model/src/first-day-words.js';
 import { firstDayOf } from './first-day.js';
 import { HELD_ABOVE_WORTH, heldWorth, heldWorthPlan } from './held-worth.js';
 import { writeOwnMove } from './record-holds.js';
@@ -426,7 +429,7 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
   creditInvoiceTaxed:
     'The invoice was issued with sales tax, and this kind of credit has none now, so it would not give the tax back. Turn sales tax on for the invoice and its credits again in Customize, or correct the invoice with a journal entry.',
   creditInvoiceNotPosted:
-    'The invoice has no entry in the books to take back. It may have been issued before the books started, so correct it with a journal entry instead.',
+    'The invoice was issued before the books began, so they do not say which account each of its lines stands on, and a credit cannot take lines of it back. Make a credit that names no invoice, a credit that stands by itself, and use it on this invoice.',
 };
 /** SHOP-RESULT-1A: the lines of a reviewed entry, and what waits for months. */
 interface MarkedReview {
@@ -1033,8 +1036,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let readBackEntityId: string;
     if (isOpenItemCarryIn(binding)) {
       // MOVE-IN-1: a draft made for it becomes the open bill, for what is left
-      // of it. The mode that takes over an item issued before the books
-      // started is the kernel's (0155) and has no door yet.
+      // of it. ADOPT-4: where no books have begun it is kept with its old
+      // number and no entry; the kernel decides which.
       if (
         Object.keys(args).some(
           (key) => !['mode', 'number', 'outstanding'].includes(key),
@@ -3662,6 +3665,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return refused('openItem.postingRequired');
           if (plan.disposition === 'zeroTotal')
             detail = 'Zero total. No journal entry.';
+          // ADOPT-4: who sets up the books reads what waits for this paper.
+          if (plan.disposition === 'booksNotStarted')
+            detail += beforeTheFirstDay(books, binding.tax !== undefined);
           for (const { name, printed, computed } of plan.printedTax ?? [])
             if (printed === computed)
               detail += ` ${name} is ${currency} ${printed}, as printed.`;
@@ -5970,6 +5976,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
    * old number and what is left of it as its whole amount, opens, and the
    * kernel (0155) books that once, against opening balance equity, on the day
    * before the books start. No line, no tax, no number of the type's series.
+   * ADOPT-4: where no books have begun it keeps the old number and books nothing.
    */
   async #carryIn(
     client: PoolClient,

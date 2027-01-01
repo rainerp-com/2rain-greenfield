@@ -1173,14 +1173,17 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           'after the seal no opening entry posts and nothing dated C posts; a void is dated on or after books start',
           async () => {
             const carried = await carry({ legacy: 'INV-S', amount: '15.00' });
-            // Amendment 9: no carry-in before the cut-over day has come.
+            // Amendment 9: no entry before the cut-over day has come. ADOPT-4: the
+            // bill comes in as in a company without books, with a note.
+            const entries = await entryCount();
             await pool.query(
               "UPDATE platform.ledger_companies SET books_start='2099-01-15' WHERE company_id=$1",
               [second],
             );
-            assert.match(
-              await refused({ company: second, legacy: 'X-2', amount: '1.00' }),
-              /openItemCarryIn\.cutoverNotReached/u,
+            await carry({ company: second, legacy: 'X-2', amount: '1.00' });
+            assert.equal(
+              await entryCount(),
+              entries,
               'a carry-in posted on a cut-over day still to come',
             );
             await pool.query(

@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "packet": "ADOPT-2",
+  "entries": [
+    {
+      "name": "adopt-changed-since-the-yes",
+      "claim": "A paper that changed after the yes stays out: the yes was said to other figures.",
+      "file": "db/migrations/0506_adopt_older_papers.sql",
+      "original": "WHEN (f.revision, f.total, f.balance) IS DISTINCT FROM (p.revision, p.total, p.left) THEN 'openItemAdopt.paperChanged'",
+      "replacement": "WHEN false THEN 'openItemAdopt.paperChanged'",
+      "test": {
+        "files": ["test/postgres/adopt-yes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-yes.test.ts",
+          "name": "many presses, one bad group: the others are in, and each once",
+          "expected": "a paper that changed since the yes entered"
+        }
+      ]
+    },
+    {
+      "name": "adopt-needs-a-person",
+      "claim": "The yes that stands for a day is said by the person it is of.",
+      "file": "db/migrations/0506_adopt_older_papers.sql",
+      "original": "a.principal_id = a.human_id",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/adopt-yes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-yes.test.ts",
+          "name": "a yes is of its person, said by that person, and of nobody else",
+          "expected": "somebody else confirmed a yes that stands for a day"
+        }
+      ]
+    },
+    {
+      "name": "adopt-without-the-right",
+      "claim": "What the papers and the accounts of a company come to is told to nobody who may not set up its books.",
+      "file": "db/migrations/0521_bring_older_papers.sql",
+      "original": "  PERFORM north_star_internal.ledger_operation_access(of_company, released, expected_fence, false);\n",
+      "replacement": "  PERFORM 1;\n",
+      "test": {
+        "files": ["test/postgres/adopt-seen.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "without the right to set up the books nothing is told, and of the yes of another neither",
+          "expected": "the ties was told to somebody without the right"
+        }
+      ]
+    },
+    {
+      "name": "adopt-unseen-paper",
+      "claim": "A paper this person may not see is told by a number alone and does not enter by their yes.",
+      "file": "packages/postgres-provider/src/older-papers.ts",
+      "original": "for (const id of mine) seen.add(id);",
+      "replacement": "for (const id of [...mine, ...ids]) seen.add(id);",
+      "test": {
+        "files": ["test/postgres/adopt-seen.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "who sees only their own is told of the others by their number alone",
+          "expected": "the list shows a paper this person may not see"
+        },
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "a right that goes between two presses: the paper is a number again",
+          "expected": "an unseen paper was entered"
+        }
+      ]
+    },
+    {
+      "name": "adopt-unseen-at-a-later-press",
+      "claim": "Whether a person may see a paper is asked again at every press, not only at the yes.",
+      "file": "packages/postgres-provider/src/older-papers-step.ts",
+      "original": "if (hidden(at + 1)) {",
+      "replacement": "if (hidden(at + 1) && at < 0) {",
+      "test": {
+        "files": ["test/postgres/adopt-seen.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "a right that goes between two presses: the paper is a number again",
+          "expected": "an unseen paper was entered"
+        }
+      ]
+    },
+    {
+      "name": "adopt-difference-not-told",
+      "claim": "Where papers and account differ, both figures are said and nothing enters.",
+      "file": "packages/postgres-provider/src/older-papers-step.ts",
+      "original": "const wrong = apart(plan.ties);",
+      "replacement": "const wrong = apart(plan.ties).slice(0, 0);",
+      "test": {
+        "files": ["test/postgres/adopt-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-beside.test.ts",
+          "name": "the account holds something else than the papers: both figures, and nothing enters",
+          "expected": "\"kind\":\"review\""
+        }
+      ]
+    },
+    {
+      "name": "adopt-savepoint",
+      "claim": "An entry written inside a savepoint is this transaction's own, for all three plans.",
+      "file": "db/migrations/0521_bring_older_papers.sql",
+      "original": "IS NOT DISTINCT FROM 'in progress'",
+      "replacement": "IS NOT DISTINCT FROM 'aborted'",
+      "test": {
+        "files": ["test/postgres/adopt-savepoint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-savepoint.test.ts",
+          "name": "an entry inside a savepoint counts, for all three plans, by the login itself",
+          "expected": "older papers came in beside a journal of a savepoint"
+        },
+        {
+          "file": "test/postgres/adopt-savepoint.test.ts",
+          "name": "a row of another transaction is never its own",
+          "expected": "inside the savepoint"
+        }
+      ]
+    },
+    {
+      "name": "adopt-rule-once-for-a-group",
+      "claim": "What is asked once for a whole plan is asked: no use leads from a paper of it to one outside the books.",
+      "file": "db/migrations/0521_bring_older_papers.sql",
+      "original": "  IF EXISTS (SELECT FROM north_star_internal.open_item_uses_of(released, NEW.adopts) u",
+      "replacement": "  IF false AND EXISTS (SELECT FROM north_star_internal.open_item_uses_of(released, NEW.adopts) u",
+      "test": {
+        "files": ["test/postgres/adopt-savepoint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-savepoint.test.ts",
+          "name": "a plan is held to the papers it names: none missing, none beside, the sum of them",
+          "expected": "half a group stood under a plan that names it"
+        }
+      ]
+    }
+  ]
+}

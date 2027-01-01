@@ -8,11 +8,15 @@ import {
 } from '../../canonical-model/src/button-words.js';
 
 const WORDS: Readonly<Record<string, string>> = {
+  // Old open bills come in without books. What still waits for them, such as the
+  // papers issued here before they began (`older-papers.ts`), says it with this.
   'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.cutoverSealed':
     'The start of the books is closed for opening amounts.',
   'openItemCarryIn.legacyNumberTaken':
     'This number is there already, so it is not brought in a second time. If the one that is there is wrong, void it first.',
+  'openItemCarryIn.approvalAsked':
+    'Issue of such a document waits for an approval in this company, so an old one does not come in without it. Enter it the ordinary way and ask for that approval.',
   'openItemCarryIn.dateNotBeforeStart':
     'Its date is on or after the day the books start. Enter it the ordinary way.',
   'openItemCarryIn.amountNotPositive':
@@ -20,6 +24,7 @@ const WORDS: Readonly<Record<string, string>> = {
   'openItemCarryIn.counterpartyUnavailable':
     'The name on it is archived or belongs to another company.',
   'openItemCarryIn.numberTooLong': 'Its number is longer than 120 characters.',
+  'openItemPost.forwardDate': 'Its date is after today.',
   'openItemPost.scaleExceedsCurrency':
     'Its amount has more decimals than its currency.',
   'ledger.unknownCurrency': 'This currency is not known here.',
