@@ -329,10 +329,14 @@ export function openItemVoids(
           : [];
       });
       if (!types.length) return [];
-      const supplied = await links.linesOf(view, company, record);
-      const itemIds = [...new Set(supplied.map((line) => line.itemId))];
+      const supplied = await links
+        .linesOf(view, company, record)
+        .catch(() => null);
+      if (!supplied) return null;
       const found: LetGo[] = [];
       for (const { item, lines } of types) {
+        const own = supplied.filter((line) => line.entityId === item.entityId);
+        const itemIds = [...new Set(own.map((line) => line.itemId))];
         const marked = await said(view, item.entityId, [company], itemIds);
         for (const [recordId, words] of marked) {
           if (!isLetGo(words)) continue;
@@ -343,7 +347,7 @@ export function openItemVoids(
             });
             if (!invoice) return null;
             const wanted = new Set(
-              supplied.flatMap((line) =>
+              own.flatMap((line) =>
                 line.itemId === recordId ? [line.lineId] : [],
               ),
             );

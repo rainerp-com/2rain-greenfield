@@ -6,7 +6,13 @@ import {
   ofEarlierBooking,
   type BillingCoverageLine,
 } from '../../canonical-model/src/billing-charge-set.js';
-import type { OpenItemTypeBinding } from '../../canonical-model/src/open-item.js';
+import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
+import { suppliedBills } from './docgen-open-drafts.js';
+import {
+  isOpenItemIssue,
+  type OpenItemOperationBinding,
+  type OpenItemTypeBinding,
+} from '../../canonical-model/src/open-item.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as quoted,
@@ -33,6 +39,175 @@ export interface CreditReads {
     readonly company: string;
   };
 }
+type Credits = NonNullable<OpenItemTypeBinding['credits']>;
+type Use = Credits['uses'][number];
+
+function creditTables(storage: StorageTargetPayloadV1) {
+  const missing = () => new Error('A credit note has no storage');
+  const entity = (id: string) => {
+    const [one, more] = storage.entities.filter((e) => e.entityId === id);
+    if (!one?.legalEntity || more) throw missing();
+    return one;
+  };
+  const column = (id: string, field: string) => {
+    const [one, more] = entity(id).columns.filter(
+      (c) => c.canonicalFieldId === field,
+    );
+    if (!one || more) throw missing();
+    return quoted(one.physicalName);
+  };
+  const link = (source: string, relation: string, target: string) => {
+    const [one, more] = storage.relations.filter(
+      (r) =>
+        r.sourceEntityId === source &&
+        r.relationId === relation &&
+        r.targetEntityId === target,
+    );
+    if (!one || more) throw missing();
+    return quoted(one.relationColumn.physicalName);
+  };
+  const table = (id: string) => fulfillmentTable(entity(id));
+  const owner = (id: string) => quoted(entity(id).legalEntity!.column);
+
+  // The named invoice line must belong to the same invoice as the header.
+  // IDs can recur in another type or another company, even for a child.
+  const credited = (one: Creditor, invoice: Credits['invoice']) => {
+    const h = one.entityId,
+      l = one.lines.entityId,
+      b = invoice.lines.entityId,
+      i = invoice.entityId;
+    const parent = link(l, one.lines.relationId, h);
+    const named = link(l, one.lineRelationId, b);
+    const bill = link(h, one.invoiceRelationId, i);
+    return {
+      line: `l.${named}`,
+      amount: `l.${column(l, one.lines.amountFieldId)}`,
+      from: `FROM ${table(h)} h JOIN ${table(l)} l
+          ON (l.tenant_id,l.environment_id,l.${owner(l)},l.${parent})=(h.tenant_id,h.environment_id,h.${owner(h)},h.record_id)
+         JOIN ${table(b)} b
+          ON (b.tenant_id,b.environment_id,b.${owner(b)},b.record_id,b.${link(b, invoice.lines.relationId, i)})=
+             (h.tenant_id,h.environment_id,h.${owner(h)},l.${named},h.${bill})
+         JOIN ${table(i)} i
+          ON (i.tenant_id,i.environment_id,i.${owner(i)},i.record_id)=(h.tenant_id,h.environment_id,h.${owner(h)},h.${bill})
+        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${owner(h)}=$3
+          AND h.${column(h, one.stateFieldId)}=ANY($5)
+          AND h.archived_at IS NULL AND l.archived_at IS NULL`,
+    };
+  };
+  return { table, owner, link, column, credited };
+}
+
+type CreditScope = CreditReads['scope'];
+type AppliedCredit = {
+  entity: string;
+  record: string;
+  invoice: string;
+  number: string | null;
+  amount: string;
+  cents: string;
+};
+
+/** The amount from one credit can be split over distinct application types.
+ * Group on its stored identity. The review reads no number here. It asks
+ * for one later through the person's own permitted record query. */
+async function appliedCredits(
+  client: PoolClient,
+  names: ReturnType<typeof creditTables>,
+  scope: CreditScope,
+  invoice: string,
+  ids: readonly string[],
+  uses: readonly Use[],
+  numbers: boolean,
+) {
+  const { table, link, column, owner } = names;
+  const groups = new Map<string, Map<string, Use>>();
+  for (const use of uses) {
+    const group = groups.get(use.credit.entityId) ?? new Map<string, Use>();
+    group.set(use.application.entityId, use);
+    groups.set(use.credit.entityId, group);
+  }
+  const result: AppliedCredit[] = [];
+  for (const [source, group] of groups) {
+    const rows = [...group.values()];
+    const number = numbers
+      ? `c.${column(source, rows[0]!.credit.numberFieldId)}::text`
+      : 'NULL::text';
+    const pieces = rows.map(({ application: app }) => {
+      const a = app.entityId;
+      const target = link(a, app.targetRelationId, invoice);
+      return `SELECT a.${link(a, app.sourceRelationId, source)} AS source,
+                    a.${target} AS invoice, a.${column(a, app.amountFieldId)} AS amount
+              FROM ${table(a)} a
+             WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.${owner(a)}=$3
+               AND a.${target}=ANY($4::uuid[]) AND a.archived_at IS NULL`;
+    });
+    const got = await client.query<Omit<AppliedCredit, 'entity'>>(
+      `SELECT c.record_id::text AS record, u.invoice::text AS invoice, ${number} AS number,
+          sum(u.amount)::text AS amount, round(sum(u.amount)*100)::text AS cents
+        FROM (${pieces.join(' UNION ALL ')}) u
+        JOIN ${table(source)} c ON (c.tenant_id,c.environment_id,c.${owner(source)},c.record_id)=($1,$2,$3,u.source)
+        JOIN ${table(invoice)} i ON (i.tenant_id,i.environment_id,i.${owner(invoice)},i.record_id)=($1,$2,$3,u.invoice)
+       WHERE c.archived_at IS NULL
+       GROUP BY 1,2,3 ORDER BY 3,1,2`,
+      [scope.tenantId, scope.environmentId, scope.company, [...ids]],
+    );
+    for (const row of got.rows) result.push({ entity: source, ...row });
+  }
+  return result;
+}
+
+/** When the books have not started the posting plan supplies no credit list.
+ * Read the same pairs under the module role, without reading any labels. */
+export async function creditsBeforeBooks(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  scope: CreditScope,
+  credits: Credits,
+  invoice: string,
+  own: { entity: string; record: string },
+) {
+  const names = creditTables(storage);
+  const key = (entity: string, record: string) =>
+    JSON.stringify([entity, record]);
+  const posting = key(own.entity, own.record);
+  const found = new Map<
+    string,
+    { entity: string; record: string; amount: string }
+  >();
+  for (const creditor of credits.creditors) {
+    const { amount, from } = names.credited(creditor, credits.invoice);
+    const { rows } = await client.query<{ record: string; amount: string }>(
+      `SELECT h.record_id::text AS record, sum(${amount})::text AS amount
+       ${from} AND i.record_id=$4 GROUP BY 1 ORDER BY 1`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        scope.company,
+        invoice,
+        creditor.live,
+      ],
+    );
+    for (const row of rows) {
+      const id = key(creditor.entityId, row.record);
+      if (id !== posting) found.set(id, { entity: creditor.entityId, ...row });
+    }
+  }
+  for (const { entity, record, amount } of await appliedCredits(
+    client,
+    names,
+    scope,
+    credits.invoice.entityId,
+    [invoice],
+    credits.uses,
+    false,
+  )) {
+    const id = key(entity, record);
+    if (id !== posting && !found.has(id))
+      found.set(id, { entity, record, amount });
+  }
+  return [...found.values()];
+}
+
 /** The credit lines that take some invoice lines back, each with the number of
  * its note: the issued ones, or those that stand on a draft. */
 export async function creditLinesOn(
@@ -51,7 +226,10 @@ export async function creditLinesOn(
     cents: bigint;
   }[] = [];
   if (!lineIds.length) return notes;
-  const creditors = new Map<string, Creditor>();
+  const creditors = new Map<
+    string,
+    { one: Creditor; invoice: Credits['invoice'] }
+  >();
   /** The stage in which a credit of each type is a draft. */
   const draftStage = new Map<string, string>();
   for (const operation of operations as readonly {
@@ -64,28 +242,15 @@ export async function creditLinesOn(
     const { credits, entityId, states } = operation.openItem?.item ?? {};
     if (entityId && states) draftStage.set(entityId, states.draft);
     if (credits?.invoice.entityId === invoiceEntityId)
-      for (const one of credits.creditors) creditors.set(one.entityId, one);
+      for (const one of credits.creditors)
+        creditors.set(one.entityId, { one, invoice: credits.invoice });
   }
-  const missing = () => new Error('A credit note has no storage');
-  const entity = (id: string) => {
-    const found = storage.entities.find((e) => e.entityId === id);
-    if (!found?.legalEntity) throw missing();
-    return found;
-  };
-  const column = (id: string, field: string) => {
-    const found = entity(id).columns.find((c) => c.canonicalFieldId === field);
-    if (!found) throw missing();
-    return quoted(found.physicalName);
-  };
-  const link = (id: string) => {
-    const found = storage.relations.find((r) => r.relationId === id);
-    if (!found) throw missing();
-    return quoted(found.relationColumn.physicalName);
-  };
-  for (const one of creditors.values()) {
+  const names = creditTables(storage);
+  for (const { one, invoice } of creditors.values()) {
     const draft = draftStage.get(one.entityId);
     const stages = drafts ? (draft === undefined ? [] : [draft]) : one.live;
     if (!stages.length) continue;
+    const { line, amount, from } = names.credited(one, invoice);
     const { rows } = await withModuleRuntimeRole(client, () =>
       client.query<{
         record: string;
@@ -94,13 +259,10 @@ export async function creditLinesOn(
         line: string;
         cents: string;
       }>(
-        `SELECT l.record_id::text AS id, h.record_id::text AS record, h.${column(one.entityId, one.numberFieldId)}::text AS number, l.${link(one.lineRelationId)}::text AS line,
-                coalesce(round(l.${column(one.lines.entityId, one.lines.amountFieldId)}*100),0)::text AS cents
-           FROM ${fulfillmentTable(entity(one.entityId))} h JOIN ${fulfillmentTable(entity(one.lines.entityId))} l
-             ON (l.tenant_id,l.environment_id,l.${link(one.lines.relationId)})=(h.tenant_id,h.environment_id,h.record_id)
-          WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${quoted(entity(one.entityId).legalEntity!.column)}=$3
-            AND l.${link(one.lineRelationId)}=ANY($4::uuid[]) AND h.${column(one.entityId, one.stateFieldId)}=ANY($5)
-            AND h.archived_at IS NULL AND l.archived_at IS NULL ORDER BY 2,3,1`,
+        `SELECT l.record_id::text AS id,h.record_id::text AS record,
+                 h.${names.column(one.entityId, one.numberFieldId)}::text AS number,${line}::text AS line,
+                 coalesce(round(${amount}*100),0)::text AS cents
+           ${from} AND ${line}=ANY($4::uuid[]) ORDER BY 2,3,1`,
         [
           scope.tenantId,
           scope.environmentId,
@@ -177,6 +339,82 @@ export async function creditedOnLines(
   return notes.reduce((sum, { cents }) => sum + cents, 0n);
 }
 
+// The original supply has no type column. Resolve it against the exact
+// stored pair before treating another line with the same ID as supplied.
+export async function suppliedPapers(
+  onClient: OnClient,
+  reads: CreditReads,
+  lineIds: readonly string[],
+) {
+  if (!lineIds.length)
+    return new Map<string, { entityId: string; recordId: string }>();
+  const operations = reads.operations as readonly {
+    openItem?: OpenItemOperationBinding;
+  }[];
+  const types = [
+    ...new Map(
+      operations.flatMap(({ openItem }) =>
+        isOpenItemIssue(openItem) && openItem.item.lines
+          ? [[openItem.item.entityId, openItem] as const]
+          : [],
+      ),
+    ).values(),
+  ];
+  return pageSetRead(`credit-supplies:${reads.scope.company}`, lineIds, (ids) =>
+    onClient((client) =>
+      withModuleRuntimeRole(client, async () => {
+        const held = await suppliedBills(
+          client,
+          reads.storage,
+          types,
+          reads.scope.company,
+          ids,
+        );
+        const match = new Map<string, { entityId: string; recordId: string }>();
+        for (const [line, bill] of held) {
+          if (!bill)
+            throw new BillingReviewRefusal(
+              'billing.issuedChargesUnmatched',
+              'Two papers match a supplied line.',
+            );
+          match.set(line, {
+            entityId: bill.binding.item.entityId,
+            recordId: bill.itemId,
+          });
+        }
+        return match;
+      }),
+    ),
+  );
+}
+
+export async function creditsFromButton(
+  onClient: OnClient,
+  reads: CreditReads,
+  credits: readonly CreditNote[],
+  supplied: readonly UnusedTimeCredit[],
+) {
+  const named = new Map(
+    supplied.map((line) => [line.creditLineId, line.invoiceLineId]),
+  );
+  const possible = credits.filter(
+    (note) => named.get(note.creditLineId) === note.lineId,
+  );
+  const papers = await suppliedPapers(
+    onClient,
+    reads,
+    possible.map((note) => note.creditLineId),
+  );
+  return new Set(
+    possible.filter((note) => {
+      const paper = papers.get(note.creditLineId);
+      return (
+        paper?.entityId === note.entityId && paper.recordId === note.recordId
+      );
+    }),
+  );
+}
+
 /** HIRE-CORRECT-1: what of other credit notes was used on some invoices. They
  * name no line, so nobody can tell what of an invoice they were for. */
 export async function looseCreditsOn(
@@ -201,7 +439,7 @@ export async function looseCreditsOn(
       return byInvoice;
     },
   );
-  // Of one kind of credit under one number: one sum, over all these invoices.
+  // One sum per credit across all these invoices. Its number is only a label.
   const sums = new Map<number, { number: string; cents: bigint }>();
   for (const { at, number, cents } of [...found.values()].flat()) {
     const had = sums.get(at) ?? { number, cents: 0n };
@@ -245,47 +483,29 @@ async function looseCreditUses(
         .map((use) => [use.application.entityId, use] as const),
     ),
   );
-  const missing = () => new Error('A credit note has no storage');
-  const entity = (id: string) =>
-    storage.entities.find((e) => e.entityId === id) ?? missingEntity();
-  const missingEntity = (): never => {
-    throw missing();
-  };
-  const column = (id: string, field: string) =>
-    quoted(
-      (
-        entity(id).columns.find((c) => c.canonicalFieldId === field) ??
-        missingEntity()
-      ).physicalName,
-    );
-  const link = (id: string) =>
-    quoted(
-      (storage.relations.find((r) => r.relationId === id) ?? missingEntity())
-        .relationColumn.physicalName,
-    );
+  if (!uses.size) return [];
+  const rows = await withModuleRuntimeRole(client, () =>
+    appliedCredits(
+      client,
+      creditTables(storage),
+      scope,
+      invoiceEntityId,
+      invoiceIds,
+      [...uses.values()],
+      true,
+    ),
+  );
   const found: LooseUse[] = [];
-  let at = -1;
-  for (const { application, credit } of uses.values()) {
-    const { rows } = await withModuleRuntimeRole(client, () =>
-      client.query<{ number: string | null; invoice: string; cents: string }>(
-        `SELECT c.${column(credit.entityId, credit.numberFieldId)}::text AS number, a.${link(application.targetRelationId)}::text AS invoice, round(sum(a.${column(application.entityId, application.amountFieldId)})*100)::text AS cents
-           FROM ${fulfillmentTable(entity(application.entityId))} a JOIN ${fulfillmentTable(entity(credit.entityId))} c
-             ON (c.tenant_id,c.environment_id,c.record_id)=(a.tenant_id,a.environment_id,a.${link(application.sourceRelationId)})
-          WHERE a.tenant_id=$1 AND a.environment_id=$2 AND c.${quoted((entity(credit.entityId).legalEntity ?? missingEntity()).column)}=$3
-            AND a.${link(application.targetRelationId)}=ANY($4::uuid[]) AND a.archived_at IS NULL
-          GROUP BY 1, 2 ORDER BY 1, 2`,
-        [scope.tenantId, scope.environmentId, scope.company, [...invoiceIds]],
-      ),
-    );
-    for (const [k, row] of rows.entries()) {
-      if (k === 0 || rows[k - 1]!.number !== row.number) at += 1;
-      found.push({
-        invoice: row.invoice,
-        at,
-        number: row.number ?? 'A credit note',
-        cents: row.cents,
-      });
-    }
+  const order = new Map<string, number>();
+  for (const row of rows) {
+    const id = JSON.stringify([row.entity, row.record]);
+    if (!order.has(id)) order.set(id, order.size);
+    found.push({
+      invoice: row.invoice,
+      at: order.get(id)!,
+      number: row.number ?? 'A credit note',
+      cents: row.cents,
+    });
   }
   return found;
 }
@@ -408,33 +628,28 @@ export async function creditsByLine(
       ofEarlierBooking(line, of.again) ? [line.lineId] : [],
     ),
   );
-  const own = new Set(
-    of.givesBack
-      ? (
-          await unusedTimeCreditsOnPage(
-            onClient,
-            scope.company,
-            of.entityId,
-            of.recordId,
-          )
-        ).map((line) => line.creditLineId)
-      : [],
-  );
+  const supplied = of.givesBack
+    ? await unusedTimeCreditsOnPage(
+        onClient,
+        scope.company,
+        of.entityId,
+        of.recordId,
+      )
+    : [];
   const found = new Map<string, { own: bigint; other: bigint }>();
-  for (const credit of await creditNotesOn(
+  const credits = await creditNotesOn(
     onClient,
     reads,
     of.invoiceEntityId,
     lines.flatMap((line) =>
       line.issued && !line.released ? [line.lineId] : [],
     ),
-  )) {
+  );
+  const own = await creditsFromButton(onClient, reads, credits, supplied);
+  for (const credit of credits) {
     const had = found.get(credit.lineId) ?? { own: 0n, other: 0n };
-    had[
-      undone.has(credit.lineId) || own.has(credit.creditLineId)
-        ? 'own'
-        : 'other'
-    ] += credit.cents;
+    had[undone.has(credit.lineId) || own.has(credit) ? 'own' : 'other'] +=
+      credit.cents;
     found.set(credit.lineId, had);
   }
   return found;

@@ -53,8 +53,8 @@ export async function staffStockCommands(
     local: string,
     values: Record<string, string>,
     relations: Record<string, string> = {},
+    recordId: string = randomUUID(),
   ) => {
-    const recordId = randomUUID();
     const qualify = (kind: string, fields: Record<string, string>) =>
       Object.fromEntries(
         Object.entries(fields).map(([name, value]) => [

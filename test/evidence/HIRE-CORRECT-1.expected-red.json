@@ -593,7 +593,7 @@
       "name": "hc1-ahead-asked-by-hand",
       "claim": "Under a rule that gives time back only the charge bills a credit again; nobody is asked to bill it by hand as well.",
       "file": "packages/postgres-provider/src/billing-credited.ts",
-      "original": "undone.has(credit.lineId) || own.has(credit.creditLineId)",
+      "original": "undone.has(credit.lineId) || own.has(credit)",
       "replacement": "undone.has(credit.lineId)",
       "test": {
         "files": ["test/postgres/hire-corrections-ahead.test.ts"],
@@ -647,8 +647,8 @@
       "name": "hc1-undone-credit-still-billed",
       "claim": "A credit on a line that billed a hand-over which was taken back makes it not billed, under every rule: out again, 784.00 is billed.",
       "file": "packages/postgres-provider/src/billing-credited.ts",
-      "original": "undone.has(credit.lineId) || own.has(credit.creditLineId)",
-      "replacement": "own.has(credit.creditLineId)",
+      "original": "undone.has(credit.lineId) || own.has(credit)",
+      "replacement": "own.has(credit)",
       "test": {
         "files": ["test/postgres/hire-corrections-ahead.test.ts"],
         "namePattern": "^(?:1,120\\.00 billed ahead, taken back, credited by hand as the page asks, and out again for 10 days: 784\\.00 is billed, once)$"

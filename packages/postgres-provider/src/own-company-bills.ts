@@ -15,6 +15,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { NAME_OWN_COMPANY } from '../../canonical-model/src/part-doors.js';
 
 import {
   boundOwnCompanyBills,
@@ -1458,7 +1459,7 @@ export function ownCompanyBills(
             (a, b) => Number(a.record !== null) - Number(b.record !== null),
           )) {
             const { rows } = await client.query<{ changed: boolean }>(
-              'SELECT platform.intercompany_party_name($1,$2,$3,$4,$5,$6,$7,$8) AS changed',
+              `SELECT platform.${NAME_OWN_COMPANY}($1,$2,$3,$4,$5,$6,$7,$8) AS changed`,
               [
                 view.release.releaseId,
                 company,

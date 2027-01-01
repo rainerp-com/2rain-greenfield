@@ -232,7 +232,7 @@
       "name": "credit-ahead-hand-credit-billed",
       "file": "packages/postgres-provider/src/billing-credited.ts",
       "claim": "A credit by hand is never billed again.",
-      "original": "undone.has(credit.lineId) || own.has(credit.creditLineId)",
+      "original": "undone.has(credit.lineId) || own.has(credit)",
       "replacement": "undone.has(credit.lineId) || own.size >= 0",
       "test": {
         "files": ["test/postgres/credit-ahead-amounts.test.ts"],

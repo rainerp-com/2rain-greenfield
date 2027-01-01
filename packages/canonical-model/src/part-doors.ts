@@ -271,6 +271,9 @@ const OPERATION = /^[a-z][a-z0-9.]*:operation\.[a-z][a-z0-9_.]*$/u;
 export type SqlDoor =
   'inSql' | 'inTransaction' | 'noAct' | 'noPart' | 'notAsked';
 
+/** One name for the writer and the catalogue of doors that must account for it. */
+export const NAME_OWN_COMPANY = 'intercompany_party_name' as const;
+
 /** Every function of the database that writes and that a login of ours may call,
  * by its name. */
 export const PART_SQL_DOORS: readonly {
@@ -327,7 +330,7 @@ export const PART_SQL_DOORS: readonly {
       'goods_beyond_settle',
       'goods_work_cost_say',
       'intercompany_bill_link',
-      'intercompany_party_name',
+      NAME_OWN_COMPANY,
       'inventory_finish_document',
       'inventory_lock_document_grant',
       'labour_rate_apply',
