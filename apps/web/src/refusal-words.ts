@@ -407,7 +407,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.nameCurrency':
     'That account does not take every currency this would be said for. Say it for the one currency it takes. Nothing was changed.',
   'ledger.nameSplits':
-    'Another account of this kind still has papers that are not settled. Say that one is used, or settle its papers first. Nothing was changed.',
+    'Another account of this kind still has papers that are not settled. Say that one is used, after switching it on again if it is off, and settle its papers; then this one can be said. Nothing was changed.',
   'ledger.roleMisfit':
     'An account chosen for this posting is not of the kind it needs. Ask your bookkeeper to choose another account for it.',
   'ledger.unmappedRole':

@@ -241,7 +241,7 @@ test(
           ['2000', 'payable'],
         ];
         const SPLITS =
-          /Account 2000 No 2000 still holds CAD 40\.00, with one paper that is not settled\..*Say that 2000 No 2000 is used, as until now\. Or settle its papers first: once nothing is open on it, 2010 No 2010 can be said/u;
+          /Account 2000 No 2000 still holds CAD 40\.00, with one paper that is not settled\..*both begin by saying that 2000 No 2000 is used, as until now\. Leave it at that\. Or settle its papers then: once nothing is open on it, 2010 No 2010 can be said/u;
 
         await t.test(
           'what is owed is not split: the account used until now is said, and the bill is paid on it',
@@ -283,6 +283,103 @@ test(
             );
             await c.pays(next.id, '7');
             await c.named('2000');
+          },
+        );
+
+        await t.test(
+          'the old account is switched off: it is switched on and said again before its bill is paid',
+          async () => {
+            const c = await opened('OLDOFF', OWES);
+            const bill = await c.bill(supplier, '40');
+            assert.ok(bill.id, bill.refused);
+            await c.account('2010', 'payable');
+            await c.switched('2000', 'payable', 'no');
+            // A payment now would be booked on 2010, the only one in use.
+            const OFF =
+              /Account 2000 No 2000 still holds CAD 40\.00, with one paper that is not settled, and it is switched off\..*Do this before its papers are paid: switch 2000 No 2000 on again and say that it is used\. Then settle its papers; once nothing is open on it, 2010 No 2010 can be said/u;
+            const LED =
+              'the page led into a payment that leaves the debt on the old account';
+            await c.mayNot('2010', '', OFF, LED);
+            await c.mayNot('2010', 'CAD', OFF, LED);
+            // The way it tells.
+            await c.switched('2000', 'payable', 'yes');
+            await c.named('2000');
+            await c.mayNot(
+              '2010',
+              '',
+              /Leave 2000 No 2000 the one that is used until its papers are settled: once nothing is open on it, 2010 No 2010 can be said/u,
+              LED,
+            );
+            await c.switched('2000', 'payable', 'no');
+            await c.mayNot(
+              '2010',
+              '',
+              /switch 2000 No 2000 on again\. Then settle its papers;/u,
+              LED,
+            );
+            await c.switched('2000', 'payable', 'yes');
+            assert.deepEqual(await c.pays(bill.id, '40'), [
+              '1000 C 4000 CAD',
+              '2000 D 4000 CAD',
+            ]);
+            assert.equal(await c.stands('2000'), '0');
+            assert.equal(await c.stands('2010'), '0');
+            await c.named('2010');
+            const next = await c.bill(supplier, '7');
+            assert.ok(next.id, next.refused);
+            assert.deepEqual((await c.lines(next.id))[1], '2010 C 700 CAD');
+          },
+        );
+
+        await t.test(
+          'both accounts hold something: the page says which amount stays, and the payment does so',
+          async () => {
+            const c = await opened('BOTHHOLD', OWES);
+            const [first, second] = [
+              await c.bill(supplier, '40'),
+              await c.bill(supplier, '15'),
+            ];
+            assert.ok(first.id && second.id, first.refused ?? second.refused);
+            await c.account('2010', 'payable');
+            await c.switched('2000', 'payable', 'no');
+            const third = await c.bill(supplier, '30');
+            assert.ok(third.id, third.refused);
+            assert.equal((await c.lines(third.id))[1], '2010 C 3000 CAD');
+            const SILENT =
+              'the page did not say that what is owed on the other account stays there';
+            assert.match(
+              (await c.review('2010')).text,
+              /Account 2000 No 2000 also holds CAD 55\.00, with 2 papers that are not settled, and it is switched off\..*So pay them only after 2000 No 2000 is switched on again and said to be the one that is used/u,
+              SILENT,
+            );
+            await c.switched('2000', 'payable', 'yes');
+            assert.match(
+              await c.named('2010'),
+              /Account 2000 No 2000 also holds CAD 55\.00, with 2 papers that are not settled\. Payments of its papers would go to 2010 No 2010 from now on, and that amount would stay on 2000 No 2000 for good, for no journal may move it\. So pay them only while 2000 No 2000 is the one that is used/u,
+              SILENT,
+            );
+            // It is so: paid now, the 55.00 stay.
+            assert.deepEqual(await c.pays(second.id, '15'), [
+              '1000 C 1500 CAD',
+              '2010 D 1500 CAD',
+            ]);
+            assert.equal(await c.stands('2000'), '-5500');
+            // And the way it tells: the other bill is paid where it stands.
+            assert.match(
+              await c.named('2000'),
+              /Account 2010 No 2010 also holds CAD 15\.00, with one paper that is not settled\. Payments of its papers would go to 2000 No 2000 from now on/u,
+              SILENT,
+            );
+            assert.deepEqual(await c.pays(first.id, '40'), [
+              '1000 C 4000 CAD',
+              '2000 D 4000 CAD',
+            ]);
+            assert.equal(await c.stands('2000'), '-1500');
+            assert.match(
+              (await c.review('2010')).text,
+              /Account 2000 No 2000 also holds CAD 15\.00\. No paper of it is open, and that amount stays there\./u,
+              SILENT,
+            );
           },
         );
 

@@ -9,7 +9,7 @@
 -- A rule that stood in a design before this stays still until somebody who may change it says yes, and never books what
 -- is dated before that day: its design has no `switchedOn` (posting-rule-schema.ts), and that it has none travels with it.
 -- New: one table, posting_rule_switches, that no login reads or writes. Functions of the inside alone: ledger_account_for,
--- ledger_account_open, ledger_account_name_problem, ledger_company_currencies, posting_rule_awake, posting_rule_account,
+-- ledger_account_open, ledger_account_name_others, ledger_account_name_problem, ledger_company_currencies, posting_rule_awake, posting_rule_account,
 -- posting_rule_switched (a trigger). One the application may call and which only reads: platform.ledger_account_name_read. No right, no login.
 -- Changed in the text that stands: open_item_post_account_plan and posting_rule_step, where each found its account, and
 -- ledger_apply_map_put, which asks ledger_account_name_problem. posting_rule_worth_read is stated again, whole.
@@ -267,12 +267,34 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FULL JOIN jsonb_each_text(held) o ON o.key = b.c; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_account_open(uuid, uuid) FROM PUBLIC;
 
+-- Where papers settle the kind of this account: its other accounts that hold something in a currency the name would be for,
+-- whether each is switched on, whether it is the one that is named for that currency now, and whether the picked one holds
+-- something there itself. Switched off, none is settled until it is on again and named: a payment would go elsewhere.
+CREATE FUNCTION north_star_internal.ledger_account_name_others(company uuid, picked uuid, money text)
+RETURNS TABLE (name text, currency text, amount text, papers bigint, active boolean, used boolean, held boolean)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT x.account_code || ' ' || x.label, o.currency, north_star_internal.ledger_amount_text(abs(o.amount)::bigint, k.minor_unit), o.papers, x.active,
+      coalesce((SELECT f.named AND f.account = x.account_id FROM north_star_internal.ledger_account_for(company, x.kind_role_id, NULL, o.currency) f), false),
+      EXISTS (SELECT FROM north_star_internal.ledger_account_open(company, picked) p WHERE p.currency = o.currency)
+    FROM platform.ledger_accounts a JOIN platform.ledger_core_roles r ON r.role_id = a.kind_role_id AND r.control_subledger_id IS NOT NULL
+      JOIN platform.ledger_accounts x ON (x.tenant_id, x.environment_id, x.company_id, x.kind_role_id) = (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id)
+        AND x.account_id <> a.account_id
+      CROSS JOIN LATERAL north_star_internal.ledger_account_open(company, x.account_id) o
+      JOIN platform.ledger_currencies k ON k.currency_code = o.currency
+    WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, picked)
+      AND CASE WHEN money IS NOT NULL THEN o.currency = money ELSE NOT EXISTS (SELECT FROM platform.ledger_account_bindings b
+        WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id, b.currency_code) = (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id, o.currency)
+          AND b.qualifier IS NULL) END
+    ORDER BY x.account_code, o.currency $$;
+REVOKE ALL ON FUNCTION north_star_internal.ledger_account_name_others(uuid, uuid, text) FROM PUBLIC;
+
 -- Why this account may not be named for its kind, or NULL: for who reads it before the yes, and for the act itself.
 --   nameCurrency: it does not take a currency the name would be for. A name for all of them stands for each that has none
 --     of its own, so a currency would be refused, also one whose account is found today.
 --   nameSplits: papers settle the kind, and another account of it still has open papers or a balance in a currency this one
 --     would take over: a payment would go here and the debt stay there, and no journal may move it (0071). The one that
---     holds the balance can always be named.
+--     holds the balance can always be named. So can one of two that both hold something, for no account is right for both:
+--     the review tells what stays on the other (`beside` below).
 CREATE FUNCTION north_star_internal.ledger_account_name_problem(company uuid, picked uuid, money text) RETURNS text
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -285,16 +307,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       UNION SELECT money WHERE money IS NOT NULL ORDER BY 1 LOOP
     IF NOT north_star_internal.currency_fits(a, home, c) THEN
       RETURN format('ledger.nameCurrency: %s|%s|%s|%s', a.account_code || ' ' || a.label, coalesce(a.takes_currency, home), c, CASE WHEN money IS NULL THEN 'all' ELSE 'one' END); END IF; END LOOP;
-  IF EXISTS (SELECT FROM platform.ledger_core_roles r WHERE r.role_id = a.kind_role_id AND r.control_subledger_id IS NOT NULL) THEN
-    SELECT x.account_code || ' ' || x.label AS name, o.currency, o.amount, o.papers, k.minor_unit INTO other
-      FROM platform.ledger_accounts x CROSS JOIN LATERAL north_star_internal.ledger_account_open(company, x.account_id) o
-        JOIN platform.ledger_currencies k ON k.currency_code = o.currency
-      WHERE (x.tenant_id, x.environment_id, x.company_id, x.kind_role_id) = (t, e, company, a.kind_role_id) AND x.account_id <> picked
-        AND CASE WHEN money IS NULL THEN o.currency <> ALL (said) ELSE o.currency = money END
-        AND NOT EXISTS (SELECT FROM north_star_internal.ledger_account_open(company, picked) p WHERE p.currency = o.currency)
-      ORDER BY x.account_code, o.currency LIMIT 1;
-    IF FOUND THEN RETURN format('ledger.nameSplits: %s|%s|%s|%s|%s', other.name, other.currency,
-      north_star_internal.ledger_amount_text(abs(other.amount)::bigint, other.minor_unit), other.papers, a.account_code || ' ' || a.label); END IF; END IF;
+  SELECT o.* INTO other FROM north_star_internal.ledger_account_name_others(company, picked, money) o WHERE NOT o.held ORDER BY o.name, o.currency LIMIT 1;
+  IF FOUND THEN RETURN format('ledger.nameSplits: %s|%s|%s|%s|%s|%s|%s', CASE WHEN other.active THEN 'on' ELSE 'off' END, CASE WHEN other.used THEN 'used' ELSE 'unsaid' END,
+    other.currency, other.amount, other.papers, other.name, a.account_code || ' ' || a.label); END IF;
   RETURN NULL; END $$;
 
 -- The currencies of a company: that of its books first, and each it uses beside it. None where its books have none.
@@ -320,8 +335,8 @@ $a$; BEGIN
 $b$); END $do$;
 
 -- What a person reads before they say which account is used: the account of this number, what stands for its kind now,
--- how many of its kind are in use, what each currency of the company finds today, whether this account takes it, and why it
--- may not be named; and the version of the names, which the act (0093, ledger_apply_map_put) compares.
+-- how many of its kind are in use, what each currency of the company finds today, whether this account takes it, why it
+-- may not be named, and what another account of its kind holds beside it; and the version of the names, which the act (0093, ledger_apply_map_put) compares.
 -- It answers whoever may set up the books of this company, the right that act asks for, and nobody else (NULL).
 CREATE FUNCTION platform.ledger_account_name_read(company uuid, code text, money text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -338,6 +353,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       -- Written by the stock of the company alone: whatever else books there is refused.
       'kept', EXISTS (SELECT FROM platform.ledger_origin_accounts o WHERE (o.tenant_id, o.environment_id, o.company_id, o.account_id) = (t, e, company, a.account_id))) END,
     'problem', CASE WHEN a.account_id IS NOT NULL THEN north_star_internal.ledger_account_name_problem(company, a.account_id, money) END,
+    -- Other accounts that hold something beside this one: payments of their papers would come here, and it stays there.
+    'beside', (SELECT coalesce(jsonb_agg(to_jsonb(o) - '{held,used}'::text[] ORDER BY o.name, o.currency), '[]')
+      FROM north_star_internal.ledger_account_name_others(company, a.account_id, money) o WHERE o.held),
     'inUse', (SELECT count(*) FROM platform.ledger_accounts x
       WHERE (x.tenant_id, x.environment_id, x.company_id, x.kind_role_id) = (t, e, company, a.kind_role_id) AND x.active),
     'named', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', b.currency_code, 'code', x.account_code, 'label', x.label)

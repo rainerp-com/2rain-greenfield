@@ -6,7 +6,11 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { accountNameProblem } from './account-name-words.js';
+import {
+  accountLeaves,
+  accountNameProblem,
+  type AccountBeside,
+} from './account-name-words.js';
 import { bankStepInputs, type BoundAction } from './bank-completion-review.js';
 import { withTrustedRequestRead } from './request-context.js';
 import type { TaskInputReview } from './stock-setup-review.js';
@@ -30,6 +34,8 @@ interface Read {
   } | null;
   /** Why the ledger would refuse it, by its code. */
   readonly problem: string | null;
+  /** Other accounts that papers settle and that hold something, where this one does too. */
+  readonly beside: readonly AccountBeside[];
   readonly inUse: number;
   readonly named: readonly {
     readonly currency: string | null;
@@ -161,6 +167,7 @@ export function accountNameReview(pool: Pool) {
         },
         notice: [
           `From now on whatever books on “${kind}”${currency ? ` in ${currency}` : ''} and names no account goes to ${name}: papers, and the rules of the company.`,
+          ...told.beside.map((one) => accountLeaves(one, name)),
           ...stays.map((one) =>
             isFound(one)
               ? `Amounts in ${one.currency} still go to ${nameOf(one)}${own.has(one.currency) ? ', which was said for that currency' : ''}.`
