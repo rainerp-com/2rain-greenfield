@@ -7,10 +7,16 @@ import test from 'node:test';
 
 import {
   beyondArrived,
+  beyondOlder,
   billedBeyondWords,
+  olderBilledWords,
   type ArrivalLine,
   type BilledLine,
 } from '../../packages/postgres-provider/src/billed-arrivals.js';
+import {
+  olderBillsKept,
+  olderBillsWords,
+} from '../../packages/canonical-model/src/older-bills.js';
 import { otherPriceSentence } from '../../packages/postgres-provider/src/billed-price.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 
@@ -50,8 +56,12 @@ test('what is left is what came and stayed, less what is billed and not credited
     ['6', '1', '10', '4', true],
     ['7', '1', '10', '4', false],
     ['0', '1', '0', '0', true],
-    // A line that bills nothing takes nothing.
-    ['0', '0', '10', '0', false],
+    // A line that says no quantity has money all the same.
+    ['0', '0', '10', '0', true],
+    ['10', '-10', '10', '0', true],
+    // And one below nothing takes nothing off the others.
+    ['10', '1', '-10', '0', false],
+    ['10', '11', '-10', '0', true],
   ] as const)
     assert.equal(
       beyondArrived(
@@ -89,7 +99,7 @@ test('the refusal names the bill, how much it has, and the way out', () => {
   );
   assert.match(
     said(line('0', [bill('OWN', '1')], { arrived: '0' }))!,
-    /nothing came in on it: .* Receive the goods first, or take the line off this bill\./u,
+    /nothing came in on it: .* Receive the goods first, then issue this bill, or take the line off it\. If the supplier is paid before the goods come, enter the payment alone now and use it on this bill once it is issued\./u,
   );
   // One bill may be in its own unit; with a second one nothing is guessed.
   assert.equal(said(line('10', [bill('OWN', '1', 'BOX')])), null);
@@ -142,27 +152,92 @@ test('a bill somebody may not open is not named, and every refusal is told whole
   );
 });
 
+test('older bills outside the books are told and not counted, and nothing else is', () => {
+  const stuck = new Set(['OLD']);
+  const of = (one: ArrivalLine) => beyondOlder([one], 'OWN', stuck);
+  for (const [kept, bills, credited, refused, told] of [
+    ['10', [bill('OWN', '10'), bill('OLD', '10')], '0', false, 1],
+    // Another unit on the older one alone.
+    ['10', [bill('OWN', '5'), bill('OLD', '5', 'pcs')], '0', false, 1],
+    // It fits beside the older one: there is nothing to tell.
+    ['10', [bill('OWN', '5'), bill('OLD', '5')], '0', false, 0],
+    // One that can be made void is counted as ever.
+    ['10', [bill('OWN', '10'), bill('OLD', '5'), bill('B', '5')], '0', true, 0],
+    ['10', [bill('OWN', '5'), bill('OLD', '5'), bill('B', '5')], '0', false, 1],
+    ['10', [bill('OWN', '11'), bill('OLD', '1')], '0', true, 0],
+    ['0', [bill('OWN', '1'), bill('OLD', '1')], '0', true, 0],
+    // What was credited for the older one makes no room a second time.
+    ['6', [bill('OWN', '10'), bill('OLD', '10')], '4', true, 0],
+    ['6', [bill('OWN', '6'), bill('OLD', '10')], '4', false, 1],
+  ] as const) {
+    const found = of(line(kept, bills, { credited }));
+    const which = `${kept}: ${bills.map((one) => `${one.bill} ${one.quantity}`).join(', ')}`;
+    assert.equal(found.beyond !== null, refused, which);
+    assert.equal(found.told.length, told, which);
+  }
+  const { told } = of(line('10', [bill('OWN', '10'), bill('OLD', '10')]));
+  assert.match(
+    olderBilledWords(told, () => null),
+    /10 EA came in on line 2 of their delivery, and another bill for 10 EA\. That bill was issued before the books began/u,
+  );
+});
+
+test('the history names an older bill only to who may open it', () => {
+  const kept = olderBillsKept([
+    { entityId: 'e', recordId: 'a', number: 'OB-1', quantity: '10 EA' },
+    { entityId: 'e', recordId: 'b', number: 'OB-2', quantity: '3 EA' },
+  ]);
+  assert.match(
+    olderBillsWords(kept, () => true),
+    /: OB-1 for 10 EA, OB-2 for 3 EA$/u,
+  );
+  assert.match(
+    olderBillsWords(kept, (_, id) => id === 'a'),
+    /: OB-1 for 10 EA, 1 bill you may not see$/u,
+  );
+  assert.doesNotMatch(
+    olderBillsWords('?', () => true),
+    /:/u,
+  );
+});
+
+test('a bill that is paid: the payment comes off first, told to who may open it', () => {
+  const paid = line('10', [
+    bill('OWN', '10'),
+    { ...bill('B-1', '10'), paid: true },
+  ]);
+  assert.match(
+    said(paid)!,
+    /take the payment or credit off it first, then make it void\. If not,/u,
+  );
+  assert.match(
+    said(paid, (() => null) as never)!,
+    /is wrong, make it void first/u,
+  );
+});
+
 test('another price is told with both figures and what it comes to', () => {
   const price = (more: object) =>
     otherPriceSentence(
       {
         ...{ item: 'Wool', quantity: '3', unit: 'EA', arrivedUnit: 'EA' },
         ...{ cost: '1.005', costCurrency: 'CAD', price: '1', currency: 'CAD' },
+        amount: '3',
         ...more,
       },
       2,
     );
   assert.equal(
     price({}),
-    'Wool: 3 EA, received at CAD 1.005 each, billed at CAD 1.00. The difference is CAD 0.02 less.',
+    'Wool: 3 EA, received at CAD 1.005 each, billed at CAD 1.00, CAD 3.00 for the line. The difference is CAD 0.02 less.',
   );
-  assert.equal(price({ price: '1.0050' }), null);
+  assert.equal(price({ price: '1.0050', amount: '3.02' }), null);
   assert.equal(
-    price({ price: '9', currency: 'USD' }),
-    'Wool: 3 EA, received at CAD 1.005 each, billed at USD 9.00.',
+    price({ price: '9', currency: 'USD', amount: '27' }),
+    'Wool: 3 EA, received at CAD 1.005 each, billed at USD 9.00, USD 27.00 for the line.',
   );
   assert.equal(
-    price({ unit: 'BOX', price: '9' }),
-    'Wool: 3 BOX, received at CAD 1.005 for one EA, billed at CAD 9.00 for one BOX.',
+    price({ unit: 'BOX', price: '9', amount: '27' }),
+    'Wool: 3 BOX, received at CAD 1.005 for one EA, billed at CAD 9.00 for one BOX, CAD 27.00 for the line.',
   );
 });

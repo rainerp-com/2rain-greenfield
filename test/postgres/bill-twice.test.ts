@@ -1,4 +1,4 @@
-// postgres-suite: postgres-818 (estimate 230 s)
+// postgres-suite: postgres-910 (estimate 230 s)
 /**
  * BILL-TWICE-1 on PostgreSQL: one delivery is billed once in a company that
  * keeps no stock in its books. Every bill goes the way its page goes: drafted,
@@ -81,7 +81,7 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
         );
       /** An issued bill of other goods is turned to this delivery line by the
        * owner of the test database: no door writes such a pair any more. */
-      const planted = async (bill: string, line: string) => {
+      const planted = async (bill: string, line: string, billed?: string) => {
         const lines = physicalNameFor(
           'table',
           `northstar.app:entity.${T.bill}_lines`,
@@ -91,12 +91,16 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
             'column',
             `northstar.app:relation.${T.bill}_lines_${name}/target-record-id`,
           );
+        const quantity = physicalNameFor(
+          'column',
+          `northstar.app:field.${T.bill}_lines_billed`,
+        );
         const db = await w.pool.connect();
         try {
           await db.query('SET session_replication_role = replica');
           const { rowCount } = await db.query(
-            `UPDATE north_star_module.${lines} SET ${relation('delivery')}=$2 WHERE ${relation('parent')}=$1`,
-            [bill, line],
+            `UPDATE north_star_module.${lines} SET ${relation('delivery')}=$2, ${quantity}=coalesce($3::numeric,${quantity}) WHERE ${relation('parent')}=$1`,
+            [bill, line, billed ?? null],
           );
           assert.equal(rowCount, 1);
           await db.query('RESET session_replication_role');
@@ -163,7 +167,7 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
           const second = await issue(await w.draftBill(lot, [of('6', '6')]));
           assert.match(
             second.summary,
-            /WARE-\d+: 6 EA, received at CAD 5\.00 each, billed at CAD 6\.00\. The difference is CAD 6\.00 more\./u,
+            /WARE-\d+: 6 EA, received at CAD 5\.00 each, billed at CAD 6\.00, CAD 36\.00 for the line\. The difference is CAD 6\.00 more\./u,
           );
           await refusedWith(
             await w.draftBill(lot, [of('1')]),
@@ -281,12 +285,57 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
           });
           assert.equal(await stateOf(wrong), 'settled');
           const right = await w.draftBill(lot, [TEN]);
-          await refusedWith(right, /for 10 EA has it already/u);
+          await refusedWith(
+            right,
+            /for 10 EA has it already\. If that bill is wrong, take the payment or credit off it first, then make it void\./u,
+          );
           await assert.rejects(w.voidIt(T.bill, wrong), /openItem\.notOpen/u);
           await press('archive', { applicationIds: [use] });
           await w.voidIt(T.plain, credit);
           await w.voidIt(T.bill, wrong);
           await issue(right);
+        },
+      );
+
+      for (const quantity of ['0', '-10'])
+        await t.test(
+          `money for a quantity of ${quantity} of goods that are billed`,
+          async () => {
+            const lot = await came();
+            await issue(await w.draftBill(lot, [TEN]));
+            await refusedWith(
+              await w.draftBill(lot, [{ ...TEN, quantity }]),
+              /^Line 1 of this bill names line 1 of Delivery and says no quantity above 0\. Write how much of it is billed/u,
+            );
+            // An older one takes nothing off the bills of others.
+            const other = await came();
+            const planned = await w.draftBill(other, [TEN]);
+            await issue(planned);
+            await planted(planned, lot.lines[0]!, quantity);
+            await refusedWith(
+              await w.draftBill(lot, [TEN]),
+              /nothing of it is left to bill/u,
+            );
+          },
+        );
+
+      await t.test(
+        'the price is told from what the line comes to',
+        async () => {
+          const at = async (quantity: string, price: string, amount: string) =>
+            (
+              await issue(
+                await w.draftBill(await came(), [{ quantity, price, amount }]),
+              )
+            ).summary;
+          assert.match(
+            await at('10', '5', '150'),
+            /billed at CAD 5\.00, CAD 150\.00 for the line\. The difference is CAD 100\.00 more\./u,
+          );
+          assert.match(
+            await at('6', '6', '30'),
+            /billed at CAD 6\.00, CAD 30\.00 for the line\.(?! The difference)/u,
+          );
         },
       );
 
@@ -296,7 +345,7 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
         const said = await issue(await w.draftBill(lot, [of('10', '4')], usd));
         assert.match(
           said.summary,
-          /received at CAD 5\.00 each, billed at USD 4\.00\.(?! The difference)/u,
+          /received at CAD 5\.00 each, billed at USD 4\.00, USD 40\.00 for the line\.(?! The difference)/u,
         );
         await refusedWith(
           await w.draftBill(lot, [TEN]),
@@ -401,7 +450,7 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
           const said = await issue(await inBoxes());
           assert.match(
             said.summary,
-            /1 BOX, received at CAD 5\.00 for one EA, billed at CAD 50\.00 for one BOX\./u,
+            /1 BOX, received at CAD 5\.00 for one EA, billed at CAD 50\.00 for one BOX, CAD 50\.00 for the line\./u,
           );
           for (const next of [
             await inBoxes(),

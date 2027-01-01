@@ -24,6 +24,10 @@ import {
   BILLED_REST_KEPT,
   restKeptWords,
 } from '../../canonical-model/src/billed-moves.js';
+import {
+  OLDER_BILLS_KEPT,
+  olderBillsWords,
+} from '../../canonical-model/src/older-bills.js';
 import type { Pool, PoolClient } from 'pg';
 import {
   PROJECTION_FAMILY_IDS,
@@ -364,6 +368,21 @@ export function changesFrom(input: {
           what: {
             kind: 'action',
             label: agreedWordsSaid(audit, newState.value, consentDigest),
+          },
+        });
+        continue;
+      }
+      // BILL-TWICE-CURE: issued although older bills have the same goods.
+      if (audit === OLDER_BILLS_KEPT) {
+        rows.push({
+          ...base(own),
+          what: {
+            kind: 'action',
+            label: olderBillsWords(
+              newState.value,
+              (entityId, id) =>
+                input.linkName(entityId, id) !== UNOPENABLE_RECORD,
+            ),
           },
         });
         continue;

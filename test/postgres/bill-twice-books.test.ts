@@ -1,4 +1,4 @@
-// postgres-suite: postgres-817 (estimate 200 s)
+// postgres-suite: postgres-910 (estimate 200 s)
 /**
  * BILL-TWICE-1 on PostgreSQL: the same rule in a company whose stock is in its
  * books. What the books keep of a delivery and what the rule counts agree: the
@@ -7,6 +7,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { BILLED_BEYOND_SOURCE } from '../../packages/canonical-model/src/stock-facts-source.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { placedWords } from '../helpers/record-part-pages.js';
 import { billPriceApplication } from '../helpers/bill-price-design.js';
 import { T, withSupplierCredit } from '../helpers/supplier-credit-world.js';
 
@@ -29,6 +32,26 @@ test('BILL-TWICE-1: a company whose stock is in its books', async (t) => {
           { quantity: '10', cost: '5' },
         ]);
       const issue = (bill: string) => w.confirm(bill, op.issueBill);
+      /** What the delivery's own page says of its bills; null: nothing. */
+      const pageOf = (receipt: string) =>
+        w.runtime.entry.run(
+          w.manager,
+          async (view) =>
+            (
+              await placedWords(
+                {
+                  view,
+                  engines: w.runtime,
+                  company: COMPANY,
+                  record: {
+                    entityId: `northstar.app:entity.${T.receipt}`,
+                    recordId: receipt,
+                  },
+                },
+                BILLED_BEYOND_SOURCE,
+              )
+            )[BILLED_BEYOND_SOURCE],
+        );
       const refusedWith = async (bill: string, words: RegExp) => {
         const before = await w.balances();
         await assert.rejects(issue(bill), (error: Error) => {
@@ -111,6 +134,38 @@ test('BILL-TWICE-1: a company whose stock is in its books', async (t) => {
             /nothing of it is left to bill: .*4 EA of it was credited/u,
           );
           assert.equal(await w.agree('credited'), '0');
+        },
+      );
+
+      await t.test(
+        'the page of the delivery counts goods that were credited by quantity as not billed',
+        async () => {
+          const lot = await came();
+          await issue(await w.draftBill(lot, [of('10')]));
+          const sent = await w.draftReturn(lot, [{ quantity: '4' }]);
+          await w.confirm(sent.id, op.sendBack);
+          const credited = async () => {
+            const id = await w.draftCredit(supplier, sent, [
+              { line: sent.lines[0]!, quantity: '4', amount: '20' },
+            ]);
+            await w.confirm(id, op.issueCredit);
+            return id;
+          };
+          const credit = await credited();
+          // Ten are billed and six are here: the credit is the other four.
+          assert.equal(
+            await pageOf(lot.receipt),
+            null,
+            'BILL-TWICE-CURE credit: the delivery counts credited goods as billed',
+          );
+          await w.voidIt(T.credit, credit);
+          assert.match(
+            (await pageOf(lot.receipt))!,
+            /The supplier owes a credit/u,
+          );
+          await credited();
+          assert.equal(await pageOf(lot.receipt), null);
+          assert.equal(await w.agree('credited again'), '0');
         },
       );
 

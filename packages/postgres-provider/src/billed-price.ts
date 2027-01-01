@@ -39,6 +39,8 @@ export function otherPriceSentence(
     readonly costCurrency: string;
     readonly price: string;
     readonly currency: string;
+    /** What the line comes to on the bill. */
+    readonly amount: string;
   },
   scale: number,
 ): string | null {
@@ -47,18 +49,22 @@ export function otherPriceSentence(
     line.arrivedUnit === null ||
     line.unit.trim().toLowerCase() === line.arrivedUnit.trim().toLowerCase();
   const comparable = alike && line.costCurrency === line.currency;
-  if (comparable && exact(line.cost) === exact(line.price)) return null;
+  const step = 10n ** BigInt(36 - scale);
+  const minorOf = (value: bigint) => (value + step / 2n) / step;
+  const cost = minorOf(exact(line.quantity) * exact(line.cost));
+  const billed = minorOf(exact(line.amount) * 10n ** 18n);
+  if (comparable && exact(line.cost) === exact(line.price) && cost === billed)
+    return null;
   const each = (unit: string | null) =>
     alike || !unit ? ' each' : ` for one ${unit}`;
   const both =
     `${line.item}: ${priceText(line.quantity, 0)}${line.unit ? ` ${line.unit}` : ''}, received at ${line.costCurrency} ${priceText(line.cost, scale)}${each(line.arrivedUnit)}, ` +
-    `billed at ${line.currency} ${priceText(line.price, scale)}${alike ? '' : each(line.unit)}.`;
+    `billed at ${line.currency} ${priceText(line.price, scale)}${alike ? '' : each(line.unit)}, ` +
+    `${line.currency} ${bankDecimal(String(billed), scale)} for the line.`;
   if (!comparable) return both;
-  const difference =
-    exact(line.quantity) * (exact(line.price) - exact(line.cost));
-  const size = difference < 0n ? -difference : difference;
-  const step = 10n ** BigInt(36 - scale);
-  const minor = (size + step / 2n) / step;
+  const difference = billed - cost;
+  const minor = difference < 0n ? -difference : difference;
+  if (!minor) return both;
   return `${both} The difference is ${line.currency} ${bankDecimal(String(minor), scale)} ${difference < 0n ? 'less' : 'more'}.`;
 }
 
@@ -149,6 +155,7 @@ export async function otherPrices(
     const price = told(line, billField('price'));
     const quantity = told(line, stock.quantityFieldId);
     const cost = told(came, roles.unitCost);
+    const amount = told(line, item.lines.amountFieldId);
     const costCurrency = told(head, roles.currency);
     // A bill whose lines hold no price of their own has none to compare.
     if (line && !(billField('price') in line.values)) continue;
@@ -156,8 +163,9 @@ export async function otherPrices(
       !price ||
       !quantity ||
       !cost ||
+      !amount ||
       !costCurrency ||
-      ![price, quantity, cost].every((value) => PLAIN.test(value))
+      ![price, quantity, cost, amount].every((value) => PLAIN.test(value))
     ) {
       unseen += 1;
       continue;
@@ -181,6 +189,7 @@ export async function otherPrices(
         cost,
         costCurrency,
         price,
+        amount,
         currency: bill.currency,
       },
       bill.scale,

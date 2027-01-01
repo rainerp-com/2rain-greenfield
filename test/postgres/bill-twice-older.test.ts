@@ -1,0 +1,316 @@
+// postgres-suite: postgres-885 (estimate 180 s)
+/**
+ * BILL-TWICE-CURE on PostgreSQL: a bill from before the books began stands on
+ * the wrong delivery. It is in no books and cannot be made void, so the right
+ * bill is told of it before the yes and goes on; the history keeps that. Where
+ * the older bill can be made void, the new one is refused, and the advice works.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import pg from 'pg';
+
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { recordChangesRead } from '../../packages/postgres-provider/src/record-changes-read.js';
+import { storageOf } from '../../packages/postgres-provider/src/release-payload.js';
+import { readByAPerson } from '../../packages/runtime/src/review-warnings.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { changed } from '../helpers/part-for-record-designs.js';
+import { supplierCreditDesign } from '../helpers/supplier-credit-design.js';
+import { actualReceiptBooks } from '../helpers/actual-receipt-books.js';
+import {
+  dayOf,
+  T,
+  withSupplierCredit,
+} from '../helpers/supplier-credit-world.js';
+
+const of = (quantity: string, price = '5') => ({
+  quantity,
+  price,
+  amount: String(Number(quantity) * Number(price)),
+});
+const ENTITY = `northstar.app:entity.${T.bill}`;
+
+test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
+  await withSupplierCredit(
+    'bill-twice-older',
+    async (w) => {
+      const { operation: op } = w;
+      const supplier = await w.supplier('ACME');
+      let made = 0;
+      const came = async () =>
+        w.buy(supplier, await w.item(`WARE-${String((made += 1))}`), [
+          { quantity: '10', cost: '5' },
+        ]);
+      type Lot = Awaited<ReturnType<typeof came>>;
+      const row = async (bill: string) =>
+        (
+          await w.pool.query<Record<string, unknown>>(
+            `SELECT * FROM north_star_module.${physicalNameFor('table', ENTITY)} WHERE record_id=$1`,
+            [bill],
+          )
+        ).rows[0]!;
+      const numberOf = async (bill: string) =>
+        String(
+          Object.values(await row(bill)).find((one) =>
+            /^[A-Z]+-\d+$/u.test(String(one)),
+          ),
+        );
+      const issue = async (bill: string) => {
+        const read = await w.review(bill, op.issueBill);
+        const { outcome } = await w.post(read, op.issueBill);
+        assert.equal(outcome, 'succeeded');
+        return read.review;
+      };
+      const refusedWith = async (press: Promise<unknown>, words: RegExp) =>
+        assert.rejects(press, (error: Error) => {
+          assert.match(error.message, words);
+          return true;
+        });
+      // The history as the page reads it, with the login of the pages.
+      const login = new URL(w.databaseUrl);
+      login.username = 'north_star_runtime';
+      const history = (bill: string) =>
+        w.runtime.entry.run(w.manager, async (view) => {
+          const pages = new pg.Pool({ connectionString: login.href, max: 1 });
+          const read = await recordChangesRead({
+            pool: pages,
+            queryGateway: w.runtime.queryGateway,
+            storage: () => storageOf(pages, view),
+          })(view, COMPANY, { entityId: ENTITY, recordId: bill }).finally(() =>
+            pages.end(),
+          );
+          assert.ok(read && read !== 'withheld');
+          return read.changes.flatMap(({ what, who, at }) =>
+            what.kind === 'action' && /older bill/u.test(what.label)
+              ? [{ label: what.label, who, at }]
+              : [],
+          );
+        });
+      const inPieces = async (lot: Lot, billed: string) => {
+        const bill = await w.create(
+          T.bill,
+          { name: 'Pieces', currency: 'CAD', document_date: dayOf() },
+          { supplier },
+        );
+        await w.create(
+          `${T.bill}_lines`,
+          {
+            ...{ line_number: '1', billed, unit: 'pcs', price: '5' },
+            amount: String(Number(billed) * 5),
+          },
+          {
+            parent: bill,
+            request: lot.orderLines[0]!,
+            delivery: lot.lines[0]!,
+            product: lot.itemId,
+          },
+        );
+        return bill;
+      };
+
+      // Everything here is issued while the company keeps no books.
+      const lots = {
+        wrong: await came(),
+        pieces: await came(),
+        both: await came(),
+        later: await came(),
+        voidable: await came(),
+        noRight: await came(),
+      };
+      const before = async (bill: Promise<string>) => {
+        const id = await bill;
+        await issue(id);
+        return id;
+      };
+      const older = {
+        wrong: await before(w.draftBill(lots.wrong, [of('10')])),
+        pieces: await before(inPieces(lots.pieces, '5')),
+        both: await before(w.draftBill(lots.both, [of('10')])),
+        later: await before(w.draftBill(lots.later, [of('4')])),
+        voidable: await before(w.draftBill(lots.voidable, [of('10')])),
+        noRight: await before(w.draftBill(lots.noRight, [of('10')])),
+      };
+      await t.test('with no books an older bill is refused as ever', () =>
+        w
+          .draftBill(lots.wrong, [of('10')])
+          .then((bill) => refusedWith(issue(bill), /make it void first/u)),
+      );
+      await actualReceiptBooks(w.pool, w.scope, undefined, true);
+      await w.account('2000', 'payable');
+      await w.account('5900', 'expense');
+
+      await t.test(
+        'the right bill goes on, is told of the older one first, and the history keeps it',
+        async () => {
+          await refusedWith(w.voidIt(T.bill, older.wrong), /voidBeforeBooks/u);
+          const right = await w.draftBill(lots.wrong, [of('10')]);
+          const said = await issue(right);
+          const number = await numberOf(older.wrong);
+          assert.match(
+            said.summary,
+            new RegExp(
+              `Line 1 of this bill bills goods that an older bill has already: 10 EA came in on line 1 of Delivery, and ${number} \\(Bill\\) for 10 EA\\. That bill was issued before the books began, is in no books, and you cannot make it void\\..*You can still confirm\\.`,
+              'u',
+            ),
+            'BILL-TWICE-CURE older: nobody was told of the older bill',
+          );
+          // Whatever presses without a reader stops on it.
+          assert.equal(readByAPerson(said)?.length, 1);
+          const [kept, ...rest] = await history(right);
+          assert.deepEqual(rest, []);
+          assert.equal(
+            kept?.label,
+            `Issued although an older bill outside the books has the same goods: ${number} for 10 EA`,
+            'BILL-TWICE-CURE older: the history does not say it',
+          );
+          assert.equal(kept.who.kind, 'person');
+          assert.ok(kept.at);
+          // A second new one is refused by the first, which can be made void;
+          // the older one is no advice and is not named.
+          const second = await w.draftBill(lots.wrong, [of('10')]);
+          await refusedWith(
+            issue(second),
+            new RegExp(
+              `; ${await numberOf(right)} \\(Bill\\) for 10 EA has it already\\. If that bill is wrong, make it void first`,
+              'u',
+            ),
+          );
+          await w.voidIt(T.bill, right);
+          assert.match((await issue(second)).summary, new RegExp(number, 'u'));
+        },
+      );
+
+      await t.test(
+        'the other half, where the older bill says pcs',
+        async () => {
+          const half = await w.draftBill(lots.pieces, [of('5')]);
+          assert.match(
+            (await issue(half)).summary,
+            / for 5 pcs\. That bill was/u,
+          );
+          await refusedWith(
+            issue(await w.draftBill(lots.pieces, [of('6')])),
+            /only 5 EA of it is left to bill/u,
+          );
+        },
+      );
+
+      await t.test('two people at once: one new bill stands', async () => {
+        const read = [];
+        for (let n = 0; n < 2; n += 1)
+          read.push(
+            await w.review(
+              await w.draftBill(lots.both, [of('10')]),
+              op.issueBill,
+            ),
+          );
+        const said = await Promise.all(
+          read.map((one) =>
+            w.post(one, op.issueBill).then(
+              ({ outcome }) => outcome as string,
+              (error: unknown) => String((error as Error).message),
+            ),
+          ),
+        );
+        assert.equal(said.filter((one) => one === 'succeeded').length, 1);
+        assert.match(said.join(' | '), / for 10 EA has it already/u);
+      });
+
+      await t.test(
+        'an older bill that was in nobody’s way when this one was read is read first',
+        async () => {
+          const six = await w.draftBill(lots.later, [of('6')]);
+          const read = await w.review(six, op.issueBill);
+          assert.equal(readByAPerson(read.review), null);
+          const sent = await w.draftReturn(lots.later, [{ quantity: '2' }]);
+          await w.confirm(sent.id, op.sendBack);
+          await refusedWith(
+            w.post(read, op.issueBill),
+            /Look at this bill again, then issue it\. Nothing was issued\./u,
+          );
+          assert.match(
+            (await issue(six)).summary,
+            / for 4 EA\. That bill was/u,
+          );
+        },
+      );
+
+      // As a later packet lets papers of no books be made void.
+      const body = (
+        await w.pool.query<{ body: string }>(
+          "SELECT pg_get_functiondef('north_star_internal.open_item_post_v1(uuid,uuid,text,uuid)'::regprocedure) AS body",
+        )
+      ).rows[0]!.body;
+      const was =
+        "IF prior.not_posted IS DISTINCT FROM 'zeroTotal' THEN RAISE EXCEPTION 'openItemPost.voidBeforeBooks'; END IF;\n      disposition := 'zeroTotal';";
+      assert.equal(body.split(was).length, 2);
+      await w.pool.query(
+        body.replace(was, () => 'disposition := prior.not_posted;'),
+      );
+
+      await t.test(
+        'once the older bill can be made void, the new one is refused and the advice works',
+        async () => {
+          const right = await w.draftBill(lots.voidable, [of('10')]);
+          await refusedWith(
+            issue(right),
+            new RegExp(
+              `${await numberOf(older.voidable)} \\(Bill\\) for 10 EA has it already\\. If that bill is wrong, make it void first`,
+              'u',
+            ),
+          );
+          // Nothing of the question stays behind.
+          const { rows } = await w.pool.query(
+            "SELECT FROM platform.open_item_approval_grants WHERE channel='SYSTEM'",
+          );
+          assert.equal(rows.length, 0);
+          await w.voidIt(T.bill, older.voidable);
+          assert.equal(readByAPerson(await issue(right)), null);
+          assert.deepEqual(await history(right), []);
+        },
+      );
+
+      await t.test(
+        'who holds no right to make bills void is told and goes on',
+        async () => {
+          const taken = await w.scoped<{ id: string }>(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
+              WHERE revoked_at IS NULL AND permission_id=(
+                SELECT op->>'permissionId' FROM platform.active_release_pointers p,
+                  LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,
+                    'northstar.compiler:projection-family.operation-catalog')->'operations') op
+                 WHERE op#>>'{openItem,bindingVersion}'='openItem.void/v1' AND op#>>'{openItem,item,entityId}'=$1 LIMIT 1)
+            RETURNING permission_id AS id`,
+            [ENTITY],
+            true,
+          );
+          assert.ok(taken.length);
+          const right = await w.draftBill(lots.noRight, [of('10')]);
+          assert.match(
+            (await issue(right)).summary,
+            /you cannot make it void/u,
+          );
+          assert.equal((await history(right)).length, 1);
+        },
+      );
+    },
+    false,
+    // The page of a bill lists its changes, as a company switches it on.
+    (() => {
+      const { authored } = supplierCreditDesign();
+      const design = changed(authored, {
+        kind: 'declareChangeHistory',
+        entity: ENTITY,
+        show: true,
+      });
+      return {
+        compiled: rentalApplication(
+          design as never,
+          customPermissionBindings(design),
+        ),
+      };
+    })(),
+  );
+});

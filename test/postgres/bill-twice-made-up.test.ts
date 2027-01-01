@@ -1,4 +1,4 @@
-// postgres-suite: postgres-864 (estimate 200 s)
+// postgres-suite: postgres-896 (estimate 120 s)
 /**
  * BILL-TWICE-1 on PostgreSQL, on types a company made up itself and with no
  * stock in its books: goods of an order and goods that came without one, and

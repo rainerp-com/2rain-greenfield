@@ -7,7 +7,9 @@
  * not: before the yes with the bills by name, and again in the transaction that
  * issues, with one turn for each arrival line. It keeps nothing: the bills'
  * own lines and the movements of stock are the only truth, so bills from before
- * this rule count as well. A line is found by what the design declares of the
+ * this rule count as well. Only a bill that was issued before the books began,
+ * is in no books and cannot be made void by this person is told instead: it
+ * would close its delivery to the right bill for ever. A line is found by what the design declares of the
  * bill's lines (`stockLines`: the link to what arrived, and the quantity),
  * never by the name of a type.
  */
@@ -36,6 +38,8 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import type { BilledBeyondPage } from '../../canonical-model/src/billed-beyond.js';
+import type { OlderBill } from '../../canonical-model/src/older-bills.js';
+import { ruleByActor } from '../../runtime/src/request-context.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -128,6 +132,10 @@ export interface BilledLine {
   readonly place: number;
   readonly quantity: string;
   readonly unit: string | null;
+  /** What stands on its paper; for its history, never told unasked. */
+  readonly number?: string | null;
+  /** A payment or credit is used on it: that comes off before its void. */
+  readonly paid?: boolean;
 }
 /** All that is known of one arrival line and its bills. */
 export interface ArrivalLine {
@@ -148,7 +156,11 @@ const sameUnit = (left: string | null, right: string | null) =>
   right === null ||
   left.trim().toLowerCase() === right.trim().toLowerCase();
 const sum = (lines: readonly BilledLine[]) =>
-  lines.reduce((all, one) => all + decimalUnits(one.quantity), 0n);
+  lines.reduce((all, one) => {
+    const billed = decimalUnits(one.quantity);
+    // A line below nothing takes no goods off the bills of others.
+    return billed > 0n ? all + billed : all;
+  }, 0n);
 
 /** Rows of this tenant alone, said beside the row security: it is also what the
  * indexes of the links begin with. */
@@ -212,7 +224,9 @@ class Arrivals {
     const { rows } = await this.client.query<Omit<BilledLine, 'entityId'>>(
       `SELECT ${link}::text AS arrival, h.${s.id(head)}::text AS bill, ${place('b')} AS place,
               trim_scale(coalesce(b.${s.column(entity, quantityFieldId)}, 0))::text AS quantity,
-              ${this.#unit(entity, `${lines.entityId.replace(':entity.', ':field.')}_unit`)} AS unit
+              ${this.#unit(entity, `${lines.entityId.replace(':entity.', ':field.')}_unit`)} AS unit,
+              h.${s.column(head, item.numberFieldId)}::text AS number,
+              coalesce(h.${s.column(head, item.appliedFieldId)}, 0) <> 0 AS paid
          FROM ${s.table(entity)} b JOIN ${s.table(head)} h
            ON h.${s.id(head)} = b.${parent} AND h.${s.company(head)} = b.${s.company(entity)}
         WHERE ${ofTenant('b')} AND ${ofTenant('h')}
@@ -229,6 +243,26 @@ class Arrivals {
       ],
     );
     return rows.map((one) => ({ ...one, entityId: item.entityId }));
+  }
+
+  /** BILL-TWICE-CURE: of these bills the ones issued before the books began
+   * that are in no books, and whether this person may make them void. */
+  async outside(
+    release: string,
+    bills: readonly BilledLine[],
+  ): Promise<ReadonlyMap<string, { entityId: string; mayVoid: boolean }>> {
+    const found = new Map<string, { entityId: string; mayVoid: boolean }>();
+    const types = new Map<string, Set<string>>();
+    for (const { entityId, bill } of bills)
+      types.set(entityId, (types.get(entityId) ?? new Set()).add(bill));
+    for (const [entityId, ids] of types) {
+      const { rows } = await this.client.query<{ id: string; may: boolean }>(
+        'SELECT record::text AS id, may_void AS may FROM platform.open_item_outside_books($1,$2,$3,$4::uuid[])',
+        [release, this.company, entityId, [...ids]],
+      );
+      for (const { id, may } of rows) found.set(id, { entityId, mayVoid: may });
+    }
+    return found;
   }
 
   /** What the supplier credited, by quantity, for goods that went back. */
@@ -382,6 +416,67 @@ class Arrivals {
   }
 }
 
+/** The void of a paper that is in no books is refused for that very reason. Any
+ * other answer is one a person can act on. */
+const NO_VOID = /^openItemPost\.void[A-Za-z]*BeforeBooks$/u;
+type Outside = Awaited<ReturnType<Arrivals['outside']>>;
+
+/**
+ * Of these older bills the ones this person cannot make void today. Each is
+ * asked in a transaction of its own that the database itself never lets commit
+ * (`open_item_void_tried`), so what it says stays right when such bills can be
+ * made void. Never beside an open transaction of this request.
+ */
+export async function cannotBeVoid(
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  outside: Outside,
+): Promise<ReadonlySet<string>> {
+  const stuck = new Set<string>();
+  for (const [id, { entityId, mayVoid }] of outside) {
+    const said = mayVoid
+      ? await withTrustedRequestTransaction(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) =>
+            client.query(
+              'SELECT platform.open_item_void_tried($1,$2,$3,$4,$5)',
+              [
+                view.release.releaseId,
+                view.pointer.fence,
+                company,
+                entityId,
+                id,
+              ],
+            ),
+          'read committed',
+        ).then(
+          () => '',
+          (error: unknown) => {
+            // A wait for somebody else is no answer about the bill.
+            if ((error as { readonly code?: unknown }).code !== 'P0001')
+              throw error;
+            return (error as Error).message;
+          },
+        )
+      : null;
+    if (said === null || NO_VOID.test(said)) stuck.add(id);
+  }
+  return stuck;
+}
+/** Work that runs by itself and a program never go on past an older bill. */
+const goesOn = (view: RequestRuntimeView) => {
+  const person = () => true;
+  const nobody = () => false;
+  return ruleByActor(trustedContextForRequestRuntimeView(view), {
+    person,
+    aiEmployee: person,
+    scheduledRun: nobody,
+    program: nobody,
+  });
+};
+
 /** An arrival line that this bill would bill beyond what there is to bill. */
 export interface BilledBeyond {
   readonly line: ArrivalLine;
@@ -394,14 +489,13 @@ export interface BilledBeyond {
 }
 
 /** The rule itself, over what was read. */
-export function beyondArrived(
-  lines: readonly ArrivalLine[],
-  bill: string,
-): BilledBeyond | null {
-  const beyond = lines.flatMap((line) => {
+function allBeyond(lines: readonly ArrivalLine[], bill: string) {
+  return lines.flatMap((line) => {
     const own = line.bills.filter((one) => one.bill === bill);
     const others = line.bills.filter((one) => one.bill !== bill);
-    if (sum(own) <= 0n) return [];
+    if (!own.length) return [];
+    if (own.some(({ quantity }) => decimalUnits(quantity) <= 0n))
+      return [{ line, own, others, otherUnits: false }];
     const kept = decimalUnits(line.kept);
     const otherUnits = line.bills.some(
       ({ unit }) => !sameUnit(unit, line.unit),
@@ -415,28 +509,82 @@ export function beyondArrived(
         : sum(own) + sum(others) - decimalUnits(line.credited) > kept);
     return over ? [{ line, own, others, otherUnits }] : [];
   });
-  const [first] = beyond;
-  return first ? { ...first, more: beyond.length - 1 } : null;
+}
+export function beyondArrived(
+  lines: readonly ArrivalLine[],
+  bill: string,
+): BilledBeyond | null {
+  const [first, ...rest] = allBeyond(lines, bill);
+  return first ? { ...first, more: rest.length } : null;
 }
 
-/** What this bill would bill a second time, or null. `hold`: the bill is about
- * to be issued under its own lock, so each arrival line's turn is waited for. */
-export async function billedBeyond(
+/** The goods of a line that only older bills outside the books have already. */
+export interface OlderBilled {
+  readonly line: ArrivalLine;
+  readonly own: readonly BilledLine[];
+  readonly older: readonly BilledLine[];
+}
+/** The same where these bills are told and not counted. What was credited goes
+ * off them first: whose goods it was for is not written anywhere. */
+export function beyondOlder(
+  lines: readonly ArrivalLine[],
+  bill: string,
+  stuck: ReadonlySet<string>,
+): { readonly beyond: BilledBeyond | null; readonly told: OlderBilled[] } {
+  const told: OlderBilled[] = [];
+  const counted = lines.map((line): ArrivalLine => {
+    const older = line.bills.filter((one) => stuck.has(one.bill));
+    if (!older.length || !allBeyond([line], bill).length) return line;
+    const left = decimalUnits(line.credited) - sum(older);
+    const without = {
+      ...line,
+      bills: line.bills.filter((one) => !stuck.has(one.bill)),
+      credited: unitsDecimal(left > 0n ? left : 0n),
+    };
+    if (!allBeyond([without], bill).length)
+      told.push({
+        line,
+        own: line.bills.filter((one) => one.bill === bill),
+        older,
+      });
+    return without;
+  });
+  const beyond = beyondArrived(counted, bill);
+  return { beyond, told: beyond ? [] : told };
+}
+
+/** What this bill bills of arrivals, with every other bill of them, and which of
+ * those that stand in its way are older ones outside the books. `hold`: the bill
+ * is about to be issued under its own lock, so each arrival line's turn is
+ * waited for. */
+export async function billedLines(
   client: PoolClient,
   target: StorageTargetPayloadV1,
-  view: View,
+  view: RequestRuntimeView,
   item: OpenItemTypeBinding,
   company: string,
   recordId: string,
   hold: boolean,
-): Promise<BilledBeyond | null> {
+): Promise<{
+  readonly lines: readonly ArrivalLine[];
+  readonly outside: Outside;
+}> {
   const [bill] = goodsBill(item);
   const arrival = bill && arrivalOf(target, bill.receiptLink);
-  if (!bill || !arrival) return null;
+  if (!bill || !arrival) return { lines: [], outside: new Map() };
   const read = new Arrivals(client, target, view, company);
   const named = await read.named(bill, recordId);
   if (hold) await read.takeTurns(named);
-  return beyondArrived(await read.read(arrival, named, recordId), recordId);
+  const lines = await read.read(arrival, named, recordId);
+  // Asked only where the bill would be refused: an honest one waits for nothing.
+  const others = allBeyond(lines, recordId).flatMap((one) => one.others);
+  return {
+    lines,
+    outside:
+      others.length && goesOn(view)
+        ? await read.outside(view.release.releaseId, others)
+        : new Map<string, never>(),
+  };
 }
 
 /** Every line of one arrival with its bills, for the arrival's own page. */
@@ -533,12 +681,19 @@ export function billedBeyondWords(
       decimalUnits(line.arrived) > 0n
         ? 'none of its goods are here'
         : 'nothing came in on it'
-    }: they were not received yet, or all went back. Receive the goods first, or take the line off this bill.${end}`;
+    }: they were not received yet, or all went back. Receive the goods first, then issue this bill, or take the line off it. If the supplier is paid before the goods come, enter the payment alone now and use it on this bill once it is issued.${end}`;
+  const none = own.filter(({ quantity }) => decimalUnits(quantity) <= 0n);
+  if (none.length)
+    return `${none.length > 1 ? 'Lines' : 'Line'} ${listed(none.map(({ place }) => String(place)))} of this bill ${none.length > 1 ? 'name' : 'names'} ${from} and ${none.length > 1 ? 'say' : 'says'} no quantity above 0. Write how much of it is billed, or take the line off this bill.${end}`;
   const billed = others.length
     ? `${billsNamed(others, nameOf)} ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'have' : 'has'} it already`
     : '';
   if (otherUnits)
     return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${from} in another unit than ${line.unit ?? 'it came in'}, so it cannot be told how much of it is billed${billed ? `: ${billed}` : ''}. Write every line of it in ${line.unit ?? 'the unit it came in'}; an issued bill is made void and written again.${end}`;
+  // Who may not open that bill is not told that it is paid.
+  const paid = others.some(
+    (one) => one.paid && nameOf(one.entityId, one.bill) !== null,
+  );
   const credited = decimalUnits(line.credited);
   const left = decimalUnits(line.kept) + credited - sum(others);
   const facts = [
@@ -554,10 +709,46 @@ export function billedBeyondWords(
       : 'nothing of it is left to bill'
   }: ${facts.join('; ')}. ${
     others.length
-      ? `If ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'one of them' : 'that bill'} is wrong, make it void first. If not, `
+      ? `If ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'one of them' : 'that bill'} is wrong, ${paid ? 'take the payment or credit off it first, then make it void' : 'make it void first'}. If not, `
       : ''
   }${left > 0n ? `${others.length ? 'bill' : 'Bill'} at most ${amount(left, line.unit)} here` : `${others.length ? 'take' : 'Take'} the line off this bill`}. Goods still to come are billed with their own delivery.${end}`;
 }
+
+/** So many lines are told one by one. */
+const TOLD = 3;
+/** Before the yes: these goods stand on an older bill too. */
+export function olderBilledWords(
+  told: readonly OlderBilled[],
+  nameOf: NameOf,
+): string {
+  const lines = told.slice(0, TOLD).map(({ line, own, older }) => {
+    const arrival = nameOf(line.header.entityId, line.header.recordId);
+    return `${own.length > 1 ? 'Lines' : 'Line'} ${listed(own.map(({ place }) => String(place)))} of this bill ${own.length > 1 ? 'bill' : 'bills'} goods that an older bill has already: ${cameWords(line)} on line ${String(line.place)} of ${arrival === null ? 'their delivery' : shortName(arrival)}, and ${billsNamed(older, nameOf)}.`;
+  });
+  const more = told.length - lines.length;
+  if (more > 0)
+    lines.push(
+      `The same holds for ${String(more)} more ${more === 1 ? 'delivery line' : 'delivery lines'}.`,
+    );
+  const many =
+    new Set(told.flatMap(({ older }) => older.map(({ bill }) => bill))).size >
+    1;
+  return `${lines.join(' ')} ${many ? 'Those bills were' : 'That bill was'} issued before the books began, ${many ? 'are' : 'is'} in no books, and you cannot make ${many ? 'them' : 'it'} void. Make sure the supplier is not paid twice. The history of this bill will say that you went on.`;
+}
+/** What the history keeps of it: each older bill once, with its number. */
+export const olderBillsOf = (
+  told: readonly OlderBilled[],
+): readonly OlderBill[] => {
+  const bills = new Map<string, BilledLine[]>();
+  for (const one of told.flatMap(({ older }) => older))
+    bills.set(one.bill, [...(bills.get(one.bill) ?? []), one]);
+  return [...bills].map(([recordId, of]) => ({
+    entityId: of[0]!.entityId,
+    recordId,
+    number: of[0]!.number ?? null,
+    quantity: billsNamed(of, () => '').replace(/^ for /u, ''),
+  }));
+};
 
 /** One record as this person reads it; undefined where they may not. */
 export async function readOne(

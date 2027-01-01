@@ -116,13 +116,24 @@ import {
   type UnmetOnIssue,
 } from './field-changed.js';
 import {
-  billedBeyond,
+  beyondOlder,
   BilledBeyondError,
   billedBeyondWords,
+  billedLines,
+  cannotBeVoid,
   namesOfBills,
+  olderBilledWords,
+  olderBillsOf,
   type BilledBeyond,
+  type OlderBilled,
 } from './billed-arrivals.js';
 import { otherPrices, pricedLines } from './billed-price.js';
+import {
+  OLDER_BILLS,
+  OLDER_BILLS_KEPT,
+  olderBillsKept,
+  olderBillsRead,
+} from '../../canonical-model/src/older-bills.js';
 import { MOVE_CONDITION_SENTENCES } from '../../canonical-model/src/move-condition.js';
 import {
   auditFieldId,
@@ -954,6 +965,20 @@ interface Applied {
   readonly metadata: Readonly<Record<string, string | readonly string[]>>;
 }
 
+const olderBillUnread = (): never =>
+  refused(
+    'An older bill from before the books began has goods of this bill already, and what there is to read about it changed. Look at this bill again, then issue it. Nothing was issued.',
+  );
+/** BILL-TWICE-CURE: a bill of goods may carry the older bills that were read of;
+ * anything else under that name is refused with the other unknown keys. */
+const olderBillsGiven = (
+  item: OpenItemTypeBinding,
+  olderBills: unknown,
+): readonly string[] =>
+  item.posting?.counterRole.stockLines && olderBillsRead(olderBills)
+    ? [OLDER_BILLS]
+    : [];
+
 class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
   readonly joinsConfirmedSteps = true;
@@ -998,6 +1023,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     )
       return refused();
     const recordId = input.recordId;
+    const given = args[OLDER_BILLS];
     let applications: Prepared['applications'] = [];
     let unapplied: readonly string[] = [];
     let sourceEnd: Prepared['source'];
@@ -1066,6 +1092,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ...(issue.bindingVersion === 'openItem.issue/v2'
                 ? ['postingDigest', 'cashAccount', 'cashMoved']
                 : []),
+              ...olderBillsGiven(issue.item, given),
             ].includes(key),
         ) ||
         typeof args.total !== 'string' ||
@@ -1113,6 +1140,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'cashMoved',
               ...(lines ? ['lineSetDigest'] : []),
               ...(issue.dueTerms ? ['dueDate'] : []),
+              ...olderBillsGiven(issue.item, given),
             ].includes(key),
         ) ||
         !dueDateGiven(issue, args.dueDate) ||
@@ -1168,6 +1196,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 : []),
               ...(binding.dueTerms ? ['dueDate'] : []),
               ...(binding.item.credits ? ['again', 'dueLines'] : []),
+              ...olderBillsGiven(binding.item, given),
             ].includes(key),
         ) ||
         !CreditAgainArguments.safeParse({
@@ -1565,6 +1594,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                       : []),
                   ])
                 : new Set<string>();
+    if (
+      isOpenItemIssue(binding) ||
+      isOpenItemIssueApply(binding) ||
+      isOpenItemTargetIssue(binding)
+    )
+      await this.#olderStillStand(
+        request,
+        isOpenItemIssue(binding) ? binding.item : binding.issue.item,
+        prepared,
+      );
     const mutation = new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -2919,10 +2958,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     item: OpenItemTypeBinding,
     company: string,
     recordId: string,
-  ): Promise<void> {
-    if (!item.posting?.counterRole.stockLines) return;
+    /** The older bills this person read of before the yes, and that cannot be
+     * made void. Null where an older bill itself comes in: nobody reviews it. */
+    read: readonly string[] | null,
+  ): Promise<readonly OlderBilled[]> {
+    if (!item.posting?.counterRole.stockLines) return [];
     await lockIssueNumbers(client, context, company, [item.number.sequenceId]);
-    const beyond = await billedBeyond(
+    const { lines, outside } = await billedLines(
       client,
       this.#storage.target,
       view,
@@ -2931,7 +2973,43 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       recordId,
       true,
     );
-    if (beyond) throw new BilledBeyondError(beyond);
+    const { beyond, told } = beyondOlder(
+      lines,
+      recordId,
+      new Set(read?.filter((one) => outside.has(one))),
+    );
+    if (!beyond) return told;
+    // Goods went back since, say: an older bill it meets now was not there to read.
+    if (read && !beyondOlder(lines, recordId, new Set(outside.keys())).beyond)
+      return olderBillUnread();
+    throw new BilledBeyondError(beyond);
+  }
+  /** BILL-TWICE-CURE: what was read still holds: each of these older bills that
+   * is in no books cannot be made void. Asked before the write opens. */
+  async #olderStillStand(
+    { view, context }: Execution,
+    item: OpenItemTypeBinding,
+    { company, recordId, arguments: given }: Prepared,
+  ): Promise<void> {
+    const read = given[OLDER_BILLS] as readonly string[] | undefined;
+    if (!read || recordWriterAttempt(this.context.pool, context)) return;
+    const { outside } = await withRecordWrite(
+      this.context.pool,
+      context,
+      (client) =>
+        billedLines(
+          client,
+          this.#storage.target,
+          view,
+          item,
+          company,
+          recordId,
+          false,
+        ),
+    );
+    const asked = new Map([...outside].filter(([id]) => read.includes(id)));
+    const stuck = await cannotBeVoid(this.context.pool, view, company, asked);
+    if (stuck.size < asked.size) olderBillUnread();
   }
   /** It in the names this person may read, on no open transaction. */
   async #sayBilled(
@@ -2948,25 +3026,46 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       ),
     );
   }
-  /** The same before the yes. */
+  /** The same before the yes, and what this person then reads of older bills. */
   async #refuseBilledTwice(
     { view, context }: IssueReviewRequest,
     { item }: OpenItemIssueBinding,
     company: string,
     recordId: string,
-  ): Promise<void> {
-    const beyond = await withRecordWrite(this.context.pool, context, (client) =>
-      billedBeyond(
-        client,
-        this.#storage.target,
-        view,
-        item,
-        company,
-        recordId,
-        false,
-      ),
+  ): Promise<{ readonly says: string; readonly bills: string[] } | null> {
+    const { lines, outside } = await withRecordWrite(
+      this.context.pool,
+      context,
+      (client) =>
+        billedLines(
+          client,
+          this.#storage.target,
+          view,
+          item,
+          company,
+          recordId,
+          false,
+        ),
     );
+    // Inside a list nothing can be asked beside its open transaction: there an
+    // older bill stops the new one, which then is issued from its own page.
+    const stuck =
+      outside.size && !recordWriterAttempt(this.context.pool, context)
+        ? await cannotBeVoid(this.context.pool, view, company, outside)
+        : new Set<string>();
+    const { beyond, told } = beyondOlder(lines, recordId, stuck);
     if (beyond) await this.#sayBilled(view, company, beyond);
+    if (!told.length) return null;
+    const nameOf = await namesOfBills(
+      this.context.queryGateway,
+      view,
+      company,
+      told.map(({ line, older }) => ({ header: line.header, bills: older })),
+    );
+    return {
+      says: olderBilledWords(told, nameOf),
+      bills: olderBillsOf(told).map(({ recordId: id }) => id),
+    };
   }
 
   /** The same before the yes, naming what this person may read. */
@@ -3234,7 +3333,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       sourceRevision: reviewedSource.sourceRevision,
     };
     await this.#refuseCostedTwice(request, binding, company, recordId);
-    await this.#refuseBilledTwice(request, binding, company, recordId);
+    const older = await this.#refuseBilledTwice(
+      request,
+      binding,
+      company,
+      recordId,
+    );
     const item = this.#storage.item(binding.item);
     const credits = binding.item.credits;
     let paperCurrency: string | undefined;
@@ -3784,6 +3888,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 : {}),
               ...(postingDigest ? { postingDigest } : {}),
               ...(due ? { dueDate: due.date } : {}),
+              ...(older && { [OLDER_BILLS]: older.bills }),
               // What was credited whole when this was read, also nothing.
               ...(billedByUs
                 ? {
@@ -3834,14 +3939,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Only after the original posting refusal rolled back. No privileged
     // comparison runs on a record GET and no result can reach grant issuance.
     try {
-      const read = await this.#withMarks(
+      const drafted = await this.#withMarks(
         view,
         company,
         binding,
         await review,
         marked,
       );
-      if (!read) return read;
+      if (!drafted) return drafted;
+      // Read by a person, whoever presses: what runs by itself stops here.
+      const read = older ? withWarnings(drafted, [older.says]) : drafted;
       const reviewed = accountsUntold
         ? { ...read, columns: [], rows: [] }
         : read;
@@ -4848,12 +4955,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           addsCostsToStock(request.view, binding.item.entityId),
         ),
       );
-    await this.#onceBilled(
+    const older = await this.#onceBilled(
       client,
       request,
       binding.item,
       prepared.company,
       prepared.recordId,
+      (prepared.arguments[OLDER_BILLS] ?? []) as readonly string[],
     );
     if (!tax && units(prepared.arguments.total, scale) !== header.total)
       return refused('openItem.totalChanged');
@@ -5022,15 +5130,27 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
     return {
       revision,
-      changes: figures.map(([fieldId, after]) => {
-        const before = header.row[unquote(item.column(fieldId))];
-        return {
-          fieldId,
-          before:
-            before === null || before === undefined ? null : String(before),
-          after,
-        };
-      }),
+      changes: [
+        ...figures.map(([fieldId, after]) => {
+          const before = header.row[unquote(item.column(fieldId))];
+          return {
+            fieldId,
+            before:
+              before === null || before === undefined ? null : String(before),
+            after,
+          };
+        }),
+        // BILL-TWICE-CURE: who went on in spite of which older bills.
+        ...(older.length
+          ? [
+              {
+                fieldId: OLDER_BILLS_KEPT,
+                before: null,
+                after: olderBillsKept(olderBillsOf(older)),
+              },
+            ]
+          : []),
+      ],
       metadata: {
         number,
         total,
@@ -5904,6 +6024,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       binding.item,
       prepared.company,
       prepared.recordId,
+      null,
     );
     await client
       .query('SELECT platform.open_item_carry_in($1,$2,$3,$4)', [
