@@ -9,6 +9,7 @@ loads and it stops at the missing database; its exit code is then 1, as expected
 | Commit | Piece | Build (exit) | Typecheck (exit) | Start (exit) | Seconds build / typecheck / start |
 |---|---|---|---|---|---|
 | `168ea66a84` | CHECK-JOIN-1, first part | green (0) | green (0) | reaches the database step (1) | 78 / 239 / 3 |
+| `8f7ef28ede` | WORDS-PLAIN | green (0) | green (0) | reaches the database step (1) | 87 / 232 / 3 |
 
 Where the start stops: without `DATABASE_URL` the server tries to start its own PostgreSQL with
 `docker run`, and this machine has no Docker running (`COMPOSED_APPLICATION_START_FAILED`).
