@@ -2986,11 +2986,11 @@ function formOffers(
    * the stage field of a list that got its stages in the same set. */
   let whole: ReturnType<typeof catalogDefinition> | undefined;
   const asCompiled = () => (whole ??= catalogDefinition(definition));
-  const linkedSteps = safe(
-    'linked step',
-    () => linkedStepTargets(definition),
-    [],
-  );
+  // The billing form drafts the very same steps offered above it. Share only
+  // a successful read on this one visit. Each failed form keeps its own error.
+  let links: readonly LinkedStepTarget[] | undefined;
+  const linksHere = () => (links ??= linkedStepTargets(definition));
+  const linkedSteps = safe('linked step', linksHere, []);
   const removals = safe(
     'linked step removal',
     () => linkedStepRemovals(definition),
@@ -3099,7 +3099,7 @@ function formOffers(
   );
   const stageBills = safe(
     'stages that prepare a bill',
-    () => stageBillTargets(definition),
+    () => stageBillTargets(definition, linksHere()),
     [],
   );
   const worded = safe(
