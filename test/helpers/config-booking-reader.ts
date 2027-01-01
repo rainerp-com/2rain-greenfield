@@ -57,6 +57,31 @@ const stand = (...more: readonly (readonly [string, string, string])[]) => ({
   ...stages('repair', ['Brought', 'Ready', 'Finish'], ...more),
   states: ['Brought', 'On the stand', 'Ready'].map((label) => ({ label })),
 });
+const tours = ({ back = true, late = false } = {}): readonly Change[] => [
+  ...[type('Sledge'), type('Ride'), type('Tour')],
+  stages('sledge', ['Home', 'Out', 'Send'], ['Out', 'Home', 'Fetch']),
+  link('tour', 'Sledge', 'sledge', true),
+  stages(
+    'tour',
+    ['Asked', 'Gone', 'Go'],
+    ...(back
+      ? ([
+          ['Gone', 'Back', 'Return'],
+          ['Back', 'Over', 'Close'],
+        ] as const)
+      : []),
+    [late ? 'Back' : 'Gone', 'Lost', 'Write off'],
+  ),
+  books('ride', 'sledge'),
+  stops('sledge', ['out']),
+  ...[['Go', 'send'], ...(back ? [['Return', 'fetch']] : [])].map(
+    ([action, then]) => ({
+      ...{ kind: 'addLinkedStep', entity: entity('tour'), action },
+      ...{ link: relation('tour_sledge') },
+      operation: operation(`sledge_action_${then!}`),
+    }),
+  ),
+];
 const DESIGNS = {
   /** Right: a bike is hired by the hour; somebody at the counter does it all,
    * but for other hours. What was recorded can be put right. */
@@ -174,6 +199,13 @@ const DESIGNS = {
         ...{ action: 'allowCorrections', slotId: slotOf('hire', 'bike') },
       }),
   ],
+  /** CHECK-JOIN-2: Go takes a sledge out of the stages in which it is booked, and
+   * Return brings it back; Write off ends the tour without that. */
+  took: tours(),
+  /** Its twins: nothing else gives it back, so the tour ends all the same; and
+   * Write off is only there once the sledge is home. */
+  tookForGood: tours({ back: false }),
+  tookAndHome: tours({ late: true }),
 } satisfies Readonly<Record<string, readonly Change[]>>;
 export const readerDesign = (name: keyof typeof DESIGNS): Row =>
   bookingDesign(DESIGNS[name]);

@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import {
   checkConfig,
+  together,
   type CheckInput,
 } from '../../packages/canonical-model/src/config-check.js';
 import { BUSINESS_ZONE } from '../../packages/canonical-model/src/config-blocks-booking.js';
@@ -529,4 +530,25 @@ test('How long a hold lasts is told as it was set', () => {
 test('A clock at a stage that nothing leads to is a fault; its twin is none', () => {
   assert.equal(verdict(readerDesign('nowhere'), 'repair'), 'doesNotHold');
   assert.equal(verdict(readerDesign('onTheStand'), 'repair'), 'holds');
+});
+
+test('what a step of a record took is given back before the record ends, where an action does that', () => {
+  const OFF = operation('tour_action_write_off');
+  const asks = (name: Parameters<typeof readerDesign>[0]) =>
+    together(readerDesign(name))
+      .acts.get(OFF)!
+      .needs.filter(({ refusal }) => refusal === 'MODULE_RECORD_STILL_HAS');
+  const [only, ...more] = asks('took');
+  assert.equal(more.length, 0);
+  assert.match(only!.says, /the Sledge that “Go” took has to be given back/u);
+  assert.match(only!.cure, /Press “Return” first/u);
+  // Whether somebody sets the sledge free by hand is not followed, so the action
+  // is never told as good there.
+  const said = (name: Parameters<typeof readerDesign>[0]) =>
+    told(readerDesign(name), OFF).map(([answer]) => answer);
+  assert.deepEqual(said('took'), ['notKnown']);
+  // A lock-out is worse than a miss: with no way back it ends with the sledge out.
+  assert.deepEqual(asks('tookForGood'), []);
+  for (const twin of ['tookForGood', 'tookAndHome'] as const)
+    assert.deepEqual(said(twin), [], twin);
 });

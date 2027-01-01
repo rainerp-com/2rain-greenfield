@@ -29,7 +29,7 @@ import {
   type Where,
 } from './config-contract.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
-import { blockedStatesOf, stepDoes } from './record-hold.js';
+import { blockedStatesOf, stepDoes, type StepDoes } from './record-hold.js';
 import {
   active,
   rows,
@@ -1329,41 +1329,151 @@ export function movesOf(design: unknown, entityId: string) {
     ),
   }));
 }
-/** Whether this action moves a thing of that type itself, so that it may give it
- * back by that (`mustGiveBack`, record-finish.ts). Its own Return comes too late:
- * the steps run once the record has moved. */
-function givesBack(design: unknown, move: Json, resourceEntity: unknown) {
+interface StepOver {
+  readonly relationId: string;
+  /** The type of the thing it moves, and the stages of it that stop bookings. */
+  readonly of: string;
+  readonly stopped: ReadonlySet<string>;
+  readonly does: StepDoes;
+  /** A rule of the company asks for it: it never takes (`holdLinks`). */
+  readonly byRule: boolean;
+}
+/** What the steps of an action do to the things they move (`stepOf`,
+ * record-holds.ts). */
+function stepsOver(design: unknown, move: Json): readonly StepOver[] {
   const merged = mergedSteps(design);
   const own = rows(merged, 'stateMachines')
     .flatMap((one) => rows(one, 'transitions'))
     .find((one) => one.transitionId === move.transitionId);
-  const machine = machineOf(design, String(resourceEntity));
-  if (!machine) return false;
-  const stopped = blockedStatesOf(
-    live(design, 'operations'),
-    String(resourceEntity),
-    stateFieldIdOf(machine),
-  );
-  return stepsOfMove(merged, own).some((step) => {
-    if (step.operationKind !== 'move' || !step.relationId) return false;
+  return stepsOfMove(merged, own).flatMap((step): StepOver[] => {
+    if (step.operationKind !== 'move' || !step.relationId) return [];
     const op = live(design, 'operations').find(
       ({ operationId }) => operationId === step.operationId,
     );
-    const to = rows(machine, 'transitions').find(
-      ({ transitionId }) =>
-        transitionId === target((op?.effect as Json | undefined)?.transition),
-    );
-    if (!to) return false;
-    const does = stepDoes(
-      {
-        ...{ from: target(to.fromState), to: target(to.toState) },
-        ...{ keeps: step.keeps, asked: step.rule !== undefined },
-      },
-      move.meaning === 'cancels',
-      stopped,
-    );
-    return does === 'lets' || does === 'asked';
+    const id = target((op?.effect as Json | undefined)?.transition);
+    for (const machine of live(design, 'stateMachines')) {
+      const to = rows(machine, 'transitions').find(
+        ({ transitionId }) => transitionId === id,
+      );
+      if (!to) continue;
+      const of = target(machine.entity);
+      const stopped = blockedStatesOf(
+        live(design, 'operations'),
+        ...([of, stateFieldIdOf(machine)] as const),
+      );
+      const byRule = step.rule !== undefined;
+      const does = stepDoes(
+        {
+          ...{ from: target(to.fromState), to: target(to.toState) },
+          ...{ keeps: step.keeps, asked: byRule },
+        },
+        move.meaning === 'cancels',
+        stopped,
+      );
+      return [{ relationId: step.relationId, of, stopped, does, byRule }];
+    }
+    return [];
   });
+}
+const gives = ({ does }: StepOver) => does === 'lets' || does === 'asked';
+/** Whether this action moves a thing of that type itself, so that it may give it
+ * back by that (`mustGiveBack`, record-finish.ts). Its own Return comes too late:
+ * the steps run once the record has moved. */
+const givesBack = (design: unknown, move: Json, resourceEntity: unknown) =>
+  stepsOver(design, move).some(
+    (one) => one.of === resourceEntity && gives(one),
+  );
+
+/** `stepsToGiveBack`, `wayBack` (record-finish.ts): an ordinary action does not end
+ * a record that still has a thing which a step of its own took, as long as another
+ * of its actions gives it back on the way to an end. Where none does, it ends with
+ * the thing out; one that calls the record off lets go of it. */
+function keptTaken(design: unknown): readonly OnAct[] {
+  const found: OnAct[] = [];
+  for (const machine of live(design, 'stateMachines')) {
+    const entityId = target(machine.entity);
+    const moves = movesOf(design, entityId)
+      .filter(({ acts }) => acts.length > 0)
+      .map((one) => ({ ...one, over: stepsOver(design, one.move) }));
+    const takes = new Map(
+      moves.flatMap(({ over }) =>
+        over
+          .filter(({ does, byRule }) => does === 'keeps' && !byRule)
+          .map((one) => [one.relationId, one] as const),
+      ),
+    );
+    if (!takes.size) continue;
+    const goOn = moves.filter(
+      ({ move }) =>
+        move.meaning !== 'cancels' &&
+        target(move.fromState) !== target(move.toState),
+    );
+    /** The stages from which the record comes to an end. */
+    const ending = new Set(
+      goOn.flatMap(({ move, ends }) => (ends ? [target(move.toState)] : [])),
+    );
+    for (let before = -1; before !== ending.size;) {
+      before = ending.size;
+      for (const { move } of goOn)
+        if (ending.has(target(move.toState)))
+          ending.add(target(move.fromState));
+    }
+    for (const { move, acts, ends, over } of goOn) {
+      if (!ends) continue;
+      const here = new Set([target(move.fromState)]);
+      for (const at of here)
+        for (const one of goOn)
+          if (one.move !== move && target(one.move.fromState) === at)
+            here.add(target(one.move.toState));
+      for (const [relationId, { of, stopped }] of takes) {
+        if (over.some((one) => one.relationId === relationId && gives(one)))
+          continue;
+        const back = goOn.find(
+          (one) =>
+            one.move !== move &&
+            here.has(target(one.move.fromState)) &&
+            ending.has(target(one.move.toState)) &&
+            one.over.some(
+              (step) => step.relationId === relationId && gives(step),
+            ),
+        );
+        if (!back) continue;
+        const thing = labelOf(design, of);
+        const took = moves
+          .filter(({ over: steps }) =>
+            steps.some(
+              (one) => one.relationId === relationId && one.does === 'keeps',
+            ),
+          )
+          .map((one) => `“${String(one.move.label)}”`);
+        const loose =
+          takes.size > 1 ||
+          rows(move, 'conditions').some((one) =>
+            JSON.stringify(one).includes(`"${relationId}"`),
+          );
+        const need: Need = {
+          ...{ block: 'booking', otherwise: 'refuse' },
+          says: `the ${thing} that ${took.join(' or ')} took has to be given back first`,
+          where: { at: 'linked', relationId },
+          want: loose
+            ? {
+                kind: 'open',
+                why: `Which of the things it took are still out is not followed.`,
+              }
+            : {
+                kind: 'stage',
+                stateIds: rows(machineOf(design, of), 'states')
+                  .map(({ stateId }) => String(stateId))
+                  .filter((id) => !stopped.has(id)),
+              },
+          cure: `Press “${String(back.move.label)}” first: it gives it back.`,
+          refusal: 'MODULE_RECORD_STILL_HAS',
+        };
+        found.push(...acts.map((actId) => ({ actId, need })));
+      }
+    }
+  }
+  return found;
 }
 /** What a booking that still stands keeps from being done: Archive of the
  * record that booked and of what is booked (`require_record_archivable`), and a
@@ -1651,7 +1761,7 @@ registerConfigBlock({
           },
         ];
       }),
-      needs: keptBooked(design),
+      needs: [...keptBooked(design), ...keptTaken(design)],
     };
   },
 });
