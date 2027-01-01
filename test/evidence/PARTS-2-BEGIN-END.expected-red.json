@@ -199,6 +199,24 @@
           "expected": "a calculation was allowed to overwrite an absent filler"
         }
       ]
+    },
+    {
+      "name": "p2b-program-company",
+      "claim": "A direct program create cannot omit a mandatory automatic value for its own company.",
+      "file": "db/migrations/0522_part_company_review.sql",
+      "original": "given->entry.id IS DISTINCT FROM entry.fill->'value'",
+      "replacement": "given ? entry.id AND given->entry.id IS DISTINCT FROM entry.fill->'value'",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "an app, with the parts by company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts by company",
+          "expected": "a program omitted the company filler"
+        }
+      ]
     }
   ]
 }
