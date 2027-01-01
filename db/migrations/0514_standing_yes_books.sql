@@ -193,6 +193,9 @@ $x$, $x$  IF y.word IN ('aloneBooks','alonePays') THEN
     on_record := north_star_internal.opened_key(p.proposal_id,'applied '||p.record_id::text);
     IF north_star_internal.standing_linked(p.tenant_id,p.environment_id,paper->>'use',on_record,paper->>'target') IS DISTINCT FROM p.record_id THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;
     IF north_star_internal.standing_cents(north_star_internal.standing_record_value(p.tenant_id,p.environment_id,paper->>'use',on_record,paper->>'used')) IS DISTINCT FROM amount THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;
+    -- Applying the entire payment does not prove that it settled the entire bill.
+    -- Read the balance after the application, also when part was paid earlier.
+    IF north_star_internal.standing_cents(north_star_internal.standing_record_value(p.tenant_id,p.environment_id,paper->>'on',p.record_id,paper->>'balance')) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;
     RETURN amount::bigint; END IF;
   IF y.measure='total' AND p.act LIKE 'northstar.steps:act.%' THEN
     -- Every entry that this very transaction wrote, whichever part of the application wrote it.

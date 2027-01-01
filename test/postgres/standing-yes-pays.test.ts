@@ -186,8 +186,8 @@ test(
           );
           assert.equal(new Set(told.map((row) => row.document_id)).size, 3);
 
-          // What was paid is read at the named document, in this company, on a signed day:
-          // each of the three alone stops it. Nothing of this stays.
+          // What was paid is read at the named document, whole, in this company,
+          // on a signed day. Each condition alone stops it. Nothing of this stays.
           const figure = async (moved: string, values: readonly unknown[]) => {
             const client = await w.pool.connect();
             try {
@@ -218,6 +218,20 @@ test(
             figure(onto, [same, rent]),
             /standing\.otherRecord/u,
           );
+          // The same 80.00, all used on the right bill and below the limit,
+          // cannot stand for payment in full of 120.00.
+          const bill = w.table(BILL_TYPE);
+          const total = bill.column(`${NS}:field.custom_office_bill_total`);
+          const balance = bill.column(`${NS}:field.custom_office_bill_balance`);
+          await assert.rejects(
+            figure(
+              `UPDATE ${bill.name} SET ${total}=120, ${balance}=40 WHERE record_id=$1`,
+              [rent],
+            ),
+            /standingYes\.otherFigure/u,
+            'the payment left a balance',
+          );
+          assert.equal((await bills()).Rent, '0');
           const entry = (set: string) =>
             `UPDATE platform.ledger_entries SET written_xact=pg_current_xact_id(),${set} WHERE record_id::text IN (SELECT made_id::text FROM platform.workflow_proposals WHERE proposal_id=$1)`;
           await assert.rejects(

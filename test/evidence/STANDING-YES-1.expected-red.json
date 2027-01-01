@@ -505,6 +505,23 @@
       ]
     },
     {
+      "name": "sy1-payment-settles-the-bill",
+      "claim": "A payment under the signed limit must clear the bill. Using the whole payment on the named bill can still leave part of the bill unpaid.",
+      "file": "db/migrations/0514_standing_yes_books.sql",
+      "original": "paper->>'balance')) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;",
+      "replacement": "paper->>'balance')) IS NULL THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-pays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-pays.test.ts",
+          "name": "a supplier’s bill is booked as paid by itself, whole and once, up to what was signed",
+          "expected": "the payment left a balance"
+        }
+      ]
+    },
+    {
       "name": "sy1-a-refund-is-no-bill",
       "claim": "A bill is plain only where the accounts behind it are on a list. Without it a refund in cash goes out under the word for the books, with the one for paying shut.",
       "file": "db/migrations/0514_standing_yes_books.sql",
