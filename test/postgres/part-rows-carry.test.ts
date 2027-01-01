@@ -77,10 +77,10 @@ test('the date of a lot and the pick list are carried over', () =>
       );
       // Only the two stock parts open on this path. A reason belongs to the
       // posting configuration. Its full history is compared separately below.
-      const opened = (yes: boolean) =>
+      const opened = (yes: boolean, allNames = false) =>
         client.query(
           `CREATE OR REPLACE FUNCTION north_star_internal.stock_part_open(named text) RETURNS boolean
-             LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ SELECT ${String(yes)} AND named IN ('lotExpiry','pickList') $$`,
+             LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ SELECT ${String(yes)} AND (${String(allNames)} OR named IN ('lotExpiry','pickList')) $$`,
         );
       const on = async (
         { t, e }: { t: string; e: string },
@@ -170,11 +170,20 @@ test('the date of a lot and the pick list are carried over', () =>
       assert.equal(await set(wick, true), 'done');
       assert.equal(await set(null, false), 'done');
       assert.equal(await set(candle, true, 'pickList'), 'stockLot.partInvalid');
+      assert.equal(await set(null, true, 'another'), 'stockLot.notOpen');
+      assert.equal(
+        await set(null, true, 'correctionReason'),
+        'stockLot.notOpen',
+      );
+      // Even a mistaken opening of every name must not let the stock setter
+      // write to another part's history. Exercise the inner check separately.
+      await opened(true, true);
       assert.equal(await set(null, true, 'another'), 'stockLot.partInvalid');
       assert.equal(
         await set(null, true, 'correctionReason'),
         'stockLot.partInvalid',
       );
+      await opened(true);
       assert.deepEqual(
         await on(one, shop),
         [wick, rope].toSorted().map((item) => `lotExpiry ${item}`),
