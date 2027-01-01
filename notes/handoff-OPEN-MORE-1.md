@@ -1,4 +1,6 @@
-by DESK, 2027-01-01T00:08Z
+by DESK, 2027-01-01T05:57Z
+
+STARTED AGAIN, by the desk, 1 January 05:58Z: a new member takes this over. packet/OPEN-MORE-1 is BUILT; merge duet/OPEN-MORE-1 (b8ea15e4a2) first: the must of finding read-OPEN-MORE-1-1 is cured there by somebody else, its gates did not run. Then run the tests of the cure (both ways of the hand-made request, the control), build, both type checks, naming check, the database files that touch staff-customize, staff-review-kinds and the trees; have the difference from 37b3ce349e read by READ-OPEN-MORE-1-2 (rights); one line on open-next-batch. Its migration takes 0516 or the next free number at the join. What follows is the first handoff.
 
 YOUR WORK: OPEN-MORE-1, on packet/OPEN-MORE-1, from packet/BATCH-307. Claim it first. OPEN-FOUR-1 had it and retired before the decision reached it (open-for-OPEN-FOUR-1-openings-decided; agreement-desk-decides-openings). You open in the real sign-in what is built, read and on main, and shut by its name alone:
 1. Other names for any record (declareOtherNames) and the company word list, if that has its own kind.
