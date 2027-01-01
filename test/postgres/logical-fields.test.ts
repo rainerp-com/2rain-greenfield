@@ -1,5 +1,5 @@
 // postgres-suite: postgres-297 (estimate 365 s)
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { MAPPED_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/open-item.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -24,8 +24,8 @@ import {
 // (fixed and stored currency), a quantity in kg and long notes lists each
 // value with its currency or unit, shows only the viewer's company's rows in
 // one tenant, sums stored-currency money per currency for a company-scoped
-// principal, and the preceding serving binary answers before the change and
-// refuses it by name, fed the change as recorded.
+// principal, and the preceding binary names the unsupported capability when
+// loading the changed release.
 
 const ns = 'northstar.app';
 /** origin/main 5902f0f4 (TRAIN-N): the preceding serving binary, reader 48. */
@@ -110,9 +110,9 @@ test(
             identity: app.runtime.identity,
           };
           await withArchivedCustomizationRuntime(preceding, async (run) => {
-            // X30: the composed release declares capability moves, requiring the operation
-            // catalog's staged-amendment reader, so the preceding binary cannot answer on, or compile,
-            // the current first-party base; that half is owed in
+            // The composed release includes the account map operation. Its reader
+            // requirement prevents the preceding binary from loading this base.
+            // The outstanding proof of the older reader answering is tracked in
             // FIRST-TENANT-OWED.md (older-reader "answers" proofs, 2026-11-28).
             await activate(shipmentType);
             // N3: a validation rule on the currency field drafts, approves
@@ -135,7 +135,7 @@ test(
               outcome: 'refused',
               phase: 'load',
               code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 7`,
+              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${MAPPED_POSTING_OPERATION_READER} and this runtime supports 7`,
             });
           });
 

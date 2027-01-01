@@ -39,7 +39,7 @@ const READERS: Readonly<Record<Way, string>> = {
     bank_match_review bank_source_statements bank_open_lines bank_reconciliation_review
     bank_resolve bank_source_not_matched cost_ways_read currency_apply_account
     currency_setup_read intercompany_bill_facts ledger_cash_papers ledger_cash_parts
-    ledger_cash_rows ledger_cash_settled ledger_cash_steps ledger_own_money ledger_read_balances
+    ledger_account_open ledger_cash_rows ledger_cash_settled ledger_cash_steps ledger_own_money ledger_read_balances
     ledger_adopts_complete ledger_read_lines ledger_stock_setup_read ledger_holds ledger_stood ledger_opening_left
     ledger_start_held ledger_start_rests stock_finish_lines line_cost_read tax_report_page
     pay_payout_lines pay_source_payouts
@@ -55,7 +55,7 @@ const READERS: Readonly<Record<Way, string>> = {
     ledger_reversal_plan ledger_reversal_review ledger_reversals_overdue ledger_turn_back_plan
     ledger_turn_back_review open_item_credited_roles open_item_mark_credited
     open_item_marked_facts open_item_post open_item_post_base_plan open_item_post_credit_plan
-    open_item_target_hold open_item_verify_target posting_rule_entry_text posting_rule_step
+    open_item_target_hold open_item_verify_target posting_rule_entry_text posting_rule_step posting_rule_worth_read
     shared_of_one_company ledger_account_used ledger_bought_things ledger_history_paired
     ledger_opening_back_plan pay_booked_right tax_entries_before
     bank_entry_counts bank_source_papers no_bill_yet_entry`,

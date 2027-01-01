@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PoolConfig } from 'pg';
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { MAPPED_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/open-item.js';
 import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -78,7 +78,7 @@ test(
                 outcome: 'refused',
                 phase: 'load',
                 code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
+                message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${MAPPED_POSTING_OPERATION_READER} and this runtime supports 6`,
               },
             );
           } finally {
