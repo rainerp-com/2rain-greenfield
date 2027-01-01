@@ -1,6 +1,6 @@
 # PUBLISH-CLEAN-1 — the check before a version goes live leaves nothing behind
 
-Status: SLICES 1 AND 2 WRITTEN, the named tests on GitHub still run
+Status: STOPPED on the owner's order, 1 January (slices 1 and 2 written; what is open stands under Not verified)
 CI tier: pull request
 Lane 31 December and 1 January, `packet/PUBLISH-CLEAN-1`; slice 2 stands on `packet/BATCH-308` f9fe040764. Critical: `release-verification-service.ts`, migration 0513 (provisional). Which blocks make this? None: it is the platform's own check before a version goes live. Nothing here names a record type, a page or a trade.
 
@@ -45,10 +45,12 @@ The whole check was run in both places with `track_functions` and the statement 
 - `trial-place` 1/1: a second person reads 79 pages all through a publish, on a type made up there; kills at three points; what the database holds; rights added and taken away.
 - `trial-place-refusals` 2/2: a fault of the storage, a guard of the database, an archive that is refused and a right that is missing refuse in the same words as before; a version that changes the tables goes live over older trials; what an older program left in the company goes at the next start.
 - `own-numbering-automation`, `staff-review-recovery` 1/1 (a cut between the two proofs, with a workflow and by the staff worker; a proof that is not the worker's), `staff-review-requests`, `document-numbering`, `party-runtime`, `unfinished-check-cleared`, `erasing-columns`, `company-set-up-check` (its left companies are made as an older program did).
-- GitHub, at 1c9cbbf7a9 (the program has not changed since): 40 named files, CONTROLS-AND-RUNS.
-- Controls: `test/evidence/PUBLISH-CLEAN-1.expected-red.json`, nine.
+- GitHub, at 1c9cbbf7a9 (the program has not changed since): 40 named files and the snapshots were asked for; no result was seen.
+- Controls: `test/evidence/PUBLISH-CLEAN-1.expected-red.json`, nine. Red for their reason and restored after slice 2: trials-in-their-place, right-taken-away, worker-takes-its-own-proof, start-clears, running-check-kept.
 
 ## Not verified
+- Slice 2, at the stop: the second read (the difference 1c9cbbf7a9..43a9a7e2ae) has not answered. Controls without a result: no-other-result, left-by-an-older-program, next-look-overlaps, worker-pass-clears, `publish-speed-3-left-live-refused`, `company-of-a-cut-check`. No build was run by hand. Preflight, run while files were still changing, said 5 of 19 steps failed; the causes were not looked at.
+- `own-numbering-automation`, `staff-review-requests`, `document-numbering`, `party-runtime` and `unfinished-check-cleared` were green before batch 308 was merged in, and not run whole since.
 - Whole suites: GitHub's. A start through a file of the whole starter business with thousands of leftovers was not timed.
 
 ## Test it yourself
