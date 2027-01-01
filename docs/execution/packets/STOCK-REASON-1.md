@@ -47,6 +47,14 @@ Reason is still wanted, without a mark, at Post: the kernel always wants a code.
 - `test/architecture`, all files. Red, the same count STOCK-ADD-1 names for the base: `ci-checkout` 2, `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 4, `test-reachability` 1 (shard `postgres-976`, not of this packet).
 - NOT CHECKED: a full run; the pages by eye; many presses at once against the switch.
 
+## Joined with batch 307 (1 January 2027)
+- By hand: the two acts beside the three of trips in every list, and in `staff_act_opened`, stated whole by `0513` with all six names. Compared with the picture of 307: two functions are new, `staff_act_opened` has two names more, `provision_inventory_scope` lacks the one comparison; nothing else differs.
+- `0502` gives a further company the settings of the first, this one too: the page says so, and a test shows it both ways.
+- The shoulds of the read: S1, S2, S3 and S5 are done, S4 as above. No type or field is spelled any more: the columns are read by what each type calls them.
+- The words of customer B: 78 offers more, the two acts on 39 pages each, and nothing gone.
+- Ran on the joined tree, 0 failed: build, both type checks, the naming check, `regen-shared --check`, the picture of the database; PostgreSQL `stock-reason`, `-versions`, `stock-add`, `-books`, `staff-stock-reason`, `staff-stock-buttons`, `batch-277-kind-company`, `company-moves-numbers`; unit `ai-warns`, `link-set-later`, `step-buttons`, `stock-tracking-screen`, `staff-review-kinds`, `company-rule`, `refusal-words`. Its four controls and the one of STOCK-ADD-1 whose line moved: red for their own reason.
+- NOT RUN here: the whole suites.
+
 ## At the join
 - `0500_trip_acts_openable` (OPEN-FOUR-1) writes `staff_act_opened` whole too, and `STAFF_ACTS_OPENABLE`, the forms and two controls with it: the later one needs all six names.
 - `packet/COMPANY-2` copies this setting from the first company; its form says nothing of settings. It takes the oldest `updated_at`, which the switch leaves alone for that reason.

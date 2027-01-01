@@ -75,7 +75,7 @@ test(
           ) => {
             const { facts, yes } = await pages.look(way, nails, {
               ...typed,
-              reason: 'THEFT',
+              reason: 'LOST',
               happened: 'Somebody took them',
             });
             const { done, words } = await yes();

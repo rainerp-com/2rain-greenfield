@@ -346,8 +346,9 @@ test(
           'a value for a box that is not drawn is not read',
           async () => {
             const kale = await w.product('Kale');
+            // One the list has: one that it has not is left out for that alone.
             const unasked = {
-              reason: 'THEFT',
+              reason: 'LOST',
               happened: 'Somebody took them',
               number: 'K-1',
               cost: '9.00',
@@ -377,7 +378,7 @@ test(
               ),
             );
             const papers = JSON.stringify(await w.written(kale));
-            assert.doesNotMatch(papers, /THEFT|Somebody took|K-1/u);
+            assert.doesNotMatch(papers, /LOST|Somebody took|K-1/u);
             if (done)
               assert.deepEqual(
                 await notSaidBefore(pool, target, kale, 'addStock', facts),
@@ -686,7 +687,7 @@ test(
             const facts = await said(way, peas, {
               quantity: '1',
               place: annex,
-              reason: 'THEFT',
+              reason: 'LOST',
               happened: 'Somebody took them',
             });
             assert.equal(facts.get('Place'), 'Back room (BACK-ROOM)');
