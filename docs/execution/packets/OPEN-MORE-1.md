@@ -1,6 +1,6 @@
 # OPEN-MORE-1: names, links, changes, trees and trips open in the real sign-in
 
-Status: CODE FINAL (its independent read follows; full CI rides batch 308)
+Status: CODE FINAL (the first read said REVISE: one must, cured below; the second read follows; full CI rides batch 308)
 CI tier: pull request
 Branch `packet/OPEN-MORE-1` from `packet/BATCH-307`. Critical: rights; one migration (0512, provisional: 0512 to 0515 are kept for others). The yes: board, `agreement-desk-decides-openings`, `agreement-desk-link-later`, `agreement-desk-list-of-changes`, by the owner's word of 31 December 2026.
 
@@ -12,7 +12,7 @@ Branch `packet/OPEN-MORE-1` from `packet/BATCH-307`. Critical: rights; one migra
 1. **Other names.** A record can be found by what people call it, in the search box, in a choice on a form and in a file that is read in. Words that mean the same are one list. *Try it:* Customize, "Other names", choose Locations; add "Cold room" to one and type "cold room" in the search box. *The worst:* two records get the same other name; then people are asked which one is meant.
 2. **A link that may be changed later.** Whoever may edit a record changes what it is linked to, after reading old and new. It is refused once the record is billed, paid, booked, signed, in the books or stock was taken for it by that link, for as long as that stands. *Try it:* "May be changed later", tick a link, then "Change a link" on a record. *The worst:* somebody who may edit the record puts it on the wrong one; the history says who, and it is changed back.
 3. **"Changes" on a page.** Who changed what, when, from which value to which, also from before it was turned on. Who may not see a field reads only that something is left out. *Try it:* "Changes on the page", choose a type, open a record. *The worst:* whoever may open a record reads which colleague changed it.
-4. **Trees of records.** What stands in what, opened and closed on a page, a branch moved with all that is in it, nothing inside itself, totals from below. *Try it:* "Tree of records", tick "Nook stands in Cabin"; then "Put a tree on a page". *The worst:* records that stand inside each other already stop the change, and it says why.
+4. **Trees of records.** What stands in what, opened and closed on a page, a branch moved with all that is in it, nothing inside itself, totals from below. *Try it:* "Tree of records", tick "Nook stands in Cabin"; then "Put a tree on a page". *The worst:* records that stand inside each other already stop the change, and it says why. A tree on a page is not taken off again by a form, and from then on that page gets no new standard parts by itself.
 
 **Open with the word for a trip button** (`fitIn`, `bookNewTimes` or `planDay`, which you said yes to):
 
@@ -30,11 +30,17 @@ Branch `packet/OPEN-MORE-1` from `packet/BATCH-307`. Critical: rights; one migra
 ## Found on the way, and cured
 **A button over two or more actions could be sent by nobody who really signs in.** It was stored in the order the links were ticked, and the staff worker works it out again in the order of the stored design: not the same, refused as `NOT_REPRODUCIBLE`, with no reason a person could use. "May be changed later" with two links, and "Book the new times" with two roles, now come out in one order; buttons stored before stay the same buttons (`step-catalog.ts`, `popup-actions.ts`).
 
+## Cured after the first read: a tree takes no other part off its page
+A change made by hand could leave out what a page shows by itself, or put the tree under the ID of a part that stands there. Now the draft and the staff worker ask the design (`treesOnlyAdded`, `onlyAddsParts`): on a first change exactly what the page writes down by itself, part for part, then only trees, each under an ID that neither page nor change holds; made on the live design, and alone, not in a set. The database, which has no design there, refuses an ID placed twice.
+
 ## The condition about money
-"May be changed later" asks what rests on the link, under the lock of the record. Shown by test already, nothing had to be built: a bill in draft, issued and void, money held (`link-later-money`), the books, an email, goods and held things (`link-later-stands`). A void bill frees the link again.
+"May be changed later" asks what rests on the link, under the lock of the record. Shown by test already, nothing had to be built: a bill in draft, issued and void, money held (`link-later-money`), the books, an email, goods and held things (`link-later-stands`). A void bill frees the link again. This holds for every use of a link to somebody the company deals with. A link that only starts a value (a price group, a place with a rate) asks for no bill by itself: there the guard of an issued invoice refuses a change of the values it was made from, also of those that would follow (`requireCollectedUnchanged`). Where no billed value follows such a link, it can change after the bill.
 
 ## Limits
-- Taking a tree off a page needs the word for pages as before; taking the tree itself off leaves its part idle.
+- Nobody can take a tree off a page by a change, under any word (`removePart` is closed with pages open too): one step back while it was the last change, or the tree itself taken off, which leaves its part idle.
+- `close-kinds` stops new changes only: a ticked link stays changeable, a list or a tree stays on its page, and the kind has to be open again to take one off.
+- Opened and not pressed in the real sign-in: a type made bookable with its first booking, and the times and links of a set that is there. Only the question of what is open is tested for them.
+- A billed price that follows a changed link has no test of its own: it needs a new world. Nearest: `lines-follow-item` (the item of a line on an issued bill is refused).
 - A name added with "Add another name" still asks which record it is for (`open-other-names-small`).
 - "Cost in the books, with everything under it" stays shut as a column: it is a figure of the books, and nobody decided it.
 - The form for a new type also offers lines with prices and a customer link; these stay shut, and a change that holds one is refused in words.
@@ -44,23 +50,23 @@ Branch `packet/OPEN-MORE-1` from `packet/BATCH-307`. Critical: rights; one migra
 | | |
 |---|---|
 | Names: form to use in search, choice and file; closed again | `staff-other-names` |
-| A link: ticked, changed, in the history; refused without the right | `staff-link-later` |
+| A link: ticked, changed, in the history; refused without the right, and to who reads the record and may not edit it | `staff-link-later` |
 | Changes: a hidden field, a closed record, no sign-in | `staff-list-of-changes` |
-| A tree: made, placed, no other part, moved, not into itself, total | `staff-record-tree` |
+| A tree: made, placed, no other part, nothing taken off or covered by hand (page and worker), moved, not into itself, total | `staff-record-tree`, unit `staff-review-kinds` |
 | Trips: from no type at all to one piece of work fitted in | `staff-trips-from-nothing`, `staff-trip-buttons` |
 | The lists in program and database, each exception alone | units `staff-review-kinds`, `staff-customize`, `stored-set-replay` |
 
 Each of the five: a colleague who may not change the application and a caller with no sign-in draft nothing.
 
 ## Controls (`test/evidence/OPEN-MORE-1.expected-red.json`)
-`om1-the-installer-can-close-what-is-open-from-the-start`, `om1-a-tree-opens-no-other-part`, `om1-trips-go-by-their-words`, `om1-a-button-in-one-order`.
-Three older ones quote text that moved and point at it again: `kinds-one-customer`, `kinds-closed-part`, `part-open-set-of-parts-alone`.
+`om1-the-installer-can-close-what-is-open-from-the-start`, `om1-a-tree-opens-no-other-part`, `om1-a-tree-takes-no-part-off`, `om1-trips-go-by-their-words`, `om1-a-button-in-one-order`.
+Four older ones quote text that moved and point at it again: `kinds-one-customer`, `kinds-closed-part`, `kinds-no-second-writer`, `part-open-set-of-parts-alone`.
 
 ## Gates
-Running at this commit; the next commit of this record says what ran and what it showed.
+The cure was made where the project's libraries are not installed. Run there, with the machine's own Node and a stand-in for `pg`: unit `staff-review-kinds` (20 of 20; red by its new control) and `expected-red-live-target`. 0512's `staff_member_opened` was stated and asked on a bare PostgreSQL 16, and its text is the one in `db/schema.snapshot.json`. Not run: every PostgreSQL suite, the type check and the lint with the pinned versions.
 
 ## For whoever joins
-- Migration 0512 (0516 or later at the join) states `staff_open_change_kinds` (0416) and `staff_member_opened` (0277) whole. Whoever states one later takes these lines along. Two controls of SIGNIN-KINDS-1 name this file.
+- Migration 0512 (0516 or later at the join) states `staff_open_change_kinds` (0416) and `staff_member_opened` (0277) whole. Whoever states one later takes these lines along. Three controls of SIGNIN-KINDS-1 name this file.
 - `readyFormMember` and the closed parts kept every row.
 - Suites 885 and 910 are provisional for the five new files.
 - One line in `staff-kind-fields.json` (`one` of a record type) is a red of BATCH-307 alone.
