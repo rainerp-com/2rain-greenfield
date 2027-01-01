@@ -916,6 +916,7 @@ const PINNED_UNCLASSIFIED = [
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
   'pas1-word-lapses-questions', // the same (0508), in program_asks_off
+  'payment-line-clock-running', // 0540 inserts the check in the live open_item_settle function. No later migration restates it.
   'ps1-failed-runs-hide-no-decision', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-answer-is-taken', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-clock-is-set', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
