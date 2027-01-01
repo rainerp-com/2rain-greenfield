@@ -1032,6 +1032,88 @@
         ]
       },
       {
+        "id": "what-comes-next",
+        "kind": "parts",
+        "name": "What comes next on each page",
+        "about": "The page of a record marks its next step: goods are taken and then billed on Sales orders, and what is open of Supplier bills and Customer invoices is paid: “Pay” and “Take payment” stand over the ticked rows of their lists, and on the page of one they begin with that one. Nothing is marked where only closing or making void is left. After “Bill lines” you stand on the invoice. It gives nobody a right, and every press is read and confirmed as before.",
+        "needs": [
+          "purchase-orders",
+          "sales-orders",
+          "supplier-bills",
+          "supplier-payments",
+          "customer-payments"
+        ],
+        "parts": [
+          {
+            "form": "tickedButton",
+            "on": {
+              "step": "supplier-bills"
+            },
+            "label": "Pay",
+            "does": "settle",
+            "with": {
+              "step": "supplier-payments"
+            }
+          },
+          {
+            "form": "tickedButton",
+            "on": {
+              "step": "sales-orders",
+              "second": true
+            },
+            "label": "Take payment",
+            "does": "settle",
+            "with": {
+              "step": "customer-payments"
+            }
+          },
+          {
+            "form": "nextSteps",
+            "on": {
+              "step": "purchase-orders"
+            },
+            "stages": {
+              "Draft": ["Open"],
+              "Open": ["Make the arrival"]
+            }
+          },
+          {
+            "form": "nextSteps",
+            "on": {
+              "step": "sales-orders"
+            },
+            "stages": {
+              "Draft": ["Open"],
+              "Open": ["Take order lines from stock", "Bill lines"]
+            },
+            "goesTo": ["Take order lines from stock", "Bill lines"]
+          },
+          {
+            "form": "nextSteps",
+            "on": {
+              "step": "supplier-bills"
+            },
+            "stages": {
+              "Draft": ["Issue"],
+              "Open": ["Pay"],
+              "Partially settled": ["Pay"]
+            }
+          },
+          {
+            "form": "nextSteps",
+            "on": {
+              "step": "sales-orders",
+              "second": true
+            },
+            "stages": {
+              "Draft": ["Issue"],
+              "Open": ["Take payment"],
+              "Partially settled": ["Take payment"]
+            }
+          }
+        ]
+      },
+      {
         "id": "supplier-papers",
         "kind": "parts",
         "named": true,

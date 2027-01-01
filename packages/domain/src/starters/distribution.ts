@@ -106,6 +106,8 @@ export const DISTRIBUTION_STARTER = {
         again: 'Return taken back',
       },
       bill: { step: 'supplier-bills', name: 'Supplier bills' },
+      pay: { step: 'supplier-payments' },
+      take: { step: 'customer-payments' },
       sell: {
         step: 'sales-orders',
         name: 'Sales orders',

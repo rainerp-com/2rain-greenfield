@@ -22,7 +22,7 @@ import {
 import type {
   MadeByPressGateway,
   MadeRecord,
-} from '../../../packages/postgres-provider/src/made-by-press.js';
+} from '../../../packages/runtime/src/made-by-press.js';
 import type { PressToldGateway } from './press-told.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import {

@@ -918,7 +918,7 @@ import {
   type ChangedSince,
   type PressToldGateway,
 } from './press-told.js';
-import type { MadeByPressGateway } from '../../../packages/postgres-provider/src/made-by-press.js';
+import type { MadeByPressGateway } from '../../../packages/runtime/src/made-by-press.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,

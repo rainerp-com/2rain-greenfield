@@ -61,6 +61,8 @@ export const REPAIR_SHOP: StarterDefinition = {
         again: 'Parts taken again',
       },
       bill: { step: 'supplier-bills', name: 'Parts bills' },
+      pay: { step: 'supplier-payments' },
+      take: { step: 'customer-payments' },
       sell: {
         step: 'sales-orders',
         name: 'Repairs',

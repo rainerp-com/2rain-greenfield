@@ -12,15 +12,9 @@ import { madeTypeOf } from '../../canonical-model/src/made-type.js';
 import {
   trustedContextForRequestRuntimeView,
   type ImmutableJsonValue,
-  type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import type { MadeByPressGateway } from '../../runtime/src/made-by-press.js';
 import { withTrustedRequestRead } from './request-context.js';
-
-export interface MadeRecord {
-  readonly entityId: string;
-  readonly recordId: string;
-}
-export type MadeByPressGateway = ReturnType<typeof madeByPressRead>;
 
 /** The IDs a press named itself: one for each record it made. */
 const named = (
@@ -35,13 +29,8 @@ const named = (
 };
 
 export const madeByPressRead =
-  (pool: Pool) =>
-  async (
-    view: RequestRuntimeView,
-    operationId: string,
-    requestKey: string,
-    result: ImmutableJsonValue | null | undefined,
-  ): Promise<readonly MadeRecord[]> => {
+  (pool: Pool): MadeByPressGateway =>
+  async (view, operationId, requestKey, result) => {
     const { documentGenerations = [] } = view.projections.surface.payload as {
       readonly documentGenerations?: readonly Pick<
         DocumentGenerationDeclaration,

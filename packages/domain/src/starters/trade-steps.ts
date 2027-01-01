@@ -23,6 +23,9 @@ export interface TradeNames {
     readonly again: string;
   };
   readonly bill: { readonly step: string; readonly name: string };
+  /** The steps that make the payments of bills, and of invoices. */
+  readonly pay: { readonly step: string };
+  readonly take: { readonly step: string };
   readonly sell: {
     readonly step: string;
     readonly name: string;
@@ -45,10 +48,21 @@ const CHANGE = 'Change';
 /** The other stages those documents are made with. */
 const NOT_TAKEN = ['Draft', 'Closed', 'Cancelled'];
 const OWED = ['Name', 'Number', 'Document date', 'Total', 'Balance', 'Status'];
+/** What a company calls it; each can be reworded. */
+const PAY = 'Pay';
+const TAKE = 'Take payment';
+const BILL_LINES = 'Bill lines';
 const CREDIT_OF_ITS_LINES = 'northstar.openitem:credit.invoice_lines';
 const PRICE_DIFFERENCE = 'northstar.ledger:role.purchase_price_variance';
 
-export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
+export function tradeSteps({
+  buy,
+  receive,
+  bill,
+  pay,
+  take,
+  sell,
+}: TradeNames) {
   const orders = { step: sell.step } as const;
   const orderLines = { step: sell.step, lines: true } as const;
   const invoices = { step: sell.step, second: true } as const;
@@ -489,6 +503,59 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
         ),
         card(bills, 'Unpaid', bill.name, OPEN, OWED),
         card(bills, 'Paid in part', bill.name, 'Partially settled', OWED),
+      ],
+    },
+    {
+      id: 'what-comes-next',
+      kind: 'parts',
+      name: 'What comes next on each page',
+      about: `The page of a record marks its next step: goods are taken and then billed on ${sell.name}, and what is open of ${bill.name} and ${sell.invoices} is paid: “${PAY}” and “${TAKE}” stand over the ticked rows of their lists, and on the page of one they begin with that one. Nothing is marked where only closing or making void is left. After “${BILL_LINES}” you stand on the invoice. It gives nobody a right, and every press is read and confirmed as before.`,
+      needs: [buy.step, sell.step, bill.step, pay.step, take.step],
+      parts: [
+        {
+          form: 'tickedButton',
+          on: bills,
+          label: PAY,
+          does: 'settle',
+          with: { step: pay.step },
+        },
+        {
+          form: 'tickedButton',
+          on: invoices,
+          label: TAKE,
+          does: 'settle',
+          with: { step: take.step },
+        },
+        {
+          form: 'nextSteps',
+          on: purchases,
+          // “Make the arrival” is there where the bill comes first.
+          stages: { Draft: [OPEN], [OPEN]: ['Make the arrival'] },
+        },
+        {
+          form: 'nextSteps',
+          on: orders,
+          stages: {
+            Draft: [OPEN],
+            [OPEN]: ['Take order lines from stock', BILL_LINES],
+          },
+          goesTo: ['Take order lines from stock', BILL_LINES],
+        },
+        ...[
+          { on: bills, label: PAY },
+          { on: invoices, label: TAKE },
+        ].map(
+          ({ on, label }) =>
+            ({
+              form: 'nextSteps',
+              on,
+              stages: {
+                Draft: ['Issue'],
+                [OPEN]: [label],
+                'Partially settled': [label],
+              },
+            }) as const,
+        ),
       ],
     },
   ] as const;

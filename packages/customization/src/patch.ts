@@ -1446,10 +1446,26 @@ const ListButtonMember = PopupRevisionSchema.extend({
   kind: z.literal('addPopupActionRevision'),
   target: z.discriminatedUnion('kind', [TickedRowsTarget, EngineActionTarget]),
 });
+/** NEXT-STEP-1: what comes next on a page that has no look of its own yet, so a
+ * ready-made set says it of its own record types. Colours, sizes and rules are
+ * read by themselves. */
+const NextStepMember = PresentationRevisionPatchSchema.omit({
+  labels: true,
+  menus: true,
+  states: true,
+}).extend({
+  predecessor: z.null(),
+  status: z.literal('active'),
+  toneRules: z.array(z.never()).max(0),
+  sizing: z.array(z.never()).max(0),
+  density: z.null(),
+  viewDensity: z.array(z.never()).max(0),
+});
 const ChangeSetMemberSchema = z.discriminatedUnion('kind', [
   ...ChangeMemberSchema.options,
   SignedMoveMember,
   ListButtonMember,
+  NextStepMember,
 ]);
 const changeSet = z
   .strictObject({
