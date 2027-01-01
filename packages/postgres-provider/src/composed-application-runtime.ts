@@ -14,6 +14,7 @@ import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
+import { formAsksRead, type FormAsksRead } from './form-asks-read.js';
 import { appUncheckedRead } from './program-app-did.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
@@ -530,6 +531,8 @@ export interface ComposedApplicationRuntime {
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
   readonly appUnchecked: ReturnType<typeof appUncheckedRead>;
+  /** STAR-1: what the save of a form asks, by the contract of the act. */
+  readonly formAsks: FormAsksRead;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
@@ -1085,6 +1088,7 @@ export async function createComposedApplicationRuntime(
       ),
       recordOrdered: recordOrderedRead(queryGateway),
       appUnchecked: appUncheckedRead(runtimePool),
+      formAsks: formAsksRead(runtimePool),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       lineStockPosition: lineStockPositionRead(

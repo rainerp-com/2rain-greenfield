@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { FORM_MUSTS_CLIENT_SCRIPT } from './form-musts-client.js';
 import { NEW_BESIDE_CLIENT_SCRIPT } from './new-beside-client.js';
 import { SCAN_CLIENT_SCRIPT } from './scan-client.js';
 
@@ -1923,7 +1924,7 @@ const smallerPhoto = async (file, large, drawings) => {
     for (const field of bad) {
       const control = controlOf(field);
       const label = labelOf(field);
-      const message = control.validity.valueMissing ? 'Enter a value for ' + label + '.' : 'Check ' + label + '. ' + control.validationMessage;
+      const message = control.validity.customError ? control.validationMessage : control.validity.valueMissing ? 'Enter a value for ' + label + '.' : 'Check ' + label + '. ' + control.validationMessage;
       field.querySelector('[data-field-error]')?.remove();
       document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]')?.closest('li')?.remove();
       const error = document.createElement('p');
@@ -2680,6 +2681,7 @@ const smallerPhoto = async (file, large, drawings) => {
   const form = document.querySelector('form[data-step-go-on]');
   if (form) setTimeout(() => form.requestSubmit(), 400);
 })();` +
+  FORM_MUSTS_CLIENT_SCRIPT +
   NEW_BESIDE_CLIENT_SCRIPT +
   SCAN_CLIENT_SCRIPT;
 
