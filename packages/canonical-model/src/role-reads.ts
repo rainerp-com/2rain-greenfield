@@ -557,13 +557,42 @@ export function hiddenWith(
       ).map(({ fieldId, from }) => ({ fieldId, text: JSON.stringify(from) })),
     ),
   ];
+  let inputs: ReturnType<typeof quotedInputs> | undefined;
+  // Keep the previous declaration and insertion order, including cycles.
   for (let before = -1; before !== hidden.size;) {
     before = hidden.size;
-    for (const { fieldId, text } of made)
-      if ([...hidden].some((id) => text.includes(`"${id}"`)))
-        hidden.add(fieldId);
+    // A few direct checks take less work than splitting every expression.
+    if (before <= 8) {
+      for (const { fieldId, text } of made)
+        if ([...hidden].some((id) => text.includes(`"${id}"`)))
+          hidden.add(fieldId);
+      continue;
+    }
+    inputs ??= quotedInputs(made, hidden);
+    for (const { fieldId, names } of inputs)
+      if (names.some((id) => hidden.has(id))) hidden.add(fieldId);
   }
   return hidden;
+}
+
+/** An app may have thousands of waiting fields. Index the quoted names
+ * in each expression once. A literal match in the serialized text
+ * includes keys and exact strings. Do not unescape labels or match parts
+ * of longer names. A name containing a quote can span several pieces. */
+function quotedInputs(
+  made: readonly { readonly fieldId: string; readonly text: string }[],
+  hidden: ReadonlySet<string>,
+) {
+  const possible = new Set([...hidden, ...made.map(({ fieldId }) => fieldId)]);
+  const quoted = [...possible].filter((id) => id.includes('"'));
+  return made.map(({ fieldId, text }) => {
+    const names = text
+      .split('"')
+      .slice(1, -1)
+      .filter((id) => possible.has(id));
+    for (const id of quoted) if (text.includes(`"${id}"`)) names.push(id);
+    return { fieldId, names };
+  });
 }
 
 export function roleReadsOf(
