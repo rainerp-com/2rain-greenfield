@@ -1,0 +1,127 @@
+diff --git a/packages/postgres-provider/src/part-ask.ts b/packages/postgres-provider/src/part-ask.ts
+index 666db4b15..03110bb11 100644
+--- a/packages/postgres-provider/src/part-ask.ts
++++ b/packages/postgres-provider/src/part-ask.ts
+@@ -95,9 +95,9 @@ async function require(
+ const saidBy = (press: PartPress): Ask[] =>
+   press.answered || press.companies === undefined
+     ? []
+-    : [{ acts: press.acts, companies: press.companies }];
++    : [{ acts: press.acts, companies: press.companies, by: press.because }];
+ const actsAround = (press: PartPress): readonly string[] =>
+-  pressesAround(press).flatMap(({ acts }) => acts);
++  pressesAround(press).flatMap(({ acts, because }) => [...acts, ...because]);
+ 
+ /** Behind the fence: the press that writes, and those it stands inside of. */
+ export async function askPressOfParts(client: PoolClient): Promise<void> {
+@@ -212,7 +212,13 @@ export async function settleParts(
+     ...[...presses].flatMap((press) =>
+       press.answered
+         ? []
+-        : [{ acts: press.acts, companies: press.companies ?? null }],
++        : [
++            {
++              acts: press.acts,
++              companies: press.companies ?? null,
++              by: press.because,
++            },
++          ],
+     ),
+     ...[...ledger.further.values()].map(askOf),
+   ];
+diff --git a/packages/runtime/src/part-press.ts b/packages/runtime/src/part-press.ts
+index e1e8440c5..84bdd2dbc 100644
+--- a/packages/runtime/src/part-press.ts
++++ b/packages/runtime/src/part-press.ts
+@@ -27,6 +27,8 @@ export interface PartPress {
+    * live: it does nothing now, so nothing is asked. */
+   answered: boolean;
+   readonly outer: PartPress | undefined;
++  /** The acts of the press that it follows by itself, in the same yes. */
++  readonly because: readonly string[];
+ }
+ 
+ /** What one transaction did besides the press that opened it. */
+@@ -45,6 +47,12 @@ export interface PartFurther {
+ 
+ const underWay = new AsyncLocalStorage<PartPress>();
+ const transaction = new AsyncLocalStorage<PartLedger>();
++const following = new AsyncLocalStorage<readonly string[]>();
++/** What follows by itself is pressed because of these acts, and by nobody. */
++export const becauseOf = <T>(
++  acts: readonly string[],
++  work: () => Promise<T>,
++): Promise<T> => following.run(acts, work);
+ /** A version that is not live is tried on records of its own: no company does it. */
+ const tryOut = new AsyncLocalStorage<true>();
+ export const tryingOut = <T>(work: () => Promise<T>): Promise<T> =>
+@@ -75,6 +83,7 @@ export async function duringAct<T>(
+     companies: press.companies?.length === 0 ? null : press.companies,
+     answered: false,
+     outer: underWay.getStore(),
++    because: following.getStore() ?? [],
+   };
+   const value = await underWay.run(now, work);
+   // It joined a transaction that is still open: that one asks before it commits.
+diff --git a/packages/runtime/src/semantic-operation-gateway.ts b/packages/runtime/src/semantic-operation-gateway.ts
+index d43a86289..8717c16ad 100644
+--- a/packages/runtime/src/semantic-operation-gateway.ts
++++ b/packages/runtime/src/semantic-operation-gateway.ts
+@@ -2,6 +2,7 @@ import type { GonePast } from '../../canonical-model/src/ready-before.js';
+ import { partsHaveWidth } from '../../canonical-model/src/engine-parts.js';
+ import { duringPress, inputWithPast } from './ready-before-press.js';
+ import {
++  becauseOf,
+   duringAct,
+   outsideAnyAct,
+   pressIsOf,
+@@ -6190,22 +6191,33 @@ export class SemanticOperationGateway {
+         const operation = readPinnedOperationCatalog(own).find(
+           (op) => op.operationId === deed.operationId,
+         );
+-        return this.#invokeOne(
+-          own,
+-          Object.freeze({
+-            ...deed,
+-            confirmationGrant:
+-              operation?.confirmation === 'humanRequired'
+-                ? this.mediation.issueOrdinaryGrant(
+-                    own,
+-                    deed.operationId,
+-                    deed.input,
+-                  )
+-                : null,
+-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+-          }),
+-          this.mediation.issueInvocation(own, invocation.channel, company),
+-          true,
++        const steps =
++          'linkedSteps' in definition.effect
++            ? (definition.effect.linkedSteps ?? [])
++            : [];
++        // PARTS-2: what this yes does, its steps on other records with it.
++        const did = [
++          ...actsOfOperation(definition),
++          ...steps.map(({ operationId }) => operationId),
++        ];
++        return becauseOf(did, () =>
++          this.#invokeOne(
++            own,
++            Object.freeze({
++              ...deed,
++              confirmationGrant:
++                operation?.confirmation === 'humanRequired'
++                  ? this.mediation.issueOrdinaryGrant(
++                      own,
++                      deed.operationId,
++                      deed.input,
++                    )
++                  : null,
++              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
++            }),
++            this.mediation.issueInvocation(own, invocation.channel, company),
++            true,
++          ),
+         );
+       },
+       may: async (own, operationId, company) =>
