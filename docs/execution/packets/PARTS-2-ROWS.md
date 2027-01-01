@@ -12,7 +12,7 @@ CI tier: pull request
 Base cdc865f746. Critical: rights, companies apart, a migration. **RULE ZERO. Which blocks make this, and can a company build the same without us?** No block, page or type is added; it is the memory that every block's question is answered from. No code names a part, box, type or trade but the two switches of 0306. Proved on made-up types and parts ("Kite", "Kite loan").
 
 ## For the brothers (the signatures of 535edcb940; none changed since)
-Migration `0527_part_rows.sql` (the stream has no gaps, so 0503 cannot stand here; the join numbers it) and `packages/postgres-provider/src/part-rows.ts`.
+Migration `0528_part_rows.sql` (the stream has no gaps, so 0503 cannot stand here; the join numbers it) and `packages/postgres-provider/src/part-rows.ts`.
 - `partsOf(client, things)`: acts, reads, pages, boxes, conditions in one list, one statement. What is not in the answer is of no part with a width.
 - `readPartStates(client, companies, parts, thing?)`: `.of(company, part)` gives `state`, `seen`, `chosen`; a gap in the answer throws. `.seen` is one text to compare behind the fence.
 - `item_followed(company, items, day)`, `thingAnswers(...)`: one row for each item. `answer` NULL: no row was ever written; `carried` false as well: the field answers. `carried` is the mark in `part_carried`, which FOLLOWED writes with the rows of 0244.

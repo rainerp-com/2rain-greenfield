@@ -202,7 +202,37 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         /CAD 300\.00 was released but is still booked as held\.[\s\S]*Void the hold/u,
       );
       assert.doesNotMatch(between, /still held for this record/u);
+      const otherRefund = await b.draftUse(REFUND, other, '0.01');
+      const elsewhere = await b.copiesElsewhere([
+        { type: HOLD, id: held.id },
+        {
+          type: HOLD_LINE,
+          id: line!.id,
+          released: { from: receipt.id, to: theirs.id },
+        },
+      ]);
+      await elsewhere(async () => {
+        // Here this hold is still open. Only the other company's archived
+        // line connects it to a receipt with the second customer's ID.
+        await assert.doesNotReject(
+          async () =>
+            assert.ok((await b.review(REFUND, otherRefund, theirs.id)).grant),
+          'an archived line from another company blocked a review',
+        );
+        assert.equal(await b.agree(), 30000);
+      });
+      // A void identifies the company from a unique source. Restore the open
+      // copy afterwards to test the receipt here without changing that rule.
       await b.voidHold(held.id);
+      await elsewhere(async () => {
+        await assert.doesNotReject(
+          async () =>
+            assert.ok((await b.review(REFUND, unowed, receipt.id)).grant),
+          'an open hold from another company blocked a review',
+        );
+        assert.equal((await b.header(RECEIPT, receipt.id)).balance, '300');
+        assert.equal((await b.header(RECEIPT, theirs.id)).balance, '500');
+      });
       assert.equal(await b.agree(), 0);
       assert.equal(
         (await b.header(HOLD, held.id)).state,

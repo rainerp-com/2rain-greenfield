@@ -1573,10 +1573,28 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   const words = source('supplied-line-words');
   assert.deepEqual(
     words.match(/\.changes\b[^\n]*/gu),
-    ['.changes) c', '.changes) c', '.changes) c', '.changes) c'],
+    [
+      '.changes) made',
+      '.changes) c',
+      '.changes) c',
+      '.changes) c',
+      '.changes) c',
+    ],
     'the issue fence reads a change document’s values elsewhere',
   );
-  // SALES-TAX-T3A: the fourth asks which fields were blank before the change
+  // SUPPLIED-ISSUE-1: for old rows the company is compared inside the
+  // join only, never returned to the caller as an edited field value.
+  assert.match(
+    words,
+    /p\.company=coalesce\(\s+i\.policy_inputs#>>'\{legalEntityId,value\}',\s+\(SELECT made#>>'\{newState,value\}' FROM jsonb_array_elements\(d\.changes\) made\s+WHERE made->>'fieldId'='legalEntityId' LIMIT 1\),\s+CASE WHEN NOT p\.twice THEN p\.company END\)\)/u,
+    'the issue fence lost the company comparison or a shared ID borrowed a company',
+  );
+  assert.deepEqual(
+    words.match(/\$\{historyAt\('\$\d+'\)\}/gu),
+    ["${historyAt('$4')}", "${historyAt('$5')}", "${historyAt('$9')}"],
+    'each lookup of a supplied line has to match its company',
+  );
+  // SALES-TAX-T3A: the last asks which fields were blank before the change
   // (a tax code a person had to type). Names of fields too, never a value.
   assert.match(
     words,

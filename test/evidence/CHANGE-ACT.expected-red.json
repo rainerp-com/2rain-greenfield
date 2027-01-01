@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "change-act-old-yes-goes",
-      "file": "db/migrations/0542_asks_otherwise.sql",
+      "file": "db/migrations/0548_asks_otherwise.sql",
       "claim": "A yes that was given to an action as it was is never counted as given to an action that asks for something else: it is taken back with the change, for whoever approved never saw what is asked now.",
       "original": "       AND a.approval_kind='move' AND a.operation_id=ANY(asks); END IF;\n",
       "replacement": "       AND a.approval_kind='move' AND false AND a.operation_id=ANY(asks); END IF;\n",
@@ -38,7 +38,7 @@
     },
     {
       "name": "change-act-asking-closed",
-      "file": "db/migrations/0542_asks_otherwise.sql",
+      "file": "db/migrations/0548_asks_otherwise.sql",
       "claim": "In the real sign-in nobody changes what a live action asks for until that has a review of its own.",
       "original": "      ('extendLifecycle','$.**.mustFill'),\n",
       "replacement": "",

@@ -7,7 +7,7 @@ CI tier: pull request
 - An older program could leave a trial record inside the company. If somebody subsequently changed it, the record stays and the program reports it once per run.
 - No new login, permission, table, background schedule or choice opens for a user. This check is internal to the platform and works across record types.
 
-**Branch.** `packet/PUBLISH-CLEAN-1` includes `packet/BATCH-308` at `f9fe040764`. Critical paths include `release-verification-service.ts` and migration `0513_trial_places.sql`, numbered 0522 in batch 310. See `docs/design-notes/PUBLISH-CLEAN.md`.
+**Branch.** `packet/PUBLISH-CLEAN-1` includes `packet/BATCH-308` at `f9fe040764`. Critical paths include `release-verification-service.ts` and migration `0513_trial_places.sql`, numbered 0523 in batch 310. See `docs/design-notes/PUBLISH-CLEAN.md`.
 
 ## Decisions
 - `unfinishedChecks` reads change documents for releases that never went live. The first pass reads all relevant documents, later passes scan from five minutes before the last clean pass. Previous measurements over 251,250 documents were 114 ms and 3 ms respectively.

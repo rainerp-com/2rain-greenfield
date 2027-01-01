@@ -5,7 +5,7 @@
     {
       "name": "words-plain-clock-keeps-record",
       "claim": "A record is not archived while somebody is clocked in on it.",
-      "file": "db/migrations/0525_clock_keeps_record.sql",
+      "file": "db/migrations/0526_clock_keeps_record.sql",
       "original": "  PERFORM north_star_internal.require_clocks_stopped(entity,record_company,ARRAY[record]);\n",
       "replacement": "",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "words-clock-company",
       "claim": "A clock cannot block a different company that uses the same ID.",
-      "file": "db/migrations/0525_clock_keeps_record.sql",
+      "file": "db/migrations/0526_clock_keeps_record.sql",
       "original": "h.company_id IS NOT DISTINCT FROM owner_id AND h.record_id=ANY(records)",
       "replacement": "h.record_id=ANY(records)",
       "test": {
@@ -62,7 +62,7 @@
     {
       "name": "words-clock-on-withdrawn-line",
       "claim": "A line taken off a draft stays while its own clock is open.",
-      "file": "db/migrations/0525_clock_keeps_record.sql",
+      "file": "db/migrations/0526_clock_keeps_record.sql",
       "original": "line_type := kind.id;",
       "replacement": "line_type := '';",
       "test": {

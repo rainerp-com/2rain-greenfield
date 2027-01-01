@@ -47,9 +47,9 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { billingPlansIn } from './billing-quote.js';
 import { storageOf } from './charge-so-far.js';
-import { letGoLines } from './let-go.js';
 import { withTrustedRequestRead } from './request-context.js';
-import { invoiceTypesOf } from './docgen-open-drafts.js';
+import { invoiceTypesOf, suppliedBills } from './docgen-open-drafts.js';
+import { asTrustedRuntimeLogin } from './module-runtime-interpreter.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -94,6 +94,7 @@ interface Funding {
   readonly amountFieldId: string;
 }
 export interface HeldWorthPlan {
+  readonly billTypes: ReturnType<typeof invoiceTypesOf>;
   readonly heldForEntityId: string;
   readonly linkRelationId: string;
   readonly unknown: Unknown | null;
@@ -103,6 +104,7 @@ export interface HeldWorthPlan {
   /** The hold types of this record type, each with its "Held for". */
   readonly holds: readonly {
     readonly funding: Funding;
+    readonly paymentEntityId: string;
     readonly entityId: string;
     readonly relationId: string;
     readonly totalFieldId: string;
@@ -115,10 +117,6 @@ export interface HeldWorthPlan {
     readonly funding: Funding;
     readonly paymentEntityId: string;
     readonly billEntityId: string;
-    readonly billLines: {
-      readonly entityId: string;
-      readonly relationId: string;
-    };
   }[];
   /** What a person has to be able to read to be told the figures. */
   readonly reads: readonly string[];
@@ -139,8 +137,9 @@ export function heldWorthPlan(
   const surface = view.projections.surface.payload as {
     readonly documentGenerations?: unknown;
   };
+  const billTypes = invoiceTypesOf(operation, '');
   const invoices = new Map(
-    invoiceTypesOf(operation, '')
+    billTypes
       .filter(({ item }) => isCustomerInvoice(item))
       .map((issue) => [issue.item.entityId, issue]),
   );
@@ -214,6 +213,7 @@ export function heldWorthPlan(
       ? [
           {
             funding: binding.apply.application,
+            paymentEntityId: binding.apply.source.entityId,
             entityId: item.entityId,
             relationId,
             totalFieldId: item.totalFieldId,
@@ -252,12 +252,12 @@ export function heldWorthPlan(
             funding: binding.application,
             paymentEntityId: binding.source.entityId,
             billEntityId: binding.target.entityId,
-            billLines: binding.target.lines!,
           },
         ]
       : [];
   });
   return {
+    billTypes,
     heldForEntityId,
     linkRelationId,
     unknown: open ? 'open' : !priced.length ? 'noAmount' : taxed ? 'tax' : null,
@@ -290,6 +290,8 @@ const text = (value: bigint) => moneyText(trimmedText(value, SCALE));
 export interface HeldWorthAsk {
   readonly tenantId: string;
   readonly environmentId: string;
+  readonly company: string;
+  readonly entityId: string;
   readonly holdId: string;
   readonly currency: string;
   readonly amount: string;
@@ -366,16 +368,18 @@ export async function heldWorth(
     return identifier(name);
   };
   const at = [ask.tenantId, ask.environmentId];
-  const hold = entityOf(
-    plan.linkRelationId
-      .replace(':relation.', ':entity.')
-      .replace(/_held_for$/u, ''),
-  );
+  const companyOf = (entity: Entity) => {
+    if (!entity.legalEntity) throw new Error('The record needs a company.');
+    return identifier(entity.legalEntity.column);
+  };
+  const hold = entityOf(ask.entityId);
+  if (plan.linkRelationId !== heldForRelationId(hold.entityId))
+    throw new Error('The hold has a different type.');
   const target = (
     await client.query<{ id: string | null }>(
       `SELECT ${column(hold, plan.linkRelationId)}::text AS id FROM ${fulfillmentTable(hold)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-      [...at, ask.holdId],
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${companyOf(hold)}=$4`,
+      [...at, ask.holdId, ask.company],
     )
   ).rows[0]?.id;
   if (!target) return null;
@@ -405,13 +409,19 @@ export async function heldWorth(
       currency: string | null;
     }>(
       `SELECT l.record_id::text AS id, l.${column(line, one.amountFieldId)}::text AS amount,
-              ${'code' in one.currency ? '$4::text' : `h.${column(source, one.currency.fieldId)}::text`} AS currency
+              ${'code' in one.currency ? '$5::text' : `h.${column(source, one.currency.fieldId)}::text`} AS currency
          FROM ${fulfillmentTable(source)} h
          JOIN ${fulfillmentTable(line)} l
            ON (l.tenant_id,l.environment_id,l.${column(line, one.lineRelationId)})=(h.tenant_id,h.environment_id,h.record_id)
         WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${one.linkRelationId ? column(source, one.linkRelationId) : 'record_id'}=$3
+          AND h.${companyOf(source)}=$4 AND l.${companyOf(line)}=$4
           AND h.archived_at IS NULL AND l.archived_at IS NULL`,
-      [...at, target, ...('code' in one.currency ? [one.currency.code] : [])],
+      [
+        ...at,
+        target,
+        ask.company,
+        ...('code' in one.currency ? [one.currency.code] : []),
+      ],
     );
     for (const row of rows) {
       if (row.amount === null || row.amount === '')
@@ -423,31 +433,89 @@ export async function heldWorth(
     }
   }
   if (!lines.length) return notCompared('noAmount');
-  // What of them stands on issued invoices, kept lines of voided ones too.
-  const { rows: billed } = await client.query<{ source: string; id: string }>(
-    `SELECT DISTINCT l.id::text AS source, v.line_id::text AS id FROM unnest($1::text[],$2::uuid[]) l(entity,id)
-      CROSS JOIN LATERAL north_star_internal.open_item_line_invoiced(l.entity,l.id) v WHERE v.issued`,
-    [lines.map((one) => one.entityId), lines.map((one) => one.id)],
+  // Identify each priced source by type as well as ID. A supply row names
+  // the company, bill and line, but older supplies do not name a bill type.
+  const { rows: billed } = await asTrustedRuntimeLogin(client, () =>
+    client.query<{ entity: string; source: string; id: string; bill: string }>(
+      `WITH claimed AS (
+          SELECT DISTINCT l.entity, l.id AS source, v.line_id, v.item_id
+            FROM unnest($1::text[],$2::uuid[]) l(entity,id)
+           CROSS JOIN LATERAL platform.open_item_supplied_by_source(l.entity,l.id) v
+           WHERE v.issued
+        )
+        SELECT c.entity,c.source::text,c.line_id::text AS id,c.item_id::text AS bill
+          FROM claimed c
+          JOIN platform.open_item_supplied_state(ARRAY(SELECT line_id FROM claimed)) s
+            USING(line_id,item_id)
+         WHERE s.legal_entity_id=$3 AND s.issued AND NOT s.released`,
+      [
+        lines.map((one) => one.entityId),
+        lines.map((one) => one.id),
+        ask.company,
+      ],
+    ),
   );
-  // Work that a void left as not to be billed is worth nothing here.
-  const waived = await letGoLines(
+  const supplied = await suppliedBills(
     client,
+    storage,
+    plan.billTypes,
+    ask.company,
     billed.map((row) => row.id),
   );
+  const documents = new Map<string, Set<string>>();
+  const billLines: string[] = [];
+  const billTypes: string[] = [];
+  for (const { id, bill } of billed) {
+    const actual = supplied.get(id);
+    if (!actual || actual.itemId !== bill) {
+      const problem =
+        'A bill for this work cannot be identified. Check the bill before holding money for it. Nothing was held.';
+      return {
+        refused: { text: problem, plain: problem, about: [] },
+        said: { text: '', plain: '', about: [] },
+        above: null,
+      };
+    }
+    if (!isCustomerInvoice(actual.binding.item)) continue;
+    const type = actual.binding.item.entityId;
+    const ids = documents.get(type) ?? new Set<string>();
+    ids.add(bill);
+    documents.set(type, ids);
+    billLines.push(id);
+    billTypes.push(type);
+  }
+  // The share belongs to the unique supply line. Its bill alone, of the
+  // exact type in this company, decides if that amount was left unbilled.
+  const waived = new Map<string, string | null>();
+  if (billLines.length) {
+    const { rows } = await asTrustedRuntimeLogin(client, () =>
+      client.query<{ id: string; share: string | null }>(
+        `SELECT DISTINCT s.line_id::text AS id,s.share_minor::text AS share
+           FROM unnest($1::uuid[],$2::text[]) b(id,entity)
+           JOIN north_star_internal.open_item_lines_let_go($1::uuid[]) s ON s.line_id=b.id
+          CROSS JOIN LATERAL platform.open_item_voids_of(b.entity,ARRAY[$3::uuid],ARRAY[s.item_id]) v
+          WHERE NOT v.bill_again AND v.undone_on IS NULL`,
+        [billLines, billTypes, ask.company],
+      ),
+    );
+    for (const { id, share } of rows) waived.set(id, share);
+  }
   let letGo = 0n;
-  for (const { source, id } of billed) {
+  for (const { entity, source, id } of billed) {
     const share = waived.get(id);
-    if (share)
+    if (share !== undefined)
       letGo +=
-        share.shareMinor === null
-          ? lines.find((one) => one.id === source)!.amount
-          : share.shareMinor * 10n ** BigInt(SCALE - 2);
+        share === null
+          ? lines.find((one) => one.entityId === entity && one.id === source)!
+              .amount
+          : BigInt(share) * 10n ** BigInt(SCALE - 2);
   }
   worth -= letGo;
   /** Of each payment that was once held for this record: what of it stands on
    * bills of its work now, and never more than was held of it. */
   const usedOnBills = async (): Promise<bigint> => {
-    const once = new Map<string, bigint>();
+    if (!documents.size) return 0n;
+    const once = new Map<string, Map<string, bigint>>();
     for (const one of plan.holds) {
       const entity = entityOf(one.entityId);
       const funding = entityOf(one.funding.entityId);
@@ -457,42 +525,57 @@ export async function heldWorth(
           CROSS JOIN LATERAL (SELECT a.${column(funding, one.funding.sourceRelationId)}::text AS payment
               FROM ${fulfillmentTable(funding)} a
              WHERE (a.tenant_id,a.environment_id,a.${column(funding, one.funding.targetRelationId)})=(h.tenant_id,h.environment_id,h.record_id)
+               AND a.${companyOf(funding)}=$7
              LIMIT 1) p
           WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${column(entity, one.relationId)}=$3 AND h.archived_at IS NULL
             AND h.${column(entity, one.stateFieldId)}::text <> ALL($4::text[]) AND h.${column(entity, one.currencyFieldId)}::text=$5
-            AND h.record_id<>$6
+            AND h.record_id IS DISTINCT FROM $6::uuid AND h.${companyOf(entity)}=$7
           GROUP BY 1`,
-        [...at, target, [...one.live], ask.currency, ask.holdId],
+        [
+          ...at,
+          target,
+          [...one.live],
+          ask.currency,
+          one.entityId === ask.entityId ? ask.holdId : null,
+          ask.company,
+        ],
       );
+      const previous =
+        once.get(one.paymentEntityId) ?? new Map<string, bigint>();
       for (const { payment, total } of rows)
-        once.set(payment, (once.get(payment) ?? 0n) + units(total));
+        previous.set(payment, (previous.get(payment) ?? 0n) + units(total));
+      if (previous.size) once.set(one.paymentEntityId, previous);
     }
     if (!once.size) return 0n;
-    if (!billed.length) return 0n;
-    const paid = new Map<string, bigint>();
+    const paid = new Map<string, Map<string, bigint>>();
     for (const one of plan.uses) {
+      const previous = once.get(one.paymentEntityId);
+      const invoices = documents.get(one.billEntityId);
+      if (!previous || !invoices) continue;
       const funding = entityOf(one.funding.entityId);
-      const line = entityOf(one.billLines.entityId);
       const { rows } = await client.query<{ payment: string; amount: string }>(
         `SELECT a.${column(funding, one.funding.sourceRelationId)}::text AS payment,
                 sum(a.${column(funding, one.funding.amountFieldId)})::text AS amount
            FROM ${fulfillmentTable(funding)} a
           WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.archived_at IS NULL
             AND a.${column(funding, one.funding.sourceRelationId)} = ANY($3::uuid[])
-            AND EXISTS (SELECT FROM ${fulfillmentTable(line)} b
-              WHERE (b.tenant_id,b.environment_id,b.${column(line, one.billLines.relationId)})
-                   =(a.tenant_id,a.environment_id,a.${column(funding, one.funding.targetRelationId)})
-                AND b.record_id = ANY($4::uuid[]))
+            AND a.${column(funding, one.funding.targetRelationId)} = ANY($4::uuid[])
+            AND a.${companyOf(funding)}=$5
           GROUP BY 1`,
-        [...at, [...once.keys()], billed.map((row) => row.id)],
+        [...at, [...previous.keys()], [...invoices], ask.company],
       );
+      const amounts =
+        paid.get(one.paymentEntityId) ?? new Map<string, bigint>();
       for (const { payment, amount } of rows)
-        paid.set(payment, (paid.get(payment) ?? 0n) + units(amount));
+        amounts.set(payment, (amounts.get(payment) ?? 0n) + units(amount));
+      paid.set(one.paymentEntityId, amounts);
     }
     let sum = 0n;
-    for (const [payment, amount] of paid) {
-      const most = once.get(payment)!;
-      sum += amount < most ? amount : most;
+    for (const [type, amounts] of paid) {
+      for (const [payment, amount] of amounts) {
+        const most = once.get(type)!.get(payment)!;
+        sum += amount < most ? amount : most;
+      }
     }
     return sum;
   };
@@ -503,8 +586,16 @@ export async function heldWorth(
       `SELECT ${column(entity, one.totalFieldId)}::text AS total FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2 AND ${column(entity, one.relationId)}=$3 AND archived_at IS NULL
           AND ${column(entity, one.stateFieldId)}::text = ANY($4::text[])
-          AND ${column(entity, one.currencyFieldId)}::text=$5 AND record_id<>$6`,
-      [...at, target, [...one.live], ask.currency, ask.holdId],
+          AND ${column(entity, one.currencyFieldId)}::text=$5 AND record_id IS DISTINCT FROM $6::uuid
+          AND ${companyOf(entity)}=$7`,
+      [
+        ...at,
+        target,
+        [...one.live],
+        ask.currency,
+        one.entityId === ask.entityId ? ask.holdId : null,
+        ask.company,
+      ],
     );
     for (const { total } of rows) held += units(total ?? '0');
   }

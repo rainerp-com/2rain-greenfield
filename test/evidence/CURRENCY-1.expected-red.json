@@ -419,6 +419,11 @@
         },
         {
           "file": "test/postgres/currency-settle.test.ts",
+          "name": "one payment on three bills is one entry, and one bill alone comes back",
+          "expected": "the deferred check counted a repeated line in place of a missing one"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
           "name": "income when paid counts what was paid in dollars by itself, and nothing at home twice",
           "expected": "strictly equal"
         }
@@ -827,7 +832,7 @@
     {
       "name": "currency-rule-worth-asks-the-step",
       "claim": "Only who may take the step reads what a posting rule would book.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": " OR NOT north_star_internal.ledger_may(doc.company, op->>'permissionId', rule->>'sourceTypeId')",
       "replacement": "",
       "test": {

@@ -1354,7 +1354,7 @@
     {
       "name": "door-2-past-the-number",
       "claim": "An app never makes more changes a day than the owner said.",
-      "file": "db/migrations/0529_part_press.sql",
+      "file": "db/migrations/0530_part_press.sql",
       "original": "  IF today > (north_star_internal.program_last_yes(c.connection_id)).a_day THEN",
       "replacement": "  IF false THEN",
       "test": {

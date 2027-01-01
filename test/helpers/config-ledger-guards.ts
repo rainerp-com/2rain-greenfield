@@ -136,7 +136,7 @@ const FIRST = (codes: string) =>
 /** bank_resolve is one function for all steps of the bank. */
 const OTHER_STEP = (codes: string) =>
   all('of another step at the bank: it names no such thing', codes);
-// 0525 changes the first receipt lookup inside the step = 'deposit'
+// 0526 changes the first receipt lookup inside the step = 'deposit'
 // branch of bank_resolve. Matching checks its own entries separately.
 const RECEIPT_ONLY = all(
   'only a deposit looks up its first receipt to read the currency of the expected total',

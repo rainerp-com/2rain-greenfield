@@ -91,6 +91,8 @@ const ASKED: Answers = {
 
 /** Keeps the name it had: why nothing is owed on it. */
 const HISTORY: Answers = {
+  'a number given at a return belongs to that return and the original line, not to the item being merged. Both papers keep their lines':
+    words('stock_back_numbers'),
   'earlier versions of an entry, whose head is asked': words(
     'time_entry_revisions',
   ),

@@ -5,7 +5,7 @@
     {
       "name": "rule-account-guess-between-two",
       "claim": "With two accounts of a kind and none named, neither a rule nor a paper takes one of them: an amount never lands where nobody chose.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "    IF cardinality(choices) = 1 THEN account := choices[1]; END IF; END IF;",
       "replacement": "    IF cardinality(choices) >= 1 THEN account := choices[1]; choices := choices[1:1]; END IF; END IF;",
       "test": {
@@ -33,7 +33,7 @@
     {
       "name": "rule-account-of-another-company",
       "claim": "The only account of a kind is looked for among the accounts of the record's own company: another company's never stands in for a missing one.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, kind) AND a.active",
       "replacement": "      WHERE (a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, kind) AND a.active\n        AND (a.company_id = company OR NOT EXISTS (SELECT FROM platform.ledger_accounts x\n          WHERE (x.tenant_id, x.environment_id, x.company_id, x.kind_role_id) = (t, e, company, kind) AND x.active))",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "rule-account-name-of-another-company",
       "claim": "An account that one company named for a kind is never used by another: each says its own.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "    WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) = (t, e, company, kind)\n",
       "replacement": "    WHERE (b.tenant_id, b.environment_id, b.role_id) = (t, e, kind)\n      AND (b.company_id = company OR NOT EXISTS (SELECT FROM platform.ledger_account_bindings x\n        WHERE (x.tenant_id, x.environment_id, x.company_id, x.role_id) = (t, e, company, kind)))\n",
       "test": {
@@ -84,7 +84,7 @@
     {
       "name": "rule-account-still-books",
       "claim": "A rule that stood in a design before this books nothing until somebody who may change it switches it on.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "  IF since IS NULL THEN RAISE EXCEPTION 'postingRule.still'; END IF;",
       "replacement": "  IF since IS NULL THEN RETURN; END IF;",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "rule-account-backwards",
       "claim": "A rule that was switched on later never books a record of an earlier day.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "  IF day < since THEN RAISE",
       "replacement": "  IF day < since AND false THEN RAISE",
       "test": {
@@ -153,7 +153,7 @@
     {
       "name": "rule-account-splits-a-debt",
       "claim": "An account that holds nothing itself is not named while another one of its kind still holds an amount or an unsettled paper.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "    IF FOUND THEN RETURN format('ledger.nameSplits:",
       "replacement": "    IF FOUND AND false THEN RETURN format('ledger.nameSplits:",
       "test": {
@@ -176,7 +176,7 @@
     {
       "name": "rule-account-takes-a-currency-away",
       "claim": "No account is named for a currency it does not take, which then found none.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "    IF NOT north_star_internal.currency_fits(a, home, c) THEN",
       "replacement": "    IF NOT north_star_internal.currency_fits(a, home, c) AND false THEN",
       "test": {
@@ -212,7 +212,7 @@
     {
       "name": "rule-account-preview-company",
       "claim": "The account and amount preview are of the company in which the press and its reader were checked.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "h.record_id = $3 AND h.legal_entity_id = $4 AND h.archived_at IS NULL",
       "replacement": "h.record_id = $3 AND h.archived_at IS NULL",
       "test": {
@@ -230,7 +230,7 @@
     {
       "name": "rule-account-step-company",
       "claim": "A posting or reverse step cannot use a record this transaction touched in another company.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "record_id=$3 AND h.legal_entity_id=$4 AND archived_at IS NULL",
       "replacement": "record_id=$3 AND archived_at IS NULL",
       "test": {
@@ -248,7 +248,7 @@
     {
       "name": "rule-account-guard-company",
       "claim": "An edit guard checks the held entry on this company’s record, even when another has its ID.",
-      "file": "db/migrations/0523_rule_account.sql",
+      "file": "db/migrations/0524_rule_account.sql",
       "original": "record_id=$3 AND h.legal_entity_id=$4 FOR SHARE",
       "replacement": "record_id=$3 FOR SHARE",
       "test": {

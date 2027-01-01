@@ -39,8 +39,8 @@ import {
   repeating,
   splits,
   wages,
+  bookkeeping,
 } from '../helpers/config-ledger.js';
-import { bookkeeping } from '../helpers/config-ledger-world.js';
 import {
   DESIGNS as READER,
   KINDS as READER_KINDS,

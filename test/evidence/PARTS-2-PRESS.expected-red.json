@@ -5,7 +5,7 @@
     {
       "name": "p2p-press-without-the-row",
       "claim": "An act whose function takes a lock of its own is not saved in the second of the ending (stock). The mutant asks and shares nothing.",
-      "file": "db/migrations/0529_part_press.sql",
+      "file": "db/migrations/0530_part_press.sql",
       "original": "  IF own THEN\n",
       "replacement": "  IF own AND false THEN\n",
       "test": { "files": ["test/postgres/part-press-stock.test.ts"] },
@@ -35,7 +35,7 @@
     {
       "name": "p2p-older-picture",
       "claim": "A transaction that looked before the ending does not save after it (money, stock). The mutant takes the row alone and does not change it.",
-      "file": "db/migrations/0527_part_rows.sql",
+      "file": "db/migrations/0528_part_rows.sql",
       "original": "    UPDATE platform.active_release_pointers p SET parts_change=p.parts_change+1\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL;",
       "replacement": "    PERFORM FROM platform.active_release_pointers p\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL FOR UPDATE;",
       "test": { "files": ["test/postgres/part-press.test.ts"] },
@@ -80,7 +80,7 @@
     {
       "name": "p2p-part-of-another-company",
       "claim": "A press in the company without the part is refused though another one has it (companies apart). The mutant takes any company of the person.",
-      "file": "db/migrations/0529_part_press.sql",
+      "file": "db/migrations/0530_part_press.sql",
       "original": "SELECT CASE WHEN companies IS NOT NULL THEN companies ELSE ARRAY(",
       "replacement": "SELECT CASE WHEN false THEN companies ELSE ARRAY(",
       "test": { "files": ["test/postgres/part-press-file.test.ts"] },
@@ -95,7 +95,7 @@
     {
       "name": "p2p-program-door",
       "claim": "The database itself refuses the act of a company's program after the ending (permission): its process is not believed. The mutant does not ask there.",
-      "file": "db/migrations/0529_part_press.sql",
+      "file": "db/migrations/0530_part_press.sql",
       "original": "  PERFORM north_star_internal.part_required(ARRAY[operation], ARRAY[c.company_id]);\n",
       "replacement": "",
       "test": { "files": ["test/postgres/part-press-program.test.ts"] },

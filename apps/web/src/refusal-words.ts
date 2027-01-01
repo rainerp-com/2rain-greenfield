@@ -294,7 +294,6 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItem:
       'alreadyNumbered appliedDiverged creditedImmutable emailImmutable freedImmutable grantImmutable isolationUnsupported numberImmutable numberUnbound policyUnverifiable receiptUnverified sendImmutable suppliedImmutable supplyDuplicate supplyUnbound taxUnbound voidImmutable',
     openItemAdopt: 'accountDiffers entryMissing figuresDiffer notWhole',
-    part: 'changeAltered invalid notByCompany notInTheSwitch notInTheWrite requiresReadCommitted thingUnknown thingsUnreadable',
     openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
     openItemPost:
       'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
@@ -313,7 +312,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
     standing: 'afterTheCount attribution onlyLists otherField otherRecord',
     standingYes:
-      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherDay otherFigure otherUnit otherWords',
+      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherFigure otherWords',
     stockAccounting: 'incomplete',
     readyBefore: 'boundaryUnnamed kept noPress noSuchCheck notPassable unasked',
     supplierCredit: 'postingRequired',
@@ -1666,6 +1665,22 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This part is ending here: nothing new begins. What is open can still be finished.',
   'part.busy':
     'Somebody is saving something right now, so nothing was changed. Press again in a moment.',
+  'part.changeAltered':
+    'The change no longer matches what was approved. Review it again before turning it on.',
+  'part.invalid':
+    'This choice does not fit the part. Open the part again and choose where to begin or end it.',
+  'part.notByCompany':
+    'This part applies to all companies together. Remove the company choices and review the change again.',
+  'part.notInTheSwitch':
+    'The part must change when the new version goes live. Open the approved version and turn it on there.',
+  'part.notInTheWrite':
+    'Save how the item is followed together with the item. Open the item and save it again.',
+  'part.requiresReadCommitted':
+    'The latest changes to this part could not be checked. Open the part again before saving.',
+  'part.thingUnknown':
+    'The item could not be found. Choose an item you can open in this company.',
+  'part.thingsUnreadable':
+    'Check whether each part is for everyone, one company or one item, then review the change again.',
   'part.companiesNotSaid':
     'All your companies have this part now. Say which of them keep it, and make the change again.',
   'part.companyHasNot':
@@ -1947,6 +1962,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Somebody else can approve too, so that person has to confirm this rule.',
   'erasing.unavailable':
     'This is not there any more, or you may not read it. Look again.',
+  'standingYes.otherUnit':
+    'These goods use a different unit from the one approved. Check the unit before you continue.',
+  'standingYes.otherDay':
+    'The date falls outside the approved period. Check the date and ask for a new approval if it is correct.',
   'standingYes.otherCompany':
     'This approval covers one company. Check that each record belongs to that company.',
   'standingYes.closed':

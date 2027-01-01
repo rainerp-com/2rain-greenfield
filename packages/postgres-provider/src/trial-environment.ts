@@ -2,7 +2,7 @@
  * PUBLISH-CLEAN-1 slice 2: the trial place of a company's environment. Before a
  * version goes live its trials run there: same database, tenant and tables, but
  * another environment, so nobody who works in the company's sees a trial record
- * (migration 0522, docs/design-notes/PUBLISH-CLEAN.md). Nothing is served from it.
+ * (migration 0523, docs/design-notes/PUBLISH-CLEAN.md). Nothing is served from it.
  * `admin` is the installer's login; no other may make one or look for one.
  */
 import { randomUUID } from 'node:crypto';

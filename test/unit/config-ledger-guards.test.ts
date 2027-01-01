@@ -21,8 +21,8 @@ import {
   repeating,
   splits,
   wages,
+  bookkeeping,
 } from '../helpers/config-ledger.js';
-import { bookkeeping } from '../helpers/config-ledger-world.js';
 import {
   gapsOf as gapsIn,
   reachFrom,
