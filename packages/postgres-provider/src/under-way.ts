@@ -71,7 +71,7 @@ const WORDS: Readonly<
   },
   asks: {
     now: (count, part) =>
-      `${many(count, 'request waits', 'requests wait')} for a yes${of(part, ' to ')}`,
+      `${many(count, 'request', 'requests')} for a yes${of(part, ' to ')} ${count === 1 ? 'waits, or has a yes that nobody used yet' : 'wait, or have a yes that nobody used yet'}`,
     end: (_, one) =>
       `and that asks for something else then. ${one ? 'It is' : 'They are'} taken back when this goes live, never counted as given; whoever asked reads on the record what changed, and asks again.`,
     until: '',

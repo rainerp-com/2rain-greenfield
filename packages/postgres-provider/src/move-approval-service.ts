@@ -111,6 +111,7 @@ import {
   approvalStepsReadable,
   type ApprovalLinkedStep,
 } from '../../runtime/src/approval-linked-step.js';
+import { missingBeforeYes } from './asked-before-yes.js';
 import { fieldLabel, linkLabel } from './page-labels.js';
 import {
   withTrustedRequestRead,
@@ -2006,6 +2007,15 @@ export class PostgresMoveApprovalService {
           moveInput,
           view.projections.surface.payload,
         );
+      const missing = await missingBeforeYes(
+        client,
+        storage,
+        { entityId: entity.entityId, recordId: input.recordId },
+        target.definition.effect as Parameters<typeof missingBeforeYes>[3],
+        input.arguments,
+      );
+      if (missing)
+        throw refuse('MODULE_OPERATION_PRECONDITION_REFUSED', missing);
       const image = await moveApprovalImage(
         client,
         storage,

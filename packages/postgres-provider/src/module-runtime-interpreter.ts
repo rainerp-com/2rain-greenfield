@@ -1,5 +1,9 @@
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
-import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
+import { relationLabels } from '../../customization/src/relation-labels.js';
+import {
+  type Asked,
+  mustBeGiven,
+} from '../../canonical-model/src/older-may-lack.js';
 import { asksTogether, pageSetRead } from './charge-page.js';
 import {
   engineFigurePlan,
@@ -15053,7 +15057,7 @@ async function askedWhenEdited(
   const { kind } = request.definition.effect;
   const back = kind === 'restoreRecordEffect';
   const asked = (entity.asksNew ?? []).filter((one) =>
-    back ? one.always : one.whenEdited,
+    back ? one.every : one.whenEdited,
   );
   if (!asked.length || (!back && kind !== 'updateRecordEffect')) return;
   const own = (request.input as { readonly patch?: unknown }).patch;
@@ -34360,6 +34364,15 @@ async function pinnedLogicBlockDefinition(
         String('fieldId' in shape ? shape.fieldId : shape.relationId),
         shape.label,
       );
+  // CHANGE-MUST: a link that is asked for is said by its name.
+  const marked = (parsed.relations ?? []).filter(
+    (one) => (one as Asked).olderMayLack !== undefined,
+  );
+  if (marked.length) {
+    const links = relationLabels(parsed);
+    for (const { relationId } of marked)
+      fieldLabels.set(relationId, links(relationId));
+  }
   const blocks = (parsed.logicBlocks ?? []).filter(
     (block) => block.uses?.length,
   );

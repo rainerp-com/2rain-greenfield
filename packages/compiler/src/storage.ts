@@ -629,8 +629,8 @@ export interface StorageAsked {
   physicalName: string;
   /** Asked of an older record too, when it is edited. */
   whenEdited?: true;
-  /** Every record has it, by the design: none comes back without it. */
-  always?: true;
+  /** Every record has it: one that comes out of the archive too. */
+  every?: true;
 }
 
 export interface StorageRelationTarget {
@@ -3869,8 +3869,8 @@ const asked = (
 ): StorageAsked => ({
   id,
   physicalName,
+  ...(olderMayLack === undefined && { every: true as const }),
   ...(olderMayLack === 'whenEdited' && { whenEdited: true as const }),
-  ...(olderMayLack === undefined && { always: true as const }),
 });
 /** CHANGE-MUST: the column of a field that a new record is asked for, where the
  * column itself allows nothing in it and reads as nothing. */

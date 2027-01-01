@@ -11,6 +11,7 @@ import {
 } from '@north-star/canonical-model';
 
 import { canonicalize } from '../../canonical-model/src/index.js';
+import { olderLinksProblem } from '../../canonical-model/src/older-links.js';
 import {
   answerOlder,
   carryOlder,
@@ -316,6 +317,9 @@ export function workOutLiveChange(
     };
   if (old) answerOlder(again, old, new Set(musts.map(({ id }) => id)));
 
+  const stuck = olderLinksProblem(again, relationLabels(again));
+  if (stuck) return { refused: stuck.message };
+
   // A later change wrote over all of it: it ends, and that one stands. But what
   // made no difference where it was made is not said to have ended.
   const nothing = same(again, live) ? madeNothing(asked, input) : null;
@@ -423,7 +427,9 @@ function madeNothing(asked: LiveChange, input: LiveChangeInput): string | null {
       : 'What this is about ended by another change since, so nothing changes by this.';
   // Both are made up to there, and not one change further.
   const made = madeUpTo(input);
-  if (!same(made(now, at + 1), made(next, at + 1))) return null;
+  const [today, then] = [made(now, at + 1), made(next, at + 1)];
+  // What an ending left behind can stop both: that says nothing of this one.
+  if (!today || !then || !same(today, then)) return null;
   // It made something, and all of it stays: a choice that a record can have.
   const never = next.with(
     at,

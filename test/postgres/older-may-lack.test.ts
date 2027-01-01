@@ -107,7 +107,9 @@ test(
       const gone = await a.add({ name: 'Gone' });
       const set = await changeOf(a, 'changeSet');
       await a.ship(
-        other(set, type({ required: true, olderRecords: 'newOnly' })),
+        other(set, type({ required: true, olderRecords: 'newOnly' }), {
+          member: 0,
+        }),
         'a must of new records',
       );
       refused(await a.tryAdd({ name: 'New' }), 'Tint');
@@ -140,7 +142,7 @@ test(
 
       // A full must: counted in the go-live, archived ones too.
       const full = await a.draft(
-        other(set, type({ required: true }), { old: 'newOnly' }),
+        other(set, type({ required: true }), { member: 0, old: 'every' }),
       );
       assert.match(full, /^[0-9a-f-]{36}$/u, full);
       await a.service.approve(full);
@@ -234,7 +236,7 @@ test(
         const { patchId } = activeChain.findLast(({ displayLabel }) =>
           String(displayLabel).includes(what),
         )!;
-        const full = await a.draft(other(patchId, instead, { old: 'newOnly' }));
+        const full = await a.draft(other(patchId, instead, { old: 'every' }));
         assert.match(full, /^[0-9a-f-]{36}$/u, full);
         await a.service.approve(full);
         return () =>

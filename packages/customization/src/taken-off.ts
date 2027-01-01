@@ -197,8 +197,12 @@ const STATED = Object.freeze({
   requireApproval: { holds: ['right', 'check'] },
   addLinkedStep: holds('check', 'stock', 'money'),
   saveWorkflow: { holds: ['check'] },
+  // A value that it fills in stays as it was last worked out, and can be booked.
   saveLogicBlock: {
-    holds: ['check'],
+    holds: ({ block }) =>
+      (block.uses ?? []).some(({ sets }) => sets.length)
+        ? ['check', 'money']
+        : ['check'],
     fills: ({ block }) =>
       (block.uses ?? []).flatMap(({ sets }) =>
         sets.map(({ fieldId }) => fieldId),

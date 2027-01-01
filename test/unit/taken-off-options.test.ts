@@ -262,6 +262,7 @@ test('every option of a kind that can hold nothing is placed, with the reason', 
     'extendLifecycle',
     'guardMove',
     'declareCostPlan',
+    'saveLogicBlock',
   ]);
   for (const kind of CUSTOMIZATION_PATCH_KINDS) {
     if (kind === 'changeSet') continue;

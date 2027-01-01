@@ -6,10 +6,9 @@
  * that no code names.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { COMPANY } from '../agent/agent-world.js';
+import { linkLaterPages, reasonOf } from '../helpers/link-later-world.js';
 import { entity, id, type Json } from '../helpers/record-follows-fixture.js';
 import { field, oneCompany, ZORBLE } from '../helpers/taken-back-world.js';
 
@@ -56,34 +55,22 @@ test('an older record is asked for its link, and is given it', () =>
       await a.edit(old, { name: 'x' }),
       /“Shelf” must be chosen now\. Choose it first/u,
     );
-    const { runtime } = a.world;
-    const operationId = 'northstar.app:operation.custom_zorble_set_shelf';
-    const input = {
-      recordId: old,
-      expectedRevision: (await a.read(old)).revision,
-      target: shelf,
-    } as never;
-    const done = await runtime.entry.run(
-      { headers: { cookie: 'northstar-demo-actor=manager' } },
-      (view) =>
-        runtime.operationGateway.invoke(
-          view,
-          {
-            schemaVersion: 'northstar.semantic-operation-request/v1',
-            operationId,
-            input,
-            idempotencyKey: randomUUID(),
-            confirmationGrant:
-              runtime.operationMediation.issueConfirmationGrant(
-                view,
-                operationId,
-                input,
-              ),
-          },
-          runtime.operationMediation.issueInvocation(view, 'UI', COMPANY),
+    // As on the page of the record: looked at, and said yes to.
+    const { runtime } = a;
+    const pages = linkLaterPages({
+      run: (actor, body) =>
+        runtime.entry.run(
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
+          body,
         ),
+      gateway: runtime.linkChanges,
+    });
+    assert.equal(
+      reasonOf(
+        await pages.change(pages.ask('custom_zorble', 'shelf', old, shelf)),
+      ),
+      'changed',
     );
-    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
     assert.equal(await a.edit(old, { name: 'y' }), 'saved');
     assert.match(
       await a.draft({ ...LATER, change: 'no' }),

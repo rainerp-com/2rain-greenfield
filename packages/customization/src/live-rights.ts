@@ -24,6 +24,8 @@ const OUTSIDE = [
   ['outsideViews', 'viewId'],
   ['outsidePages', 'pageId'],
   ['outsideForms', 'formId'],
+  ['documentEmails', 'entityId'],
+  ['documentCategories', 'categoryId'],
 ] as const;
 
 /** In words what somebody may do again, or null. */
@@ -86,6 +88,20 @@ export function opensRights(live: Design, next: Design): string | null {
       said.push(`the role ${roleName(one.roleKey)} sees more`);
   }
 
+  // What is there again while its record type was there all along. A move between
+  // stages is how a record goes on: it comes and goes with its stages.
+  const types = new Set(
+    list(then, 'entities')
+      .filter(active)
+      .map(({ entityId }) => entityId),
+  );
+  const moves = new Set(
+    list(now, 'operations').flatMap(({ effect, permission }) =>
+      (effect as Json | undefined)?.kind === 'transitionStateEffect'
+        ? [target(permission)]
+        : [],
+    ),
+  );
   const permissions = new Map(
     list(then, 'permissions').map((one) => [one.permissionId, one]),
   );
@@ -96,14 +112,18 @@ export function opensRights(live: Design, next: Design): string | null {
     // A role that names it had nothing of it while it was away.
     else if (
       (!was || !active(was)) &&
-      list(now, 'staffRoles').some(
-        ({ applicationPermissions: of }) =>
-          Array.isArray(of) && of.includes(one.permissionId),
-      )
+      ((types.has(target(one.resource)) &&
+        !moves.has(String(one.permissionId))) ||
+        list(now, 'staffRoles').some(
+          ({ applicationPermissions: of }) =>
+            Array.isArray(of) && of.includes(one.permissionId),
+        ))
     )
-      said.push(`a role has “${String(one.label ?? one.permissionId)}” again`);
+      said.push(
+        `somebody has “${String(one.label ?? one.permissionId)}” again`,
+      );
   }
-  // The same action, behind another right.
+  // The same action, behind another right; or one that was away.
   const acts = new Map(
     list(then, 'operations').map((one) => [one.operationId, one]),
   );
@@ -111,10 +131,22 @@ export function opensRights(live: Design, next: Design): string | null {
     const was = acts.get(one.operationId);
     if (was && active(was) && target(was.permission) !== target(one.permission))
       said.push(`others may use “${String(one.label ?? one.operationId)}”`);
+    const { kind, entity } = (one.effect ?? {}) as Json;
+    if (
+      !(was && active(was)) &&
+      kind !== 'transitionStateEffect' &&
+      types.has(target(entity))
+    )
+      said.push(
+        `people may do “${String(one.label ?? one.operationId)}” again`,
+      );
   }
 
   for (const [table, key] of OUTSIDE)
     for (const one of list(now, table).filter(active)) {
+      // A sort of files that stays inside is nobody's outside.
+      if (table === 'documentCategories' && one.visibility !== 'customer')
+        continue;
       const was = list(then, table).find((row) => row[key] === one[key]);
       if (!was || !same(was, one))
         said.push(

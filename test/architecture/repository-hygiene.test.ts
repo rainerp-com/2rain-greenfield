@@ -454,6 +454,7 @@ const suiteDefinitions = [
       'test/unit/live-change.test.ts',
       'test/unit/live-joined.test.ts',
       'test/unit/live-parts.test.ts',
+      'test/unit/live-read-s1.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/lock-order.test.ts',
       'test/unit/locked-stages.test.ts',

@@ -19,6 +19,7 @@ import {
   STAFF_PARTS_OPENABLE,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import {
+  closedAlone,
   closedInSets,
   OPEN_IN_A_SET,
   OPENS_BY_NAME,
@@ -139,9 +140,9 @@ test('the database closes inside a set what it closes alone', async (t) => {
       // alone before anybody looked into it. Everything is open here.
       await t.test('each part that is closed, alone', async () => {
         const open: string[] = [];
-        for (const { name, change } of closedInSets())
+        for (const { name, change } of closedAlone())
           for (const channel of ['visualBuilder', 'conversationalAi'])
-            if (await admitted(change.patches[0], channel)) open.push(name);
+            if (await admitted(change, channel)) open.push(name);
         assert.deepEqual(open, [], 'a closed part is let through alone');
         for (const kind of ['addField', 'requireApproval', 'saveStaffRole'])
           assert.equal(await admitted({ kind, entity: 'x' }), true, kind);

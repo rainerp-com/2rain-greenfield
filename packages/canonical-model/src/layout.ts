@@ -1,4 +1,4 @@
-import { mustBeGiven } from './older-may-lack.js';
+import { type Asked, mustBeGiven } from './older-may-lack.js';
 import {
   conditionSchema,
   PLAIN_CONDITION_SCALARS,
@@ -501,7 +501,11 @@ function bodyOf(
         continue;
       // CHANGE-MUST: a new record is asked for it, an older one may lack it.
       const required =
-        mode === 'create' ? mustBeGiven(f) : f?.presence === 'required';
+        mode === 'create'
+          ? mustBeGiven(f)
+          : f?.presence === 'required' ||
+            (mode === 'edit' &&
+              (f as Asked | undefined)?.olderMayLack === 'whenEdited');
       add(
         fieldId,
         fieldId,
