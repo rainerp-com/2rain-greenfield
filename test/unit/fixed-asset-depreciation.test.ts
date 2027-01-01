@@ -189,6 +189,10 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     'fixedAsset.depreciationReversal',
     'openItem.carryInVoid',
     'openItem.void',
+    // ADOPT-1 (0506): the words that refuse a void paper in a list of older
+    // ones, before anything is booked; never the reason of an entry. Nobody
+    // with a fixed asset meets it there: the asset and its entries stay as they are.
+    'openItemAdopt.paperVoid',
     // INTERCOMPANY-REVERSAL-ASSET-1 (joined by BATCH-249C): an intercompany
     // step's reversal, known to both register functions through
     // intercompany_entry_undone / intercompany_reversed_entry (0212).
