@@ -209,14 +209,14 @@ test('a direct engine change refuses each absent assignment, including the fixed
   const notes = `"${columnOf('notes')}"`;
   const weight = `"${columnOf('weight')}"`;
   assert.equal(held.changeProblem([[notes, 'By the sea']]), null);
-  for (const value of ['1', '3', null])
-    assert.match(
-      held.changeProblem([
-        [notes, 'By the sea'],
-        [weight, value],
-      ])?.message ?? '',
-      told('Weight', 'Sizes'),
-    );
+  for (const value of ['1', '3', null]) {
+    const problem = held.changeProblem([
+      [notes, 'By the sea'],
+      [weight, value],
+    ]);
+    assert.ok(problem);
+    told('Weight', 'Sizes')(problem);
+  }
 });
 
 test('a row of an engine: what it leaves empty is filled in, and its own spelling stays', () => {
