@@ -6,6 +6,7 @@ import {
   type MenuGroup,
   type MenuPlaces,
 } from '../../canonical-model/src/own-menu.js';
+import { unplacedThings } from '../../canonical-model/src/placed-things.js';
 import { active, rows, target } from '../../canonical-model/src/record-fact.js';
 
 /**
@@ -27,7 +28,7 @@ const WORK: Readonly<
   Record<Work, { readonly label: string; readonly icon: string }>
 > = {
   sells: { label: 'Sales', icon: 'invoice' },
-  buys: { label: 'Purchasing', icon: 'cart' },
+  buys: { label: 'Buying', icon: 'cart' },
   pays: { label: 'Payments', icon: 'calculator' },
 };
 const SETS_UP = 'Setup';
@@ -144,10 +145,13 @@ function steps(
   return (type) => count(type) + (papers.has(type) ? edges.length + 1 : 0);
 }
 
-export function suggestedMenu(def: Row): MenuPlaces {
+export function suggestedMenu(
+  def: Row,
+  unplaced: ReadonlySet<string> = unplacedThings(def),
+): MenuPlaces {
   const { ownMenu: _own, ...design } = def;
   void _own;
-  const now = arrangedMenu(design);
+  const now = arrangedMenu(design, unplaced);
   const settings = settingsGroup(design);
   const entries = [...now.entries.values()];
   const daily = entries.filter(({ occasional }) => !occasional);

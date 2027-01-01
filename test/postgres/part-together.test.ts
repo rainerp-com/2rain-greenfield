@@ -53,6 +53,9 @@ const BACK = `${N}operation.${LOANS}_action_take_back`;
 const AWAY = /This belongs to “Lending”, which this company does not have\./u;
 const ENDING =
   /“Lending” is ending: nothing new begins\. What is open can still be finished\./u;
+/** Of a company that was chosen on the form: "this company" would be the wrong one. */
+const CHOSEN =
+  /A company you chose does not have what this belongs to, or is ending it\. Nothing was done\./u;
 const BOTH = togetherReport([placesType()], 'income_together', {
   label: 'Our result',
 });
@@ -278,7 +281,7 @@ test(
             const answer = form.stepKey
               ? plain((await http.post(page, form)).html)
               : plain(html);
-            assert.match(answer, AWAY);
+            assert.match(answer, CHOSEN);
             await whole('nothing went');
             assert.deepEqual(await under(RENTAL), {});
           });
