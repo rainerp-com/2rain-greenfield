@@ -1157,6 +1157,17 @@ export function trustedContextForRequestRuntimeView(
   return context;
 }
 
+// A reviewed edit names one stored owner even if another company uses the
+// same ID. Only the record writer can attach this selector. It grants no right.
+export interface ReviewedRecordEdit {
+  readonly company: string;
+  readonly operationId: string;
+  readonly recordId: string;
+}
+const reviewedEdits = new WeakMap<RequestRuntimeView, ReviewedRecordEdit>();
+export const reviewedRecordEditOf = (view: RequestRuntimeView) =>
+  reviewedEdits.get(view);
+
 /** An import child is a separate trust invocation in the parent's pinned release.
  * Only the request ID changes. Projections and identity come from an issued view. */
 export async function issueRecordWriterChildView(
@@ -1164,6 +1175,7 @@ export async function issueRecordWriterChildView(
   host: typeof recordWriterHost,
   /** STEPS-1: derived from the press and the step; absent, a new one. */
   requestId?: string,
+  edit?: ReviewedRecordEdit,
 ) {
   if (host !== recordWriterHost)
     throw new TypeError('Record writer host required');
@@ -1191,6 +1203,7 @@ export async function issueRecordWriterChildView(
   const child = Object.freeze({ ...parent, requestId: context.requestId });
   issuedViews.add(child);
   issuedViewContexts.set(child, context);
+  if (edit) reviewedEdits.set(child, Object.freeze({ ...edit }));
   return child;
 }
 

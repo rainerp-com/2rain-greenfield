@@ -222,7 +222,7 @@ const GAPS: Answers = {
     daily_items`),
   'a job of many changes that still has the record to do: the merge changes it, so the job leaves it as it is and says why; what it did before is history':
     words(`
-    bulk_job_records`),
+    bulk_job_records older_fill_rows`),
   'a record that stands in a file for another program is not asked: its row stays with the record the file was made with, and the record that is kept can stand in a file of its own':
     words(`
     list_file_rows`),
@@ -274,7 +274,7 @@ const NO_RECORD = [
     agent_task_events agent_task_lists ai_employee_accounts
     ai_employee_decisions ai_employee_issuances ai_settings
     analysis_budget_counters analysis_leases analysis_reservations
-    analysis_run_controls analysis_runs app_package_revisions bulk_jobs
+    analysis_run_controls analysis_runs app_package_revisions bulk_jobs older_fill_runs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
     bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
     bank_statement_accounts
