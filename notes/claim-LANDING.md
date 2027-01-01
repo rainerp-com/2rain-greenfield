@@ -1,3 +1,3 @@
-by DESK, 2026-12-31T12:34Z
+by DESK, 2027-01-01T00:06Z
 
-Batch 298 (with 297) is on main: 3f4df9ca5b6d7947b47d53861657b741b1d0d64d, 12:33Z. NOW THE WAY IS FREE FOR 303 (M-1, note open-for-M-1-the-way-is-free); 304 is being joined on top of 303. Order: agreement-landing-order.
+BATCHES 304 AND 305 ARE ON MAIN: 3a0a9fa8be7463409a0ee86264b90f283df25bab, 1 January, 00:06Z (pull request 404). THE WAY IS FREE FOR 306 AND 307, which land together from packet/BATCH-307 by one pull request and one whole run (open-for-BATCH-306-one-run). Everything after them: packet/BATCH-308. New branches start from packet/BATCH-307, or from main when 307 is on it.
