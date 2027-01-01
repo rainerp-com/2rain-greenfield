@@ -14,7 +14,7 @@ name: Evidence on demand
 #
 # CI-7: a lane that opens no pull request dispatches the controls by hand
 # (`gh workflow run evidence.yml -f ref=<branch or full commit sha> -f controls="a b"`). A
-# dispatch runs only run-controls, on the commit the `ref` input names, and
+# dispatch defaults to run-controls, on the commit the `ref` input names, and
 # every dispatch keeps its own concurrency group so lanes never cancel each
 # other.
 #
@@ -39,13 +39,16 @@ name: Evidence on demand
 #
 # NEW-YEAR-1: `-f day=2027-01-02T12:00Z` beside mode=files sets the runner's
 # clock before each file starts, to see today what turns red on another day.
+#
+# EARLY-UNIT-1: mode=join runs the fixed checks of a proposed join at one
+# commit, before a pull request. It does not select or replace any CI job.
 on:
   pull_request:
     types: [labeled, synchronize, opened, reopened]
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch, tag or full 40-character commit SHA the run tests (its controls, or its schema snapshots)
+        description: Branch, tag or full 40-character commit SHA to test
         type: string
         required: true
       controls:
@@ -69,9 +72,9 @@ on:
         required: false
         default: true
       mode:
-        description: controls runs the expected-red controls; snapshots regenerates the schema snapshots and uploads them; files runs only the test files named in `files`
+        description: Run controls, regenerate snapshots, test named files or check suites before a pull request
         type: choice
-        options: [controls, snapshots, files]
+        options: [controls, snapshots, files, join]
         default: controls
 
 permissions:
@@ -738,3 +741,98 @@ jobs:
           path: ${{ runner.temp }}/out/output.log
           if-no-files-found: error
           retention-days: 7
+
+  select-join:
+    name: Pin the commit for the join checks
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'join'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+    steps:
+      - name: Check out the commit under test
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Resolve the ref once for every suite
+        id: resolve
+        run: echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  join:
+    name: Check ${{ matrix.suite }} at ${{ needs.select-join.outputs.head_sha }}
+    needs: select-join
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ (startsWith(matrix.suite, 'test:architecture') || matrix.suite == 'preflight') && 35 || 25 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - test:unit:core:1
+          - test:unit:core:2
+          - test:unit:core:3
+          - test:unit:core:4
+          - test:unit:core:5
+          - test:unit:core:6
+          - test:unit:core:7
+          - test:unit:core:8
+          - test:unit:core:9
+          - test:unit:core:10
+          - test:unit:core:11
+          - test:unit:compile-perf
+          - test:unit:upgrade
+          - test:unit:walkthroughs
+          - test:architecture
+          - test:architecture:long
+          - test:compiler
+          - test:integration
+          - test:agent
+          - test:contracts
+          - preflight
+    steps:
+      # Full history also covers older releases used by the unit replays.
+      - name: Check out the pinned commit and its history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.select-join.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Build
+        if: ${{ !startsWith(matrix.suite, 'test:architecture') && matrix.suite != 'preflight' }}
+        run: corepack pnpm build
+      - name: Begin executed-file evidence run
+        if: matrix.suite != 'preflight'
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Prepare the code room and picture reader as in CI
+        if: matrix.suite == 'test:integration'
+        run: |
+          sudo install -m 0644 docs/operations/code-room/erp-code-room.apparmor /etc/apparmor.d/erp-code-room
+          sudo apparmor_parser -r /etc/apparmor.d/erp-code-room
+          echo CODE_ROOM_TEST=unit >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tesseract-ocr=5.3.4-1build5 tesseract-ocr-eng=1:4.1.0-2 tesseract-ocr-osd=1:4.1.0-2
+      - name: Run the selected suite
+        if: matrix.suite != 'preflight'
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: corepack pnpm "$SUITE"
+      # Preflight includes typecheck and declaration emit. Keep their heaps
+      # apart on this runner and use the same Node limit as CI's typecheck.
+      - name: Run preflight including typecheck
+        if: matrix.suite == 'preflight'
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+          PREFLIGHT_CONCURRENCY: '1'
+        run: corepack pnpm preflight
+      - name: Check repository cleanliness after the tests
+        run: |
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"
