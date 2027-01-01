@@ -8,6 +8,8 @@
 import {
   canonicalizeNormalized,
   normalizeApplicationPackage,
+  postingRuleCatalog,
+  type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 
 import { canonicalize } from '../../canonical-model/src/index.js';
@@ -215,7 +217,7 @@ export function workOutLiveChange(
   const may = askable(patch, input, live);
   if (typeof may === 'string') return { refused: may };
   const { chain, origins, answers, base, held, tip } = input;
-  const plain = JSON.parse(new TextDecoder().decode(tip)) as Json;
+  const plain = JSON.parse(new TextDecoder().decode(tip)) as StoredDesign;
   const title = (index: number, member = 0) =>
     changeMemberTitle(
       standingMembers(
@@ -327,7 +329,13 @@ export function workOutLiveChange(
     ? next.design
     : onLive(live, edits(now.design, next.design), true)!;
 
-  const naming = namesOfGone(plain, plainOf(again));
+  const proposed = plainOf(again);
+  if (postingPathChanged(plain, proposed))
+    return {
+      refused:
+        'Keep the same stages for the step that posts and for any step that reverses it. Records already posted must stay at their stage until they are reversed.',
+    };
+  const naming = namesOfGone(plain, proposed);
   if (naming.length)
     return {
       refused: `Something else still names what this takes off: ${[...new Set(naming.map(({ row, table }) => String(row.label ?? row.message ?? table)))].slice(0, 5).join(', ')}. Take that off first.`,
@@ -484,7 +492,32 @@ const bytesOf = (design: Json) =>
   canonicalizeNormalized(normalizeApplicationPackage(design));
 const stored = (design: Json): Json =>
   authoredOfStored(new TextEncoder().encode(bytesOf(design)));
-const plainOf = (design: Json) => JSON.parse(bytesOf(design)) as Json;
+type StoredDesign = Json & VersionedNormalizedApplicationPackage;
+const plainOf = (design: Json) => JSON.parse(bytesOf(design)) as StoredDesign;
+
+// Action IDs follow their names. Retaining both names can still leave
+// the reverse action starting from the wrong stage. Keep the endpoints
+// the posting kernel reads, including those of an ended rule.
+function postingPathChanged(
+  before: StoredDesign,
+  after: StoredDesign,
+): boolean {
+  const prior = postingRuleCatalog(before)?.rules;
+  if (!prior?.length) return false;
+  const next = postingRuleCatalog(after)?.rules ?? [];
+  return prior.some((rule) => {
+    const kept = next.find(
+      (one) =>
+        one.ruleId === rule.ruleId && one.sourceTypeId === rule.sourceTypeId,
+    );
+    return (
+      !kept ||
+      kept.stateFieldId !== rule.stateFieldId ||
+      !same(kept.post, rule.post) ||
+      !same(kept.reverse, rule.reverse)
+    );
+  });
+}
 
 type Standing = ReturnType<typeof standingMembers>;
 /** What stands with the change that is asked for. */

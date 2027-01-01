@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "CHANGE-RULE-PATH-1",
+  "entries": [
+    {
+      "name": "change-rule-live-steps",
+      "claim": "A live change with the original action names cannot switch where a posting step leads.",
+      "file": "packages/customization/src/live-change.ts",
+      "original": "  if (postingPathChanged(plain, proposed))",
+      "replacement": "  if (false && postingPathChanged(plain, proposed))",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"],
+        "namePattern": "another form of the stages"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "another form of the stages keeps the steps of a posting rule",
+          "expected": "existing names let a posting step move to another stage"
+        }
+      ]
+    },
+    {
+      "name": "change-rule-ended-steps",
+      "claim": "An ended posting rule must retain its route back for records already posted.",
+      "file": "packages/customization/src/live-change.ts",
+      "original": "  return prior.some((rule) => {",
+      "replacement": "  return prior.filter((rule) => !rule.retired).some((rule) => {",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"],
+        "namePattern": "another form of the stages"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "another form of the stages keeps the steps of a posting rule",
+          "expected": "an ended rule lost its reverse path"
+        }
+      ]
+    },
+    {
+      "name": "change-rule-reverse-step",
+      "claim": "A change to the reverse action alone must leave the path back from the posted stage intact.",
+      "file": "packages/customization/src/live-change.ts",
+      "original": "      !same(kept.reverse, rule.reverse)",
+      "replacement": "      false",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"],
+        "namePattern": "another form of the stages"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "another form of the stages keeps the steps of a posting rule",
+          "expected": "the reverse action no longer started at the posted stage"
+        }
+      ]
+    }
+  ]
+}
