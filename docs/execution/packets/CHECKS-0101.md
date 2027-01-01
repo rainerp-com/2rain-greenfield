@@ -16,11 +16,14 @@ No protection was missing. Each control had fallen behind newer code.
 - Served pages in tests are read with `visible-text.ts`, as others do.
 - Left as they are: `uuidV5` (a stored name by SHA-1, it must not change) and the filter that a developer types for `config-machine.proof.ts`.
 
+## One test that was red by chance
+`code-room.test.ts`, "while the server starts no process at all": the keeper says that it is there at its first ready room, and the test counted on all of them. In run 53206214317 three came late, between two refusals. The test waits until all stand ready.
+
 ## Gates
+- On GitHub: the three controls are red for the declared reason and restored (53206209269). 95 database tests that are new or changed since the last such look and go by days or months, at 6 January, 31 January and 1 February: green, and none needed a cure (ten runs from 53204000112 to 53204021535). Ten files that use the changed test helpers: green (53206211797).
 - `described-apply-dispatch`: 6 killed, restored.
 - Both type checks, eslint and prettier on the touched files, `regen-shared --check`, all manifests.
 - One read by somebody who wrote none of it: ACCEPT. What it asked for is in.
-- The two database controls, later days and the early checks run on GitHub.
 
 ## Left
 Three older controls expect a sentence that also stands when a review is refused for another reason: `author-reviews-own-design`, and those of ROLE-PUBLISH-SIGNED-1 and SOLE-OWNER-APPROVAL-1. They can ask for "Missing expected rejection" too.
