@@ -8,6 +8,7 @@
  */
 import type { Pool, PoolClient } from 'pg';
 
+import { offeredChoicesOf } from '../../canonical-model/src/form-words.js';
 import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -38,7 +39,10 @@ import {
 } from './inventory-posting-error.js';
 import { translateInventoryPostingError } from './inventory-posting-service.js';
 import { OFFERED_STATUS } from './document-stock.js';
-import { followedMode } from './inventory-write-invariants.js';
+import {
+  followedMode,
+  itemTrackingStorage,
+} from './inventory-write-invariants.js';
 import { uuidV5 } from './linked-step-runner.js';
 import {
   InventoryPersistenceError,
@@ -48,10 +52,14 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
-import { optionLabel } from './page-labels.js';
+import { optionLabel, surfacesOf } from './page-labels.js';
 import { recordChoices } from './record-choices.js';
 import {
+  mayReadWholeList,
   readRecordLabels,
+  recordLabel,
+  recordLabelFields,
+  typeReadQuery,
   UNOPENABLE_RECORD,
   UNTITLED_RECORD,
 } from './record-labels.js';
@@ -106,8 +114,6 @@ const REASON_WORDS: Readonly<Record<Way, string>> = {
   add: 'Added',
   takeOff: 'Taken off',
 };
-/** What the review says of a value this person may not read. */
-const NOT_SHOWN = 'not shown to you';
 /** Opening stock is an act of its own, with rules and an entry of its own. */
 const NOT_A_CORRECTION = 'OPENING';
 
@@ -232,6 +238,8 @@ export function stockCorrectEngines(options: {
       typeOf(docs, 'company'),
       [],
       [],
+      null,
+      'all',
     );
     const own: StepChoice[] = [];
     for (const one of all)
@@ -371,31 +379,9 @@ export function stockCorrectEngines(options: {
     docs: StockAdjustmentDocuments,
   ): readonly StepChoice[] => {
     const fieldId = `${docs.ns}:field.${ownName(docs.entity)}_reason_code`;
-    const { surfaces = [] } = view.projections.surface.payload as unknown as {
-      readonly surfaces?: readonly {
-        readonly documentEditor?: {
-          readonly headerFields?: readonly {
-            readonly fieldId: string;
-            readonly presentation?: {
-              readonly options?: readonly {
-                readonly value: string;
-                readonly label: string;
-              }[];
-            };
-          }[];
-        };
-      }[];
-    };
-    for (const { documentEditor } of surfaces) {
-      const offered = documentEditor?.headerFields?.find(
-        (one) => one.fieldId === fieldId,
-      )?.presentation?.options;
-      if (offered)
-        return offered.flatMap(({ value, label }) =>
-          value === NOT_A_CORRECTION ? [] : [{ id: value, label }],
-        );
-    }
-    return [];
+    return offeredChoicesOf(surfacesOf(view), fieldId).filter(
+      ({ id }) => id !== NOT_A_CORRECTION,
+    );
   };
 
   /** What it would book, as Post tells it: before there is a document. */
@@ -460,8 +446,7 @@ export function stockCorrectEngines(options: {
       ? { summary: shown.summary, columns: shown.columns, rows: shown.rows }
       : null;
 
-  /** What was chosen, where the list has it: one sent by hand that no list
-   * offers is asked for again. A design without a list takes what is said. */
+  /** A value sent by hand is still a choice from this design's list. */
   const listedReason = (
     view: RequestRuntimeView,
     docs: StockAdjustmentDocuments,
@@ -469,9 +454,7 @@ export function stockCorrectEngines(options: {
   ): string | null => {
     const said = answers.reason?.trim();
     const listed = reasonsOf(view, docs);
-    return said && (!listed.length || listed.some(({ id }) => id === said))
-      ? said
-      : null;
+    return said && listed.some(({ id }) => id === said) ? said : null;
   };
 
   /** How many are there now, where this person may read the movements. */
@@ -852,31 +835,6 @@ export function stockCorrectEngines(options: {
     return filled.length === 1 ? filled[0]! || null : null;
   };
 
-  /** The state of a place in the words of its own list; null: goods lie there
-   * as anywhere, or this design knows no states. */
-  const stateOf = async (
-    view: RequestRuntimeView,
-    docs: StockAdjustmentDocuments,
-    place: string,
-    company: string,
-    state: string | null,
-  ): Promise<string | null> => {
-    if (state === null || state === `${docs.ns}:option.${OFFERED_STATUS}`)
-      return null;
-    const fieldId = `${docs.ns}:field.${ownName(typeOf(docs, 'place'))}_status`;
-    const record = await stepRecord(queryGateway, view, {
-      entityId: typeOf(docs, 'place'),
-      recordId: place,
-      company,
-      rowId: null,
-    });
-    const told = record?.values[fieldId];
-    return typeof told === 'string' &&
-      !record?.withheldFieldIds?.includes(fieldId)
-      ? (optionLabel(view, told) ?? 'not usable')
-      : NOT_SHOWN;
-  };
-
   const madeAs = (
     docs: StockAdjustmentDocuments,
     document: string,
@@ -921,9 +879,42 @@ export function stockCorrectEngines(options: {
       return SECOND_COMPANY;
     const onItem = thing.entityId === thingType && thing.recordId !== null;
     const item = onItem ? thing.recordId : answers.item || linked;
+    // Even the number of places is a fact about the list. Check the read
+    // before telling an empty list from one with a single place.
+    if (
+      company &&
+      !(await mayReadWholeList(
+        queryGateway,
+        view,
+        typeReadQuery(view, placeType),
+        company,
+      ))
+    )
+      return PLACES_NOT_SHOWN;
+    // A name alone does not say whether the form asks for a lot or a piece.
+    const product = item
+      ? await stepRecord(queryGateway, view, {
+          entityId: thingType,
+          recordId: item,
+          company,
+          rowId: null,
+        })
+      : null;
     const productName =
-      item && (await nameOf(view, thingType, item, company ?? ''));
-    if (item && productName === null) return no('notFound');
+      product && recordLabel(product, recordLabelFields(view, thingType));
+    if (item && (!productName || productName === UNOPENABLE_RECORD))
+      return no('notFound');
+    const unitField = `${docs.ns}:field.${ownName(thingType)}_base_unit`;
+    const [tracking] = itemTrackingStorage(target);
+    if (
+      product &&
+      [unitField, ...(tracking ? [tracking.fieldId] : [])].some(
+        (field) =>
+          !Object.hasOwn(product.values, field) ||
+          product.withheldFieldIds?.includes(field),
+      )
+    )
+      return no('notAllowed');
     const now =
       company === null
         ? null
@@ -947,6 +938,20 @@ export function stockCorrectEngines(options: {
         'This company cannot keep stock yet: its stock has to be set up first. Nothing was changed.',
       );
     if (item && now && now.unit === null) return no('notFound');
+    if (now?.words && !reasonsOf(view, docs).length)
+      return no(
+        'refused',
+        'There is no clear list of reasons for a correction. Enter it on the page of a stock document. Nothing was changed.',
+      );
+    if (
+      now?.words &&
+      answers.reason?.trim() &&
+      !listedReason(view, docs, answers)
+    )
+      return no(
+        'refused',
+        'Choose a reason from the list. Nothing was changed.',
+      );
     if (now && now.followed !== 'none' && !now.numbers)
       return no('refused', NOT_FOLLOWED_HERE);
     if (now && !now.places.length)
@@ -965,13 +970,30 @@ export function stockCorrectEngines(options: {
       );
     const place = answers.place || onePlace;
     const placeRead =
-      place && company ? await nameOf(view, placeType, place, company) : null;
-    // One that was chosen has to be one this person could have been offered.
-    if (answers.place && !onePlace && company && placeRead === null)
-      return no('notFound');
-    // The one there is, unseen: a yes to it would be a yes to nobody knows what.
-    if (onePlace && placeRead === null) return PLACES_NOT_SHOWN;
-    const placeName = placeRead;
+      place && company
+        ? await stepRecord(queryGateway, view, {
+            entityId: placeType,
+            recordId: place,
+            company,
+            rowId: null,
+          })
+        : null;
+    const placeName =
+      placeRead && recordLabel(placeRead, recordLabelFields(view, placeType));
+    if (place && company && (!placeName || placeName === UNOPENABLE_RECORD))
+      return onePlace ? PLACES_NOT_SHOWN : no('notFound');
+    // Showing a warning only for held goods would itself tell the state.
+    // Refuse both alike before the rehearsal, including its signed review.
+    const status = `${docs.ns}:field.${ownName(placeType)}_status`;
+    if (
+      placeRead &&
+      (!Object.hasOwn(placeRead.values, status) ||
+        placeRead.withheldFieldIds?.includes(status))
+    )
+      return PLACES_NOT_SHOWN;
+    const told = placeRead?.values[status] ?? null;
+    if (place && now && (now.states[place] ?? null) !== told)
+      return no('changed');
     const typed =
       now?.followed === 'unit' ? '1' : (answers.quantity ?? '').trim();
     // "7.50" is 7.5 on the document, and so on the review.
@@ -1120,13 +1142,11 @@ export function stockCorrectEngines(options: {
       }
     const here = await onHand(view, target, whole);
     const signed = way === 'add' ? 1 : -1;
-    const state = await stateOf(
-      view,
-      docs,
-      whole.place,
-      whole.company,
-      whole.state,
-    );
+    const state =
+      whole.state === null ||
+      whole.state === `${docs.ns}:option.${OFFERED_STATUS}`
+        ? null
+        : (optionLabel(view, whole.state) ?? 'not usable');
     const parts: StepPart[] = [
       {
         kind: 'facts',

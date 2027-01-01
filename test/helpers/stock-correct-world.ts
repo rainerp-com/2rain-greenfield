@@ -21,6 +21,11 @@ import type {
   StepAnswer,
   StepPress,
 } from '../../packages/postgres-provider/src/step-engines.js';
+import {
+  SHARED_NAMES_PERMISSION_ID,
+  SHARED_NAMES_RESOURCE_ID,
+} from '../../packages/canonical-model/src/shared-names.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import { asSaved, placeButtons } from './as-saved.js';
 import { governedStorageTarget } from './governed-storage-target.js';
@@ -116,8 +121,14 @@ export function correctingDesign() {
   )(authored);
   return authored;
 }
-export const correctingApplication = () => {
+export const correctingApplication = (companiesPerPage?: number) => {
   const authored = correctingDesign();
+  // A second company is on a second page, so an inferred company requires
+  // following the cursor even in this small fixture.
+  if (companiesPerPage)
+    (authored.queries as Record<string, unknown>[]).find(
+      (query) => query.queryId === `${N}query.legal_entity_list`,
+    )!.maximumResultCount = companiesPerPage;
   return rentalApplication(
     authored as never,
     customPermissionBindings(authored),
@@ -127,6 +138,71 @@ export const correctingApplication = () => {
 export type StockFixture = Parameters<
   Parameters<typeof withOrderEntryFixture>[0]
 >[0];
+
+// Give the same person names in one company, in place of the whole read.
+export async function withJustNames(
+  { pool, app, scope, measure }: StockFixture,
+  type: 'location' | 'item',
+  recordId: string,
+  work: () => Promise<void>,
+) {
+  const { tenantId, environmentId } = app.runtime.identity;
+  const role = randomUUID();
+  const at = [tenantId, environmentId, role];
+  const headers = { cookie: 'northstar-demo-actor=buyer' };
+  const principal = await app.runtime.entry.run({ headers }, (view) =>
+    Promise.resolve(view.principalId),
+  );
+  await pool.query(
+    'INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) VALUES ($1,$2,$3,$4)',
+    [...at, `sees-names-${role.slice(0, 8)}`],
+  );
+  await pool.query(
+    `INSERT INTO platform.current_policy_permission_grants
+       (tenant_id, environment_id, role_id, permission_id, resource_id)
+     SELECT DISTINCT tenant_id, environment_id, $3, permission_id, resource_id
+       FROM platform.current_policy_permission_grants
+       WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$4 AND revoked_at IS NULL`,
+    [...at, `${N}permission.${type}_read`],
+  );
+  await pool.query(
+    'INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id) VALUES ($1,$2,$3,$4,$5)',
+    [...at, SHARED_NAMES_PERMISSION_ID, SHARED_NAMES_RESOURCE_ID],
+  );
+  await pool.query(
+    'INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, role_id, principal_id, legal_entity_id, membership_id) VALUES ($1,$2,$3,$4,$5,gen_random_uuid())',
+    [...at, principal, scope],
+  );
+  await pool.query(
+    `UPDATE platform.current_policy_permission_grants SET revoked_at=transaction_timestamp()
+      WHERE tenant_id=$1 AND environment_id=$2 AND role_id<>$3 AND permission_id=$4 AND revoked_at IS NULL`,
+    [...at, `${N}permission.${type}_read`],
+  );
+  try {
+    const shown = await app.runtime.entry.run({ headers }, (view) =>
+      app.runtime.queryGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: `${N}query.${type}_get`,
+          arguments: { recordId },
+        },
+        { acceptNamesOnly: true },
+      ),
+    );
+    const row = shown.records[0]!;
+    assert.ok(row.values[`${N}field.${type}_name`]);
+    const hidden = type === 'location' ? 'location_status' : 'item_tracking';
+    assert.equal(row.values[`${N}field.${hidden}`], undefined);
+    await work();
+  } finally {
+    await pool.query(
+      'UPDATE platform.current_policy_memberships SET revoked_at=transaction_timestamp() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+      at,
+    );
+    await measure('allow', undefined, undefined, `${type}_read`);
+  }
+}
 
 /** The button on a product, or with no product on the page of another type. */
 export const pressOn = (
