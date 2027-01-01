@@ -28,23 +28,23 @@ const INVOICE = 'custom_yard_invoice';
 /** Two kinds of paper this company made: one a customer owes, one it owes. */
 const paperType = (owedToUs: boolean) => ({
   kind: 'changeSet',
-  patches: (supplierTypes() as { patches: unknown[] }).patches.flatMap(
-    (patch) => {
-      const text = JSON.stringify(patch);
-      if (/allocation|office_payment|Office payment/u.test(text)) return [];
-      return owedToUs
-        ? [
-            JSON.parse(
-              text
-                .replaceAll('custom_office_bill', INVOICE)
-                .replaceAll('Office bill', 'Yard invoice')
-                .replaceAll('"payable"', '"receivable"')
-                .replaceAll('role.expense', 'role.revenue'),
-            ) as unknown,
-          ]
-        : [patch];
-    },
-  ),
+  patches: (
+    supplierTypes(owedToUs ? 'YI' : 'OB') as { patches: unknown[] }
+  ).patches.flatMap((patch) => {
+    const text = JSON.stringify(patch);
+    if (/allocation|office_payment|Office payment/u.test(text)) return [];
+    return owedToUs
+      ? [
+          JSON.parse(
+            text
+              .replaceAll('custom_office_bill', INVOICE)
+              .replaceAll('Office bill', 'Yard invoice')
+              .replaceAll('"payable"', '"receivable"')
+              .replaceAll('role.expense', 'role.revenue'),
+          ) as unknown,
+        ]
+      : [patch];
+  }),
 });
 
 const NS = 'northstar.app';

@@ -17,7 +17,8 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { formsOf } from '../helpers/money-asks-world.js';
 import { formOf, pastedBills } from '../helpers/move-in-world.js';
-import { TAKES_OLD_BILLS } from '../helpers/old-bills.js';
+import { asDrafted } from '../helpers/as-drafted.js';
+import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import { withHarbour } from '../helpers/older-papers-harbour.js';
 import {
   CREDIT,
@@ -25,6 +26,7 @@ import {
   INVOICE,
   NS,
   OLD,
+  olderPapersChain,
   PAYMENT,
   START,
 } from '../helpers/older-papers-world.js';
@@ -117,6 +119,7 @@ test(
             type: string,
             id: string,
             act: string,
+            said: Readonly<Record<string, string>> = {},
           ) => {
             const url = w.recordUrl(type, id, {}, at);
             let page = await w.visit(url);
@@ -129,9 +132,9 @@ test(
                 (turn > 0 && !/data-confirmation-step/u.test(page.html))
               )
                 break;
-              page = await w.visit(url, form);
+              page = await w.visit(url, { ...form, ...said });
             }
-            return page.text;
+            return (await w.visit(url)).text;
           };
           /** Money or a credit put on a bill, from its own page. */
           const put = async (
@@ -158,17 +161,25 @@ test(
             await w.visit(url, yes);
           };
           /** What is owed on a day, and that the account holds the same. */
-          const owed = async (at: string, day: string, compared = true) => {
+          const owed = async (
+            at: string,
+            day: string | null,
+            compared = true,
+          ) => {
             const { text } = await w.visit(
-              `${w.app.baseUrl}/?openAccounts=receivable&company=${at}&day=${day}`,
+              `${w.app.baseUrl}/?openAccounts=receivable&company=${at}${day ? `&day=${day}` : ''}`,
             );
             const said = text.replace(/\s+/gu, ' ');
-            assert.match(said, /120\.50/u, `${day}: ${said.slice(0, 600)}`);
+            assert.match(
+              said,
+              /120\.50/u,
+              `${String(day)}: ${said.slice(0, 600)}`,
+            );
             if (compared)
               assert.match(
                 said,
                 /Compared with the ledger CAD: this total equals the ledger’s receivable account, 120\.50\./u,
-                `${day}: ${said.slice(0, 1_200)}`,
+                `${String(day)}: ${said.slice(0, 1_200)}`,
               );
             else assert.doesNotMatch(said, /Compared with the ledger/u);
           };
@@ -188,26 +199,11 @@ test(
                   ['OLD-2', '60.00'],
                   ['OLD-3', '25.00'],
                   ['OLD-4', '40.50'],
-                ].map(([number, left]) => [
-                  'Old bill',
-                  'Ash',
-                  number!,
-                  OLD,
-                  left!,
-                ]);
+                ].map(([number, left]) => ['Ash', number!, OLD, left!]);
                 const review = await w.visit(
                   url,
                   pastedBills(
-                    [
-                      [
-                        'Name',
-                        'Customer',
-                        'Number',
-                        'Document date',
-                        'Amount left',
-                      ],
-                      ...rows,
-                    ],
+                    [['Customer', 'Number', 'Date', 'Amount left'], ...rows],
                     '225.50',
                   ),
                 );
@@ -235,8 +231,11 @@ test(
                 await put(at, PAYMENT, paid, one!, '45');
                 const credit = await w.paper(at, CREDIT, ash, '10');
                 await put(at, CREDIT, credit, two!, '10');
-                await press(at, INVOICE, three!, 'action_void');
-                await owed(at, OLD, false);
+                const gone = await press(at, INVOICE, three!, 'action_void', {
+                  voidReason: 'Typed twice',
+                });
+                assert.match(gone, /Current Void/u, gone.slice(0, 1_500));
+                await owed(at, null, false);
                 assert.equal(await w.entriesOf(at), 0, 'something is booked');
                 assert.equal((await w.list(at)).rows.length, 5);
               },
@@ -276,7 +275,13 @@ test(
           await beside.close();
         }
       },
-      TAKES_OLD_BILLS,
+      // As the owner adds it in Customize, with the page for a list of them.
+      [
+        asDrafted(booksAuthored(olderPapersChain()) as never, {
+          kind: 'declareOpenItemCarryIn',
+          entity: `${NS}:entity.${INVOICE}`,
+        }) as never,
+      ],
     );
   },
 );
