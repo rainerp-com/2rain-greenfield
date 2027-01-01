@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
+import { dayInWords } from '../../packages/canonical-model/src/currency-words.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   boardTargets,

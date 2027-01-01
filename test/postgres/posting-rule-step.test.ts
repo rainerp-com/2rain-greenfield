@@ -1157,7 +1157,7 @@ test(
         );
       // Once there is a first day, what is missing is told to whoever presses.
       await firstDay('2026-01-01');
-      assert.match(await press(bare), /no account designated for/u);
+      assert.match(await press(bare), /no active account for/u);
       assert.equal(await press(designated), 'succeeded');
     }),
 );

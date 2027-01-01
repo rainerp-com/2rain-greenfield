@@ -9,8 +9,8 @@
 -- A rule that stood in a design before this stays still until somebody who may change it says yes, and never books what
 -- is dated before that day: its design has no `switchedOn` (posting-rule-schema.ts), and that it has none travels with it.
 -- New: one table, posting_rule_switches, that no login reads or writes. Functions of the inside alone: ledger_account_for,
--- ledger_account_open, ledger_account_name_problem, posting_rule_awake, posting_rule_account, posting_rule_switched (a
--- trigger). One the application may call and which only reads: platform.ledger_account_name_read. No right, no login.
+-- ledger_account_open, ledger_account_name_problem, ledger_company_currencies, posting_rule_awake, posting_rule_account,
+-- posting_rule_switched (a trigger). One the application may call and which only reads: platform.ledger_account_name_read. No right, no login.
 -- Changed in the text that stands: open_item_post_account_plan and posting_rule_step, where each found its account, and
 -- ledger_apply_map_put, which asks ledger_account_name_problem. posting_rule_worth_read is stated again, whole.
 
