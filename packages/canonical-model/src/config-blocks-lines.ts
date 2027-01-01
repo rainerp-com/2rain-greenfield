@@ -26,7 +26,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
-import { byNameOnlyPermissions, selectionHolds } from './permission-by-name.js';
+import { STOCK_COST_UNSEEN_PERMISSION_ID } from './role-choices.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 const BLOCK = 'lines that take stock';
@@ -86,6 +86,18 @@ const takesOf = (design: unknown): readonly Take[] =>
     ];
   });
 const slipOf = ({ issue }: Take) => String((issue.header as Json).entity);
+/** Slips, returns and their lines: a button writes them and makes them ready in
+ * one press. What writes them by hand is kept for the check of a release alone
+ * (`apply/line-stock.ts`, A2): no page offers it, it goes only on a draft, and a
+ * draft moves nothing. So nobody is told of it. */
+export const writtenByTakes = (design: unknown): ReadonlySet<string> =>
+  new Set(
+    takesOf(design).flatMap((take) => [
+      ...[slipOf(take), fromOf(design, (take.issue.lines as Json).relation)],
+      String((take.put.header as Json).entity),
+      ...(take.put.lines ? [String((take.put.lines as Json).entity)] : []),
+    ]),
+  );
 /** Parts of a take that were never pressed: each stands in `open` too. */
 const GAPS = [
   ...['limitPerSlip', 'sets', 'itemLater', 'costPlan', 'costFor'],
@@ -238,9 +250,11 @@ function takeOf(design: unknown, take: Take): StatedLines {
   const header = slipOf(take);
   const alsoMakes: readonly Makes[] = [
     {
-      entityId: header,
+      // Written and made ready in the same press: nobody meets a draft of it.
+      ...{ entityId: header, stage: String((issue.state as Json).from) },
       copies: [],
       gives: given(roles.effectiveAt, slip.host, titleOf(design, header)),
+      back: String(slip.host),
     },
     {
       entityId: fromOf(design, goes),
@@ -264,6 +278,11 @@ function takeOf(design: unknown, take: Take): StatedLines {
           ? { from: stages.filter((one) => !one.cancelled).map(({ id }) => id) }
           : {}),
       ...{ needs, alsoMakes },
+      tells: [
+        {
+          says: `A ${labelOf(design, header)} that somebody writes by hand, and not by this button, stays a draft and moves no goods.`,
+        },
+      ],
     },
     sees: [entityId],
   };
@@ -319,44 +338,24 @@ function atCost(ask: Ask, { costing }: Json): void {
 }
 
 /** `withTick`: whoever moves goods at a cost has to be able to read what says
- * what goods cost, or to hold the tick “without seeing the cost”. It counts for
- * goods that go out and are put back, and for nothing else. Where no role has
- * it, that is a right like any other; where one has, `takenFrom` are the roles
- * that have neither. */
+ * what goods cost, or to hold the tick “without seeing the cost”, by whichever of
+ * their roles. It counts for goods that go out and are put back, and for nothing
+ * else. */
 function costRights(
   design: unknown,
   posting: Json,
-): Pick<StatedLines, 'sees' | 'takenFrom'> & { readonly ticked: boolean } {
-  const costs = costsOf(design, posting);
-  const roles = rows(design, 'staffRoles');
-  const has = ({ choices }: Json) =>
-    (choices as readonly string[] | undefined)?.includes('takeStock') === true;
-  if (!costs.length || !roles.some(has)) return { sees: costs, ticked: false };
-  const byName = byNameOnlyPermissions(design as never);
-  const rights = live(design, 'queries')
-    .filter(
-      ({ queryType, tier, readModel, sourceEntity }) =>
-        queryType === 'get' &&
-        tier === 'q0' &&
-        !readModel &&
-        costs.includes(target(sourceEntity)),
-    )
-    .map(({ permission }) => target(permission));
+): Pick<StatedLines, 'sees' | 'insteadOf'> & { readonly ticked: boolean } {
+  const sees = costsOf(design, posting);
   return {
-    sees: [],
-    ticked: true,
-    takenFrom: roles
-      .filter(
-        (role) =>
-          !has(role) &&
-          !rights.every((right) =>
-            selectionHolds(
-              role.applicationPermissions as 'all' | readonly string[],
-              ...([right, byName] as const),
-            ),
-          ),
-      )
-      .map(({ roleKey }) => String(roleKey)),
+    sees,
+    insteadOf: Object.fromEntries(
+      sees.map((id) => [id, STOCK_COST_UNSEEN_PERMISSION_ID]),
+    ),
+    ticked:
+      sees.length > 0 &&
+      rows(design, 'staffRoles').some(({ choices }) =>
+        (choices as readonly string[] | undefined)?.includes('takeStock'),
+      ),
   };
 }
 const REFUSED = 'INVENTORY_STOCK_ACCOUNTING_REFUSED';
@@ -517,12 +516,13 @@ function backOf(design: unknown, take: Take, op: Json): StatedLines {
       needs,
       alsoMakes: [
         {
-          entityId: to,
+          ...{ entityId: to, stage: String((put.state as Json).from) },
           copies: [{ from: String(slip.host), to: String(back.host) }],
           gives: given(
             ...[roles.effectiveAt, roles.originalIssue, titleOf(design, to)],
             again?.field,
           ),
+          back: String(roles.originalIssue),
         },
         ...(lines
           ? [
@@ -609,8 +609,9 @@ export interface StatedLines {
   readonly sees: readonly string[];
   /** It moves its own documents too, which nobody presses: by whom, in words. */
   readonly steps?: string;
-  /** Roles that may not do it, whatever else they hold. */
-  readonly takenFrom?: readonly string[];
+  /** By the type that is read for it, the mark of a tick that stands in for the
+   * right to read it. */
+  readonly insteadOf?: Readonly<Record<string, string>>;
 }
 /** What this engine states of an act of its own; nothing: it does not. */
 export function statedLinesAct(
@@ -827,7 +828,7 @@ registerConfigBlock({
       lifecycle=active|retired`,
     fields: 'fieldId entity@ref label lifecycle=active|retired',
     entities: 'entityId label lifecycle=active|retired',
-    staffRoles: 'roleKey applicationPermissions choices=takeStock',
+    staffRoles: 'choices=takeStock',
   },
   quiet: {
     'how it is kept': { operations: 'lineStock(bindingVersion=lineStock/v1)' },
@@ -870,12 +871,7 @@ registerConfigBlock({
     open: takesOf(design).flatMap((take): Opens => {
       const gap = gapOf(design, take);
       return gap === null
-        ? [slipOf(take), String((take.put.header as Json).entity)].map(
-            (entityId) => ({
-              ...{ block: BLOCK, entityId, subject: `begins ${entityId}` },
-              why: `The button that writes a ${labelOf(design, entityId)} readies it in the same press. That a record begins in a later stage than its first cannot be said yet.`,
-            }),
-          )
+        ? []
         : [
             {
               block: BLOCK,

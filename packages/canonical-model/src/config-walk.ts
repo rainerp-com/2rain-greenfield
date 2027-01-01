@@ -432,6 +432,10 @@ export class World {
         )) {
           if (row !== undefined) this.#row(one, row);
           if (want.kind === 'stage') one.staged = true;
+          for (const made of want.kind === 'stage' ? (want.madeBy ?? []) : []) {
+            const by = ground.acts.get(made);
+            if (by) this.#marked(one, by);
+          }
           this.#ask(one, id);
           if (want.kind === 'line')
             for (const line of this.#here(one, want.relationId, true))
@@ -668,7 +672,8 @@ export class World {
         this.short ||= on === undefined;
         if (on?.entityId !== act.entityId) continue;
         if (of) of.staged = true;
-        if (once) for (const one of [on, slot]) this.#marked(one, act);
+        if (once || slot.vals.has(markOf(act)))
+          for (const one of [on, slot]) this.#marked(one, act);
         this.#buttons.set(slot, [...known, { act, made, on, of }]);
         this.#reads(on, act);
         if (act.from || this.#movedOn(act)) on.staged = true;
@@ -817,12 +822,8 @@ export class World {
             return known.is === 'worked' ? [known.says()] : [];
           }),
         );
-      case 'made': {
-        const marks = want.by.map((actId) => slot.vals.get(pressedBy(actId)));
-        return marks.some((mark) => mark && this.#now[mark.at]! > EMPTY)
-          ? YES
-          : yesIf(false);
-      }
+      case 'made':
+        return yesIf(want.by.some((actId) => this.#isMarked(slot, actId)));
       case 'met':
       case 'yes':
       case 'refused':
@@ -887,10 +888,16 @@ export class World {
     );
   }
   /** What is asked of a record that is there. */
+  /** Whether this button made it. */
+  #isMarked(slot: Slot, actId: string): boolean {
+    const mark = slot.vals.get(pressedBy(actId));
+    return mark !== undefined && this.#now[mark.at]! > EMPTY;
+  }
   #asks(to: Slot, want: Want): Answer {
     switch (want.kind) {
       case 'stage': {
-        const { row, stateIds } = want;
+        const { row, stateIds, madeBy } = want;
+        if (madeBy && !madeBy.some((id) => this.#isMarked(to, id))) return NO;
         if (row === undefined) return yesIf(stateIds.includes(this.#stage(to)));
         const stands = this.#standsIn(to, row, this.#now);
         return stands === undefined
@@ -1389,6 +1396,7 @@ export class World {
         if (val && must) this.#musts.add(val.at);
       }
       if (act.to !== undefined) next[slot.at] = slot.stages.indexOf(act.to) + 1;
+      if (act.cancels && act.to !== undefined) this.#letsGo(slot);
       this.#moves(slot, act);
     } else if (act.unasked) {
       this.#clear(slot);
@@ -1460,33 +1468,38 @@ export class World {
     }
     return undefined;
   }
-  /** Its place is free, or one that somebody made by hand stands there and
-   * nothing asks for all that link here: then the new one is followed. */
+  /** Its place is free, or one that somebody made by hand, or that was called off,
+   * stands there and nothing asks for it: then the new one is followed. */
   #room(slot: Slot, { act, made }: Button): boolean {
     const mark = slot.vals.get(markOf(act));
     return (
       !this.#now[slot.at] ||
       (slot.n !== 0 &&
         (mark ? this.#now[mark.at] === EMPTY : this.#movedOn(act)) &&
-        !this.#allHere(made.back))
+        // What asks for one that stands so is not asking for one that does not.
+        this.#askedHere(made.back).every(
+          (want) =>
+            'one' in want && want.one && this.#asks(slot, want).is === 'no',
+        ))
     );
   }
-  readonly #asksAll = new Map<string | undefined, boolean>();
-  /** Whether something asks for all that link here over this. */
-  #allHere(back: string | undefined): boolean {
+  readonly #wantsHere = new Map<string | undefined, readonly Want[]>();
+  /** What is asked of those that link here over this. */
+  #askedHere(back: string | undefined): readonly Want[] {
     const known =
-      this.#asksAll.get(back) ??
-      this.slots.some(({ acts }) =>
-        acts.some(({ needs }) =>
-          needs.some(
-            ({ want, where }) =>
-              want.kind !== 'none' &&
-              where.at === 'here' &&
-              where.relationId === back,
+      this.#wantsHere.get(back) ??
+      this.slots.flatMap(({ acts }) =>
+        acts.flatMap(({ needs }) =>
+          needs.flatMap(({ want, where }) =>
+            want.kind !== 'none' &&
+            where.at === 'here' &&
+            where.relationId === back
+              ? [want]
+              : [],
           ),
         ),
       );
-    this.#asksAll.set(back, known);
+    this.#wantsHere.set(back, known);
     return known;
   }
   /** Where one is made for each that links there: whether this one counts. */
@@ -1596,15 +1609,21 @@ export class World {
       ? ` Archive does not help once ${[...new Set(all)].join(' or ')}.`
       : '';
   }
-  #clear(slot: Slot) {
-    // The button that made it can be pressed again.
+  /** The button that made it can be pressed again: it is put away, or called off
+   * (`docgen-capability-executor.ts`, “cancelled for good”). */
+  #letsGo(slot: Slot) {
     for (const { at, pressed } of slot.vals.values())
-      if (pressed && pressed.entityId !== slot.entityId && this.#now[at]! > 1)
+      if (pressed && pressed.entityId !== slot.entityId && this.#now[at]! > 1) {
         for (const { back } of pressed.alsoMakes!) {
           const on = back === undefined ? 'none' : this.#to(slot, back);
           const theirs = isSlot(on) && on.vals.get(markOf(pressed));
           if (theirs) this.#now[theirs.at] = EMPTY;
         }
+        this.#now[at] = EMPTY;
+      }
+  }
+  #clear(slot: Slot) {
+    this.#letsGo(slot);
     this.#now[slot.at] = 0;
     for (const { at } of [...slot.links.values(), ...slot.vals.values()])
       this.#now[at] = 0;

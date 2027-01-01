@@ -44,6 +44,7 @@ import {
 import { keyIn, unnamedIn } from './config-keys.js';
 import {
   configBlocks,
+  eachOnce,
   isMove,
   met,
   namedKeys,
@@ -69,6 +70,8 @@ import {
   type Want,
 } from './config-contract.js';
 import { byNameOnlyPermissions, selectionHolds } from './permission-by-name.js';
+import { roleChoiceGrants } from './role-choices.js';
+import { companyRoleKey } from './role-reads.js';
 import {
   active,
   rows,
@@ -691,11 +694,7 @@ const withRights = (
   ...more: readonly (readonly ActRight[])[]
 ) => ({
   ...by,
-  rights: [
-    ...new Map(
-      [by.rights, ...more].flat().map((one) => [one.permissionId, one]),
-    ).values(),
-  ],
+  rights: eachOnce([by.rights, ...more].flat()),
 });
 
 /** Of every ID of the design, the record types it belongs to. */
@@ -808,12 +807,21 @@ interface Worker {
   /** As many people as are needed. */
   readonly many: boolean;
 }
+/** What only a tick of a role brings (`roleChoiceGrants`): it stands in no list of
+ * rights of the design, so that one is not missing there. */
+const isTickMark = (permissionId: string): boolean =>
+  /^northstar\.(?:roles|documents):permission\.|:permission\.document_(?:attach|paper|send)_/u.test(
+    permissionId,
+  );
 class Rights {
   readonly #byName: ReadonlySet<string>;
   readonly #there: ReadonlySet<string>;
   /** Whoever can hold rights: people, or one for each role and the owner. */
   readonly who: readonly Worker[];
   readonly #roles: ReadonlyMap<string, 'all' | readonly string[]>;
+  /** What the ticks of each role bring: marks of the platform that stand in no
+   * list of rights of the design. */
+  readonly #ticks: ReadonlyMap<string, ReadonlySet<string>>;
   constructor(
     design: unknown,
     readonly people: readonly Person[] | undefined,
@@ -834,6 +842,12 @@ class Rights {
         r.applicationPermissions as 'all' | string[],
       ]),
     );
+    this.#ticks = new Map(
+      roles.map((r) => [
+        String(r.roleKey),
+        new Set(roleChoiceGrants(design as Json, r as never).map(([id]) => id)),
+      ]),
+    );
     this.who = people
       ? people.map((one) => ({
           name: one.name,
@@ -846,7 +860,8 @@ class Rights {
                 company === undefined ||
                 companies.includes(company),
             )
-            .map(({ roleKey }) => roleKey),
+            // As it is stored, or as the design calls it.
+            .map(({ roleKey }) => companyRoleKey(roleKey)),
           many: false,
         }))
       : [
@@ -860,11 +875,20 @@ class Rights {
         ];
   }
   there(permissionId: string): boolean {
-    return this.#there.has(permissionId) || this.platform.has(permissionId);
+    return (
+      this.#there.has(permissionId) ||
+      this.platform.has(permissionId) ||
+      isTickMark(permissionId)
+    );
   }
   holds(one: Worker, permissionId: string, not: readonly string[] = []) {
     const by = this.platform.get(permissionId) ?? permissionId;
-    if (!this.#there.has(by)) return false;
+    const ticked = one.roleKeys.some(
+      (key) => !not.includes(key) && this.#ticks.get(key)?.has(by),
+    );
+    if (ticked) return true;
+    // A mark that only a tick brings: the owner's seat needs none.
+    if (!this.#there.has(by)) return one.owner && isTickMark(by);
     if (one.owner && !not.includes(OWNER_SEAT_ROLE)) return true;
     return one.roleKeys.some(
       (key) =>
@@ -872,6 +896,15 @@ class Rights {
         this.#roles.has(key) &&
         selectionHolds(this.#roles.get(key)!, by, this.#byName),
     );
+  }
+  /** This right, or something that stands in for it. */
+  takes(
+    one: Worker,
+    { permissionId, to, or = [] }: ActRight,
+    without: readonly string[] = [],
+  ) {
+    const not = to === 'press' ? without : [];
+    return [permissionId, ...or].some((id) => this.holds(one, id, not));
   }
   whoDoes(act: Act) {
     const { by } = act;
@@ -883,9 +916,7 @@ class Rights {
       const not = makes ? notRoles : [...notRoles, ...(ownOnly?.roles ?? [])];
       return (
         (!by.shared || one.owner) &&
-        by.rights.every(({ permissionId, to }) =>
-          this.holds(one, permissionId, to === 'press' ? not : []),
-        )
+        by.rights.every((right) => this.takes(one, right, not))
       );
     });
   }
@@ -907,8 +938,7 @@ class Rights {
         (by.kind !== 'person' ||
           ((!by.shared || one.owner) &&
             by.rights.every(
-              (right) =>
-                right.to !== 'read' || this.holds(one, right.permissionId),
+              (right) => right.to !== 'read' || this.takes(one, right),
             ))) &&
         (approver.kind === 'owner'
           ? one.owner
@@ -1382,8 +1412,7 @@ export class Walk {
           .whoDoes(one)
           ?.some((who) =>
             reads.every(
-              ({ permissionId, to }) =>
-                to !== 'read' || this.rights.holds(who, permissionId),
+              (right) => right.to !== 'read' || this.rights.takes(who, right),
             ),
           ),
       )
@@ -1406,7 +1435,7 @@ export class Walk {
   #nobody(act: Act): string {
     if (act.by.kind !== 'person') return '';
     const gone = act.by.rights.filter(
-      ({ permissionId }) => !this.rights.there(permissionId),
+      ({ permissionId, or }) => !or && !this.rights.there(permissionId),
     );
     return gone.length
       ? `The right “${act.label}” takes is not there any more.`

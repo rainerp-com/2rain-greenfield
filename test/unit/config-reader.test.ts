@@ -395,7 +395,13 @@ test('a role sends papers only by a tick of its own', () => {
     const keeper = (design.staffRoles as Row[]).find(
       ({ roleKey }) => roleKey === 'keeper',
     )!;
-    Object.assign(keeper, { choices, applicationPermissions: 'all' });
+    Object.assign(keeper, {
+      choices,
+      // A tick brings its marks for what the role itself reads, by name.
+      applicationPermissions: (design.permissions as Row[]).map(
+        ({ permissionId }) => permissionId,
+      ),
+    });
     const { can } = checkConfig(design);
     return can
       .find(({ act }) => act.block === 'sent paper')!

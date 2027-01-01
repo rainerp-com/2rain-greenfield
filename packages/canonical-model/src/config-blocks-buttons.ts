@@ -13,6 +13,7 @@ import {
   narrowings,
   needOf,
   person,
+  pressedOn,
   rowOf,
 } from './config-blocks.js';
 import {
@@ -413,7 +414,7 @@ registerConfigBlock({
               },
           'Change when the button is there, or let the record get those values.',
         );
-      needs.push({ actId, need: needOn(entityOfOp(design, op)) });
+      needs.push({ actId, need: needOn(pressedOn(design, op)) });
       // An engine makes these moves with it, on whichever record has them.
       for (const move of rows(effectOf(op), 'transitions').map(target))
         needs.push({

@@ -173,7 +173,20 @@ export interface Refused extends About {
 export interface ActRight {
   readonly permissionId: string;
   readonly to: 'press' | 'read' | 'inside';
+  /** Any of these stands in for it, such as what a tick of a role brings. One
+   * person may hold it by another role than the rest. */
+  readonly or?: readonly string[];
 }
+/** Each right once. One that nothing stands in for is asked as it is, also where
+ * another part of the act would take less. */
+export const eachOnce = (rights: readonly ActRight[]): readonly ActRight[] => {
+  const all = new Map<string, ActRight>();
+  for (const one of rights) {
+    const known = all.get(one.permissionId);
+    if (!known || (known.or && !one.or)) all.set(one.permissionId, one);
+  }
+  return [...all.values()];
+};
 
 // ---------------------------------------------------------- between blocks
 
@@ -208,6 +221,9 @@ export type Want =
       readonly row?: string;
       /** One such record is enough; the others may stand where they like. */
       readonly one?: true;
+      /** At `here`: only those count that one of these buttons made, and none
+       * that somebody made by hand. */
+      readonly madeBy?: readonly string[];
     }
   /** A field holds one of these answers. */
   | {

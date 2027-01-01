@@ -19,11 +19,15 @@ import {
   filledWhileThere,
   readForChecks,
 } from './config-blocks-checks.js';
-import { statedMake } from './config-blocks-flow.js';
+import { startNeeds, statedMake } from './config-blocks-flow.js';
 import { inBooks, statedTakeBack } from './config-blocks-stock-books.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedLedgerAct } from './config-blocks-ledger.js';
-import { statedLinesAct } from './config-blocks-lines.js';
+import {
+  statedLinesAct,
+  writtenByTakes,
+  type StatedLines,
+} from './config-blocks-lines.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import './config-blocks-alone.js';
 import './config-blocks-found.js';
@@ -33,6 +37,7 @@ import './config-blocks-keys.js';
 import './config-blocks-unsaid.js';
 import {
   CALENDAR,
+  eachOnce,
   notKnownYet,
   OWN,
   registerConfigBlock,
@@ -47,6 +52,8 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { documentSendPermission } from './documents.js';
+import { companyRoleKey } from './role-reads.js';
 import { ownLineRoles } from './own-lines.js';
 import {
   active,
@@ -150,10 +157,10 @@ export const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   as: ActRight['to'] = 'read',
 ): T => ({
   ...by,
-  rights: rightsOf(
-    ...by.rights.map(({ permissionId, to }) => [permissionId, to] as const),
-    ...more.map((id) => [id, as] as const),
-  ),
+  rights: eachOnce([
+    ...by.rights,
+    ...rightsOf(...more.map((id) => [id, as] as const)),
+  ]),
 });
 /** The plain read of one record of a type. */
 export const readOf = (design: unknown, entityId: string) =>
@@ -204,7 +211,7 @@ export const person = (
 /** A role that may change only lines it made itself has to be able to make one. */
 const ownOnly = (design: unknown, op: Json, narrowed: readonly Json[]) => {
   const roles = narrowed.some(({ own }) => own)
-    ? ownLineRoles(design).get(String(op.operationId))
+    ? ownLineRoles(design).get(String(op.operationId))?.map(companyRoleKey)
     : undefined;
   const maker =
     roles &&
@@ -217,8 +224,14 @@ const ownOnly = (design: unknown, op: Json, narrowed: readonly Json[]) => {
     ? { ownOnly: { roles, makes: [target(maker?.permission)] } }
     : {};
 };
+/** Whom an action is taken from. Customize keeps a role there by the key under
+ * which it is stored, which carries its version (`staff-business:lender:…`); all
+ * else in a design calls it by its own key. It is the one place that does. */
 export const narrowings = (design: unknown) =>
-  rows(design, 'operationRoleNarrowings');
+  rows(design, 'operationRoleNarrowings').map((one) => ({
+    ...one,
+    roleKey: companyRoleKey(String(one.roleKey)),
+  }));
 
 const archiveOf = (design: unknown, entityId: string) =>
   String(
@@ -428,6 +441,7 @@ registerConfigBlock({
       const of = target(r.sourceEntity);
       links.set(of, [...(links.get(of) ?? []), r]);
     }
+    const written = writtenByTakes(design);
     const acts: Act[] = [];
     for (const op of live(design, 'operations')) {
       const { kind } = effectOf(op) as { kind: string };
@@ -442,6 +456,8 @@ registerConfigBlock({
         continue;
       const entityId = target(effectOf(op).entity);
       if (!entities.has(entityId)) continue;
+      // A button of an engine writes these, and nobody by hand.
+      if (kind !== 'archiveRecordEffect' && written.has(entityId)) continue;
       const making = kind === 'createRecordEffect';
       const editing = kind === 'updateRecordEffect';
       const machine = machineOf(design, entityId);
@@ -893,6 +909,14 @@ const statedOf = (design: unknown, op: Json) =>
   statedBookingAct(design, op) ??
   statedClockAct(design, op) ??
   statedLedgerAct(design, op);
+/** The type of the record on which it is pressed: of an engine's own act that is
+ * stated the one it says, which need not be what it is read back as. */
+export const pressedOn = (design: unknown, op: Json): string => {
+  const stated = statedOf(design, op);
+  return stated && 'act' in stated
+    ? stated.act.entityId
+    : entityOfOp(design, op);
+};
 /** Of one that is stated: who makes the moves of its own documents with it. */
 const ownSteps = (stated: ReturnType<typeof statedOf>): string | undefined =>
   stated && 'steps' in stated && typeof stated.steps === 'string'
@@ -1133,17 +1157,24 @@ registerConfigBlock({
         said.set(of, [...(said.get(of) ?? []), `“${label}”`]);
         // One that makes a move stands once, where that does (`stage`).
         if (!('act' in stated)) continue;
-        const by = withRights(
-          person(design, op, narrowed),
-          stated.sees.map((one) => target(readOf(design, one)?.permission)),
-        );
-        const { takenFrom = [] } = stated as {
-          readonly takenFrom?: readonly string[];
+        const { insteadOf = {} } = stated as Pick<StatedLines, 'insteadOf'>;
+        const own = person(design, op, narrowed);
+        const by = {
+          ...own,
+          rights: eachOnce([
+            ...own.rights,
+            ...stated.sees.flatMap((one): readonly ActRight[] =>
+              rightsOf([target(readOf(design, one)?.permission), 'read']).map(
+                (right) =>
+                  insteadOf[one] ? { ...right, or: [insteadOf[one]] } : right,
+              ),
+            ),
+          ]),
         };
         acts.push({
           ...{ actId: String(op.operationId), block: stated.block },
           ...{ shows: [], fills: [], needs: [], ...stated.act },
-          by: { ...by, notRoles: [...by.notRoles, ...takenFrom] },
+          by,
         });
         continue;
       }
@@ -2290,6 +2321,7 @@ registerConfigBlock({
         shows: [],
         fills: [],
         needs: [...needs, ...(bill?.needs ?? []), ...(make?.needs ?? [])],
+        ...(make?.tells ? { tells: make.tells } : {}),
         ...(bill ? { alsoMakes: bill.alsoMakes } : {}),
         ...(makes && !bill
           ? {
@@ -2445,6 +2477,7 @@ registerConfigBlock({
         does: grants.operations,
         proposes: grants.proposes ?? [],
         decides: true,
+        needs: startNeeds(design, one),
       };
     }),
   }),
@@ -2463,7 +2496,7 @@ registerConfigBlock({
     documentEmails: `entityId templateId customerRelationId
       final(operationId stateIds)`,
     openItems: `entityId issue(operationId) states(open partiallySettled settled)`,
-    staffRoles: 'roleKey choices=sendPapers',
+    staffRoles: 'choices=sendPapers',
   },
   quiet: {
     'what the paper and its reminders say': {
@@ -2480,9 +2513,6 @@ registerConfigBlock({
         (item) => item.entityId === entityId,
       )?.issue as Json | undefined;
       const final = one.final as Json | undefined;
-      const op = live(design, 'operations').find(
-        (o) => o.operationId === (final?.operationId ?? issue?.operationId),
-      );
       const states = live(design, 'openItems').find(
         (item) => item.entityId === entityId,
       )?.states as Json | undefined;
@@ -2498,17 +2528,14 @@ registerConfigBlock({
         block: 'sent paper',
         label: 'Send by email',
         entityId,
+        // A role sends papers only by a tick of its own, which takes no other
+        // right (`document_email_stored`, 0379), but to see the paper.
         by: {
-          ...(op
-            ? person(design, op, narrowings(design))
-            : { kind: 'person', rights: [] }),
-          // A role sends papers only by a tick of its own.
-          notRoles: rows(design, 'staffRoles')
-            .filter(
-              ({ choices }) =>
-                !(choices as string[] | undefined)?.includes('sendPapers'),
-            )
-            .map(({ roleKey }) => String(roleKey)),
+          kind: 'person',
+          rights: rightsOf(
+            [documentSendPermission(entityId), 'press'],
+            [target(readOf(design, entityId)?.permission), 'read'],
+          ),
         },
         ...(from ? { from } : {}),
         shows: [],

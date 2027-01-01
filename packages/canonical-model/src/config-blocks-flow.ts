@@ -138,6 +138,8 @@ export interface StatedMake {
   readonly record: Put;
   readonly line: Put;
   readonly alsoMakes: readonly Makes[];
+  /** What it leaves out without refusing. */
+  readonly tells?: NonNullable<Act['tells']>;
   /** The same button once more, where it makes a record that it need not make:
    * an act of its own, with what that takes beside the first one's. */
   readonly apart?: {
@@ -362,6 +364,7 @@ export function statedMake(design: unknown, button: Json): StatedMake | null {
         ),
     ),
     alsoMakes: [...alsoMakes, ...(linked?.alsoMakes ?? [])],
+    ...(linked?.tells?.length ? { tells: linked.tells } : {}),
   };
 }
 const givenTo = (design: unknown, list: Json, into: string) => [
@@ -379,9 +382,10 @@ function statedLinked(
   goal: Json,
   each: Json,
   label: string,
-): Pick<StatedMake, 'needs' | 'inside' | 'sees' | 'alsoMakes'> & {
+): Pick<StatedMake, 'needs' | 'inside' | 'sees' | 'alsoMakes' | 'tells'> & {
   readonly header: readonly Json[];
 } {
+  const tells: NonNullable<Act['tells']>[number][] = [];
   const relationId = String(each.relationId);
   const linked = from(design, relationId);
   const of = labelOf(design, linked);
@@ -464,13 +468,22 @@ function statedLinked(
         { kind: 'open', why: 'Which of them that leaves out was not pressed.' },
         'Let the engine state it.',
       );
-    // C, `NO_LINES`: such a one is left out. A statement cannot ask for a line of
-    // a linked record, so whether one has any is not known.
+    // C, `NO_LINES`: such a one is left out, and that is said; where all are,
+    // there is nothing to make.
+    const [list] = listsOf(one.target as Json);
     ask(
-      `a ${of} without a line to copy is left out, because ${theirs} makes it with its lines`,
-      { kind: 'open', why: 'Lines of a linked record are not followed.' },
+      `one ${of} at least needs a line to copy, because ${theirs} makes it with its lines`,
+      {
+        ...{ kind: 'line', relationId: String(list!.fromRelationId) },
+        ...{ one: true, answers: [] },
+      },
       `Add a line to the ${of}.`,
+      here,
     );
+    tells.push({
+      says: `A ${of} without a line to copy is left out.`,
+      cure: `Add a line to the ${of}.`,
+    });
     const loose = listsOf(one.target as Json)
       .flatMap((list) => rows(list, 'map').map(pairOf))
       .find(
@@ -489,8 +502,7 @@ function statedLinked(
       );
   }
   return {
-    needs,
-    header,
+    ...{ needs, header, tells },
     sees: [linked],
     inside: own.map((one) =>
       target(
@@ -590,28 +602,26 @@ function statedUndo(design: unknown, button: Json): StatedMake {
       one.sourceEntityId === button.sourceEntityId &&
       perLinked === undefined &&
       typeof backLinkRelationId === 'string'
-      ? [{ relationId: backLinkRelationId, entityId: String(entityId) }]
+      ? [
+          {
+            ...{ relationId: backLinkRelationId, entityId: String(entityId) },
+            by: String(one.operationId),
+          },
+        ]
       : [];
   });
-  for (const { relationId, entityId } of linked)
+  for (const { relationId, entityId, by } of linked)
     ask(
-      `${label} needs a ${labelOf(design, entityId)} that ${does} made, and that stands where it began`,
+      `${label} needs a ${labelOf(design, entityId)} that ${does} made, and nobody by hand, and that stands where it began`,
       {
-        ...{ kind: 'stage', one: true },
+        // One that somebody made by hand links here as well, and is not taken
+        // back.
+        ...{ kind: 'stage', one: true, madeBy: [by] },
         stateIds: [target(machineOf(design, entityId)?.initialState)],
       },
       `Press ${does} first.`,
       { at: 'here', relationId },
     );
-  // One that somebody made by hand links here as well, and is not taken back.
-  ask(
-    `${label} takes back only what ${does} made, and nothing that somebody made by hand`,
-    {
-      kind: 'open',
-      why: 'Which press made a record that links here is not followed.',
-    },
-    `Press ${does} first.`,
-  );
   const back = goal.backOperationId;
   const stage = target(move?.toState);
   if (back !== undefined && stage)
@@ -1302,11 +1312,10 @@ const noBox = (design: unknown, type: string, fieldId: string) => {
 
 /**
  * What a workflow asks, as far as a design says it: what starts it, what it may
- * do by itself, and what of an act it puts before a person. Nobody is there when
- * it starts, and the check asks acts alone: so each workflow has one of its own,
- * on a record that stands for it. A fault that is sure stands on the record that
- * starts it. What its own code puts in, reads and waits for stands in no
- * declaration, and is “not known”.
+ * do by itself, and what of an act it puts before a person. What it asks when it
+ * starts is asked of the record that starts it; where no record is known to, of
+ * one that stands for it. What its own code puts in, reads and waits for stands
+ * in no declaration, and is “not known”.
  *
  * `G` is `packages/postgres-provider/src/workflow-gateway.ts`, `R` is
  * `packages/canonical-model/src/workflow-rests.ts`.
@@ -1314,7 +1323,10 @@ const noBox = (design: unknown, type: string, fieldId: string) => {
 function statedWorkflow(
   design: unknown,
   one: Json,
-): Pick<Statement, 'acts' | 'values' | 'open'> {
+): Pick<Statement, 'acts' | 'values' | 'open'> & {
+  /** What it needs of the record that starts it. */
+  readonly starts: readonly Need[];
+} {
   const workflowId = String(one.workflowId);
   const thing = `workflow ${workflowId}`;
   const trigger = triggerOf(one);
@@ -1404,18 +1416,24 @@ function statedWorkflow(
         'calendar.undeclared',
       );
   }
-  /** Sure to go wrong: told of the record that starts it. */
+  // A record that is made, or that comes to a stage, is asked itself (`Runs`).
+  // Of any other start nobody knows which record there is: one stands for it.
+  const asked =
+    ['recordCreated', 'recordTransitioned'].includes(trigger.kind) &&
+    !lostGround(design, trigger);
   const sure = needs.some(({ want }) => want.kind === 'never');
   const nobody = { kind: 'person', rights: [] } as const;
-  const acts: Act[] = [
-    {
-      ...{ actId: thing, block: 'workflow run', label: workflowId },
-      ...(sure && type !== undefined && !lostGround(design, trigger)
-        ? { entityId: type }
-        : { entityId: thing, makes: true as const }),
-      ...{ by: nobody, shows: [], fills: [], needs },
-    },
-  ];
+  const acts: Act[] = asked
+    ? []
+    : [
+        {
+          ...{ actId: thing, block: 'workflow run', label: workflowId },
+          ...(sure && type !== undefined && !lostGround(design, trigger)
+            ? { entityId: type }
+            : { entityId: thing, makes: true as const }),
+          ...{ by: nobody, shows: [], fills: [], needs },
+        },
+      ];
   const said = proposes.flatMap((id) => {
     const op = operationOf(design, id);
     if (!op || rests) return [];
@@ -1489,6 +1507,7 @@ function statedWorkflow(
   ].filter((id): id is string => id !== undefined);
   return {
     acts: [...acts, ...said],
+    starts: asked ? needs : [],
     // How a record that stands for one of them is called.
     values: [
       {
@@ -1529,6 +1548,9 @@ function statedWorkflow(
     ],
   };
 }
+/** What each asks of the record that starts it: with the runs (`workflow`). */
+export const startNeeds = (design: unknown, one: Json): readonly Need[] =>
+  statedWorkflow(design, one).starts;
 const WORKFLOW_RESTS = 'workflow rests';
 registerConfigBlock({
   block: 'workflow run',

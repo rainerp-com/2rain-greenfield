@@ -109,14 +109,21 @@ test('planted faults: a box that may stay empty, and that the new record cannot 
 });
 
 test('one for each linked record: made as its own button makes it', () => {
-  // That one copies lines, and whether a linked record has any is not known.
-  const [open, ...more] = told(
-    designOf(eachLinked(true)),
-    'lamp_street_lamp_repair',
-  );
-  assert.deepEqual(
-    [open?.answer, open?.block, more.length],
-    ['notKnown', 'made record', 0],
+  // That one copies lines, so one of them at least needs one; one without is left
+  // out, which is no refusal.
+  const each = designOf(eachLinked(true));
+  assert.deepEqual(told(each, 'lamp_street_lamp_repair'), []);
+  const { ways, hints } = checkConfig(each, READY);
+  const PRESS = operation('lamp_street_lamp_repair_generate');
+  const way = ways
+    .get(entity('lamp_street'))!
+    .find((one) => one.at(-1)!.act.actId === PRESS)!;
+  assert.ok(way.some(({ act }) => act.entityId.endsWith('_lines')));
+  assert.ok(
+    hints.some(
+      ({ subject, story }) =>
+        subject === PRESS && /without a line to copy is left out/u.test(story),
+    ),
   );
   // And never, where its own button is not there in those stages.
   const apart = told(
@@ -331,19 +338,24 @@ test('a workflow that a value starts, and that makes such a record itself, may s
   );
 });
 
-test('a button that undoes a press: what it calls off, and by whom; which press made one is not known', () => {
+test('a button that undoes a press: what it calls off, and by whom; one that it makes for each line is not followed', () => {
   const design = designOf(undone());
-  for (const [button, rights] of [
-    ['lamp_lease_undo_lamp_lease_lamp_paper_generate', ['lamp_paper']],
+  for (const [button, rights, open] of [
+    [
+      'lamp_lease_undo_lamp_lease_lamp_paper_generate',
+      ['lamp_paper'],
+      ['notKnown button'],
+    ],
     [
       'lamp_loan_undo_lamp_loan_action_hand_over',
       ['lamp_key', 'lamp_loan_action_not_yet'],
+      [],
     ],
   ] as const) {
     const found = told(design, button);
     assert.deepEqual(
       found.map(({ answer, block }) => `${answer} ${block}`),
-      ['notKnown made record'],
+      open,
       says(found).join('\n'),
     );
     const { by } = together(design).acts.get(operation(`${button}_generate`))!;
@@ -355,12 +367,13 @@ test('a button that undoes a press: what it calls off, and by whom; which press 
       ...rights.slice(1),
     ]);
   }
-  // No way of the check goes over one: a paper made by hand would do there.
-  assert.ok(
-    ![...checkConfig(design, READY).ways.values()]
-      .flat(2)
-      .some(({ act }) => act.label.startsWith('Undo')),
-  );
+  // Its way goes over the press that made one: what somebody made by hand, and
+  // what links here all the same, would not do.
+  const way = checkConfig(design, READY)
+    .ways.get(entity('lamp_loan'))!
+    .map((one) => one.map(({ act }) => act.label))
+    .find((one) => one.at(-1) === 'Undo it')!;
+  assert.deepEqual(way, ['New Lamp loan', 'Hand over', 'Undo it']);
 });
 
 test('planted faults: nothing calls off what a press made any more, and lines nobody may edit', () => {
