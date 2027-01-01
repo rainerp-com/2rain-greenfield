@@ -129,7 +129,7 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
         input: Record<string, unknown>,
       ): Promise<Stand> =>
         app.runtime.entry.run(MANAGER, async (view) => {
-          const operationId = `${N}operation.custom_kite_${name}`;
+          const operationId = `${N}operation.${name}`;
           const operation = parsePinnedOperationCatalog(
             view.projections.operation.payload,
           ).find((one) => one.operationId === operationId)!;
@@ -149,7 +149,11 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
                     )
                   : null,
             },
-            app.runtime.operationMediation.issueInvocation(view, 'UI', COMPANY),
+            app.runtime.operationMediation.issueInvocation(
+              view,
+              'UI',
+              name === 'legal_entity_create' ? undefined : COMPANY,
+            ),
           )) as unknown as { outcome: string; readBack: Stand };
           assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
           return done.readBack;
@@ -162,20 +166,20 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
         of: Record<string, unknown>,
         relations: Record<string, string> = {},
       ) =>
-        invoke('stand_create', {
+        invoke('custom_kite_stand_create', {
           recordId: randomUUID(),
           legalEntityId: COMPANY,
           values: values({ dry: true, ground: answer('ground_sand'), ...of }),
           relations,
         });
       const edit = (at: Stand, of: Record<string, unknown>) =>
-        invoke('stand_update', {
+        invoke('custom_kite_stand_update', {
           recordId: at.recordId,
           expectedRevision: at.revision,
           patch: values(of),
         });
       const moved = (at: Stand, to: 'archive' | 'restore') =>
-        invoke(`stand_${to}`, {
+        invoke(`custom_kite_stand_${to}`, {
           recordId: at.recordId,
           expectedRevision: at.revision,
         });
@@ -192,7 +196,7 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
         (await service.status()).activeReleaseId as string;
       try {
         await ship({ kind: 'changeSet', patches: kiteTypes() });
-        const maker = await invoke('maker_create', {
+        const maker = await invoke('custom_kite_maker_create', {
           recordId: randomUUID(),
           legalEntityId: COMPANY,
           values: { [`${N}field.custom_kite_maker_name`]: 'Osprey' },
@@ -261,6 +265,101 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
               again.indexOf(box('notes')) > again.indexOf(box('dry')),
               JSON.stringify(again),
             );
+          },
+        );
+
+        await t.test(
+          'a shared value is not a proposed filler for someone without the read',
+          async () => {
+            const { tenantId, environmentId } = app.runtime.identity;
+            const key = [
+              tenantId,
+              environmentId,
+              `${N}permission.custom_kite_stand_read`,
+              STAND,
+            ];
+            const removed = await pool.query<{ role_id: string }>(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+                 WHERE (tenant_id, environment_id, permission_id, resource_id) = ($1, $2, $3, $4)
+                   AND revoked_at IS NULL RETURNING role_id`,
+              key,
+            );
+            assert.ok(removed.rows.length);
+            try {
+              const made = await draft(press(SIZES, false));
+              assert.equal(
+                made.status,
+                'refused',
+                'an unread value went into the draft',
+              );
+              assert.match(
+                made.message,
+                /every box on every “Kite stand” in every company/u,
+              );
+              assert.doesNotMatch(made.message, /Alpha|Bravo|“3”/u);
+            } finally {
+              await pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                   WHERE (tenant_id, environment_id, permission_id, resource_id) = ($1, $2, $3, $4)
+                     AND role_id = ANY($5::uuid[])`,
+                [...key, removed.rows.map(({ role_id }) => role_id)],
+              );
+            }
+          },
+        );
+
+        await t.test(
+          'a second company can reuse an ID without its record being named',
+          async () => {
+            const other = randomUUID();
+            await invoke('legal_entity_create', {
+              recordId: other,
+              relations: {},
+              values: {
+                [`${N}field.legal_entity_name`]: 'Second yard',
+                [`${N}field.legal_entity_code`]: 'SECOND',
+                [`${N}field.legal_entity_is_default`]: false,
+                [`${N}field.legal_entity_status`]: `${N}option.legal_entity_status_active`,
+              },
+            });
+            const changeKey = async (
+              id: string,
+              company: string,
+              height: string,
+              before: string,
+              from: string,
+            ) => {
+              const moved = await pool.query(
+                `UPDATE ${table} SET record_id = $1, legal_entity_id = $2, ${column(box('height'))} = $3
+                   WHERE record_id = $4 AND legal_entity_id = $5`,
+                [id, company, height, before, from],
+              );
+              assert.equal(moved.rowCount, 1);
+            };
+            await changeKey(
+              alpha.recordId,
+              other,
+              '1',
+              bravo.recordId,
+              COMPANY,
+            );
+            try {
+              const said = await refusedDraft(press(SIZES, false));
+              assert.doesNotMatch(
+                said,
+                /Alpha|Bravo/u,
+                'a shared ID named the wrong record',
+              );
+              assert.match(said, /1 record of “Kite stand”/u);
+            } finally {
+              await changeKey(
+                bravo.recordId,
+                COMPANY,
+                '3',
+                alpha.recordId,
+                other,
+              );
+            }
           },
         );
 
@@ -484,6 +583,11 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
                 ],
               };
               assert.equal(await reads(everywhere, cut), false, 'kept from it');
+              await client.query(
+                'UPDATE platform.current_policy_permission_grants SET resource_id = $1 WHERE role_id = $2',
+                [`${N}entity.custom_kite_maker`, roleId],
+              );
+              assert.equal(await reads(everywhere), false, 'wrong resource');
             } finally {
               await client.query('ROLLBACK');
               client.release();

@@ -36,7 +36,6 @@ import {
 } from '../../customization/src/index.js';
 import { boxWords } from '../../customization/src/part-away-words.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
-import { isStaffRequest } from './request-context.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 
 type Query = Pick<PoolClient, 'query'>;
@@ -215,25 +214,19 @@ async function valueOf(
   if (said === null) return null;
   const { rows: found } = await withModuleRuntimeRole(client, () =>
     client.query<{ value: string | null }>(
-      `SELECT ${said} AS value
+      `SELECT DISTINCT ${said} AS value
          FROM north_star_module.${physicalNameFor('table', target(field.entity))} r
-        WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.record_id = $3`,
+        WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.record_id = $3 LIMIT 2`,
       [scope.tenantId, scope.environmentId, recordId],
     ),
   );
-  return found[0]?.value ?? null;
+  // An ID can occur in several companies. Only a common candidate may
+  // go on to the second count, which still checks every actual record.
+  return found.length === 1 ? found[0]!.value : null;
 }
 
 /** Whether this person reads every record of a type, in every company, and all of
  * it. Anybody else is told of no record and no number: a count tells it too. */
-const readsAll = async (
-  client: Query,
-  scope: TrustedRequestContext,
-  live: unknown,
-  entityId: string,
-): Promise<boolean> =>
-  !isStaffRequest(scope) || (await readsEvery(client, scope, live, entityId));
-/** The same of whoever a request is by, signed in or not. */
 export async function readsEvery(
   client: Query,
   scope: Pick<
@@ -250,6 +243,12 @@ export async function readsEvery(
       target(one.sourceEntity) === entityId,
   );
   if (!read) return false;
+  const resource = target(
+    rows(live, 'permissions').find(
+      (one) => active(one) && one.permissionId === target(read.permission),
+    )?.resource,
+  );
+  if (!resource) return false;
   const limited = rows(live, 'roleReads').flatMap((one) =>
     JSON.stringify(one).includes(JSON.stringify(entityId))
       ? [String(one.roleKey)]
@@ -262,6 +261,7 @@ export async function readsEvery(
          JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
         WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
           AND m.legal_entity_id IS NULL AND g.permission_id = $4
+          AND g.resource_id = $6
           AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
           AND NOT (r.role_key = ANY($5::text[]) OR split_part(r.role_key, ':', 2) = ANY($5::text[]))) AS all`,
     [
@@ -270,6 +270,7 @@ export async function readsEvery(
       scope.principalId,
       target(read.permission),
       limited,
+      resource,
     ],
   );
   return found[0]!.all;
@@ -285,17 +286,20 @@ async function named(
 ): Promise<string> {
   const words = boxWords(live);
   const type = words.type(entityId);
-  if (!(await readsAll(client, scope, live, entityId)))
+  if (!(await readsEvery(client, scope, live, entityId)))
     return `records of “${type}”, which you may not all read`;
   const { name, code } = nameFieldsOf(live, entityId);
   const called = name ?? code;
   const { rows: found } = called
     ? await withModuleRuntimeRole(client, () =>
         client.query<{ name: string | null; gone: boolean }>(
-          `SELECT r.${physicalNameFor('column', called)}::text AS name, r.archived_at IS NOT NULL AS gone
+          // The count returns bare IDs. An ambiguous ID contributes to the
+          // count but cannot safely be named for either company.
+          `SELECT min(r.${physicalNameFor('column', called)}::text) AS name, bool_or(r.archived_at IS NOT NULL) AS gone
              FROM north_star_module.${physicalNameFor('table', entityId)} r
             WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.record_id = ANY($3::uuid[])
-            ORDER BY r.archived_at IS NOT NULL, 1`,
+            GROUP BY r.record_id HAVING count(*) = 1
+            ORDER BY gone, name`,
           [scope.tenantId, scope.environmentId, few],
         ),
       )
@@ -378,6 +382,16 @@ async function countedEntry(
   const settled = new Map<string, BoxAway>();
   for (const group of together(design, fresh)) {
     if (!group.some(isCounted)) continue;
+    // A value put into the design will be visible in the draft and to its
+    // reviewers. Require the full read before even comparing a proposed
+    // filler, across every type that would contribute to the same answer.
+    for (const entityId of new Set(
+      group.filter((box) => inUse.has(boxId(box))).map((box) => box.entityId),
+    ))
+      if (!(await readsEvery(client, scope, live, entityId)))
+        throw refuse(
+          `To put this part away, you need to see every box on every “${words.type(entityId)}” in every company. Ask someone who can, or keep “${away.label}”.`,
+        );
     const fills = [
       ...new Set(
         group.flatMap((box) =>
@@ -556,7 +570,7 @@ export async function partsAwayCounted(
     for (const [at, { many: count }] of found.entries())
       if (count) {
         const box = known[at]!;
-        const all = await readsAll(client, scope, live, box.entityId);
+        const all = await readsEvery(client, scope, live, box.entityId);
         said.push(
           `“${part.label}”: ${sentence(
             words.box(boxId(box)),

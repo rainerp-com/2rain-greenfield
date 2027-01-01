@@ -96,6 +96,57 @@
           "expected": "boxes go"
         }
       ]
+    },
+    {
+      "name": "parts1-private-filler",
+      "claim": "A person without the whole read cannot discover the common value through a proposal.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "if (!(await readsEvery(client, scope, live, entityId)))\n        throw refuse(",
+      "replacement": "if (false)\n        throw refuse(",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "a shared value is not a proposed filler for someone without the read",
+          "expected": "an unread value went into the draft"
+        }
+      ]
+    },
+    {
+      "name": "parts1-name-one-company",
+      "claim": "An ID shared across companies is counted but does not name the other record.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "GROUP BY r.record_id HAVING count(*) = 1",
+      "replacement": "GROUP BY r.record_id, r.legal_entity_id",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "a second company can reuse an ID without its record being named",
+          "expected": "a shared ID named the wrong record"
+        }
+      ]
+    },
+    {
+      "name": "parts1-matching-read",
+      "claim": "A grant for another resource does not expose record names or fillers.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "          AND g.resource_id = $6\n",
+      "replacement": "          AND $6::text IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "records are named only to who reads every one, in every company",
+          "expected": "wrong resource"
+        }
+      ]
     }
   ]
 }
