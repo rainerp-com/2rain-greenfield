@@ -67,6 +67,11 @@
           "file": "test/postgres/fixed-once-live.test.ts",
           "name": "every kind of box in one change",
           "expected": "outside its writable set"
+        },
+        {
+          "file": "test/postgres/fixed-once-live.test.ts",
+          "name": "a check that reads it and another box",
+          "expected": "the check allowed a change to the fixed choice"
         }
       ]
     },
