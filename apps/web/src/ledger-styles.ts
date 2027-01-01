@@ -1631,6 +1631,7 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .ask-lines td{padding:0 0 10px}
 .ask-lines tr[data-spare-line]{display:none}
 .ask-lines td::before{content:attr(data-column-label);display:block;margin-bottom:5px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+.ask-lines td[data-column-must]::before{content:attr(data-column-label) " *" / attr(data-column-label)}
 table.review-pairs[data-asks] td[data-ask-width]{grid-template-columns:minmax(0,1fr);gap:5px}
 }
 .form-fields label:has(>.field-unit),.field-off:has(>.field-unit){grid-template-columns:minmax(0,1fr) auto;align-items:center}

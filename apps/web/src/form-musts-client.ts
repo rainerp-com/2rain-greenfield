@@ -9,6 +9,7 @@
 export const FORM_MUSTS_CLIENT_SCRIPT = String.raw`
 (() => {
   const asks = '[data-box-asks]';
+  let named = 0;
   const NUMBER = /^-?\d+(?:\.\d+)?$/;
   const sizeOf = (one, other) => {
     const scale = Math.max(...[one, other].map((text) => (text.split('.')[1] || '').length));
@@ -77,7 +78,11 @@ export const FORM_MUSTS_CLIENT_SCRIPT = String.raw`
     if (more) more.open = true;
   };
   const drawAll = () => {
-    for (const field of document.querySelectorAll(asks)) draw(field);
+    for (const field of document.querySelectorAll(asks)) {
+      // The list of problems leads to it by this.
+      if (!field.id) field.id = 'form-asks-' + (named += 1);
+      draw(field);
+    }
     for (const legend of document.querySelectorAll('[data-form-required-legend="asks"]')) {
       const form = legend.closest('form');
       legend.hidden = !(form && form.querySelector('.form-field__required:not([hidden])'));

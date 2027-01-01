@@ -42,6 +42,7 @@ import {
   tickedIn,
   tickedWords,
 } from '../../../packages/canonical-model/src/ask-list.js';
+import { mustMark } from './form-musts.js';
 import { escapeHtml as h } from './html.js';
 import { refusalSentence } from './plain-refusals.js';
 import {
@@ -377,7 +378,7 @@ export function control(
 ): string {
   const aria = called || (ask.type === 'record' ? ask.label : '');
   const described = `${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}`;
-  const name = `name="${h(by.name(ask.id))}" id="${h(by.id(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${described}`;
+  const name = `name="${h(by.name(ask.id))}" id="${h(by.id(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${!ask.required ? '' : !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ' aria-required="true"'}${described}`;
   const options = optionsOf(ask.value);
   const plain = (type: string, more = '') =>
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
@@ -702,7 +703,7 @@ export function stepPage(
           ),
         );
         const empty = about.indexOf(false);
-        return `<fieldset class="form-field ask-lines" data-step-lines id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines
+        return `<fieldset class="form-field ask-lines" data-step-lines id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label, required }) => `<th scope="col">${h(label)}${required ? mustMark() : ''}</th>`).join('')}</tr></thead><tbody>${ask.lines
           .map(
             (line, at) =>
               `<tr${about[at] || at === empty ? '' : ' data-spare-line'}>${line
@@ -711,7 +712,7 @@ export function stepPage(
                     one,
                     `${one.label}, line ${String(at + 1)}`,
                   );
-                  return `<td data-column-label="${h(one.label)}" data-ask-width="${widthOf(one)}">${box}${under}</td>`;
+                  return `<td data-column-label="${h(one.label)}"${one.required ? ' data-column-must' : ''} data-ask-width="${widthOf(one)}">${box}${under}</td>`;
                 })
                 .join('')}</tr>`,
           )
@@ -744,7 +745,11 @@ export function stepPage(
                 ask.type === 'lines' ? drawnLines(ask) : drawnAsk(ask),
               )
               .join(''),
-            answer.asks.some((ask) => ask.type !== 'lines' && ask.required),
+            answer.asks.some((ask) =>
+              ask.type === 'lines'
+                ? ask.lines[0]?.some(({ required }) => required)
+                : ask.required,
+            ),
           )}${answer.hints
             .flatMap((hint) =>
               typeof hint === 'string'

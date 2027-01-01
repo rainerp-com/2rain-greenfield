@@ -1,4 +1,4 @@
-// postgres-suite: postgres-831 (estimate 90 s)
+// postgres-suite: postgres-869 (estimate 90 s)
 /**
  * STAR-1 on PostgreSQL: a form is marked by what its save really asks. Ten forms
  * of a made-up company: where the page says that a box has to be filled in, the
@@ -356,6 +356,35 @@ test(
               await clicks.page.context().browser()!.close();
             }
           });
+
+          await t.test(
+            'what stands on another page is said first',
+            async () => {
+              assert.doesNotMatch(
+                pictures.get('tide')!,
+                /cannot be saved yet/u,
+              );
+              await pool.query(
+                'ALTER TABLE platform.business_calendar_versions DISABLE TRIGGER USER',
+              );
+              await pool.query(
+                'DELETE FROM platform.business_calendar_versions',
+              );
+              const lacks = picture(await page('tide'));
+              assert.match(
+                lacks,
+                /cannot be saved yet. “High at” is written by the business calendar of the company\./u,
+              );
+              await refused(/calendar/iu, 'tide', {
+                high_at: {
+                  schemaVersion: 'northstar.date-time-value/v1',
+                  civil: '2027-01-04T10:00',
+                } as never,
+              });
+              // A form that needs none says nothing of it.
+              assert.equal(picture(await page('bell')), pictures.get('bell'));
+            },
+          );
         } finally {
           await app.close();
         }

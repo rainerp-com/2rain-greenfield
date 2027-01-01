@@ -11,11 +11,11 @@ import {
   field,
   link,
   own,
-  relation,
   type,
   V,
   wickPrice,
 } from './config-made-up.js';
+import { draftLinkedDocument } from '../../packages/customization/src/linked-document-draft.js';
 import { composeSteps, set, type Step } from './three-in-one-setup.js';
 import { rule } from './when-then-steps.js';
 
@@ -160,3 +160,71 @@ export const FORM_STEPS: readonly Step[] = CHANGES.map((one, at) =>
     : { name: `change ${String(at)}`, draft: () => one as never },
 );
 export const formDesign = () => composeSteps(FORM_STEPS).authored;
+
+export const LINE_WORDS = {
+  why: 'More than 100 on one line says why.',
+  reason: 'What is urgent says its reason.',
+} as const;
+/** A form with lines: a must on the header and one on the line, each by an
+ * answer beside it. */
+export const LINE_STEPS: readonly Step[] = [
+  {
+    name: 'Mendings with their parts',
+    draft: (authored) => {
+      const change = draftLinkedDocument(
+        authored,
+        'northstar.app:entity.location',
+        'Mendings',
+        'exactDecimal',
+        {
+          linesLabel: 'Parts',
+          valueLabel: 'Quantity',
+          columns: [{ label: 'Price', format: 'exactDecimal' }],
+          headerReference: {
+            target: 'northstar.app:entity.party',
+            label: 'Customer',
+          },
+          reference: { target: 'northstar.app:entity.item', label: 'Product' },
+        },
+      ) as { patches: { kind: string; fields?: object[] }[] };
+      change.patches[0]!.fields!.push(
+        { label: 'Urgent', type: 'yesNo' },
+        { label: 'Reason', type: 'text' },
+      );
+      change.patches
+        .find(({ kind }) => kind === 'addLineTable')!
+        .fields!.push({ label: 'Why', type: 'text' });
+      return change as never;
+    },
+  },
+  {
+    name: 'a part above 100 says why',
+    draft: () =>
+      says(
+        check(
+          'mendings_lines',
+          'why',
+          any(
+            not(
+              compare(own('mendings_lines_quantity'), 'greaterThan', {
+                ...V,
+                kind: 'literal',
+                scalar: {
+                  ...{ kind: 'decimal', value: '100' },
+                  ...{ precision: 18, scale: 6, currency: null, unit: null },
+                },
+              }),
+            ),
+            filled(own('mendings_lines_why')),
+          ),
+        ),
+        LINE_WORDS.why,
+      ) as never,
+  },
+  rule(
+    'custom_mendings',
+    ['“Reason” is filled in'],
+    ['“Urgent” is yes'],
+    LINE_WORDS.reason,
+  ),
+];
