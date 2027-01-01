@@ -122,6 +122,9 @@ export interface Finding {
   /** Nobody there holds the right to press it. In one company of several that
    * is no fault, where somebody does it in another one. */
   readonly nobody?: true;
+  /** GATE-1: whoever presses it cannot put it right there, and it can still be
+   * filled in: on another record, or by somebody else. */
+  readonly later?: true;
   /** The shortest way to the place where it stops. */
   readonly way?: readonly WayStep[];
 }
@@ -130,6 +133,8 @@ export const HINT_KINDS = Object.freeze({
   onlyArchive: 'nothing leads on any more, and only Archive is left',
   neverThere: 'an act stands in a stage where it never works',
   otherAnswer: 'with one answer it is refused, wherever the others stand',
+  fillInLater:
+    'it can still be filled in, on another record or by somebody else, and nothing says beforehand that it is needed',
   fillIn: 'whoever is refused can fill it in there, and press again',
   nobodyHere: 'nobody does it here, and somebody or something else does',
   waits: 'what it waits for, or is refused for',
@@ -1402,6 +1407,10 @@ export class Walk {
         boxes.some((some) => some?.includes(one)),
       ) && boxes.length > 0
     );
+  }
+  /** Whether somebody, whoever it is, can still fill it in on that record. */
+  changedLater(act: Act, value: string, stage: string | null): boolean {
+    return this.#changers(act.entityId, value, stage).length > 0;
   }
   #nobody(act: Act): string {
     if (act.by.kind !== 'person') return '';
@@ -3347,12 +3356,19 @@ function walked(
       of: string,
       story: string,
       cure: string,
+      later = false,
     ) =>
       add({
         ...{ answer: 'doesNotHold', question, block, subject: act.actId },
         ...(of ? { of } : {}),
         ...{ story, cure },
+        ...(later && { later }),
       });
+    /** Of these boxes, one that no longer makes the record, and can be used. */
+    const canLater = ({ want, where }: Need, boxes: readonly Act[]) =>
+      where.at === 'own'
+        ? real.changedLater(act, valueOf(want), stage)
+        : boxes.some((one) => !one.makes && one !== act && !isMove(one));
     const open = (need: Need | null, why: string, cure?: string) =>
       add({
         ...{ answer: 'notKnown', question: 'open' },
@@ -3498,6 +3514,7 @@ function walked(
           boxes.includes(act)
             ? cure
             : `Let “${act.label}” ask for it itself, or make it a must.`,
+          canLater(need, boxes),
         );
       // One that links here can get such a line whenever somebody adds it.
       if (stands && want.kind === 'line' && need.where.at !== 'here')
@@ -3600,6 +3617,7 @@ function walked(
             valueOf(must.want),
             `${here()}: ${says}, and it never passes while ${name} is empty${when}. The box in ${names(boxes)} may stay empty, and does not say so.`,
             `Make ${name} a must, or let the check pass while it is empty.`,
+            canLater(must, boxes),
           );
       }
     }

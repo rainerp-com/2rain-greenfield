@@ -76,8 +76,17 @@ const WEIGHT: Readonly<Record<Finding['question'], number>> = Object.freeze({
   marked: 7,
   open: 8,
 });
-const byWeight = (all: readonly Finding[]): readonly Finding[] =>
-  [...all].sort((a, b) => WEIGHT[a.question] - WEIGHT[b.question]);
+/** In that order, and one cause once: where somebody is stuck for good for want
+ * of a value, that no box said so beforehand is the same thing again. */
+const byWeight = (all: readonly Finding[]): readonly Finding[] => {
+  const of = (one: Finding) => `${one.subject} ${one.of ?? ''}`;
+  const stuck = new Set(
+    all.filter(({ question }) => question === 'when').map(of),
+  );
+  return all
+    .filter((one) => one.question !== 'marked' || !stuck.has(of(one)))
+    .sort((a, b) => WEIGHT[a.question] - WEIGHT[b.question]);
+};
 
 const only = (all: readonly (string | undefined)[]): readonly string[] => [
   ...new Set(all.filter((one) => one !== undefined)),
@@ -132,13 +141,25 @@ export function checkedSetUp(
       delete kept.way;
       return kept;
     }),
-    hints: report.hints.map(({ kind, subject, story, cure }) => ({
-      kind,
-      subject,
-      says: story,
-      about: [subject],
-      ...(cure !== undefined && { cure }),
-    })),
+    hints: [
+      // Somebody is refused and can put it right there: to know, and no fault.
+      // A list to tick off is made so on purpose, so no cure is told either.
+      ...report.findings
+        .filter((one) => one.answer === 'doesNotHold' && one.later)
+        .map((one) => ({
+          kind: 'fillInLater' as const,
+          subject: one.subject,
+          says: one.story,
+          about: aboutOf(one),
+        })),
+      ...report.hints.map(({ kind, subject, story, cure }) => ({
+        kind,
+        subject,
+        says: story,
+        about: [subject],
+        ...(cure !== undefined && { cure }),
+      })),
+    ],
     unknown: [...report.types].flatMap(([typeId, said]) =>
       said === 'notKnown'
         ? [{ typeId, label: labels.get(typeId) ?? typeId }]
@@ -147,9 +168,12 @@ export function checkedSetUp(
   };
 }
 
-/** What is wrong, and not what nobody knows. */
+/** What is wrong, and not what nobody knows, nor what people put right as they
+ * work (`later`). */
 const faults = ({ findings }: CheckedSetUp) => ({
-  findings: findings.filter(({ answer }) => answer === 'doesNotHold'),
+  findings: findings.filter(
+    ({ answer, later }) => answer === 'doesNotHold' && !later,
+  ),
 });
 const hintKey = ({ kind, subject, says }: CheckedSetUp['hints'][number]) =>
   JSON.stringify([kind, subject, says]);
@@ -245,7 +269,16 @@ export const SETUP_WORDS = Object.freeze({
   notInTime:
     'The set-up was not checked in time. That stops nothing. Open this again in a moment to read what was found.',
   notChecked: 'The set-up was not checked. That stops nothing.',
-  cannotFollow: (label: string) => `This check cannot follow “${label}”.`,
+  /** Each type once, by its name; past `shown` they are counted. */
+  cannotFollow: (types: readonly ToldType[], shown: number) =>
+    types.length
+      ? `This check cannot follow ${types
+          .slice(0, shown)
+          .map(({ label }) => `“${label}”`)
+          .join(
+            ', ',
+          )}${types.length > shown ? ` and ${String(types.length - shown)} more` : ''}, so it is not known whether something there does not fit.`
+      : '',
   leftOut: (count: number) =>
     count === 1
       ? 'One more is about something you may not see.'
@@ -265,9 +298,7 @@ export function setupSentences(said: ToldSetUp): readonly string[] {
     ...(brings.length > first.length
       ? ['The others stand on the Customize screen.']
       : []),
-    ...cannotFollow
-      .slice(0, 3)
-      .map(({ label }) => SETUP_WORDS.cannotFollow(label)),
+    ...(cannotFollow.length ? [SETUP_WORDS.cannotFollow(cannotFollow, 3)] : []),
     ...(leftOut ? [SETUP_WORDS.leftOut(leftOut)] : []),
   ];
 }

@@ -27,12 +27,15 @@ import {
 } from '../../packages/canonical-model/src/config-told.js';
 import { setUpChecker } from '../../packages/postgres-provider/src/setup-check.js';
 import {
+  choice,
   designOf,
   entity,
+  lines,
   link,
   operation,
   stages,
   type,
+  waits,
 } from '../helpers/config-made-up.js';
 
 /** A wick is trimmed, and with that its lamp is lit: the lamp may be left out,
@@ -88,6 +91,50 @@ test('what can be stuck for good comes before what was only not said', () => {
   );
 });
 
+test('what people still answer on a line as they work is good to know, and no fault', () => {
+  const round = [
+    type('Round', []),
+    lines('round', 'Questions', [
+      { label: 'Question', type: 'text', required: true },
+      choice('Answer', 'Good', 'Bad'),
+    ]),
+    stages('round', ['Begun', 'Done', 'Finish']),
+  ];
+  const { brings, hints } = toldChange(
+    checkedSetUp(designOf(round)),
+    checkedSetUp(
+      designOf([
+        ...round,
+        waits('round', 'Finish', {
+          kind: 'linesIn',
+          lines: 'northstar.app:relation.custom_round_lines_parent',
+          field: 'northstar.app:field.custom_round_lines_answer',
+          answers: ['Good', 'Bad'],
+        }),
+      ]),
+    ),
+  );
+  assert.deepEqual(brings, []);
+  const [first] = hints;
+  assert.equal(first?.kind, 'fillInLater');
+  assert.match(first.says, /“Finish”: every line needs one of the asked/u);
+});
+
+test('one cause is told once: stuck for good says more than that no box said so', () => {
+  const both = (['marked', 'when'] as const).map((question) => ({
+    ...{ answer: 'doesNotHold' as const, question, block: 'rule', of: 'a' },
+    ...{ subject: 'the act', story: `It is ${question}.`, cure: 'Mend it.' },
+  }));
+  const { brings } = toldChange(
+    { findings: [], hints: [], unknown: [] },
+    { findings: both, hints: [], unknown: [] },
+  );
+  assert.deepEqual(
+    brings.map(({ says }) => says),
+    ['It is when.'],
+  );
+});
+
 test('a person is not told of what they may not see, and reads how many that are', () => {
   const said = toldChange(before, after);
   const seen = toldTo(
@@ -125,7 +172,7 @@ test('a type that the check cannot follow is said once, by its name', () => {
     nowhere,
   );
   assert.equal(
-    html.split('This check cannot follow “Lamp &lt;b&gt;”.').length,
+    html.split('This check cannot follow “Lamp &lt;b&gt;”, so').length,
     2,
     html,
   );

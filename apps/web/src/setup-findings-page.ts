@@ -59,14 +59,9 @@ export function pageOf(
 
 const NO_FORM_HERE =
   'There is no form for it on your Customize page: tell whoever runs your application.';
-const quoted = (types: readonly ToldType[], shown: number): string =>
+const unfollowed = (types: readonly ToldType[]): string =>
   types.length
-    ? `<p data-cannot-follow="${String(types.length)}">${types
-        .slice(0, shown)
-        .map(({ label }) => escapeHtml(SETUP_WORDS.cannotFollow(label)))
-        .join(
-          ' ',
-        )}${types.length > shown ? ` The same of ${String(types.length - shown)} more.` : ''} Whether something there does not fit is not known.</p>`
+    ? `<p data-cannot-follow="${String(types.length)}">${escapeHtml(SETUP_WORDS.cannotFollow(types, 6))}</p>`
     : '';
 
 export function setupFindingsPanel(
@@ -99,7 +94,7 @@ export function setupFindingsPanel(
       first.length
         ? `<h3>${live ? 'What does not fit in what is live' : 'This change brings'}: ${String(first.length)}</h3>${findingsList(rows(first))}`
         : `<p role="status" data-nothing-found>${live ? '' : 'In what this change brings: '}${SETUP_WORDS.nothing}</p>`,
-      quoted(unknown, 6),
+      unfollowed(unknown),
       kinds.length
         ? `<details data-setup-hints><summary>Good to know: ${String(said.hints.length)}</summary>${kinds
             .map(
@@ -109,7 +104,7 @@ export function setupFindingsPanel(
             .join('')}</details>`
         : '',
       !live && (said.stood.length || said.couldNotFollow.length)
-        ? `<details data-setup-stood="${String(said.stood.length)}"><summary>${said.stood.length ? `Stood already: ${String(said.stood.length)}` : 'What it could not follow before either'}</summary>${findingsList(rows(said.stood))}${quoted(said.couldNotFollow, 6)}</details>`
+        ? `<details data-setup-stood="${String(said.stood.length)}"><summary>${said.stood.length ? `Stood already: ${String(said.stood.length)}` : 'What it could not follow before either'}</summary>${findingsList(rows(said.stood))}${unfollowed(said.couldNotFollow)}</details>`
         : '',
       said.leftOut
         ? `<p data-setup-left-out="${String(said.leftOut)}">${escapeHtml(SETUP_WORDS.leftOut(said.leftOut))}</p>`

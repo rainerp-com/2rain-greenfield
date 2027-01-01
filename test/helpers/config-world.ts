@@ -875,10 +875,15 @@ export class ConfigDriver {
 
   /** Every act the check calls possible on these types, in every stage it
    * names, by everybody it names; what the application said to each. */
-  async everything(entityIds: readonly string[]): Promise<readonly Tried[]> {
+  async everything(
+    entityIds: readonly string[],
+    /** These acts alone. */
+    only?: ReadonlySet<string>,
+  ): Promise<readonly Tried[]> {
     const tried: Tried[] = [];
     for (const { act, stages, by } of this.#acts.values()) {
       if (!entityIds.includes(act.entityId) || act.by.kind === 'step') continue;
+      if (only && !only.has(act.actId)) continue;
       // To propose a change is a page of its own, and no operation.
       if (act.actId.startsWith('propose ')) continue;
       for (const stage of stages)
