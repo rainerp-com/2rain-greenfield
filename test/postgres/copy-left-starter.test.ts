@@ -16,7 +16,8 @@ import {
   type StarterDefinition,
 } from '../../packages/customization/src/index.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
-import { seededId, worldOver } from '../agent/agent-world.js';
+import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
+import { worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import {
@@ -24,6 +25,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { company } from '../helpers/starter-rounds.js';
+import { instantOf } from '../helpers/supplier-credit-world.js';
 
 const SHOP: StarterDefinition = DISTRIBUTION_STARTER;
 
@@ -70,16 +72,41 @@ test(
             compiledApplication: compiledApplication as never,
           });
           try {
-            const location = seededId('Calgary warehouse');
+            /** One of what every business has, as the demonstration names it. */
+            const master = async (kind: string) => {
+              const { recordId, values } = composedApplicationSeed(
+                'distributor',
+              ).find((one) =>
+                one.operationId.endsWith(`:operation.${kind}_create`),
+              )!;
+              const made = await world.invoke(`${kind}_create`, {
+                recordId,
+                values,
+                relations: {},
+              });
+              assert.equal(made.outcome, 'succeeded', kind);
+              return recordId;
+            };
+            const location = await master('location');
+            const party = await master('party');
+            const bought = await world.create(
+              'custom_purchase_orders',
+              { name: 'First purchase', currency: 'CAD' },
+              { location, supplier: party },
+            );
             const arrival = await world.create(
               'custom_goods_receipts',
-              { name: 'First arrival', currency: 'CAD' },
-              { location },
+              {
+                name: 'First arrival',
+                currency: 'CAD',
+                received_at: instantOf(new Date()),
+              },
+              { location, purchase_order: bought.recordId },
             );
             const order = await world.create(
               'custom_sales_orders',
               { name: 'First order', currency: 'CAD' },
-              { location, customer: seededId('Alpine Office Supply') },
+              { location, customer: party },
             );
             for (const id of ['bill-first', 'billed-and-open']) {
               const drafted = await opened.service.draft(

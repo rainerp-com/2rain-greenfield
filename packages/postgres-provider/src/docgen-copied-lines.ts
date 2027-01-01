@@ -22,10 +22,7 @@ import {
 } from '../../canonical-model/src/record-condition.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
-import type {
-  IssuedRequestRuntimeView,
-  RequestRuntimeView,
-} from '../../runtime/src/request-runtime-view.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
@@ -201,7 +198,7 @@ export async function seesWhatIsLeft(
   pool: Pool,
   context: TrustedRequestContext,
   queries: Pick<SemanticQueryGateway, 'invoke'>,
-  view: IssuedRequestRuntimeView,
+  view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   lists: readonly Lines[],
   company: string,
@@ -243,7 +240,7 @@ export const LEFT_UNSEEN =
 /** One record as this person reads it; none where it may not be read. */
 async function readAsPerson(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
-  view: IssuedRequestRuntimeView,
+  view: RequestRuntimeView,
   query: NonNullable<ReturnType<typeof pinnedRecordReadQuery>>,
   recordId: string,
   company: string,
