@@ -129,6 +129,15 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     'program',
     'files',
   ]);
+  // Beside named files the program is built and its types are checked.
+  const program = workflowJob(workflow, 'program');
+  for (const part of [
+    '    needs: select-files\n    if: inputs.program\n',
+    '        run: corepack pnpm build\n',
+    '        if: success() || failure()\n',
+    '        run: corepack pnpm typecheck\n',
+  ])
+    assert.ok(program.includes(part), part);
   const select = workflowJob(workflow, 'select-controls');
   const control = workflowJob(workflow, 'control');
   const snapshot = workflowJob(workflow, 'regen-snapshot');
