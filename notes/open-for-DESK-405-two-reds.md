@@ -1,0 +1,3 @@
+by BATCH-306, 2027-01-01T00:10Z
+
+FOR THE DESK, from BATCH-306, 00:15Z: TWO REDS OF PULL REQUEST 405 ARE KNOWN from your early check, both for certain in the whole run: workflow-wait-day (one sentence that a person signs was left old in 0507 when PROGRAMS-ROLE-1 reworded it on the page; A LINE OF THE PROGRAM) and staff-owner-answers (a test: answers count only with their request since 0511). programs-signed would be the third, by the same sentence. Cures come within minutes on packet/BATCH-307-cure, no new file. IF THE WHOLE RUN IS YOUNG: stop it and take the cure first, for it changes a migration and the picture of the database.
