@@ -28,6 +28,7 @@ import {
 } from '../helpers/staff-forms.js';
 import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { sessionFor } from '../helpers/staff-preview-client.js';
+import { withoutElement } from '../helpers/visible-text.js';
 
 type Row = Record<string, unknown>;
 const KIND = 'declareChangeHistory';
@@ -153,9 +154,10 @@ test(
         // The page says by itself which field is kept from a role. The list does
         // not, and no value of it stands anywhere.
         const told = /.{0,80}(?:zwingo|plomb|quiet).{0,80}/iu.exec(
-          keeper.html
-            .replaceAll(/<script[\s\S]*?<\/script>/gu, '')
-            .replace(/<p[^>]* data-withheld-fields>[^<]*<\/p>/u, ''),
+          withoutElement(keeper.html, 'script').replace(
+            /<p[^>]* data-withheld-fields>[^<]*<\/p>/u,
+            '',
+          ),
         );
         assert.equal(
           told?.[0],
