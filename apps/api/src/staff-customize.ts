@@ -330,12 +330,25 @@ type NotDrafted = Exclude<DraftOutcome, { status: 'drafted' }>;
  */
 export function refusedWithoutNames(
   outcome: NotDrafted,
-  read: {
-    readonly hidden: ReadonlySet<string>;
-    readonly hiddenLabels: readonly string[];
-  },
+  read: HiddenNames,
 ): NotDrafted {
-  const said = JSON.stringify(outcome).toLowerCase();
+  return namesHidden(outcome, read)
+    ? {
+        status: 'refused',
+        code: 'CUSTOMIZE_CHANGE_DOES_NOT_FIT',
+        message:
+          'This change does not fit the rest of the application. Nothing was saved. Ask the owner to make it.',
+      }
+    : outcome;
+}
+
+interface HiddenNames {
+  readonly hidden: ReadonlySet<string>;
+  readonly hiddenLabels: readonly string[];
+}
+/** True where something names a type this person may not read. */
+function namesHidden(what: unknown, read: HiddenNames): boolean {
+  const said = JSON.stringify(what).toLowerCase();
   const names = (text: string) => {
     const escaped = JSON.stringify(text)
       .slice(1, -1)
@@ -346,15 +359,21 @@ export function refusedWithoutNames(
       'u',
     ).test(said);
   };
-  return [...read.hidden, ...read.hiddenLabels].some(names)
-    ? {
-        status: 'refused',
-        code: 'CUSTOMIZE_CHANGE_DOES_NOT_FIT',
-        message:
-          'This change does not fit the rest of the application. Nothing was saved. Ask the owner to make it.',
-      }
-    : outcome;
+  return [...read.hidden, ...read.hiddenLabels].some(names);
 }
+/** ROAD-SIGNED-2: nobody answers for what they may not read. */
+const NOT_YOURS_TO_ANSWER =
+  'A new version of the application needs answers from your company, and one of them is about something that you may not open. Somebody who may read all of it answers, such as the owner.';
+export const questionsFor = <T>(
+  questions: T | null,
+  read: HiddenNames,
+): T | { readonly withheld: string } | null =>
+  questions && namesHidden(questions, read)
+    ? { withheld: NOT_YOURS_TO_ANSWER }
+    : questions;
+/** ROAD-SIGNED-1: such a sentence is said without the name. */
+const NOT_YOURS_TO_READ =
+  'It also changes something that you may not open. Whoever approves it reads what.';
 
 /**
  * A provider's failure reads as one plain sentence; its own words, which may
@@ -579,6 +598,21 @@ export function staffCustomize(
           })
           .map(({ patch_id }) => patch_id),
       );
+    /** Whether a change of anybody's names only what this person may read. */
+    const readableChange = (patchId: string) =>
+      withTrustedRequestRead(pool, person, async (client) => {
+        const { rows } = await client.query<{ payload: Buffer }>(
+          `SELECT payload FROM platform.customization_patches
+            WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
+          [person.tenantId, person.environmentId, patchId],
+        );
+        const parsed =
+          rows[0] &&
+          parseCustomizationPatch(JSON.parse(rows[0].payload.toString('utf8')));
+        return (
+          parsed?.status === 'parsed' && !namesUnavailable(parsed.patch, read)
+        );
+      });
     /** Adds what may follow to a change this person is being shown. */
     const offered = async <
       T extends { readonly status: 'drafted'; readonly patchId: string },
@@ -602,6 +636,8 @@ export function staffCustomize(
         : { token: patchId + '.' + signature(patchId).toString('hex') };
       return { ...outcome, review };
     };
+    const plain = (sentence: string) =>
+      namesHidden(sentence, read) ? NOT_YOURS_TO_READ : sentence;
     const policyEpoch = () =>
       withReadSnapshot(pool, () =>
         withTrustedRequestRead(pool, person, (_client, snapshot) =>
@@ -620,6 +656,10 @@ export function staffCustomize(
         }),
       };
     };
+    /** What is asked of a new version; a sentence where it names what this person
+     * may not read; null where nothing is asked, or answering is shut. */
+    const asked = async () =>
+      questionsFor(await drafting.upgradeQuestions(person), read);
     const describe = options.describe;
     const describable = open.byAssistant.filter((kind) =>
       DESCRIBABLE.has(kind),
@@ -667,6 +707,78 @@ export function staffCustomize(
             );
           else await drafting.requestStaffReview(patchId, person, generation);
         },
+      },
+      stepBack: {
+        async state() {
+          const back = await drafting.staffStepBack(person);
+          return (
+            back && {
+              ...back,
+              refused: back.refused && plain(back.refused),
+              mine: back.mine && {
+                ...back.mine,
+                sentence: plain(back.mine.sentence),
+              },
+            }
+          );
+        },
+        async ask(releaseId, fence) {
+          if (
+            releaseId !== generation.releaseId ||
+            fence !== String(generation.fence)
+          )
+            throw Object.assign(
+              new Error(
+                'Something else went live meanwhile. Open Customize again and read what one step back takes away now.',
+              ),
+              { code: 'CUSTOMIZE_DRAFT_STALE' },
+            );
+          await drafting.requestStepBack(person, generation);
+        },
+        withdraw: async (requestId) =>
+          WHOLE_ID.test(requestId) &&
+          (await drafting.withdrawStaffReview(requestId, person)),
+      },
+      upgradeAnswers: {
+        async state() {
+          const state = await drafting.staffUpgradeAnswers(person);
+          return (
+            state && {
+              ...state,
+              mine: state.mine && {
+                ...state.mine,
+                sentence: plain(state.mine.sentence),
+              },
+            }
+          );
+        },
+        questions: asked,
+        withdraw: async (requestId) =>
+          WHOLE_ID.test(requestId) &&
+          (await drafting.withdrawStaffReview(requestId, person)),
+      },
+      async upgradeQuestions(actor, instead) {
+        required(actor);
+        const questions = instead ? null : await asked();
+        return questions && !('withheld' in questions) ? questions : null;
+      },
+      async answerUpgrade(input, actor) {
+        const author = required(actor);
+        const questions = await asked();
+        if (questions && 'withheld' in questions)
+          return {
+            status: 'refused',
+            code: 'CUSTOMIZE_AUTHOR_REQUIRED',
+            message: questions.withheld,
+          };
+        const outcome = await drafting.sendUpgradeAnswers(
+          input,
+          author,
+          generation,
+        );
+        if (outcome.status === 'sent' || !('message' in outcome))
+          return outcome;
+        return { ...outcome, message: plain(outcome.message) };
       },
       async draft(input, _channel, signal, actor) {
         const author = required(actor);
@@ -750,7 +862,10 @@ export function staffCustomize(
           readable(),
         ]);
         // Recovery, roll back and upgrades belong to the staff worker; that a
-        // new version is there, and who does the next step, is told.
+        // new version is there, and who does the next step, is told. A step back is
+        // asked for (`stepBack`), and what it leaves open is said before that.
+        const last = status.activeChain.at(-1);
+        const latest = last && (await readableChange(last.patchId)) && last;
         return {
           activeChain: status.activeChain,
           activeFence: status.activeFence,
@@ -758,6 +873,13 @@ export function staffCustomize(
           ...(status.historyUnavailable && { historyUnavailable: true }),
           patches: status.patches.filter(({ patchId }) => ids.has(patchId)),
           rollbackAvailable: false,
+          ...(status.rollbackHides && {
+            rollbackHides: plain(status.rollbackHides),
+          }),
+          ...(status.rollbackLeaves && {
+            rollbackLeaves: [...new Set(status.rollbackLeaves.map(plain))],
+          }),
+          ...(latest && { latest }),
           upgradeRefusal: null,
           ...(status.upgradeStands && { upgradeStands: status.upgradeStands }),
           upgrades: [],

@@ -367,8 +367,11 @@ test(
                 doubts('account'),
                 /another bank account than the one we have/u,
               );
+              // Without the IDs: one of them may hold these digits by chance.
               assert.doesNotMatch(
-                J([...all.values()]),
+                J(
+                  [...all.values()].map((one) => ({ ...one, record_id: null })),
+                ),
                 /8888|6666/u,
                 'an account number was repeated',
               );

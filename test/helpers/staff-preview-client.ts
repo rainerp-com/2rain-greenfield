@@ -48,6 +48,8 @@ export function transport({ realm, ca }: BrowserStaffFixture, handle: string) {
       status: number;
       html: string;
       instance: string;
+      /** What the page may run. */
+      policy: string;
       location?: string;
     }>((resolve, reject) => {
       const call = request(
@@ -79,6 +81,7 @@ export function transport({ realm, ca }: BrowserStaffFixture, handle: string) {
               status: res.statusCode!,
               html,
               instance: String(res.headers['x-test-instance']),
+              policy: String(res.headers['content-security-policy']),
               ...(res.headers.location
                 ? { location: res.headers.location }
                 : {}),

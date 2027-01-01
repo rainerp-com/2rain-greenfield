@@ -3910,6 +3910,7 @@ async function insertReleasePreparation(
     fresh_tenant_lineage_ordinal:
       input.freshTenantBinding?.lineageOrdinal ?? null,
     reviewed_diff: input.diffBinding?.renderedText ?? null,
+    reviewed_counted: input.diffBinding?.counted ?? null,
     staff_review_patch_id: input.staffReviewPatchId ?? null,
   });
 }

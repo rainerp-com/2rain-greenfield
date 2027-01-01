@@ -82,6 +82,8 @@ const CHECKED: Readonly<
 const EXEMPT: Readonly<Record<string, string>> = {
   'apps/api/src/site-main.ts':
     'the public site: converts no time, for its reader gives the hour of the place as it was entered, and a moment is said in UTC',
+  'apps/api/src/door-main.ts':
+    'the front for apps of others: converts no time; the process that answers them is a staff-main mode, which is checked',
   'apps/api/src/dev-container-cli.ts':
     'stops or resets the dev database container: converts no time, writes no product row, and is the recovery route',
   'apps/web/scripts/compile-app-release.ts':
@@ -103,7 +105,7 @@ const PART_OF: Readonly<Record<string, string>> = {
   'scripts/start-production.mjs':
     'loads a dist entry, whose source is checked (main.ts, measure-page.ts)',
   'apps/api/src/staff-services.ts':
-    'supervisor module of staff-main.ts; its children are staff-main modes and the public site',
+    'supervisor module of staff-main.ts; its children are staff-main modes, the public site and the front for apps',
   'apps/api/src/staff-file-reader.ts':
     'the mode `files` of staff-main.ts, which checks both halves before it runs it; converts no time',
 };

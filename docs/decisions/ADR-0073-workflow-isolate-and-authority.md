@@ -1130,8 +1130,9 @@ yes to its step only while nobody else can (the owner's rule of 2026-12-20). The
 database asks this when the yes is used. A yes that no longer applies is recorded as not
 applied, with its reason. Only a create can be signed, because a run performs nothing else.
 
-The kind is closed by an empty table, `staff_workflow_decision_openings`. The runtime,
-worker, identity and verifier logins cannot write it, and no installer command does.
+The kind is closed by the word `programs` in `north_star_internal.code_open`, with
+everything else of a company's own programs (PROGRAMS-SIGNED-1). Only a migration
+changes that word: no login and no installer command does.
 
 ### DRAFT, NOT IN FORCE: closing sign-in item 1. For the orchestrator to sign
 

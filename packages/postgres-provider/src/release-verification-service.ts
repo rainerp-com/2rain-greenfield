@@ -443,6 +443,7 @@ export class PostgresReleaseVerificationService {
               context,
               view,
               binding.workflows!,
+              command.compiledRelease,
             ),
           )
         : null;

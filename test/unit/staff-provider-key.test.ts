@@ -33,10 +33,11 @@ test('the key of the AI provider is given to the ERP service and to no other', (
       service === 'erp' ? Object.keys(KEYS) : [],
       `${service} was given the wrong provider settings`,
     );
-    // OUTSIDE-1: the site is told what it names itself, and no realm.
+    // OUTSIDE-1: the site is told what it names itself, and no realm; nor are
+    // the two processes for apps of others.
     assert.equal(
       child.STAFF_TENANT_ID,
-      service === 'site' ? undefined : 'tenant',
+      ['site', 'door', 'answer'].includes(service) ? undefined : 'tenant',
     );
   }
   // A provider nobody named yet is withheld too.

@@ -47,6 +47,7 @@ const SHOWS: ReadonlySet<string> = new Set([
   'firstPages',
   'ownPages',
   'menuCounts',
+  'ownMenu',
   'changeHistory',
   'companyBudget',
   'dueRules',

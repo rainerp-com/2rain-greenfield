@@ -6,6 +6,7 @@ import {
   changeIsOpen,
   namesUnavailable,
   openReviewKinds,
+  questionsFor,
   refusedWithoutNames,
   speakingPlainly,
   staffAssistantSetting,
@@ -248,6 +249,20 @@ test('a refusal in words never names a record type the person may not read', () 
     assert.deepEqual(answer(said), { status: 'rejected', message: said });
 });
 
+test('nobody is asked about a record type that they may not read', () => {
+  const read = {
+    hidden: new Set(['northstar.app:entity.custom_oven']),
+    hiddenLabels: ['Oven'],
+  };
+  const about = (title: string) => ({ asks: [{ title }] });
+  const seen = about('Adds the field “Crate count” (Item)');
+  assert.equal(questionsFor(seen, read), seen);
+  assert.equal(questionsFor(null, read), null);
+  const kept = questionsFor(about('Adds the field “Heat” (Oven)'), read);
+  assert.ok(kept && 'withheld' in kept, 'the question names it all the same');
+  assert.doesNotMatch(kept.withheld, /Oven|Heat/u);
+});
+
 test('only a refusal written for the person reaches the page', async () => {
   const failing = (error: Error) =>
     speakingPlainly({ review: { send: () => Promise.reject(error) } }, () =>
@@ -388,6 +403,7 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         make: [],
       },
     ],
+    menuOffers: [{ entries: [] }],
   } as never;
   const editors: Readonly<Record<string, string>> = {
     addMetricCard: 'metric',
@@ -423,6 +439,10 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         enginePartOffers: [{ ...enginePartOffers[0], keeps: true }],
       } as never);
       assert.match(kept, /data-keep-buttons.*Keep these buttons/su);
+      // ARRANGE-MENU-1: the way to its form.
+    } else if (kind === 'declareMenu') {
+      assert.deepEqual(kinds, []);
+      assert.match(html, /name="changeKind" value="declareMenu"/u);
     } else assert.deepEqual(kinds, [kind]);
   }
 });

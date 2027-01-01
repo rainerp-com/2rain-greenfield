@@ -40,7 +40,7 @@ const READERS: Readonly<Record<Way, string>> = {
     bank_resolve bank_source_not_matched cost_ways_read currency_apply_account
     currency_setup_read intercompany_bill_facts ledger_cash_papers ledger_cash_parts
     ledger_cash_rows ledger_cash_settled ledger_cash_steps ledger_own_money ledger_read_balances
-    ledger_read_lines ledger_stock_setup_read ledger_holds ledger_stood ledger_opening_left
+    ledger_adopts_complete ledger_read_lines ledger_stock_setup_read ledger_holds ledger_stood ledger_opening_left
     ledger_start_held ledger_start_rests stock_finish_lines line_cost_read tax_report_page
     pay_payout_lines pay_source_payouts
     bank_counts_twice bank_paper_part bank_row_hold bank_rows_open no_bill_yet_read
