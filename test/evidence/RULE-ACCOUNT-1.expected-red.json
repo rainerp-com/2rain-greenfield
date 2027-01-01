@@ -96,6 +96,16 @@
           "file": "test/postgres/rule-account-still.test.ts",
           "name": "it is refused in words that say who can switch it on, and nothing wakes it",
           "expected": "a rule of before booked, and nobody had switched it on"
+        },
+        {
+          "file": "test/postgres/rule-account-still.test.ts",
+          "name": "switched on from its page: it books from that day on and never backwards",
+          "expected": "a record from before the yes was booked"
+        },
+        {
+          "file": "test/postgres/rule-account-still.test.ts",
+          "name": "a step back: still again, what it booked can be taken back, and the next yes starts anew",
+          "expected": "MODULE_OPERATION_PRECONDITION_REFUSED"
         }
       ]
     },
@@ -118,7 +128,7 @@
         {
           "file": "test/postgres/rule-account-still.test.ts",
           "name": "a step back: still again, what it booked can be taken back, and the next yes starts anew",
-          "expected": "a record from before the yes was booked"
+          "expected": "MODULE_OPERATION_PRECONDITION_REFUSED"
         }
       ]
     },
