@@ -422,7 +422,7 @@ export async function invoiceAndCollect(
   );
   assert.match(await o.text(), new RegExp(`Total ${amount} CAD`, 'u'));
   // The invoice's own next step drafts the payment of what is open.
-  await marked(o, 'Draft invoice .*', 'Take payment');
+  await marked(o, `${customer} .*`, 'Take payment');
   await makes(o, 'Take payment', /is Draft\. Issue /u);
   assert.match(
     await o.text(),
