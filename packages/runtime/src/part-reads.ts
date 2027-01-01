@@ -62,6 +62,7 @@ const stillOpen = (): StillOpen => 'notKnown';
 const KINDS = ['reads', 'pages', 'boxes'] as const;
 export type PartThing = (typeof KINDS)[number];
 interface Stands {
+  readonly request: PartsOfRequest;
   readonly of: ReadonlyMap<string, readonly PartThings[]>;
   readonly both: ReadonlySet<string>;
   readonly there: ReadonlySet<string>;
@@ -166,6 +167,7 @@ export function bindParts(
       state === 'there' || (state === 'ending' && stillOpen() !== 'no'),
   );
   known.set(view, {
+    request: parts,
     of,
     both,
     there: new Set(
@@ -177,6 +179,11 @@ export function bindParts(
     seen: parts.seen,
   });
 }
+/** The writer asks about the original rows, including an ending which an
+ * empty list no longer shows. Only the trusted issuer can bind a view. */
+export const partsForWrite = (view: object): PartsOfRequest | undefined =>
+  known.get(view)?.request;
+
 /** Whether anything is of one company here; without it nobody need ask. */
 export const hasParts = (view: object): boolean => known.has(view);
 /** A view made from another one goes on with what that request saw. */

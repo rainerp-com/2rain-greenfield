@@ -4,6 +4,18 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { parseMutationInput } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  partBoxesAway,
+  keepPartBoxes,
+  requireBoxesCurrent,
+} from '../../packages/postgres-provider/src/part-write-boxes.js';
+import { bindParts } from '../../packages/runtime/src/part-reads.js';
+import {
+  duringAct,
+  PartBusyError,
+} from '../../packages/runtime/src/part-press.js';
 import { registerEnginePart } from '../../packages/canonical-model/src/engine-parts.js';
 import { aloneActs } from '../../packages/canonical-model/src/app-alone.js';
 
@@ -42,6 +54,7 @@ import { projectionPayload } from '../compiler/helpers.js';
 import {
   answer,
   back,
+  fixed,
   box,
   HELPER,
   helpedDesign,
@@ -696,5 +709,116 @@ test('only a registered item answer is approved, and shared values need a compan
   assert.match(
     partsAwayProblem(without(design, open), () => undefined)?.rule ?? '',
     /no source lists what is open/u,
+  );
+});
+
+test('a new record keeps the company filler during an ending and a finishing press can supply its own', async () => {
+  const part = registerEnginePart({
+    ...kitePart('Material', {
+      boxes: () => [
+        { fieldId: box('weight'), fill: fixed('1') },
+        { relationId: LINK },
+      ],
+    }),
+    width: 'company',
+    acts: ['made.up:operation.finish'],
+    finishes: ['made.up:operation.finish'],
+  });
+  type Def = Parameters<typeof parseMutationInput>[0];
+  const create = (
+    catalogue(whole, 'operation-catalog').operations as Def[]
+  ).find(
+    ({ operationId }) =>
+      operationId === N + 'operation.custom_kite_stand_create',
+  )!;
+  const first = randomUUID(),
+    second = randomUUID(),
+    third = randomUUID();
+  const view = {
+    projections: { surface: { payload: catalogue(whole, 'surface-manifest') } },
+  } as never;
+  const thing = {
+    partId: part.partId,
+    label: part.label,
+    pages: [],
+    reads: [],
+    boxes: [box('weight'), LINK],
+  };
+  keepPartBoxes(
+    thing,
+    [
+      { entityId: STAND, fieldId: box('weight'), fill: fixed('1') },
+      { entityId: STAND, relationId: LINK },
+    ],
+    part.finishes!,
+  );
+  bindParts(view, {
+    seen: '5',
+    things: [thing],
+    mine: [second],
+    rows: [
+      { company: first, part: part.partId, state: 'there' },
+      { company: second, part: part.partId, state: 'ending' },
+    ],
+  });
+  const write = (
+    company: string,
+    value?: string,
+    finish = false,
+    link = false,
+  ) =>
+    duringAct(
+      {
+        view,
+        acts: finish ? part.finishes! : [create.operationId],
+        companies: [company],
+      },
+      async () =>
+        parseMutationInput(create, {
+          recordId: randomUUID(),
+          legalEntityId: company,
+          values: {
+            [box('name')]: 'Stand',
+            [box('ground')]: answer('ground_sand'),
+            [box('dry')]: true,
+            ...(value && { [box('weight')]: value }),
+          },
+          relations: link ? { [LINK]: randomUUID() } : {},
+        }),
+    );
+  assert.equal((await write(first, '3')).patch[box('weight')], '3');
+  assert.equal(
+    (await write(second)).patch[box('weight')],
+    '1',
+    'a new record while ending lost its fixed weight',
+  );
+  assert.equal((await write(third, '1.00')).patch[box('weight')], '1');
+  await assert.rejects(write(third, '3'), /Material/u);
+  await assert.rejects(write(second, '3'), /Material/u);
+  await assert.rejects(write(second, undefined, false, true), /Material/u);
+  assert.equal((await write(second, '3', true)).patch[box('weight')], '3');
+  await assert.rejects(write(third, '3', true), /Material/u);
+  await duringAct({ view, acts: [create.operationId] }, async () => {
+    const edit = (company: string | null) =>
+      partBoxesAway(STAND, company, create.inputContract!, 'edit');
+    assert.equal(edit(first).length, 0);
+    assert.equal(edit(second).length, 0);
+    assert.equal(edit(null).length, 0);
+    assert.equal(edit(third).length, 2);
+    assert.equal(
+      partBoxesAway(STAND, null, create.inputContract!, 'new').length,
+      2,
+    );
+  });
+  const at = (seen: string) =>
+    requireBoxesCurrent(
+      { query: async () => ({ rows: [{ seen }] }) } as never,
+      view,
+    );
+  await at('5');
+  await assert.rejects(
+    at('6'),
+    PartBusyError,
+    'an older picture got past the write fence',
   );
 });

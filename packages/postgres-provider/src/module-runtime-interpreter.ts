@@ -736,6 +736,7 @@ import {
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { readyBeforeMove } from './ready-before.js';
 import { askPressOfParts, partsStand } from './part-ask.js';
+import { partBoxesAway, requireBoxesCurrent } from './part-write-boxes.js';
 import {
   PartAwayError,
   PartBusyError,
@@ -6125,6 +6126,7 @@ export class PostgresModuleRuntimeInterpreter
           await askRolePress(client, request, parsedInput);
           // PARTS-2: a try-out of a version that is not live is asked nothing.
           if (verifier) pressWasAnswered();
+          else await requireBoxesCurrent(client, request.view);
           if (
             authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&
@@ -6146,6 +6148,29 @@ export class PostgresModuleRuntimeInterpreter
           if (!currentEntity.legalEntity) {
             pressIsOf(null);
             await askPressOfParts(client);
+          }
+          // Edits can be judged only with the locked record's company and
+          // after role authorization. In particular a cleared link is a write.
+          if (
+            parsedInput.expectedRevision !== null &&
+            request.definition.inputContract
+          ) {
+            const absent = partBoxesAway(
+              currentEntity.entityId,
+              parsedInput.editCompany ?? null,
+              request.definition.inputContract,
+              'edit',
+            );
+            for (const one of absent) {
+              const id = absentId(one);
+              const sent =
+                parsedInput.linkSet?.relationId === id
+                  ? parsedInput.linkSet.target
+                  : parsedInput.patch[id];
+              const judged = judgeAbsent(one, sent, 'edit');
+              if (typeof judged === 'object' && 'refused' in judged)
+                throw notThereFailure(one, judged.refused);
+            }
           }
           assertOperationSystemInputStorageContract(
             request.definition,
@@ -34664,29 +34689,40 @@ export function parseMutationInput(
   const input = requireRecord(value, 'operation input');
   const recordId = requiredUuid(input.recordId, 'recordId');
   switch (definition.effect.kind) {
-    case 'createRecordEffect':
+    case 'createRecordEffect': {
       assertAllowedKeys(input, [
         ...contract.closedArgumentKeys,
         ...(mayBeLeftEmpty(contract).length ? [LEFT_EMPTY_INPUT] : []),
         ...(mayBeProposed(contract).length ? [PROPOSED_INPUT] : []),
       ]);
-      return validateMutationInput(
+      const systemInput = requiredSystemInput(contract, input);
+      const absent = partBoxesAway(
+        definition.effect.entity.targetId,
+        systemInput?.value ?? null,
         contract,
+        'new',
+      );
+      const writing = absent.length
+        ? { ...contract, absentInputs: [...absentIn(contract), ...absent] }
+        : contract;
+      return validateMutationInput(
+        writing,
         {
           ...leftEmptyOf(contract, input),
           ...proposedOf(contract, input),
           expectedRevision: null,
           ...withoutAbsent(
-            contract,
+            writing,
             immutableRecord(input.values, 'values'),
             uuidRecord(input.relations, 'relations'),
           ),
           recordId,
-          systemInput: requiredSystemInput(contract, input),
+          systemInput,
         },
         surface,
         civilInputs,
       );
+    }
     case 'updateRecordEffect':
       assertAllowedKeys(input, contract.closedArgumentKeys);
       return validateMutationInput(

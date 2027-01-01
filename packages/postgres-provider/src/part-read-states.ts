@@ -6,6 +6,9 @@
  * a part makes no request ask anything.
  */
 import type { Pool, PoolClient } from 'pg';
+import { engineParts } from '../../canonical-model/src/engine-parts.js';
+import type { BoxAway } from '../../canonical-model/src/parts-away.js';
+import { keepPartBoxes } from './part-write-boxes.js';
 
 import type {
   PartsOfRequest,
@@ -24,19 +27,33 @@ export async function withPartThings(
   client: PoolClient,
   definition: LoadedRequestRuntimeDefinition,
 ): Promise<LoadedRequestRuntimeDefinition> {
-  const { rows: things } = await client.query<PartThings>(
-    // Read every sharing rule in the same statement as the box names. The
-    // request receives only the paired part IDs, never the stored fillers.
+  const { rows } = await client.query<
+    PartThings & {
+      stored: readonly BoxAway[];
+      finishes: readonly string[];
+    }
+  >(
+    // One statement. Only the writer keeps the fillers and the finishing
+    // acts, in a private map, even on a release older than the part.
     `WITH things AS MATERIALIZED (SELECT * FROM platform.part_things_read()),
           sharing AS (
             SELECT p.part, jsonb_object_agg(p.thing, jsonb_strip_nulls(
-              jsonb_build_object('and',p.box->>'and','or',p.box->>'or'))) AS rules
-              FROM platform.parts_of(ARRAY(SELECT DISTINCT unnest(boxes) FROM things)) p
-             WHERE p.sort='box' AND (p.box ? 'and' OR p.box ? 'or') GROUP BY p.part
+              jsonb_build_object('and',p.box->>'and','or',p.box->>'or')))
+                FILTER (WHERE p.sort='box' AND (p.box ? 'and' OR p.box ? 'or')) AS rules,
+              jsonb_agg(p.box ORDER BY p.thing) FILTER (WHERE p.sort='box') AS stored,
+              array_agg(p.thing) FILTER (WHERE p.sort='act' AND p.finishes) AS finishes
+              FROM platform.parts_of(ARRAY(SELECT DISTINCT unnest(boxes) FROM things) || $1::text[]) p
+             GROUP BY p.part
           )
-     SELECT part AS "partId",label,reads,pages,boxes,coalesce(rules,'{}'::jsonb) AS "sharedBoxes"
+     SELECT part AS "partId",label,reads,pages,boxes,coalesce(rules,'{}'::jsonb) AS "sharedBoxes",
+            coalesce(stored,'[]'::jsonb) AS stored,coalesce(finishes,'{}'::text[]) AS finishes
        FROM things LEFT JOIN sharing USING(part) ORDER BY part`,
+    [engineParts().flatMap((part) => part.finishes ?? [])],
   );
+  const things = rows.map(({ stored, finishes, ...part }) => {
+    keepPartBoxes(part, stored, finishes);
+    return part;
+  });
   return things.length
     ? Object.freeze({
         ...definition,

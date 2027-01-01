@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "PARTS-2-BEGIN-END",
+  "entries": [
+    {
+      "name": "p2b-weight-on-ending",
+      "claim": "A new record during an ending gets the fixed value even while edits and a finishing press can supply a different value.",
+      "file": "packages/postgres-provider/src/part-write-boxes.ts",
+      "original": "(writes === 'edit' ||",
+      "replacement": "(['edit','new'].includes(writes) ||",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "a new record keeps the company filler during an ending and a finishing press can supply its own"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a new record keeps the company filler during an ending and a finishing press can supply its own",
+          "expected": "a new record while ending lost its fixed weight"
+        }
+      ]
+    },
+    {
+      "name": "p2b-stale-form",
+      "claim": "A change of the part while a form is open must refuse this write behind its fence.",
+      "file": "packages/postgres-provider/src/part-write-boxes.ts",
+      "original": "rows[0]?.seen !== states.seen",
+      "replacement": "!rows[0]?.seen",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"],
+        "namePattern": "a new record keeps the company filler during an ending and a finishing press can supply its own"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a new record keeps the company filler during an ending and a finishing press can supply its own",
+          "expected": "an older picture got past the write fence"
+        }
+      ]
+    }
+  ]
+}
