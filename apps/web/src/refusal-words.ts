@@ -327,6 +327,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
 };
 
 const OWN: Readonly<Record<string, string>> = Object.freeze({
+  BOOKINGS_OF_RECORDS_INVALID:
+    'The bookings of these records could not be read together. Nothing was changed. Open the record again and try once more.',
   // ---- The books: opening, closing, one entry -------------------------------
   'ledger.closeFuture':
     'A month can be closed from the day after its last day.',
@@ -1675,6 +1677,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The part must change when the new version goes live. Open the approved version and turn it on there.',
   'part.notInTheWrite':
     'Save how the item is followed together with the item. Open the item and save it again.',
+  'part.reviewChanged':
+    'What is open in your companies changed since this was reviewed. Review the change again, then turn it on.',
   'part.requiresReadCommitted':
     'The latest changes to this part could not be checked. Open the part again before saving.',
   'part.thingUnknown':
@@ -1704,6 +1708,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'part.thingHasMoved':
     'How this item is followed began on a day, so it cannot be changed by an edit. An owner ends it on the page of the parts.',
   'part.unknown': 'There is no such part that one company can have by itself.',
+  'part.unknownSource':
+    'What is still open in this part cannot be counted yet, so the part cannot be changed for one company. Nothing was changed.',
   'pay.answer':
     'The payment service answered something that does not belong to what was asked. Nothing was changed; it is asked again.',
   'pay.bookFirst':
