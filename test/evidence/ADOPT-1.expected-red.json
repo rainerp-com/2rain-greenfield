@@ -82,18 +82,86 @@
     },
     {
       "name": "adopt-other-company",
-      "claim": "A paper enters the books of its own company alone.",
-      "file": "db/migrations/0506_adopt_older_papers.sql",
-      "original": "f.company IS DISTINCT FROM of_company OR ",
-      "replacement": "",
+      "claim": "Only the selected company supplies the papers for review and consent.",
+      "file": "db/migrations/0520_papers_without_books.sql",
+      "original": "AND h.legal_entity_id = $6 AND h.record_id = ANY ($3)",
+      "replacement": "AND h.record_id = ANY ($3)",
       "test": {
-        "files": ["test/postgres/adopt-papers.test.ts"]
+        "files": ["test/postgres/adopt-act.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/adopt-papers.test.ts",
-          "name": "what may not enter is refused by name, and nothing of its group stands",
-          "expected": "a paper of another company was agreed to"
+          "file": "test/postgres/adopt-act.test.ts",
+          "name": "an older paper keeps its company and type through review and entry",
+          "expected": "another company supplied an older paper"
+        }
+      ]
+    },
+    {
+      "name": "adopt-use-company",
+      "claim": "A use and both of its papers belong to the company being read.",
+      "file": "db/migrations/0520_papers_without_books.sql",
+      "original": "AND u.legal_entity_id = $6 AND u.archived_at",
+      "replacement": "AND u.archived_at",
+      "test": {
+        "files": ["test/postgres/adopt-act.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-act.test.ts",
+          "name": "an older paper keeps its company and type through review and entry",
+          "expected": "a payment crossed companies"
+        }
+      ]
+    },
+    {
+      "name": "adopt-use-source",
+      "claim": "A payment must be of the source type of the use.",
+      "file": "db/migrations/0520_papers_without_books.sql",
+      "original": "FILTER (WHERE p->>'entity' = kind.source_type)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/adopt-act.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-act.test.ts",
+          "name": "an older paper keeps its company and type through review and entry",
+          "expected": "a payment matched another source type"
+        }
+      ]
+    },
+    {
+      "name": "adopt-use-target",
+      "claim": "A payment must be applied to that type of record.",
+      "file": "db/migrations/0520_papers_without_books.sql",
+      "original": "FILTER (WHERE p->>'entity' = kind.target_type)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/adopt-act.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-act.test.ts",
+          "name": "an older paper keeps its company and type through review and entry",
+          "expected": "a payment matched another target type"
+        }
+      ]
+    },
+    {
+      "name": "adopt-day-company",
+      "claim": "The first day is read for the selected company even when local IDs repeat.",
+      "file": "db/migrations/0520_papers_without_books.sql",
+      "original": " AND ($4::uuid IS NULL OR h.legal_entity_id = $4)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/adopt-act.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-act.test.ts",
+          "name": "an older paper keeps its company and type through review and entry",
+          "expected": "the first day lost the company"
         }
       ]
     },

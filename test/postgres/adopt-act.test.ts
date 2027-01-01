@@ -65,6 +65,122 @@ test(
         };
 
         await t.test(
+          'an older paper keeps its company and type through review and entry',
+          async () => {
+            const at = await w.company('IN');
+            const other = await w.company('OUT');
+            await w.asOwner(
+              'SELECT north_star_internal.ledger_provision_company($1)',
+              [other],
+            );
+            const invoice = await issued(at, INVOICE, '100');
+            const payment = await issued(at, PAYMENT, '40');
+            await w.use(payment, [invoice[1], '40']);
+            await w.begin(at);
+            const entity = `${NS}:entity.${INVOICE}`;
+            const to = (type: string) => `${NS}:entity.${type}`;
+            const table = w.table(entity);
+            const foreign = randomUUID();
+            const draft = await w.world.invoke(`${INVOICE}_create`, {
+              recordId: foreign,
+              legalEntityId: other,
+              values: {
+                [`${NS}:field.${INVOICE}_name`]: 'Other draft',
+                [`${NS}:field.${INVOICE}_currency`]: 'CAD',
+                [`${NS}:field.${INVOICE}_document_date`]: START,
+              },
+              relations: { [`${NS}:relation.${INVOICE}_customer`]: party },
+            });
+            assert.equal(draft.outcome, 'succeeded', JSON.stringify(draft));
+            // A draft has no lines and no issue. Give it the same local ID.
+            const twin = await w.pool.query(
+              `UPDATE ${table.name} SET record_id=$1 WHERE legal_entity_id=$2 AND record_id=$3`,
+              [invoice[1], other, foreign],
+            );
+            assert.equal(twin.rowCount, 1);
+            const list = await w.asOwner<{ record: string; amount: number }>(
+              'SELECT record, total::integer AS amount FROM north_star_internal.open_item_older($1,$2) ORDER BY total DESC',
+              [w.releaseId, at],
+            );
+            assert.deepEqual(
+              list,
+              [
+                { record: invoice[1], amount: 100 },
+                { record: payment[1], amount: 40 },
+              ],
+              'another company supplied an older paper',
+            );
+            const uses = (company: string, type: string, id: string) =>
+              w.asOwner(
+                'SELECT use_id FROM north_star_internal.open_item_uses_of($1,$2,$3)',
+                [
+                  w.releaseId,
+                  company,
+                  JSON.stringify([{ entity: to(type), record: id }]),
+                ],
+              );
+            assert.equal((await uses(at, INVOICE, invoice[1])).length, 1);
+            assert.equal((await uses(at, PAYMENT, payment[1])).length, 1);
+            assert.equal(
+              (await uses(other, INVOICE, invoice[1])).length,
+              0,
+              'a payment crossed companies',
+            );
+            assert.equal(
+              (await uses(at, BILL, invoice[1])).length,
+              0,
+              'a payment matched another target type',
+            );
+            assert.equal(
+              (await uses(at, BILL, payment[1])).length,
+              0,
+              'a payment matched another source type',
+            );
+            const client = await w.pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                [w.tenantId, w.environmentId, w.manager],
+              );
+              const first = async (company: string | null) =>
+                (
+                  await client.query<{ begun: boolean }>(
+                    'SELECT begun FROM platform.books_first_day_of($1,$2,$3,$4)',
+                    [w.releaseId, entity, invoice[1], company],
+                  )
+                ).rows;
+              assert.deepEqual(
+                await first(null),
+                [],
+                'the first day guessed which company',
+              );
+              assert.deepEqual(
+                await first(at),
+                [{ begun: true }],
+                'the first day lost the company',
+              );
+              assert.deepEqual(await first(other), [{ begun: false }]);
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+            const { review, done } = await w.bringAll(at);
+            assert.ok(!JSON.stringify(review).includes('Other draft'));
+            assert.equal(done.kind, 'done', JSON.stringify(done));
+            await w.stands(at, 6000, 'the local papers alone entered');
+            assert.equal(await w.entriesOf(other), 0);
+            assert.deepEqual(
+              await w.asOwner(
+                'SELECT * FROM north_star_internal.open_item_ties($1,$2)',
+                [w.releaseId, other],
+              ),
+              [],
+            );
+          },
+        );
+
+        await t.test(
           'what stays out is named with its reason, and the others go',
           async () => {
             const at = await w.company('ACT');
