@@ -43,12 +43,12 @@ The records of the pieces list the other functions. These complete the list:
 
 - Written again at 0528, with the callers they had: `stock_parts_on`,
   `stock_parts_shown`, `stock_part_set`, `stock_reason_set`,
-  `stock_reasons_shown` and the guard of the live version. The history of
-  who asked for a correction reason now stands in `part_rows`.
+  `stock_reasons_shown`, `guard_active_release_pointer_swap` and
+  `under_way(uuid,uuid)`. Who asked for a reason now stands in `part_rows`.
 - New at 0528 and 0530, for the database's owner alone: `part_owner`,
   `part_scope`, `part_things_now`, `part_table`, `part_written_here`,
-  `part_requests_back`, `part_row_kept`, `stock_part_id`, `under_way` and
-  `part_required`.
+  `part_requests_back`, `part_row_kept`, `stock_part_id`, `part_required`
+  and a second `under_way`, which also takes a company.
 - New at 0537, for the page login and the login that checks a release:
   `part_boxes_held`, the count of stored values. 0532 writes
   `stock_company_move_begin` and `stock_company_move_whole` again.
