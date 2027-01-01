@@ -5,7 +5,7 @@
     {
       "name": "role-outlives-reads-after-the-drop",
       "claim": "Taking a role away while another owner's yes is just going in takes away what that yes gave.",
-      "file": "db/migrations/0526_role_outlives_words.sql",
+      "file": "db/migrations/0527_role_outlives_words.sql",
       "original": "$was$, ''),\n    ('platform.workflow_role_put(uuid,text,uuid)', $was$  GET DIAGNOSTICS waited = ROW_COUNT;\n$was$, $now$  GET DIAGNOSTICS waited = ROW_COUNT;\n  last := north_star_internal.workflow_role_signed(t, e, company, workflow);\n$now$),",
       "replacement": "$was$, $now$  last := north_star_internal.workflow_role_signed(t, e, company, workflow);\n$now$),\n    ('platform.workflow_role_put(uuid,text,uuid)', $was$  GET DIAGNOSTICS waited = ROW_COUNT;\n$was$, $now$  GET DIAGNOSTICS waited = ROW_COUNT;\n$now$),",
       "test": {

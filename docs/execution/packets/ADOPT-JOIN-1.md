@@ -13,9 +13,9 @@ On `packet/BATCH-307` bec1ce1b0: `packet/ADOPT-4` 608b094260, then `packet/ADOPT
 **RULE ZERO.** No page, block, act or kind is new. What the readers may say of a source (`whole`, `any`) every source may say, and every ready-made set asks it.
 
 ## The join
-- In BATCH-310, ADOPT-4 is migration **0520** and ADOPT-2 is **0521**. The first defines when the books have begun.
+- In BATCH-310, ADOPT-4 is migration **0521** and ADOPT-2 is **0522**. The first defines when the books have begun.
 - Both change functions by phrases of the text that stands, and refuse if a phrase is gone; so what 0498 to 0511 said stays. Reader B compared the functions on 307 in both orders: the same.
-- The note on a sleeping yes, which ADOPT-2 had put into 0506, stands in 0521. Batch 307 already contains 0506.
+- The note on a sleeping yes, which ADOPT-2 had put into 0506, stands in 0522. Batch 307 already contains 0506.
 
 ## Cured here
 | What | How |

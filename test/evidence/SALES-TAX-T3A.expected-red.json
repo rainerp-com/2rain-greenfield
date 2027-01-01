@@ -127,7 +127,7 @@
     {
       "name": "t3a-given-tax-not-counted",
       "claim": "An earlier line credit counts against the invoice with the tax it gave back.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "+coalesce((SELECT a.tax_total FROM platform.document_tax_assessments a\n          WHERE (a.tenant_id,a.environment_id,a.company_id,a.document_entity_id,a.record_id)=($1,$2,$3,$5,h.record_id)),0))::text",
       "replacement": "+0)::text",
       "test": {

@@ -5,7 +5,7 @@
     {
       "name": "credit-amount-line",
       "claim": "The line limit includes a sibling type’s earlier credit under the same record ID.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "CASE WHEN creditor->>'entityId'=item->>'entityId' THEN item_id END",
       "replacement": "item_id",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "credit-amount-invoice",
       "claim": "The invoice limit includes a sibling type’s earlier credit under the same record ID.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "CASE WHEN one->>'entityId'=own_entity THEN own END",
       "replacement": "own",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "credit-amount-tax",
       "claim": "An assessment on the same type and ID in another company contributes nothing.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "(a.tenant_id,a.environment_id,a.company_id,a.document_entity_id,a.record_id)=($1,$2,$3,$5,h.record_id)",
       "replacement": "(a.tenant_id,a.environment_id,a.document_entity_id,a.record_id)=($1,$2,$5,h.record_id)",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "credit-amount-whole",
       "claim": "Applying a line credit to its own invoice does not consume any additional room.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "AND NOT $7 @> jsonb_build_array(jsonb_build_object(''entity'',$5,''record'',a.%1$I))",
       "replacement": "AND $7 IS NOT NULL",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "credit-amount-use",
       "claim": "A different credit type may have the same ID as the credit being issued.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "CASE WHEN one#>>'{credit,entityId}'=own_entity THEN own END",
       "replacement": "own",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "credit-amount-pair",
       "claim": "A different credit type may have the same ID as a line credit already counted in full.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "jsonb_build_object(''entity'',$5,''record'',a.%1$I)",
       "replacement": "jsonb_build_object(''record'',a.%1$I)",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "credit-amount-owner",
       "claim": "Application rows stay with the invoice’s company even when both papers have twins.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "(a.tenant_id,a.environment_id,a.legal_entity_id,a.%4$I)=($1,$2,$3,$4)",
       "replacement": "(a.tenant_id,a.environment_id,a.%4$I)=($1,$2,$4)",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "credit-amount-source",
       "claim": "An application needs the source credit in the same company.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,a.%1$I)",
       "replacement": "(h.tenant_id,h.environment_id,h.record_id)=($1,$2,a.%1$I)",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "credit-amount-second",
       "claim": "Amounts applied through two application types both count toward one credit’s use.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "THEN own END, credits;",
       "replacement": "THEN own END, credits || applied;",
       "test": {
@@ -158,7 +158,7 @@
     {
       "name": "credit-amount-undo",
       "claim": "Undoing an application drops only its contribution.",
-      "file": "db/migrations/0546_credit_amount_typed.sql",
+      "file": "db/migrations/0547_credit_amount_typed.sql",
       "original": "AND a.archived_at IS NULL",
       "replacement": "AND true",
       "test": {

@@ -5,7 +5,7 @@
     {
       "name": "part-credit-frees-the-whole",
       "claim": "60.00 credited of 270.00 frees nothing: the line stays billed.",
-      "file": "db/migrations/0543_credit_freed_company.sql",
+      "file": "db/migrations/0544_credit_freed_company.sql",
       "original": "k.amount>=b.%2$I",
       "replacement": "k.amount>0",
       "test": {
@@ -79,7 +79,7 @@
     {
       "name": "two-credits-voided-bill-twice",
       "claim": "A void of a credit asks for any live bill of the same work, whenever it was made, also one another void took back.",
-      "file": "db/migrations/0543_credit_freed_company.sql",
+      "file": "db/migrations/0544_credit_freed_company.sql",
       "original": "        AND w.line_id<>ALL(f.beside) ORDER BY 1 LOOP",
       "replacement": "        AND w.line_id<>ALL(f.beside) AND n.supplied_at>f.freed_at ORDER BY 1 LOOP",
       "test": {
@@ -152,7 +152,7 @@
     {
       "name": "spent-confirmation-frees",
       "claim": "Only the Issue confirmed in the same transaction frees work.",
-      "file": "db/migrations/0543_credit_freed_company.sql",
+      "file": "db/migrations/0544_credit_freed_company.sql",
       "original": "  IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
       "replacement": "  IF NOT FOUND\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
       "test": {

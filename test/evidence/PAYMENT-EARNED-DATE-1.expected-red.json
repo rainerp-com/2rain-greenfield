@@ -5,7 +5,7 @@
     {
       "name": "payment-id-earned",
       "claim": "The earned date of a bill cannot delay a payment with the same ID and no lines.",
-      "file": "db/migrations/0544_payment_earned_date.sql",
+      "file": "db/migrations/0545_payment_earned_date.sql",
       "original": "AND cardinality(north_star_internal.open_item_paper_lines(\n        released,item,storage,open_item_post.item_id,company,ARRAY[s.line_id]))>0",
       "replacement": "AND true",
       "test": {

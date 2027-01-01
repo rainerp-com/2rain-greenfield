@@ -13,7 +13,7 @@ Voiding the payment must leave the bill and its work intact.
 ## Decisions
 
 - The existing posting rule still refuses a bill whose own work has no earned date or a later earned date.
-- Migration 0544 checks the company held by the writer. The lookup from 0543 matches each candidate line to its type and parent in the pinned release.
+- Migration 0545 checks the company held by the writer. The lookup from 0544 matches each candidate line to its type and parent in the pinned release.
 - A paper with no lines owns no supplied work. When two types fit the same line and parent the lookup refuses to guess.
 - The void checks the order of billed shares for documents with lines. No paper without a line type can have a share of its own.
 - No caller, grant, tax treatment or automatic action changes.

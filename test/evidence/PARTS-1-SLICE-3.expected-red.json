@@ -27,7 +27,7 @@
     {
       "name": "parts1-archived-records-count",
       "claim": "An archived record with another value keeps its box there: a restore writes no value, and it would read wrong.",
-      "file": "db/migrations/0536_part_boxes_held.sql",
+      "file": "db/migrations/0537_part_boxes_held.sql",
       "original": "        real AS (SELECT h.id, h.gone FROM held h WHERE NOT (h.gone\n",
       "replacement": "        real AS (SELECT h.id, h.gone FROM held h WHERE NOT h.gone AND NOT (h.gone\n",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "parts1-count-for-two-logins",
       "claim": "Only the two logins of the switch may ask what records hold in a box: no other login learns it.",
-      "file": "db/migrations/0536_part_boxes_held.sql",
+      "file": "db/migrations/0537_part_boxes_held.sql",
       "original": "  TO north_star_runtime, north_star_activation_verifier;\n",
       "replacement": "  TO north_star_runtime, north_star_activation_verifier, north_star_identity;\n",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "parts1-closed-in-the-database",
       "claim": "Nobody who signs in puts boxes of a part away while that waits for its review: the database refuses it by itself.",
-      "file": "db/migrations/0536_part_boxes_held.sql",
+      "file": "db/migrations/0537_part_boxes_held.sql",
       "original": "      ('declareEnginePart','$.**.away'),\n",
       "replacement": "",
       "test": {

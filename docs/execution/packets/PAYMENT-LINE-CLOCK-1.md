@@ -14,7 +14,7 @@ The application binding picks the line table and record type. Tenant, environmen
 
 ## The decision before commit
 
-Time entry takes a shared lock on the record before starting a clock. The application rows are locked for update in sorted order before the archive. While those locks are held, the ordinary settlement writer checks the release and the consumed grant. Migration 0540 keeps that check for every unapply even if no second currency is set up. The existing grant records the request's source and all its application IDs. The release supplies the exact application type. The existing lookup checks the source, archive and transaction that wrote each row. The rows must belong to a single company.
+Time entry takes a shared lock on the record before starting a clock. The application rows are locked for update in sorted order before the archive. While those locks are held, the ordinary settlement writer checks the release and the consumed grant. Migration 0541 keeps that check for every unapply even if no second currency is set up. The existing grant records the request's source and all its application IDs. The release supplies the exact application type. The existing lookup checks the source, archive and transaction that wrote each row. The rows must belong to a single company.
 
 The writer then uses the private clock check from 0525 for that company, type and list. A refusal rolls back the whole operation. In home money the writer returns before any currency calculation. Applying money without a currency setup keeps the earlier path. No stored grant, release format, function signature, login or permission changes. No new tax or currency treatment.
 

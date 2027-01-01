@@ -645,6 +645,27 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
               'boxes go',
             );
             assert.equal(await closed({ back: true }), true, 'boxes come back');
+            // Also try each signed field without its enclosing away marker.
+            // A reviewed part name must not let a new decision through.
+            for (const field of [
+              'acts',
+              'and',
+              'answers',
+              'finishes',
+              'is',
+              'open',
+              'or',
+              'pages',
+              'question',
+              'reads',
+              'stops',
+              'width',
+            ])
+              assert.equal(
+                await closed({ nested: [{ [field]: 'company' }] }),
+                true,
+                'the database opened ' + field,
+              );
           },
         );
 

@@ -13,7 +13,7 @@ must stay unchanged. A bill held only by that other company is refused.
 
 - Apply and issue with application still require one live owner of the source. Count the matches in that company separately for each requested target.
 - A missing target stops the whole payment. A bill held only elsewhere still gives the existing company refusal.
-- The credit check can run before the invocation receipt exists. Migration 0545 reads the source’s company from its released type and checks the fresh application rows against the grant, including the order, target and amount.
+- The credit check can run before the invocation receipt exists. Migration 0546 reads the source’s company from its released type and checks the fresh application rows against the grant, including the order, target and amount.
 - The total and currency come from that company’s bill. The existing rule for how much the credits can take stays in place.
 - No new permission, grant, operation, tax rule or choice of account.
 

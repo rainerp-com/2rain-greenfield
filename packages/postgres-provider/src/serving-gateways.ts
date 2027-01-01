@@ -2577,6 +2577,15 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).previewEligibility(...args);
   }
 
+  // PARTS-1. Ask the selected release before comparing a proposed value
+  // with a field that is absent there. Use the same current rights as a save.
+  override async hiddenRecordInputs(
+    ...args: Parameters<SemanticOperationGateway['hiddenRecordInputs']>
+  ): ReturnType<SemanticOperationGateway['hiddenRecordInputs']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.hiddenRecordInputs(...args));
+  }
+
   // LINK-START-1: read as the write would read it, never from a page snapshot.
   override async suggestLinks(
     ...args: Parameters<SemanticOperationGateway['suggestLinks']>

@@ -411,6 +411,24 @@ test('every part of an engine was reviewed for the real sign-in, act by act, or 
     'northstar.ledger:part.books',
   ];
   assert.equal(open(bank), true);
+  const registered = enginePart(bank)! as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries({
+    width: 'company',
+    finishes: ['depositReceipts'],
+    open: 'held',
+    answers: { question: 'tracking', is: 'pieces' },
+    stops: ['held'],
+  })) {
+    assert.ok(!Object.hasOwn(registered, key), key);
+    try {
+      registered[key] = value;
+      assert.equal(open(bank), false, 'a changed registration opened ' + key);
+      assert.equal(open(books, bank), false, 'a set opened ' + key);
+      assert.equal(open(books), true);
+    } finally {
+      delete registered[key];
+    }
+  }
   assert.equal(open(bank, books), true);
   for (const other of ['northstar.ledger:part.later', 'constructor']) {
     assert.equal(isReviewedPart(other), false);

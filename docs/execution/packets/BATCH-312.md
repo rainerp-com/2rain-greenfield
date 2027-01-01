@@ -34,10 +34,10 @@ batch cannot stand in for a serial number.
 ## Database and access
 
 The original packet records keep their own numbers. At this join the
-company rows and reads are 0527 and 0528. Checks on an action are 0529
-and 0532. Item tracking, paired movements and returns are 0530, 0531 and
-0533. The queue for changing the live version is 0534. The program
-write check and the check for stored values are 0535 and 0536.
+company rows and reads are 0528 and 0529. Checks on an action are 0530
+and 0533. Item tracking, paired movements and returns are 0531, 0532 and
+0534. The queue for changing the live version is 0535. The program
+write check and the check for stored values are 0536 and 0537.
 
 No part is switched on for a company here. No new sign-in path, automatic
 payment or autonomous accounting is enabled.
@@ -50,3 +50,11 @@ test files. The checks of the tracking explanations, the setup rules
 and the updated control for what can be put back ran on the joined code.
 The build, type checks, all unit groups and architecture run before the
 full pull request run.
+
+The last review traced a hidden input to the active release and the
+company of the form. Both sign-in checks keep the new part choices
+closed. The individual checks cover the 13 additional language decisions,
+the new reader and the database control. A return number stays with
+its return and original line. Inventory posting reads the operation list
+once for the same release. The refusal and merge inventory checks passed
+all 17 cases.

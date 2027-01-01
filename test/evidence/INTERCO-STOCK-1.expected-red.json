@@ -67,7 +67,7 @@
     {
       "name": "ics-half-a-move-stands",
       "claim": "Both documents stand or neither, whatever wrote the row: asked again at commit.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "    IF many<>jsonb_array_length(NEW.lines) OR good<>many THEN RAISE EXCEPTION 'companyMove.half'; END IF;\n    IF NEW.in_books AND",
       "replacement": "    IF false AND",
       "test": {
@@ -118,7 +118,7 @@
     {
       "name": "ics-tax-not-asked",
       "claim": "A company with sales tax set up moves nothing this way.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "    IF found IS NOT NULL THEN RAISE EXCEPTION 'companyMove.tax: %'",
       "replacement": "    IF false THEN RAISE EXCEPTION 'companyMove.tax: %'",
       "test": {
@@ -152,7 +152,7 @@
     {
       "name": "ics-one-side-in-books",
       "claim": "Only when both keep stock in their books, or neither, do goods move.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "  IF books<>other THEN RAISE",
       "replacement": "  IF false THEN RAISE",
       "test": {
@@ -169,7 +169,7 @@
     {
       "name": "ics-other-day",
       "claim": "One day in both companies, or nothing: owed here in one year and there in the next, together it is not nothing.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "  IF days->>'from'<>days->>'to' THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -186,7 +186,7 @@
     {
       "name": "ics-changed-figures",
       "claim": "A yes counts for the figures that were read. The mutant moves goods at another cost.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "  IF seen IS DISTINCT FROM plan->>'digest' THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "ics-undo-with-later-cost",
       "claim": "A move is not taken back while a cost that came later stands in either company.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "    IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.costSince: %',bad; END IF;",
       "replacement": "",
       "test": {
@@ -220,7 +220,7 @@
     {
       "name": "ics-undo-after-they-left",
       "claim": "A move is not taken back once goods of the item left the company that got them, and took a share of the cost.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "      PERFORM north_star_internal.stock_require_receipt_returnable(t,e,a,was.to_transaction_id);\n",
       "replacement": "      PERFORM 1;\n",
       "test": {
@@ -245,7 +245,7 @@
     {
       "name": "ics-lock-late",
       "claim": "Both stock period rows are held before the first movement: a stock close in the second company waits for the whole move and never stops it half way.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "      AND archived_at IS NULL FOR NO KEY UPDATE) held',period_table) USING t,e,c; END LOOP;",
       "replacement": "      AND archived_at IS NULL) held',period_table) USING t,e,c; END LOOP;",
       "test": {
@@ -262,7 +262,7 @@
     {
       "name": "ics-books-late",
       "claim": "Both books rows are held before the first movement: a month close in the second company waits for the whole move.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "(t,e,c) FOR NO KEY UPDATE; END LOOP;",
       "replacement": "(t,e,c); END LOOP;",
       "test": {
@@ -279,7 +279,7 @@
     {
       "name": "ics-amounts-shown",
       "claim": "Amounts only for a person who may read what items cost in both companies.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "  shown:=north_star_internal.stock_difference_costs_read(a,released) AND north_star_internal.stock_difference_costs_read(b,released);",
       "replacement": "  shown:=true;",
       "test": {
@@ -335,7 +335,7 @@
     {
       "name": "ics-lot-two-dates",
       "claim": "A lot with one expiry date here and another there is a question for a person.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.lotDate: %',bad; END IF;",
       "replacement": "",
       "test": {
@@ -352,7 +352,7 @@
     {
       "name": "ics-currency",
       "claim": "One currency on both sides; nothing is converted.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "      THEN RAISE EXCEPTION 'companyMove.currency'; END IF; END IF;",
       "replacement": "      THEN NULL; END IF; END IF;",
       "test": {
@@ -440,7 +440,7 @@
     {
       "name": "ics-unseen-change",
       "claim": "Who may not see costs says yes to the movements behind them: when these change, the yes is asked again, without telling a figure.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "||jsonb_build_object('unseen',unseen) END",
       "replacement": "||jsonb_build_object('unseen','') END",
       "test": {
@@ -457,7 +457,7 @@
     {
       "name": "ics-second-window",
       "claim": "A second form for the same goods, read before the first one was pressed, is read again: they never go twice unseen.",
-      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "file": "db/migrations/0532_two_numbers_a_move.sql",
       "original": "'books',books,'before',same.move_id);",
       "replacement": "'books',books,'before',NULL);",
       "test": {

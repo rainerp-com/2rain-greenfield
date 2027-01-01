@@ -22,7 +22,7 @@
     {
       "name": "payment-target-credit",
       "claim": "The check of the total uses only the bill in the company of the fresh applications.",
-      "file": "db/migrations/0545_payment_target_company.sql",
+      "file": "db/migrations/0546_payment_target_company.sql",
       "original": "WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL",
       "replacement": "WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) AND $4::uuid IS NOT NULL AND archived_at IS NULL",
       "test": {

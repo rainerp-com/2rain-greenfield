@@ -73,7 +73,7 @@
     {
       "name": "payment-id-self",
       "claim": "The database refuses a self-payment when the two types are the same.",
-      "file": "db/migrations/0542_payment_typed_id.sql",
+      "file": "db/migrations/0543_payment_typed_id.sql",
       "original": "AND nullif(op#>>'{openItem,apply,source,entityId}', '') <> nullif(op#>>'{openItem,apply,target,entityId}', '')",
       "replacement": "AND nullif(op#>>'{openItem,apply,source,entityId}', '') IS NOT NULL",
       "test": {

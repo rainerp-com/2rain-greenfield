@@ -165,7 +165,7 @@
     {
       "name": "parts1-program-fixed-value",
       "claim": "The database requires the approved filler even when the caller writes the record directly.",
-      "file": "db/migrations/0535_program_parts.sql",
+      "file": "db/migrations/0536_program_parts.sql",
       "original": "given->(box->>'fieldId') IS DISTINCT FROM box #> '{fill,value}'",
       "replacement": "false",
       "test": {
@@ -183,7 +183,7 @@
     {
       "name": "parts1-program-keeps-answer-away",
       "claim": "The database refuses an answer which belongs to an absent part, including on an otherwise writable field.",
-      "file": "db/migrations/0535_program_parts.sql",
+      "file": "db/migrations/0536_program_parts.sql",
       "original": "answer->>'optionId' = given->>(box->>'fieldId')",
       "replacement": "false",
       "test": {
@@ -237,7 +237,7 @@
     {
       "name": "parts1-program-written-company",
       "claim": "A program checks the state of the record in the very company it wrote.",
-      "file": "db/migrations/0535_program_parts.sql",
+      "file": "db/migrations/0536_program_parts.sql",
       "original": "($1, $2, $3) AND r.%I = $4',",
       "replacement": "($1, $2, $3) ORDER BY (r.%I = $4)',",
       "test": {

@@ -21,11 +21,11 @@ Rehearsal undoes the first day and accounts together. Reading the list makes no 
 
 After the set is agreed, the list is recomputed. Only the same list can obtain the existing one-day approval. Its receipt, the receipts of intermediate groups and the final receipt have distinct keys. Only the last counts as the completed step. A changed or incomplete list stops the set. Papers already entered stay in the books. A separate right or posting route is never created.
 
-The first hosted press reached the grant check in migration 0105. A ready-made set uses a writer attempt. An approval issued as an ordinary button press cannot be consumed in it. The set now keeps the step's request ID as the same committed attempt through every batch. Its first assent includes that ID and mode. Migration 0537 carries all three original grant fields from the consumed assent into each paper grant. The unchanged consume trigger checks the caller against those fields. The ordinary button's grant stays unbound. There are no new functions, privileges or logins.
+The first hosted press reached the grant check in migration 0105. A ready-made set uses a writer attempt. An approval issued as an ordinary button press cannot be consumed in it. The set now keeps the step's request ID as the same committed attempt through every batch. Its first assent includes that ID and mode. Migration 0538 carries all three original grant fields from the consumed assent into each paper grant. The unchanged consume trigger checks the caller against those fields. The ordinary button's grant stays unbound. There are no new functions, privileges or logins.
 
 ## Checks
 
-The join with BATCH-312 at 3774b9cebe places this migration at 0537. A ready-made set asks the same question as a button about the part the company has. It asks before showing a list and carries the act and that company into every batch for the transaction to check again before commit. The step-button test checks an allowed and a refused company, the original rights, a read without a write, and the first and last batches.
+The current join places this migration at 0538. A ready-made set asks the same question as a button about the part the company has. It asks before showing a list and carries the act and that company into every batch for the transaction to check again before commit. The step-button test checks an allowed and a refused company, the original rights, a read without a write, and the first and last batches.
 
 - The ready-set unit covers the starter, a renamed set, mandatory order and separate answers.
 - The PostgreSQL proof covers the local form, rehearsal, repeated yes, changed list, paid invoice, tax and repeated debt.

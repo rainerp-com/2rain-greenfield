@@ -16,7 +16,7 @@ give the same balances as they do for separate IDs.
 1. Apply and undo lock the same rows in the same company. Record order comes first, with the debit target first on a tie. Each end keeps its own amounts, ledger and revision.
 2. Review and confirmation require the actual source and target types. A record still cannot pay itself. No grant, posting rule or automatic action changes.
 3. The private three-argument `open_item_target_shape` reads the operation already resolved from the grant’s release at consumption and at commit. The old two-argument check stays strict.
-4. The native migration is `0541_payment_typed_id.sql`. Renumber it on the combined branch, where another packet also has number 0541.
+4. The native migration is `0541_payment_typed_id.sql`. The combined branch uses `0543_payment_typed_id.sql`.
 
 ## Test it yourself
 

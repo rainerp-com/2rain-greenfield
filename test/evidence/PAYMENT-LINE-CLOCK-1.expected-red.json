@@ -5,7 +5,7 @@
     {
       "name": "payment-line-clock-running",
       "claim": "Taking a payment off a paper waits for the time on each line to end, even without a foreign currency.",
-      "file": "db/migrations/0540_payment_line_clock.sql",
+      "file": "db/migrations/0541_payment_line_clock.sql",
       "original": "PERFORM north_star_internal.require_clocks_stopped(binding#>>'{application,entityId}', company, ids);",
       "replacement": "PERFORM 1;",
       "test": { "files": ["test/postgres/open-items.test.ts"] },

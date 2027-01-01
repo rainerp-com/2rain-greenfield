@@ -5,7 +5,7 @@
     {
       "name": "settlement-company-source",
       "claim": "Another payment with the same line ID cannot supply either amount or target.",
-      "file": "db/migrations/0541_settlement_company.sql",
+      "file": "db/migrations/0542_settlement_company.sql",
       "original": "WHERE u.source = paying AND u.fresh AND u.archived <> applying AND u.company IS NOT NULL",
       "replacement": "WHERE u.fresh AND u.archived <> applying AND u.company IS NOT NULL",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "settlement-company-batch",
       "claim": "All the lines in the grant must belong to one company.",
-      "file": "db/migrations/0541_settlement_company.sql",
+      "file": "db/migrations/0542_settlement_company.sql",
       "original": "HAVING count(DISTINCT u.company) = 1 AND count(*) = cardinality(ids)",
       "replacement": "HAVING count(*) = cardinality(ids)",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "settlement-company-once",
       "claim": "A use cannot claim the same stored line twice.",
-      "file": "db/migrations/0541_settlement_company.sql",
+      "file": "db/migrations/0542_settlement_company.sql",
       "original": "AND count(DISTINCT u.id) = cardinality(ids)",
       "replacement": "AND true",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "settlement-company-balance",
       "claim": "The amount owed comes from the same paper in the company of the use.",
-      "file": "db/migrations/0541_settlement_company.sql",
+      "file": "db/migrations/0542_settlement_company.sql",
       "original": "h.legal_entity_id, h.record_id, c.currency_code) = ($1, $2, $3, $4, $5)",
       "replacement": "h.legal_entity_id, h.record_id, c.currency_code) = ($1, $2, h.legal_entity_id, $4, $5)",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "settlement-company-date",
       "claim": "Only the matching settlement in this company can give the reversal its date.",
-      "file": "db/migrations/0541_settlement_company.sql",
+      "file": "db/migrations/0542_settlement_company.sql",
       "original": "$1, binding#>>'{application,entityId}', (p->>'id')::uuid)",
       "replacement": "s.company_id, binding#>>'{application,entityId}', (p->>'id')::uuid)",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "settlement-company-grant",
       "claim": "The deferred check compares the actual IDs from the grant, including multiplicity.",
-      "file": "db/migrations/0541_settlement_company.sql",
+      "file": "db/migrations/0542_settlement_company.sql",
       "original": "AND ARRAY(SELECT s.application_id FROM platform.open_item_settlements s\n       WHERE (s.tenant_id, s.environment_id, s.company_id) = (g.tenant_id, g.environment_id, held)\n         AND CASE WHEN applying THEN s.grant_id ELSE s.undo_grant END = g.grant_id\n       ORDER BY s.application_id) IS DISTINCT FROM expected THEN",
       "replacement": "AND (SELECT count(*) FROM platform.open_item_settlements s\n       WHERE (s.tenant_id, s.environment_id, s.company_id) = (g.tenant_id, g.environment_id, held)\n         AND CASE WHEN applying THEN s.grant_id ELSE s.undo_grant END = g.grant_id)\n       <> cardinality(expected) THEN",
       "test": {

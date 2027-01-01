@@ -10,7 +10,7 @@ CI tier: pull request
 - Making or switching on rules and the account choice button stay closed in the real sign-in. No new permission or login.
 
 **General blocks.** A company can put the button on any page, name or remove it and set up a posting rule in Customize. Tests use invented record types for canal tolls, bridge fees and harbour logs.
-**Branch.** `packet/RULE-ACCOUNT-1` includes `packet/BATCH-307` at `955b5576ec`. Critical work on the books and migration `0512_rule_account.sql`. Batch 310 places it at 0523 after the change for older papers.
+**Branch.** `packet/RULE-ACCOUNT-1` includes `packet/BATCH-307` at `955b5576ec`. Critical work on the books and migration `0512_rule_account.sql`. Batch 310 places it at 0524 after the change for older papers.
 
 ## How it works
 - A stored rule without `switchedOn` stays off through upgrade or copy. New rules say `made`, an older rule explicitly switched on says `later`. Rollback to a version without that mark switches it off. A later approval starts a new day.
@@ -27,7 +27,7 @@ CI tier: pull request
 - Run 53103837201 passed eight files. Four archived binaries refused the current operation catalog at version 24 while the tests expected version 11. The fifth failure was a missing production build in the selected-files workflow.
 - The four reader tests now assert the exact account-map requirement and the old binary's supported version. The shard packer reassigned two files to keep all four affected shards at 475 seconds within the 480 second budget, with all estimates unchanged.
 - An independent review accepted the repair at `0d4d58e1d6`. The production build, all 21 cases in `merge-points-at`, `books-readers` and `expected-red-live-target`, and all 27 in `test-reachability` passed. All 10,415 controls still name live text.
-- Run 53109251957 verified `currency-rule-worth-asks-the-step` in the original 0512 (now 0523), including restoration. Both reassigned PostgreSQL files passed in 53109301328. Run 53109734141 passed the four archived readers and all 10 document-template cases with a build.
+- Run 53109251957 verified `currency-rule-worth-asks-the-step` in the original 0512 (now 0524), including restoration. Both reassigned PostgreSQL files passed in 53109301328. Run 53109734141 passed the four archived readers and all 10 document-template cases with a build.
 - A local `line-logical-fields` run failed. Its detailed error was unavailable when the shared runner stopped. GitHub passed the same revision. At the join run both type checks, the combined build and the currency control against the final migration number.
 - The record check resolved 71 paths and three symbols. It also reported an existing duplicate `BILLING-RULES-REDO-1` in the ledger.
 

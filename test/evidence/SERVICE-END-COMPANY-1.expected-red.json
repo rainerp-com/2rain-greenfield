@@ -5,7 +5,7 @@
     {
       "name": "service-end-company",
       "claim": "A return in another company cannot end a charge for the same record number.",
-      "file": "db/migrations/0539_service_end_company.sql",
+      "file": "db/migrations/0540_service_end_company.sql",
       "original": "          AND o.company_id IS NOT DISTINCT FROM a.company\n        JOIN platform.booking_commitments f",
       "replacement": "        JOIN platform.booking_commitments f",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "service-end-type",
       "claim": "A returned record cannot stand in for a line with the same number.",
-      "file": "db/migrations/0539_service_end_company.sql",
+      "file": "db/migrations/0540_service_end_company.sql",
       "original": "JOIN platform.booking_owner_cursors o ON (o.tenant_id, o.environment_id, o.entity_id, o.record_id) = (t, e, a.kind, a.id)",
       "replacement": "JOIN platform.booking_owner_cursors o ON (o.tenant_id, o.environment_id, o.record_id) = (t, e, a.id)",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "service-stage-company",
       "claim": "A booking for another company cannot postpone a bill.",
-      "file": "db/migrations/0539_service_end_company.sql",
+      "file": "db/migrations/0540_service_end_company.sql",
       "original": "ON o.record_id=a.id AND o.entity_id=a.kind AND o.company_id IS NOT DISTINCT FROM a.company",
       "replacement": "ON o.record_id=a.id AND o.entity_id=a.kind",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "service-stage-type",
       "claim": "A booking for another type cannot postpone a bill.",
-      "file": "db/migrations/0539_service_end_company.sql",
+      "file": "db/migrations/0540_service_end_company.sql",
       "original": "ON o.record_id=a.id AND o.entity_id=a.kind AND o.company_id IS NOT DISTINCT FROM a.company",
       "replacement": "ON o.record_id=a.id AND o.company_id IS NOT DISTINCT FROM a.company",
       "test": {

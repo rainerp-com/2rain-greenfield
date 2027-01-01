@@ -39,7 +39,7 @@
     {
       "name": "adopt-without-the-right",
       "claim": "What the papers and the accounts of a company come to is told to nobody who may not set up its books.",
-      "file": "db/migrations/0521_bring_older_papers.sql",
+      "file": "db/migrations/0522_bring_older_papers.sql",
       "original": "  PERFORM north_star_internal.ledger_operation_access(of_company, released, expected_fence, false);\n",
       "replacement": "  PERFORM 1;\n",
       "test": {
@@ -177,7 +177,7 @@
     {
       "name": "adopt-savepoint",
       "claim": "An entry written inside a savepoint is this transaction's own, for all three plans.",
-      "file": "db/migrations/0521_bring_older_papers.sql",
+      "file": "db/migrations/0522_bring_older_papers.sql",
       "original": "IS NOT DISTINCT FROM 'in progress'",
       "replacement": "IS NOT DISTINCT FROM 'aborted'",
       "test": {
@@ -199,7 +199,7 @@
     {
       "name": "adopt-rule-once-for-a-group",
       "claim": "What is asked once for a whole plan is asked: no use leads from a paper of it to one outside the books.",
-      "file": "db/migrations/0521_bring_older_papers.sql",
+      "file": "db/migrations/0522_bring_older_papers.sql",
       "original": "  IF EXISTS (SELECT FROM north_star_internal.open_item_uses_of(released, NEW.company_id, papers) u",
       "replacement": "  IF false AND EXISTS (SELECT FROM north_star_internal.open_item_uses_of(released, NEW.company_id, papers) u",
       "test": {

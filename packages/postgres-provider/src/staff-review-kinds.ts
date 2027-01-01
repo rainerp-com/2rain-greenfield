@@ -311,16 +311,18 @@ export function isReviewedPart(partId: string): boolean {
   const known = Object.hasOwn(REVIEWED_PARTS, partId)
     ? REVIEWED_PARTS[partId]!
     : undefined;
-  const {
-    acts = [],
-    lists = [],
-    boxes,
-    choices,
-    width,
-  } = enginePart(partId) ?? {};
+  const part = enginePart(partId);
+  if (!part) return false;
+  const { acts = [], lists = [], boxes, choices } = part;
   return (
     !!known &&
-    (width ?? 'design') === 'design' &&
+    // A previously reviewed page cannot open company or item decisions,
+    // finishing exceptions, current work checks or answers for an engine.
+    (part.width ?? 'design') === 'design' &&
+    !part.finishes &&
+    !part.open &&
+    !part.answers &&
+    !part.stops &&
     // PARTS-1: no part with boxes or answers was reviewed yet.
     !boxes &&
     !choices &&
@@ -413,8 +415,29 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=placePart',
       'kind=removePart',
     ],
-    // PARTS-1: boxes and answers that go with a part, or are back with it.
-    declareEnginePart: ['away', 'back', 'companies', 'companyReview'],
+    // The part itself and every new statement field wait for their own
+    // review. Also close each declared width at the literal-value boundary.
+    declareEnginePart: [
+      'companies',
+      'companyReview',
+      'away',
+      'back',
+      'acts',
+      'and',
+      'answers',
+      'finishes',
+      'is',
+      'open',
+      'or',
+      'pages',
+      'question',
+      'reads',
+      'stops',
+      'width',
+      'width=company',
+      'width=design',
+      'width=item',
+    ],
     // BUTTON-ACTS-1: a button that starts an engine's action.
     // TICK-ACT-1: one action on several rows with one yes.
     // SCAN-1: and one that a scan starts.

@@ -670,7 +670,7 @@
     {
       "name": "clock-fix-merge-asks-what-is-due",
       "claim": "A merge of two customers stops while something of invoiced time is still due, though an issued line names it.",
-      "file": "db/migrations/0525_clock_keeps_record.sql",
+      "file": "db/migrations/0526_clock_keeps_record.sql",
       "original": "          OR n.t IS NOT NULL AND north_star_internal.time_still_due(",
       "replacement": "          OR false AND north_star_internal.time_still_due(",
       "test": {
