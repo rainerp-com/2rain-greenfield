@@ -39,7 +39,12 @@ const microseconds = (moment: string) => {
 
 /** The box "Tracking" of the item, and what is typed there means. Asked by
  * whoever writes the box; a design from before it has none. */
-export function trackingBox(storage: StorageTargetPayloadV1) {
+export function trackingBox(storage: StorageTargetPayloadV1): {
+  readonly item: StorageTargetPayloadV1['entities'][number];
+  readonly fieldId: string;
+  readonly column: string;
+  readonly means: (value: unknown) => FollowedMode;
+} | null {
   for (const item of storage.entities) {
     if (!item.entityId.endsWith(ITEM)) continue;
     const namespace = item.entityId.slice(0, -ITEM.length);
