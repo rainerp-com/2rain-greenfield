@@ -81,7 +81,7 @@ export interface AloneAct {
 
 /** What an act may say of itself and still be no more than its effect. Any
  * other key is an engine, an approval or a second record. */
-const PLAIN_ACT: ReadonlySet<string> = new Set([
+export const PLAIN_ACT: ReadonlySet<string> = new Set([
   'confirmation',
   'effect',
   // What another act may fill in when it makes such a record: nothing of this one.

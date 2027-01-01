@@ -73,7 +73,7 @@
     {
       "name": "upgrade-replays-live",
       "claim": "A sole owner approves a new version only when the changes it replays are exactly those of the live design (release approved that should be refused).",
-      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0503_owner_when_stuck.sql",
       "original": "        ELSE north_star_internal.staff_upgrade_replays_live(t,e,upgrade) END)\n",
       "replacement": "        ELSE true END)\n",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "upgrade-row-asks-again",
       "claim": "The approval row itself asks whether the new version replays the live design and nothing else (release approved that should be refused).",
-      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0503_owner_when_stuck.sql",
       "original": "      AND NOT north_star_internal.staff_upgrade_replays_live(NEW.tenant_id,NEW.environment_id,NEW.customization_upgrade_id))",
       "replacement": "      AND false)",
       "test": {
@@ -175,7 +175,7 @@
     {
       "name": "answer-altered-in-its-row",
       "claim": "The ID of an answered upgrade is made of its bytes: a row whose answers were altered is approved by nobody (release approved that should be refused).",
-      "file": "packages/postgres-provider/src/customization-service.ts",
+      "file": "packages/postgres-provider/src/upgrade-record.ts",
       "original": "      ? upgradeIdOf(bytes) !== row.upgrade_id\n",
       "replacement": "      ? false\n",
       "test": {
@@ -210,7 +210,7 @@
       "name": "answers-of-another-design",
       "claim": "The first of three locks between companies: a form that was given for another design is stale before anything in it is read. The other two, which stand without it, are the change it names and the design under the release lock (company separation).",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "    if (active.releaseId !== parsed.data.sourceReleaseId) return stale;\n",
+      "original": "    if (active.releaseId !== parsed.data.sourceReleaseId) return refused(stale);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/upgrade-answers-between.test.ts"]

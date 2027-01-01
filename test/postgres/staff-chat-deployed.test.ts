@@ -217,7 +217,7 @@ test('the deployed ERP: closed as installed also with a key; opened only by both
           const html = await client.get(page, at);
           assert.match(
             html,
-            /data-live-notice>What you write here, and the records the assistant reads for you, are sent to the AI provider/u,
+            /data-live-notice>What you write here, and the records the assistant reads for you, with the words it finds in their files, are sent to the AI provider/u,
           );
           assert.ok(!(html + open.output()).includes(KEY), 'the key was shown');
           assert.ok(

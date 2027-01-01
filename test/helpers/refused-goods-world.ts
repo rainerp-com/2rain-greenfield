@@ -6,21 +6,10 @@
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import { billPriceApplication, billPriceDesign } from './bill-price-design.js';
+import { billPriceApplication } from './bill-price-design.js';
 import { withBillPrice, type BillPriceWorld } from './bill-price-world.js';
-import { changed, type Json } from './part-for-record-designs.js';
+import { ARRIVALS, refusedGoodsDesign } from './refused-goods-design.js';
 import { instantOf, T } from './supplier-credit-world.js';
-
-export const ARRIVALS = `northstar.app:entity.${T.receipt}`;
-export const refusedGoodsDesign = (
-  from: Json = billPriceDesign(),
-  entity: string = ARRIVALS,
-): Json =>
-  changed(from, {
-    kind: 'declareStockCosts',
-    entity,
-    refused: true,
-  });
 
 export interface Came {
   readonly item: string;

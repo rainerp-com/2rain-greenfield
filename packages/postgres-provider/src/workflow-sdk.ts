@@ -305,8 +305,7 @@ export function generateWorkflowSdk(
       ${[...operations.values()].map(operationDeclaration).join('\n')}
     ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...[...proposed.values()].map(proposeDeclaration), ...[...engineActs].map(([id, entry]) => engineDeclaration(id, entry))].join('\n')}${FLOW_METHODS}\n    ` : ''}${papers.size ? readPaperDeclaration([...papers].sort(), startedBy === 'file') : ''}}
   `;
-  const { states } = grants;
-  return Object.freeze({
+  const sdk: WorkflowSdk = Object.freeze({
     release: Object.freeze({
       ...view.release,
       tenantId: view.tenantId,
@@ -315,165 +314,172 @@ export function generateWorkflowSdk(
     declarations,
     version,
     admitCall(value: unknown): WorkflowCall {
-      const call = granted(value);
-      // RING-1: a call that is granted is held to what the workflow states.
-      const problem = states && workflowStatesProblem(states, call);
+      if (!isRecord(value)) throw new Error('Invalid workflow call envelope');
+      if (isFlowCallKind(value.kind)) {
+        if (!flows)
+          throw new Error(`Workflow may not ${value.kind}: no such grant`);
+        assertKeys(value, FLOW_CALL_ENVELOPES[value.kind]);
+        if (value.kind === 'propose') {
+          const operation =
+            typeof value.act === 'string' ? proposed.get(value.act) : undefined;
+          const engine =
+            typeof value.act === 'string'
+              ? engineActs.get(value.act)
+              : undefined;
+          if (!(operation ?? engine) || !isRecord(value.input))
+            throw new Error(
+              `Workflow act was never granted to be proposed: ${String(value.act)}`,
+            );
+          const problem = saysProblem(value.says);
+          if (problem) throw new Error(`Workflow proposal: ${problem}`);
+          const input = value.input as Record<string, ImmutableJsonValue>;
+          if (operation) assertProposedInput(operation, input, view);
+          else assertEngineInput(engine!, input);
+          return {
+            kind: 'propose',
+            act: value.act as string,
+            input,
+            says: value.says as string,
+          };
+        }
+        const call = value as unknown as Extract<
+          WorkflowCall,
+          { kind: 'withdraw' | 'waitFor' }
+        >;
+        const problem = flowCallProblem(call, readable);
+        if (problem) throw new Error(`Workflow ${value.kind}: ${problem}`);
+        return call;
+      }
+      switch (value.kind) {
+        case 'readPaper':
+          assertKeys(value, WORKFLOW_CALL_ENVELOPES.readPaper);
+          if (typeof value.as !== 'string' || !papers.has(value.as))
+            throw new Error(
+              `Workflow may not read a paper into ${String(value.as)}: no such grant`,
+            );
+          if (
+            typeof value.file !== 'number' ||
+            !Number.isInteger(value.file) ||
+            value.file < 1 ||
+            value.file > MOST_FILES_OF_AN_EMAIL
+          )
+            throw new Error(
+              `Workflow readPaper: file is the number of a file, from 1 to ${String(MOST_FILES_OF_AN_EMAIL)}`,
+            );
+          return { kind: 'readPaper', file: value.file, as: value.as };
+        case 'query':
+        case 'operation': {
+          const { kind, id, input } = value;
+          assertKeys(value, WORKFLOW_CALL_ENVELOPES[kind]);
+          if (typeof id !== 'string' || !isRecord(input))
+            throw new Error('Invalid workflow call input');
+          // The worker wire decoder has already admitted canonical JSON.
+          const argumentsValue = input as Record<string, ImmutableJsonValue>;
+          if (kind === 'query') {
+            const query = queries.get(id);
+            if (!query && grants.reads?.includes(id)) {
+              assertReadInput(known, id, argumentsValue);
+              return { kind, id, input: argumentsValue };
+            }
+            if (!query) throw new Error(`Workflow query grant refused: ${id}`);
+            assertQueryInput(query, argumentsValue, flows);
+          } else {
+            const operation = operations.get(id);
+            if (!operation || operation.tier !== 'o0')
+              throw new Error(`Workflow operation grant refused: ${id}`);
+            parseMutationInput(
+              operation,
+              argumentsValue,
+              view.projections.surface.payload,
+              view.projections.operation.payload,
+            );
+          }
+          return { kind, id, input: argumentsValue };
+        }
+        case 'now':
+          assertKeys(value, WORKFLOW_CALL_ENVELOPES.now);
+          return { kind: 'now' };
+        case 'sleep': {
+          assertKeys(value, WORKFLOW_CALL_ENVELOPES.sleep);
+          const milliseconds = duration(value.milliseconds);
+          if (
+            version !== LEGACY_WORKFLOW_SDK_VERSION &&
+            milliseconds > 7_776_000_000
+          )
+            throw new Error('Workflow sleep exceeds 90 days');
+          return { kind: 'sleep', milliseconds };
+        }
+        case 'waitForEvent':
+          if (version !== LEGACY_WORKFLOW_SDK_VERSION)
+            throw new RemovedWorkflowAction();
+          assertKeys(value, ['kind', 'eventType', 'timeoutMs']);
+          if (value.eventType !== 'goodsReceiptPosted')
+            throw new Error('Unknown workflow event type');
+          return {
+            kind: 'waitForEvent',
+            eventType: value.eventType,
+            timeoutMs: duration(value.timeoutMs),
+          };
+        case 'requestApproval':
+          if (typeof value.summary !== 'string' || !value.summary.trim())
+            throw new Error('Workflow approval needs a summary');
+          if (
+            version !== LEGACY_WORKFLOW_SDK_VERSION &&
+            /[\p{Cc}\u2028\u2029]/u.test(value.summary)
+          )
+            throw new Error(
+              'Workflow approval summary must be a single line without control characters',
+            );
+          if (!legacyApproval && Object.hasOwn(value, 'operationId')) {
+            assertKeys(value, WORKFLOW_CALL_ENVELOPES.requestApproval);
+            const operation =
+              typeof value.operationId === 'string'
+                ? operations.get(value.operationId)
+                : undefined;
+            if (!operation || operation.tier !== 'o0' || !isRecord(value.input))
+              throw new Error('Workflow approval operation grant refused');
+            const input = value.input as Record<string, ImmutableJsonValue>;
+            parseMutationInput(
+              operation,
+              input,
+              view.projections.surface.payload,
+              view.projections.operation.payload,
+            );
+            return {
+              kind: 'requestApproval',
+              summary: value.summary,
+              operationId: operation.operationId,
+              input,
+            };
+          }
+          if (!legacyApproval)
+            throw new Error(
+              `Workflow approval needs an exact operation and input: ${
+                workflowKeyProblem(
+                  value,
+                  WORKFLOW_CALL_ENVELOPES.requestApproval,
+                ) ?? ''
+              }`,
+            );
+          assertKeys(value, ['kind', 'summary']);
+          return { kind: 'requestApproval', summary: value.summary };
+        default:
+          throw new Error('Unknown workflow call');
+      }
+    },
+  });
+  const { states } = grants;
+  if (!states) return sdk;
+  // RING-1: a call that is granted is held to what the workflow states.
+  return Object.freeze({
+    ...sdk,
+    admitCall(value: unknown): WorkflowCall {
+      const call = sdk.admitCall(value);
+      const problem = workflowStatesProblem(states, call);
       if (problem) throw new Error(`Workflow ${call.kind}: ${problem}`);
       return call;
     },
   });
-  function granted(value: unknown): WorkflowCall {
-    if (!isRecord(value)) throw new Error('Invalid workflow call envelope');
-    if (isFlowCallKind(value.kind)) {
-      if (!flows)
-        throw new Error(`Workflow may not ${value.kind}: no such grant`);
-      assertKeys(value, FLOW_CALL_ENVELOPES[value.kind]);
-      if (value.kind === 'propose') {
-        const operation =
-          typeof value.act === 'string' ? proposed.get(value.act) : undefined;
-        const engine =
-          typeof value.act === 'string' ? engineActs.get(value.act) : undefined;
-        if (!(operation ?? engine) || !isRecord(value.input))
-          throw new Error(
-            `Workflow act was never granted to be proposed: ${String(value.act)}`,
-          );
-        const problem = saysProblem(value.says);
-        if (problem) throw new Error(`Workflow proposal: ${problem}`);
-        const input = value.input as Record<string, ImmutableJsonValue>;
-        if (operation) assertProposedInput(operation, input, view);
-        else assertEngineInput(engine!, input);
-        return {
-          kind: 'propose',
-          act: value.act as string,
-          input,
-          says: value.says as string,
-        };
-      }
-      const call = value as unknown as Extract<
-        WorkflowCall,
-        { kind: 'withdraw' | 'waitFor' }
-      >;
-      const problem = flowCallProblem(call, readable);
-      if (problem) throw new Error(`Workflow ${value.kind}: ${problem}`);
-      return call;
-    }
-    switch (value.kind) {
-      case 'readPaper':
-        assertKeys(value, WORKFLOW_CALL_ENVELOPES.readPaper);
-        if (typeof value.as !== 'string' || !papers.has(value.as))
-          throw new Error(
-            `Workflow may not read a paper into ${String(value.as)}: no such grant`,
-          );
-        if (
-          typeof value.file !== 'number' ||
-          !Number.isInteger(value.file) ||
-          value.file < 1 ||
-          value.file > MOST_FILES_OF_AN_EMAIL
-        )
-          throw new Error(
-            `Workflow readPaper: file is the number of a file, from 1 to ${String(MOST_FILES_OF_AN_EMAIL)}`,
-          );
-        return { kind: 'readPaper', file: value.file, as: value.as };
-      case 'query':
-      case 'operation': {
-        const { kind, id, input } = value;
-        assertKeys(value, WORKFLOW_CALL_ENVELOPES[kind]);
-        if (typeof id !== 'string' || !isRecord(input))
-          throw new Error('Invalid workflow call input');
-        // The worker wire decoder has already admitted canonical JSON.
-        const argumentsValue = input as Record<string, ImmutableJsonValue>;
-        if (kind === 'query') {
-          const query = queries.get(id);
-          if (!query && grants.reads?.includes(id)) {
-            assertReadInput(known, id, argumentsValue);
-            return { kind, id, input: argumentsValue };
-          }
-          if (!query) throw new Error(`Workflow query grant refused: ${id}`);
-          assertQueryInput(query, argumentsValue, flows);
-        } else {
-          const operation = operations.get(id);
-          if (!operation || operation.tier !== 'o0')
-            throw new Error(`Workflow operation grant refused: ${id}`);
-          parseMutationInput(
-            operation,
-            argumentsValue,
-            view.projections.surface.payload,
-            view.projections.operation.payload,
-          );
-        }
-        return { kind, id, input: argumentsValue };
-      }
-      case 'now':
-        assertKeys(value, WORKFLOW_CALL_ENVELOPES.now);
-        return { kind: 'now' };
-      case 'sleep': {
-        assertKeys(value, WORKFLOW_CALL_ENVELOPES.sleep);
-        const milliseconds = duration(value.milliseconds);
-        if (
-          version !== LEGACY_WORKFLOW_SDK_VERSION &&
-          milliseconds > 7_776_000_000
-        )
-          throw new Error('Workflow sleep exceeds 90 days');
-        return { kind: 'sleep', milliseconds };
-      }
-      case 'waitForEvent':
-        if (version !== LEGACY_WORKFLOW_SDK_VERSION)
-          throw new RemovedWorkflowAction();
-        assertKeys(value, ['kind', 'eventType', 'timeoutMs']);
-        if (value.eventType !== 'goodsReceiptPosted')
-          throw new Error('Unknown workflow event type');
-        return {
-          kind: 'waitForEvent',
-          eventType: value.eventType,
-          timeoutMs: duration(value.timeoutMs),
-        };
-      case 'requestApproval':
-        if (typeof value.summary !== 'string' || !value.summary.trim())
-          throw new Error('Workflow approval needs a summary');
-        if (
-          version !== LEGACY_WORKFLOW_SDK_VERSION &&
-          /[\p{Cc}\u2028\u2029]/u.test(value.summary)
-        )
-          throw new Error(
-            'Workflow approval summary must be a single line without control characters',
-          );
-        if (!legacyApproval && Object.hasOwn(value, 'operationId')) {
-          assertKeys(value, WORKFLOW_CALL_ENVELOPES.requestApproval);
-          const operation =
-            typeof value.operationId === 'string'
-              ? operations.get(value.operationId)
-              : undefined;
-          if (!operation || operation.tier !== 'o0' || !isRecord(value.input))
-            throw new Error('Workflow approval operation grant refused');
-          const input = value.input as Record<string, ImmutableJsonValue>;
-          parseMutationInput(
-            operation,
-            input,
-            view.projections.surface.payload,
-            view.projections.operation.payload,
-          );
-          return {
-            kind: 'requestApproval',
-            summary: value.summary,
-            operationId: operation.operationId,
-            input,
-          };
-        }
-        if (!legacyApproval)
-          throw new Error(
-            `Workflow approval needs an exact operation and input: ${
-              workflowKeyProblem(
-                value,
-                WORKFLOW_CALL_ENVELOPES.requestApproval,
-              ) ?? ''
-            }`,
-          );
-        assertKeys(value, ['kind', 'summary']);
-        return { kind: 'requestApproval', summary: value.summary };
-      default:
-        throw new Error('Unknown workflow call');
-    }
-  }
 }
 
 /** As many as MAIL-2 keeps of one email. */

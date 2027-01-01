@@ -368,6 +368,8 @@ interface ReplayCase {
   change: unknown;
   code: string;
   subject: string;
+  /** What it names may be gone there: it is made without that, in silence. */
+  goesOn?: true;
 }
 function retirement(
   table: string,
@@ -867,6 +869,16 @@ const shownOutside = applied(repairOrders, [
   },
 ]) as Base;
 const OUTSIDE_VIEW = String((shownOutside.outsideViews as Base[])[0]!.viewId);
+/** The same with one list more, which the next version does not have. */
+const withLadders = applied(repairOrders, [
+  {
+    kind: 'addRecordType',
+    label: 'Ladders',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+]) as Base;
+const LADDERS = id('surface.custom_ladders_list');
 const withoutRepairList = structuredClone(repairOrders);
 declaration(
   withoutRepairList,
@@ -2631,6 +2643,22 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('relation.location_parent'),
   },
+  // ARRANGE-MENU-1: a list the destination took away leaves the menu, and the
+  // upgrade goes on.
+  declareMenu: {
+    source: withLadders,
+    conflict: repairOrders,
+    goesOn: true,
+    change: {
+      kind: 'declareMenu',
+      groups: [
+        { name: 'Work', entries: [id('surface.custom_repair_order_list')] },
+        { name: 'Things', entries: [id('surface.item_list'), LADDERS] },
+      ],
+    },
+    code: '',
+    subject: LADDERS,
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {
@@ -3299,6 +3327,22 @@ for (const [at, [kind, example]] of replays.entries()) {
     const compiling = compatibleReplay(at);
     const chain = chainOf(example);
     const origins = originsOf(chain, example.source ?? base);
+    if (example.goesOn) {
+      const made = await Promise.all([
+        compiling,
+        customization.compileInSandbox({
+          acknowledgement,
+          base: example.conflict,
+          chain,
+          origins,
+          tip: customization.serializeRelease(tip),
+          upgradeBaseRoot: tip.compiled.releaseRoot,
+        }),
+      ]);
+      for (const one of made)
+        assert.equal(one.status, 'compiled', JSON.stringify(one).slice(0, 900));
+      return;
+    }
     const conflict = customization.compileCustomizationCandidate({
       acknowledgement,
       base: example.conflict,

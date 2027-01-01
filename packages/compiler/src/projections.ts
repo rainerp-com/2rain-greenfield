@@ -159,10 +159,15 @@ import {
   NEW_BESIDE_SURFACE_READER,
 } from '../../canonical-model/src/new-beside.js';
 import {
-  isMenuEntry,
   MENU_COUNT_SURFACE_READER,
   menuCountsOf,
 } from '../../canonical-model/src/menu-count.js';
+import {
+  isMenuEntry,
+  menuOfRelease,
+  ownMenuOf,
+  OWN_MENU_SURFACE_READER,
+} from '../../canonical-model/src/own-menu.js';
 import {
   COMPANY_LOOK_SURFACE_READER,
   companyLookOf,
@@ -1673,6 +1678,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       outsideForms: bindOutsideForms(verificationPackageRevision),
+    };
+  }
+  // ARRANGE-MENU-1: the menu as it is drawn: what came later is in its place.
+  if (ownMenuOf(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      ownMenu: menuOfRelease(verificationPackageRevision),
     };
   }
   // MENU-COUNT-1: the entries of the menu that say how many there are.
@@ -3334,6 +3349,8 @@ function surfaceManifestPayload(
     declaresNewBeside(original) ? NEW_BESIDE_SURFACE_READER : 0,
     // MENU-COUNT-1: an older reader would show no number.
     menuCountsOf(original).length ? MENU_COUNT_SURFACE_READER : 0,
+    // ARRANGE-MENU-1: an older reader would draw the menu of the design.
+    ownMenuOf(original) ? OWN_MENU_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     declaresPlacePlans(original) ? PLACE_PLAN_SURFACE_READER : 0,
     declaresPlannedDays(original) ? PLACE_PLAN_DAY_SURFACE_READER : 0,

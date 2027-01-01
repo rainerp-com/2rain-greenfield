@@ -219,7 +219,7 @@ test(
       );
 
       await t.test('a box it needs: a program that leaves it out', async () => {
-        for (const values of [{}, { wood: '' }, { wood: '  ' }].slice(0, 2))
+        for (const values of [{}, { wood: '' }, { wood: '  ' }])
           await assert.rejects(add(values), held(NEEDED));
         assert.equal(await count(), before);
       });

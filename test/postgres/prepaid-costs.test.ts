@@ -342,19 +342,6 @@ test(
                 [...scope, owner],
               )
             ).rows[0]!.n;
-          const today = (
-            await trusted<{ day: string }>(
-              "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD') AS day",
-              [],
-            )
-          )[0]!.day;
-          /** The first day of the month `n` months from this one. */
-          const month = (n: number) => {
-            const [y, m] = today.split('-').map(Number) as [number, number];
-            return new Date(Date.UTC(y, m - 1 + n, 1))
-              .toISOString()
-              .slice(0, 10);
-          };
           const businessDay = async (owner: string) =>
             (
               await trusted<{ day: string }>(
@@ -362,6 +349,16 @@ test(
                 [owner],
               )
             )[0]!.day;
+          // The day of the books, not of UTC: in the first hours of a month the
+          // two are in different months.
+          const today = await businessDay(await company());
+          /** The first day of the month `n` months from this one. */
+          const month = (n: number) => {
+            const [y, m] = today.split('-').map(Number) as [number, number];
+            return new Date(Date.UTC(y, m - 1 + n, 1))
+              .toISOString()
+              .slice(0, 10);
+          };
           const close = (owner: string, day: string) =>
             said(
               trusted(
