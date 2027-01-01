@@ -254,6 +254,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="button" class="files-tile__action" data-file-put-back>': 1,
     '<button type="button" class="files-tile__action" data-file-take-off>': 1,
     '<button type="button" class="secondary-action" data-files-off-keep>': 1,
+    // LIST-LOOK-1: More columns, above a list wider than its card. It turns the
+    // list sideways and sends nothing, so no step of a tour stands on it.
+    '<button type="button" class="secondary-action" data-more-columns="on" hi': 1,
     '<button type="button">': 1,
     '<button>': 5,
     '<button type="submit" form="${form}">': 1,

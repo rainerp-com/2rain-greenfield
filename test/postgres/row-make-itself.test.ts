@@ -93,7 +93,9 @@ test(
         );
         const p = await rowMakePages(w, { book, undo });
         const { line, entries, matched } = p;
-        const [march, april, may] = [second(-3), second(-2), second(-1)];
+        // All before the last 31 days, on any day: the 2nd of the last month is not,
+        // on the 1st of January.
+        const [march, april, may] = [second(-4), second(-3), second(-2)];
         const as = <T>(work: (view: never) => Promise<T>) =>
           w.app.runtime.entry.run(
             { headers: { cookie: 'northstar-demo-actor=manager' } },

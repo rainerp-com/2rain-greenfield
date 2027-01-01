@@ -135,6 +135,9 @@ test('steps wait for their own yes in SQL, and a withdrawn request ends for good
               'press_touched',
               // CHANGE-ACT: how many still wait where an action asks otherwise next.
               'under_way_before',
+              // ROAD-SIGNED-2: counts what an answer to a new version would leave
+              // under way: only requests that still wait, none that was withdrawn.
+              'staff_upgrade_answers_state',
               // What an upgrade would leave behind: requests that still wait.
               'under_way_kept',
               'under_way_stranded',
