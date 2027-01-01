@@ -384,6 +384,9 @@ async function setUp(
       return String(result.rows[0]!.answer?.status);
     } catch (error) {
       await db.query('ROLLBACK TO SAVEPOINT kernel_step');
+      // ROLLBACK TO starts a new subtransaction. Release it so the next
+      // step's UPDATE has the top-level xmin checked by the kernel.
+      await db.query('RELEASE SAVEPOINT kernel_step');
       return String((error as Error).message);
     }
   };
@@ -397,9 +400,9 @@ async function setUp(
       `UPDATE north_star_module.${depositStorage.table} SET revision = revision${Object.keys(
         set,
       )
-        .map((column, index) => `, ${column} = $${index + 2}`)
-        .join('')} WHERE record_id = $1`,
-      [record, ...Object.values(set)],
+        .map((column, index) => `, ${column} = $${index + 3}`)
+        .join('')} WHERE record_id = $1 AND legal_entity_id = $2`,
+      [record, COMPANY, ...Object.values(set)],
     );
   return {
     pool,
@@ -663,7 +666,19 @@ test(
           );
           await touch(db, kept, {
             [depositStorage.state]: stateId('deposit_held'),
+            [depositStorage.kept]: '150',
           });
+          const eligible = await db.query<{ company: string }>(
+            `SELECT legal_entity_id AS company FROM north_star_module.${depositStorage.table}
+             WHERE record_id = $1 AND ${depositStorage.state} = $2 AND archived_at IS NULL
+               AND xmin = pg_current_xact_id()::xid`,
+            [kept, stateId('deposit_held')],
+          );
+          assert.deepEqual(
+            eligible.rows.map(({ company }) => company).sort(),
+            [COMPANY, second].sort(),
+            'both companies must have a record eligible for the reverse step',
+          );
           const reverse = stepId('deposit_restore');
           assert.equal(
             await kernelStep(
@@ -677,6 +692,7 @@ test(
             'nothing',
             'the reversal found an entry in another company',
           );
+          assert.equal((await entries(db, kept)).length, 1);
           assert.equal(await kernelStep(db, reverse, kept), 'posted');
           assert.equal((await entries(db, kept)).length, 2);
         });
