@@ -30,6 +30,7 @@ import { putAway } from './put-away.js';
 import { relationLabels } from './relation-labels.js';
 import { plainWords, refusedWords } from './refused-words.js';
 import { authoredOfStored } from './stored-design.js';
+import { lessOf } from './live-less.js';
 import { heldBy } from './taken-off.js';
 import { membersOf, type UpgradeAnswer } from './upgrade-answers.js';
 import type { ReplayOrigin, UpgradeFinding } from './upgrade-diagnostics.js';
@@ -180,7 +181,13 @@ export type LiveChangeWorked =
        * (`replayOnStoredParents`). */
       readonly waits?: readonly UpgradeFinding[];
     };
-type Refused = Extract<LiveChangeWorked, { refused: string }>;
+type Refused = Extract<LiveChangeWorked, { refused: string }> & {
+  /** The later part that stands on what this takes off. */
+  readonly stands?: {
+    readonly at: number;
+    readonly member: number;
+  };
+};
 
 /** The buttons that a change brought are written into it by the server, and
  * nobody sends them: another form of it goes on having them. */
@@ -219,6 +226,7 @@ export function workOutLiveChange(
         membersOf(chain[index]!)[member] ??
         chain[index]!,
     );
+  const stood = standingWith(null, input);
   const from = (origin: ReplayOrigin, index: number) =>
     index === held ? { ...origin, parent: base } : origin;
   const play = (
@@ -275,7 +283,16 @@ export function workOutLiveChange(
       resting && resting.patchIndex! < chain.length
         ? `“${title(resting.patchIndex!, resting.memberIndex)}”`
         : null;
+    const stands = resting && {
+      at: resting.patchIndex!,
+      member: resting.memberIndex ?? 0,
+    };
+    if (it && ending && stands && !stood[stands.at]?.[stands.member])
+      return {
+        refused: `${it} cannot be there again: what it is about is not in your live design. Bring that back first.`,
+      };
     return {
+      ...(it && ending && { stands: stands! }),
       refused: !it
         ? 'It cannot be made in this form on your live design.'
         : ending
@@ -286,15 +303,26 @@ export function workOutLiveChange(
     };
   };
   const isIt = ({ patchId }: ReplayOrigin) => patchId === patch.of;
-  const asked = {
+  let asked: LiveChange = {
     ...patch,
     ...(may.leaves.length && { leaves: may.leaves }),
     difference: [],
   };
   const now = play(chain, false);
   if ('refused' in now) return now;
-  const next = play([...chain, asked], true);
-  if ('refused' in next) return next;
+  let next = play([...chain, asked], true);
+  // What stands on it goes with it, the last one first: as a whole, or only as
+  // far as it speaks of what goes. Another form takes nothing along.
+  for (
+    let more = withIt(asked, next, input);
+    more;
+    more = withIt(asked, next, input)
+  ) {
+    if ('refused' in more) return more;
+    asked = more;
+    next = play([...chain, asked], true);
+  }
+  if ('refused' in next) return { refused: next.refused };
   const again = same(now.design, live)
     ? next.design
     : onLive(live, edits(now.design, next.design), true)!;
@@ -329,17 +357,106 @@ export function workOutLiveChange(
   const put = onLive(live, ofStore(difference) ?? []);
   if (!put || !same(put, again))
     throw new TypeError('the difference does not give the design back');
-  const { old: _old, ...rest } = patch;
+  const { old: _old, ...rest } = asked;
   void _old;
   return {
     patch: {
       ...rest,
-      ...(may.leaves.length && { leaves: may.leaves }),
+      names: namesOf(asked, input),
       ...(musts.length && old && { old }),
       difference: difference as NonNullable<LiveChange['difference']>,
     },
   };
 }
+/** As many as can go with one change. */
+const MOST_WITH = 64;
+/** The change with one more part that goes with it, or stays without it; null:
+ * nothing more has to. */
+function withIt(
+  asked: LiveChange,
+  next: { readonly design: Json } | Refused,
+  input: LiveChangeInput,
+): LiveChange | { readonly refused: string } | null {
+  if (!('refused' in next) || !next.stands || asked.instead) return null;
+  const { at, member } = next.stands;
+  const patchIds = input.origins.map(({ patchId }) => patchId);
+  const of = patchIds[at]!;
+  const there = asked.with ?? [];
+  const known = there.find((one) => one.of === of && one.member === member);
+  const form = standingWith(null, input)[at]![member]!;
+  const title = `“${changeMemberTitle(form)}”`;
+  // It is the part itself that cannot be left out, or it went already.
+  if (of === asked.of || (known && !known.instead)) return null;
+  if (holdsOnLive(form))
+    return {
+      refused: `${title} came later, stands on what this takes off, and holds money, stock or a signature. So it does not go along. End that first.`,
+    };
+  if (there.length >= MOST_WITH)
+    return {
+      refused:
+        'So many later changes stand on this that they do not go in one. End the later ones first.',
+    };
+  const less = known ? null : lessOf(form, () => goneWith(asked, input));
+  return {
+    ...asked,
+    with: [
+      ...there.filter((one) => one !== known),
+      { of, member, ...(less && { instead: less as unknown as Json }) },
+    ],
+  };
+}
+
+/** The IDs that are in the design where the change was made, and not any more
+ * without it. */
+function goneWith(
+  asked: LiveChange,
+  input: LiveChangeInput,
+): ReadonlySet<string> {
+  const at = input.origins.findIndex(({ patchId }) => patchId === asked.of);
+  const made = madeUpTo(input);
+  const [now, next] = [
+    standingWith(null, input),
+    standingWith(asked, input),
+  ].map(
+    (stands) =>
+      new Set(
+        JSON.stringify(made(stands, at + 1) ?? {}).match(
+          /[a-z][\w.-]*:[\w-]+\.[\w./:-]+/gu,
+        ),
+      ),
+  ) as [Set<string>, Set<string>];
+  return new Set([...now].filter((id) => !next.has(id)));
+}
+
+/** What people call it, and what goes with it. */
+function namesOf(
+  asked: LiveChange,
+  input: LiveChangeInput,
+): NonNullable<LiveChange['names']> {
+  const stood = standingWith(null, input);
+  const patchIds = input.origins.map(({ patchId }) => patchId);
+  const short = (words: string) => words.slice(0, 400);
+  const called = (of: string, member?: number): string => {
+    const at = patchIds.indexOf(of);
+    const recorded = input.chain[at]!;
+    const parts = stood[at]!.filter(
+      (one, number) => one && (member === undefined || member === number),
+    );
+    const one = (parts.length === 1 && parts[0]) || null;
+    return recorded.kind === 'declareLiveChange'
+      ? (recorded.names?.of ?? changeMemberTitle(recorded))
+      : one
+        ? changeMemberTitle(one)
+        : parts.map((part) => changeMemberTitle(part!)).join(', ');
+  };
+  return {
+    of: short(called(asked.of, asked.member)),
+    ...(asked.with && {
+      with: asked.with.map(({ of, member }) => short(called(of, member))),
+    }),
+  };
+}
+
 /** What the design said to it, where it said it in words. */
 const observedIn = (findings: readonly UpgradeFinding[]): string =>
   (findings
