@@ -1,4 +1,4 @@
-// postgres-suite: postgres-140 (estimate 300 s)
+// postgres-suite: postgres-910 (estimate 300 s)
 /**
  * PUBLISH-CLEAN-1 on PostgreSQL: a check before going live that is killed
  * (SIGKILL, in a child process) leaves trial records live, and they are gone
@@ -159,7 +159,10 @@ test(
             },
             () => opened.service.clearUnfinishedChecks({ now: at }),
           );
-          assert.ok(cut && cut.left.length > 0 && cut.archived > 0);
+          assert.ok(
+            cut && cut.left.length > 0 && cut.archived > 0,
+            'a later look did not find what the next check left',
+          );
           assert.match(Object.values(cut.reasons).join(), /cut off/u);
           assert.equal(
             await opened.service.clearUnfinishedChecks({ now: at + 1000 }),
