@@ -28,9 +28,13 @@ Branch `packet/COPY-LEFT-1`, on `packet/BATCH-307` 67912e75b1. No migration, tab
 Quantities into stock papers (1); which changes may go live over records (`derived-value-admission.ts`, asked by approval and by the swap) (3); what a refusal tells (1).
 
 ## Proof
-- PostgreSQL: `copy-left-press` 1 with 5 parts, `copy-left-goes-live` 1, both green. `copy-left-starter` has not been green yet.
-- Unit: `copy-left` 4, `stage-and-button` 1, `document-from-source` 5, `derived-chains` 10, green.
-- NOT done yet: the neighbouring PostgreSQL files, the other unit files that name what changed, both type checks, the four controls of `COPY-LEFT-1.expected-red.json` run red.
+- PostgreSQL, made-up types: `copy-left-press` (12 of 20, a figure with a fraction, the same press again, taken back, six presses at once, a figure without a value, somebody without the right), `copy-left-goes-live` (through Customize on a company with records). The shipped starter: `copy-left-starter` (three later ways over an arrival and an order).
+- Unit: `copy-left` 4 (the compiler, the form, the review, every refusal), `stage-and-button` 1 (red first with CANON_STATE_FIELD_COLLISION).
+- Neighbours, green: PostgreSQL `docgen-raise`, `document-from-source`, `derived-chains-customize`, `line-pricing-posting`, `totals-rule-size`; unit `docgen-customize`, `customize-forms`, `customization`, `design-writes`, `closed-parts-kept`, `made-totals`, `role-reads`, `line-prices`, `derived-chains`, all five `starter-*`, and others that name what changed.
+- Controls, seen red and restored: `cl-rest-taken-twice`, `cl-figure-told`, `cl-no-value-is-nothing`, `cl-stored-reader-forgotten`. All older ones still find their lines.
+- Types (both projects), eslint and prettier on what changed, `regen-shared --check`: clean.
+- Red on the base as well, not from here: `staff-review-kinds` 2 (the word `one`, board `finding-kind-fields-one-is-red-on-307`).
+- NOT run: the whole suites; a browser. Refused for somebody who sees only their own records (`ownTotalFieldIds`): read from the code, no test of its own.
 
 ## Left
 - What is needed has to be a stored number. Amounts of money, and a value of the record itself (not of its lines), cannot be copied as "what is left".

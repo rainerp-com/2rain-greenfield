@@ -13,11 +13,6 @@
           "file": "test/postgres/copy-left-press.test.ts",
           "name": "presses at once never both take the rest",
           "expected": "two presses at once both took the rest"
-        },
-        {
-          "file": "test/postgres/copy-left-press.test.ts",
-          "name": "a button copies what is left and never more",
-          "expected": "subtest"
         }
       ],
       "test": {
@@ -35,11 +30,6 @@
           "file": "test/postgres/copy-left-press.test.ts",
           "name": "who may not see all that came is refused and told no number",
           "expected": "Missing expected rejection|a figure was told"
-        },
-        {
-          "file": "test/postgres/copy-left-press.test.ts",
-          "name": "a button copies what is left and never more",
-          "expected": "subtest"
         }
       ],
       "test": {
@@ -57,11 +47,6 @@
           "file": "test/postgres/copy-left-press.test.ts",
           "name": "a figure without a value is never taken for nothing",
           "expected": "taken for nothing"
-        },
-        {
-          "file": "test/postgres/copy-left-press.test.ts",
-          "name": "a button copies what is left and never more",
-          "expected": "subtest"
         }
       ],
       "test": {
