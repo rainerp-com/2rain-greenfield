@@ -11,7 +11,7 @@ And taking finished goods out of stock again says "somebody is still clocked in"
    Cure, `module-runtime-interpreter.ts` `#madePieces`: after the savepoint ask `clockedIn(client, view, piece.entityId, piece.recordId, company)` and say the names, else "somebody". Test: `WORDS-PLAIN/piece.test.ts`, red today, green with the cure.
 
 ## 1. The new refusal
-- RAN: nothing written and the revision kept; the same press (same key) goes once the clock has ended. Three weeks forgotten: refused, named. Two people: both named. A clock on another type with the same id does not hold the record. In another own company: named to who works there, and who does not is refused before, without a name. An assistant's press for a person who may see: named.
+- RAN (`WORDS-PLAIN/clocks.test.ts`, green): nothing written and the revision kept; the same press (same key) goes once the clock has ended. Three weeks forgotten: refused, named. Two people: both named. A clock on another type with the same id does not hold the record. In another own company: named to who works there, and who does not is refused before, without a name. An assistant's press for a person who may see: named.
 - RAN: 200 records of a list, one clock: 199 went, one stays with its reason.
 - RAN: two at once, 12 times and once held at the same point: never an archived record with a running clock; the later one is refused in words.
 - RAN: an import taken back keeps the record, "Time was clocked on it", by its own older question.
