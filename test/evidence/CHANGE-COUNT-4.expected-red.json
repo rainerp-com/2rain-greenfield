@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "CHANGE-COUNT-4",
+  "entries": [
+    {
+      "name": "change-prepared-enabled",
+      "claim": "An absent preparation choice cannot establish how many invoices stand.",
+      "file": "db/migrations/0556_change_prepared_work.sql",
+      "original": "AND d->>'documentEntityId'=paper AND d->>'prepared'='whenDue'",
+      "replacement": "AND d->>'documentEntityId'=paper",
+      "test": {
+        "files": ["test/postgres/prepared-bills-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "rolled back to the release before: it is prepared again, at the same price",
+          "expected": "a rule without preparation supplied a count"
+        }
+      ]
+    },
+    {
+      "name": "change-prepared-issued",
+      "claim": "An issued invoice leaves the prepared drafts.",
+      "file": "db/migrations/0556_change_prepared_work.sql",
+      "original": "AND s.issued_at IS NULL AND s.released_at IS NULL\n    ), earlier AS MATERIALIZED",
+      "replacement": "AND s.released_at IS NULL\n    ), earlier AS MATERIALIZED",
+      "test": {
+        "files": ["test/postgres/prepared-bills-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "rolled back to the release before: it is prepared again, at the same price",
+          "expected": "an issued invoice stayed in prepared drafts"
+        }
+      ]
+    },
+    {
+      "name": "change-prepared-paper",
+      "claim": "Two charges on one invoice count as one standing draft.",
+      "file": "db/migrations/0556_change_prepared_work.sql",
+      "original": "count(DISTINCT p.document_id)",
+      "replacement": "count(p.document_id)",
+      "test": {
+        "files": ["test/postgres/prepared-bills-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "rolled back to the release before: it is prepared again, at the same price",
+          "expected": "one invoice counted twice for two charges"
+        }
+      ]
+    },
+    {
+      "name": "change-prepared-company",
+      "claim": "A supply in a different company from its price evidence makes the count unknown.",
+      "file": "db/migrations/0556_change_prepared_work.sql",
+      "original": "cs.legal_entity_id=$3 AND s.legal_entity_id=$3 AND cs.service_entity=$4",
+      "replacement": "cs.legal_entity_id=$3 AND cs.service_entity=$4",
+      "test": {
+        "files": ["test/postgres/prepared-bills-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "rolled back to the release before: it is prepared again, at the same price",
+          "expected": "a supply in another company proved a count"
+        }
+      ]
+    },
+    {
+      "name": "change-prepared-parent",
+      "claim": "The physical line must belong to the same invoice as the charge.",
+      "file": "db/migrations/0556_change_prepared_work.sql",
+      "original": "AND d.%I=p.document_id",
+      "replacement": "AND d.%I IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/prepared-bills-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "rolled back to the release before: it is prepared again, at the same price",
+          "expected": "a line on another invoice proved a count"
+        }
+      ]
+    },
+    {
+      "name": "change-prepared-ordinary",
+      "claim": "An ordinary Generate cannot stand for a preparation.",
+      "file": "db/migrations/0556_change_prepared_work.sql",
+      "original": "AND (i.metadata ? 'prepared' OR i.invocation_id IS NULL OR s.invocation_id IS DISTINCT FROM cs.invocation_id)",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/prepared-bills-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "rolled back to the release before: it is prepared again, at the same price",
+          "expected": "an ordinary draft counted as prepared"
+        }
+      ]
+    }
+  ]
+}

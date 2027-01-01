@@ -127,27 +127,73 @@ export async function paperCounts(
   };
 }
 
+export async function preparedCount(
+  pool: Pool,
+  scope: Pick<Question, 'tenant' | 'environment' | 'company' | 'entity'> & {
+    generate: string;
+    invoice: string;
+  },
+) {
+  await withoutGrants(
+    pool,
+    'north_star_internal.change_prepared_binding(uuid,uuid,uuid,text,text,text)',
+  );
+  await withoutGrants(
+    pool,
+    'north_star_internal.change_prepared_work(uuid,uuid,uuid,uuid,bigint,text,text,text,text)',
+  );
+  const current = await livePointer(pool, scope);
+  return async (
+    overrides: Partial<typeof scope & typeof current & { what: string }> = {},
+    client: Pick<Pool, 'query'> = pool,
+  ) => {
+    const q = { what: 'draft', ...scope, ...current, ...overrides };
+    const {
+      rows: [result],
+    } = await client.query<{ many: string | null }>(
+      'SELECT north_star_internal.change_prepared_work($1,$2,$3,$4,$5,$6,$7,$8,$9)::text AS many',
+      [
+        q.tenant,
+        q.environment,
+        q.company,
+        q.release,
+        q.fence,
+        q.what,
+        q.entity,
+        q.generate,
+        q.invoice,
+      ],
+    );
+    return result!.many === null ? null : BigInt(result!.many);
+  };
+}
+
 export async function stockCount(
   pool: Pool,
   scope: Pick<Question, 'tenant' | 'environment' | 'company' | 'entity'> & {
     line: string;
     take: string;
   },
+  what: 'taken' | 'reserved' = 'taken',
 ) {
+  const reader =
+    what === 'taken'
+      ? 'north_star_internal.change_stock_work'
+      : 'north_star_internal.change_reserved_work';
   await withoutGrants(
     pool,
-    'north_star_internal.change_stock_work(uuid,uuid,uuid,uuid,bigint,text,text,text,text)',
+    `${reader}(uuid,uuid,uuid,uuid,bigint,text,text,text,text)`,
   );
   const current = await livePointer(pool, scope);
   const count = async (
     overrides: Partial<typeof scope & typeof current & { what: string }> = {},
     client: Pick<Pool, 'query'> = pool,
   ) => {
-    const q = { what: 'taken', ...scope, ...current, ...overrides };
+    const q = { what, ...scope, ...current, ...overrides };
     const {
       rows: [result],
     } = await client.query<{ many: string | null }>(
-      'SELECT north_star_internal.change_stock_work($1,$2,$3,$4,$5,$6,$7,$8,$9)::text AS many',
+      `SELECT ${reader}($1,$2,$3,$4,$5,$6,$7,$8,$9)::text AS many`,
       [
         q.tenant,
         q.environment,
@@ -171,7 +217,7 @@ export async function stockCount(
     { entity: scope.line },
     { line: scope.entity },
     { take: '' },
-    { what: 'reserved' },
+    { what: what === 'taken' ? 'reserved' : 'taken' },
   ])
     assert.equal(
       await count(wrong),
