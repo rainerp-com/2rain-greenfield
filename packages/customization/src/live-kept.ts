@@ -108,6 +108,47 @@ export function keptAsPromised(
   ].some((name) => rows(next, name).some(onField));
 }
 
+/** CHANGE-RULE-THEN-1. An issued paper and a posted document keep what their
+ * amounts were worked out from, and only the calculation says what that is.
+ * (What a posting rule booked is held by the release that booked it, 0559.)
+ * So a calculation behind such an amount stays, also where another
+ * calculation stands between the two. */
+export function documentsReadIt(kept: KeptAtEnd, next: Json): boolean {
+  if (kept.table !== 'derivedDecimals') return false;
+  const names = (value: unknown, ids: ReadonlySet<string>) => {
+    const text = JSON.stringify(value ?? null);
+    return [...ids].some((id) => text.includes(JSON.stringify(id)));
+  };
+  const made = new Set([kept.field]);
+  const worked = [
+    ...['derivedDecimals', 'derivedTotals', 'rollups'].flatMap((table) =>
+      rows(next, table).map(({ fieldId, ...from }) => ({
+        to: [String(fieldId)],
+        from: from as unknown,
+      })),
+    ),
+    ...rows(next, 'logicBlocks')
+      .flatMap((block) => (block.uses ?? []) as readonly Json[])
+      .map((use) => ({
+        to: ((use.sets ?? []) as readonly Json[]).map((set) =>
+          String(set.fieldId),
+        ),
+        from: use.inputs,
+      })),
+  ];
+  for (let size = 0; size !== made.size;) {
+    size = made.size;
+    for (const { to, from } of worked)
+      if (names(from, made)) for (const id of to) made.add(id);
+  }
+  return [
+    ...rows(next, 'openItems'),
+    ...rows(next, 'operations')
+      .filter(active)
+      .flatMap(({ documentPosting, openItem }) => [documentPosting, openItem]),
+  ].some((declared) => names(declared, made));
+}
+
 /** A saved answer can tell a hidden input long after its rule is gone.
  * Compare what is actually withheld, including through other record types.
  * Comparing only the fields ticked by the owner misses calculated values. */

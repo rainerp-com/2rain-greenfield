@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "packet": "CHANGE-RULE-THEN-1",
+  "entries": [
+    {
+      "name": "posted-then-asked",
+      "claim": "Before every write the release that posted is asked what it had frozen, so that a release taken back does not free the lines behind an entry.",
+      "file": "packages/postgres-provider/src/posting-rule-then.ts",
+      "original": "  if (!types.size) return null;",
+      "replacement": "  if (types.size >= 0) return null;",
+      "test": { "files": ["test/postgres/posting-rule-then.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a release that is taken back",
+          "expected": "a line changed under its entry after the release was taken back"
+        }
+      ]
+    },
+    {
+      "name": "posted-then-stands",
+      "claim": "Only an entry that still stands holds its record: after the reverse step it is free.",
+      "file": "db/migrations/0559_posting_rule_then.sql",
+      "original": "   WHERE held.reason_code='postingRule.post'\n     AND",
+      "replacement": "   WHERE",
+      "test": { "files": ["test/postgres/posting-rule-then.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a release that is taken back",
+          "expected": "an entry that was reversed still held the line"
+        }
+      ]
+    },
+    {
+      "name": "posted-then-formulas",
+      "claim": "What a posted amount was worked out from is held although its calculation is gone.",
+      "file": "packages/postgres-provider/src/posting-rule-then.ts",
+      "original": "    frozen: frozenValueIds(catalog, said.uses, said.rules),",
+      "replacement": "    frozen: frozenValueIds([], said.uses, said.rules),",
+      "test": { "files": ["test/postgres/posting-rule-then.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a calculation that ended",
+          "expected": "the hours behind a posted cost changed after their calculation ended"
+        }
+      ]
+    },
+    {
+      "name": "posted-then-company",
+      "claim": "An entry of one company holds nothing of a record with the same ID in another.",
+      "file": "db/migrations/0559_posting_rule_then.sql",
+      "original": "         AND (posting_rule_standing.company IS NULL OR c.company_id=posting_rule_standing.company)",
+      "replacement": "         AND (posting_rule_standing.company IS NULL OR posting_rule_standing.company IS NOT NULL)",
+      "test": { "files": ["test/postgres/live-change-posting.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-posting.test.ts",
+          "name": "the ended rule holds only the company that actually posted",
+          "expected": "an entry of one company held its namesake in another"
+        }
+      ]
+    },
+    {
+      "name": "papers-keep-calculation",
+      "claim": "A calculation that an issued paper takes an amount from cannot end.",
+      "file": "packages/customization/src/live-kept.ts",
+      "original": "      if (names(from, made)) for (const id of to) made.add(id);",
+      "replacement": "      if (false && names(from, made)) for (const id of to) made.add(id);",
+      "test": { "files": ["test/unit/live-read-s1.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "a calculation that an issued or posted paper takes an amount from stays",
+          "expected": "a formula between the two hid the calculation"
+        }
+      ]
+    }
+  ]
+}

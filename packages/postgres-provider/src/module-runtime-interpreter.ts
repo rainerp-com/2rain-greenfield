@@ -202,6 +202,7 @@ import {
   requirePostingRuleUnlocked,
   ruleWorthWords,
 } from './posting-rule-step.js';
+import { changesWhatWasPosted } from './posting-rule-then.js';
 import { mergeFieldChanges, recordMoveAfter } from './record-move-after.js';
 import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import {
@@ -14982,6 +14983,55 @@ async function endedRuleHolds(
  * as editable as before.
  */
 async function refuseFrozenValueWrite(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+): Promise<void> {
+  await refuseFrozenToday(client, request, storage, entity, input, prior);
+  // CHANGE-RULE-THEN-1: then by what the release that posted had frozen.
+  const effect = request.definition.effect as {
+    readonly kind: string;
+    readonly stateFieldId?: string;
+  };
+  const then = await changesWhatWasPosted(
+    client,
+    {
+      tenantId: request.context.tenantId,
+      environmentId: request.context.environmentId,
+      releaseId: request.view.release.releaseId,
+      fence: request.view.pointer.fence,
+    },
+    storage,
+    entity,
+    {
+      kind: effect.kind,
+      ...(effect.kind === 'transitionStateEffect' &&
+        effect.stateFieldId && { stateFieldId: effect.stateFieldId }),
+      recordId: input.recordId,
+      patch: input.patch,
+      relations: input.relations,
+      ...(input.linkSet && { linkSet: input.linkSet }),
+      prior: prior?.values ?? null,
+      company: input.editCompany ?? writerCompany(entity, input),
+    },
+  );
+  if (then)
+    throw failure(
+      'MODULE_POSTING_RULE_REFUSED',
+      `This record is posted. Take its reverse step before changing it. (${
+        then.proved
+          ? `“${frozenFieldLabel(storage, then.subject)}” was read when it was posted.`
+          : 'How it was posted cannot be read, so all of it is kept.'
+      })`,
+      then.subject,
+    );
+}
+
+/** The same by the design in force: its posted stages, and what it reads. */
+async function refuseFrozenToday(
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   storage: StorageTargetPayloadV1,

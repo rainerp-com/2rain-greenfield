@@ -31,7 +31,10 @@ import {
   opensRights,
   restoredRights,
 } from '../../packages/customization/src/live-rights.js';
-import { keptAsPromised } from '../../packages/customization/src/live-kept.js';
+import {
+  documentsReadIt,
+  keptAsPromised,
+} from '../../packages/customization/src/live-kept.js';
 import { holdsOnLive } from '../../packages/customization/src/live-change.js';
 import { DESIGN, same } from '../helpers/live-chance.js';
 import { company, type LiveCompany } from '../helpers/live-company.js';
@@ -776,4 +779,62 @@ test('a removed button cannot leave drafts without their original back link', ()
       feature,
     );
   }
+});
+
+test('a calculation that an issued or posted paper takes an amount from stays', () => {
+  const field = (local: string) => `northstar.app:field.custom_zorble_${local}`;
+  const kept = {
+    table: 'derivedDecimals',
+    entity: ZORBLE,
+    field: field('amount'),
+  } as const;
+  const sum = {
+    fieldId: field('sum'),
+    entityId: ZORBLE,
+    expression: { kind: 'field', fieldId: field('amount') },
+  };
+  const other = { totalFieldId: field('fee') };
+  assert.equal(
+    documentsReadIt(kept, { derivedDecimals: [sum], openItems: [other] }),
+    false,
+    'a calculation no paper reads could not end',
+  );
+  assert.ok(
+    documentsReadIt(kept, { openItems: [{ totalFieldId: field('amount') }] }),
+    'an issued total lost what it was worked out from',
+  );
+  // Through another formula, and through a saved calculation.
+  assert.ok(
+    documentsReadIt(kept, {
+      derivedTotals: [sum],
+      openItems: [{ totalFieldId: field('sum') }],
+    }),
+    'a formula between the two hid the calculation',
+  );
+  assert.ok(
+    documentsReadIt(kept, {
+      logicBlocks: [
+        {
+          uses: [
+            {
+              inputs: [{ fieldId: field('amount') }],
+              sets: [{ fieldId: field('sum') }],
+            },
+          ],
+        },
+      ],
+      operations: [{ documentPosting: { roles: { amount: field('sum') } } }],
+    }),
+  );
+  assert.equal(
+    documentsReadIt(kept, {
+      operations: [
+        {
+          lifecycle: 'retired',
+          documentPosting: { roles: { amount: field('amount') } },
+        },
+      ],
+    }),
+    false,
+  );
 });

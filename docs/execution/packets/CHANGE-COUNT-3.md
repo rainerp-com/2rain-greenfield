@@ -7,7 +7,7 @@ A company can take stock for the same order line on two slips. That line counts 
 
 ## Scope
 
-Provisional migration 0517 adds a private function for the fixture owner. It checks the current release and generation, company, Take operation and record types. It follows the stored links between the original line, each slip and each return. The posted movements must agree with those records in both directions. If the links, states or quantities cannot prove a count, the answer is unknown.
+Migration 0555 (0517 on the original branch) adds a private function for the fixture owner. It checks the current release and generation, company, Take operation and record types. It follows the stored links between the original line, each slip and each return. The posted movements must agree with those records in both directions. If the links, states or quantities cannot prove a count, the answer is unknown.
 
 This proof covers ordinary lines and confirmed Takes. Sets, reservations and unfinished slips need separate checks. The count grants no access, changes no stock, starts no action and cannot authorize ending a rule. A future caller would need permission to see every record in scope and a fresh check under the release lock.
 

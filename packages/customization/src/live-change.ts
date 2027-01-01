@@ -34,7 +34,7 @@ import { plainWords, refusedWords } from './refused-words.js';
 import { authoredOfStored } from './stored-design.js';
 import { lessOf } from './live-less.js';
 import { heldBy, type KeptAtEnd } from './taken-off.js';
-import { keptAsPromised, remainsHidden } from './live-kept.js';
+import { documentsReadIt, keptAsPromised, remainsHidden } from './live-kept.js';
 import { membersOf, type UpgradeAnswer } from './upgrade-answers.js';
 import type { ReplayOrigin, UpgradeFinding } from './upgrade-diagnostics.js';
 import { replayCustomizationPatches } from './upgrade-replay.js';
@@ -340,6 +340,11 @@ export function workOutLiveChange(
     return {
       refused:
         'A different rule would take its place or the records would lose a field. Check what changed before ending this.',
+    };
+  if (may.kept && documentsReadIt(may.kept, again))
+    return {
+      refused:
+        'Papers that are issued or posted take an amount from this calculation. Keep it, so that what their amounts were worked out from cannot change.',
     };
   if (may.kept && !remainsHidden(may.kept, live, again))
     return {

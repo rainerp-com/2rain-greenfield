@@ -476,6 +476,12 @@ test(
                 'succeeded',
                 'a different transaction with the same record and revision stopped an unrelated edit',
               );
+              // Its namesake in the other company was never posted.
+              assert.equal(
+                await edit(other),
+                'succeeded',
+                'an entry of one company held its namesake in another',
+              );
               // Ask as the test owner with deliberately incomplete evidence.
               // No entry or receipt is changed and neither login can ask.
               const proof = await trusted(

@@ -107,9 +107,11 @@ DECLARE
 
     IF what='issued' THEN
       -- A draft or void is never owed. A zero-valued issue is settled.
-      -- A state that contradicts its stored amounts proves no count.
+      -- A state that contradicts its stored amounts proves no count, and
+      -- neither does a paper put away while something is owed on it.
       EXECUTE format($q$
         SELECT CASE WHEN bool_or((CASE
+          WHEN p.away AND p.state IN ($4->>'open',$4->>'partiallySettled') THEN false
           WHEN p.state=$4->>'draft' THEN true
           WHEN p.state=$4->>'void' THEN p.balance=0 AND p.applied=0
           WHEN p.state=$4->>'open' THEN p.balance>0 AND p.applied=0 AND p.balance=p.total
@@ -117,10 +119,10 @@ DECLARE
           WHEN p.state=$4->>'settled' THEN p.balance=0 AND p.applied=p.total AND p.total>=0
           ELSE false END) IS NOT TRUE) THEN NULL
           ELSE count(*) FILTER (WHERE p.state IN ($4->>'open',$4->>'partiallySettled')) END
-        FROM (SELECT h.%I::text AS state,h.%I::numeric AS total,h.%I::numeric AS applied,h.%I::numeric AS balance
+        FROM (SELECT h.%I::text AS state,h.%I::numeric AS total,h.%I::numeric AS applied,h.%I::numeric AS balance,
+                     h.archived_at IS NOT NULL AS away
           FROM north_star_module.%I h
-         WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,$3)
-           AND h.archived_at IS NULL) p$q$,
+         WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,$3)) p$q$,
          names#>>ARRAY['at',item->>'stateFieldId'],names#>>ARRAY['at',item->>'totalFieldId'],
          names#>>ARRAY['at',item->>'appliedFieldId'],names#>>ARRAY['at',item->>'balanceFieldId'],names->>'table')
         INTO many USING t,e,co,states;

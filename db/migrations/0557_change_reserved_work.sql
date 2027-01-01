@@ -37,7 +37,8 @@ DECLARE
            AND op#>>'{lineStock,host,entity}'=host)=1
     AND NOT (owner ?| ARRAY['sets','orderedOn'])) IS NOT TRUE THEN RETURN NULL; END IF;
   -- The supplied reservation and balance share the namespace. Its order
-  -- link, if present, is used for sales shipments, never for this move.
+  -- link, if present, is used for shipments, never for this move. It may lead
+  -- to lines of any record type.
   SELECT h->>'entityId' INTO STRICT holds FROM jsonb_array_elements(storage->'entities') h
     WHERE h->>'entityId' LIKE '%:entity.reservation';
   SELECT h->>'entityId' INTO STRICT balances FROM jsonb_array_elements(storage->'entities') h
@@ -63,7 +64,7 @@ DECLARE
   order_key:=names#>>ARRAY[holds,'at',ns||':relation.reservation_order_line'];
   IF order_key IS NOT NULL AND NOT EXISTS (SELECT FROM jsonb_array_elements(storage->'relations') r
     WHERE r->>'sourceEntityId'=holds AND r->>'relationId'=ns||':relation.reservation_order_line'
-      AND r->>'targetEntityId'=ns||':entity.sales_order_line' AND r->>'ownership'='reference')
+      AND r->>'ownership'='reference')
   THEN RETURN NULL; END IF;
   at_place:=CASE WHEN owner#>>'{location,on}'='line' THEN
     format('l.%I',names#>>ARRAY[line,'at',owner#>>'{location,relation}'])
