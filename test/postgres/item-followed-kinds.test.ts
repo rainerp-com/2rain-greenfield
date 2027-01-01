@@ -37,6 +37,6 @@ test('free of a kind before and after an end', { timeout: 900_000 }, () =>
     await follow.end(COMPANY, PIECES, y.item);
     assert.deepEqual(await numbersIn(w.pool, COMPANY, y.item), { '-': 3 });
     free.push(await y.free());
-    assert.deepEqual(free, [3, 3]);
+    assert.deepEqual(free, [3, 3], 'what stands there is free of its kind');
   }),
 );

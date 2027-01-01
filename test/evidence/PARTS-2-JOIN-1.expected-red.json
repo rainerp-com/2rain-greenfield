@@ -66,7 +66,7 @@
         {
           "file": "test/postgres/item-followed-kinds.test.ts",
           "name": "free of a kind before and after an end",
-          "expected": "3"
+          "expected": "what stands there is free of its kind"
         }
       ]
     },
