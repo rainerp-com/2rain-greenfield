@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { amountUses, probeCreditAmounts } from './credit-amounts.js';
 
 export const BILL = 'northstar.app:operation.issue_bill';
 const CASH = 'northstar.app:operation.payment';
@@ -20,6 +21,12 @@ interface Scope {
 export async function paperRelease(client: PoolClient, scope: Scope) {
   const bill = {
     entityId: 'bill',
+    stateFieldId: 'state',
+    live: ['issued'],
+    currencyFieldId: 'currency',
+    totalFieldId: 'total',
+    documentDateFieldId: 'day',
+    counterpartyRelationId: 'party',
     lines: {
       entityId: 'bill_line',
       relationId: 'bill',
@@ -53,10 +60,15 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
   };
   const item = {
     ...credit,
+    posting: { documentDateFieldId: 'day' },
+    currencyFieldId: 'currency',
+    stateFieldId: 'state',
+    counterpartyRelationId: 'party',
     credits: {
       ...creditor,
       invoice: bill,
       creditors: [creditor, otherCredit],
+      uses: amountUses,
       quantityFieldId: 'quantity',
     },
   };
@@ -87,14 +99,18 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
       'alt_bill_line',
       'alt_credit',
       'alt_credit_line',
+      'plain_credit',
+      ...amountUses.map((use) => use.application.entityId),
     ].map((entityId) => ({
       entityId,
       legalEntity: { column: 'legal_entity_id' },
       physicalTableName: 'probe_' + entityId,
-      columns: ['amount', 'state', 'quantity'].map((name) => ({
-        canonicalFieldId: name,
-        physicalName: name,
-      })),
+      columns: ['amount', 'state', 'quantity', 'currency', 'total', 'day'].map(
+        (name) => ({
+          canonicalFieldId: name,
+          physicalName: name,
+        }),
+      ),
     })),
     relations: [
       ['bill_line', 'bill'],
@@ -105,9 +121,20 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
       ['alt_credit', 'invoice'],
       ['alt_credit_line', 'credit'],
       ['alt_credit_line', 'line'],
+      ['credit', 'party'],
+      ['bill', 'party'],
+      ...amountUses.flatMap(({ application }) => [
+        [application.entityId, 'credit'],
+        [application.entityId, 'invoice'],
+      ]),
     ].map(([sourceEntityId, relationId]) => ({
       sourceEntityId,
       relationId,
+      ...(sourceEntityId === 'credit_line' &&
+        relationId === 'credit' && {
+          ownership: 'parentScopedChild',
+          targetEntityId: 'credit',
+        }),
       relationColumn: { physicalName: relationId + '_id' },
     })),
   };
@@ -121,7 +148,16 @@ export async function paperRelease(client: PoolClient, scope: Scope) {
     CREATE TABLE north_star_module.probe_alt_bill (LIKE north_star_module.probe_bill INCLUDING INDEXES);
     CREATE TABLE north_star_module.probe_alt_bill_line (LIKE north_star_module.probe_bill_line INCLUDING INDEXES);
     CREATE TABLE north_star_module.probe_alt_credit (LIKE north_star_module.probe_credit INCLUDING INDEXES);
-    CREATE TABLE north_star_module.probe_alt_credit_line (LIKE north_star_module.probe_credit_line INCLUDING INDEXES)`);
+    CREATE TABLE north_star_module.probe_alt_credit_line (LIKE north_star_module.probe_credit_line INCLUDING INDEXES);
+    CREATE TABLE north_star_module.probe_plain_credit (LIKE north_star_module.probe_bill INCLUDING INDEXES);
+    CREATE TABLE north_star_module.probe_first_use (LIKE north_star_module.probe_bill INCLUDING INDEXES,credit_id uuid,invoice_id uuid,amount numeric);
+    CREATE TABLE north_star_module.probe_second_use (LIKE north_star_module.probe_first_use INCLUDING INDEXES);
+    CREATE TABLE north_star_module.probe_credit_use (LIKE north_star_module.probe_first_use INCLUDING INDEXES);
+    CREATE TABLE north_star_module.probe_alt_use (LIKE north_star_module.probe_first_use INCLUDING INDEXES);
+    ALTER TABLE north_star_module.probe_bill ADD COLUMN state text DEFAULT 'issued', ADD COLUMN total numeric DEFAULT 100,
+      ADD COLUMN currency text DEFAULT 'CAD', ADD COLUMN day date DEFAULT '2026-01-05', ADD COLUMN party_id uuid;
+    ALTER TABLE north_star_module.probe_credit ADD COLUMN currency text DEFAULT 'CAD',
+      ADD COLUMN day date DEFAULT '2026-01-05', ADD COLUMN party_id uuid`);
   for (const [family, document] of [
     ['operation-catalog', catalog],
     ['storage-target', storage],
@@ -341,6 +377,17 @@ export async function probeCreditCompany(
     'INSERT INTO north_star_module.probe_alt_credit_line VALUES ($1,$2,$3,$4,NULL,$5,$6,40,0.5)',
     [tenant, environment, owner, siblingLine, credit, line],
   );
+  await probeCreditAmounts(client, {
+    tenant,
+    environment,
+    release,
+    owner,
+    other,
+    bill,
+    credit,
+    line,
+    operation: CREDIT,
+  });
   await client.query(
     `INSERT INTO platform.open_item_credited_claims(tenant_id,environment_id,legal_entity_id,credit_id,
     credit_line_id,line_id,quantity,amount_minor,beside) VALUES ($1,$2,$3,$4,$5,$6,0.5,4000,ARRAY[$6::uuid])`,
