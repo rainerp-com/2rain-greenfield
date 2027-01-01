@@ -34,6 +34,7 @@ import {
 import { oilCredits, oilPapers } from '../helpers/config-papers.js';
 import { ALONE, everyStart } from '../helpers/config-alone.js';
 import { ORDINARY, withButtons } from '../helpers/config-ordinary.js';
+import { REST } from '../helpers/config-rest.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
 import { errand, outing } from '../helpers/config-rows.js';
@@ -80,7 +81,7 @@ test('what came since and nobody stated is “not known” by its own name, and 
   const swept = sweep();
   const all = new Map([...swept.keys, ...swept.answers]);
   for (const place of [
-    ...['askedShort', 'readyBefore', 'recordTrees', 'outsideForms'],
+    ...['askedShort', 'readyBefore', 'rowRules', 'outsideForms'],
     ...['outsideViews.basket', 'outsidePages.parts.kind=form'],
     'surfaces.calendarResourceRows.body.sources.passing',
     'staffRoles.choices=useBeyond',
@@ -571,7 +572,7 @@ test('what is read is named, and what is named as read is read', () => {
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),
     PAIRS.find(({ key }) => key.startsWith('08'))!.right()[0],
-    ...ORDINARY.map(({ right }) => right()[0]),
+    ...[...ORDINARY, ...REST].map(({ right }) => right()[0]),
     withButtons(),
     ...[ALONE.buttonLines, ALONE.fillTable].map(({ wrong }) =>
       designOf(wrong.patches()),

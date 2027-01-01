@@ -15,16 +15,12 @@ const PLAN = 'surfaces.calendarResourceRows.body.sources';
 const PLACES: Readonly<Record<string, string>> = {
   // What a company chooses for one record type.
   askedShort: 'engine: what it keeps of an ask that found nothing in stock',
-  erasings: 'how long words and files are kept, and what is gone afterwards',
-  otherNames: 'whose rows are other names, and what if two say the same',
   outsideForms: 'what somebody outside fills in, and the record made of it',
   placePlans: 'engine: what a trip and its load have to say before it fits',
-  recordTrees: 'which record may stand in which, and how deep',
   rowRules: 'what a rule makes of a row, and its required values',
   // What it chooses for itself.
   amountMatching: 'engine: which difference may be booked without a person',
   noBillYetRules: 'engine: which records or accounts wait for a bill',
-  oddRules: 'which rows are called worth a look',
   placedThings: 'which acts, lists and pages of an engine are there',
   readyBefore: 'which lists have to be empty before a press',
   readySets: 'what a ready-made set asks, and what it does then',

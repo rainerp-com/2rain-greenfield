@@ -18,6 +18,8 @@ import './config-blocks-found.js';
 import './config-blocks-outside.js';
 import './config-blocks-buttons.js';
 import './config-blocks-keys.js';
+import './config-blocks-limits.js';
+import './config-blocks-looks.js';
 import './config-blocks-unsaid.js';
 import {
   CALENDAR,
@@ -378,8 +380,6 @@ registerConfigBlock({
     },
   },
   open: {
-    'fields.numbering.earlier': 'what stands before it without a number',
-    'fields.numbering.notCounted': 'which records get no number',
     'fields.tellsFieldId': 'who does not see that other value',
     'relations.recipientScope': 'which company’s records can be chosen',
     'operations.effect:registeredCapabilityEffect.gatedWrites':
@@ -1579,7 +1579,7 @@ registerConfigBlock({
   },
   reads: {
     formulaRules: `message boundOperationIds predicate@condition effect=refuse
-      lifecycle`,
+      lifecycle taken`,
   },
   quiet: {
     'where the message stands, and how the check was tried': {
@@ -1618,8 +1618,9 @@ registerConfigBlock({
     };
     return {
       needs: live(design, 'formulaRules')
-        // One that is asked only of some records stops nobody for sure.
-        .filter(({ askedWhen }) => askedWhen === undefined)
+        // One that is asked only of some records stops nobody for sure; one on what
+        // others take is asked on both sides, and stated there (`taken limit`).
+        .filter(({ askedWhen, taken }) => askedWhen === undefined && !taken)
         .flatMap((rule) =>
           [
             ...((rule.boundOperationIds as string[] | undefined) ?? []),
@@ -2689,29 +2690,22 @@ for (const [place, because] of [
     'billingPlans',
     'engine: what a price rule needs of a record before it bills',
   ],
-  ['companyBudget', 'which accounts a budget is read against'],
   ['connectorBindings', 'an outside service that fills an address'],
   ['customerLinks', 'a customer who answers over a link; it ends by itself'],
   ['documentFields', 'a file or a signature: who gives it, and in which stage'],
   ['documentTaxes', 'engine: the tax code of a line before it is issued'],
-  ['dueRules', 'engine: what makes something due again'],
   ['fileImports', 'which boxes a file fills in'],
   ['ledgerDimensions', 'engine: a name on an entry'],
-  ['meterReadings', 'engine: a reading needs its record, day and number'],
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
-  ['orderedCosts', 'shows a figure of two documents'],
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
-  ['partnerCodes', 'a code that has to be known of a partner'],
   ['recordCopies', 'a button that copies a record: its required values'],
   ['recordFollowers', 'a record that moves when another one does'],
   ['roleReads', 'what a role does not see, and so cannot fill in'],
-  ['stepDeadlines', 'by when a stage has to be done'],
   ['cardCollections', 'cards that gather records; nobody has tried it'],
   ['documentMatches', 'engine: which papers have to agree, and by how much'],
   ['mapPlacements', 'where a map stands; nobody has tried it'],
   ['ownPages', 'what each part of a page of its own offers to do'],
   ['stockBack', 'within how many days goods may come back'],
-  ['formulaRules.taken', 'a total that other records may not take more of'],
 ] as const)
   notKnownYet(place, because);

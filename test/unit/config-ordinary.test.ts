@@ -26,6 +26,7 @@ import {
   priced,
 } from '../helpers/config-alone.js';
 import { ORDINARY } from '../helpers/config-ordinary.js';
+import { REST } from '../helpers/config-rest.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 
 test('a type that is “not known” for another one alone says so, and why', () => {
@@ -82,7 +83,7 @@ test('a type that stays “not known” for another cause than before is not tol
 });
 
 test('each ordinary block: a design where all is there holds, and what is left out is told by its name', async (t) => {
-  for (const { key, types, right, open, wrong, told } of ORDINARY)
+  for (const { key, types, right, open, wrong, told } of [...ORDINARY, ...REST])
     await t.test(key, () => {
       const good = checkConfig(...right());
       for (const one of types) {
