@@ -291,6 +291,14 @@ export type Want =
        * against the checks at the save of that record, and where the two leave
        * nothing it is a fault. */
       readonly passes?: unknown;
+      /** Only some values reach the step that needs these rights. If no
+       * eligible person has them, whether the act can pass stays unknown.
+       * One company setting may rule out that step altogether. */
+      readonly mayNeed?: {
+        readonly rights: readonly ActRight[];
+        readonly unless: { readonly setting: string; readonly is: string };
+        readonly why: string;
+      };
     }
   /** Met already where the act itself is stated, and why. */
   | { readonly kind: 'met'; readonly because: Because }

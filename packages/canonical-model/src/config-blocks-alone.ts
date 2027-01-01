@@ -252,9 +252,10 @@ registerConfigBlock({
       bands prices(quantityFieldId unitFieldId party(relationId)) remembers referenceValueFieldId`,
     entities: `entityId label
       reportSource(amounts(fieldId currency(kind=fixed|stored)))`,
-    fields: `fieldId label presence fieldType(kind maximumLength)`,
+    fields: `fieldId entity@ref label presence fieldType(kind maximumLength)`,
     relations: `relationId sourceEntity@ref targetEntity@ref required
-      archiveBehavior=restrict|retainReference`,
+      archiveBehavior=restrict|retainReference
+      lifecycle=active|retired ownership=parentScopedChild|reference`,
     lineFills: 'id lifecycle targetLines map(from to)',
     documentGenerations: `operationId label lifecycle
       target:create(entityId backLinkRelationId header(from to) stampFieldIds
@@ -264,6 +265,7 @@ registerConfigBlock({
       effect:setRelationEffect(relationId later)
       effect:archiveRecordEffect(keeps(afterArchive))`,
     workflows: 'workflowId grants(operations proposes)',
+    recordCopies: 'id entityId along backLink',
   },
   states: (design): Statement => {
     const needs: Needs = [];
@@ -356,6 +358,34 @@ registerConfigBlock({
             lined.backLinkRelationId,
           ),
         );
+    }
+    // A copy makes it and its lines through their own creates. What went along is
+    // filled in where it is a must; else it is looked up, as on a form.
+    for (const copy of rows(design, 'recordCopies')) {
+      const along = copy.along as readonly string[];
+      const of = (type: string) =>
+        along
+          .filter(
+            (id) =>
+              target(
+                rowOf(design, 'fields', 'fieldId', id)?.entity ??
+                  rowOf(design, 'relations', 'relationId', id)?.sourceEntity,
+              ) === type,
+          )
+          .map((id) => ({ from: id, to: id }));
+      const entityId = text(copy.entityId);
+      for (const [type, known] of [
+        [entityId, copy.backLink] as const,
+        ...live(design, 'relations')
+          .filter(
+            (link) =>
+              link.ownership === 'parentScopedChild' &&
+              target(link.targetEntity) === entityId,
+          )
+          .map((link) => [target(link.sourceEntity), link.relationId] as const),
+      ])
+        if (type === entityId || of(type).length)
+          add(`copy ${text(copy.id)}`, type, given(of(type), known));
     }
     // A workflow makes one by its own code (`workflow-gateway.ts` 753).
     for (const { workflowId, grants } of rows(design, 'workflows')) {

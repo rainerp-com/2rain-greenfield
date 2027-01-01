@@ -5,6 +5,8 @@
  */
 import { z } from 'zod';
 
+import { APPROVALS_WAITING_SOURCE } from './step-catalog.js';
+import { BOOKS_ACTS } from './books-acts.js';
 import {
   doneOn,
   effectOf,
@@ -44,9 +46,26 @@ const maker = (design: unknown, entityId: string) =>
       target(effectOf(op).entity) === entityId,
   );
 
-/** Acts of the catalogue that state themselves here, whichever button starts
- * them. Every other one is “not known”, and so is a new one. */
-const SAID = ['changeLink', 'fillLines', 'markSent', 'takeBackSent'];
+/** Acts of the catalogue that state themselves, here or beside their own block
+ * (a copy: `config-blocks-made.ts`), whichever button starts them. Every other one
+ * is “not known”, and so is a new one. */
+const SAID = [
+  ...['changeLink', 'copyRecord', 'fillLines', 'markSent', 'takeBackSent'],
+];
+/** KIND-2: an act of the books is an operation of the design, and a button of it
+ * names that one (`operationIds`) and asks what the catalogue of those acts says.
+ * The act states what it needs (`config-blocks-books.ts`), or is “not known” as an
+ * act of an engine, by its own name: the button is one more way to it. */
+const OF_THE_BOOKS: readonly string[] = BOOKS_ACTS.map(({ kind }) => kind);
+/** KIND-2: an answer to what waits for a yes (`approval-answers.ts` of the provider):
+ * the approval engine's own rule decides, and the block `approval` states it. The
+ * button gives the same yes from a list, one request at a time. */
+const ANSWERS = ['approveRequest', 'sendBackRequest'] as const;
+/** As `tick-actions.ts` names an act that rests on no operation. */
+const ANSWERED = ANSWERS.map(
+  (kind) =>
+    `${APPROVALS_WAITING_SOURCE.split(':')[0]!}:act.${kind.replace(/[A-Z]/gu, (one) => `_${one.toLowerCase()}`)}`,
+);
 const POPUP = 'surfaces.popupActions';
 registerConfigBlock({
   block: 'page button',
@@ -59,7 +78,7 @@ registerConfigBlock({
   reads: {
     surfaces: `dataSource@ref lifecycle=active|retired
       popupActions(status=active|retired label(text)
-      target:engineAction(action))`,
+      target:engineAction(action) target:tickedRows(operationId asks(fieldId)))`,
     openItems: `entityId lifecycle issue(operationId)
       states(open partiallySettled settled)`,
   },
@@ -73,14 +92,16 @@ registerConfigBlock({
         target:operation(operationId taskId contractVersion)
         target:update(operationId contractVersion)
         target:engineAction(operationIds needs=any contractVersion)
+        target:tickedRows(contractVersion together=each figureFieldId
+          asks(per=press|row))
         inputs(binding contractVersion source:userEntry() label(text) asked))`,
     },
   },
   open: {
     [`${POPUP}.target:workflowStart`]:
       'a workflow that a person starts: what it needs',
-    [`${POPUP}.target:tickedRows`]:
-      'engine: what an act on several rows at once asks for',
+    [`${POPUP}.target:tickedRows.together=all`]:
+      'engine: one act that takes several rows together',
     [`${POPUP}.inputs.source:constant`]:
       'a value that the button fills in, and whether it is taken',
     [`${POPUP}.inputs.source:recordField`]:
@@ -91,7 +112,8 @@ registerConfigBlock({
       Object.entries(STEP_CATALOG)
         .filter(
           ([kind, { button }]) =>
-            typeof button !== 'string' && !SAID.includes(kind),
+            typeof button !== 'string' &&
+            ![...SAID, ...ANSWERS, ...OF_THE_BOOKS].includes(kind),
         )
         .map(([kind]) => [
           `${POPUP}.target:engineAction.action=${kind}`,
@@ -105,7 +127,26 @@ registerConfigBlock({
     const seen = new Set<string>();
     for (const surface of live(design, 'surfaces'))
       for (const button of rows(surface, 'popupActions')) {
-        const action = text((button.target as Json).action);
+        const { action: does, kind, operationId } = button.target as Json;
+        const action = text(does);
+        // Each ticked row takes what its own button takes (`tick-actions.ts`), and
+        // an act of the design states that. One that asks with boxes of an
+        // engine's own (`ask.…`) is another act, which only rests on that one.
+        if (
+          button.status === 'active' &&
+          kind === 'tickedRows' &&
+          !ANSWERED.includes(text(operationId)) &&
+          (!rowOf(design, 'operations', 'operationId', text(operationId)) ||
+            rows(button.target, 'asks').some(({ fieldId }) =>
+              text(fieldId).startsWith('ask.'),
+            ))
+        )
+          open.push({
+            block: 'page button',
+            entityId: entityOfQuery(design, target(surface.dataSource)),
+            subject: `ticked ${text(operationId)}`,
+            why: `“${text((button.label as Json).text)}” does something of an engine to each ticked row; what that asks for is stated by no declaration yet.`,
+          });
         if (
           button.status !== 'active' ||
           !['markSent', 'takeBackSent'].includes(action)

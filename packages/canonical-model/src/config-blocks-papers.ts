@@ -129,12 +129,13 @@ const gapOf = (design: unknown, item: Json): string | null => {
     if (item[key] !== undefined) return key;
   const credited = creditedBy(design, item);
   if (item.credits !== undefined) {
-    // One that takes back a paper whose lines say their kind goes back to each.
+    // One that takes back a paper whose lines say their kind goes back to each,
+    // and takes the shop that each was booked for (`openItemPost.creditMarkUnknown`).
     const its = credited && postingOf(design, credited)?.counterRole;
     if (
       !its ||
       gapOf(design, credited) !== null ||
-      ['lineRoleFieldId', 'lineAccountFieldId'].some(
+      ['lineRoleFieldId', 'lineAccountFieldId', 'dimensionLinks'].some(
         (key) => (its as Json)[key] !== undefined,
       )
     )
@@ -182,6 +183,8 @@ const gapOf = (design: unknown, item: Json): string | null => {
         ![
           ...['defaultRoleId', 'allowedRoleIds'],
           ...['lineRoleFieldId', 'lineAccountFieldId', 'stockLines'],
+          // `config-blocks-marks.ts`.
+          ...['costObjectLink', 'dimensionLinks'],
         ].includes(key),
     );
   if (more) return more;
@@ -801,8 +804,6 @@ registerConfigBlock({
     ...Object.fromEntries(
       Object.entries({
         stockLineFieldId: 'engine: a line for goods where stock is booked',
-        costObjectLink: 'engine: the record that a cost is booked on',
-        dimensionLinks: 'engine: the shop or place that a line is booked for',
         recognition: 'engine: a line that is booked over several months',
       }).map(([key, why]) => [`openItemPostings.counterRole.${key}`, why]),
     ),

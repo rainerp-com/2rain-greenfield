@@ -161,6 +161,8 @@ export async function pressWay(
       // Lines are added after somebody has read them.
       if (act.block === 'line fill')
         return driver.fillLines(who, act.actId, recordId);
+      if (act.block === 'record copy')
+        return noted(await driver.copy(who, act.entityId, recordId));
       const said = await driver.invoke(
         who,
         act.actId,
