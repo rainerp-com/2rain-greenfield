@@ -3,6 +3,24 @@
   "packet": "PEOPLE-1",
   "entries": [
     {
+      "name": "people-named-role-grant",
+      "claim": "A second owner needs the named role's approval grant on the version held.",
+      "file": "packages/canonical-model/src/config-check.ts",
+      "original": "{ ...one, roleKeys: [key], owner: false }",
+      "replacement": "one",
+      "test": {
+        "files": ["test/unit/staff-people-check.test.ts"],
+        "namePattern": "an owner needs the grant on the named role when another owner asks"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-people-check.test.ts",
+          "name": "an owner needs the grant on the named role when another owner asks",
+          "expected": "an old named role borrowed the approval from the owner seat"
+        }
+      ]
+    },
+    {
       "name": "people-only-owner",
       "claim": "A person outside the owner seat cannot ask about the staff.",
       "file": "apps/api/src/staff-people-check.ts",

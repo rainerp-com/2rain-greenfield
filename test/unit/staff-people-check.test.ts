@@ -27,12 +27,15 @@ const design = Buffer.from(
 );
 const version = '10000000-0000-4000-b000-000000000001';
 const key = `staff-business:keeper:${version}`;
-const read = ['northstar.app:permission.custom_oil_order_read', order];
-const approve = [
+const read: [string, string] = [
+  'northstar.app:permission.custom_oil_order_read',
+  order,
+];
+const approve: [string, string] = [
   'northstar.app:permission.custom_oil_order_approve_send',
   order,
 ];
-const keeper = (company: string, grants = [read, approve]) => ({
+const keeper = (company: string, grants: string[][] = [read, approve]) => ({
   company,
   key,
   grants,
@@ -217,6 +220,49 @@ test('a role change uses the reviewed rights and a held role uses its own versio
   assert.deepEqual(await removed('session', review()), [
     SETUP_WORDS.notChecked,
   ]);
+});
+
+test('an owner needs the grant on the named role when another owner asks', () => {
+  const named = designOf(
+    MADE_UP.find(({ about }) => about.includes('approval'))!
+      .patches()
+      .map((patch) =>
+        patch &&
+        typeof patch === 'object' &&
+        'kind' in patch &&
+        patch.kind === 'requireApproval'
+          ? { ...patch, approver: { kind: 'role', roleKey: 'keeper' } }
+          : patch,
+      ),
+  );
+  const old = {
+    key: 'staff-business:keeper:20000000-0000-4000-b000-000000000002',
+    grants: [read],
+  };
+  const current = { key, grants: [read, approve] };
+  const owners = [
+    { owner: true, role: null },
+    { owner: true, role: old },
+  ];
+  const holders = [...owners, { owner: false, role: current }];
+  const [lost, restored] = checkedPeople({
+    design: Buffer.from(JSON.stringify(named)),
+    companies: [
+      { company: { name: 'East' }, before: holders, after: owners },
+      {
+        company: { name: 'West' },
+        before: owners,
+        after: [owners[0]!, { owner: true, role: current }],
+      },
+    ],
+  });
+  assert.ok(lost?.state === 'checked' && restored?.state === 'checked');
+  assert.ok(
+    lost.brings.some(({ says }) => says.includes('Send')),
+    'an old named role borrowed the approval from the owner seat',
+  );
+  assert.deepEqual(restored.brings, []);
+  assert.deepEqual(restored.stood, []);
 });
 
 test('a closed or unauthorized review makes no read, and a hidden finding names nothing', async () => {

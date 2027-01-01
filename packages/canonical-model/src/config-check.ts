@@ -942,9 +942,18 @@ class Rights {
             ))) &&
         (approver.kind === 'owner'
           ? one.owner
-          : this.holds(one, permissionId) &&
-            (approver.kind === 'anybody' ||
-              one.roleKeys.some((key) => sameRole(key, approver.roleKey)))),
+          : approver.kind === 'anybody'
+            ? this.holds(one, permissionId)
+            : // move_approval_named requires the grant on the named role
+              // itself. Other roles and the owner seat supply no such grant.
+              one.roleKeys.some(
+                (key) =>
+                  sameRole(key, approver.roleKey) &&
+                  this.holds(
+                    { ...one, roleKeys: [key], owner: false },
+                    permissionId,
+                  ),
+              )),
     );
   }
   /** For some asker, a person of its own for everybody's step: who they are. */
