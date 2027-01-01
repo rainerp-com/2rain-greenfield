@@ -24,6 +24,7 @@ In Customize there is one form, "Arrange the menu". You see the menu as it is an
 
 ## Tests
 - Read: ACCEPT at b612319b3a, no musts; its shoulds 1 to 7 are cured after it (should 8, two people with the very same draft, is general and stays).
+- The pin of `declareMenu` in `change-kinds.json` was taken anew at the join (batch 307): it held the first draft of its example. No version with this kind was ever shipped, so no stored change is read another way.
 - Unit: `declare-menu-customize` 14, `menu-suggestion` 2 (two trades under different names), one case in `customization-upgrade`, all pairs with the other parts answered (`part-pairs`).
 - PostgreSQL here: `arrange-menu-clicks` 5 (Chromium: by keys, on a phone, own page, renamed, five links or fewer, way back, taken back), `arrange-menu-upgrade` 1 (a list more and a list less), `staff-menu` 1 (real sign-in).
 - Controls, red and restored: `arrange-menu-way-back-refused`, `arrange-menu-hides-a-page`, `arrange-menu-written-unasked`.
