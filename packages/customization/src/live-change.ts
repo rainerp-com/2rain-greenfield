@@ -350,7 +350,7 @@ export function workOutLiveChange(
   if (postingPathChanged(plain, proposed))
     return {
       refused:
-        'Keep the same stages for the step that posts and for any step that reverses it. Records already posted must stay at their stage until they are reversed.',
+        'Keep the same stages for the step that posts and for any step that reverses it. Keep the line table that supplied the original amounts. Records already posted must stay at their stage until they are reversed.',
     };
   const naming = namesOfGone(plain, proposed);
   if (naming.length)
@@ -529,6 +529,9 @@ function postingPathChanged(
     );
     return (
       !kept ||
+      (rule.switchedOn !== undefined &&
+        rule.lines !== null &&
+        !same(kept.lines, rule.lines)) ||
       kept.stateFieldId !== rule.stateFieldId ||
       !same(kept.post, rule.post) ||
       !same(kept.reverse, rule.reverse)
