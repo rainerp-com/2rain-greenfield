@@ -50,6 +50,11 @@
           "file": "test/postgres/item-followed-equipment.test.ts",
           "name": "over a start",
           "expected": "done"
+        },
+        {
+          "file": "test/postgres/item-followed-equipment.test.ts",
+          "name": "over an end",
+          "expected": "done"
         }
       ]
     },

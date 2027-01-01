@@ -899,6 +899,12 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
+  // PARTS-2-JOIN-1: each read by hand, and run red. 0518 puts a clause into three functions
+  // that stand; nothing later restates them.
+  'p2j-equipment-old-number',
+  'p2j-kind-by-old-number',
+  'p2j-unit-gone-by-old-number',
+  'p2r-carried-switch-is-on', // INSERT (0512 carries the rows of 0306 over; nothing later rewrites them)
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
   'pas1-word-lapses-questions', // the same (0508), in program_asks_off
@@ -912,7 +918,6 @@ const PINNED_UNCLASSIFIED = [
   'ps1-no-waiting-start-begins', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-program-is-read-before-it-is-signed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-word-is-off', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
-  'p2r-carried-switch-is-on', // INSERT that carries the switches of 0306 over, run once (0512)
   'role-tree-open-in-the-database', // DO block (0495, the row it puts into staff_member_closed_part; nothing later restates it)
   'rt-closed-in-sign-in', // DO block (0477, the row it puts into staff_member_closed_part; nothing later restates it)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)

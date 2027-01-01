@@ -4,7 +4,6 @@
  * its number to none by two ordinary adjustments, and its company ends. It lies in stock,
  * so it can be booked (0518).
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -3,7 +3,6 @@
  * PARTS-2-JOIN-1 (found by the reader of FOLLOWED): machines that are booked by their
  * kind stay free after their company stopped to follow their item by number (0518).
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
