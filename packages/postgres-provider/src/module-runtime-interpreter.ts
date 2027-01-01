@@ -32077,6 +32077,28 @@ async function linkAnswers(
   );
 }
 
+// CHANGE-FILL-2. Only a yes/no result. Keep the qualified row lock on
+// the writer's connection through the ordinary edit and its history.
+export async function stillMissingText(
+  client: PoolClient,
+  entity: StorageEntity,
+  company: string,
+  fieldId: string,
+  recordId: string,
+  revision: number,
+): Promise<boolean> {
+  if (!entity.legalEntity) return false;
+  const row = await withModuleRuntimeRole(client, () =>
+    loadRawRecord(client, entity, recordId, true, [], true, company),
+  );
+  if (!row || row.archivedAt !== null || row.revision !== revision)
+    return false;
+  const before = row.values[fieldId];
+  return (
+    before === null || (typeof before === 'string' && before.trim() === '')
+  );
+}
+
 async function loadRawRecord(
   client: PoolClient,
   entity: StorageEntity,
@@ -34114,6 +34136,7 @@ export async function loadPinnedStorageTarget(
   client: PoolClient,
   request: Pick<SemanticQueryExecutionRequest, 'view' | 'context'>,
   observeValidation: PinnedStorageTargetValidationObservation,
+  inspectDefinition?: (definition: unknown) => void,
 ): Promise<PinnedStorageTarget> {
   const result = await client.query<ArtifactRow>(
     `SELECT artifact_kind, content_hash, domain_tag, media_type, canonical_bytes
@@ -34305,6 +34328,7 @@ export async function loadPinnedStorageTarget(
     client,
     request,
     manifest.normalizedDefinitionDigest,
+    inspectDefinition,
   );
   observeValidation('schemaValidated');
   return {
@@ -34328,6 +34352,7 @@ async function pinnedLogicBlockDefinition(
   client: PoolClient,
   request: Pick<SemanticQueryExecutionRequest, 'view' | 'context'>,
   digest: unknown,
+  inspectDefinition?: (definition: unknown) => void,
 ): Promise<{
   readonly slice: LogicBlockDefinitionSlice;
   readonly fieldLabels: ReadonlyMap<string, string>;
@@ -34349,6 +34374,12 @@ async function pinnedLogicBlockDefinition(
     throw failure(
       'MODULE_STORAGE_TARGET_MALFORMED',
       'the pinned definition is missing or does not match its release',
+    );
+  // CHANGE-FILL-2 examines all readers once before a job. A private copy
+  // keeps that inspection away from the shared definition cache.
+  if (inspectDefinition)
+    inspectDefinition(
+      JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown,
     );
   // Review L2: the definition is content-addressed (its digest was checked
   // just above), so one parse serves every request of that version.

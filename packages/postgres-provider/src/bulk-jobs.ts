@@ -95,8 +95,10 @@ import {
   withRecordWriterChildRequest,
 } from './record-writer-transaction.js';
 import { storageOf } from './release-payload.js';
+import { OlderFillRuns } from './older-fill-run.js';
 import {
   countOlderFill,
+  NoFillPerson,
   type OlderFill,
   type OlderFillPreview,
 } from './older-fill.js';
@@ -534,24 +536,41 @@ export class BulkJobs {
       view: RequestRuntimeView,
       companyId: string,
     ) => Promise<readonly AiLimit[]>,
-  ) {}
+  ) {
+    this.olderFill = new OlderFillRuns(
+      pool,
+      queries,
+      operations,
+      mediation,
+      snapshot,
+      mayGoTogether,
+    );
+  }
+
+  /** CHANGE-FILL-2. Kept off the job queue and every user-facing route. */
+  readonly olderFill: OlderFillRuns;
 
   /** Closed proof for CHANGE-FILL-1. This only counts. A write must be
    * reviewed afresh, even when these numbers have not changed. */
-  previewOlderFill(
+  async previewOlderFill(
     view: RequestRuntimeView,
     ask: OlderFill,
   ): Promise<OlderFillPreview> {
-    return this.snapshot(() =>
-      countOlderFill(
-        this.pool,
-        view,
-        ask,
-        this.queries,
-        this.operations,
-        mayGoTogether,
-      ),
-    );
+    try {
+      return await this.snapshot(() =>
+        countOlderFill(
+          this.pool,
+          view,
+          ask,
+          this.queries,
+          this.operations,
+          mayGoTogether,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof NoFillPerson) return { status: 'unavailable' };
+      throw error;
+    }
   }
 
   #file: BulkDoer | null = null;

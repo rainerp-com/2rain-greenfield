@@ -6,7 +6,22 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import type { OlderFill } from '../../packages/postgres-provider/src/older-fill.js';
+import { readersOfOlderFill } from '../../packages/postgres-provider/src/older-fill-readers.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  CURRENT_POLICY_DECISION_VERSION,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  NoFillPerson,
+  personFilling,
+  requireFillPerson,
+  type OlderFill,
+} from '../../packages/postgres-provider/src/older-fill.js';
+import type {
+  OlderFillJob,
+  OlderFillReview,
+} from '../../packages/postgres-provider/src/older-fill-run.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { entity, id } from '../helpers/record-follows-fixture.js';
 import { oneCompany } from '../helpers/taken-back-world.js';
@@ -30,6 +45,14 @@ test(
         runtime.entry.run(headers, (view) =>
           runtime.bulkJobs!.previewOlderFill(view, { ...question, ...more }),
         );
+      const runs = runtime.bulkJobs!.olderFill;
+      const review = () =>
+        runtime.entry.run(headers, (view) => runs.review(view, question));
+      const start = (seen: OlderFillReview) =>
+        runtime.entry.run(headers, (view) => runs.start(view, seen));
+      const next = (job: OlderFillJob) =>
+        runtime.entry.run(headers, (view) => runs.next(view, job));
+      const no = { status: 'unavailable' };
       await a.ship(
         {
           kind: 'changeSet',
@@ -188,6 +211,46 @@ test(
       assert.equal((await a.read(done, 'crates')).revision, 2);
       assert.notEqual(await a.edit(done, { seal: 'Blue' }, 'crates'), 'saved');
 
+      const earlier = await review();
+      assert.ok(earlier.status === 'reviewed', JSON.stringify(earlier));
+      assert.deepEqual(earlier.counts, seen);
+      assert.deepEqual(earlier.readers, [
+        'Form',
+        'List',
+        'Queries',
+        'Record page',
+      ]);
+      const live = await a.design();
+      const uses = (extra: Record<string, unknown>) =>
+        readersOfOlderFill(
+          { ...live, ...extra },
+          {
+            entityId: entity('crates'),
+            derivedStateFields: [
+              { fieldId: NS + ':derived_state_field.machine.custom_crates' },
+            ],
+          },
+          question.fieldId,
+          question.operationId,
+          question.queryId,
+        );
+      assert.deepEqual(uses({}), earlier.readers);
+      // A relationship can cause work even when the patch is a single text field.
+      for (const extra of [
+        { workflows: [{ trigger: { recordTypeId: entity('crates') } }] },
+        { postingRules: [{ amount: { fieldId: question.fieldId } }] },
+        { other: [{ boundOperationIds: [question.operationId] }] },
+      ])
+        assert.equal(
+          uses(extra),
+          null,
+          'an unexamined consequence was offered',
+        );
+      assert.deepEqual(
+        await start({ ...earlier }),
+        no,
+        'a copied count acted as consent',
+      );
       // A revision change without a change in how many still lack the field.
       const free = (await a.world.list(question.queryId)).find(
         (one) =>
@@ -211,6 +274,11 @@ test(
         changed.review,
         seen.review,
         'a newer revision reused this review',
+      );
+      assert.deepEqual(
+        await start(earlier),
+        no,
+        'the same count with a newer revision still started',
       );
       assert.equal(
         await a.edit(free.recordId, { seal: 'Own' }, 'crates'),
@@ -242,6 +310,12 @@ test(
               id('permission', 'crates_' + right),
             ],
           );
+        const approved = await review();
+        assert.ok(approved.status === 'reviewed');
+        const inProgress = await start(approved);
+        assert.ok(inProgress.status === 'started');
+        const waiting = await review();
+        assert.ok(waiting.status === 'reviewed');
         assert.ok((await take('clock_timestamp()')).rowCount);
         try {
           assert.deepEqual(
@@ -252,11 +326,261 @@ test(
           assert.deepEqual(await count({ value: ' ' }), {
             status: 'unavailable',
           });
+          assert.deepEqual(
+            await start(waiting),
+            no,
+            'a review outlived the ' + right + ' right',
+          );
+          assert.deepEqual(
+            await start(approved),
+            no,
+            'a second start exposed a run without the ' + right + ' right',
+          );
+          assert.deepEqual(
+            await next(inProgress),
+            no,
+            'a running edit outlived the ' + right + ' right',
+          );
         } finally {
           await take('NULL');
         }
+        assert.deepEqual(
+          await start(waiting),
+          no,
+          'a new grant revived the earlier review',
+        );
+        assert.deepEqual(
+          await start(approved),
+          no,
+          'a new grant revived the earlier run',
+        );
+        assert.deepEqual(await next(inProgress), no);
       }
       assert.deepEqual(await count(), fewer);
+
+      // CHANGE-FILL-2. One closed run, no queued job, even with two starts.
+      const offered = await review();
+      assert.ok(offered.status === 'reviewed');
+      const [job, duplicate] = await Promise.all([
+        start(offered),
+        start(offered),
+      ]);
+      assert.ok(job.status === 'started', JSON.stringify(job));
+      assert.equal(duplicate, job, 'a second start made a second run');
+      // Hold the person, release and all rights constant. Only the kind of
+      // caller differs, so a comparison of the principal ID alone cannot help.
+      await runtime.entry.run(headers, async (view) => {
+        const {
+          tenantId,
+          environmentId,
+          principalId,
+          entryPolicyVersion: policyVersion,
+        } = view;
+        const companyId = question.company;
+        for (const other of [
+          {
+            agent: {
+              issuanceId: randomUUID(),
+              humanId: randomUUID(),
+              companyId,
+              approvingHumanId: null,
+            },
+          },
+          {
+            standing: {
+              authorityId: randomUUID(),
+              holderId: randomUUID(),
+              companyId,
+              work: 'occurrence:' + randomUUID(),
+              leaseToken: randomUUID(),
+              executor: 'robot',
+            },
+          },
+          {
+            program: {
+              connectionId: randomUUID(),
+              companyId,
+              handle: '0'.repeat(64),
+              requestDigest: '1'.repeat(64),
+            },
+          },
+        ] as const) {
+          const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+            new AuthenticatedRequestEntryAdapter(async () => ({
+              tenantId,
+              environmentId,
+              principalId,
+              ...other,
+            })),
+            { load: async () => view },
+            {
+              authorize: async () => ({
+                decision: 'DENY',
+                decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+                policyVersion,
+              }),
+              readCurrentVersion: async () => ({ policyVersion }),
+            },
+          );
+          await entry.run({}, async (acting) => {
+            assert.equal(
+              personFilling(acting),
+              false,
+              'a non-person counted as the owner',
+            );
+            assert.deepEqual(await runs.review(acting, question), no);
+            assert.deepEqual(await runs.start(acting, offered), no);
+            assert.deepEqual(await runs.next(acting, job), no);
+          });
+        }
+      });
+      // A maintenance connection is also outside the person-only DB door.
+      const otherLogin = await admin.connect();
+      try {
+        await assert.rejects(
+          requireFillPerson(otherLogin, COMPANY),
+          NoFillPerson,
+          'the bulk authority accepted a maintenance connection',
+        );
+      } finally {
+        otherLogin.release();
+      }
+
+      assert.deepEqual(
+        await next({ ...job }),
+        no,
+        'a client-made handle started work',
+      );
+      assert.deepEqual(
+        await runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=buyer' } },
+          (view) => runs.next(view, job),
+        ),
+        no,
+        'the job changed hands',
+      );
+      assert.deepEqual(
+        await count(),
+        fewer,
+        'starting the job edited a record',
+      );
+
+      // Three now differ. One is still blank and one kept its revision.
+      assert.equal(
+        await a.invoke('custom_crates_action_check', {
+          recordId: checked,
+          expectedRevision: 1,
+        }),
+        'saved',
+      );
+      const mine = (await a.world.list(question.queryId)).find(
+        (one) =>
+          ![blank, checked, free.recordId, set, done].includes(one.recordId),
+      )!;
+      assert.equal(
+        await a.edit(mine.recordId, { seal: 'Mine' }, 'crates'),
+        'saved',
+      );
+      // A deliberately unversioned write separates the blank check under
+      // lock from the ordinary writer's independent revision comparison.
+      const supplied = (await a.world.list(question.queryId)).find(
+        (one) =>
+          ![blank, checked, free.recordId, set, done, mine.recordId].includes(
+            one.recordId,
+          ),
+      )!.recordId;
+      assert.equal(
+        (
+          await admin.query(
+            `UPDATE north_star_module."${tables[0]!.name}" SET "${column}" = 'Already'
+          WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
+            [actor.tenant, actor.environment, COMPANY, supplied],
+          )
+        ).rowCount,
+        1,
+      );
+      const later = await a.add({ name: 'Later', seal: 'New' }, 'crates');
+      const history = async () =>
+        (
+          await admin.query<{ n: number }>(
+            `SELECT count(*)::int AS n
+           FROM platform.trust_business_change_documents d
+           JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
+          WHERE (i.tenant_id,i.environment_id,i.execution_principal_id,i.action_id)=($1,$2,$3,$4)
+            AND i.channel='UI' AND i.outcome='SUCCEEDED' AND d.revision=2
+            AND EXISTS(SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId'=$5)`,
+            [
+              actor.tenant,
+              actor.environment,
+              actor.person,
+              question.operationId,
+              question.fieldId,
+            ],
+          )
+        ).rows[0]!.n;
+      const old = await history();
+      const began = performance.now();
+      for (let row = 1; row <= 100; row++) {
+        const turn = await next(job);
+        assert.ok(
+          turn.status !== 'unavailable',
+          'ordinary edit refused at row ' + String(row),
+        );
+        assert.equal(turn.applied + turn.skipped, row);
+      }
+      t.diagnostic(
+        '100 reviewed records in ' +
+          String(Math.round(performance.now() - began)) +
+          ' ms',
+      );
+      assert.deepEqual(
+        await next(job),
+        { status: 'done', applied: 97, skipped: 3 },
+        'a changed record was not left in place',
+      );
+      assert.equal(await start(offered), job);
+      assert.equal(
+        (await history()) - old,
+        97,
+        'ordinary edits and their histories differed',
+      );
+      assert.equal(
+        (await a.read(checked, 'crates')).values[question.fieldId],
+        null,
+      );
+      assert.equal(
+        (await a.read(mine.recordId, 'crates')).values[question.fieldId],
+        'Mine',
+      );
+      assert.equal(
+        (await a.read(supplied, 'crates')).values[question.fieldId],
+        'Already',
+      );
+      assert.equal(
+        (await a.read(later, 'crates')).values[question.fieldId],
+        'New',
+      );
+      assert.equal(
+        (await a.read(blank, 'crates')).values[question.fieldId],
+        'Blue',
+      );
+      assert.equal((await a.read(done, 'crates')).revision, 2);
+      assert.equal(await archiveOf(COMPANY), here);
+      const eastAnswer = await admin.query<{ answer: string }>(
+        `SELECT "${column}" AS answer FROM north_star_module."${tables[0]!.name}"
+          WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
+        [actor.tenant, actor.environment, second, blank],
+      );
+      assert.deepEqual(
+        eastAnswer.rows,
+        [{ answer: 'Other' }],
+        'the job crossed companies',
+      );
+      const last = await review();
+      assert.ok(last.status === 'reviewed');
+      assert.equal(last.counts.eligible, 1);
+      const remaining = await start(last);
+      assert.ok(remaining.status === 'started');
 
       // The input still fits its text field. An additional check runs at
       // save time, so this proof can no longer promise an eligible count.
@@ -298,6 +622,12 @@ test(
         },
         'a check on the new field',
       );
+      assert.deepEqual(
+        await next(remaining),
+        no,
+        'a job crossed a release change',
+      );
+      assert.deepEqual(await review(), no);
       assert.match(
         await a.edit(checked, { seal: question.value }, 'crates'),
         /MODULE_VALIDATION_REFUSED|A seal has at most three letters/u,
