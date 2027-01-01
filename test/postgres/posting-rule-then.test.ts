@@ -660,7 +660,11 @@ test('what a record was posted from is kept while its entry stands', (t) =>
         'saved',
         'an entry that was reversed still held the hours',
       );
-      assert.equal(await change(worked, workerOf, bea), 'saved');
+      assert.equal(
+        await change(worked, workerOf, bea),
+        'saved',
+        'a link whose start was taken off could not be changed any more',
+      );
       assert.deepEqual(await booked(worked), [
         'postingRule.post 3200',
         'postingRule.reverse 3200',

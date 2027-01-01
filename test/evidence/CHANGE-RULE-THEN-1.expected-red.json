@@ -231,6 +231,23 @@
           "expected": "the reverse step was held by what it works out again"
         }
       ]
+    },
+    {
+      "name": "posted-then-note",
+      "claim": "A link that started by itself can be changed after that was taken off, also where its note says already that a person chose it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    !Object.keys(derived.input.patch).length &&\n    !Object.keys(\n      await evidenceOfMoved(",
+      "replacement": "    Object.keys(derived.input.patch).length < 0 &&\n    !Object.keys(\n      await evidenceOfMoved(",
+      "test": {
+        "files": ["test/postgres/posting-rule-then.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then.test.ts",
+          "name": "a calculation that ended",
+          "expected": "a link whose start was taken off could not be changed any more"
+        }
+      ]
     }
   ]
 }

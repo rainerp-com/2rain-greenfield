@@ -13177,6 +13177,14 @@ async function refillRecord(
     definition: update,
     input: { recordId, patch: {} },
   };
+  // A note of a rule that is off and says it already leaves nothing to write.
+  if (
+    !Object.keys(derived.input.patch).length &&
+    !Object.keys(
+      await evidenceOfMoved(client, asEdit, entity, derived.input, prior),
+    ).length
+  )
+    return null;
   const prepared = await prepare(
     client,
     asEdit,

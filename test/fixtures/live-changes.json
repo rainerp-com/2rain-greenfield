@@ -123,7 +123,10 @@
       "says": "It is there: nothing took it off."
     },
     "general": "refused: “Adds a calculated value” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
-    "stays": "not said yet"
+    "stays": "not said yet",
+    "forms": {
+      ".value.savedRecords": "said"
+    }
   },
   "addDocumentField": {
     "kind": "addDocumentField",
@@ -326,6 +329,7 @@
       "by": "addPostingRule with replace: true",
       "sends": {
         "kind": "addPostingRule",
+        "switchedOn": true,
         "schemaVersion": "v6",
         "entity": "northstar.app:entity.custom_deposit",
         "postStep": "northstar.app:transition.custom_deposit_forfeit",
@@ -2257,8 +2261,11 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "refused: “Says what a field starts as” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
-    "stays": "not said yet"
+    "general": "ends whole; again: What was looked up is kept in an optional field of the same kind, and where it came from in an optional text field.",
+    "stays": "said",
+    "forms": {
+      ".from": "said"
+    }
   },
   "declareStepDeadline": {
     "kind": "declareStepDeadline",
@@ -2496,10 +2503,10 @@
   "removeCompanyRule": {
     "kind": "removeCompanyRule",
     "changed": {
-      "says": "There is no company rule, query or drawing cleaning-rule."
+      "says": "There is no company rule, query, drawing or calculation cleaning-rule."
     },
     "takenOff": {
-      "says": "There is no company rule, query or drawing cleaning-rule."
+      "says": "There is no company rule, query, drawing or calculation cleaning-rule."
     },
     "again": {
       "says": "It is there: nothing took it off."

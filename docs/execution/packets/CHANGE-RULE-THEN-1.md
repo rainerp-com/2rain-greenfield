@@ -59,7 +59,7 @@ posting-rule-then goes the four roads on made-up record types, each up to the
 reversal, with a changed link, a followed link, a moved line and a changed rate
 among them. live-change-posting has the namesake in another company and the
 kernel's own check, program-app-do the app's login, live-read-s1 the papers that
-keep their calculation. Ten controls, one for each way it could fail.
+keep their calculation. Eleven controls, one for each way it could fail.
 
 ## Known and left open
 
