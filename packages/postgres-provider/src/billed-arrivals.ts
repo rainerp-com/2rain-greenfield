@@ -677,6 +677,8 @@ export function cameWords({ arrived, kept, unit }: ArrivalLine): string {
   return `${amount(arrived, unit)} came in${back > 0n ? ` and ${amount(back, unit)} went back` : ''}`;
 }
 
+/** A longer refusal is not shown at all (`plain-refusals.ts`). */
+const SAID_WHOLE = 600;
 /** The refusal of an Issue: which bill has it, how much, and what to do. */
 export function billedBeyondWords(
   { line, own, others, otherUnits, more, ownPage }: BilledBeyond,
@@ -689,7 +691,7 @@ export function billedBeyondWords(
   const also = more
     ? ` ${String(more)} more ${more === 1 ? 'delivery line is' : 'delivery lines are'} billed too often here.`
     : '';
-  const end = `${ownPage ? ' If it is in no books and cannot be made void, issue this bill from its own page.' : ''}${also} Nothing was issued.`;
+  const end = `${also} Nothing was issued.`;
   if (decimalUnits(line.kept) <= 0n && !others.length)
     return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${from}, and ${
       decimalUnits(line.arrived) > 0n
@@ -703,7 +705,7 @@ export function billedBeyondWords(
     ? `${billsNamed(others, nameOf)} ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'have' : 'has'} it already`
     : '';
   if (otherUnits)
-    return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${from} in another unit than ${line.unit ?? 'it came in'}, so it cannot be told how much of it is billed${billed ? `: ${billed}` : ''}. Write every line of it in ${line.unit ?? 'the unit it came in'}; an issued bill is made void and written again.${end}`;
+    return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${from} in another unit than ${line.unit ?? 'it came in'}, so it cannot be told how much of it is billed${billed ? `: ${billed}` : ''}. Write every line of it in ${line.unit ?? 'the unit it came in'}; an issued bill is made void and written again.${ownPage ? ' If it cannot be made void, issue this bill from its own page.' : ''}${end}`;
   // Who may not open that bill is not told that it is paid.
   const paid = others.some(
     (one) => one.paid && nameOf(one.entityId, one.bill) !== null,
@@ -717,15 +719,19 @@ export function billedBeyondWords(
       ? [`${amount(credited, line.unit)} of it was credited`]
       : []),
   ];
-  return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${amount(sum(own), line.unit)} of ${from}, but ${
+  const said = `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${amount(sum(own), line.unit)} of ${from}, but ${
     left > 0n
       ? `only ${amount(left, line.unit)} of it is left to bill`
       : 'nothing of it is left to bill'
   }: ${facts.join('; ')}. ${
     others.length
-      ? `If ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'one of them' : 'that bill'} is wrong, ${paid ? 'take the payment or credit off it first, then make it void' : 'make it void first'}. If not, `
+      ? `If ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'one of them' : 'that bill'} is wrong, ${paid ? 'take the payment or credit off it first, then make it void' : 'make it void first'}${ownPage ? ' (if it cannot be made void, issue this bill from its own page)' : ''}. If not, `
       : ''
-  }${left > 0n ? `${others.length ? 'bill' : 'Bill'} at most ${amount(left, line.unit)} here` : `${others.length ? 'take' : 'Take'} the line off this bill`}. Goods still to come are billed with their own delivery.${end}`;
+  }${left > 0n ? `${others.length ? 'bill' : 'Bill'} at most ${amount(left, line.unit)} here` : `${others.length ? 'take' : 'Take'} the line off this bill`}.`;
+  // The way on is always told whole; the rest as far as there is room.
+  const all = `${said} Goods still to come are billed with their own delivery.${end}`;
+  if (all.length <= SAID_WHOLE) return all;
+  return `${said}${said.length + end.length <= SAID_WHOLE ? end : ' Nothing was issued.'}`;
 }
 
 /** So many lines are told one by one. */

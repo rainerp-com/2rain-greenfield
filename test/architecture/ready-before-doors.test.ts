@@ -122,6 +122,9 @@ const WRITES_RECORDS: Readonly<Record<string, Moving>> = {
   // DOOR-2: what an app writes by itself. The record is in its first stage before
   // and after, or nothing of it is written.
   '0469_program_door.sql': [1, 'no stage'],
+  // BILL-TWICE-CURE: asks whether a bill can be made void. It always raises, so
+  // nothing it writes ever stands; the void of a person asks as before.
+  '0512_void_asked.sql': [1, 'not offered'],
 };
 const WRITES_A_RECORD =
   /\bUPDATE\s+(?:ONLY\s+)?(?:north_star_module\.|\$\{|%I|%s|%\d\$I)/giu;

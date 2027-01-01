@@ -141,6 +141,28 @@ test('a bill somebody may not open is not named, and every refusal is told whole
     )!,
     ownPage: true,
   };
+  // Also where it is paid: the way on is told whole, at every length.
+  for (const ownPage of [true, false])
+    for (const paid of [true, false]) {
+      const words = billedBeyondWords(
+        {
+          ...beyond,
+          ownPage,
+          others: beyond.others.map((one) => ({ ...one, paid })),
+        },
+        () => long,
+      );
+      assert.ok(words.length <= 600, String(words.length));
+      assert.match(
+        words,
+        /take the line off this bill\. .*Nothing was issued\.$/u,
+      );
+      assert.equal(/its own page/u.test(words), ownPage);
+      assert.equal(
+        /take the payment or credit off it first/u.test(words),
+        paid,
+      );
+    }
   const words = billedBeyondWords(beyond, () => long);
   assert.match(words, /and 2 more have it already/u);
   assert.match(words, /1 more delivery line is billed too often here\./u);
@@ -192,7 +214,7 @@ test('where nobody can be asked, the way on past an older bill is said', () => {
   )!;
   assert.match(
     billedBeyondWords({ ...beyond, ownPage: true }, nameOf),
-    /make it void first\. .* If it is in no books and cannot be made void, issue this bill from its own page\. Nothing was issued\.$/u,
+    /make it void first \(if it cannot be made void, issue this bill from its own page\)\. If not, take the line off this bill\./u,
   );
   assert.doesNotMatch(billedBeyondWords(beyond, nameOf), /own page/u);
 });
