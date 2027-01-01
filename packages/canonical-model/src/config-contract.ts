@@ -352,6 +352,8 @@ export interface Need {
   readonly whileIn?: readonly string[];
   /** Asked only when a program says so: it may, and it may not. */
   readonly sometimes?: true;
+  /** A default reads its inputs only if at least one destination was left blank. */
+  readonly whenAnyBlank?: readonly string[];
   /** Asked only with some answers of these settings of the company, which nobody
    * has told: what it lacks is “not known” then, and no fault. */
   readonly untold?: string;

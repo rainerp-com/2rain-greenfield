@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "CHECK-CONDITIONAL-1",
+  "entries": [
+    {
+      "name": "check-conditional-default",
+      "claim": "A workflow that always gives every destination skips the default and need not supply its inputs.",
+      "file": "packages/canonical-model/src/config-check.ts",
+      "original": "if (whenAnyBlank?.every(always)) continue;",
+      "replacement": "if (whenAnyBlank?.length === 0) continue;",
+      "test": {
+        "files": ["test/unit/code-ring-states.test.ts"],
+        "namePattern": "the check reads what a workflow"
+      },
+      "kills": [
+        {
+          "file": "test/unit/code-ring-states.test.ts",
+          "name": "the check reads what a workflow states that it fills in",
+          "expected": "a supplied grade was said to need the default"
+        }
+      ]
+    }
+  ]
+}
