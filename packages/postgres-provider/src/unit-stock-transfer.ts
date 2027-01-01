@@ -231,6 +231,8 @@ export function unitStockRefusal(
     return 'booking.effectiveTimeOutsideBound';
   if (error.code === 'INVENTORY_STOCK_NEGATIVE')
     return 'booking.stockShortThen';
+  if (error.code === 'INVENTORY_FOLLOWED_LATER')
+    return 'booking.stockFollowedLater';
   return error.details.reason === 'beforeBooks'
     ? 'booking.beforeBooksStart'
     : null;

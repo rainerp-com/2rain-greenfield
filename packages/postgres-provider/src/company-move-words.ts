@@ -180,6 +180,8 @@ export function companyMoveStockSentence(
         return `${thing} is followed by serial number: one piece on each line, with its own number.`;
       case 'INVENTORY_TRACKING_UNIT_DUPLICATE':
         return `${names.to} has a piece of ${thing} with this serial number already.`;
+      case 'INVENTORY_FOLLOWED_LATER':
+        return `${company} follows ${thing} in another way since a day after this one. Move it with a later day.`;
       case 'INVENTORY_TRACKING_SWITCH_OFF':
         return `${company} does not follow lots and serial numbers yet. The owner turns that on in the settings first.`;
       case 'INVENTORY_ITEM_INACTIVE':

@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "packet": "PARTS-2-FOLLOWED",
+  "entries": [
+    {
+      "name": "pf-before-the-day",
+      "claim": "Nothing is posted for a day before the newest beginning or end of an item, whichever it is: what lay there was written over on that day, and pieces entered before it could never move (stock). The mutant takes any day.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    if (firstDay !== null && businessPeriod < firstDay)",
+      "replacement": "    if (firstDay !== null && businessPeriod < '')",
+      "test": {
+        "files": ["test/postgres/item-followed-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED day: the start closes the days before it for that company alone",
+          "expected": "posted"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED end: it closes the days before it as well, and nothing is left that cannot move",
+          "expected": "or later, without a number"
+        }
+      ]
+    },
+    {
+      "name": "pf-history-of-another-company",
+      "claim": "The history of an item is that of the company whose goods move (companies apart): a batch in one stops nobody in the other. The mutant reads the newest movement of any company.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "                AND movement.${quoted(binding.movement.legalEntityColumn!)} = $5\n                AND movement.${item} = ids.item_id\n                AND (ids.since IS NULL OR movement.${quoted(binding.moves.recordedAt)} > ids.since)\n              LIMIT 1) AS numbered",
+      "replacement": "                AND $5::uuid IS NOT NULL\n                AND movement.${item} = ids.item_id\n                AND (ids.since IS NULL OR movement.${quoted(binding.moves.recordedAt)} > ids.since)\n              ORDER BY movement.${quoted(binding.moves.recordedAt)} DESC LIMIT 1) AS numbered",
+      "test": {
+        "files": ["test/postgres/item-followed-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED later: a company that turns it on follows what never moved there, and goes on counting the rest",
+          "expected": "INVENTORY_TRACKING_HISTORY_MISMATCH"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED day: the start closes the days before it for that company alone",
+          "expected": "INVENTORY_TRACKING_HISTORY_MISMATCH"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED end: it closes the days before it as well, and nothing is left that cannot move",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED at once: a posting beside a start waits, and is judged by what stands then",
+          "expected": "part.companyHasNot"
+        }
+      ]
+    },
+    {
+      "name": "pf-moment-before-the-start",
+      "claim": "A posting that took its moment before a start and waited for its lock is not kept as one of after it (stock). The mutant keeps it.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    if (recordedBefore(recordedAt, since))",
+      "replacement": "    if (recordedBefore(recordedAt, null))",
+      "test": {
+        "files": ["test/postgres/item-followed-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED at once: a posting beside a start waits, and is judged by what stands then",
+          "expected": "kept as one of after the start"
+        }
+      ]
+    },
+    {
+      "name": "pf-a-way-nobody-answers",
+      "claim": "A go-live that would lose how an item is followed is refused (migration). The mutant carries the rest over and says nothing.",
+      "file": "db/migrations/0515_item_followed.sql",
+      "original": "  IF other IS NOT NULL THEN RAISE EXCEPTION 'part.followedOtherwise' USING DETAIL=other::text; END IF;",
+      "replacement": "  other:=NULL;",
+      "test": {
+        "files": ["test/postgres/item-followed-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED carried: every item is followed as before where the company has it, and once",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED new: an item gets the answer of its box in the companies that follow",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED later: a company that turns it on follows what never moved there, and goes on counting the rest",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED day: the start closes the days before it for that company alone",
+          "expected": "part.unknown"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED end: it closes the days before it as well, and nothing is left that cannot move",
+          "expected": "INVENTORY_STOCK_NEGATIVE"
+        }
+      ]
+    },
+    {
+      "name": "pf-back-across-an-end",
+      "claim": "Goods that left under a number come back without one after the company stopped to follow the item (stock). The mutant brings the number back.",
+      "file": "packages/postgres-provider/src/item-followed.ts",
+      "original": "  if (now.mode === 'none') return { number: null };",
+      "replacement": "  if (now.mode === 'none') return { number: left.number };",
+      "test": {
+        "files": ["test/postgres/item-followed-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-back.test.ts",
+          "name": "PARTS-2-FOLLOWED: a return across a start names a number, across an end it has none",
+          "expected": "INVENTORY_TRACKING_NUMBER_NOT_TRACKED"
+        }
+      ]
+    },
+    {
+      "name": "pf-booked-piece-back",
+      "claim": "A piece that was out on a booking when the company began comes back under its number (stock). The mutant brings it back as it left.",
+      "file": "packages/postgres-provider/src/document-stock-custody.ts",
+      "original": "  if (!recordedBefore(stored.recorded!, now.since)) return stored;",
+      "replacement": "  if (now.since !== '') return stored;",
+      "test": {
+        "files": ["test/postgres/item-followed-booked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-booked.test.ts",
+          "name": "PARTS-2-FOLLOWED: a booked piece comes back with a number after a start, without one after an end",
+          "expected": "INVENTORY_TRACKING_NUMBER_REQUIRED"
+        }
+      ]
+    }
+  ]
+}

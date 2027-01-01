@@ -1032,6 +1032,8 @@ export class PostgresReleaseActivationService {
         );
         // PARTS-2: what each part consists of now, and which companies have it.
         await partsGoLive(client);
+        // And how each company follows its items, once.
+        await client.query('SELECT north_star_internal.stock_followed_carry()');
         return {
           result: Object.freeze({
             activationAttemptId: record.activation_attempt_id,

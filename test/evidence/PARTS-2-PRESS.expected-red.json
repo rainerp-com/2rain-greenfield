@@ -35,7 +35,7 @@
     {
       "name": "p2p-older-picture",
       "claim": "A transaction that looked before the ending does not save after it (money, stock). The mutant takes the row alone and does not change it.",
-      "file": "db/migrations/0498_part_rows.sql",
+      "file": "db/migrations/0512_part_rows.sql",
       "original": "    UPDATE platform.active_release_pointers p SET parts_change=p.parts_change+1\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL;",
       "replacement": "    PERFORM FROM platform.active_release_pointers p\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL FOR UPDATE;",
       "test": { "files": ["test/postgres/part-press.test.ts"] },

@@ -587,6 +587,7 @@ import {
   bindHistoryWriteInvariants,
   bindWriteInvariants,
   historyWriteInvariantRefusal,
+  recordWritten,
   MODULE_WRITE_INVARIANT_REFUSAL_CODE,
   stateWriteInvariantRefusal,
   validatedWriteInvariantProviders,
@@ -20749,6 +20750,7 @@ async function insertRecord(
      VALUES (${parameters.join(', ')})`,
     values,
   );
+  await recordWritten(client, input.recordId);
   await withinTaken();
   await amountKept();
   if (linksJudged(mode))
@@ -21300,6 +21302,7 @@ async function updateRecord(
     await requireTreePlace(client, scope, entity, input, {
       written: started,
     });
+  await recordWritten(client, input.recordId);
 }
 
 /**

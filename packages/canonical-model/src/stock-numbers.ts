@@ -50,3 +50,7 @@ export const inStockAlready = (numbers: readonly string[]): string =>
   numbers.length === 1
     ? `Number ${numbers[0]!} is in stock already.`
     : `Numbers ${[...numbers].sort().slice(0, 5).join(', ')}${numbers.length > 5 ? ` and ${String(numbers.length - 5)} more` : ''} are in stock already.`;
+
+/** PARTS-2: what a person answers who does not know from which batch goods come
+ * back: they come in under a batch of this name. */
+export const BATCH_NOT_KNOWN = 'Batch not known';
