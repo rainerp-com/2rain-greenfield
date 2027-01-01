@@ -6,6 +6,7 @@
  * the older bill can be made void, the new one is refused, and the advice works.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
@@ -120,6 +121,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
         voidable: await came(),
         noRight: await came(),
         undeclared: await came(),
+        paid: await came(),
       };
       const before = async (bill: Promise<string>) => {
         const id = await bill;
@@ -135,7 +137,34 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
         voidable: await before(w.draftBill(lots.voidable, [of('10')])),
         noRight: await before(w.draftBill(lots.noRight, [of('10')])),
         undeclared: await before(w.draftBill(lots.undeclared, [of('10')])),
+        paid: await before(w.draftBill(lots.paid, [of('10')])),
       };
+      const payment = await w.create(
+        T.payment,
+        {
+          ...{ name: 'Paid', currency: 'CAD', amount: '50' },
+          document_date: dayOf(),
+        },
+        { supplier },
+      );
+      await w.confirm(
+        payment,
+        `northstar.app:operation.${T.payment}_action_issue`,
+      );
+      const used = await w.world.invoke('custom_supplier_payment_uses_create', {
+        recordId: payment,
+        expectedRevision: await w.revision(T.payment, payment),
+        arguments: {
+          lines: [
+            {
+              applicationId: randomUUID(),
+              target: older.paid,
+              amount: '50.00',
+            },
+          ],
+        },
+      } as never);
+      assert.equal(used.outcome, 'succeeded');
       // As an issue is kept whose type had no rule to book it yet. This design
       // has one from its first release, so the word is set past the kernel.
       const db = await w.pool.connect();
@@ -332,6 +361,19 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
             said,
             / for 10 EA\. That bill is in no books, and you cannot make it void\./u,
             'BILL-TWICE-CURE undeclared: the right bill has no way on',
+          );
+          assert.equal((await history(right)).length, 1);
+        },
+      );
+
+      await t.test(
+        'an older bill that is paid is told and passed too',
+        async () => {
+          const right = await w.draftBill(lots.paid, [of('10')]);
+          assert.match(
+            (await issue(right)).summary,
+            /10 EA came in .* for 10 EA\. That bill is in no books, and you cannot make it void\. Make sure the supplier is not paid twice\./u,
+            'BILL-TWICE-CURE older: nobody was told of the older bill that is paid',
           );
           assert.equal((await history(right)).length, 1);
         },

@@ -126,7 +126,7 @@
         },
         {
           "file": "test/postgres/bill-twice-older.test.ts",
-          "name": "an older bill that was in nobody’s way when this one was read is read first",
+          "name": "an older bill that was in nobody\u2019s way when this one was read is read first",
           "expected": "BILL-TWICE-CURE older: nobody was told of the older bill it meets now"
         },
         {
@@ -138,6 +138,11 @@
           "file": "test/postgres/bill-twice-older.test.ts",
           "name": "an older bill of a type that was not booked yet is told and passed too",
           "expected": "BILL-TWICE-CURE undeclared: the right bill has no way on"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill that is paid is told and passed too",
+          "expected": "BILL-TWICE-CURE older: nobody was told of the older bill that is paid"
         }
       ]
     },
