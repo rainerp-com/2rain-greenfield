@@ -1262,7 +1262,7 @@ const compositionTaskValue = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('input'), inputId: CanonicalIdSchema }),
   compositionTaskColumn.extend({ source: z.literal('column') }),
 ]);
-const compositionStockImpact = z.strictObject({
+export const compositionStockImpact = z.strictObject({
   /** A document-wide posting may affect a child dataset without running per row. */
   datasetId: CanonicalIdSchema.optional(),
   query: compositionReference('queryReference'),
