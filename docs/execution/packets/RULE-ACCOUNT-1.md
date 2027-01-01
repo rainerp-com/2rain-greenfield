@@ -10,7 +10,7 @@ CI tier: pull request
 - Making or switching on rules and the account choice button stay closed in the real sign-in. No new permission or login.
 
 **General blocks.** A company can put the button on any page, name or remove it and set up a posting rule in Customize. Tests use invented record types for canal tolls, bridge fees and harbour logs.
-**Branch.** `packet/RULE-ACCOUNT-1` includes `packet/BATCH-307` at `955b5576ec`. Critical work on the books and migration `0523_rule_account.sql`. Batch 310 places this after the change for older papers.
+**Branch.** `packet/RULE-ACCOUNT-1` includes `packet/BATCH-307` at `955b5576ec`. Critical work on the books and migration `0512_rule_account.sql`. Batch 310 places it at 0523 after the change for older papers.
 
 ## How it works
 - A stored rule without `switchedOn` stays off through upgrade or copy. New rules say `made`, an older rule explicitly switched on says `later`. Rollback to a version without that mark switches it off. A later approval starts a new day.
@@ -42,7 +42,7 @@ In a test company start the books with cost account 6000 and other debt account 
 ```record-claim
 {"schemaVersion": "northstar.record-claim/v1", "packet": "RULE-ACCOUNT-1", "base": "955b5576ec2e9ae949fc7033c39dcf6bdad38011", "head": "0d4d58e1d6af6979585fe23730afc621d2dc02f4",
  "changedPaths": [
-  ".github/workflows/ci.yml", "apps/web/release/app.authored.json", "apps/web/release/app.compiled/5ecc40dce74dd6cbcc9b219b76ee40bdbf7d00e6b7914155ac885f2342036ab7.json", "apps/web/release/app.compiled/index.json", "apps/web/src/customize-posting-rule.ts", "apps/web/src/customize-screen.ts", "apps/web/src/refusal-words.ts", "db/migrations/0523_rule_account.sql",
+  ".github/workflows/ci.yml", "apps/web/release/app.authored.json", "apps/web/release/app.compiled/5ecc40dce74dd6cbcc9b219b76ee40bdbf7d00e6b7914155ac885f2342036ab7.json", "apps/web/release/app.compiled/index.json", "apps/web/src/customize-posting-rule.ts", "apps/web/src/customize-screen.ts", "apps/web/src/refusal-words.ts", "db/migrations/0512_rule_account.sql",
   "db/schema.snapshot.json", "packages/canonical-model/src/books-acts.ts", "packages/canonical-model/src/currency-words.ts", "packages/canonical-model/src/posting-rule-schema.ts", "packages/canonical-model/src/posting-rule.ts", "packages/customization/src/apply/posting-rule.ts", "packages/customization/src/index.ts", "packages/customization/src/patch.ts",
   "packages/customization/src/render.ts", "packages/customization/src/targets.ts", "packages/domain/src/bookkeeping/definition.ts", "packages/operations-agent/src/session.ts", "packages/postgres-provider/src/account-name-review.ts", "packages/postgres-provider/src/account-name-words.ts", "packages/postgres-provider/src/books-refused.ts", "packages/postgres-provider/src/bulk-jobs.ts",
   "packages/postgres-provider/src/company-act-step.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/posting-rule-step.ts", "packages/postgres-provider/src/row-make.ts", "packages/postgres-provider/src/staff-review-kinds.ts", "packages/runtime/src/semantic-operation-gateway.ts", "test/architecture/books-readers.test.ts",

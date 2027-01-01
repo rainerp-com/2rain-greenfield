@@ -1,4 +1,4 @@
-// postgres-suite: postgres-922 (estimate 90 s)
+// postgres-suite: postgres-162 (estimate 90 s)
 /**
  * PARTS-2-JOIN-1 (found by the reader of PRESS): what ends something of a part goes on
  * by its button and by the button of another record, and what follows from it by itself

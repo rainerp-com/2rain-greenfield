@@ -7,7 +7,7 @@ CI tier: pull request
 - An older program could leave a trial record inside the company. If somebody subsequently changed it, the record stays and the program reports it once per run.
 - No new login, permission, table, background schedule or choice opens for a user. This check is internal to the platform and works across record types.
 
-**Branch.** `packet/PUBLISH-CLEAN-1` includes `packet/BATCH-308` at `f9fe040764`. Critical paths include `release-verification-service.ts` and migration `0522_trial_places.sql`. See `docs/design-notes/PUBLISH-CLEAN.md`.
+**Branch.** `packet/PUBLISH-CLEAN-1` includes `packet/BATCH-308` at `f9fe040764`. Critical paths include `release-verification-service.ts` and migration `0513_trial_places.sql`, numbered 0522 in batch 310. See `docs/design-notes/PUBLISH-CLEAN.md`.
 
 ## Decisions
 - `unfinishedChecks` reads change documents for releases that never went live. The first pass reads all relevant documents, later passes scan from five minutes before the last clean pass. Previous measurements over 251,250 documents were 114 ms and 3 ms respectively.
@@ -44,7 +44,7 @@ CI tier: pull request
 ```record-claim
 {"schemaVersion": "northstar.record-claim/v1", "packet": "PUBLISH-CLEAN-1", "base": "f9fe04076414c3181b801e630d21e736edab7d90", "head": "8db717112a12d0fba197f2d3f3471b425733caed",
  "changedPaths": [
-  ".github/workflows/ci.yml", "apps/api/src/staff-identity.ts", "db/migrations/0522_trial_places.sql", "db/schema.snapshot.json", "package.json", "packages/postgres-provider/src/composed-application-runtime.ts",
+  ".github/workflows/ci.yml", "apps/api/src/staff-identity.ts", "db/migrations/0513_trial_places.sql", "db/schema.snapshot.json", "package.json", "packages/postgres-provider/src/composed-application-runtime.ts",
   "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/release-repository.ts", "packages/postgres-provider/src/release-verification-service.ts", "packages/postgres-provider/src/trial-environment.ts", "packages/postgres-provider/src/verification-leftovers.ts", "scripts/run-matrix.sh",
   "test/architecture/expected-red-live-target.test.ts", "test/evidence/PUBLISH-CLEAN-1.expected-red.json", "test/evidence/PUBLISH-SPEED-3-CLEANUP.expected-red.json", "test/fixtures/g2/catalog/runtime-harness.ts", "test/fixtures/g2/location/runtime-harness.ts", "test/fixtures/g2/party/runtime-harness.ts",
   "test/helpers/before-trial-places.ts", "test/helpers/composed-application-suite.ts", "test/helpers/verification-kill-child.ts", "test/helpers/verification-retry.ts", "test/postgres/company-set-up-check.test.ts", "test/postgres/composed-application-verification.test.ts",

@@ -135,6 +135,7 @@ export const PART_ACTS: Readonly<Record<StepKind, ActDoor>> = Object.freeze({
   setBooksStart: 'register',
   bringOlderPapersIn: 'register',
   putAccount: 'register',
+  nameAccount: 'register',
   setUpChart: 'register',
   closeBooks: 'register',
   closeYear: 'register',
@@ -865,8 +866,6 @@ export const PART_OWN_TRANSACTIONS: Readonly<Record<string, string>> =
       'The posting kernel: it asks behind its fence, and holds that row until it commits.',
     'packages/postgres-provider/src/request-context.ts':
       'The transactions of a request themselves: a write asks before it commits, the others only read.',
-    'packages/postgres-provider/src/release-verification-service.ts':
-      'It tries a version that is not live, on records of its own.',
     'packages/postgres-provider/src/payment-worker.ts':
       'Bookkeeping of messages of a payment service, by the login of its worker.',
     'packages/postgres-provider/src/document-scan-stage.ts':

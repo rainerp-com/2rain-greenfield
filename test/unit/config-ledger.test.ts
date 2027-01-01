@@ -213,14 +213,17 @@ test('A rule that books for a job is not known where what is made there goes int
   assert.match(gap.story, /stockFinish\.costInStock/u);
 });
 
-test('What nobody said of the company is “not known”, and no page is named for the account map', () => {
+test('What nobody said of the company is “not known”, including the usable account', () => {
   const findings = told(plain, {});
   assert.ok(findings.length > 0);
   assert.ok(findings.every(({ answer }) => answer === 'notKnown'));
   const words = findings.map(({ story }) => story).join('\n');
   assert.match(words, /Set the first day of the books/u);
   assert.match(words, /business calendar/u);
-  assert.match(words, /no page of this application names one/u);
+  assert.match(
+    words,
+    /either the one named or the only one available for this currency/u,
+  );
 });
 
 test('Planted faults of the company, each by its right name', () => {

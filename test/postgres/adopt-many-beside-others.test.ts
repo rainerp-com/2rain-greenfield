@@ -1,4 +1,4 @@
-// postgres-suite: postgres-917 (estimate 240 s)
+// postgres-suite: postgres-104 (estimate 240 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-2: one group of 250, and 5,000 papers whole, with somebody else who books meanwhile. */
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

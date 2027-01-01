@@ -190,7 +190,7 @@ at(
       'lamp_hold',
       other,
       { ...all, interval: hours(9) },
-      'booking.endpointUnavailable',
+      'booking.noCalendar',
     );
   },
 );

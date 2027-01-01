@@ -1,4 +1,4 @@
-// postgres-suite: postgres-918 (estimate 140 s)
+// postgres-suite: postgres-90 (estimate 140 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-4: what the page of old bills says without books, before the first day, on the last day before it, and after. */
 import assert from 'node:assert/strict';
 import test from 'node:test';

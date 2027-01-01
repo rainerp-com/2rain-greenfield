@@ -1,4 +1,4 @@
-// postgres-suite: postgres-922 (estimate 300 s)
+// postgres-suite: postgres-78 (estimate 300 s)
 /**
  * UPGRADE-REPAIR-1, slice 2: a company made something bookable itself, and a
  * new version of ours brings the same. While a booking is still to come, its

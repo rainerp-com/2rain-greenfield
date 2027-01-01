@@ -320,6 +320,14 @@ export function inBooks(
       ...act,
       needs: [
         ...(act.needs ?? []),
+        // assertPostingMasters checks every movement against the most
+        // recent start or end of tracking for its item in this company.
+        need(
+          'INVENTORY_FOLLOWED_LATER',
+          'the movement cannot be dated before this company last changed how it tracks the item',
+          'Check the date and how the item was tracked. Record the movement under the current tracking rules only if it belongs to this period.',
+          LIMIT,
+        ),
         ...(effect === 'sendBack' ? NOT_FREE : []).map(
           ([refusal, says, cure]) => need(refusal, says, cure, LIMIT),
         ),

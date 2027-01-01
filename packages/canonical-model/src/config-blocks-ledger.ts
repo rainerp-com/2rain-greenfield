@@ -66,15 +66,14 @@ const kindName = (roleId: string): string => {
   return `“${names[roleId.slice(KIND.length)] ?? roleId}”`;
 };
 
-/** The set-up value “the account that is named for this kind”: a rule takes that
- * one alone, and never the only account of its kind, as a paper does. */
+/** The existing set-up key also covers an unambiguous choice. The writer
+ * takes the named account first, otherwise the sole usable account. */
 export const namedAccount = (roleId: string) => `account named for ${roleId}`;
 const namedValue = (design: unknown, roleId: string): Value => {
-  // P 119, step: postingRule.roleUnmapped. Only this act writes what it reads.
-  const page = operationOf(design, 'map_put');
+  const page = operationOf(design, 'account_put');
   return {
     id: namedAccount(roleId),
-    label: `the account that the account map names for ${kindName(roleId)}${page ? '' : ' (no page of this application names one)'}`,
+    label: `an active account for ${kindName(roleId)}, either the one named or the only one available for this currency`,
     is: 'setUp',
     ...(page
       ? { page: String(page.label), permissionId: target(page.permission) }
@@ -414,18 +413,47 @@ function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
       keptTo(design, [relationId], { kind: 'limit', values: [] }),
       'Bring it back, or name another one.',
     );
+  // With all amounts zero the writer never asks for the rule's start
+  // date. An earlier rule can still be used for a zero amount.
+  if (rule.switchedOn !== 'made')
+    keeps(
+      'postingRule.still',
+      'a rule from an earlier design must be switched on before it can book any amount',
+      'Ask the person who changes the rule to switch it on in Customize.',
+      ...own,
+    );
+  if (rule.switchedOn === 'later')
+    keeps(
+      'postingRule.beforeSwitchedOn',
+      `${nameOf(design, day)} must be on or after the day the rule was switched on in this company`,
+      'Use this rule only for records dated from that day.',
+      day,
+    );
   for (const id of roles) {
+    const kind = kindName(id);
     ask(
       'postingRule.roleUnmapped',
-      `an account has to be named for ${kindName(id)}`,
+      `an active account for ${kind} has to take this currency`,
       { kind: 'filled', value: namedAccount(id) },
-      'Have an account named for that kind before anybody works there.',
+      'Add an account of this kind or switch one on.',
     );
     keeps(
-      ...switchedOff(
-        'ledger.accountInactive',
-        `the account that is named for ${kindName(id)}`,
-      ),
+      'postingRule.roleAmbiguous',
+      `if several active accounts for ${kind} take this currency, the company must name one`,
+      'Name the account to use in the books.',
+    );
+    keeps(
+      'postingRule.roleSetAside',
+      `an account for ${kind} set aside for amounts between your companies cannot be picked automatically`,
+      'Name the account to use in the books.',
+    );
+    keeps(
+      'postingRule.namedOff',
+      `the account named for ${kind} must still be in use`,
+      'Switch it on again or name another account.',
+    );
+    keeps(
+      ...switchedOff('ledger.accountInactive', `the account used for ${kind}`),
     );
   }
   // Writer: the account that stock in the books posts to takes nothing else.
@@ -644,7 +672,7 @@ registerConfigBlock({
     takenOff: { by: ['endPostingRule'], but: 'what it has booked already' },
   },
   reads: {
-    postingRules: `retired sourceTypeId lineRelationId postStepId reverseStepId
+    postingRules: `retired switchedOn=made|later sourceTypeId lineRelationId postStepId reverseStepId
       dateFieldId currencyFieldId
       legs(scope=header|line roleId dimensionRelationId amount(kind=balance|field|lineSum fieldId))`,
     stateMachines: `entity@ref lifecycle=active|retired states(stateId)

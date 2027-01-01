@@ -127,6 +127,8 @@ export function reachedFrom(
 /** What stands as a trigger on a table that these acts write, beside `GUARDS`. */
 export const STOCK_GUARDS: Words = {
   ...SIGNED_GUARDS,
+  standing_grant_of_an_ask:
+    'only where the stock grant names a standing ask by a robot (0512, NEW.standing_ask IS NOT NULL)',
   ...all(
     'refuses a person: each of its codes is stated, not known, or explained below',
     `stock_cost_movement_guard stock_cost_outcome_guard stock_return_within_issue
@@ -145,6 +147,10 @@ export const STOCK_GUARDS: Words = {
 /** Refusals that nobody meets who presses one of these acts, whichever it is. */
 const NEVER: Words = {
   ...SIGNED_CODES,
+  'part.notLive':
+    'part_press cannot lock a live pointer because the release has gone away. The page must be opened again.',
+  INVENTORY_TRACKING_NUMBER_NOT_THE_SAME:
+    'only legacy receipt and supplierReturn, shipment or count and correction ask this in assertSameNumberBack or assertShipmentBounds. These documents instead use their declared effect as postingRole.',
   ...all(
     'whoever presses it may open all that it names, which is asked in the rights of the act; and what it names is filled in, where that is stated',
     'INVENTORY_DOCUMENT_UNAVAILABLE',
@@ -304,6 +310,9 @@ const AT_HOME = all(
 /** By a sentence of the act that says it in words of its own. */
 const TOLD: Words = {
   'calendar.undeclared': 'by the business calendar of the company',
+  // companyAccountHorizon raises calendar.undeclared under this code
+  // when business_calendar_read returns no single row for this company.
+  SEMANTIC_OPERATION_INPUT_INVALID: 'by the business calendar of the company',
   INVENTORY_TENANT_CALENDAR_UNDECLARED:
     'by the business calendar of the company',
   'ledger.beforeBooksStart': 'may not be before their first',
@@ -333,7 +342,16 @@ export interface StockLook {
   /** Codes that are “not known”, by the key or the subject that says so. */
   readonly unknown: Words;
 }
-const DIMENSIONS = { 'ledger.dimensionUnavailable': 'ledgerDimensions' };
+// The open question for stock is the mark on goods. A mark on an
+// invoice line is checked separately by config-blocks-marks.
+const DIMENSIONS = {
+  'ledger.dimensionUnavailable': 'ledgerDimensions.goodsLinks',
+};
+const ABSENCES = {
+  // absentColumns refuses only for a box or answer put away by a part.
+  // The check leaves that release declaration open by its own name.
+  MODULE_FIELD_VALUE_NOT_ALLOWED: 'partsAway',
+};
 const LISTS = {
   'readyBefore.noPress': 'readyBefore',
   'readyBefore.noSuchCheck': 'readyBefore',
@@ -388,7 +406,7 @@ export const STOCK_LOOKS: Readonly<
       ),
     },
     unknown: {
-      ...{ ...DIMENSIONS, ...LISTS, ...OWN_COST },
+      ...{ ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
       ...{
         MODULE_TRANSITION_GUARD_REFUSED: PAID,
         'tax.assessmentInvalid': PAID,
@@ -439,7 +457,7 @@ export const STOCK_LOOKS: Readonly<
         'INVENTORY_TRACKING_SWITCH_OFF',
       ),
     },
-    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST },
+    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
   },
   receive: {
     told: {
@@ -477,7 +495,7 @@ export const STOCK_LOOKS: Readonly<
         'INVENTORY_ITEM_INACTIVE INVENTORY_LOCATION_INACTIVE INVENTORY_ITEM_MERGED',
       ),
     },
-    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST },
+    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
   },
   sendBack: {
     told: {
@@ -523,7 +541,7 @@ export const STOCK_LOOKS: Readonly<
          INVENTORY_ITEM_INACTIVE INVENTORY_LOCATION_INACTIVE`,
       ),
     },
-    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST },
+    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
   },
   takeBack: {
     told: {
@@ -568,7 +586,7 @@ export const STOCK_LOOKS: Readonly<
          INVENTORY_ITEM_INACTIVE INVENTORY_LOCATION_INACTIVE`,
       ),
     },
-    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST },
+    unknown: { ...DIMENSIONS, ...LISTS, ...OWN_COST, ...ABSENCES },
   },
 };
 /** The confirmation of any document of stock is one road through the code. */
@@ -666,7 +684,13 @@ export const SAYS: Readonly<
         'comes back under that number',
         ...['is one piece. Enter 1 to put it back', 'took …, not ….'],
       ),
+      'is for batches. Give the number of the piece that comes back':
+        'the answer for an unknown batch cannot identify a single piece',
       'Nothing on this record is left to take': 'has to be left to take',
+      // draftTake gives a person who may see the lines the quantities,
+      // and everyone else the same refusal without them.
+      'was used already and was not on the list of stock':
+        'was used already without being on the list of stock',
       'were used already and were not on the list of stock':
         'was used already without being on the list of stock',
       'needs a location to take': 'because the goods are taken from there',

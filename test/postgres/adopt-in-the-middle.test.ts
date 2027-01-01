@@ -1,4 +1,4 @@
-// postgres-suite: postgres-918 (estimate 170 s)
+// postgres-suite: postgres-166 (estimate 170 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-2: what happens between two presses, and how a person goes on. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
