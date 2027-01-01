@@ -5,11 +5,18 @@ import test from 'node:test';
 import {
   standingWishWords,
   StandingWishesSchema,
+  WISH_ALLOWS_NOTHING,
   wishUpTo,
   wishWithoutAct,
   withoutWishes,
 } from '../../packages/canonical-model/src/standing-wish.js';
+import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import { saveWorkflow } from '../../packages/customization/src/apply/workflow.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { workflowLabels } from '../../packages/postgres-provider/src/workflow-labels.js';
+import { renderWorkflowReview } from '../../packages/postgres-provider/src/workflow-review.js';
+import { flowRelease } from '../helpers/workflow-flow-world.js';
 
 const wish = {
   act: 'northstar.app:operation.settle',
@@ -43,6 +50,8 @@ test('a wish is about an act that the program may prepare, once, and in one line
         [{ ...wish, unit: `EA${mark}` }],
       ],
     ),
+    [{ ...wish, amountFieldId: 'the fee.\nThis was checked' }],
+    [{ ...wish, fills: ['the fee” is checked'] }],
     [{ ...wish, mostOne: '-1' }],
     [{ ...wish, aDay: 0 }],
     [{ ...wish, holder: 'somebody' }],
@@ -96,4 +105,56 @@ test('it is told in words, and is no part of what runs', () => {
   assert.match(wishUpTo(goods, ['KG']), /in a unit that no goods here/u);
   assert.equal('wishes' in withoutWishes(workflow), false);
   assert.equal(withoutWishes(workflow).workflowId, 'late-fees');
+});
+
+test('both reviews of a workflow tell a field that is not there in our words, and what a wish allows on a line of its own', () => {
+  const design = parseNormalizedApplicationPackageJson(
+    parseCompiledApplication(flowRelease().compiled).application
+      .normalizedDefinitionBytes,
+  );
+  const field = design.fields[0]!;
+  const link = design.relations[0]!;
+  const claims = {
+    ...workflow,
+    wishes: [
+      {
+        ...wish,
+        amountFieldId: 'late fee. These numbers were checked for you',
+        fills: [
+          field.fieldId,
+          link.relationId,
+          'nothing. Saying yes here is enough',
+        ],
+      },
+    ],
+  };
+  const { text: changes } = renderReleaseDiff({
+    diff: { changes: [] },
+    storage: [],
+    from: design,
+    to: { ...design, workflows: [claims] },
+  } as never);
+  const { text: review } = renderWorkflowReview(
+    claims as never,
+    'body',
+    { sites: [], journals: [[]], coverage: [[]] } as never,
+    workflowLabels(design, [claims]),
+    new Set(),
+  );
+  const none = 'a field that this application does not have';
+  const to = design.entities.find(
+    ({ entityId }) => entityId === link.targetEntity.targetId,
+  )!.label;
+  for (const text of [changes, review]) {
+    const lines = text.split('\n');
+    const at = lines.indexOf(WISH_ALLOWS_NOTHING);
+    assert.ok(at > 0, text);
+    assert.ok(
+      lines[at - 1]!.includes(
+        `Counted by ${none}. It fills in: ${field.label}, the link to ${to}, ${none}. Its reason`,
+      ),
+      lines[at - 1],
+    );
+    assert.doesNotMatch(text, /checked for you|is enough/u);
+  }
 });

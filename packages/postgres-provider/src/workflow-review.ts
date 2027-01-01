@@ -4,7 +4,10 @@ import type {
   WorkflowDefinition,
   WorkflowTakenOff,
 } from '../../canonical-model/src/schemas.js';
-import { standingWishWords } from '../../canonical-model/src/standing-wish.js';
+import {
+  standingWishWords,
+  WISH_ALLOWS_NOTHING,
+} from '../../canonical-model/src/standing-wish.js';
 import type { PaperFill } from '../../canonical-model/src/paper-fill.js';
 import type { verifyWorkflowBundle } from './workflow-bundle.js';
 import type { WorkflowCall } from './workflow-sdk.js';
@@ -114,8 +117,8 @@ export function renderWorkflowReview(
         `Nobody here may do ${label(act)} today, so nobody could say yes to it. Give somebody that right first.`,
     ),
     ...(workflow.wishes ?? []).flatMap((wish) => [
-      `Its author would like it to do ${label(wish.act)} by itself. ${standingWishWords(wish, label)}`,
-      'Saying yes here does not allow that. An owner signs it apart, under “Let a program do something by itself”.',
+      `Its author would like it to do ${label(wish.act)} by itself. ${standingWishWords(wish, (id) => labels.get(id))}`,
+      WISH_ALLOWS_NOTHING,
     ]),
     ...paperLines(workflow.grants.papers ?? [], label, doubtsShown, handedIn),
     ...roleLines(workflow, label),

@@ -1107,6 +1107,61 @@ test(
               await changed(starts(at(BILL_TYPE, 'void')), PAY, [], was),
               null,
             );
+
+            // A check on the payment itself is asked as it is made, so it is part of it.
+            const check = (most: string, of = 'custom_office_payment'): Row =>
+              withPart(pays, 'formulaRules', {
+                kind: 'validationRule',
+                ruleId: `${NS}:rule.custom_most`,
+                boundOperationIds: [
+                  `${NS}:operation.${of}_create`,
+                  `${NS}:operation.${of}_update`,
+                ],
+                message: most,
+              });
+            const checked = check('1000.00');
+            assert.equal(await never(checked, PAY, BILL_TYPE), null);
+            assert.match(
+              String(await changed(checked, PAY, [], was)),
+              /a rule of yours asks it/u,
+            );
+            const withCheck = await contract(checked, PAY, []);
+            assert.equal(await changed(checked, PAY, [], withCheck), null);
+            for (const after of [check('5000.00'), pays])
+              assert.notEqual(await changed(after, PAY, [], withCheck), null);
+            // One on a type that the act does not make is none of it.
+            assert.equal(
+              await changed(check('1000.00', 'custom_elsewhere'), PAY, [], was),
+              null,
+            );
+
+            // Two ways to pay it: the first by character, as the page and the engine
+            // take it, also where the language of the database sorts otherwise.
+            const [way] = (pays.openItemApplications as Row[]).filter((one) =>
+              String(one.applyOperationId).includes('custom_office_allocation'),
+            );
+            const other = String(way!.applyOperationId).replace(
+              /:operation\..*$/u,
+              ':operation.Zeta_apply',
+            );
+            const two = withPart(pays, 'openItemApplications', {
+              ...way,
+              applyOperationId: other,
+            });
+            assert.equal(
+              await one<boolean>('$1 COLLATE "en_US.utf8" > $2', [
+                other,
+                way!.applyOperationId,
+              ]),
+              true,
+            );
+            assert.equal(
+              await one<string>(
+                "north_star_internal.standing_pays($1::jsonb,$2)->>'apply'",
+                [J(two), PAY],
+              ),
+              other,
+            );
           },
         );
 

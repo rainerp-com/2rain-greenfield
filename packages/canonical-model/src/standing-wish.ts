@@ -15,6 +15,11 @@ const staysInside = (said: string) =>
   !CLOSES_A_QUOTATION.test(said) && !/\p{Cf}/u.test(said);
 export const WISH_CURRENCIES = ['CAD', 'USD', 'EUR'] as const;
 const amount = z.string().regex(/^\d{1,13}(?:\.\d{1,6})?$/u);
+const fieldNamed = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine(staysInside, 'The id of a field');
 export const StandingWishSchema = z.strictObject({
   /** An act that the program may already prepare (`grants.proposes`). */
   act: z.string().min(1).max(200),
@@ -28,7 +33,7 @@ export const StandingWishSchema = z.strictObject({
     .refine(staysInside, 'Words without quotation marks'),
   aDay: z.int().min(1).max(10_000),
   /** The field by which each one is counted, where the act has an amount. */
-  amountFieldId: z.string().min(1).max(200).optional(),
+  amountFieldId: fieldNamed.optional(),
   currency: z.enum(WISH_CURRENCIES).optional(),
   /** Of goods: the unit in which they are counted. */
   unit: z
@@ -40,7 +45,7 @@ export const StandingWishSchema = z.strictObject({
   mostOne: amount.optional(),
   mostDay: amount.optional(),
   /** Of a change: the fields that the program fills in. */
-  fills: z.array(z.string().min(1).max(200)).min(1).max(64).optional(),
+  fills: z.array(fieldNamed).min(1).max(64).optional(),
 });
 export type StandingWish = z.infer<typeof StandingWishSchema>;
 /** All that a program would like; an app that sends none takes back what it said. */
@@ -84,24 +89,26 @@ export const wishUpTo = (
 export const WISH_ALLOWS_NOTHING =
   'This allows nothing. An owner signs it under “Let a program do something by itself”, with numbers of their own, or does not.';
 
-/** A wish in words. What its author wrote stands in quotation marks: it is theirs. */
+/** A wish in words. What its author wrote stands in quotation marks: it is theirs.
+ * A field that is not there is told in our words, never by what its author wrote. */
 export const standingWishWords = (
   wish: StandingWish,
-  called: (fieldId: string) => string,
+  called: (fieldId: string) => string | undefined,
   units?: readonly string[],
-): string =>
-  [
+): string => {
+  const named = (id: string) =>
+    called(id) ?? 'a field that this application does not have';
+  return [
     `${wishUpTo({ ...wish, unit: units ? wish.unit : undefined }, units)}.`,
     // Where nobody knows yet which units there are, it is quoted like all its words.
     ...(wish.unit && !units ? [`Its unit: “${wish.unit}”.`] : []),
-    ...(wish.amountFieldId
-      ? [`Counted by ${called(wish.amountFieldId)}.`]
-      : []),
+    ...(wish.amountFieldId ? [`Counted by ${named(wish.amountFieldId)}.`] : []),
     ...(wish.fills?.length
-      ? [`It fills in: ${wish.fills.map(called).join(', ')}.`]
+      ? [`It fills in: ${wish.fills.map(named).join(', ')}.`]
       : []),
     `Its reason: “${wish.because}”.`,
   ].join(' ');
+};
 
 /** The workflow as it runs. */
 export const withoutWishes = <T extends { readonly wishes?: unknown }>(

@@ -19,13 +19,14 @@ CREATE FUNCTION north_star_internal.standing_pays(design jsonb, act text) RETURN
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH ends AS MATERIALIZED (SELECT r->>'relationId' AS id,r#>>'{targetEntity,targetId}' AS type FROM north_star_internal.standing_rows(design,'relations') r),
   found AS (SELECT DISTINCT ON (o.type) o.type AS on_type,jsonb_build_object('on',o.type,'by',b.type,'apply',a->>'applyOperationId','issue',p#>>'{issue,operationId}','move',p#>>'{issue,transitionId}','use',a->>'entityId','target',a->>'targetRelationId',
-      'create',(SELECT min(c->>'operationId') FROM north_star_internal.standing_rows(design,'operations') c WHERE c#>>'{effect,kind}'='createRecordEffect' AND c#>>'{effect,entity,targetId}'=b.type),
+      'create',(SELECT min(c->>'operationId' COLLATE "C") FROM north_star_internal.standing_rows(design,'operations') c WHERE c#>>'{effect,kind}'='createRecordEffect' AND c#>>'{effect,entity,targetId}'=b.type),
       'currency',p->>'currencyFieldId','day',p->>'documentDateFieldId','total',p->>'totalFieldId','used',a->>'amountFieldId','applied',i->>'appliedFieldId','balance',i->>'balanceFieldId') AS way
     FROM north_star_internal.standing_rows(design,'openItemApplications') a JOIN ends b ON b.id=a->>'sourceRelationId' JOIN ends o ON o.id=a->>'targetRelationId'
     JOIN LATERAL north_star_internal.standing_rows(design,'openItems') p ON p->>'entityId'=b.type AND (p->>'direction',p->>'side')=('payable','credit') AND p ? 'amountFieldId' AND p ? 'documentDateFieldId'
     JOIN LATERAL north_star_internal.standing_rows(design,'openItems') i ON i->>'entityId'=o.type AND (i->>'direction',i->>'side')=('payable','debit')
    WHERE EXISTS (SELECT FROM north_star_internal.standing_rows(design,'openItemPostings') g WHERE g->>'openItemEntityId'=b.type AND g#>>'{counterRole,defaultRoleId}'='northstar.ledger:role.cash')
-   ORDER BY o.type,a->>'applyOperationId')
+   -- By character, as the page and the engine sort them, whatever the language of this database.
+   ORDER BY o.type,a->>'applyOperationId' COLLATE "C")
   SELECT CASE WHEN act='northstar.steps:act.pay_whole' AND (SELECT count(*) FROM found)=1 THEN (SELECT way FROM found) END $$;
 -- The key of one part of an act that does several things (`openedRecordKey`; a test compares both).
 CREATE FUNCTION north_star_internal.opened_key(key uuid, part text) RETURNS uuid
@@ -121,6 +122,10 @@ DO $do$ DECLARE x record; said text; BEGIN
       $x$UNION ALL SELECT 'button','act',makes FROM it WHERE makes IS NOT NULL
   -- Of a paper that is issued also how it is issued, where it is booked, and its tax.
   UNION ALL SELECT 'issue','act',i FROM north_star_internal.standing_issue_of(design,act) i WHERE i IS NOT NULL
+  -- What a company asks of a record as it is made, where the act makes one: a check that comes, changes or goes ends the yes.
+  UNION ALL SELECT 'formulaRules','act',r FROM north_star_internal.standing_rows(design,'formulaRules') r WHERE position('"'||north_star_internal.standing_runs(design,act)||'"' IN (r->'boundOperationIds')::text)=0
+    AND EXISTS (SELECT FROM north_star_internal.standing_act_makes(design,act) made(type), north_star_internal.standing_rows(design,'operations') c WHERE c#>>'{effect,kind}'='createRecordEffect' AND c#>>'{effect,entity,targetId}'=made.type
+      AND position('"'||(c->>'operationId')||'"' IN (r->'boundOperationIds')::text)>0)
   -- Of a document that is paid how: which payment is made, booked where, and used.
   UNION ALL SELECT 'issue','act',w FROM north_star_internal.standing_pays(design,act) w WHERE w IS NOT NULL
   UNION ALL SELECT 'issue','act',z FROM north_star_internal.standing_pays(design,act) w, LATERAL north_star_internal.standing_rows(design,'operations') z WHERE z->>'operationId' IN (w->>'create',w->>'issue')
@@ -162,7 +167,7 @@ DO $do$ DECLARE x record; said text; BEGIN
     ($x$north_star_internal.standing_act_writes(jsonb,text)$x$, $x$x.move IS NULL AND x.o#>>'{effect,kind}'<>'updateRecordEffect' AS engine$x$, $x$x.o#>>'{effect,kind}'='registeredCapabilityEffect' AS engine$x$),
     ($x$north_star_internal.standing_yes_beside(jsonb,text)$x$, $x$its lines are removed on its own page.' END$x$,
       $x$its lines are removed on its own page.'
-      WHEN 'issue' THEN 'What is counted is its total, with its tax. What is issued is in the books and owed: “Undo” does not take it back, a person voids it or gives a credit. A tax that you owe yourself is booked beside it and not counted. Which account stands behind each part of it is set in your books: changing that ends no yes.'
+      WHEN 'issue' THEN 'What is counted is its total, with its tax, as it stands when it is issued: a line that somebody changes at that very moment is counted as changed. What is issued is in the books and owed: “Undo” does not take it back, a person voids it or gives a credit. A tax that you owe yourself is booked beside it and not counted. Which account stands behind each part of it is set in your books: changing that ends no yes.'
       WHEN 'pay' THEN 'What is counted is the payment that it books, for all that is left of the document. No bank is told, and the payment stands in the list from which payment files are made, like any other. A difference in the rate of a currency is booked beside it. Which account stands behind it is set in your books: changing that ends no yes. The program says the day, and the cash account where you have more than one. “Undo” does not take it back: a person takes the payment off the document and voids it.'
       WHEN 'entry' THEN CASE WHEN act='northstar.steps:act.turn_back' THEN 'It turns back any journal, also one that a person posted. ' ELSE '' END||'What is counted is all that it books, on the debit side. The program says the day. “Undo” does not take it back: '||CASE act WHEN 'northstar.steps:act.turn_back' THEN 'the journal is written again.' WHEN 'northstar.steps:act.costs_wait' THEN '“Take waiting cost back” does.' ELSE '“Put the cost so far on its account” does.' END END$x$),
     ($x$north_star_internal.standing_yes_terms_of(uuid,uuid,uuid,uuid,text,text,uuid)$x$, $x$WHEN 'total' THEN 'By what the lines that it makes come to, before tax, never by what the program says.'$x$,
@@ -232,9 +237,13 @@ $x$),
     ,($x$platform.standing_yes_prepare(uuid,text,text,text,jsonb,jsonb,text)$x$, $x$IF north_star_internal.standing_yes_kind(o,k)='goods' AND jsonb_typeof$x$, $x$IF (north_star_internal.standing_yes_kind(o,k)='goods' OR o ? 'gatheredCost') AND jsonb_typeof$x$)
     -- A payment is made, issued and used under one use of a yes: each of the three says so in the history of it.
     ,($x$platform.standing_yes_told(uuid[])$x$, $x$FROM platform.workflow_proposals p JOIN platform.standing_yes_asks q$x$, $x$FROM (SELECT w.tenant_id,w.environment_id,w.proposal_id,d.id AS change_document_id FROM unnest(documents) d(id) JOIN platform.workflow_proposals w ON w.change_document_id=d.id
-      UNION SELECT w.tenant_id,w.environment_id,w.proposal_id,c.change_document_id FROM platform.trust_business_change_documents c JOIN platform.semantic_operation_receipts r USING (tenant_id,environment_id,change_document_id)
+      UNION SELECT w.tenant_id,w.environment_id,w.proposal_id,c.change_document_id FROM platform.trust_business_change_documents c
         JOIN platform.workflow_proposals w ON (w.tenant_id,w.environment_id,w.made_id::text)=(c.tenant_id,c.environment_id,c.record_id) AND w.act='northstar.steps:act.pay_whole'
-        JOIN platform.standing_yes_asks k ON (k.tenant_id,k.environment_id,k.proposal_id)=(w.tenant_id,w.environment_id,w.proposal_id) AND k.pairs @> jsonb_build_array(jsonb_build_object('key',r.idempotency_key))
+        JOIN platform.standing_yes_asks k ON (k.tenant_id,k.environment_id,k.proposal_id)=(w.tenant_id,w.environment_id,w.proposal_id)
+        -- By whom it wrote, which its key begins with: a receipt has no index by its document.
+        JOIN platform.standing_authorities b ON (b.tenant_id,b.environment_id,b.authority_id)=(k.tenant_id,k.environment_id,k.authority_id)
+        JOIN platform.semantic_operation_receipts r ON (r.tenant_id,r.environment_id,r.principal_id,r.change_document_id)=(c.tenant_id,c.environment_id,b.robot_principal_id,c.change_document_id)
+         AND k.pairs @> jsonb_build_array(jsonb_build_object('operation',r.action_id,'key',r.idempotency_key))
        WHERE c.change_document_id=ANY(documents)) p JOIN platform.standing_yes_asks q$x$)
     -- Which operation an act runs, for the pages: they compare its line and press it.
     ,($x$platform.standing_yes_row(uuid)$x$, $x$'act',p.act,$x$, $x$'act',p.act,'runs',north_star_internal.standing_runs(north_star_internal.standing_design(p.tenant_id,p.environment_id),p.act),$x$),

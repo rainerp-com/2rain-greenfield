@@ -2353,16 +2353,6 @@ export function renderReleaseDiff(input: {
               )}. It does none of these itself: each waits until a person who may do it reads it and says yes, unless an owner signed beforehand that it may.`,
           ]
         : []),
-      ...(workflow.wishes ?? []).flatMap((wish) => [
-        `Its author would like it to do this by itself: ${actWords(wish.act, to)}. ${standingWishWords(
-          wish,
-          (id) =>
-            String(
-              to.fields.find(({ fieldId }) => fieldId === id)?.label ?? id,
-            ),
-        )}`,
-        WISH_ALLOWS_NOTHING,
-      ]),
       ...unshownFlowTypes(to, workflow).map((typeId) => {
         const label = String(
           to.entities.find(({ entityId }) => entityId === typeId)?.label ??
@@ -2372,6 +2362,27 @@ export function renderReleaseDiff(input: {
       }),
     ];
     lines.push(summary.join(' '));
+    // Each on a line of its own: nothing that its author wrote stands beside ours.
+    for (const wish of workflow.wishes ?? [])
+      lines.push(
+        `The author of workflow “${workflow.workflowId}” would like it to do this by itself: ${actWords(wish.act, to)}. ${standingWishWords(
+          wish,
+          (id) => {
+            const label = to.fields.find(
+              ({ fieldId }) => fieldId === id,
+            )?.label;
+            if (label !== undefined) return String(label);
+            const link = to.relations.find(
+              ({ relationId }) => relationId === id,
+            );
+            return (
+              link &&
+              `the link to ${entityLabel(to, String((link.targetEntity as { readonly targetId: string }).targetId))}`
+            );
+          },
+        )}`,
+        WISH_ALLOWS_NOTHING,
+      );
   }
   for (const workflow of from.workflows ?? []) {
     if (

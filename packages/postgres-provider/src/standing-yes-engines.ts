@@ -612,10 +612,11 @@ export function standingYesEngines({
           : wished?.boxes;
         const asLiked =
           wished &&
-          (first !== undefined ||
-            Object.entries(wished.boxes).every(
-              ([id, value]) => (given[id] ?? '').trim() === value,
-            ));
+          // What is typed already stays, so it is looked at on a new form as well.
+          Object.entries(wished.boxes).every(([id, value]) => {
+            const typed = (given[id] ?? '').trim();
+            return typed === value || (first !== undefined && !typed);
+          });
         const amountNow = given.amount || first?.amount;
         // What is signed now of the same, beside what its maker would like.
         const stands = wishes.length
