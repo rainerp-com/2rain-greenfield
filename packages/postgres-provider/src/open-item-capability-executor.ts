@@ -997,8 +997,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let readBackEntityId: string;
     if (isOpenItemCarryIn(binding)) {
       // MOVE-IN-1: a draft made for it becomes the open bill, for what is left
-      // of it. The mode that takes over an item issued before the books
-      // started is the kernel's (0155) and has no door yet.
+      // of it. ADOPT-4: where no books have begun it is kept with its old
+      // number and no entry; the kernel decides which.
       if (
         Object.keys(args).some(
           (key) => !['mode', 'number', 'outstanding'].includes(key),
@@ -5731,6 +5731,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
    * old number and what is left of it as its whole amount, opens, and the
    * kernel (0155) books that once, against opening balance equity, on the day
    * before the books start. No line, no tax, no number of the type's series.
+   * ADOPT-4: where no books have begun it keeps the old number and books nothing.
    */
   async #carryIn(
     client: PoolClient,

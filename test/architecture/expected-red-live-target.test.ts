@@ -879,6 +879,7 @@ const PINNED_UNCLASSIFIED = [
   'history-order-given-by-the-database', // ADD COLUMN identity (0298 stored_order; nothing later alters it)
   'intercompany-binding-storage-own-company', // unnamed FOREIGN KEY (0185 ledger_intercompany_accounts; no later migration drops or replaces it)
   'intercompany-explicit-only', // DO-block UPDATE (0201 intercompany engine grant rows explicit-only; nothing later rewrites them)
+  'issued-into-books-that-began', // DO-block clause (0515, put into open_item_post_account_plan; read by hand: nothing later restates it)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)
@@ -890,6 +891,7 @@ const PINNED_UNCLASSIFIED = [
   'lh-set-in-the-database', // DO block (the same to staff_part_waits; nothing later rewrites it)
   'mc-wear-before-the-way-back', // DO-block clause (0436 own_equipment_plan; the text that stands, nothing later restates it)
   'moving-over-machine-not-twice', // DO-block phrase of fixed_asset_entry_stands (0444; read by hand: nothing later says that function anew)
+  'old-bill-past-an-approval', // DO-block clause (0515, put into open_item_carry_in; read by hand: nothing later restates it)
   // Its migration puts one line into the live staff_part_waits, as the door for a
   // company's own apps does before it.
   'outside-b1-closed-set',
@@ -930,6 +932,8 @@ const PINNED_UNCLASSIFIED = [
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
   'upgrade-inserter-verifier-only', // GRANT (0207 upgrade inserter, pre-check and evidence witness to the verifier only; nothing later grants them)
+  'void-of-an-entry-before-the-day', // DO-block clause (0515, put into open_item_post_v1; read by hand: nothing later restates it)
+  'void-outside-with-tax', // DO-block clause (0515, put into open_item_post_v1; read by hand: nothing later restates it)
   'wa-closed-in-a-set-sql', // DO block (it adds the words a person agrees to to staff_part_waits; nothing later rewrites it)
   'wa-closed-sql', // DO block (0476, the same to staff_member_closed_part; nothing later rewrites it)
   'wear-own-equipment-as-read', // DO-block clause (0436 own_equipment_plan; nothing later restates it)

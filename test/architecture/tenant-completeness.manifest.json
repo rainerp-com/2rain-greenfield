@@ -1384,6 +1384,12 @@
     },
     {
       "schema": "platform",
+      "table": "open_item_old_numbers",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "open_item_post_dispositions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

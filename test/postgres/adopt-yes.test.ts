@@ -328,12 +328,11 @@ test(
         async () => {
           const at = await w.company('MANY');
           const groups: Paper[][] = [];
-          for (const amount of ['11', '12', '13'])
+          for (const amount of ['11', '12', '13', '14'])
             groups.push([await invoice(at, amount)]);
           await w.begin(at);
           const yes = await w.agree(at, groups);
           await w.enter(at, yes, 1);
-          await w.voidIt(groups[1]![0]!).catch(() => undefined);
           const late = await payment(at, '5').catch(() => null);
           assert.equal(late, null, 'an old day was issued into begun books');
           await w.pool.query(
@@ -344,6 +343,13 @@ test(
             await saidBy(w.enter(at, yes, 2)),
             /openItemAdopt\.paperChanged/u,
             'a paper that changed since the yes entered',
+          );
+          // ADOPT-4: made void since the yes, without an entry.
+          await w.voidIt(groups[3]![0]!);
+          assert.match(
+            await saidBy(w.enter(at, yes, 4)),
+            /openItemAdopt\.paperVoid/u,
+            'a paper that is void entered',
           );
           await w.enter(at, yes, 3);
           await w.stands(at, 2400, 'the first and the third');

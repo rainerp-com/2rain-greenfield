@@ -5,10 +5,6 @@
  * (`issueBill`). Nothing here knows a page, a file or a list. The caller says
  * in `operation` which operation of the type it means.
  */
-import {
-  buttonNamed,
-  whereButton,
-} from '../../canonical-model/src/button-words.js';
 import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { dayBefore, openingLeft } from './opening-balances-step.js';
 import type { Pool } from 'pg';
@@ -164,17 +160,17 @@ const UNAVAILABLE = { kind: 'refused', reason: 'unavailable' } as const;
 
 /** One that is not used yet lowers what is owed. */
 const LOWERS = {
-  receivable: 'Lowers what customers owe, against opening balances',
-  payable: 'Lowers what you owe suppliers, against opening balances',
+  receivable: 'Lowers what customers owe',
+  payable: 'Lowers what you owe suppliers',
 } as const;
 const WORDS = {
   receivable: {
-    onto: 'Comes onto what customers owe, against opening balances',
+    onto: 'Comes onto what customers owe',
     owed: 'owed by customers',
     account: 'the receivable account',
   },
   payable: {
-    onto: 'Comes onto what you owe suppliers, against opening balances',
+    onto: 'Comes onto what you owe suppliers',
     owed: 'owed to suppliers',
     account: 'the payable account',
   },
@@ -184,6 +180,8 @@ const money = (amount: string) => {
   return `${whole.replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${part.padEnd(2, '0')}`;
 };
 
+/** ADOPT-4: `start` and `day` are null where no books have begun: the bills come
+ * in with their old numbers, and nothing is said of books. */
 interface Standing {
   readonly start: string | null;
   /** The currency the books are kept in; null where they keep several apart. */
@@ -275,8 +273,7 @@ export function carryInEngine(
     const since = now.balances.flatMap(({ currency, left }) =>
       left === null ? [] : [openingLeft(currency, left)],
     );
-    if (!binding || !('item' in binding) || !now.day || !now.bills.length)
-      return since;
+    if (!binding || !('item' in binding) || !now.bills.length) return since;
     const { direction } = binding.item;
     const { owed, account } = WORDS[direction];
     const sums = new Map<string, { cents: bigint; count: number }>();
@@ -292,6 +289,8 @@ export function carryInEngine(
       const digits = String(cents).padStart(5, '0');
       return `Brought in so far: ${currency} ${money(`${digits.slice(0, -4)}.${digits.slice(-4).replace(/0{1,2}$/u, '')}`)} on ${String(count)} ${count === 1 ? 'document' : 'documents'}.`;
     });
+    // There is no account to hold them against.
+    if (!now.day) return [...said, ...since];
     const asked = await options.openAccounts.read(view, {
       direction,
       company: thing.company!,
@@ -374,30 +373,35 @@ export function carryInEngine(
       if (!found || !isOpenItemCarryIn(found.binding)) return UNAVAILABLE;
       const now = await standing(view, thing);
       if (!now) return { kind: 'refused', reason: 'notAllowed' };
-      if (!now.start)
-        return {
-          kind: 'nothing',
-          says: `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
-        };
-      if (!now.open)
+      const { start } = now;
+      if (start && !now.open)
         return {
           kind: 'nothing',
           says: [
-            `Your books start on ${now.start}. What was open then is booked on ${now.day!}, the day before, and that day is not over yet or is closed.`,
+            `Your books start on ${start}. What was open then is booked on ${now.day!}, the day before, and that day is not over yet or is closed.`,
             ...(await soFar(view, thing, now)),
           ].join(' '),
+        };
+      const asksApproval = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).some((op) => {
+        const move = approvedMoveOf(op);
+        return move?.byEngine && move.entityId === thing.entityId;
+      });
+      // No first day tells an old bill from one of today (0515).
+      if (!start && asksApproval)
+        return {
+          kind: 'nothing',
+          says: openingBillSentence('openItemCarryIn.approvalAsked')!,
         };
       const follows = {
         kind: 'follows' as const,
         sentences: [
-          `Each is one entry on ${now.day!}, the day before the books start on ${now.start}. No sale, cost or tax is counted again.`,
+          start
+            ? `Each is one entry on ${now.day!}, the day before the books start on ${start}. No sale, cost or tax is counted again.`
+            : 'Each comes in with its old number and what is left of it. No sale, cost or tax is counted again.',
           // BILL-CONTROL-1: only where the ordinary way asks somebody.
-          ...(parsePinnedOperationCatalog(
-            view.projections.operation.payload,
-          ).some((op) => {
-            const move = approvedMoveOf(op);
-            return move?.byEngine && move.entityId === thing.entityId;
-          })
+          ...(asksApproval
             ? [
                 `These come in without the approval that Issue asks for, as long as ${now.day!} is open: close the books through that day once the old ones are in.`,
               ]
@@ -441,16 +445,18 @@ export function carryInEngine(
           sentence: `It is due on ${due}, before its own date, ${date}.`,
         };
       // CURRENCY-1: what it comes to at home on that day, before the yes and bound by it.
-      const asked: Abroad = {
-        company: thing.company!,
-        currency: currency.trim().toUpperCase(),
-        day: now.day!,
-        amount: outstanding,
-        operationId: found.operationId,
-      };
+      const asked: Abroad | null = now.day
+        ? {
+            company: thing.company!,
+            currency: currency.trim().toUpperCase(),
+            day: now.day,
+            amount: outstanding,
+            operationId: found.operationId,
+          }
+        : null;
       let worth: CurrencyWorth | null;
       try {
-        worth = await worthAtHome(options.pool, view, asked);
+        worth = asked && (await worthAtHome(options.pool, view, asked));
       } catch (error) {
         const why = error instanceof Error && currencySentence(error.message);
         if (!why) throw error;
@@ -471,17 +477,18 @@ export function carryInEngine(
             kind: 'totals',
             rows: [
               {
-                label:
+                label: `${
                   found.item.side === 'credit'
                     ? LOWERS[found.item.direction]
-                    : WORDS[found.item.direction].onto,
+                    : WORDS[found.item.direction].onto
+                }${start ? ', against opening balances' : ''}`,
                 amount: outstanding,
                 currency,
               },
             ],
           },
           // Marked as a rate, so that a list of many says it before the yes too.
-          ...(worth
+          ...(asked && worth
             ? [
                 {
                   kind: 'follows' as const,
@@ -508,7 +515,9 @@ export function carryInEngine(
                   arguments: { mode: 'create', number, outstanding },
                 },
                 yes,
-                worth ? { pool: options.pool, asked, worth } : undefined,
+                asked && worth
+                  ? { pool: options.pool, asked, worth }
+                  : undefined,
               )
             : CHANGED,
       };

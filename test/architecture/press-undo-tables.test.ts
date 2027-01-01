@@ -92,6 +92,7 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   open_item_freed_lines: AMOUNTS,
   open_item_issued_numbers: AMOUNTS,
   open_item_line_accounts: AMOUNTS,
+  open_item_old_numbers: AMOUNTS,
   bank_line_totals:
     'what is matched of a line of the bank; such a line is no record',
   bank_reconciliation_matches:

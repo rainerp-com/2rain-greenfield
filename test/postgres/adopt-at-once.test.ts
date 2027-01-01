@@ -136,10 +136,13 @@ test(
             turned,
           );
           const what = `${entered!} | ${gone!}`;
-          // Before it is in, a void is refused; behind it, it takes the entry back.
-          if (gone !== 'ok') assert.match(gone!, /voidBeforeBooks/u, what);
-          assert.equal(entered, 'ok', what);
-          assert.equal(await agrees(at, what), gone === 'ok' ? 0 : 10000, what);
+          // ADOPT-4: before it is in, a void writes no entry and it stays out;
+          // behind it, the void takes the entry back.
+          assert.equal(gone, 'ok', what);
+          if (entered !== 'ok')
+            assert.match(entered!, /openItemAdopt\.paperVoid/u, what);
+          assert.equal(await agrees(at, what), 0, what);
+          assert.equal(await w.entriesOf(at), entered === 'ok' ? 2 : 0, what);
           await w.enter(at, yes, 2);
           await agrees(at, 'the other group');
         }

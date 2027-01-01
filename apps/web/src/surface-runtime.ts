@@ -22113,6 +22113,7 @@ export async function renderTaxReport(
     !answer ||
     answer.kind === 'report' ||
     answer.kind === 'booksNotStarted' ||
+    answer.kind === 'booksToCome' ||
     answer.kind === 'notYet'
       ? 200
       : answer.kind === 'unavailable'

@@ -4,28 +4,37 @@
  * and may this person set them up? Whoever may reads the sentence that sends them
  * there; everybody else reads one that says nothing about books. Each sentence has
  * a code of its own.
+ * ADOPT-4: a first day that is still to come is no beginning yet. Until it comes
+ * nothing is said of books either; who sets them up reads that it is awaited.
  */
 import { buttonNamed, whereButton } from './button-words.js';
 
 export interface FirstDay {
-  /** The company has a first day, also one that is still to come. */
+  /** The first day of the books has come. */
   readonly begun: boolean;
   readonly setsUp: boolean;
+  /** There is a first day, come or still to come; told to who sets up the books. */
+  readonly daySet: boolean;
   /** May read the journal of the company, and so its accounts. */
   readonly readsJournal: boolean;
 }
 
 const ASK = 'Ask who set it up.';
+/** `awaited`: the day is set and still to come; without one `setsUp` says it. */
 const WORDS = {
   /** A step that books by a rule of the company. */
   'firstDay.step': {
     setsUp:
       "The company's books have not started: set the books start before taking this step.",
+    awaited:
+      "The first day of this company's books is still to come. This step can be taken from that day on.",
     others: `This step cannot be done in this company yet. ${ASK}`,
   },
   'firstDay.taxReport': {
     setsUp:
       'This company has not started its books, so there is nothing to compare its bills with. Set the day its books start first.',
+    awaited:
+      "The first day of this company's books is still to come, so there is nothing to compare its bills with yet.",
     others: `This report cannot be made for this company yet. ${ASK}`,
   },
   'firstDay.taxAccount': {
@@ -33,16 +42,28 @@ const WORDS = {
     others: `This cannot be chosen for this company yet. ${ASK}`,
   },
 } as const satisfies Readonly<
-  Record<`firstDay.${string}`, Readonly<Record<'setsUp' | 'others', string>>>
+  Record<
+    `firstDay.${string}`,
+    {
+      readonly setsUp: string;
+      readonly awaited?: string;
+      readonly others: string;
+    }
+  >
 >;
 export type FirstDayCode = keyof typeof WORDS;
 
-/** The sentence of a company without a first day, for this person. */
+/** The sentence of a company whose books have not begun, for this person. */
 export const firstDayWords = (
   code: FirstDayCode,
-  person: Pick<FirstDay, 'setsUp'> | null,
-): string => WORDS[code][person?.setsUp ? 'setsUp' : 'others'];
+  person: (Pick<FirstDay, 'setsUp'> & Partial<Pick<FirstDay, 'daySet'>>) | null,
+): string => {
+  const words: (typeof WORDS)[FirstDayCode] & { readonly awaited?: string } =
+    WORDS[code];
+  if (!person?.setsUp) return words.others;
+  return (person.daySet && words.awaited) || words.setsUp;
+};
 
-/** Whether nothing may be said of books here: no first day, and not theirs to set. */
+/** Whether nothing may be said of books here: not begun, and not theirs to set. */
 export const booksUnsaid = (day: FirstDay): boolean =>
   !day.begun && !day.setsUp;

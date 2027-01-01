@@ -122,7 +122,7 @@ const roleName = (id: string) =>
 export function postingRuleRefusalMessage(
   raw: string,
   write: PostingRuleWrite = 'post',
-  person: Pick<FirstDay, 'setsUp'> | null = null,
+  person: Pick<FirstDay, 'begun' | 'setsUp' | 'daySet'> | null = null,
 ): string {
   const colon = raw.indexOf(':');
   const reason = colon < 0 ? raw : raw.slice(0, colon);
@@ -163,7 +163,10 @@ export function postingRuleRefusalMessage(
     case 'ledger.booksNotStarted':
       return firstDayWords('firstDay.step', person);
     case 'ledger.beforeBooksStart':
-      return 'The date is before the books start.';
+      // ADOPT-4: before their first day no date will do.
+      return person && !person.begun
+        ? firstDayWords('firstDay.step', person)
+        : 'The date is before the books start.';
     case 'ledger.accountInactive':
       return 'An account designated for this posting is inactive.';
     case 'ledger.previewChanged':
