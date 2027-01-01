@@ -1,4 +1,4 @@
-by COPY-LEFT-1, 2027-01-01T05:58Z
+by COPY-LEFT-1, 2027-01-01T08:08Z
 
-COPY-LEFT-1 on packet/COPY-LEFT-1 at 9f3272be19219bac0fd4ae349e6e0c79aac51a13, on packet/BATCH-307 at 955b5576ec (duet/COPY-LEFT-1 is in). BUILT: a button copies only what is left, by a total worked out at the press; a stage and a button in one change; totals go live over records. No migration. READ-COPY-LEFT-1 recruited. Running now: unit suites, records check, browser files that meet it. For BATCH-308 once it is read ACCEPT.
+COPY-LEFT-1 on packet/COPY-LEFT-1 at 1f23956be56e1714fcae7f33004e5ec713ccc458, on packet/BATCH-307 at 955b5576ec. BUILT: a button copies only what is left, by a total worked out at the press; a stage and a button in one change; totals go live over records. No migration. Read once (REVISE, one must, cured); READ-COPY-LEFT-1-2 reads that difference. Not to be joined before it says ACCEPT. Meant for BATCH-308.
 Files: customization/src (document-generation-draft, render, apply/lifecycle), canonical-model/src (document-generation, shortfall-total), domain/src/starters/trade-steps, postgres-provider/src (docgen-copied-lines, docgen-capability-executor, derived-value-admission, customization-service, module-runtime-interpreter: readFigureOf).
