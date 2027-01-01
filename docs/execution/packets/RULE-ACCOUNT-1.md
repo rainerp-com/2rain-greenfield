@@ -45,7 +45,7 @@ Branch `duet/RULE-ACCOUNT-1`, with batch 307 (955b5576e8) merged. Critical: mone
 - No browser by hand, and no live database was looked at.
 
 ## Found, and left
-- **The split without this button, as it is on main:** bill 40.00, add 2010, switch 2000 off, pay: booked 1000 C, 2010 D. 2000 keeps 40.00 for good. Nobody is told when they switch an account off that still holds papers.
+- **The split without this button, as it is on main:** bill 40.00, add 2010, switch 2000 off, pay: booked 1000 C, 2010 D. 2000 keeps 40.00 for good. The form of "Put account" has no word about it when one account that still holds papers is switched off (read, not pressed).
 - The review tells what stood when it was read. A bill booked on the other account between reading and yes is not told, unless the act refuses; the yes is bound to the names, not to amounts.
 - An account that keeps an amount with no open paper (after such a split) makes naming a third, empty account refused, and nothing can settle it. Closed, not wrong; it needs a way out.
 - A till said for all currencies before the company has a second one: a payment in the second is refused (nothing booked wrongly) until an account is named for it. The page that sets up a currency does not say so.
