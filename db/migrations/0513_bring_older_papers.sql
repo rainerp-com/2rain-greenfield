@@ -13,7 +13,7 @@
 --   platform.open_item_adopt_count   has PostgreSQL count its two ledger tables (ANALYZE), for whoever has a living yes. It
 --                                    gives no right over a table and changes no row.
 -- For no login: open_item_adopt_whys (0506's check, but every reason and not the first), open_item_older (the papers that are
--- in no books, and whether something is open in their group), open_item_older_any (whether there is one), open_item_typed (the typed
+-- in no books, and whether something is open in their group), open_item_typed (the typed
 -- balances), ledger_wrote_here (whose a counter row is). ledger_start_stands (0454) is made anew with one question more.
 
 -- ---- An entry written inside a savepoint is this transaction's own ------------------------------------------------------
@@ -90,35 +90,6 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM jsonb_array_elements(listed) l LEFT JOIN facts f ON (f.entity, f.record) = (l->>'entity', (l->>'record')::uuid); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_older(uuid, uuid) FROM PUBLIC;
 
--- Whether one of them waits, for whoever goes by there being none ("Start the books", at each look). One that waits has
--- something open itself, or leads to one that has; so the first that has is the answer, and no use and no group is read.
-CREATE FUNCTION north_star_internal.open_item_older_any(released uuid, of_company uuid) RETURNS boolean
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  storage jsonb; one text; item jsonb; header jsonb; kinds text[]; there boolean; BEGIN
-  SELECT array_agg(DISTINCT d.entity_id) INTO kinds FROM platform.open_item_post_dispositions d
-    WHERE (d.tenant_id, d.environment_id, d.company_id, d.reason_code, d.not_posted) = (t, e, of_company, 'openItem.issue', 'booksNotStarted')
-      AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id) =
-        (t, e, d.entity_id, d.record_id) AND v.reason_code IN ('openItem.void', 'openItem.carryIn'));
-  IF kinds IS NULL THEN RETURN false; END IF;
-  storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
-  FOREACH one IN ARRAY kinds LOOP
-    item := NULL; header := NULL;
-    SELECT k.item INTO item FROM north_star_internal.open_item_issue_kinds(released) k WHERE k.entity = one;
-    SELECT h INTO header FROM jsonb_array_elements(storage->'entities') h WHERE h->>'entityId' = one AND h ? 'legalEntity';
-    -- Of a kind this design no longer issues nothing is known, so it is never said that nothing is open.
-    IF item IS NULL OR header IS NULL THEN RETURN true; END IF;
-    EXECUTE format('SELECT EXISTS (SELECT FROM platform.open_item_post_dispositions d LEFT JOIN north_star_module.%1$I h'
-        ' ON (h.tenant_id, h.environment_id, h.record_id) = (d.tenant_id, d.environment_id, d.record_id) AND h.archived_at IS NULL'
-        ' WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.reason_code, d.not_posted) = ($1, $2, $3, $4, ''openItem.issue'', ''booksNotStarted'')'
-        ' AND (h.record_id IS NULL OR h.%2$I::numeric <> 0) AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v'
-        ' WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id) = ($1, $2, $4, d.record_id) AND v.reason_code IN (''openItem.void'', ''openItem.carryIn'')))',
-        header->>'physicalTableName', (SELECT c->>'physicalName' FROM jsonb_array_elements(header->'columns') c WHERE c->>'canonicalFieldId' = item->>'balanceFieldId'))
-      INTO there USING t, e, of_company, one;
-    IF there THEN RETURN true; END IF; END LOOP;
-  RETURN false; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.open_item_older_any(uuid, uuid) FROM PUBLIC;
-
 -- "Papers issued before the books began" named papers that never enter, and a set that waits for none would have waited for good.
 -- `asked`: this alone is asked, so that whether the books have begun does not read every paper. `any`: whether a paper waits, in one
 -- row, `any` or `none`; no row at all is no answer, for who may not ask.
@@ -130,7 +101,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF north_star_internal.ledger_may(ledger_start_stands.company, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books') IS NOT TRUE
     THEN RETURN; END IF;
   IF asked = 'any' THEN
-    RETURN QUERY SELECT CASE WHEN north_star_internal.open_item_older_any(p.release_id, ledger_start_stands.company) THEN 'any' ELSE 'none' END,
+    RETURN QUERY SELECT CASE WHEN EXISTS (SELECT FROM north_star_internal.open_item_older(p.release_id, ledger_start_stands.company) o WHERE o.waits) THEN 'any' ELSE 'none' END,
       NULL::date, NULL::text, NULL::uuid FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (t, e);
     RETURN; END IF;
   IF asked IS NULL OR asked = 'begun' THEN RETURN QUERY SELECT 'begun', c.books_start, NULL::text, NULL::uuid FROM platform.ledger_companies c
