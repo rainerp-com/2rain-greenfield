@@ -737,7 +737,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
   const costs = costsAndWhatTellsThem(def);
   const labels = fieldLabels(def);
   // RING-1: a box that a program of the company has to have is asked too.
-  const neededBoxes = neededByCode(def);
+  const neededBoxes = neededByCode(def, 'create');
   for (const form of forms) {
     const no = (subject: string, rule: string) => ({
       subject,
@@ -1030,7 +1030,7 @@ export function bindOutsideForms(def: unknown): readonly BoundOutsideForm[] {
       new Set(outsideFormsOf(def).map(({ entityId }) => entityId)),
     ).map((one) => [one.entityId, one]),
   );
-  const neededBoxes = neededByCode(def);
+  const neededBoxes = neededByCode(def, 'create');
   return outsideFormsOf(def).map((form): BoundOutsideForm => {
     const type = types.get(form.entityId)!;
     const { asks } = judged(def, form, boxesOf);

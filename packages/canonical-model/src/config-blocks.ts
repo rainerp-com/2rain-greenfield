@@ -404,7 +404,8 @@ registerConfigBlock({
   },
   states: (design): Statement => {
     const kept = keptFields(design);
-    const needed = neededByCode(design);
+    const neededOnCreate = neededByCode(design, 'create');
+    const neededOnEdit = neededByCode(design);
     const narrowed = narrowings(design);
     const createOnly = new Set(
       rows(design, 'createOnlyFields').map((one) => String(one.fieldId)),
@@ -437,6 +438,7 @@ registerConfigBlock({
       const entityId = target(effectOf(op).entity);
       if (!entities.has(entityId)) continue;
       const making = kind === 'createRecordEffect';
+      const needed = making ? neededOnCreate : neededOnEdit;
       const editing = kind === 'updateRecordEffect';
       const machine = machineOf(design, entityId);
       const hidden = omitted(design, entityId);

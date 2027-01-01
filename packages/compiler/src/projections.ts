@@ -2665,7 +2665,8 @@ function operationCatalogPayload(
   const ownLines = ownLineRoles(original);
   // RING-1: the boxes that a program in a ring has to have, marked in the one
   // contract that forms, files, programs and the assistant read.
-  const neededBy = neededByCode(original);
+  const neededOnCreate = neededByCode(original, 'create');
+  const neededOnEdit = neededByCode(original);
   const alone = releasedAloneActs(original);
   return {
     kind: 'operationCatalogPayload',
@@ -2863,7 +2864,10 @@ function operationCatalogPayload(
                         headerDependents:
                           lineTotals.headerDependents?.get(entityId),
                         protectedIds: openItems.protectedFields.get(entityId),
-                        neededBy,
+                        neededBy:
+                          operation.effect.kind === 'createRecordEffect'
+                            ? neededOnCreate
+                            : neededOnEdit,
                       }
                     : {},
                   args?.fieldIds,

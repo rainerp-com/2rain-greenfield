@@ -1709,7 +1709,9 @@ export class Walk {
       !values
     )
       return met('stated');
-    return may.every((one) => (values ? values.includes(one) : one !== ''))
+    return may.every((one) =>
+      values ? values.includes(one) : one.trim() !== '',
+    )
       ? met('stated')
       : notKnown(
           `${name} is given by a program, which may also answer ${values ? 'something else' : 'nothing'}.`,

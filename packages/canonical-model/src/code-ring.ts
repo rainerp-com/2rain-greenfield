@@ -142,6 +142,18 @@ type RingedBlock = Pick<
 
 const sorted = (ids: Iterable<string>) => [...new Set(ids)].sort();
 
+/** A refusal is never a value to store, even when the reason is empty. */
+export function reasonIsAnswer(
+  { answers, reasonPort }: CodeRing,
+  uses: readonly Pick<NonNullable<RingedBlock['uses']>[number], 'sets'>[],
+): boolean {
+  return (
+    reasonPort !== undefined &&
+    (Object.hasOwn(answers, reasonPort) ||
+      uses.some(({ sets }) => sets.some(({ port }) => port === reasonPort)))
+  );
+}
+
 /** What a program reads, and what of it it cannot do without, as its own inputs
  * say: an input that is not optional has no answer for an empty box. */
 export function readByCode(block: Pick<RingedBlock, 'inputs' | 'uses'>): {
@@ -223,14 +235,16 @@ export function codeRingProblem(
         ? `${name} states that it reads ${idle}, and does not.`
         : `${name} states that it cannot do without “${portOf(idle)}”, and its input may be empty.`;
   }
+  if (reasonIsAnswer(ring, uses))
+    return `${name} uses “${ring.reasonPort!}” for its reason. It cannot also give an answer or fill a box by it.`;
   for (const { key, type } of block.outputs) {
-    // No box takes a list, so nothing of it is ever taken.
-    if (type === 'rows' || type === 'picture') continue;
     if (key === ring.reasonPort) {
       if (type !== 'text')
         return `${name} names its reason by “${key}”, which is no text.`;
       continue;
     }
+    // No box takes a list, so nothing of it is ever taken.
+    if (type === 'rows' || type === 'picture') continue;
     const answer = ring.answers[key];
     if (!answer) return `${name} does not state what “${key}” may be.`;
     if (!fits(type, answer))
@@ -306,6 +320,11 @@ export const runsAlways = (
   !use.proposes &&
   (use.guards.length > 0 || use.sets.some(({ when }) => when === 'always'));
 
+const mayLeaveBlank = (answer: StatedAnswer): boolean =>
+  answer.kind === 'oneOf'
+    ? answer.values.some((value) => !value.trim())
+    : answer.kind === 'text' && answer.empty === true;
+
 /**
  * The boxes that a program in a ring has to have at every save, each with the
  * program's name: they are marked as needed wherever a person, a file, a
@@ -313,7 +332,10 @@ export const runsAlways = (
  * runs before it fills in (they run in the order of their IDs); and none of a
  * program without a ring: there nothing changes.
  */
-export function neededByCode(design: unknown): ReadonlyMap<string, string> {
+export function neededByCode(
+  design: unknown,
+  on: 'create' | 'edit' = 'edit',
+): ReadonlyMap<string, string> {
   const needed = new Map<string, string>();
   if (!declaresCodeRing(design)) return needed;
   const given = new Set<string>();
@@ -327,7 +349,14 @@ export function neededByCode(design: unknown): ReadonlyMap<string, string> {
         )
           needed.set(fieldId, label);
     for (const use of uses)
-      for (const { fieldId } of use.sets) given.add(fieldId);
+      for (const { fieldId, port, when } of use.sets) {
+        // A default leaves old records alone. Even an earlier calculation
+        // supplies the box only when its statement guarantees a value.
+        if (when === 'whenEmpty' && on !== 'create') continue;
+        const answer = ring?.answers[port];
+        if (answer && !mayLeaveBlank(answer)) given.add(fieldId);
+        else given.delete(fieldId);
+      }
   }
   return needed;
 }
@@ -359,23 +388,33 @@ export function codeQuarrels(design: unknown): readonly {
           .map((use) => ({ block, use, ring: block.ring! }))
       : [],
   );
-  const same = (one: StatedAnswer, other: StatedAnswer) => {
-    const only = (answer: StatedAnswer) =>
-      answer.kind === 'oneOf' && answer.values.length === 1
-        ? answer.values[0]
-        : answer.kind === 'between' && answer.least === answer.most
-          ? answer.least
-          : undefined;
-    return only(one) !== undefined && only(one) === only(other);
+  const same = (
+    one: StatedAnswer,
+    places: number,
+    other: StatedAnswer,
+    otherPlaces: number,
+  ) => {
+    if (one.kind === 'oneOf' && other.kind === 'oneOf')
+      return (
+        one.values.length === 1 &&
+        other.values.length === 1 &&
+        one.values[0] === other.values[0]
+      );
+    // Compare the stored amounts exactly, without rounding the last place.
+    return (
+      one.kind === 'between' &&
+      one.least === one.most &&
+      other.kind === 'between' &&
+      other.least === other.most &&
+      BigInt(one.least) * 10n ** BigInt(otherPlaces) ===
+        BigInt(other.least) * 10n ** BigInt(places)
+    );
   };
   return all.flatMap((one, at) =>
     one.use.sets.flatMap((set) => {
       const mine = one.ring.answers[set.port];
       if (!mine) return [];
-      const may =
-        mine.kind === 'oneOf'
-          ? mine.values.some((value) => !value.trim())
-          : mine.kind === 'text' && mine.empty === true;
+      const may = mayLeaveBlank(mine);
       return all.flatMap((other, where) => {
         if (where === at || other.use.entityId !== one.use.entityId) return [];
         const found = (kind: 'both' | 'empties') => ({
@@ -391,7 +430,7 @@ export function codeQuarrels(design: unknown): readonly {
           set.when === 'always' &&
           theirs?.when === 'always' &&
           answer &&
-          !same(mine, answer)
+          !same(mine, set.decimals ?? 0, answer, theirs.decimals ?? 0)
             ? [found('both')]
             : []),
           ...(may && other.ring.needs.includes(set.fieldId)

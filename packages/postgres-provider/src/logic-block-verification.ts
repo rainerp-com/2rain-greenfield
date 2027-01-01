@@ -24,6 +24,7 @@ import {
   type SandboxRunnerOptions,
 } from '../../customization/src/sandbox.js';
 
+import { exampleRingProblem } from './code-ring-held.js';
 import { checkAsker, compileInRoom, runExample } from './company-code-check.js';
 import { companyCodePlace } from './company-code-place.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
@@ -90,7 +91,12 @@ export async function verifyLogicBlockInSandbox(
     throw new Error('The logic block check skipped an example');
   const examples = block.examples.map((example, index) => {
     const result = response.examples[index]!;
+    const problem =
+      'values' in result.actual
+        ? exampleRingProblem(block, result.actual.values)
+        : null;
     const passed =
+      !problem &&
       'values' in result.actual &&
       logicBlockExamplePassed(block, example, result.actual.values);
     return {
@@ -98,12 +104,13 @@ export async function verifyLogicBlockInSandbox(
       passed,
       expected: example.output,
       actual:
-        'values' in result.actual
+        problem ??
+        ('values' in result.actual
           ? drawnOrPlain(block, example.input, result.actual.values)
           : {
               code: result.actual.code as never,
               message: result.actual.message,
-            },
+            }),
     };
   });
   return Object.freeze({
@@ -286,20 +293,45 @@ function neededBoxIssues(
       }[];
     }[];
   };
-  return [...neededByCode(normalized)].flatMap(([fieldId, by]) => {
+  const onCreate = neededByCode(normalized, 'create');
+  const onEdit = neededByCode(normalized);
+  return [...new Map([...onCreate, ...onEdit])].flatMap(([fieldId, by]) => {
+    const field = fieldOf(fieldId);
     const has = (rows: readonly { readonly fieldId: string }[] | undefined) =>
       rows?.some((one) => one.fieldId === fieldId) === true;
-    const given = operations.some(
-      ({ lifecycle, inputContract: input }) =>
+    const writers = operations.filter(
+      ({ lifecycle, effect }) =>
         lifecycle !== 'retired' &&
-        (has(input?.fields) ||
-          has(input?.derivedFields) ||
-          has(input?.resolvedValues) ||
-          has(input?.assignedFields) ||
-          input?.quantityEntries?.some((entry) =>
-            quantityOutputs(entry).includes(fieldId),
-          )),
+        effect.entity?.targetId === field?.entity.targetId &&
+        (effect.kind === 'createRecordEffect' ||
+          effect.kind === 'updateRecordEffect'),
     );
+    const supplies = ({
+      inputContract: input,
+      changeApproval,
+    }: LogicBlockCatalogOperation) =>
+      (has(input?.fields) &&
+        !input?.createOnlyFieldIds?.includes(fieldId) &&
+        (!changeApproval?.writer ||
+          changeApproval.writer.fieldIds.includes(fieldId))) ||
+      has(input?.derivedFields) ||
+      has(input?.resolvedValues) ||
+      has(input?.assignedFields) ||
+      input?.quantityEntries?.some((entry) =>
+        quantityOutputs(entry).includes(fieldId),
+      );
+    // A value assigned at creation stays on the record. An optional input
+    // can be blank on an older record and must still be writable on edit.
+    const fixed =
+      field?.presence === 'required' ||
+      writers.some(({ inputContract }) => has(inputContract?.assignedFields));
+    const given =
+      writers.some(supplies) &&
+      writers.every((writer) =>
+        writer.effect.kind === 'createRecordEffect'
+          ? !onCreate.has(fieldId) || supplies(writer)
+          : !onEdit.has(fieldId) || fixed || supplies(writer),
+      );
     const left = surfaces.some(
       ({ lifecycle, form, layouts }) =>
         lifecycle !== 'retired' &&
@@ -312,7 +344,7 @@ function neededBoxIssues(
     return given && !left
       ? []
       : [
-          `“${by}” needs “${fieldOf(fieldId)?.label ?? fieldId}”, and ${left ? 'a form leaves it out, or shows it only sometimes' : 'nothing fills it in'}. Show it always, or let the program work without it.`,
+          `“${by}” needs “${field?.label ?? fieldId}”, and ${left ? 'a form leaves it out, or shows it only sometimes' : 'nothing fills it in on every required save'}. Show it always, or let the program work without it.`,
         ];
   });
 }

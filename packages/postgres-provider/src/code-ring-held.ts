@@ -10,6 +10,7 @@
  */
 import {
   isStated,
+  reasonIsAnswer,
   RING_CATCHES,
   type CodeRing,
   type LogicBlockDefinition,
@@ -53,7 +54,7 @@ const CAUGHT: Readonly<Record<LogicBlockRefusalCode, RingCatch | 'busy'>> = {
 /** What came out of one run, read against what the program states. */
 export function heldToItsRing(
   block: Pick<LogicBlockDefinition, 'outputs'>,
-  use: Pick<LogicBlockUse, 'guards'>,
+  use: Pick<LogicBlockUse, 'guards' | 'sets'>,
   ring: CodeRing,
   evaluation: LogicBlockEvaluation,
 ): RingOutcome {
@@ -62,6 +63,8 @@ export function heldToItsRing(
     return at === 'busy' ? { kind: 'busy' } : { kind: 'caught', at };
   }
   const { values } = evaluation;
+  if (ring.reasonPort && reasonIsAnswer(ring, [use]))
+    return { kind: 'caught', at: 'outsideItsList', port: ring.reasonPort };
   const said = ring.reasonPort
     ? String(values[ring.reasonPort] ?? '')
     : (use.guards.find(({ port }) => values[port] !== true)?.port ?? '');
@@ -82,6 +85,27 @@ export function heldToItsRing(
       return { kind: 'caught', at: 'outsideItsList', port: key };
   }
   return { kind: 'answered', values };
+}
+
+/** A matching example must also give an answer or refusal allowed on each
+ * use. A stated refusal is a valid example even when no field is filled. */
+export function exampleRingProblem(
+  block: LogicBlockDefinition,
+  values: Readonly<Record<string, unknown>>,
+) {
+  if (!block.ring) return null;
+  for (const use of block.uses ?? []) {
+    const held = heldToItsRing(block, use, block.ring, {
+      status: 'evaluated',
+      values,
+    });
+    if (held.kind === 'caught')
+      return {
+        code: 'LOGIC_BLOCK_OUTPUT_INVALID' as const,
+        message: `“${block.label}” ${RING_CATCHES[held.at]}. Change the calculation or what it states.`,
+      };
+  }
+  return null;
 }
 
 /** Who can take a program off, and where. */

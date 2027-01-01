@@ -162,7 +162,7 @@ function statedCases(
   if (stated.kind === 'day') return allCases(leaf, any);
   if (stated.kind === 'oneOf')
     return stated.values.map((value) =>
-      value === ''
+      value.trim() === ''
         ? ({ status: 'absent' } as const)
         : filled({ kind: 'text', value }),
     );

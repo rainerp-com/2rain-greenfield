@@ -16,6 +16,7 @@ import {
   type CodeRing,
 } from '../../packages/canonical-model/src/code-ring.js';
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
+import { casesOfValues } from '../../packages/canonical-model/src/config-condition.js';
 import {
   LogicBlockDefinitionSchema,
   type LogicBlockDefinition,
@@ -37,6 +38,10 @@ import { parseCustomizationPatch } from '../../packages/customization/src/index.
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { logicBlockReviewLines } from '../../packages/customization/src/logic-block-review.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  applyLogicBlockUses,
+  logicBlocksUsedOn,
+} from '../../packages/postgres-provider/src/logic-block-binding.js';
 import { logicBlockUseIssues } from '../../packages/postgres-provider/src/logic-block-verification.js';
 import { baseAuthored } from '../helpers/change-history-fixture.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
@@ -259,6 +264,98 @@ test('the mark stands in the one contract that forms, files, programs and the as
   );
 });
 
+test('a default supplies Grade on creation, but an old blank record needs an editable Grade', async () => {
+  const first = program('a', [PLACE], GRADE, ['low']);
+  ((first.uses as Row[])[0]!.sets as Row[])[0]!.when = 'whenEmpty';
+  const second = program('b', [GRADE], WOOD, ['low']);
+  const made = async (...more: Row[]) => {
+    const { compiled } = flowRelease([
+      cask(),
+      ...more,
+      code(first),
+      code(second),
+    ]);
+    const { application } = parseCompiledApplication(compiled);
+    const payload = (await flowView(compiled)).projections.operation.payload;
+    const design = JSON.parse(
+      new TextDecoder().decode(application.normalizedDefinitionBytes),
+    ) as Row;
+    return { design, payload };
+  };
+  const { design, payload } = await made();
+  const grade = (local: string) =>
+    (payload as unknown as { operations: Row[] }).operations
+      .filter((op) => op.operationId === operation(local))
+      .flatMap((op) => (op.inputContract as { fields: Row[] }).fields)
+      .find((box) => box.fieldId === GRADE)!;
+  assert.equal(grade('cask_create').required, false);
+  assert.equal(grade('cask_update').neededBy, 'Program b');
+  assert.equal(grade('cask_update').required, true);
+  assert.deepEqual(logicBlockUseIssues(design, payload), []);
+  const save = (create: boolean, submitted: Row) =>
+    applyLogicBlockUses({
+      bound: logicBlocksUsedOn(design as never, entity('cask')),
+      create,
+      submitted,
+      prior: create ? null : { [GRADE]: null },
+      values: { [GRADE]: null, ...submitted },
+      hasColumn: () => true,
+      targetProblem: () => null,
+      evaluate: async () => ({ status: 'evaluated', values: { out: 'low' } }),
+    });
+  assert.deepEqual(await save(true, { [PLACE]: 'here' }), {
+    [GRADE]: 'low',
+    [WOOD]: 'low',
+  });
+  await assert.rejects(
+    save(false, {}),
+    /“Grade” has to be filled in, because “Program b”/u,
+  );
+  assert.deepEqual(await save(false, { [GRADE]: 'low' }), { [WOOD]: 'low' });
+  const hidden = structuredClone(design);
+  (hidden.surfaces as Row[]).find((one) =>
+    String(one.surfaceId).endsWith(':surface.custom_cask_form'),
+  )!.form = { omit: [GRADE] };
+  assert.match(
+    logicBlockUseIssues(hidden, payload)[0]!,
+    /“Program b” needs “Grade”, and a form leaves it out/u,
+  );
+  const locked = await made({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity('cask'),
+    value: { kind: 'createOnly', fieldId: GRADE },
+  });
+  assert.match(
+    logicBlockUseIssues(locked.design, locked.payload)[0]!,
+    /“Program b” needs “Grade”, and nothing fills it in/u,
+  );
+});
+
+test('a stated choice of spaces is empty to a condition and to a later calculation', () => {
+  const cases = casesOfValues(
+    [
+      compare(
+        own('cask_grade'),
+        'equal',
+        fixed({ kind: 'text', value: 'low' }),
+      ),
+    ],
+    () => ({
+      empty: false,
+      filled: { can: 'no' },
+      stated: { kind: 'oneOf', values: ['   '] },
+    }),
+  );
+  assert.deepEqual([...cases.values()], [[{ status: 'absent' }]]);
+  const first = program('a', [PLACE], GRADE, ['   ']);
+  const second = program('b', [GRADE], WOOD, ['low']);
+  assert.equal(
+    neededByCode({ logicBlocks: [first, second] }).get(GRADE),
+    'Program b',
+  );
+});
+
 test('two programs that want different things of one box are a fault', () => {
   const both = (one: string[], other: string[]) =>
     designOf([
@@ -287,6 +384,46 @@ test('two programs that want different things of one box are a fault', () => {
   );
   assert.deepEqual(faults(emptied(['low'])), []);
   assert.deepEqual(codeQuarrels(emptied(['low'])), []);
+});
+
+test('two fixed amounts agree only at their stored decimal places', () => {
+  const amount = (logicBlockId: string, value: number, decimals: number) =>
+    LogicBlockDefinitionSchema.parse(
+      program(logicBlockId, [WOOD], GRADE, null, {
+        outputs: [{ key: 'out', label: 'Out', type: 'integer' }],
+        body: `return { out: ${String(value)} };`,
+        examples: [
+          { label: 'any', input: { in0: 'oak' }, output: { out: value } },
+        ],
+        uses: [
+          {
+            entityId: entity('cask'),
+            inputs: [{ port: 'in0', fieldId: WOOD }],
+            sets: [{ port: 'out', fieldId: GRADE, when: 'always', decimals }],
+            guards: [],
+          },
+        ],
+        ring: {
+          reads: [WOOD],
+          needs: [WOOD],
+          refuses: [],
+          asksYes: false,
+          answers: { out: { kind: 'between', least: value, most: value } },
+        },
+      }),
+    );
+  const compare = (whole: number, hundredths: number) =>
+    codeQuarrels({
+      logicBlocks: [amount('a', whole, 0), amount('b', hundredths, 2)],
+    });
+  assert.deepEqual(
+    compare(100, 100).map(({ kind }) => kind),
+    ['both'],
+    'two different stored amounts were treated as the same',
+  );
+  assert.deepEqual(compare(1, 100), []);
+  assert.deepEqual(compare(-1, -100), []);
+  assert.deepEqual(compare(0, 0), []);
 });
 
 test('the answers of two programs are asked together with every check of the record', () => {

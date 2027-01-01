@@ -264,7 +264,7 @@ type Tail<All extends readonly unknown[]> = All extends readonly [
   : never;
 
 /** Nothing a person would read: blanks count as nothing, as where they save. */
-const blank = (value: unknown): boolean =>
+export const blank = (value: unknown): boolean =>
   empty(value) || (typeof value === 'string' && value.trim() === '');
 function empty(value: unknown): boolean {
   return value === undefined || value === null || value === '';

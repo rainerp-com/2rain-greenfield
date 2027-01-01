@@ -250,10 +250,14 @@ export function questionedBlock(
       ? [{ label: `Drawn ${String(at + 1)}`, input, output: first!.output }]
       : [];
   });
-  return {
+  const questions = {
     ...block,
     examples: [...block.examples.slice(0, 16 - drawn.length), ...drawn],
   };
+  // Only the proposal asks synthetic questions. Let it see what came back
+  // even where an existing statement would reject that answer.
+  delete questions.ring;
+  return questions;
 }
 
 /**

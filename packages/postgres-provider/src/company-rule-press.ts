@@ -21,6 +21,7 @@ import {
   type AskedRules,
 } from '../../runtime/src/company-rules.js';
 import {
+  blank,
   readPort,
   type LogicBlockDefinitionSlice,
   type LogicBlockFieldShape,
@@ -198,9 +199,11 @@ function readOf(rule: PressedRule, values: Values): RuleRead {
     const field = rule.fields.get(fieldId);
     const declared = rule.block.inputs.find(({ key }) => key === port);
     const value =
-      field && declared
-        ? readPort(declared, field, values[fieldId], decimals ?? 0)
-        : 'this record does not have';
+      rule.block.ring?.needs.includes(fieldId) && blank(values[fieldId])
+        ? 'needs a value'
+        : field && declared
+          ? readPort(declared, field, values[fieldId], decimals ?? 0)
+          : 'this record does not have';
     if (typeof value === 'string')
       throw new CompanyRuleStop(
         COMPANY_RULE_SENTENCES.needs(

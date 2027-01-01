@@ -13,7 +13,11 @@ import {
   type CodeRing,
 } from '../../packages/canonical-model/src/code-ring.js';
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
-import type { LogicBlockDefinition } from '../../packages/canonical-model/src/logic-block.js';
+import {
+  LogicBlockDefinitionSchema,
+  type LogicBlockDefinition,
+} from '../../packages/canonical-model/src/logic-block.js';
+import { questionedBlock } from '../../packages/customization/src/logic-block-draft.js';
 import {
   askRules,
   readRules,
@@ -28,6 +32,8 @@ import {
   evaluateApprovedLogicBlock,
   releaseLogicBlockIssues,
 } from '../../packages/postgres-provider/src/logic-block-runtime.js';
+import { checkLogicBlock } from '../../packages/postgres-provider/src/logic-block.js';
+import { verifyLogicBlockInSandbox } from '../../packages/postgres-provider/src/logic-block-verification.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import {
   cleaningRule,
@@ -200,8 +206,132 @@ test('2. no, for a reason it never stated', () =>
     'reasonNotStated',
   ));
 
+test('accepting its own example still requires a stated answer at draft and release', async () => {
+  const onlySmall: CodeRing = {
+    ...RING,
+    answers: { grade: { kind: 'oneOf', values: ['small'] } },
+  };
+  const withExample = (litres: number, grade: string, why: string) =>
+    code(
+      grading(GOOD, {
+        ring: onlySmall,
+        examples: [
+          { label: 'one cask', input: { litres }, output: { grade, why } },
+        ],
+      }),
+    ).block as unknown as LogicBlockDefinition;
+  const wrong = withExample(80, 'large', '');
+  const draft = await verifyLogicBlockInSandbox(wrong);
+  assert.equal(draft.status, 'failed');
+  assert.match(
+    JSON.stringify(draft.examples[0]!.actual),
+    /gave an answer that it does not state/u,
+  );
+  assert.match(
+    (await releaseLogicBlockIssues({ logicBlocks: [wrong] }))[0]!,
+    /gave an answer that it does not state/u,
+  );
+  const validNo = withExample(0, '', 'empty');
+  assert.equal((await checkLogicBlock(validNo)).status, 'passed');
+  assert.deepEqual(
+    await releaseLogicBlockIssues({ logicBlocks: [validNo] }),
+    [],
+  );
+  const questions = questionedBlock(wrong);
+  assert.equal(questions.ring, undefined);
+  assert.equal(wrong.ring, onlySmall);
+  const tried = await checkLogicBlock(questions);
+  assert.ok(tried.status !== 'refused');
+  assert.deepEqual(tried.examples[0]?.actual, {
+    values: { grade: 'large', why: '' },
+  });
+});
+
+test('a stated refusal at the first use must also hold at the second', async () => {
+  const other = field('drum_litres');
+  const guard = { port: 'full', message: 'Fill it.' };
+  const block = (both: boolean) =>
+    LogicBlockDefinitionSchema.parse(
+      code(
+        grading("return { grade:'', full:false };", {
+          outputs: [
+            { key: 'grade', label: 'Grade', type: 'text' },
+            { key: 'full', label: 'Full', type: 'boolean' },
+          ],
+          examples: [
+            {
+              label: 'empty',
+              input: { litres: 0 },
+              output: { grade: '', full: false },
+            },
+          ],
+          ring: {
+            reads: [LITRES, other].sort(),
+            needs: [LITRES, other].sort(),
+            answers: { ...RING.answers, full: { kind: 'yesNo' } },
+            refuses: [{ ...RING.refuses[0]!, reason: 'full' }],
+            asksYes: false,
+          },
+          uses: ['cask', 'drum'].map((id) => ({
+            entityId: entity(id),
+            inputs: [{ port: 'litres', fieldId: field(`${id}_litres`) }],
+            sets: [
+              { port: 'grade', fieldId: field(`${id}_grade`), when: 'always' },
+            ],
+            guards: both || id === 'cask' ? [guard] : [],
+          })),
+        }),
+      ).block,
+    );
+  assert.deepEqual(
+    await releaseLogicBlockIssues({ logicBlocks: [block(true)] }),
+    [],
+  );
+  assert.match(
+    (await releaseLogicBlockIssues({ logicBlocks: [block(false)] }))[0]!,
+    /gave an answer that it does not state/u,
+  );
+});
+
 test('3. an answer outside its list', () =>
   caught(casks("return { grade: 'enormous', why: '' };"), 'outsideItsList'));
+
+test('a refusal output can neither promise a value nor clear a grade', async () => {
+  const declares: CodeRing = {
+    ...RING,
+    answers: { ...RING.answers, why: { kind: 'oneOf', values: ['large'] } },
+  };
+  for (const [ring, writes] of [
+    [RING, true],
+    [declares, false],
+    [declares, true],
+  ] as const) {
+    const design = casks(GOOD, ring);
+    (design.fields as Row[]).find(
+      ({ fieldId }) => fieldId === GRADE,
+    )!.presence = 'optional';
+    const block = (design.logicBlocks as LogicBlockDefinition[])[0]!;
+    if (writes) block.uses![0]!.sets[0]!.port = 'why';
+    assert.match(codeRingProblem(block, ring)!, /uses “why” for its reason/u);
+    // A release that slipped past admission must stop before the write too.
+    await assert.rejects(
+      save(
+        design,
+        { [LITRES]: '10', [GRADE]: 'large' },
+        {
+          create: false,
+          submitted: { [LITRES]: '10' },
+          prior: { [GRADE]: 'large' },
+        },
+      ),
+      (error: unknown) =>
+        error instanceof LogicBlockUseRefusal &&
+        error.code === 'MODULE_LOGIC_RING_REFUSED' &&
+        error.message.includes(RING_CATCHES.outsideItsList),
+      'the refusal output was accepted as a value on an edit',
+    );
+  }
+});
 
 test('4. it empties a must: also where it states that it may', async () => {
   await caught(casks("return { grade: '', why: '' };"), 'outsideItsList');
@@ -525,6 +655,49 @@ test('a test is no proof: examples, inputs at the bounds, and what only the ring
   const one = await wrongAt(loops('input.litres === 4711'));
   assert.deepEqual([one.byExample, one.byDrawing], [false, false]);
   await caught(one.design, 'tookTooLong', {}, { [LITRES]: '4711' });
+});
+
+test('a required text of an action refuses blank spaces before asking for a step', () => {
+  const block = cleaningRule({
+    block: {
+      inputs: [{ key: 'wood', label: 'Wood', type: 'text' }],
+      body: 'return { service: true, charge: false };',
+      examples: [
+        {
+          label: 'oak',
+          input: { wood: 'oak' },
+          output: { service: true, charge: false },
+        },
+      ],
+      ring: {
+        reads: [GRADE],
+        needs: [GRADE],
+        asksYes: true,
+        refuses: [],
+        answers: { service: { kind: 'yesNo' }, charge: { kind: 'yesNo' } },
+      },
+    },
+    use: { inputs: [{ port: 'wood', fieldId: GRADE }] },
+  }).block as unknown as LogicBlockDefinition;
+  const rule = {
+    block,
+    use: block.uses![0]!,
+    fields: new Map([
+      [
+        GRADE,
+        {
+          fieldId: GRADE,
+          label: 'Grade',
+          entity: { targetId: HIRE },
+          fieldType: { kind: 'textFieldType' },
+        },
+      ],
+    ]),
+  };
+  const read = (grade: string) =>
+    readRules([rule], { revision: 1, values: { [GRADE]: grade } });
+  assert.throws(() => read('   '), /needs a value\. Nothing was done/u);
+  assert.deepEqual(read('oak').reads[0]!.read.readable, { wood: 'oak' });
 });
 
 test('a rule of an action: what fails is gone on without today, and a yes that can never be done is found', async () => {

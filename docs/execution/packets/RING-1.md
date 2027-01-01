@@ -33,7 +33,17 @@ Branch `packet/RING-1`, from `packet/CHECK-JOIN-1` at 154b806074, with `packet/B
 | `proposeWorkflowStates` | whoever may draft a change; it makes a draft, which waits for a yes like any other |
 | `removeCompanyRule` on a calculation | as before for a rule or a query: a draft, then a yes |
 
-## Gates (sandbox; no run on GitHub)
+## Corrections after the first read at 957a025265
+
+- A refusal reason has one purpose. A calculation cannot also promise a value for it or put it in a field. The host checks this again on a save.
+- Two fixed amounts are compared after applying their decimal places. The integer 100 stores 1.00 when two digits follow the point. With no digits after the point it stores 100.
+- A default can supply a new record. Someone editing an older blank record must be able to fill in anything a later calculation needs. The check refuses a form that hides the field or a rule that leaves the field editable only at creation.
+- An example has to give an answer or refusal the program states on every use. This applies to drafts and to the stored program when the release is checked. Questions used to suggest a statement are separate.
+- Spaces alone leave a required text field empty on an action as on a save.
+
+No database change, new right or opening. The tests use invented records. The two controls in `RING-1.expected-red.json` directly exercise the save and the comparison of fixed amounts.
+
+## Earlier checks through 957a025265
 - **On the commit `CODE FINAL RING-1` itself:** `pnpm build` and both type checks: green. It was pushed after they were.
 - **PostgreSQL**, on 69dbc7e6d and the same product files since: `code-ring` 12, `code-ring-customize` 7, seven files `logic-block-*` 14, `company-rule-engine`, `company-query-own`, `workflow-company-query` 5, `setup-check` 5, `outside-form` 4, `workflow-proposals` 12: all pass.
 - **Unit and integration:** the 122 files that name what is touched, and the 12 others of the check: all pass but two. `fab-gaps-3-s1` has one red: two files of CHECK-JOIN-1 write a text that looks like a capability (on the board for CHECK-JOIN-2, not cured here). `change-kind-descriptors` does not load alone, on the base neither; its suite was not run.
@@ -44,7 +54,6 @@ Branch `packet/RING-1`, from `packet/CHECK-JOIN-1` at 154b806074, with `packet/B
 ## For the reader to look at
 - `logic-block-authority.test.ts` has `code-ring-held.ts` in its list. It is handed values and runs nothing; the test holds what it imports to two files.
 - Two pins of `company-rule-pins.json` (the assistant's schema and words) are new on purpose. Two tests have the new sentence for taking off something that is not there.
-- No expected-red control: no money, stock, right, company separation or migration is touched.
 
 ## Limits
 - A box that a program needs only to fill an empty one is refused in words, and not marked. An action's own form does not mark it either, for the record may have it already; the refusal names it.
