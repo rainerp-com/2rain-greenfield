@@ -830,7 +830,7 @@ registerConfigBlock({
     staffRoles: 'roleKey applicationPermissions choices=takeStock',
   },
   quiet: {
-    'how it is kept': { operations: 'lineStock(bindingVersion)' },
+    'how it is kept': { operations: 'lineStock(bindingVersion=lineStock/v1)' },
     'said again by the slip that it puts back': {
       operations: 'documentPosting(issueOperation)',
     },

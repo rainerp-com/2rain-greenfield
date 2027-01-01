@@ -24,6 +24,7 @@ import {
   type,
 } from '../helpers/config-made-up.js';
 import {
+  ALL_SET_UP,
   benchJob,
   errand,
   lends,
@@ -31,7 +32,6 @@ import {
   roleOf,
   rowsDesign,
   windowRound,
-  withRows,
 } from '../helpers/config-rows.js';
 
 const OUTING = entity('outing');
@@ -48,8 +48,13 @@ const wayOf = (report: ConfigReport, act: string) =>
     .find((way) => way.some((one) => one.act.actId === act))!
     .map((one) => one.act.label);
 
-test('while nobody states what is lent it is “not known”, and so is a button that looks there', () => {
-  const { types, findings } = checkConfig(lent);
+test('while one act of a role is stated by nobody its row is “not known”, and so is a button that looks there', () => {
+  const design = structuredClone(lent);
+  const start = (design.operations as Row[]).find(
+    ({ operationId }) => operationId === does('start'),
+  )!;
+  (start.booking as Row).operation = 'noShow';
+  const { types, findings } = checkConfig(design, ALL_SET_UP);
   assert.equal(types.get(OUTING), 'notKnown');
   assert.ok(
     findings.some(
@@ -61,19 +66,18 @@ test('while nobody states what is lent it is “not known”, and so is a button
   );
 });
 
-test('two rows, walked together: nothing is found, and the ways go through both', () =>
-  withRows(() => {
-    const report = checkConfig(lent);
-    assert.equal(report.types.get(OUTING), 'holds');
-    assert.deepEqual(wayOf(report, does('return')), [
-      ...['New Outing', 'Agree', 'Hold Sled', 'Confirm Sled'],
-      ...['Hand over Sled', 'Return Sled'],
-    ]);
-    // Lent already while it is planned: then it is agreed later, or never.
-    const early = checkConfig(outing(['Planned', 'Agreed']));
-    assert.equal(early.types.get(OUTING), 'holds');
-    assert.ok(!wayOf(early, does('return')).includes('Agree'));
-  }));
+test('two rows, walked together: nothing is found, and the ways go through both', () => {
+  const report = checkConfig(lent, ALL_SET_UP);
+  assert.equal(report.types.get(OUTING), 'holds');
+  assert.deepEqual(wayOf(report, does('return')), [
+    ...['New Outing', 'Agree', 'Hold Sled', 'Confirm Sled'],
+    ...['Hand over Sled', 'Return Sled'],
+  ]);
+  // Lent already while it is planned: then it is agreed later, or never.
+  const early = checkConfig(outing(['Planned', 'Agreed']), ALL_SET_UP);
+  assert.equal(early.types.get(OUTING), 'holds');
+  assert.ok(!wayOf(early, does('return')).includes('Agree'));
+});
 
 /** The same design, and one more statement about its acts. */
 const beside = (
@@ -92,17 +96,19 @@ const beside = (
     }),
   });
   try {
-    return checkConfig(design);
+    return checkConfig(design, ALL_SET_UP);
   } finally {
     dropConfigBlock('changed');
   }
 };
 let known: readonly Act[] = [];
-const withActs = (work: () => void) =>
-  withRows(() => {
-    known = checkConfig(lent).can.map(({ act }) => ({ ...act, needs: [] }));
-    work();
-  });
+const withActs = (work: () => void) => {
+  known = checkConfig(lent, ALL_SET_UP).can.map(({ act }) => ({
+    ...act,
+    needs: [],
+  }));
+  work();
+};
 
 test('red: what is lent can come back only in a stage that is gone by then; it is told with the way', () =>
   withActs(() => {
@@ -120,7 +126,7 @@ test('red: what is lent can come back only in a stage that is gone by then; it i
     assert.deepEqual([question, subject], ['when', does('return')]);
     assert.match(
       story,
-      /There the sled is handed over\. “Return Sled” is there only while it is “?Planned”?, and it never gets there any more: the sled is handed over for ever\./u,
+      /There the Sled is handed over\. “Return Sled” is there only while it is “?Planned”?, and it never gets there any more: the Sled is handed over for ever\./u,
     );
   }));
 
@@ -133,7 +139,7 @@ test('red: a stage of the second row that nothing leads to, and one with no way 
     );
     assert.deepEqual(
       wrong(gone).filter(([question]) => question === 'whole')[0]?.[2],
-      'Nothing ever brings the sled of Outing to “handed over”.',
+      'Nothing ever brings the Sled of Outing to “handed over”.',
     );
     const stays = beside(({ actId }) =>
       actId === does('return')
@@ -144,25 +150,24 @@ test('red: a stage of the second row that nothing leads to, and one with no way 
       wrong(stays).some(
         ([question, , story]) =>
           question === 'whole' &&
-          /Once the sled of Outing is “handed over”, no action leads on/u.test(
+          /Once the Sled of Outing is “handed over”, no action leads on/u.test(
             story,
           ),
       ),
     );
   }));
 
-test('red: a button that is there only where its act cannot begin', () =>
-  withRows(() => {
-    const design = structuredClone(lent);
-    for (const { composition } of design.surfaces as Row[])
-      for (const button of ((composition as Row | undefined)?.actions ??
-        []) as Row[])
-        if (button.label === 'Return Sled')
-          (button.conditions as Row[])[0]!.compare = 'hold';
-    const report = checkConfig(design);
-    assert.equal(report.types.get(OUTING), 'doesNotHold');
-    assert.ok(wrong(report).some(([, subject]) => subject === does('return')));
-  }));
+test('red: a button that is there only where its act cannot begin', () => {
+  const design = structuredClone(lent);
+  for (const { composition } of design.surfaces as Row[])
+    for (const button of ((composition as Row | undefined)?.actions ??
+      []) as Row[])
+      if (button.label === 'Return Sled')
+        (button.conditions as Row[])[0]!.compare = 'hold';
+  const report = checkConfig(design, ALL_SET_UP);
+  assert.equal(report.types.get(OUTING), 'doesNotHold');
+  assert.ok(wrong(report).some(([, subject]) => subject === does('return')));
+});
 
 test('a row that an act names and nobody states is “not known”', () =>
   withActs(() => {
@@ -177,22 +182,16 @@ test('a row that an act names and nobody states is “not known”', () =>
     );
   }));
 
-test('the button of a clock looks at “my” clock: a row too, on the record and on its lines', async () => {
-  const design = errand();
-  const types = ['errand', 'errand_lines'].map((one) => entity(one));
-  const before = checkConfig(design);
-  assert.ok(types.every((one) => before.types.get(one) === 'notKnown'));
-  await withRows(() => {
-    const report = checkConfig(design);
-    for (const one of types) {
-      assert.equal(report.types.get(one), 'holds');
-      assert.ok(
-        report.ways
-          .get(one)!
-          .some((way) => way.at(-1)!.act.label === 'Clock out'),
-      );
-    }
-  });
+test('the button of a clock looks at “my” clock: a row too, on the record and on its lines', () => {
+  const report = checkConfig(errand(), ALL_SET_UP);
+  for (const one of ['errand', 'errand_lines'].map((name) => entity(name))) {
+    assert.equal(report.types.get(one), 'holds');
+    assert.ok(
+      report.ways
+        .get(one)!
+        .some((way) => way.at(-1)!.act.label === 'Clock out'),
+    );
+  }
 });
 
 test('a box on the lines that a check of every save keeps filled is no fault; without the check it is one', () => {
@@ -230,7 +229,7 @@ test('a button that is there only while a box is filled in asks nobody for it', 
       }),
     });
     try {
-      const { findings, hints } = checkConfig(design);
+      const { findings, hints } = checkConfig(design, ALL_SET_UP);
       return [...findings, ...hints].filter(
         (one) => one.subject === WRITE && /may stay empty/u.test(one.story),
       ).length;
@@ -242,27 +241,27 @@ test('a button that is there only while a box is filled in asks nobody for it', 
   assert.equal(told(benchJob()), 0);
 });
 
-test('the bound: three things lent at once beside the stages are followed, a fourth is “not known” by the check', () =>
-  withRows(() => {
-    const lending = (...things: readonly string[]) =>
-      checkConfig(
-        rowsDesign([
-          ...things.map((one) => type(one)),
-          type('Outing'),
-          stages(
-            'outing',
-            ['Planned', 'Agreed', 'Agree'],
-            ['Agreed', 'Over', 'End'],
-          ),
-          ...things.map((one) => lends('outing', one.toLowerCase())),
-        ]),
-      );
-    assert.equal(lending('Sled', 'Tent', 'Boat').types.get(OUTING), 'holds');
-    const four = lending('Sled', 'Tent', 'Boat', 'Lamp');
-    assert.equal(four.types.get(OUTING), 'notKnown');
-    assert.ok(
-      four.findings.some(({ story }) =>
-        /more ways than are followed/u.test(story),
-      ),
+test('the bound: three things lent at once beside the stages are followed, a fourth is “not known” by the check', () => {
+  const lending = (...things: readonly string[]) =>
+    checkConfig(
+      rowsDesign([
+        ...things.map((one) => type(one)),
+        type('Outing'),
+        stages(
+          'outing',
+          ['Planned', 'Agreed', 'Agree'],
+          ['Agreed', 'Over', 'End'],
+        ),
+        ...things.map((one) => lends('outing', one.toLowerCase())),
+      ]),
+      ALL_SET_UP,
     );
-  }));
+  assert.equal(lending('Sled', 'Tent', 'Boat').types.get(OUTING), 'holds');
+  const four = lending('Sled', 'Tent', 'Boat', 'Lamp');
+  assert.equal(four.types.get(OUTING), 'notKnown');
+  assert.ok(
+    four.findings.some(({ story }) =>
+      /more ways than are followed/u.test(story),
+    ),
+  );
+});

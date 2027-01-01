@@ -478,20 +478,5 @@ registerConfigBlock({
         lines(entity))`,
     },
   },
-  open: Object.fromEntries([
-    // In a company whose stock is outside its books it never goes: it takes in
-    // what waits for the supplier's credit, and nothing waits there.
-    ...['effect=takeBack', 'sendBackOperation'].map((key) => [
-      `operations.documentPosting.${key}`,
-      'engine: goods that come in again wait for a credit, only where the stock is in the books',
-    ]),
-    ...[
-      ...['effect=issue', 'effect=return', 'issueOperation'],
-      ...['lines.place', 'roles.originalIssue'],
-    ].map((key) => [
-      `operations.documentPosting.${key}`,
-      'engine: goods that go out, or come back',
-    ]),
-  ]),
   states: (): Statement => ({}),
 });

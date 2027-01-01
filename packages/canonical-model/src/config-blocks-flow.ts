@@ -1542,8 +1542,8 @@ registerConfigBlock({
       trigger:recordCreated(recordTypeId)
       trigger:recordTransitioned(recordTypeId toStateId fromStateId)
       trigger:conditionOnRecord(recordTypeId)
-      trigger:scheduledOnField(recordTypeId fieldId fieldContract(logicalType)
-        offset(unit amount))`,
+      trigger:scheduledOnField(recordTypeId fieldId fieldContract(logicalType=date|dateTime)
+        offset(unit=civilDays|hours|minutes amount))`,
     relations: 'sourceEntity@ref targetEntity@ref required lifecycle',
     operations: 'operationId label lifecycle permission@ref readBack@ref',
     queries: 'queryId permission@ref sourceEntity@ref lifecycle',
@@ -1553,7 +1553,8 @@ registerConfigBlock({
     'it only starts it less often: it is looked at as if it always did': {
       workflows: `trigger:conditionOnRecord(condition@condition triggerVersion=v1
           rearm=once|eachTimeTurnsTrue)
-        trigger:scheduledOnField(fieldContract(zoneSource) triggerVersion=v1
+        trigger:scheduledOnField(fieldContract(
+          zoneSource=companyBusinessCalendar|perRecordIana) triggerVersion=v1
           offset(direction=before|at|after))`,
     },
   },

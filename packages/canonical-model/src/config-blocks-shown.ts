@@ -287,6 +287,13 @@ asksNothing(
   'entry surface view zero',
   shows(['declareMenuCount'], ['declareMenuCount']),
 );
+// ARRANGE-MENU-1: a page without a link there is opened from elsewhere, as before.
+asksNothing(
+  'ownMenu',
+  'where each page stands in the menu, and under which name',
+  'top groups(groupId label icon entries) noLink',
+  shows(['declareMenu'], ['declareMenu']),
+);
 asksNothing(
   'companyLook',
   'colours',

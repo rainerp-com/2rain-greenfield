@@ -8,7 +8,12 @@
  * that say something which is not so any more.
  */
 import { codeReach, type CodeReach } from './config-code-reach.js';
-import { reachFrom, type Snapshot } from './config-guards.js';
+import {
+  reachFrom,
+  SIGNED_CODES,
+  SIGNED_GUARDS,
+  type Snapshot,
+} from './config-guards.js';
 import { LEDGER } from './config-ledger-guards.js';
 
 const { guards: GUARDS, nobody: NOBODY } = LEDGER;
@@ -121,6 +126,7 @@ export function reachedFrom(
 
 /** What stands as a trigger on a table that these acts write, beside `GUARDS`. */
 export const STOCK_GUARDS: Words = {
+  ...SIGNED_GUARDS,
   ...all(
     'refuses a person: each of its codes is stated, not known, or explained below',
     `stock_cost_movement_guard stock_cost_outcome_guard stock_return_within_issue
@@ -138,6 +144,7 @@ export const STOCK_GUARDS: Words = {
 
 /** Refusals that nobody meets who presses one of these acts, whichever it is. */
 const NEVER: Words = {
+  ...SIGNED_CODES,
   ...all(
     'whoever presses it may open all that it names, which is asked in the rights of the act; and what it names is filled in, where that is stated',
     'INVENTORY_DOCUMENT_UNAVAILABLE',

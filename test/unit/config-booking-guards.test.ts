@@ -25,7 +25,6 @@ import {
 import { readerDesign } from '../helpers/config-booking-reader.js';
 import {
   bookingDesign,
-  conditionless,
   datedWatch,
   errands,
   ratedShifts,
@@ -256,7 +255,7 @@ test('each setting that the list calls not known is so in the check, by its own 
     act: string,
     more: Row,
   ) => {
-    const copy = structuredClone(conditionless(design));
+    const copy = structuredClone(design);
     for (const op of copy.operations as Row[])
       if (op.operationId === operation(act)) {
         if (key in op) Object.assign(op[key] as Row, more);

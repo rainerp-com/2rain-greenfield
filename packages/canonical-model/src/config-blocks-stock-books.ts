@@ -11,7 +11,11 @@
  * its entry waits, and so do the goods for whoever takes them.
  */
 import type { ActContract, ActValue } from './act-behavior.js';
-import { keptTo } from './config-blocks-bills.js';
+import {
+  aboveNothing,
+  keptTo,
+  notBelowNothing,
+} from './config-blocks-bills.js';
 import {
   costsOf,
   STOCK_CHOICE,
@@ -142,6 +146,8 @@ interface Asked {
   /** Absent: all that the books refuse stands under one code. */
   readonly refusal?: string;
   readonly of?: 'effectiveAt' | 'currency' | 'quantity' | 'unitCost';
+  /** What it takes of that box of each line, held against the checks there. */
+  readonly passes?: (box: string) => unknown;
 }
 const IN = 'where the stock is in the books,';
 const ANEW = 'Discard it, and write it anew today.';
@@ -193,11 +199,13 @@ const ASKED: Readonly<Record<string, readonly Asked[]>> = {
       says: 'how much comes in on a line has to be above nothing',
       cure: 'Type how much came in, or take the line off.',
       ...{ refusal: 'INVENTORY_POSTING_INPUT_INVALID', of: 'quantity' },
+      passes: aboveNothing,
     },
     {
       says: 'what one costs may not be below nothing',
       cure: 'Type a cost of nothing or more.',
       ...{ refusal: 'INVENTORY_POSTING_INPUT_INVALID', of: 'unitCost' },
+      passes: notBelowNothing,
     },
     {
       says: `${IN} it has to be in their currency`,
@@ -295,9 +303,15 @@ export function inBooks(
             ? [(posting.lines as Json | undefined)?.quantity]
             : []),
         ].filter((one): one is string => typeof one === 'string');
-  const need = (refusal: string, says: string, cure: string, want: Want) =>
+  const need = (
+    refusal: string,
+    says: string,
+    cure: string,
+    want: Want,
+    where: Where = OWN,
+  ) =>
     ({
-      ...{ block: BLOCK, says, cure, where: OWN, want, refusal },
+      ...{ block: BLOCK, says, cure, where, want, refusal },
       otherwise: 'refuse',
     }) satisfies Need;
   return {
@@ -322,11 +336,20 @@ export function inBooks(
             ]
           : []),
         ...(ASKED[effect] ?? []).flatMap(
-          ({ says, cure, refusal = REFUSED, of }) =>
+          ({ says, cure, refusal = REFUSED, of, passes }) =>
             // An arrival without a box for a cost says none.
             of === 'unitCost' && !boxOf(of).length
               ? []
-              : need(refusal, says, cure, keptTo(design, boxOf(of), LIMIT)),
+              : need(
+                  ...([refusal, says, cure] as const),
+                  keptTo(design, boxOf(of), LIMIT, passes),
+                  passes
+                    ? {
+                        ...{ at: 'here', none: 'meets' },
+                        relationId: String((posting.lines as Json).relation),
+                      }
+                    : OWN,
+                ),
         ),
       ],
       inside: {

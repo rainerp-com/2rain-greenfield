@@ -15,7 +15,6 @@ import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js'
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import {
   bookingDesign,
-  conditionless,
   errands,
   ratedShifts,
   shifts,
@@ -303,7 +302,7 @@ at(
   () => bookingDesign(shifts()),
   async ({ design, make, press, mine, link, somebody, note, edit }) => {
     const worker = await link();
-    const { types, ways } = checkConfig(conditionless(design), {
+    const { types, ways } = checkConfig(design, {
       companies: [{ name: 'north', setUp: [CALENDAR.id, LINKED_WORKER.id] }],
     });
     const own = ways.get(entity('shift')) ?? [];

@@ -285,16 +285,6 @@ export const linedRound = (): readonly Change[] => [
       },
     }),
 ];
-/** For the check alone: when a button of a page is there is stated by nobody
- * yet, so a copy without that says what else is not known. */
-export function conditionless(design: Row): Row {
-  const copy = structuredClone(design);
-  for (const { composition } of copy.surfaces as Row[])
-    for (const action of ((composition as Row | undefined)?.actions ??
-      []) as Row[])
-      (action as { conditions: unknown[] }).conditions = [];
-  return copy;
-}
 /** A voyage with stages, that books a beacon only while it is agreed; a beacon
  * of its own harbour, not while it is down, inside its hours, not on its days
  * off. */

@@ -17,6 +17,8 @@ import {
 } from './config-blocks.js';
 import {
   CLOCK_ROW,
+  MINE_BY,
+  STANDS_BY,
   registerConfigBlock,
   type Act,
   type Gives,
@@ -215,7 +217,8 @@ registerConfigBlock({
     surfaces: `dataSource@ref surfaceRole=form|list|record
       lifecycle=active|retired composition(actions(
         conditions(value:record(field) value:selected(field)
-          value:booking(slotId field) value:timeClock(field)
+          value:booking(slotId field=${STANDS_BY.join('|')})
+          value:timeClock(field=${MINE_BY.join('|')})
           operator=equals|notEquals compare)
         inputs(label eligibility(queryId))
         steps(operation@ref each)))`,
@@ -254,6 +257,27 @@ registerConfigBlock({
       ['literal', 'input', 'step', 'generated', 'viewer'].map((source) => [
         `${ACTIONS}.conditions.value:${source}`,
         'a button that is there for some people alone',
+      ]),
+    ),
+    ...Object.fromEntries(
+      [
+        ...['bookingId', 'revision', 'resource', 'start', 'end', 'holdUntil'],
+        ...['recordedBookingId', 'recordedRevision', 'evidenceId'],
+        ...['evidenceRevision', 'pausedBookingId', 'pausedRevision'],
+        ...['lastPauseRevision', 'stopId', 'stopRevision', 'collectedId'],
+        ...['collectedRevision', 'momentRevision'],
+      ].map((field) => [
+        `${ACTIONS}.conditions.value:booking.field=${field}`,
+        'a button that looks at which booking stands there, or at its hours',
+      ]),
+    ),
+    ...Object.fromEntries(
+      [
+        ...['myName', 'myOpenElsewhere', 'myOpenElsewhereStale'],
+        'myBreakSince',
+      ].map((field) => [
+        `${ACTIONS}.conditions.value:timeClock.field=${field}`,
+        'a button that looks at whose clock it is, at one elsewhere, or a break',
       ]),
     ),
   },

@@ -19,7 +19,6 @@ import {
   beaconVoyage,
   bookingDesign,
   books,
-  conditionless,
   datedWatch,
   fullWatch,
   lampWatch,
@@ -158,7 +157,7 @@ test('Hold: a thing that begins where it is not booked is “not known”', () =
 
 const NAMES = ['confirm', 'cancel', 'change_interval', 'start', 'return'];
 test('A booking of a record without stages is followed to its end', () => {
-  const { types, ways } = checkConfig(conditionless(lamp), ALL);
+  const { types, ways } = checkConfig(lamp, ALL);
   assert.equal(types.get(entity('watch')), 'holds');
   assert.equal(types.get(entity('lamp')), 'holds');
   const [first] = ways.get(entity('watch'))!;
@@ -171,44 +170,36 @@ test('One that nobody hands over ends with its hours, and dates without a button
   const design = bookingDesign(
     lampWatch({ fulfilment: 'scheduled' }).slice(0, 3),
   );
-  const { types, findings } = checkConfig(conditionless(design), ALL);
+  const { types, findings } = checkConfig(design, ALL);
   assert.equal(types.get(entity('watch')), 'holds');
   assert.ok(!findings.some(({ subject }) => /watch/u.test(subject)));
 });
-test('A booking of a record with stages is “not known”, in one sentence for the type', () => {
-  const all = NAMES.flatMap((does) =>
-    told(beacon, operation(`voyage_beacon_${does}`)),
-  );
-  assert.deepEqual(
-    all.map(([answer, , story]) => [answer, story]),
-    [
-      [
-        'notKnown',
-        '“Confirm Beacon”: this check cannot yet follow a Voyage that has stages and a booking. Try it once yourself.',
-      ],
-    ],
-  );
-  assert.equal(
-    checkConfig(conditionless(beacon), ALL).types.get(entity('voyage')),
-    'notKnown',
-  );
+test('A booking of a record with stages is followed in both rows, to the end of each', () => {
+  for (const does of NAMES)
+    assert.deepEqual(told(beacon, operation(`voyage_beacon_${does}`)), []);
+  const { types, ways } = checkConfig(beacon, ALL);
+  assert.equal(types.get(entity('voyage')), 'holds');
+  const back = ways
+    .get(entity('voyage'))!
+    .map((way) => way.map(({ act }) => act.label))
+    .find((way) => way.includes('Return Beacon'));
+  // Held only while it is agreed: that stage comes first.
+  assert.deepEqual(back!.slice(0, 3), ['New Voyage', 'Agree', 'Hold Beacon']);
 });
-test('Two things for one record are “not known” too', () => {
+test('Two things for one record are two rows, and both are followed', () => {
   const design = bookingDesign([
     ...lampWatch(),
     type('Whistle'),
     books('watch', 'whistle'),
   ]);
-  const { types, findings } = checkConfig(conditionless(design), ALL);
-  assert.equal(types.get(entity('watch')), 'notKnown');
-  assert.deepEqual(
-    findings
-      .map(({ story }) => story)
-      .filter((story) => story.includes('cannot yet follow')),
-    [
-      '“Confirm Lamp”: this check cannot yet follow a Watch that has more than one booking. Try it once yourself.',
-    ],
-  );
+  const { types, ways } = checkConfig(design, ALL);
+  assert.equal(types.get(entity('watch')), 'holds');
+  const all = ways
+    .get(entity('watch'))!
+    .flat()
+    .map(({ act }) => act.label);
+  for (const one of ['Return Lamp', 'Return Whistle'])
+    assert.ok(all.includes(one), one);
 });
 test('Confirm, a planted fault: the button does not say which booking', () => {
   for (const does of [
@@ -274,7 +265,9 @@ test('What is still booked keeps the record from being called off, and from its 
   for (const one of ['voyage', 'beacon'])
     assert.match(
       waits(beacon, operation(`${one}_archive`)),
-      /nothing may be booked for it/u,
+      one === 'voyage'
+        ? /nothing may be booked for it/u
+        : /nobody may have it booked/u,
     );
 });
 test('Change dates: that the dates of the record follow is “not known” by its own name', () => {
@@ -292,7 +285,7 @@ const RECORDED = [
   ...(['charge_go_on', 'collected', 'correct_moment', 'correct'] as const),
 ];
 test('What is recorded of one that is out is followed, each act on a way', () => {
-  const { types, ways } = checkConfig(conditionless(full), ALL);
+  const { types, ways } = checkConfig(full, ALL);
   assert.equal(types.get(entity('watch')), 'holds');
   const done = new Set(
     ways
@@ -353,7 +346,7 @@ test('What is not stated is “not known” by its own name', () => {
       )!;
       Object.assign(swap.booking as Row, { [key]: value });
     }, full);
-    const { types, findings } = checkConfig(conditionless(design), ALL);
+    const { types, findings } = checkConfig(design, ALL);
     assert.equal(types.get(entity('watch')), 'notKnown', key);
     assert.ok(
       findings.some(({ subject }) =>
@@ -417,7 +410,7 @@ const heard = (design: Row, act: string) => {
     .join('\n');
 };
 const verdict = (design: Row, type: string) =>
-  checkConfig(conditionless(design), COMPANY).types.get(entity(type));
+  checkConfig(design, COMPANY).types.get(entity(type));
 
 test('B1: a record that ends by an ordinary action gives back what is out first, on its lines too', () => {
   const ending = readerDesign('ending');
@@ -430,14 +423,15 @@ test('B1: a record that ends by an ordinary action gives back what is out first,
   assert.doesNotMatch(heard(rental, 'rental_action_agree'), /out for it/u);
   assert.match(
     heard(ending, 'party_action_end'),
-    /no Tent may still be out for it or for one of its lines/u,
+    /no Tent may still be out for one of its Tents/u,
   );
   for (const does of ['finish', 'call_off'])
-    assert.match(
-      heard(ending, `repair_action_${does}`),
-      /nobody may still be clocked in on it or on one of its lines/u,
-      does,
-    );
+    for (const on of ['it', 'one of its'])
+      assert.match(
+        heard(ending, `repair_action_${does}`),
+        new RegExp(`nobody may still be clocked in on ${on}`, 'u'),
+        does,
+      );
   // One that always leads on never ends; and one whose action waits for the
   // clocks by a rule of its own says so once, by that rule.
   for (const does of ['hang_up', 'rinse_again'])
@@ -534,5 +528,5 @@ test('How long a hold lasts is told as it was set', () => {
 });
 test('A clock at a stage that nothing leads to is a fault; its twin is none', () => {
   assert.equal(verdict(readerDesign('nowhere'), 'repair'), 'doesNotHold');
-  assert.equal(verdict(readerDesign('onTheStand'), 'repair'), 'notKnown');
+  assert.equal(verdict(readerDesign('onTheStand'), 'repair'), 'holds');
 });

@@ -485,6 +485,19 @@ export interface Stages {
 /** The row that a clock on a record states beside its stages, for whoever looks
  * at the page: what a condition reads of “my” clock it finds there. */
 export const CLOCK_ROW = 'timeClock';
+/** What a condition of a button can ask of such a row: of a booking, by the names
+ * that a page gives it, and of “my” clock. Whoever states a row says all of these
+ * for each of its stages. */
+export const STANDS_BY = [
+  ...(['state', 'recorded', 'pauseState', 'lastPauseId'] as const),
+  ...(['stopState', 'collectedState', 'momentId'] as const),
+  ...(['stopEntry', 'collectedEntry'] as const),
+] as const;
+export const MINE_BY = [
+  'myOpenEntryId',
+  'myOpenRevision',
+  'myOpenSince',
+] as const;
 /** It brings its record on, in its stages or in a row beside them: no edit. */
 export const isMove = ({ to, beside }: Pick<Act, 'to' | 'beside'>): boolean =>
   to !== undefined || beside !== undefined;

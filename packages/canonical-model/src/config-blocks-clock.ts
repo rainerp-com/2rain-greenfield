@@ -12,20 +12,18 @@
 import { clockStageOwners } from './clock-stages.js';
 import {
   act,
-  bookings,
   boxesOf,
   labelOf,
   live,
-  machineOf,
   movesOf,
-  notFollowed,
-  sayerOf,
   withLines,
   type OnAct,
   type StatedBooking,
 } from './config-blocks-booking.js';
 import {
   CALENDAR,
+  CLOCK_ROW,
+  MINE_BY,
   OWN,
   registerConfigBlock,
   type Act,
@@ -70,6 +68,7 @@ const ASKED = {
   late: 'why somebody is late',
   over: 'why it took longer than was planned',
   approve: 'that hours are approved, and stay as they are from then on',
+  wasApproved: 'hours that were approved before, which stay as they are',
 } as const;
 /** Why this act is not stated; null: it is, and nothing is left out. */
 function gapOf(design: unknown, clock: Json): string | null {
@@ -89,17 +88,21 @@ function gapOf(design: unknown, clock: Json): string | null {
     ) ?? null
   );
 }
-/** Whether a clock runs on the record is followed as its stage where the record
- * has none of its own and books nothing. */
+/** Whether a clock runs on the record is a row beside its stages (`CLOCK_ROW`),
+ * where every clock on it is stated: that of whoever looks at the page. */
 const followed = (design: unknown, entityId: string): boolean =>
-  !machineOf(design, entityId) &&
-  !bookings(design).some(({ booking }) => booking.ownerEntity === entityId) &&
   clocks(design)
     .filter(({ clock }) => clock.entityId === entityId)
     .every(({ clock }) => gapOf(design, clock) === null);
 type Stage = 'none' | 'runs';
-const stageId = (blockId: unknown, stage: Stage) =>
-  `${String(blockId)} ${stage}`;
+const stageId = (entityId: unknown, stage: Stage) =>
+  `${String(entityId)} ${CLOCK_ROW} ${stage}`;
+/** What a condition finds of “my” clock (`timeClockValue`,
+ * `apps/web/src/surface-composition.ts`). */
+const reads = (stage: Stage) =>
+  Object.fromEntries(
+    MINE_BY.map((name) => [name, stage === 'runs' ? 'its entry' : null]),
+  );
 
 const ARGUMENTS: Readonly<Record<Stated, Readonly<Record<string, string>>>> = {
   clockIn: {},
@@ -389,15 +392,27 @@ function insideOf(op: Json, clock: Json): Inside {
 function whereOf(design: unknown, clock: Json) {
   const does = clock.operation as Stated;
   const entityId = String(clock.entityId);
-  const at = (stage: Stage) => stageId(clock.blockId, stage);
-  if (followed(design, entityId) && ['clockIn', 'clockOut'].includes(does))
-    return does === 'clockIn'
-      ? // Another person can clock in beside the first.
-        { from: [at('none'), at('runs')], to: at('runs') }
-      : { from: [at('runs')], to: at('none') };
-  if (does !== 'clockIn') return {};
-  const own = stagesOf(design, clock).find((one) => one.entityId === entityId);
-  return own ? { from: own.stateIds } : {};
+  const at = (stage: Stage) => stageId(entityId, stage);
+  const own =
+    does === 'clockIn'
+      ? stagesOf(design, clock).find((one) => one.entityId === entityId)
+      : undefined;
+  return {
+    ...(own ? { from: own.stateIds } : {}),
+    ...(followed(design, entityId) && ['clockIn', 'clockOut'].includes(does)
+      ? {
+          beside: [
+            does === 'clockIn'
+              ? // Another person can clock in beside the first.
+                {
+                  ...{ row: CLOCK_ROW, to: at('runs') },
+                  from: [at('none'), at('runs')],
+                }
+              : { row: CLOCK_ROW, from: [at('runs')], to: at('none') },
+          ],
+        }
+      : {}),
+  };
 }
 export function statedClockAct(
   design: unknown,
@@ -419,13 +434,6 @@ export function statedClockAct(
     keeps: (refusal, says, cure, ...values) =>
       ask(refusal, says, { kind: 'limit', values }, cure),
   });
-  // Said once for a type: by its booking, where it has one that can say it.
-  const beside =
-    does === 'clockOut' && sayerOf(design, entityId) === undefined
-      ? notFollowed(design, entityId)
-      : undefined;
-  if (beside)
-    ask('timeClock.notYourEntry', beside.says, beside.want, beside.cure);
   const { buttons, shows, fills } = boxesOf(design, operationId);
   if (!buttons.length)
     ask(
@@ -460,10 +468,14 @@ function keptClocked(design: unknown): readonly OnAct[] {
   const merged = mergedSteps(design);
   return live(design, 'stateMachines').flatMap((machine) => {
     const entityId = target(machine.entity);
-    const near = withLines(design, entityId);
-    const here = outs.filter(({ clock }) =>
-      near.includes(String(clock.entityId)),
-    );
+    const here = withLines(design, entityId)
+      .map((one) => ({
+        ...one,
+        by: outs
+          .filter(({ clock }) => clock.entityId === one.entityId)
+          .map(({ op }) => String(op.operationId)),
+      }))
+      .filter(({ by }) => by.length);
     if (!here.length) return [];
     return movesOf(design, entityId).flatMap(({ move, acts, ends }) => {
       if (!ends && move.meaning !== 'cancels') return [];
@@ -482,23 +494,30 @@ function keptClocked(design: unknown): readonly OnAct[] {
           .flatMap((one) => rows(one, 'transitions'))
           .find((one) => one.transitionId === move.transitionId),
       );
-      const by = here.map(({ op }) => String(op.operationId));
-      // STEPS-1: an action may stop the clock of whoever presses it by itself.
-      const own = steps.some(
-        (step) =>
-          step.operationKind === 'action' &&
-          !step.relationId &&
-          by.includes(step.operationId),
-      );
-      const lines = here.some(({ clock }) => clock.entityId !== entityId);
-      const need: Need = {
-        ...{ block: 'clock', where: OWN, otherwise: 'refuse' },
-        says: `nobody${own ? ' else' : ''} may still be clocked in on it${lines ? ' or on one of its lines' : ''}`,
-        want: { kind: 'settled', by },
-        cure: 'Let whoever is clocked in press Clock out first.',
-        refusal: 'MODULE_RECORD_STILL_HAS',
-      };
-      return acts.map((actId) => ({ actId, need }));
+      return here.flatMap(({ entityId: of, where, by }) => {
+        // STEPS-1: an action may stop the clock of whoever presses it by itself.
+        const own = steps.some(
+          (step) =>
+            step.operationKind === 'action' &&
+            !step.relationId &&
+            by.includes(step.operationId),
+        );
+        const need: Need = {
+          ...{ block: 'clock', where, otherwise: 'refuse' },
+          says: `nobody${own ? ' else' : ''} may still be clocked in on ${of === entityId ? 'it' : `one of its ${labelOf(design, of)}`}`,
+          // Whose clock else may run is no row of anybody who looks at it.
+          want:
+            own || !followed(design, of)
+              ? { kind: 'settled', by }
+              : {
+                  ...{ kind: 'stage', row: CLOCK_ROW },
+                  stateIds: [stageId(of, 'none')],
+                },
+          cure: 'Let whoever is clocked in press Clock out first.',
+          refusal: 'MODULE_RECORD_STILL_HAS',
+        };
+        return acts.map((actId) => ({ actId, need }));
+      });
     });
   });
 }
@@ -576,18 +595,26 @@ registerConfigBlock({
           ...{ id: act(String(op.operationId), argument), label, entityId },
           is: 'inAct',
         });
-      if (clock.operation !== 'clockIn' || !followed(design, entityId))
+      if (
+        clock.operation !== 'clockIn' ||
+        !followed(design, entityId) ||
+        stages.some((one) => one.entityId === entityId)
+      )
         continue;
-      const states = [
-        { stateId: stageId(clock.blockId, 'none'), label: 'without a clock' },
-        { stateId: stageId(clock.blockId, 'runs'), label: 'clocked in' },
-      ];
       stages.push({
-        ...{ entityId, initial: states[0]!.stateId },
-        states: [{ ...states[0]!, end: true }, states[1]!],
+        ...{ row: CLOCK_ROW, label: 'the clock', entityId },
+        initial: stageId(entityId, 'none'),
+        states: [
+          {
+            ...{ stateId: stageId(entityId, 'none'), label: 'not running' },
+            ...{ end: true, reads: reads('none') },
+          },
+          {
+            ...{ stateId: stageId(entityId, 'runs'), label: 'running' },
+            reads: reads('runs'),
+          },
+        ],
       });
-      for (const { stateId, label } of states)
-        values.push({ id: stateId, label, entityId, is: 'inAct' });
     }
     return {
       ...{ values, stages, needs: keptClocked(design) },

@@ -5,11 +5,18 @@
  * known”. What stands in TypeScript alone is listed by hand (`BY_HAND`), and a
  * new one there is red as well.
  */
-import { all, type List, type Look } from './config-guards.js';
+import {
+  all,
+  SIGNED_CODES,
+  SIGNED_GUARDS,
+  type List,
+  type Look,
+} from './config-guards.js';
 
 /** Every function that stands as a trigger on a table these acts write. One that
  * is not here is new: open it, state what it refuses, and then add it. */
 const GUARDS = {
+  ...SIGNED_GUARDS,
   ...all(
     'refuses a person: each of its codes is stated, not known, or explained below',
     `booking_guard_plan booking_guard_fixed_unit booking_check_eligibility
@@ -41,6 +48,7 @@ const GUARDS = {
 
 /** Refusals that nobody meets who presses a button on a page, in any act. */
 const NOBODY = {
+  ...SIGNED_CODES,
   ...all(
     'what was read is not so any more, or two press at once: the page reads it again',
     `booking.staleRelease booking.stalePolicy booking.staleOwnerRevision booking.tryAgain
@@ -406,6 +414,16 @@ export const BY_HAND: Readonly<
        booking.invalidCorrection booking.invalidInterval booking.invalidQuantity
        booking.invalidSwap booking.startHandedOver booking.unresolvedBoundary
        booking.datesReviewRequired`,
+    ),
+    // ASKED-SHORT-1 (batch 307): a refusal of the database that also leaves a word
+    // for whoever buys more of them. It refuses nothing that was not refused.
+    ...all(
+      STATED,
+      'booking.noLongerAvailable booking.capacityTaken booking.resourceBlocked',
+    ),
+    ...all(
+      '“not known” by its setting (`operations.booking.kind=class`, `.operation=recordOutage`)',
+      'booking.classCapacityTaken booking.unitOutage',
     ),
     ...all(
       'the page asks again; or two press at once',

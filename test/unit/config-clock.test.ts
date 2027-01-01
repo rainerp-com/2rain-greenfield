@@ -18,7 +18,6 @@ import {
   bookingDesign,
   books,
   clocksOn,
-  conditionless,
   errands,
   ratedShifts,
   shifts,
@@ -54,7 +53,7 @@ const lacking = (operationId: string, argument: string, from = shift): Row => {
 };
 
 test('A clock on a record without stages is followed, and time that is put right', () => {
-  const { types, ways } = checkConfig(conditionless(shift), ALL);
+  const { types, ways } = checkConfig(shift, ALL);
   for (const one of [IN, OUT, RIGHT]) assert.deepEqual(told(shift, one), []);
   assert.equal(types.get(entity('shift')), 'holds');
   assert.ok(
@@ -130,30 +129,25 @@ test('A clock on lines goes only while a record of theirs can stand where it may
       });
   assert.equal(told(design, lines)[0]?.[0], 'doesNotHold');
 });
-test('Whether a clock runs is “not known” beside stages, and beside a booking', () => {
-  const [only, ...more] = told(
-    bookingDesign(errands()),
-    operation('errand_clock_out'),
-  );
-  assert.deepEqual([only?.[0], more.length], ['notKnown', 0]);
-  assert.match(
-    only?.[2] ?? '',
-    /cannot yet follow a Errand that has stages and a clock\. Try it once yourself\./u,
-  );
+test('Whether a clock runs is followed beside stages, and beside a booking', () => {
   const both = bookingDesign([
     ...[type('Lamp'), type('Watch'), books('watch', 'lamp'), clocksOn('watch')],
   ]);
-  const { types, findings } = checkConfig(conditionless(both), ALL);
-  assert.equal(types.get(entity('watch')), 'notKnown');
-  // Once for the type, and not by its clock as well.
-  assert.deepEqual(
-    findings
-      .filter(({ subject }) => subject.includes('custom_watch'))
-      .map(({ story }) => story),
-    [
-      '“Confirm Lamp”: this check cannot yet follow a Watch that has a booking and a clock. Try it once yourself.',
-    ],
-  );
+  for (const [design, one] of [
+    [bookingDesign(errands()), 'errand'],
+    [both, 'watch'],
+  ] as const) {
+    const { types, ways } = checkConfig(design, ALL);
+    assert.equal(types.get(entity(one)), 'holds', one);
+    assert.ok(
+      ways
+        .get(entity(one))!
+        .some((way) =>
+          way.some(({ act }) => act.actId === operation(`${one}_clock_out`)),
+        ),
+      one,
+    );
+  }
 });
 test('A clock that asks something, or a day that starts with a job, is “not known” by its name', () => {
   for (const [key, value] of [
@@ -166,7 +160,7 @@ test('A clock that asks something, or a day that starts with a job, is “not kn
     for (const op of design.operations as Row[])
       if (op.operationId === IN)
         Object.assign(op.timeClock as Row, { [key]: value });
-    const { findings, types } = checkConfig(conditionless(design), ALL);
+    const { findings, types } = checkConfig(design, ALL);
     assert.equal(types.get(entity('shift')), 'notKnown', key);
     assert.ok(
       findings.some(({ subject }) =>

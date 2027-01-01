@@ -384,25 +384,23 @@ test('goods that come in: only the check of a line is not followed; stock in the
   const [only, ...more] = told(goods, stock(STOCK_OUTSIDE), RECEIVE);
   // What is left is of the line's own check, which an ordinary block states.
   assert.deepEqual([only?.answer, more.length], ['notKnown', 0]);
-  // Which of the two is said first is chance: that check, or what it does to a limit.
+  // Its limit is held against that check, and what the two leave is not known.
+  assert.match(only!.story, /What the save of that record lets in/u);
+  // Nobody said whether the stock is in the books: what it needs there is open.
+  const unsaid = told(goods, stock(undefined), RECEIVE);
+  assert.ok(unsaid.length > 0);
+  assert.ok(unsaid.every(({ answer }) => answer === 'notKnown'));
   assert.match(
-    only!.story,
-    /compares two stored values|has a say in “Arrived”/u,
+    unsaid.map(({ story }) => story).join('\n'),
+    /stock of the company in its books/u,
   );
-  // SAY-2 states it for the books: it has to be switched on there.
-  for (const said of [undefined, 'yes']) {
-    const findings = told(goods, stock(said), RECEIVE);
-    const open = findings.filter(({ answer }) => answer === 'notKnown');
-    assert.deepEqual(
-      findings.flatMap(({ answer, of }) => (answer === 'notKnown' ? [] : [of])),
-      [stockActOn(RECEIVE)],
-    );
-    if (said === undefined)
-      assert.match(
-        open.map(({ story }) => story).join('\n'),
-        /stock of the company in its books/u,
-      );
-  }
+  // It is there, and this act was never switched on for it (SAY-2).
+  assert.deepEqual(
+    told(goods, stock('yes'), RECEIVE).flatMap(({ answer, of }) =>
+      answer === 'notKnown' ? [] : [of],
+    ),
+    [stockActOn(RECEIVE)],
+  );
 });
 
 test('goods that come in, planted faults: no box for a value, nobody may, no calendar', () => {

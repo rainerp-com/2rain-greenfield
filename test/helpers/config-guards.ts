@@ -197,3 +197,22 @@ export function gapsOf(
       out.push(`${account}, switched off since: ${code} is not stated`);
   return out;
 }
+
+/** STANDING-YES-1 (batch 305): what an owner signed for beforehand is done by a
+ * robot with nobody there. These guards ask only while such work runs
+ * (`north_star.standing_work` is `ask:…`), or of an answer that the robot gave
+ * (`is_standing_robot`): whoever presses a button on a page meets none of them. */
+const SIGNED =
+  'only of work that is done alone by a yes an owner signed for beforehand; nobody presses it';
+export const SIGNED_GUARDS = all(
+  SIGNED,
+  'standing_ask_guard standing_yes_kept',
+);
+export const SIGNED_CODES = all(
+  SIGNED,
+  `standing.afterTheCount standing.otherRequest standing.otherStep
+   standing.otherRecord standing.otherField standingYes.notCounted
+   standingYes.otherFigure standingYes.otherWords standingYes.notMeasured
+   standingYes.noFigure standingYes.otherCurrency standingYes.noField
+   standingYes.belowZero`,
+);

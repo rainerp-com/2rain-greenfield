@@ -19,6 +19,7 @@ import {
   keptTo,
   notBelowNothing,
 } from './config-blocks-bills.js';
+import { statedCredit } from './config-blocks-back.js';
 import { STOCK_CHOICE } from './config-blocks-goods.js';
 import {
   CALENDAR,
@@ -165,7 +166,9 @@ const gapOf = (design: unknown, item: Json): string | null => {
     live(design, 'documentGenerations').some(
       (one) =>
         (one.target as Json).documentEntityId === item.entityId &&
-        billGap(design, one) !== null,
+        billGap(design, one) !== null &&
+        // The credit for what came back stands there (`config-blocks-back.ts`).
+        statedCredit(design, one) === null,
     )
   )
     return 'a button of an engine writes its lines';

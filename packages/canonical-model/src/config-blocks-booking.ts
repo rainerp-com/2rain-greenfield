@@ -8,12 +8,12 @@
  *
  * What is stated was pressed on PostgreSQL (`config-booking.proof.ts`).
  *
- * A booking has stages of its own, beside those of the record that booked. The
- * contract knows one row of stages a record. So where that record has none and
- * books one thing, the stages of its booking are its stages, and it is followed
- * press by press; everywhere else whether one stands there is “not known”.
+ * A booking has stages of its own, beside those of the record that booked: one
+ * row for each role (`Stages.row`), which the walk follows press by press
+ * together with the stages of the record and with every other row.
  */
 import { keptTo } from './config-blocks-bills.js';
+import type { STANDS_BY } from './config-contract.js';
 import {
   OWN,
   registerConfigBlock,
@@ -118,8 +118,11 @@ type Stage = (typeof STAGES)[number];
 const stageId = (slotId: unknown, stage: Stage) => `${String(slotId)} ${stage}`;
 /** One of these acts can always follow, or the work may end there. */
 const ENDS: readonly Stage[] = ['none', 'back', 'off'];
+/** It is with whoever booked it, and it still keeps the record from its end. */
+const OUT: readonly Stage[] = ['out', 'down', 'stopped', 'collected'];
+const STANDING: readonly Stage[] = ['held', 'confirmed', ...OUT];
 const SAID: Readonly<Record<Stage, string>> = {
-  none: 'without one booked',
+  none: 'not booked',
   held: 'held',
   confirmed: 'confirmed',
   out: 'handed over',
@@ -129,6 +132,50 @@ const SAID: Readonly<Record<Stage, string>> = {
   back: 'back',
   off: 'cancelled',
 };
+/** What a page finds of a booking in each of its stages, by the names that the
+ * condition of a button asks for (`bookingValue`, `apps/web/src/booking-task.ts`;
+ * `pauseValue`, `booking-pauses.ts`). A page sees only one that still stands: of
+ * one that is back or called off it finds no `state`. What is left of an earlier
+ * booking of the same role while the next one is held (`recorded`, `lastPauseId`)
+ * is told as of the first: no act goes from there by it. */
+const ENTRY_THERE = 'its entry';
+const NOTHING = {
+  ...{ state: null, recorded: null, pauseState: null, lastPauseId: null },
+  ...{ stopState: null, collectedState: null, momentId: null },
+  ...{ stopEntry: null, collectedEntry: null },
+};
+const IS_OUT = {
+  ...NOTHING,
+  ...{ state: 'inUse', recorded: 'out', pauseState: 'none' },
+  ...{ stopState: 'none', collectedState: 'out' },
+};
+const READS: Readonly<
+  Record<Stage, Readonly<Record<(typeof STANDS_BY)[number], string | null>>>
+> = {
+  ...{ none: NOTHING, off: NOTHING, out: IS_OUT },
+  held: { ...NOTHING, state: 'hold' },
+  confirmed: { ...NOTHING, state: 'confirmed' },
+  down: { ...IS_OUT, pauseState: 'open', lastPauseId: ENTRY_THERE },
+  stopped: {
+    ...IS_OUT,
+    ...{ stopState: 'stopped', momentId: ENTRY_THERE, stopEntry: 'stands' },
+  },
+  collected: {
+    ...{ ...IS_OUT, collectedState: 'collected', momentId: ENTRY_THERE },
+    collectedEntry: 'stands',
+  },
+  back: {
+    ...{ ...NOTHING, recorded: 'returned', pauseState: 'returned' },
+    ...{ stopState: 'returned', collectedState: 'returned' },
+    ...{ stopEntry: 'missing', collectedEntry: 'missing' },
+  },
+};
+/** Whether every act on this role is stated: then its row is followed, and one
+ * with an act that is not is “not known” by that act. */
+const followed = (design: unknown, slotId: unknown): boolean =>
+  bookings(design)
+    .filter(({ booking }) => booking.slotId === slotId)
+    .every(({ booking }) => gapOf(booking) === null);
 /** The roles of a type that books. */
 const slotsOf = (design: unknown, ownerEntity: unknown) => [
   ...new Set(
@@ -137,54 +184,6 @@ const slotsOf = (design: unknown, ownerEntity: unknown) => [
       .map(({ booking }) => String(booking.slotId)),
   ),
 ];
-/** Whether the walk can follow the booking as the stages of this type. */
-const followed = (design: unknown, { ownerEntity, slotId }: Json): boolean =>
-  !machineOf(design, String(ownerEntity)) &&
-  slotsOf(design, ownerEntity).length === 1 &&
-  // A clock on the same record would be a second row of stages.
-  !live(design, 'operations').some(
-    ({ timeClock }) =>
-      (timeClock as Json | undefined)?.entityId === ownerEntity,
-  ) &&
-  bookings(design)
-    .filter(({ booking }) => booking.slotId === slotId)
-    .every(({ booking }) => gapOf(booking) === null);
-/** SAY-BOOK-CURE: a record with stages of its own and a booking, or with two
- * bookings, or with a booking and a clock, has more rows of stages than are
- * followed. That is said once, by one act of the type, and not by each. */
-export function notFollowed(design: unknown, entityId: string) {
-  const machine = machineOf(design, entityId);
-  const slots = slotsOf(design, entityId).length;
-  const clock = live(design, 'operations').some(
-    ({ timeClock }) => (timeClock as Json | undefined)?.entityId === entityId,
-  );
-  const has = [
-    ...(machine ? ['stages'] : []),
-    ...(slots ? [slots > 1 ? 'more than one booking' : 'a booking'] : []),
-    ...(clock ? ['a clock'] : []),
-  ];
-  return has.length < 2 && slots < 2
-    ? undefined
-    : ({
-        says: `this check cannot yet follow a ${labelOf(design, entityId)} that has ${has.length < 2 ? has.join('') : `${has.slice(0, -1).join(', ')} and ${has.at(-1)!}`}`,
-        want: { kind: 'open', why: 'Try it once yourself.' },
-        cure: 'Go through it once from the beginning to the end, before anybody works with it.',
-      } satisfies { says: string; want: Want; cure: string });
-}
-/** The one act that says so: the first after Hold that a button presses. */
-export const sayerOf = (
-  design: unknown,
-  entityId: string,
-): string | undefined => {
-  const one = bookings(design).find(
-    ({ op, booking }) =>
-      booking.ownerEntity === entityId &&
-      booking.operation !== 'hold' &&
-      gapOf(booking) === null &&
-      buttonsOf(design, String(op.operationId)).length > 0,
-  );
-  return one && String(one.op.operationId);
-};
 /** From which of them an act goes, and to which. */
 const MOVES: Readonly<
   Record<Stated, { readonly from: readonly Stage[]; readonly to?: Stage }>
@@ -1164,20 +1163,26 @@ function stagesOf(design: unknown, op: Json, booking: Json) {
     .filter((one) => (!named.size || named.has(one)) && into.get(one) !== true);
 }
 
-/** Where an act begins and ends: in the stages of the booking, or of the record. */
+/** Where an act begins and ends: in the row of its role, and in which stages of
+ * the record. */
 function whereOf(design: unknown, op: Json, booking: Json) {
   const does = doesOf(booking) as Stated;
   const { from, to } = MOVES[does];
   const at = (stage: Stage) => stageId(booking.slotId, stage);
   const used = usedStages(design, booking.slotId);
   return {
-    stages: followed(design, booking)
+    beside: followed(design, booking.slotId)
       ? {
-          from: from.filter((one) => used.includes(one)).map(at),
-          ...(to ? { to: at(to) } : {}),
+          beside: [
+            {
+              row: String(booking.slotId),
+              from: from.filter((one) => used.includes(one)).map(at),
+              ...(to ? { to: at(to) } : {}),
+            },
+          ],
           ...(does === 'cancel' ? { cancels: true as const } : {}),
         }
-      : undefined,
+      : {},
     // Cancel, hand-over and return go wherever the record stands.
     allowed: LIMITED.has(does) ? stagesOf(design, op, booking) : undefined,
   };
@@ -1217,7 +1222,7 @@ export function statedBookingAct(
     keeps: (refusal, says, cure, ...values) =>
       ask(refusal, says, { kind: 'limit', values }, cure),
   });
-  const { stages, allowed } = whereOf(design, op, booking);
+  const { beside, allowed } = whereOf(design, op, booking);
   if (allowed && !allowed.length)
     ask(
       'booking.ownerStateNotAllowed',
@@ -1238,14 +1243,12 @@ export function statedBookingAct(
       },
       'Give the page of the record a button for it.',
     );
-  const beside = stages ? undefined : notFollowed(design, entityId);
-  if (beside && sayerOf(design, entityId) === operationId)
-    ask('booking.invalidState', beside.says, beside.want, beside.cure);
   return {
     block: 'booking',
     act: {
       ...{ entityId, label: String(op.label ?? operationId) },
-      ...(stages ?? (allowed?.length ? { from: allowed } : {})),
+      ...(allowed?.length ? { from: allowed } : {}),
+      ...beside,
       ...{ shows, fills, needs, inside: insideOf(design, op, booking) },
     },
     sees: [String(booking.resourceEntity)],
@@ -1253,16 +1256,26 @@ export function statedBookingAct(
 }
 
 export type OnAct = NonNullable<Statement['needs']>[number];
-/** A record and its lines: each may have booked something, or be clocked on. */
-export const withLines = (design: unknown, entityId: string) => [
-  entityId,
+/** A record and its lines, each of which may have booked something or be clocked
+ * on, and where a need on the record finds them. */
+export const withLines = (
+  design: unknown,
+  entityId: string,
+): readonly { readonly entityId: string; readonly where: Where }[] => [
+  { entityId, where: OWN },
   ...live(design, 'relations')
     .filter(
       (one) =>
         one.ownership === 'parentScopedChild' &&
         target(one.targetEntity) === entityId,
     )
-    .map((one) => target(one.sourceEntity)),
+    .map((one) => ({
+      entityId: target(one.sourceEntity),
+      where: {
+        ...{ at: 'here' as const, none: 'meets' as const },
+        relationId: String(one.relationId),
+      },
+    })),
 ];
 /** Every move of a type, with the acts that make it, and whether the record ends
  * by it: no action leads on from there (`finishes`, record-finish.ts). */
@@ -1335,26 +1348,39 @@ function givesBack(design: unknown, move: Json, resourceEntity: unknown) {
 /** What a booking that still stands keeps from being done: Archive of the
  * record that booked and of what is booked (`require_record_archivable`), and a
  * move that calls the record off, or out of the stages in which it may have one
- * (`requireBookingsReleased`, `record-state-move.ts`). */
+ * (`requireBookingsReleased`, `record-state-move.ts`). Each role is asked by its
+ * own row; what somebody else booked, and a role with an act that is not stated,
+ * by the acts that settle it. */
 function keptBooked(design: unknown): readonly OnAct[] {
   const all = bookings(design);
-  const lets = (test: (booking: Json) => boolean) =>
-    all
-      .filter(
-        ({ booking }) =>
-          ['cancel', 'return'].includes(String(booking.operation)) &&
-          test(booking),
-      )
-      .map(({ op }) => String(op.operationId));
-  const free = (
+  const ending = ({ operation }: Json) =>
+    operation === 'cancel' || operation === 'return';
+  const ofRole = (slotId: unknown) =>
+    all.filter(({ booking }) => booking.slotId === slotId);
+  const need = (
     says: string,
     refusal: string,
-    by: readonly string[],
+    want: Want,
+    where: Where = OWN,
+    cure = 'Give somebody the action that returns or cancels the booking.',
   ): Need => ({
-    ...{ block: 'booking', where: OWN, otherwise: 'refuse', says, refusal },
-    want: { kind: 'settled', by },
-    cure: 'Give somebody the action that returns or cancels the booking.',
+    ...{ block: 'booking', where, otherwise: 'refuse', says, refusal },
+    ...{ want, cure },
   });
+  const settledBy = (some: typeof all): Want => ({
+    kind: 'settled',
+    by: some.map(({ op }) => String(op.operationId)),
+  });
+  /** The role stands in none of these stages. */
+  const stands = (slotId: string, not: readonly Stage[]): Want =>
+    followed(design, slotId)
+      ? {
+          ...{ kind: 'stage', row: slotId },
+          stateIds: usedStages(design, slotId)
+            .filter((stage) => !not.includes(stage))
+            .map((stage) => stageId(slotId, stage)),
+        }
+      : settledBy(ofRole(slotId).filter(({ booking }) => ending(booking)));
   const found: OnAct[] = [];
   const types = new Set(
     all.flatMap(({ booking }) =>
@@ -1364,27 +1390,31 @@ function keptBooked(design: unknown): readonly OnAct[] {
   for (const { operationId, effect } of live(design, 'operations')) {
     const { kind, entity } = effect as Json;
     const of = target(entity);
-    if (kind === 'archiveRecordEffect' && types.has(of))
+    if (kind !== 'archiveRecordEffect' || !types.has(of)) continue;
+    const add = (says: string, want: Want) =>
       found.push({
         actId: String(operationId),
-        need: free(
-          'nothing may be booked for it, and nobody may have it booked',
-          'MODULE_ARCHIVE_BOOKED',
-          lets((one) => one.ownerEntity === of || one.resourceEntity === of),
-        ),
+        need: need(says, 'MODULE_ARCHIVE_BOOKED', want),
       });
+    for (const slotId of slotsOf(design, of))
+      add('nothing may be booked for it', stands(slotId, STANDING));
+    const theirs = all.filter(
+      ({ booking }) => booking.resourceEntity === of && ending(booking),
+    );
+    if (all.some(({ booking }) => booking.resourceEntity === of))
+      add('nobody may have it booked', settledBy(theirs));
   }
   for (const machine of live(design, 'stateMachines')) {
     const entityId = target(machine.entity);
-    const near = withLines(design, entityId).filter((one) =>
-      all.some(({ booking }) => booking.ownerEntity === one),
+    const near = withLines(design, entityId).flatMap((one) =>
+      slotsOf(design, one.entityId).map((slotId) => ({ ...one, slotId })),
     );
     if (!near.length) continue;
     for (const { move, acts, ends } of movesOf(design, entityId)) {
-      const add = (need: Need) =>
-        found.push(...acts.map((actId) => ({ actId, need })));
+      const add = (one: Need) =>
+        found.push(...acts.map((actId) => ({ actId, need: one })));
       const cancels = move.meaning === 'cancels';
-      const slots = all
+      const left = all
         .filter(
           ({ op, booking }) =>
             booking.operation === 'hold' &&
@@ -1393,61 +1423,42 @@ function keptBooked(design: unknown): readonly OnAct[] {
             !stagesNamed(op).has(target(move.toState)),
         )
         .map(({ booking }) => booking.slotId);
-      if (cancels || slots.length)
+      for (const { entityId: of, where, slotId } of near) {
+        const whose =
+          of === entityId ? 'it' : `one of its ${labelOf(design, of)}`;
+        if (cancels || left.includes(slotId)) {
+          add(
+            need(
+              `nothing may still be booked for ${whose}`,
+              'MODULE_MOVE_BOOKINGS_OPEN',
+              stands(slotId, STANDING),
+              where,
+            ),
+          );
+          continue;
+        }
+        if (!ends) continue;
+        // It ends by an ordinary action (`finishRefusal`): what is only held or
+        // confirmed does not stop that, and what has no Return is never asked for.
+        const back = ofRole(slotId).find(
+          ({ booking }) => booking.operation === 'return',
+        );
+        if (!back) continue;
+        const { resourceEntity } = back.booking;
         add(
-          free(
-            'nothing may still be booked for it',
+          need(
+            `no ${labelOf(design, String(resourceEntity))} may still be out for ${whose}`,
             'MODULE_MOVE_BOOKINGS_OPEN',
-            lets((one) =>
-              cancels
-                ? near.includes(String(one.ownerEntity))
-                : slots.includes(one.slotId),
-            ),
-          ),
-        );
-      if (cancels || !ends) continue;
-      // It ends by an ordinary action (`finishRefusal`): what is only held or
-      // confirmed does not stop that, and what has no Return is never asked for.
-      const out = all.filter(
-        ({ booking }) =>
-          booking.operation === 'return' &&
-          near.includes(String(booking.ownerEntity)) &&
-          !slots.includes(booking.slotId),
-      );
-      const itself = (one: Json) =>
-        one.ownerEntity === entityId &&
-        givesBack(design, move, one.resourceEntity);
-      for (const [some, open] of [
-        [out.filter(({ booking }) => !itself(booking)), false],
-        [out.filter(({ booking }) => itself(booking)), true],
-      ] as const) {
-        if (!some.length) continue;
-        const things = [
-          ...new Set(
-            some.map(({ booking }) =>
-              labelOf(design, String(booking.resourceEntity)),
-            ),
-          ),
-        ].join(' and no ');
-        const lines = some.some(
-          ({ booking }) => booking.ownerEntity !== entityId,
-        );
-        add({
-          ...free(
-            `no ${things} may still be out for it${lines ? ' or for one of its lines' : ''}`,
-            'MODULE_MOVE_BOOKINGS_OPEN',
-            some.map(({ op }) => String(op.operationId)),
-          ),
-          ...(open
-            ? {
-                want: {
+            of === entityId && givesBack(design, move, resourceEntity)
+              ? {
                   kind: 'open',
                   why: 'The action moves it itself; whether it is given back by that is not followed.',
-                },
-              }
-            : {}),
-          cure: 'Return it first.',
-        });
+                }
+              : stands(slotId, OUT),
+            where,
+            'Return it first.',
+          ),
+        );
       }
     }
   }
@@ -1472,7 +1483,6 @@ registerConfigBlock({
       effect:archiveRecordEffect(entity@ref) effect:createRecordEffect(entity@ref)
       effect:transitionStateEffect(transition@ref)
       effect:registeredCapabilityEffect(transitions@ref)
-      timeClock(entityId)
       booking(
       operation=${[...new Set(STATED.map((one) => one.split(':')[0]!))].join('|')}
       records=pauses|chargeStops|moments asks(reason sameRelationId) lateEnd
@@ -1538,6 +1548,33 @@ registerConfigBlock({
     'operations.booking.records=losses':
       'engine: one that is lost, or found again',
     'operations.booking.memberOperations': 'engine: several booked together',
+    ...Object.fromEntries(
+      [
+        ...[
+          'bindingVersion=booking.exactSet/v1',
+          'bindingVersion=booking.kit/v1',
+        ],
+        ...['links', 'setId', 'setRevision', 'slots'],
+        ...['usageQueryId', 'availabilityQueries'],
+      ].map((key) => [
+        `operations.booking.${key}`,
+        'engine: several booked together',
+      ]),
+    ),
+    ...Object.fromEntries(
+      [
+        ...[
+          'bindingVersion=booking.class/v1',
+          'memberEntity',
+          'names',
+          'short',
+        ],
+        ...['memberReadPermission', 'memberBlocks', 'countsFrom', 'ended'],
+      ].map((key) => [
+        `operations.booking.${key}`,
+        'engine: one of a kind that is booked',
+      ]),
+    ),
     'operations.booking.stock': 'engine: a thing whose stock moves with it',
   },
   states: (design): Statement => {
@@ -1555,37 +1592,41 @@ registerConfigBlock({
           ...{ id: act(String(op.operationId), argument), label, entityId },
           is: 'inAct',
         });
-      if (!followed(design, booking) || stages.has(entityId)) continue;
-      const thing = labelOf(design, String(booking.resourceEntity));
-      const used = usedStages(design, booking.slotId);
+      const row = String(booking.slotId);
+      if (!followed(design, row) || stages.has(row)) continue;
+      const used = usedStages(design, row);
       const named = used.map((stage) => ({
-        stateId: stageId(booking.slotId, stage),
-        label: `${thing} ${SAID[stage]}`,
+        ...{ stateId: stageId(row, stage), label: SAID[stage] },
+        reads: READS[stage],
         // One that nobody hands over is over with its hours.
         ...(ENDS.includes(stage) ||
         (stage === 'confirmed' && !used.includes('out'))
           ? { end: true as const }
           : {}),
       }));
-      stages.set(entityId, {
-        ...{ entityId, initial: named[0]!.stateId, states: named },
+      stages.set(row, {
+        ...{
+          row,
+          label: `the ${labelOf(design, String(booking.resourceEntity))}`,
+          entityId,
+        },
+        ...{ initial: named[0]!.stateId, states: named },
       });
-      for (const { stateId, label } of named)
-        values.push({ id: stateId, label, entityId, is: 'inAct' });
     }
     return {
       ...{ values, stages: [...stages.values()] },
       acts: all.flatMap(({ op, booking }): Act[] => {
         const stated = statedBookingAct(design, op);
         if (!stated || 'act' in stated) return [];
-        const { stages, allowed } = whereOf(design, op, booking);
+        const { beside, allowed } = whereOf(design, op, booking);
         return [
           {
             ...{ actId: String(op.operationId), block: 'booking' },
             label: String(op.label ?? op.operationId),
             entityId: String(booking.ownerEntity),
             by: { kind: 'step', says: 'something that is no button of a page' },
-            ...(stages ?? (allowed?.length ? { from: allowed } : {})),
+            ...(allowed?.length ? { from: allowed } : {}),
+            ...beside,
             ...{ shows: [], fills: [], needs: stated.needs },
           },
         ];

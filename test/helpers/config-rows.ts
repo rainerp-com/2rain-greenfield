@@ -1,28 +1,14 @@
 /**
  * CHECK-JOIN-1: things of a made-up trade that are lent out, on a record that has
- * stages of its own too, and what a booking says beside those stages: a row of
- * its own for each role. What the engine asks for inside is stated by its own
- * lane; here stands only where a booking begins and leads to, for the tests of
- * the walk. No code names these types; every part is a change of Customize.
+ * stages of its own too, and clocks on such a record, for the tests of the walk.
+ * No code names these types; every part is a change of Customize.
  */
 import assert from 'node:assert/strict';
 
-import '../../packages/canonical-model/src/config-blocks.js';
-import {
-  CLOCK_ROW,
-  configBlocks,
-  dropConfigBlock,
-  registerConfigBlock,
-  type Act,
-  type ActRight,
-  type Need,
-  type Stages,
-  type Statement,
-} from '../../packages/canonical-model/src/config-contract.js';
-import {
-  rows,
-  target,
-} from '../../packages/canonical-model/src/record-fact.js';
+import { BUSINESS_ZONE } from '../../packages/canonical-model/src/config-blocks-booking.js';
+import { LINKED_WORKER } from '../../packages/canonical-model/src/config-blocks-clock.js';
+import type { CheckInput } from '../../packages/canonical-model/src/config-check.js';
+import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import {
   applyCustomizationPatches,
   bookableResourceTargets,
@@ -123,117 +109,6 @@ export const outing = (
     lendsOnlyIn('outing', 'sled', only, release),
   ]);
 
-/** Where a booking stands, by the words of its engine. */
-const STANDS = {
-  none: ['nothing is lent', null],
-  held: ['held', 'hold'],
-  confirmed: ['confirmed', 'confirmed'],
-  out: ['handed over', 'inUse'],
-  // A page sees only one that still stands.
-  back: ['back', null],
-  off: ['cancelled', null],
-} as const;
-type Stand = keyof typeof STANDS;
-const FREE: readonly Stand[] = ['none', 'back', 'off'];
-const MOVES: Readonly<Record<string, readonly [readonly Stand[], Stand?]>> = {
-  hold: [FREE, 'held'],
-  confirm: [['held'], 'confirmed'],
-  cancel: [['held', 'confirmed'], 'off'],
-  start: [['confirmed'], 'out'],
-  return: [['out'], 'back'],
-  changeInterval: [['held', 'confirmed', 'out']],
-};
-const bookingOf = (op: Row) => op.booking as Row | undefined;
-const clockOf = (op: Row) => op.timeClock as Row | undefined;
-/** The stages of the record that a booking act is kept to (0141). */
-function keptTo(design: Row, { precondition, booking }: Row) {
-  const named = new Set(
-    [...JSON.stringify(precondition ?? null).matchAll(/"value":"([^"]+)"/gu)]
-      .map(([, one]) => one!)
-      .filter((one) => one.includes(':state.')),
-  );
-  return ['hold', 'confirm', 'changeInterval'].includes(
-    String((booking as Row).operation),
-  ) && named.size
-    ? [...named]
-    : undefined;
-}
-const RUNS = { from: 'idle', to: 'running' } as const;
-function clocksOf(given: unknown): Statement {
-  const design = given as Row;
-  const clocks = rows(design, 'operations').filter(
-    (op) =>
-      op.lifecycle !== 'retired' &&
-      ['clockIn', 'clockOut'].includes(String(clockOf(op)?.operation)),
-  );
-  const types = [...new Set(clocks.map((op) => String(clockOf(op)!.entityId)))];
-  const at = (of: string, one: string) => `${of} clock ${one}`;
-  return {
-    stages: types.map((entityId): Stages => ({
-      ...{ row: CLOCK_ROW, label: 'the clock', entityId },
-      initial: at(entityId, RUNS.from),
-      states: [
-        {
-          ...{ stateId: at(entityId, RUNS.from), label: 'stopped', end: true },
-          reads: { myOpenEntryId: null },
-        },
-        {
-          ...{ stateId: at(entityId, RUNS.to), label: 'running' },
-          reads: { myOpenEntryId: 'its entry' },
-        },
-      ],
-    })),
-    acts: clocks.map((op): Act => {
-      const { entityId, operation } = clockOf(op) as Record<string, string>;
-      const [from, to] =
-        operation === 'clockIn' ? [RUNS.from, RUNS.to] : [RUNS.to, RUNS.from];
-      return {
-        ...{ actId: String(op.operationId), block: 'clocked' },
-        ...{ label: String(op.label), entityId: entityId! },
-        by: {
-          kind: 'person',
-          rights: [{ permissionId: target(op.permission), to: 'press' }],
-        },
-        beside: [
-          {
-            ...{ row: CLOCK_ROW, from: [at(entityId!, from)] },
-            to: at(entityId!, to),
-          },
-        ],
-        ...{ shows: [], fills: [], needs: [] },
-      };
-    }),
-    // `record-finish.ts`: it does not end while a clock runs on it.
-    needs: rows(design, 'stateMachines').flatMap((machine) => {
-      const of = target(machine.entity);
-      const all = rows(machine, 'transitions');
-      return !types.includes(of)
-        ? []
-        : all
-            .filter(
-              ({ toState }) =>
-                !all.some((one) => target(one.fromState) === target(toState)),
-            )
-            .map(({ transitionId }) => ({
-              actId: String(
-                rows(design, 'operations').find(
-                  ({ effect }) =>
-                    target((effect as Row).transition) === transitionId,
-                )!.operationId,
-              ),
-              need: {
-                ...{ block: 'clocked', where: { at: 'own' as const } },
-                says: 'nobody may be clocked in on it any more',
-                want: {
-                  ...{ kind: 'stage' as const, row: CLOCK_ROW },
-                  stateIds: [at(of, RUNS.from)],
-                },
-                ...{ otherwise: 'refuse' as const, cure: 'Clock out first.' },
-              },
-            }));
-    }),
-  };
-}
 /** An errand with stages and with stops on it, and a clock on each. */
 export const errand = (): Row => {
   const clocksOn =
@@ -251,167 +126,12 @@ export const errand = (): Row => {
     ...[clocksOn('errand'), clocksOn('errand_lines')],
   ]);
 };
-/** While this runs, a booking and a clock state their rows, and their engines are not
- * “not known” for the rest. */
-export async function withRows<T>(work: () => T | Promise<T>): Promise<T> {
-  const engine = configBlocks().find(({ block }) => block === 'engine act')!;
-  const {
-    'operations.booking': lending,
-    'operations.timeClock': clocking,
-    ...open
-  } = engine.open!;
-  assert.ok(lending && clocking);
-  dropConfigBlock(engine.block);
-  registerConfigBlock({
-    ...engine,
-    open,
-    states: (design) =>
-      engine.states({
-        ...(design as Row),
-        operations: rows(design, 'operations').filter(
-          (op) => !bookingOf(op) && !clockOf(op),
-        ),
-      }),
-  });
-  registerConfigBlock({
-    block: 'lent',
-    reads: { operations: 'booking@any' },
-    states: (given) => {
-      const design = given as Row;
-      const booked = rows(design, 'operations').filter(
-        (op) => op.lifecycle !== 'retired' && bookingOf(op),
-      );
-      const of = new Map<string, Row[]>();
-      for (const op of booked) {
-        const role = String(bookingOf(op)!.slotId);
-        of.set(role, [...(of.get(role) ?? []), op]);
-      }
-      const at = (role: string, one: Stand) => `${role} ${one}`;
-      const needs: { actId: string; need: Need }[] = [];
-      for (const [role, [first]] of of) {
-        const { ownerEntity } = bookingOf(first!)!;
-        const free = (
-          op: Row | undefined,
-          stands: readonly Stand[],
-          says: string,
-        ) =>
-          needs.push({
-            actId: String(op!.operationId),
-            need: {
-              ...{ block: 'lent', where: { at: 'own' }, says },
-              want: {
-                ...{ kind: 'stage', row: role },
-                stateIds: stands.map((one) => at(role, one)),
-              },
-              otherwise: 'refuse',
-              cure: 'Take it back, or call it off first.',
-            },
-          });
-        const operationOf = (test: (effect: Row) => boolean) =>
-          rows(design, 'operations').find(({ effect }) => test(effect as Row));
-        // `require_record_archivable`: it is not put away before.
-        free(
-          operationOf(
-            ({ kind, entity: of }) =>
-              kind === 'archiveRecordEffect' && target(of) === ownerEntity,
-          ),
-          FREE,
-          'nothing may be lent any more',
-        );
-        const hold = of
-          .get(role)!
-          .find((op) => bookingOf(op)!.operation === 'hold')!;
-        const inside = keptTo(design, hold);
-        const { releaseOutsideStates } = bookingOf(hold)!;
-        for (const machine of rows(design, 'stateMachines')) {
-          if (target(machine.entity) !== ownerEntity) continue;
-          const all = rows(machine, 'transitions');
-          for (const { transitionId, toState } of all) {
-            const op = operationOf(
-              ({ transition }) => target(transition) === transitionId,
-            );
-            // `requireBookingsReleased`: it leaves the stages in which it may
-            // have one only when none is there any more, where the limit says so.
-            if (
-              releaseOutsideStates === true &&
-              !inside?.includes(target(toState))
-            )
-              free(op, FREE, 'nothing may be lent any more');
-            // `record-finish.ts`: nor does it end while one is out.
-            else if (
-              !all.some((one) => target(one.fromState) === target(toState))
-            )
-              free(
-                op,
-                (Object.keys(STANDS) as Stand[]).filter((one) => one !== 'out'),
-                'nothing may be out any more',
-              );
-          }
-        }
-      }
-      return {
-        stages: [...of].map(([role, [first]]): Stages => ({
-          ...{ row: role, label: 'the sled', initial: at(role, 'none') },
-          entityId: String(bookingOf(first!)!.ownerEntity),
-          states: (Object.keys(STANDS) as Stand[]).map((one) => ({
-            stateId: at(role, one),
-            label: STANDS[one][0],
-            reads: {
-              state: STANDS[one][1],
-            },
-            ...(FREE.includes(one) ? { end: true as const } : {}),
-          })),
-        })),
-        acts: booked.flatMap((op): Act[] => {
-          const booking = bookingOf(op)!;
-          const [from, to] = MOVES[String(booking.operation)] ?? [];
-          assert.ok(from, String(booking.operation));
-          const role = String(booking.slotId);
-          const allowed = keptTo(design, op);
-          const rights: ActRight[] = [
-            { permissionId: target(op.permission), to: 'press' },
-          ];
-          return [
-            {
-              ...{ actId: String(op.operationId), block: 'lent' },
-              label: String(op.label),
-              entityId: String(booking.ownerEntity),
-              by: { kind: 'person', rights },
-              ...(allowed ? { from: allowed } : {}),
-              beside: [
-                {
-                  row: role,
-                  from: from.map((one) => at(role, one)),
-                  ...(to ? { to: at(role, to) } : {}),
-                },
-              ],
-              ...{ shows: [], fills: [], needs: [] },
-              ...(to === 'off' ? { cancels: true as const } : {}),
-            },
-          ];
-        }),
-        needs,
-      };
-    },
-  });
-  // A clock: whose it is, is whoever looks at the page.
-  const rules = configBlocks().find(({ block }) => block === 'timeClockRules')!;
-  dropConfigBlock(rules.block);
-  registerConfigBlock({
-    block: 'clocked',
-    reads: { operations: 'timeClock@any', timeClockRules: '@any' },
-    states: clocksOf,
-  });
-  try {
-    return await work();
-  } finally {
-    dropConfigBlock('clocked');
-    registerConfigBlock(rules);
-    dropConfigBlock('lent');
-    dropConfigBlock(engine.block);
-    registerConfigBlock(engine);
-  }
-}
+/** A company that has all there that bookings and clocks look for. */
+export const ALL_SET_UP: CheckInput = {
+  companies: [
+    { name: 'north', setUp: [BUSINESS_ZONE.id, LINKED_WORKER.id, CALENDAR.id] },
+  ],
+};
 
 /** A round of windows: its stops become tasks. The street of a stop has a box
  * that may stay empty by its form; `kept`: a check of the company asks for it at

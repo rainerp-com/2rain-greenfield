@@ -17,7 +17,6 @@ import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import {
   beaconVoyage,
   bookingDesign,
-  conditionless,
   fullWatch,
   lampWatch,
   linedRound,
@@ -525,7 +524,7 @@ at(
   'every way for a lamp',
   () => bookingDesign(lampWatch()),
   async ({ walk, make, design, note }) => {
-    const { types, ways } = checkConfig(conditionless(design), {
+    const { types, ways } = checkConfig(design, {
       companies: [{ name: 'north', setUp: [BUSINESS_ZONE.id] }],
     });
     assert.equal(types.get(entity('watch')), 'holds');
@@ -634,7 +633,7 @@ at(
   'every way for a lamp with all there is',
   () => bookingDesign(fullWatch()),
   async ({ walk, make, design, note }) => {
-    const { types, ways } = checkConfig(conditionless(design), {
+    const { types, ways } = checkConfig(design, {
       companies: [{ name: 'north', setUp: [BUSINESS_ZONE.id] }],
     });
     assert.equal(types.get(entity('watch')), 'holds');
