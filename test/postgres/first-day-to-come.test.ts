@@ -1,4 +1,4 @@
-// postgres-suite: postgres-979 (estimate 60 s)
+// postgres-suite: postgres-895 (estimate 60 s)
 /**
  * ADOPT-4 on PostgreSQL: a company set the first day of its books, and that day
  * is still to come. Until then it issues, is paid, credits and voids as a company

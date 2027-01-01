@@ -208,6 +208,7 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   postJournal: LIST,
   openBooks: LIST,
   oldBooks: LIST,
+  bringOlderPapersIn: LIST,
   putAccounts: LIST,
   setUpCurrencies: CURRENCY,
   sayCurrency: CURRENCY,

@@ -596,7 +596,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'openItemPost.creditCurrencyDiffers': `A credit note has the currency of its invoice. ${CREDIT}`,
   'openItemPost.creditInvoiceAccounts': `It cannot be read any more which accounts that invoice was booked on, so its lines cannot be credited. ${BOOKKEEPER}.`,
   'openItemPost.creditInvoiceNotPosted':
-    'That invoice is not in the books, so it cannot be credited there. Void it, or bring it into the books first.',
+    'That invoice was issued before the books began, so they do not say which account each of its lines stands on, and a credit cannot take lines of it back. Make a credit that names no invoice, a credit that stands by itself, and use it on that invoice.',
   'openItemPost.creditInvoiceTaxed':
     'That invoice has sales tax and this credit note has none, or the other way round. Use a credit note of the same kind.',
   'openItemPost.creditInvoiceUnavailable': `The invoice is still a draft, was made void, or cannot be found. Choose an issued one. ${CREDIT}`,

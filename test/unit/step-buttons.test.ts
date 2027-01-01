@@ -21,6 +21,7 @@ import {
 } from '../../packages/canonical-model/src/online-payment-types.js';
 import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
 import { RENT } from '../helpers/row-rule-designs.js';
+import { ISSUED_BEFORE_SOURCE } from '../../packages/canonical-model/src/books-start-source.js';
 import { readyList } from '../helpers/source-lists.js';
 import { PROGRAM_SOURCES } from '../../packages/canonical-model/src/program-source-ids.js';
 import assert from 'node:assert/strict';
@@ -126,7 +127,11 @@ import { fillFixture } from '../helpers/line-fill-fixture.js';
 import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
-import { booksAuthored, repeats } from '../helpers/monthly-books-designs.js';
+import {
+  booksAuthored,
+  repeats,
+  supplierTypes,
+} from '../helpers/monthly-books-designs.js';
 import { supplierTaxApplication } from '../helpers/supplier-tax-design.js';
 import { mailedAuthored } from '../helpers/mailbox-lists.js';
 import {
@@ -514,6 +519,11 @@ DESIGNS.push(
       OUTSIDE_ROWS_SOURCE,
     ].map((source) => readyList(source)(kilns as never)),
   ),
+);
+// ADOPT-1: the papers from before the books began, and the button on their list.
+const older = booksAuthored([supplierTypes(), mooringInvoice()]);
+DESIGNS.push(
+  applied(older as Row, readyList(ISSUED_BEFORE_SOURCE)(older as never)),
 );
 // SAY-ENTRY-1: journals that repeat each month, where a company added them.
 DESIGNS.push(booksAuthored([repeats()]) as Row);
@@ -940,7 +950,13 @@ test('STANDING-YES-1: what no program ever does by itself is a closed list, and 
     (Object.values(STEP_CATALOG) as StepCatalogEntry[]).flatMap(
       ({ kind, neverAlone }) => (neverAlone ? [kind] : []),
     ),
-    ['markSent', 'takeBackSent', 'allowExpiredLot', 'disposeOfAsset'],
+    [
+      'markSent',
+      'takeBackSent',
+      'allowExpiredLot',
+      'bringOlderPapersIn',
+      'disposeOfAsset',
+    ],
   );
 });
 

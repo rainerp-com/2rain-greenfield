@@ -388,7 +388,7 @@ export function carryInEngine(
         const move = approvedMoveOf(op);
         return move?.byEngine && move.entityId === thing.entityId;
       });
-      // No first day tells an old bill from one of today (0515).
+      // No first day tells an old bill from one of today (0512).
       if (!start && asksApproval)
         return {
           kind: 'nothing',

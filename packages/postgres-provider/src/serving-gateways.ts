@@ -1,3 +1,4 @@
+import { ISSUED_BEFORE_SOURCE } from '../../canonical-model/src/books-start-source.js';
 import {
   engineSourceIndex,
   type EngineSourceIndex,
@@ -185,6 +186,8 @@ import { placePlanEngines } from './place-plan-engines.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
+import { olderPapers, olderRights } from './older-papers.js';
+import { olderPapersEngine } from './older-papers-step.js';
 import { ownEquipmentEngines } from './own-equipment-step.js';
 import { ownCompanyBillEngines } from './own-company-bill-step.js';
 import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
@@ -1250,6 +1253,17 @@ export function composeServingGateways(
         return false;
     return true;
   };
+  // ADOPT-1: what the list of older papers rests on, asked for its act too.
+  const askWithActs = async (view: RequestRuntimeView, company: string) =>
+    restsAsker(
+      {
+        gateway: queryGateway,
+        policy: (await servingFor(view.release.releaseId)).policy,
+        mayDo,
+      },
+      view,
+      company,
+    );
   // SMART-LIST-1: lists whose rows an engine gives.
   const sourceLists = createSourceListReader({
     pool: runtimePool,
@@ -1287,6 +1301,19 @@ export function composeServingGateways(
               ])
           ).filter((one) => one.company !== company).length,
       }),
+      [ISSUED_BEFORE_SOURCE]: async (view, company) => {
+        const rights = await olderRights(
+          view,
+          await askWithActs(view, company),
+        );
+        return {
+          untold: rights
+            ? (await olderPapers(runtimePool, view, company, rights.mayRead))
+                .unseen
+            : 0,
+          elsewhere: 0,
+        };
+      },
       // The same worklist and right as the record's page asks.
       [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
         approvals.outsideList(view, trustedContextForRequestRuntimeView(view), {
@@ -1653,6 +1680,18 @@ export function composeServingGateways(
     }),
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownEquipmentEngines(stockActs),
+    // ADOPT-1: the local demo only; closed in the real sign-in until it is agreed.
+    ...(options.localDemoIdentity
+      ? [
+          olderPapersEngine({
+            pool: runtimePool,
+            queryGateway,
+            actorIssuer,
+            approvalPool: options.approvalPool,
+            ask: askWithActs,
+          }),
+        ]
+      : []),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
     ...noBillYetEngines({
       ...acting,

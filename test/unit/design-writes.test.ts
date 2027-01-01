@@ -113,7 +113,7 @@ const STEP_EXEMPT: Exempt = {
   'the price rule of the design works out what it charges, on a bill':
     'billTime prepareDue',
   'it posts what is written already':
-    'issueBill settle postJournal openBooks oldBooks',
+    'issueBill settle postJournal openBooks oldBooks bringOlderPapersIn',
   'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
     'chooseCosts costsWait costsBack becomeEquipment backToStock chooseWear',
   'the engine’s own note that a choice is not proposed any more: it changes no record':

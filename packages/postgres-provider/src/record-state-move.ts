@@ -177,7 +177,7 @@ export async function assertRecordStateMove(
     // before there was a rule. Known by the act's own binding; the kernel books
     // it in this same transaction, and only when its own date lies before the
     // start day (0155), so no bill of today comes in this way. ADOPT-4: where
-    // no books have begun the kernel lets none in past this approval (0515).
+    // no books have begun the kernel lets none in past this approval (0512).
     if (
       gate.byEngine &&
       'openItem' in writer &&
