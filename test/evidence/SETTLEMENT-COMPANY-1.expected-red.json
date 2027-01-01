@@ -6,8 +6,8 @@
       "name": "settlement-company-source",
       "claim": "Another payment with the same line ID cannot supply either amount or target.",
       "file": "db/migrations/0541_settlement_company.sql",
-      "original": "WHERE u.source = paying AND u.fresh",
-      "replacement": "WHERE u.fresh",
+      "original": "WHERE u.source = paying AND u.fresh AND u.archived <> applying AND u.company IS NOT NULL",
+      "replacement": "WHERE u.fresh AND u.archived <> applying AND u.company IS NOT NULL",
       "test": {
         "files": ["test/postgres/currency-settle.test.ts"]
       },
