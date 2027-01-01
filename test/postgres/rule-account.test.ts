@@ -7,11 +7,14 @@
  * toll, is made up; the paper beside it is a supplier's bill.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { ruleWorthWords } from '../../packages/postgres-provider/src/posting-rule-step.js';
 import { changesInPlace } from '../helpers/last-function-text.js';
 import {
+  NS,
   supplierTypes,
   withMonthlyBooks,
   type MonthlyBooksWorld,
@@ -21,6 +24,7 @@ import {
   FEE,
   FEES,
   ruleAccountWorld,
+  TOLL,
   TOLLS,
 } from '../helpers/rule-account-world.js';
 
@@ -65,6 +69,71 @@ test(
               '6000 D 4000 CAD',
               '2000 C 4000 CAD',
             ]);
+          },
+        );
+
+        await t.test(
+          'the page says the day, the accounts and the amounts before the yes, and those are booked',
+          async () => {
+            const c = await opened('READ', [EXPENSE, OWED]);
+            const toll = await c.toll('40');
+            const page = w.recordUrl(TOLL, toll, {}, c.companyId);
+            const asked = await w.visit(page, {
+              operationId: `${NS}:operation.${TOLL}_action_book`,
+              recordId: toll,
+              expectedRevision: '1',
+              idempotencyKey: randomUUID(),
+            });
+            const SAID =
+              'This step books on 10 June 2026: CAD 40.00 to 6000 No 6000 (debit), CAD 40.00 to 2300 No 2300 (credit).';
+            assert.ok(asked.text.includes(SAID), asked.text.slice(0, 900));
+            const done = await w.visit(
+              page,
+              Object.fromEntries(
+                Array.from(
+                  asked.html.matchAll(
+                    /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+                  ),
+                  ([, name, value]) => [name!, value!],
+                ),
+              ),
+            );
+            assert.equal(await c.stage(toll), 'booked', done.text);
+            assert.deepEqual(await c.lines(toll), [
+              '6000 D 4000 CAD',
+              '2300 C 4000 CAD',
+            ]);
+            // Who may not see an amount of the record is told that, and may still press.
+            const next = await c.toll('12.5');
+            const person = await w.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) => Promise.resolve(view.principalId),
+            );
+            const db = await w.pool.connect();
+            let unseen: string | null;
+            try {
+              await db.query('BEGIN');
+              await db.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                [w.tenantId, w.environmentId, person],
+              );
+              await db.query('SET LOCAL ROLE north_star_runtime');
+              unseen = await ruleWorthWords(
+                db,
+                w.releaseId,
+                `${NS}:operation.${TOLL}_action_book`,
+                next,
+                false,
+              );
+            } finally {
+              await db.query('ROLLBACK');
+              db.release();
+            }
+            assert.equal(
+              unseen,
+              'This step books on 10 June 2026 to 6000 No 6000 (debit), 2300 No 2300 (credit). You may not see the amount.',
+            );
+            assert.equal(await c.step(next, 'book', TOLL, unseen), 'succeeded');
           },
         );
 

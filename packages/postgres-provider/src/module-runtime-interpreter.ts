@@ -4777,6 +4777,9 @@ export class PostgresModuleRuntimeInterpreter
             storage,
             request.booksByRule.answers,
           ),
+          // RULE-ACCOUNT-1: in the money of the books it is no warning, which would
+          // hold back a door with nobody at it: `previewRuleWorth` tells it.
+          true,
         ));
       if (worth) warnings.push(worth);
       const operations = parsePinnedOperationCatalog(
