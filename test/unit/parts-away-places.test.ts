@@ -423,21 +423,29 @@ test('a box is of one part, and one of this design', () => {
 test('what an engine writes past the wall stays until that engine asks', () => {
   // The unit of an item and of the lines of slips and counts: their engines hold
   // what they write to the filler, so it may go.
-  const units = kitePart('Units', {
-    boxes: () =>
-      [
-        'item_base_unit',
-        'inventory_transaction_line_unit_id',
-        'stock_count_line_unit_id',
-      ].map((name) => ({ fieldId: `${N}field.${name}`, fill: fixed('piece') })),
-  });
-  assert.equal(problem(without(design, units)), null);
-  const empty = kitePart('Units', {
-    boxes: () => [{ fieldId: `${N}field.item_base_unit`, fill: fixed('   ') }],
+  const units = (value: string) =>
+    kitePart('Units', {
+      boxes: () =>
+        [
+          'item_base_unit',
+          'inventory_transaction_line_unit_id',
+          'stock_count_line_unit_id',
+        ].map((name) => ({ fieldId: `${N}field.${name}`, fill: fixed(value) })),
+    });
+  assert.equal(problem(without(design, units('piece'))), null);
+  // Hide the dependent units too so their required source stays out of this check.
+  assert.match(
+    problem(without(design, units('   '))) ?? 'accepted blank unit',
+    /“Base unit”.*is no value it can have/u,
+  );
+  const baseAlone = kitePart('Units', {
+    boxes: () => [
+      { fieldId: `${N}field.item_base_unit`, fill: fixed('piece') },
+    ],
   });
   assert.match(
-    problem(without(design, empty)) ?? 'accepted blank unit',
-    /“Base unit”.*is no value it can have/u,
+    problem(without(design, baseAlone))!,
+    /“Unit” still needs something of it .*presentation\.sourceFieldId/u,
   );
   assert.deepEqual(writersOf(design, STAND), []);
   assert.deepEqual(writersOf(design, MAKER), []);
