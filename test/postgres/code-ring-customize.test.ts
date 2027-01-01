@@ -1,4 +1,4 @@
-// postgres-suite: postgres-835 (estimate 60 s)
+// postgres-suite: postgres-885 (estimate 120 s)
 /**
  * RING-1: the life of a ring in Customize, on made-up record types. A program
  * without one goes on as it did; one press proposes what it could state; agreed,

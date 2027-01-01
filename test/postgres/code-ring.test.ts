@@ -1,4 +1,4 @@
-// postgres-suite: postgres-835 (estimate 30 s)
+// postgres-suite: postgres-895 (estimate 60 s)
 /**
  * RING-1: a company's own program held to what it states, at a save, on record
  * types that the code never names. Every road by which a record is saved meets

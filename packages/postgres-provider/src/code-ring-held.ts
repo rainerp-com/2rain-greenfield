@@ -5,8 +5,8 @@
  * place, and nobody blames the program. After the middle two nothing is saved,
  * and the owner takes the program off or mends it.
  *
- * `applyLogicBlockUses` asks this file, the one place that runs a program at a
- * save. It is handed values and gives words; it reaches nothing.
+ * The one place that runs a program at a save (`logic-block-binding.ts`) asks
+ * this file. It is handed values and gives words; it reaches nothing.
  */
 import {
   isStated,

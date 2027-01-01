@@ -33,9 +33,12 @@ import {
   questionedBlock,
   statedProposal,
 } from '../../packages/customization/src/logic-block-draft.js';
+import { parseCustomizationPatch } from '../../packages/customization/src/index.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { logicBlockReviewLines } from '../../packages/customization/src/logic-block-review.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { logicBlockUseIssues } from '../../packages/postgres-provider/src/logic-block-verification.js';
+import { baseAuthored } from '../helpers/change-history-fixture.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import { flowRelease, flowView } from '../helpers/workflow-flow-world.js';
 import {
@@ -410,6 +413,31 @@ test('whoever approves reads the statement; without one the review is what it wa
     words(program('a', [WOOD], GRADE, null)),
     /states|statement/u,
   );
+});
+
+test('a new version of ours: the statement goes along to the byte, and one that states nothing stays so', () => {
+  const ours = structuredClone(baseAuthored()) as Row;
+  const [first] = ours.entities as Row[];
+  first!.label = `${String(first!.label)} (new)`;
+  for (const values of [['low', 'high'], null]) {
+    const block = program('a', [WOOD], GRADE, values);
+    const chain = [cask(), code(block)].map((one) => {
+      const parsed = parseCustomizationPatch(one);
+      assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
+      return parsed.patch;
+    });
+    const [before, after] = [baseAuthored(), ours].map((base) => {
+      const made = replayCustomizationPatches(base as never, chain);
+      assert.ok(made.status === 'applied', JSON.stringify(made).slice(0, 400));
+      return made.authored as Row;
+    });
+    assert.deepEqual(after!.logicBlocks, before!.logicBlocks);
+    assert.deepEqual(
+      (after!.logicBlocks as Row[])[0]!.ring,
+      (block as { ring?: unknown }).ring,
+    );
+    assert.equal((after!.entities as Row[])[0]!.label, first!.label);
+  }
 });
 
 // ------------------------------------------------- the ring of a workflow
