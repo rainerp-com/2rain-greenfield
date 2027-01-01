@@ -1,4 +1,4 @@
-// postgres-suite: postgres-869 (estimate 90 s)
+// postgres-suite: postgres-885 (estimate 90 s)
 /**
  * STAR-1 on PostgreSQL: a form is marked by what its save really asks. Ten forms
  * of a made-up company: where the page says that a box has to be filled in, the
