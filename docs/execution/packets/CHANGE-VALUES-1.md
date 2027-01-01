@@ -31,7 +31,7 @@ company. Eight controls target the protections. No new grant or migration.
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "CHANGE-VALUES-1",
   "base": "5b07a94dc1cc57b72e5fa0c32fc11df40df4d466",
-  "head": "e1367f308f3a8ca42de4873913c4851d08d4a2b7",
+  "head": "151834fcc5002abced0d9a2c7b9b5241b4846eb0",
   "changedPaths": [
     ".github/workflows/ci.yml",
     "package.json",
@@ -43,6 +43,7 @@ company. Eight controls target the protections. No new grant or migration.
     "packages/customization/src/taken-off.ts",
     "packages/postgres-provider/src/former-starting-values.ts",
     "packages/postgres-provider/src/live-change-rights.ts",
+    "packages/runtime/src/request-runtime-view.ts",
     "scripts/run-matrix.sh",
     "test/evidence/CHANGE-VALUES-1.expected-red.json",
     "test/helpers/live-values.ts",
