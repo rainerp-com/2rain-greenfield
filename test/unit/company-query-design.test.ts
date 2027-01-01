@@ -122,7 +122,7 @@ test('a query is taken off, and the last one leaves nothing behind', () => {
   assert.ok(!('logicBlocks' in authored));
   assert.match(
     String(trades(off('cold-kilns')).said),
-    /no company rule, query or drawing cold-kilns/u,
+    /no company rule, query, drawing or calculation cold-kilns/u,
   );
 });
 
