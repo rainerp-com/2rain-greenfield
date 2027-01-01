@@ -154,7 +154,7 @@ test('without the choice the person stays and finds the way to what was made', a
     .click();
   const way = page.locator('[data-task-made]');
   await way.waitFor();
-  assert.equal(await way.innerText(), 'Open North round');
+  assert.equal(await way.innerText(), 'Open Round papers: North round');
   await shot('stays');
   await way.click();
   await page.waitForURL(/custom_round_papers_detail/u);

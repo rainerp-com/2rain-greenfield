@@ -15101,7 +15101,11 @@ async function madePageOf(
     [made],
   );
   return page?.href && page.title !== null
-    ? { href: page.href, title: page.title }
+    ? {
+        href: page.href,
+        // What it was made from is often called the same.
+        title: `${resourceLabel(view, made.entityId)}: ${page.title}`,
+      }
     : null;
 }
 

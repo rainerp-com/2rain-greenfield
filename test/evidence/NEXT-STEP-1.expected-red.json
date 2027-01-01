@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "NEXT-STEP-1",
+  "entries": [
+    {
+      "name": "next-step-ending-marked",
+      "claim": "A move that only ends or cancels a record is not marked while anything else can be done there.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "      transition.ends\n",
+      "replacement": "      transition.ends === undefined && false\n",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "progressive record commands share the permitted next move, bounded header and More menu",
+          "expected": "send_to_repair"
+        }
+      ]
+    },
+    {
+      "name": "next-step-none-guessed",
+      "claim": "Where the company says that nothing comes next, no choice of ours takes its place.",
+      "file": "packages/customization/src/presentation-revision.ts",
+      "original": "        return buttons.length || !one.buttons.length",
+      "replacement": "        return buttons.length || one.buttons.length",
+      "test": {
+        "files": ["test/unit/next-step.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/next-step.test.ts",
+          "name": "on another base what went is named, and a button that was taken off is passed over",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "next-step-older-reader",
+      "claim": "An older reader, which would offer another button, refuses a release that says what comes next.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "      ? PRESENTATION_NEXT_SURFACE_READER\n",
+      "replacement": "      ? 0\n",
+      "test": {
+        "files": ["test/unit/next-step.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/next-step.test.ts",
+          "name": "what was not said is left to the page, and a design that says nothing keeps every byte",
+          "expected": "an older reader would offer another button"
+        }
+      ]
+    }
+  ]
+}
