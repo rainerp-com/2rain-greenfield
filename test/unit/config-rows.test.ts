@@ -15,6 +15,7 @@ import {
   type Act,
 } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
+import { bookingDesign, fullWatch } from '../helpers/config-booking.js';
 import {
   entity,
   field,
@@ -264,4 +265,25 @@ test('the bound: three things lent at once beside the stages are followed, a fou
       /more ways than are followed/u.test(story),
     ),
   );
+});
+
+test('a button that asks for a stop that is only planned is “not known”, and never told as gone', () => {
+  const design = structuredClone(bookingDesign(fullWatch())) as Row;
+  const button = (design.surfaces as Row[])
+    .flatMap(
+      ({ composition }) =>
+        ((composition as Row | undefined)?.actions ?? []) as Row[],
+    )
+    .find(({ conditions }) => JSON.stringify(conditions).includes('stopState'));
+  assert.ok(button, 'no button asks for a stop');
+  const [step] = button.steps as Row[];
+  const actId = String((step!.operation as Row).targetId);
+  for (const one of button.conditions as Row[])
+    if ((one.value as Row).field === 'stopState')
+      Object.assign(one, { operator: 'equals', compare: 'planned' });
+  const told = checkConfig(design, ALL_SET_UP).findings.filter(
+    ({ subject }) => subject === actId,
+  );
+  assert.ok(told.some(({ story }) => /only planned/u.test(story)));
+  assert.ok(told.every(({ answer }) => answer === 'notKnown'));
 });

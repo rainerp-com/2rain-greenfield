@@ -213,6 +213,10 @@ const joined = (kind: 'all' | 'any', terms: readonly unknown[]) =>
 const PLACE_STANDS = Object.entries(compositionStockImpact.shape).find(
   ([, part]) => part instanceof z.ZodObject && 'usable' in part.shape,
 )![0];
+/** A stop of the charge that somebody planned: a page finds it, and no stage of
+ * the row that a booking states stands for it. */
+const isPlanned = ({ value, compare }: Json): boolean =>
+  (value as Json).field === 'stopState' && compare === 'planned';
 const ACTIONS = 'surfaces.composition.actions';
 registerConfigBlock({
   block: 'task of a page',
@@ -366,18 +370,23 @@ registerConfigBlock({
               need: needOf(
                 'task of a page',
                 'the button for it is there only when its own condition holds',
-                {
-                  ...{ kind: 'reads', row },
-                  any: conditions.map((some) =>
-                    some
-                      .filter((one) => rowOfCondition(one) === row)
-                      .map(({ value, operator, compare }) => ({
-                        name: text((value as Json).field),
-                        is: operator === 'equals',
-                        value: compare as string | null,
-                      })),
-                  ),
-                },
+                conditions.flat().some(isPlanned)
+                  ? {
+                      kind: 'open',
+                      why: 'It asks for a stop that is only planned, and no row says that.',
+                    }
+                  : {
+                      ...{ kind: 'reads', row },
+                      any: conditions.map((some) =>
+                        some
+                          .filter((one) => rowOfCondition(one) === row)
+                          .map(({ value, operator, compare }) => ({
+                            name: text((value as Json).field),
+                            is: operator === 'equals',
+                            value: compare as string | null,
+                          })),
+                      ),
+                    },
                 'Change when the button is there.',
               ),
             });

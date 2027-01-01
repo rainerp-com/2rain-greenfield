@@ -147,12 +147,40 @@ export function codeReach(
       continue;
     }
     const own = name.includes('.') ? name.split('.')[0]! : undefined;
+    // A small function inside it that makes the words of a refusal: what it says
+    // is refused as well, wherever it is called.
+    const inside = new Map<string, ts.Node>();
+    const sayers = new Set<ts.Node>();
+    const look = (at: ts.Node): void => {
+      if (
+        ts.isVariableDeclaration(at) &&
+        at.initializer &&
+        ts.isArrowFunction(at.initializer) &&
+        ts.isIdentifier(at.name)
+      )
+        inside.set(at.name.text, at.initializer);
+      ts.forEachChild(at, look);
+    };
+    look(node);
+    const called = (at: ts.Node): void => {
+      if (ts.isCallExpression(at) && ts.isIdentifier(at.expression)) {
+        const says = inside.get(at.expression.text);
+        if (says && isRefused(at, name)) sayers.add(says);
+      }
+      ts.forEachChild(at, called);
+    };
+    called(node);
+    const isSaid = (at: ts.Node): boolean => {
+      for (let one = at; one !== node && one.parent; one = one.parent)
+        if (sayers.has(one)) return true;
+      return false;
+    };
     const visit = (at: ts.Node): void => {
       if (ts.isTypeNode(at)) return;
       const words = wordsOf(at);
       if (words !== undefined) {
         if (/^[A-Z]+(?:_[A-Z]+)+$/u.test(words)) put(codes, words, by);
-        if (isRefused(at, name) && / /u.test(words))
+        if ((isRefused(at, name) || isSaid(at)) && / /u.test(words))
           put(says, words.replaceAll(/\s+/gu, ' '), by);
         if (/\b(?:north_star_internal|platform)\.\w/u.test(words))
           runs.add(words);

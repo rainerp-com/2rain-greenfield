@@ -202,6 +202,11 @@ function takeOf(design: unknown, take: Take): StatedLines {
     'Fill both in on a line, or choose a ware that is kept in stock.',
     ...[item, quantity],
   );
+  // T, `usedAlready` (GOODS-ODD-1): such a line is refused, or left out.
+  says(
+    `what of a line was used already without being on the list of stock has to be settled first, and no slip takes it before`,
+    'Settle it where goods used on a record are listed.',
+  );
   // T, `chosenSlipQuantity`: who says how many of each line.
   says(
     'how many are taken of a line has to be above nothing, and no more than is left of it',

@@ -664,9 +664,11 @@ export const SAYS: Readonly<
       ),
       ...all_(
         'comes back under that number',
-        ...['is one piece. Enter 1 to put it back', 'took …, not …'],
+        ...['is one piece. Enter 1 to put it back', 'took …, not ….'],
       ),
       'Nothing on this record is left to take': 'has to be left to take',
+      'were used already and were not on the list of stock':
+        'was used already without being on the list of stock',
       'needs a location to take': 'because the goods are taken from there',
       'is counted in …. Change the line': 'is counted in',
       'has already been put back': 'has to be out still',
@@ -819,7 +821,10 @@ export function saysGaps(
   const wordsIn = (sentence: string, lists: Words) => {
     // The one that says the most of it.
     const found = Object.keys(lists)
-      .filter((one) => sentence.includes(one))
+      // Words that end in a value are the end of it, and no beginning of another.
+      .filter((one) =>
+        one.endsWith('…') ? sentence.endsWith(one) : sentence.includes(one),
+      )
       .sort((a, b) => b.length - a.length);
     for (const one of found) met.add(one);
     return found;

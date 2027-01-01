@@ -801,6 +801,24 @@ function statedLineMove(design: unknown, button: Json): StatedMake {
     `the other ${of} has to be of the same company, stand in a stage of ${label}${alike.length ? ` and say the same for ${alike.map((id) => nameOf(design, id)).join(' and ')}` : ''}`,
     `Choose another ${of}, or name a new one.`,
   );
+  // `structure-guard.ts`, 159 and 217: where lines name lists like their own.
+  const tablesOf = [
+    relationId,
+    ...rows(goal, 'along').map((one) => one.relationId),
+  ].map((id) => from(design, id));
+  if (
+    live(design, 'operations').some(
+      ({ structure }) =>
+        structure !== undefined &&
+        tablesOf.some((table) =>
+          JSON.stringify(structure).includes(`"${table}"`),
+        ),
+    )
+  )
+    keeps(
+      `the other ${of} may not come to contain itself by a line that goes there`,
+      `Choose another ${of}, or leave that line.`,
+    );
   // “would have more than 3 lines of”: the most that a total of it counts.
   for (const one of live(design, 'rollups'))
     if (
