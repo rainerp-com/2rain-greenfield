@@ -36,14 +36,18 @@ The ordinary role check leaves any sole-owner exception to the approval.
 The test creates its own Quote and requires a second person for Approve.
 It assigns and removes the role by the usual signed staff decisions. The
 accounts, company label, transport, passkey and deactivation are fixtures.
-The warning disappears when another person takes over.
+The warning disappears when another person takes over. With two owners,
+an old version of the named role cannot borrow the right to approve from
+the owner's seat. A current version with that right clears the warning.
 
 - Run the isolated PostgreSQL file `test/postgres/staff-people.proof.ts`.
 - Exercise the worker in `test/unit/staff-people-check.test.ts`.
-  That file, config-roads and general-blocks passed locally, 17 tests.
-- Four controls in `test/evidence/PEOPLE-1.expected-red.json` cover the
-  owner seat, hidden work, company boundary and exact resource. All four
-  targets were found on 1c16ac4f81. Hosted results belong to the join.
+  That file, config-roads and general-blocks passed locally, 18 tests.
+  The two-owner case failed for the old role before the repair.
+- Five controls in `test/evidence/PEOPLE-1.expected-red.json` cover the
+  owner seat, hidden work, company boundary, exact resource and named
+  role. All five targets were found on 66ad24cbbb. Hosted results
+  belong to the join.
 
 ## Integration
 
