@@ -26,7 +26,13 @@ import {
 } from '../../packages/canonical-model/src/config-blocks-goods.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
-import { entity, field, operation } from '../helpers/config-made-up.js';
+import {
+  entity,
+  field,
+  operation,
+  permission,
+} from '../helpers/config-made-up.js';
+import { marked, markedClerks } from '../helpers/config-marks.js';
 import { goodsBillsDesign } from '../helpers/config-goods-bills.js';
 import {
   eachLineSays,
@@ -70,6 +76,116 @@ const changed = (work: (design: Row) => void, from = plain): Row => {
   work(design);
   return design;
 };
+
+test('a line that has to name a record uses the ledger class of every offered role', () => {
+  for (const [invoice, kinds] of [
+    [false, ['other_expense', 'bank_fees']],
+    [true, ['discounts_given', 'other_income']],
+  ] as const) {
+    const design = marked({ invoice, sure: true, kinds });
+    const issue = invoice ? operation('wick_bills_action_issue') : ISSUE;
+    const declared = together(design).acts.get(issue)!;
+    assert.ok(
+      declared.needs.some(
+        ({ refusal }) => refusal === 'ledger.costObjectUnavailable',
+      ),
+    );
+    assert.ok(
+      !declared.needs.some(
+        ({ refusal }) =>
+          refusal === 'openItemPost.costObjectRole' ||
+          refusal === 'openItemPost.dimensionRole',
+      ),
+    );
+    assert.deepEqual(
+      told(design, ALL, issue).filter(({ answer }) => answer === 'doesNotHold'),
+      [],
+    );
+  }
+  const unknown = marked({
+    sure: true,
+    kinds: ['fixed_asset', 'prepaid_expense'],
+  });
+  const rule = (unknown.openItemPostings as Row[]).find(
+    ({ openItemEntityId }) => openItemEntityId === entity('oil_bills'),
+  )!;
+  (rule.counterRole as Row).allowedRoleIds = [
+    'fixed_asset',
+    'unclassified',
+  ].map(kindOfAccount);
+  const answers = told(unknown, ALL).filter(
+    ({ block }) => block === 'named on a line',
+  );
+  assert.ok(
+    answers.some(
+      ({ answer, story }) =>
+        answer === 'notKnown' && story.includes('kind of account'),
+    ),
+  );
+  assert.ok(!answers.some(({ answer }) => answer === 'doesNotHold'));
+});
+
+test('only booking a positive amount asks whoever issues the paper to read the named record', () => {
+  const { by } = together(marked({ sure: true })).acts.get(ISSUE)!;
+  assert.ok(by.kind === 'person');
+  const read = permission('lighthouse_read');
+  assert.ok(!by.rights.some(({ permissionId }) => permissionId === read));
+  const design = markedClerks([
+    ...by.rights.map(({ permissionId }) => permissionId),
+    read,
+  ]);
+  // Somebody else makes the lines and can read the lighthouse, but cannot
+  // issue the paper. The clerk must not borrow that person's rights.
+  const issues = new Set(
+    by.rights
+      .filter(({ to }) => to === 'press')
+      .map(({ permissionId }) => permissionId),
+  );
+  const makes = (design.permissions as Row[])
+    .map(({ permissionId }) => String(permissionId))
+    .filter((id) => !issues.has(id));
+  (design.staffRoles as Row[]).push(
+    withRightsOnly('maker', 'maker', makes).role,
+  );
+  const as = (roleKey: string, books?: string) => {
+    const findings = told(design, {
+      people: [roleKey, 'maker'].map((name) => ({
+        name,
+        roles: [{ roleKey: name, companies: 'all' }],
+      })),
+      companies: [
+        {
+          ...ALL.companies![0]!,
+          settings: {
+            [CURRENCY_SETTING]: CURRENCY_NONE,
+            ...(books ? { [BOOKS_SETTING]: books } : {}),
+          },
+        },
+      ],
+    });
+    assert.ok(
+      !findings.some(
+        ({ answer, question }) =>
+          answer === 'doesNotHold' && question === 'who',
+      ),
+      JSON.stringify(findings),
+    );
+    return findings.filter(({ block }) => block === 'named on a line');
+  };
+  assert.deepEqual(as('nohouse', 'notBegun'), []);
+  assert.deepEqual(as('clerk', BOOKS_BEGUN), []);
+  for (const setting of [BOOKS_BEGUN, undefined]) {
+    const findings = as('nohouse', setting);
+    assert.ok(
+      findings.some(
+        ({ answer, story }) =>
+          answer === 'notKnown' && story.includes('positive amount'),
+      ),
+      JSON.stringify(findings),
+    );
+    assert.ok(!findings.some(({ cure }) => /Give|Let .* read/u.test(cure)));
+  }
+});
 
 test('Issue: nothing is found where the company has said what it set up', () => {
   assert.deepEqual(told(plain, ALL), []);

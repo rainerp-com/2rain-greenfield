@@ -14,25 +14,31 @@ import {
   linkTo,
   live,
   needOf,
+  readOf,
+  rightsOf,
   rowOf,
 } from './config-blocks.js';
 import { keptTo } from './config-blocks-bills.js';
+import { BOOKS_SETTING } from './config-blocks-papers.js';
 import {
   registerConfigBlock,
   type Statement,
   type Want,
 } from './config-contract.js';
 import { linksKeptAfterArchive } from './kept-records.js';
-import { rows, type Json } from './record-fact.js';
+import { POSTING_RULE_ROLES } from './posting-rule.js';
+import { rows, target, type Json } from './record-fact.js';
 
 const text = (value: unknown) => String(value ?? '');
 type Needs = NonNullable<Statement['needs']>[number][];
-/** Kinds of account that are an income or a cost: `ledger_core_roles`, as far as
- * the papers that are stated may use them. What is none of these is in the
- * balance, and belongs to no record and no shop. */
-const RESULT = ['expense', 'revenue', 'other_income'].map(
-  (one) => `northstar.ledger:role.${one}`,
-);
+/** The ledger checks the class of the role. Its restricted roles need not
+ * appear in the catalogue for posting rules. Never guess their class. */
+const result = (role: string) => {
+  const known = POSTING_RULE_ROLES[role]?.roleClass;
+  return known === undefined
+    ? undefined
+    : known === 'income' || known === 'expense';
+};
 
 registerConfigBlock({
   block: 'named on a line',
@@ -50,6 +56,8 @@ registerConfigBlock({
       archiveBehavior=restrict|retainReference`,
     operations: 'effect:archiveRecordEffect(keeps(afterArchive))',
     entities: 'entityId label',
+    queries:
+      'sourceEntity@ref lifecycle=active|retired permission@ref queryType=get tier=q0 readModel',
   },
   quiet: {
     // `result-marks.ts`: a figure of a page, and who may read one of them alone.
@@ -78,7 +86,7 @@ registerConfigBlock({
           actId,
           need: { ...needOf('named on a line', says, want, cure), refusal },
         });
-      const kinds = (allowedRoleIds as readonly string[]).map(String);
+      const kinds = (allowedRoleIds as readonly string[]).map(result);
       const marks = [
         ...(costObjectLink === undefined
           ? []
@@ -99,18 +107,29 @@ registerConfigBlock({
       ];
       for (const { id, code, line } of marks) {
         const name = `the ${labelOf(design, linkTo(design, id))} that ${line ? 'a line' : 'it'} names`;
-        // `ledger_may`, for whoever presses it. Where every line names one, that
-        // right is a right of the act (`readsOfNamed`).
-        if (
-          code === 'costObject' &&
-          rowOf(design, 'relations', 'relationId', id)?.required !== true
-        )
+        // Only a positive entry reaches the writer (`ledger_cost_target_sql`).
+        // A name may be compulsory even when there is nothing to book.
+        if (code === 'costObject') {
+          const type = linkTo(design, id);
+          const rights = rightsOf([
+            target(readOf(design, type)?.permission),
+            'read',
+          ]);
           ask(
             `ledger.${code}Unavailable`,
-            `whoever presses it has to be able to read ${name}`,
-            { kind: 'limit', values: [] },
-            `Let whoever presses it read ${labelOf(design, linkTo(design, id))}.`,
+            `when a positive amount is booked for ${name}, whoever presses it has to be able to read it`,
+            {
+              kind: 'limit',
+              values: [],
+              mayNeed: {
+                rights,
+                unless: { setting: BOOKS_SETTING, is: 'notBegun' },
+                why: 'It is not known whether an amount will be booked, or who could issue that paper.',
+              },
+            },
+            `For a paper that books an amount, check who can issue it and read ${labelOf(design, type)}.`,
           );
+        }
         // `ledger_cost_target_sql`, `ledger_dimension_target_sql`: there, and not
         // archived. Nobody gets there: what a line names is not put away
         // (`MODULE_ARCHIVE_RESTRICTED`), and no link that a paper books by may be
@@ -130,10 +149,10 @@ registerConfigBlock({
             'Bring it back, or name another one.',
           );
         // What the paper itself names passes such a line by.
-        if (!line || kinds.every((one) => RESULT.includes(one))) continue;
+        if (!line || kinds.every((one) => one === true)) continue;
         const must =
           rowOf(design, 'relations', 'relationId', id)?.required === true;
-        const none = !kinds.some((one) => RESULT.includes(one));
+        const none = kinds.every((one) => one === false);
         ask(
           `openItemPost.${code}Role`,
           `a line that names a ${labelOf(design, linkTo(design, id))} has to be an income or a cost`,
@@ -142,7 +161,12 @@ registerConfigBlock({
                 kind: 'never',
                 why: `Every line has to name one (“${fieldLabel(design, id)}”), and this paper books no income and no cost.`,
               }
-            : keptTo(design, [id], { kind: 'limit', values: [] }),
+            : kinds.includes(undefined)
+              ? {
+                  kind: 'open',
+                  why: 'The kind of account for a line is not known.',
+                }
+              : keptTo(design, [id], { kind: 'limit', values: [] }),
           'Say an income or a cost on that line, or let it name none.',
         );
       }

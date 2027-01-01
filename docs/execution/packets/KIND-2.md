@@ -33,8 +33,27 @@ How many types are "not known" and wait for it. First of the twelve designs (108
 | a copy of a record with its lines | `made`, `alone` | R08, its way by the button, and the wrong one refused |
 | a button for an act of the books, for an answer to a request, and over ticked rows, one by one | `buttons` | READ: another way to an act that states itself |
 | what people outside search, narrow and order by; which stages a list calls ready; a line that stands apart | `outside`, `looks` | READ: nothing there writes or refuses |
-- **Pressing corrected three things.** What a line names cannot be put away (`MODULE_ARCHIVE_RESTRICTED`), so that need is gone. Whoever issues a bill has to be able to read the record its lines name, which I had missed; a shop or a place asks for no such right. A copy is an act only where a page has its button.
+- **Pressing corrected three things.** What a line names cannot be put away (`MODULE_ARCHIVE_RESTRICTED`). Posting a positive amount requires the issuer to read the record named on the line. A shop or a place asks for no such right. A copy is an act only where a page has its button.
 - **No faulty design of their own:** R02, R04 and R07. The wrong one of R05 is "not known", and no fault.
+
+## Independent review repairs
+
+The check uses the ledger role class for each offered account. Other costs,
+bank fees and discounts given can name a record. A compulsory record on a
+line limited to fixed assets and prepaid costs still blocks issue. A role
+outside the catalogue stays unknown.
+
+Before the books start, the issuer needs no extra read. A zero total also
+creates no entry. The check asks whether the same person could issue the
+paper and read the record when an amount is booked. If it cannot establish
+that, the answer stays unknown. It does not advise granting access.
+No change to a role, a right, a database function or a posting.
+
+The new cases are in `test/unit/config-papers.test.ts`. The paired database
+proofs in `test/postgres/config-marks.proof.ts` cover both sides of each
+account rule and the same clerk before books, at zero and on a real posting.
+The earlier counts below predate these repairs.
+
 ## The count, type by type (before: e4222b88b3)
 | | nothing found | wrong | not known |
 |---|---|---|---|

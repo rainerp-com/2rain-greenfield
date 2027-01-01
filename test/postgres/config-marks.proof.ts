@@ -19,7 +19,12 @@ import {
 } from '../../packages/canonical-model/src/config-check.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import { hireRelease } from '../helpers/company-rule-fixture.js';
-import { field, operation, relation } from '../helpers/config-made-up.js';
+import {
+  field,
+  operation,
+  permission,
+  relation,
+} from '../helpers/config-made-up.js';
 import { marked, markedClerks } from '../helpers/config-marks.js';
 import { booksOf, papersOf } from '../helpers/config-papers-world.js';
 import { kindOfAccount, withRole } from '../helpers/config-papers.js';
@@ -51,6 +56,7 @@ const at = (
       more?: {
         /** What the line is booked as, and the pier of the bill itself. */
         readonly kind?: string;
+        readonly amount?: string;
         readonly bears?: string;
         readonly before?: () => Promise<void>;
         /** Who presses it, by their role; the owner makes it. */
@@ -62,6 +68,9 @@ const at = (
 ) =>
   test(name, { timeout: 500_000 }, async (t) => {
     const design = typeof of === 'function' ? of() : marked(of);
+    const invoice = typeof of !== 'function' && of?.invoice;
+    const paper = invoice ? 'wick_bills' : 'oil_bills';
+    const party = invoice ? 'wick_buyer' : 'oil_seller';
     const { acts } = together(design);
     const no: string[] = [];
     await withConfigWorld(
@@ -89,8 +98,8 @@ const at = (
           assert.equal(said, 'succeeded', type);
           return recordId;
         };
-        const seller = await make('oil_seller', {
-          [field('oil_seller_name')]: 'Oil & Co',
+        const partner = await make(party, {
+          [field(`${party}_name`)]: 'Oil & Co',
         });
         await work({
           books: booksOf(world),
@@ -111,37 +120,38 @@ const at = (
             what,
             names,
             code,
-            { kind, bears, before, by } = {},
+            { kind, amount = '5', bears, before, by } = {},
           ) => {
             const bill = await make(
-              'oil_bills',
+              paper,
               {
-                [field('oil_bills_name')]: 'A bill',
-                [field('oil_bills_currency')]: 'CAD',
-                [field('oil_bills_document_date')]: DAY.document_date,
+                [field(`${paper}_name`)]: 'A bill',
+                [field(`${paper}_currency`)]: 'CAD',
+                [field(`${paper}_document_date`)]: DAY.document_date,
               },
               {
-                [relation('oil_bills_supplier')]: seller,
-                ...(bears ? { [relation('oil_bills_pier')]: bears } : {}),
+                [relation(`${paper}_${invoice ? 'customer' : 'supplier'}`)]:
+                  partner,
+                ...(bears ? { [relation(`${paper}_pier`)]: bears } : {}),
               },
             );
             await make(
-              'oil_bills_lines',
+              `${paper}_lines`,
               {
-                [field('oil_bills_lines_line_number')]: '1',
-                [field('oil_bills_lines_amount')]: '5',
+                [field(`${paper}_lines_line_number`)]: '1',
+                [field(`${paper}_lines_amount`)]: amount,
                 ...(kind
                   ? {
-                      [field('oil_bills_lines_posting_role')]:
+                      [field(`${paper}_lines_posting_role`)]:
                         kindOfAccount(kind),
                     }
                   : {}),
               },
               {
-                [relation('oil_bills_lines_parent')]: bill,
+                [relation(`${paper}_lines_parent`)]: bill,
                 ...Object.fromEntries(
                   Object.entries(names).map(([key, id]) => [
-                    relation(`oil_bills_lines_${key}`),
+                    relation(`${paper}_lines_${key}`),
                     id,
                   ]),
                 ),
@@ -149,7 +159,7 @@ const at = (
             );
             await before?.();
             if (by) papers.be(withRole(by));
-            const said = await papers.press('oil_bills', 'issue', bill);
+            const said = await papers.press(paper, 'issue', bill);
             papers.be();
             t.diagnostic(`${what}: ${said}`);
             if (
@@ -160,8 +170,9 @@ const at = (
               no.push(`${what}: ${said}`);
             else if (
               code !== null &&
-              by !== 'no house' &&
-              !acts.get(ISSUE)!.needs.some(({ refusal }) => refusal === code)
+              !acts
+                .get(operation(`${paper}_action_issue`))!
+                .needs.some(({ refusal }) => refusal === code)
             )
               no.push(`${what}: ${code} is stated by nobody`);
           },
@@ -288,19 +299,42 @@ void describe('what a line is booked for', { concurrency: 2 }, () => {
         );
     },
   );
+  for (const [invoice, kinds] of [
+    [false, ['other_expense', 'bank_fees']],
+    [true, ['discounts_given', 'other_income']],
+  ] as const)
+    at(
+      `Every line names a lighthouse for ${kinds.join(' or ')}`,
+      { sure: true, invoice, kinds },
+      async ({ books, thing, issue }) => {
+        const house = await thing('lighthouse');
+        await books.start('2026-01-01');
+        for (const role of [...kinds, invoice ? 'receivable' : 'payable'])
+          await books.account(role);
+        for (const kind of kinds)
+          await issue(kind, { lighthouse: house }, null, { kind });
+      },
+    );
   at(
     'Clerks',
     () => {
       const { by } = together(marked({ sure: true })).acts.get(ISSUE)!;
       assert.ok(by.kind === 'person');
       const rights = by.rights.map(({ permissionId }) => permissionId);
-      assert.ok(rights.some((one) => one.endsWith('lighthouse_read')));
-      return markedClerks(rights);
+      assert.ok(!rights.some((one) => one.endsWith('lighthouse_read')));
+      return markedClerks([...rights, permission('lighthouse_read')]);
     },
     async ({ books, thing, issue }) => {
       const [house, pier] = [await thing('lighthouse'), await thing('pier')];
+      await issue('before books, no read', { lighthouse: house }, null, {
+        by: 'no house',
+      });
       await books.start('2026-01-01');
       for (const one of ['expense', 'payable']) await books.account(one);
+      await issue('zero total, no read', { lighthouse: house }, null, {
+        by: 'no house',
+        amount: '0',
+      });
       await issue('with these rights alone', { lighthouse: house }, null, {
         by: 'clerk',
       });

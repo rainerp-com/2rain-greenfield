@@ -4,28 +4,39 @@
  */
 import type { Row } from './company-rule-fixture.js';
 import { designOf, entity, link, relation, type } from './config-made-up.js';
-import { kindOfAccount, oilPapers, withRightsOnly } from './config-papers.js';
+import {
+  kindOfAccount,
+  oilPapers,
+  wickPapers,
+  withRightsOnly,
+} from './config-papers.js';
 
 /** `sure`: every line names a lighthouse; `kinds`: what a line may be booked as,
  * where it says so itself. */
 export const markedPapers = ({
   sure = false,
   kinds,
-}: { sure?: boolean; kinds?: readonly string[] } = {}): readonly unknown[] => [
+  invoice = false,
+}: {
+  sure?: boolean;
+  kinds?: readonly string[];
+  invoice?: boolean;
+} = {}): readonly unknown[] => [
   type('Lighthouse'),
   type('Pier'),
   { kind: 'declareJournalCostObject', entityId: entity('lighthouse') },
-  ...oilPapers().flatMap((one) => {
+  ...(invoice ? wickPapers() : oilPapers()).flatMap((one) => {
+    const paper = invoice ? 'wick_bills' : 'oil_bills';
     const patch = one as Row;
     if (
       patch.kind !== 'declareOpenItemPosting' ||
-      patch.entity !== entity('oil_bills')
+      patch.entity !== entity(paper)
     )
       return [patch];
     return [
-      link('oil_bills_lines', 'Lighthouse', 'lighthouse', sure),
-      link('oil_bills_lines', 'Pier', 'pier'),
-      link('oil_bills', 'Pier', 'pier'),
+      link(`${paper}_lines`, 'Lighthouse', 'lighthouse', sure),
+      link(`${paper}_lines`, 'Pier', 'pier'),
+      link(paper, 'Pier', 'pier'),
       {
         ...patch,
         ...(kinds
@@ -35,11 +46,11 @@ export const markedPapers = ({
               lineChoosesAccount: true,
             }
           : {}),
-        costObjectLink: relation('oil_bills_lines_lighthouse'),
+        costObjectLink: relation(`${paper}_lines_lighthouse`),
       },
       {
         ...{ kind: 'declareResultMark', entity: entity('pier'), name: 'Pier' },
-        sources: [relation('oil_bills_lines_pier'), relation('oil_bills_pier')],
+        sources: [relation(`${paper}_lines_pier`), relation(`${paper}_pier`)],
       },
     ];
   }),

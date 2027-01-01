@@ -585,7 +585,12 @@ export function together(
         ...act.needs,
         ...(more.get(actId) ?? []),
         ...(inside?.needs ?? []),
-      ].map((need) => inRow(act.entityId, need)),
+      ].flatMap((need) => {
+        const unless = need.want.kind === 'limit' && need.want.mayNeed?.unless;
+        return unless && company?.settings?.[unless.setting] === unless.is
+          ? []
+          : [inRow(act.entityId, need)];
+      }),
       ...(also.has(actId) ? { also: also.get(actId)! } : {}),
       ...(act.by.kind === 'person' && act.inside?.contract.rights
         ? { by: withRights(act.by, act.inside.contract.rights) }
@@ -1439,6 +1444,16 @@ export class Walk {
       case 'line':
         return met('wayOut');
       case 'limit': {
+        if (want.mayNeed) {
+          const { rights, why } = want.mayNeed;
+          if (
+            !rights.length ||
+            act.by.kind !== 'person' ||
+            !this.rights.whoDoes({ ...act, by: withRights(act.by, rights) })
+              ?.length
+          )
+            return notKnown(why);
+        }
         const by = want.stays
           ? undefined
           : want.values.find((id) => this.whole.keeps.get(id)?.only);

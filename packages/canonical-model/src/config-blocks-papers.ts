@@ -25,7 +25,6 @@ import {
   OWN,
   registerConfigBlock,
   type Act,
-  type ActRight,
   type Inside,
   type Nature,
   type Need,
@@ -224,27 +223,6 @@ const CURRENCY_CHOICE: ActContract['choices'][number] = {
 const sidesOf = (item: Json): readonly string[] =>
   [item.counterpartyRelationId, item.currencyFieldId].map(String);
 
-/** The plain read of the record that every line has to name, whose cost or income
- * it is: `ledger_cost_target_sql` asks `ledger_may` of whoever presses Issue. Where
- * a line may name none it hangs on the line, and is said there
- * (`config-blocks-marks.ts`). A shop or a place asks for no right (pressed). */
-const readsOfNamed = (design: unknown, rule: Json): readonly ActRight[] => {
-  const { costObjectLink } = rule.counterRole as Json;
-  const types = live(design, 'relations').flatMap((one) =>
-    one.required === true && one.relationId === costObjectLink
-      ? [target(one.targetEntity)]
-      : [],
-  );
-  return live(design, 'queries').flatMap((one) =>
-    one.queryType === 'get' &&
-    one.tier === 'q0' &&
-    !one.readModel &&
-    types.includes(target(one.sourceEntity))
-      ? [{ permissionId: target(one.permission), to: 'read' as const }]
-      : [],
-  );
-};
-
 /** What Issue asks inside, tied to the record in front of it. */
 function insideOfIssue(design: unknown, item: Json): Inside {
   const rule = postingOf(design, item);
@@ -277,7 +255,6 @@ function insideOfIssue(design: unknown, item: Json): Inside {
   const contract: ActContract = {
     act: 'openItem.issue',
     label: 'Issue',
-    ...(rule ? { rights: readsOfNamed(design, rule) } : {}),
     values: {
       day: 'the date of the paper',
       amount: 'the amount',
@@ -796,8 +773,7 @@ registerConfigBlock({
     operations:
       'effect:registeredCapabilityEffect(capability@ref) permission@ref',
     surfaces: 'dataSource@ref lifecycle=active|retired form(omit)',
-    queries: `queryId sourceEntity@ref lifecycle=active|retired permission@ref
-      queryType=get tier=q0 readModel`,
+    queries: 'queryId sourceEntity@ref lifecycle=active|retired',
   },
   quiet: {
     'how much of a line comes back; only of what was billed from stock': {
