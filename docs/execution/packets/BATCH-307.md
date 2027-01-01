@@ -42,7 +42,7 @@ Branch `packet/BATCH-307`, on batch 306 at 97e68af1e8, which has its own record 
 | LIST-LOOK-1 `9d793ae5a0` | `read-LIST-LOOK-1-1` | none | none |
 | ROAD-SIGNED-2, part B `b4a598ed73`, by way of `packet/ROAD-SIGNED-2-on-307` `3d81a28930` | `read-ROAD-SIGNED-2-1`; what was changed for the join: `read-ROAD-SIGNED-2-on-307-1` | 0511 (was 0500) | none |
 
-**The join is read** by BATCH-305, who joined none of it: ACCEPT at 5737db5ec3 (`read-BATCH-307-join-1`), the first four pieces. After it: LIST-LOOK-1, whose merge git settled alone but for lists of tests (**not read as a merge**); ROAD-SIGNED-2, joined by BATCH-305 and read by BATCH-306; tests, and three sentences for refusals. The second reads of ARRANGE-MENU-1 and PROGRAMS-SIGNED-1 were done by BATCH-306, who wrote none of either and joins here.
+**The join is read** by BATCH-305, who joined none of it: ACCEPT at 5737db5ec3 (`read-BATCH-307-join-1`), the first four pieces. After it: LIST-LOOK-1, whose merge git settled alone but for lists of tests (the merge read since: ACCEPT, `read-BATCH-307-join-2`); ROAD-SIGNED-2, joined by BATCH-305 and read by BATCH-306; tests, and three sentences for refusals. The second reads of ARRANGE-MENU-1 and PROGRAMS-SIGNED-1 were done by BATCH-306, who wrote none of either and joins here.
 
 ## The join
 - **The order is what holds it** (board: `road-signed-in-place`): 0503 states two functions whole, 0507 and then 0509 change them and others in place. Each exchange stops the migration where its text is not found once; all 511 ran. 0511 counts whoever sent answers as a certain maker in `staff_upgrade_maker` of 0503. 0510 makes a table and asks `program_guard_tables` behind it.
@@ -53,12 +53,13 @@ Branch `packet/BATCH-307`, on batch 306 at 97e68af1e8, which has its own record 
 
 ## Checked in the lane
 On this machine, on the trees as they grew; nothing was run again on files that did not change. 0 failed unless said:
-- Both type checks at 5737db5ec3; after it the one that is not for PostgreSQL by BATCH-305 on 3d81a28930. **The type check of the database tests was not run after LIST-LOOK-1.** eslint on what changed in the first four pieces, and on the sentences.
+- Both type checks at 5737db5ec3; after it the one that is not for PostgreSQL by BATCH-305 on 3d81a28930. The type check of the database tests ran after LIST-LOOK-1 at 67912e75b1. eslint on what changed in the first four pieces, and on the sentences.
 - `regen-shared --check`, 10,406 controls that find their text once, the picture of the database (511 migrations, 909 database shards), the recorded pages of SECTION-BLOCKS-s1 made again and the same.
 - PostgreSQL, 46 files: every new file of the pieces, and where they meet: the step back, the owner when stuck, answers signed and sent, programs shut and open, the door for apps, roles of workflows, clocks, mail and files, the menu and the lists by clicks, `books-hands-walk`, `standing-authority`, `program-door`, `erasing-columns`, `application-grants`, `migrations`. `programs-signed` was red once: its helper looked for the text of `staff_act_opened` from before batch 305; cured, 11 green.
 - The page budget, `surface-data-binding` (181), 62 architecture files. Red for want of a real Docker: three of `dependency-boundaries`, one of `repository-hygiene`.
 - `refusal-words` was red: three refusals of PROGRAMS-ROLE-1 had no sentence. They have one now, in the words of the page that says them already. BATCH-305 cured two tests more (`expected-red-live-target`, `staff-customize`).
 - Unit files that name what changed in the first four pieces: 2,164 green and none red when this was written, not ended.
+- The early check and the first whole run found four things, each cured: a type that was not exported, so the program did not build; one sentence that the database signed in older words than its page shows (0507); a test of the stuck owner that lacked the request ROAD-SIGNED-2 asks for (who may approve is unchanged); and a test that took the month of UTC where the books go by the day of the company.
 - **Not run here:** the unit suites whole, compiler, contracts, agent, the rest of integration, the build and the built server, `preflight`; the new controls on the joined tree (each was red and restored in its own branch). The early check runs on GitHub; the whole run answers the rest.
 
 ## Open, none a must of its read
