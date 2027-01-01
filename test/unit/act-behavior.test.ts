@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import {
   BehaviorRefusal,
+  assertActPress,
   checkAct,
   completeAct,
   demand,
@@ -1013,6 +1014,42 @@ test('it answers as a full listing does, on 4,000 made-up acts from a fixed seed
 });
 
 // ------------------------------------------------------------ at the press
+test('a press has to agree with this choice, this box and this refusal', async () => {
+  const chosen = { weighed: 'byHand' };
+  const given = { hive: 'H1' };
+  const no = { value: 'weight', code: 'example.noWeight' };
+  const actual = (reply: typeof no | null) =>
+    assertActPress(LOOK_INTO_HIVE, chosen, given, reply);
+  await actual(no);
+  await assert.rejects(actual(null), /accepted a press/u);
+  await assert.rejects(
+    actual({ ...no, value: 'scale' }),
+    /refused scale without a matching declaration/u,
+    'the same refusal was accepted for a different box',
+  );
+  await assert.rejects(
+    actual({ ...no, code: 'example.noWeightLater' }),
+    /refused weight without a matching declaration/u,
+  );
+  await assert.rejects(
+    assertActPress(LOOK_INTO_HIVE, {}, given, no),
+    /not answered/u,
+  );
+  const weighed = (reply: typeof no | null) =>
+    assertActPress(
+      LOOK_INTO_HIVE,
+      { weighed: 'byScale' },
+      { ...given, scale: 'S1' },
+      reply,
+      { readScale: () => '31.5' },
+    );
+  await weighed(null);
+  await assert.rejects(
+    weighed(no),
+    /refused weight without a matching declaration/u,
+  );
+});
+
 test('an act nobody knows runs from its declarations: filled, refused by name, never otherwise', async () => {
   const fillers = { readScale: () => '31.5' };
   assert.deepEqual(
