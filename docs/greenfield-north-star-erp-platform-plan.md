@@ -2225,7 +2225,8 @@ decision of its own. The owner of a company signs beforehand which program may d
 act on which type, how many a day, up to what for one and for a day. The act is then
 done at once by the same transaction a person's press runs; whatever is not covered
 waits for a person. ADR-0073 holds the rules. It is built for changing and making
-records, and closed in a signed-in store.
+records, for goods that move and slips, and for drafts of bills; it books, pays and sends
+nothing yet. Each of them is closed in a signed-in store.
 
 ### 10.5 First whole-module proof
 

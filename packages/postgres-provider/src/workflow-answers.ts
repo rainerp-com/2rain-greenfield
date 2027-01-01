@@ -73,6 +73,7 @@ import {
 import { programsHereOf } from './programs-here.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { MOST_LINES, recordLines } from './record-lines-read.js';
+import { readsCounted } from './standing-yes-told.js';
 import { readStepDraft } from './step-draft.js';
 import { billingPlansIn } from './billing-quote.js';
 import type {
@@ -585,6 +586,9 @@ const definitionOf = (view: RequestRuntimeView, act: string) =>
   parsePinnedOperationCatalog(view.projections.operation.payload).find(
     (one) => one.operationId === act && one.lifecycle === 'active',
   );
+
+/** As `standing_yes_count` says that a day would be too full. */
+const OF_A_DAY = ' that day would be above ';
 
 /** What one look has asked already: each question once. */
 type Looked = Map<string, Promise<boolean>>;
@@ -1829,7 +1833,8 @@ export function createWorkflowAnswers(options: {
       const [found] = await call<{
         why: string;
         plainly: string | null;
-        counted_by: string | null;
+        counted_type: string | null;
+        counted_field: string | null;
       }>(view, 'SELECT * FROM platform.standing_yes_why($1)', [[proposalId]]);
       if (!found?.plainly) return found?.why ?? null;
       // The figure is told only to who reads the field it stands in.
@@ -1839,8 +1844,13 @@ export function createWorkflowAnswers(options: {
         { recordTypeId: record_type, recordId: record_id },
         company_id,
       );
-      return found.counted_by !== null &&
-        Object.hasOwn(record?.values ?? {}, found.counted_by)
+      // The sum of a day tells of the other records too: only to who reads them all.
+      if (await readsCounted(options.queries, view, company_id, found))
+        return found.why;
+      return found.counted_type === record_type &&
+        found.counted_field !== null &&
+        !found.why.includes(OF_A_DAY) &&
+        Object.hasOwn(record?.values ?? {}, found.counted_field)
         ? found.why
         : found.plainly;
     },

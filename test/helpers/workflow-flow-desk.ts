@@ -64,7 +64,10 @@ export async function flowDesk(
   /** BILL-IN-1: a scripted reader of papers for the worker. */
   reader?: PaperReaderServices,
   /** What its server has besides. */
-  has: { readonly documentDemoScanner?: true } = {},
+  has: {
+    readonly documentDemoScanner?: true;
+    readonly migrationsDirectory?: string;
+  } = {},
 ) {
   const { user, host, port, database } = connection;
   const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
@@ -72,6 +75,9 @@ export async function flowDesk(
     compiledApplication: release(more).compiled as never,
     databaseUrl,
     tenantSlug,
+    ...(has.migrationsDirectory && {
+      migrationsDirectory: has.migrationsDirectory,
+    }),
   };
   const runtime = await openComposedApplicationRuntime({
     ...installed,
