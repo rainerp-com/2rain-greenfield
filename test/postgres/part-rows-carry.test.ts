@@ -1,4 +1,4 @@
-// postgres-suite: postgres-871 (estimate 30 s)
+// postgres-suite: postgres-1 (estimate 30 s)
 /**
  * PARTS-2, slice 1: the two switches of 0306 (the date of a lot, the pick list) are
  * carried over into the rows of the parts, each change with its person and moment, and
