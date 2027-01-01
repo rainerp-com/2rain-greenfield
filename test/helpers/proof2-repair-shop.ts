@@ -19,7 +19,7 @@ import {
   switchStockTracking,
 } from './stock-tracking-owner.js';
 import { nameStockSetupForDemoManager } from './stock-setup-fixture.js';
-import { said, type CompanyWorld } from './proof2-repair-world.js';
+import { booksNow, said, type CompanyWorld } from './proof2-repair-world.js';
 
 const STOCK = deriveLineStockIds(entity(PART_LINE));
 const local = (operationId: string) => operationId.split(':operation.')[1]!;
@@ -30,7 +30,7 @@ const times = (a: string, b: string) =>
   String(Number((Number(a) * Number(b)).toFixed(2)));
 export const cents = (minor: unknown) => (Number(minor ?? 0) / 100).toFixed(2);
 export const day = (back = 0) =>
-  new Date(Date.now() - back * 86_400_000).toLocaleDateString('en-CA', {
+  new Date(booksNow() - back * 86_400_000).toLocaleDateString('en-CA', {
     timeZone: ZONE,
   });
 /** This moment by the company's own clock, to the millisecond. */
