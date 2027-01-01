@@ -119,12 +119,16 @@ test('SALES-TAX-T8: many bills', { timeout: 900_000 }, async (t) => {
               whole: true,
               through: '2026-01-05',
             });
-            assert.ok(paper.answer.kind === 'report');
-            assert.equal(
-              paper.answer.behind!.rows.filter((r) => r.document?.number)
-                .length,
-              500,
+            assert.ok(
+              paper.answer.kind === 'report',
+              `500-document print returned ${paper.answer.kind} after ${String(paper.took)} ms`,
             );
+            const printed = paper.answer.behind!.rows.map(
+              (row) => row.document?.number,
+            );
+            assert.equal(printed.length, 500);
+            assert.ok(printed.every(Boolean), 'a bill is missing its number');
+            assert.equal(new Set(printed).size, 500, 'a bill was named twice');
             t.diagnostic(`500 documents named in ${String(paper.took)} ms`);
             assert.equal(
               (await timed({ behind, whole: true })).answer.kind,

@@ -215,12 +215,15 @@ export function visitClicks(o: OwnerClicks) {
     await clicks.open(VISIT);
   };
   const open = () => visitOn(o);
-  const stands = async (stage: string) =>
+  // A stage is current even when the owner chose no suggested next action.
+  const stands = async (stage: string) => {
+    assert.equal(await o.heading(), VISIT);
     assert.match(
       await o.text(),
-      new RegExp(`${VISIT} is ${stage}\\.`, 'u'),
+      new RegExp(`\\bCurrent ${stage}\\b`, 'u'),
       'the record is not ' + stage,
     );
+  };
   /** The page of this stage has none of these buttons. */
   const withheld = async (stage: string, names: readonly string[]) => {
     await open();

@@ -1175,6 +1175,10 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'platform.ledger_apply_opening': 'platform.ledger_entries',
             'platform.ledger_apply_stock_setup':
               'platform.ledger_approval_grants',
+            // BILL-TWICE-1: the trial void calls the guarded grant in this
+            // transaction and raises even if the void would be allowed.
+            'platform.open_item_void_tried':
+              'platform.open_item_approval_grants',
             // DOOR-2: only what the act of this very transaction names; asked in
             // program-app-do.test.ts.
             'platform.program_act_write': 'platform.connection_acts',
@@ -1185,6 +1189,14 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           );
           for (const [name, table] of Object.entries(records))
             assert.ok(writes(name).tables.includes(table), `${name}: ${table}`);
+          const trial = functions.filter(
+            ({ name, run }) => run && name === 'platform.open_item_void_tried',
+          );
+          assert.equal(trial.length, 1);
+          assert.match(
+            trial[0]!.source,
+            /RAISE EXCEPTION 'openItem\.voidGoes';\s*END\s*$/u,
+          );
         }),
     );
 
