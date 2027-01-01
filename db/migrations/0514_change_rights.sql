@@ -160,7 +160,7 @@ DECLARE prior jsonb; later jsonb; named jsonb; forms jsonb; BEGIN
     WHERE p.value IS DISTINCT FROM later->p.key AND member->>'kind'<>'declareLiveChange' HAVING count(*)>0;
   RETURN forms; END $$;
 
--- Check each selected permission and every tick together. Ordinary role
+-- Check each chosen permission and tick on its own resource. Ordinary role
 -- editing is unchanged. For an ending even the owner must hold the grants.
 -- A grant from another company cannot complete a partial selection.
 CREATE FUNCTION north_star_internal.staff_live_holds(t uuid,e uuid,author uuid,needs jsonb)
@@ -177,7 +177,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
      WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(needs) need
        WHERE NOT EXISTS (SELECT FROM held h
          WHERE (h.company IS NULL OR h.company=scope.company) AND h.permission_id=need->>0
-           AND (need->>1 IS NULL OR h.resource_id=need->>1)
+           AND h.resource_id=need->>1
            AND (need->2 IS DISTINCT FROM 'true'::jsonb OR h.company IS NULL
              OR north_star_internal.staff_role_sees_shared_names(t,e,h.role_id)))))
 $$;
@@ -277,7 +277,8 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     SELECT op#>>'{permission,targetId}' AS id FROM jsonb_array_elements(later->'operations') op
       JOIN platform.capability_engine_grants g ON g.explicit_only AND g.binding=''
         AND g.capability_id=op#>>'{effect,capability,targetId}'
-     WHERE op#>>'{effect,kind}'='registeredCapabilityEffect'),
+     WHERE op#>>'{effect,kind}'='registeredCapabilityEffect'
+    UNION SELECT north_star_internal.booking_explicit_permissions(later)),
   selected AS (
     SELECT id,false AS shared FROM opened
     UNION ALL SELECT id,false FROM acts
@@ -287,7 +288,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     UNION ALL SELECT id,w.shared FROM wider w CROSS JOIN LATERAL jsonb_array_elements_text(
       CASE WHEN w.full_role THEN '[]'::jsonb ELSE w.now->'applicationPermissions' END) id),
   needs AS (
-    SELECT jsonb_build_array(p.id,NULL,s.shared) AS pair FROM selected s LEFT JOIN active p ON p.id=s.id
+    SELECT jsonb_build_array(p.id,p.resource,s.shared) AS pair FROM selected s LEFT JOIN active p ON p.id=s.id
     UNION SELECT tick FROM wider w CROSS JOIN LATERAL jsonb_array_elements(w.ticks) tick)
   SELECT CASE
     WHEN prior IS NULL OR later IS NULL OR jsonb_typeof(later->'permissions') IS DISTINCT FROM 'array'

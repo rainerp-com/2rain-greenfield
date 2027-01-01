@@ -497,6 +497,63 @@ test('a live change follows the standing members and asks what the author holds 
         'a full role included an unheld permission',
       );
       assert.equal(await needs(view(), grant([read])), missing);
+
+      // A surviving version of a role can name the current permission
+      // while its resource is the one the older design named.
+      const earlier = await role('earlier', one);
+      await add(earlier, read, 'test.gliders:entity.wing');
+      assert.equal(
+        await needs(hidden, view()),
+        missing,
+        'a read on another resource lifted a mask',
+      );
+      assert.equal(await needs(view(), grant([read])), missing);
+      const current = await role('current', one);
+      await add(current, read, thing);
+      await add(current, act, thing);
+      assert.equal(await needs(hidden, view()), null);
+      assert.equal(await needs(view(), grant([read])), null);
+      const withoutResource = {
+        ...grant([read]),
+        permissions: [
+          { permissionId: read, lifecycle: 'active', action: 'read' },
+        ],
+      };
+      assert.equal(
+        await needs(view(), withoutResource),
+        missing,
+        'a missing resource was treated as any resource',
+      );
+
+      // The catalogue gives an Overbook permission only by name, even
+      // when the role holds every generally available permission.
+      const extra = 'test.gliders:permission.overbook';
+      const overbooking = {
+        permissions: [
+          ...view().permissions,
+          { ...view().permissions[1], permissionId: extra },
+        ],
+        operations: [
+          ...view().operations,
+          {
+            operationId: 'overbook',
+            lifecycle: 'active',
+            permission: { targetId: extra },
+            booking: { overbook: true },
+          },
+        ],
+      };
+      const withPlan = view(overbooking);
+      assert.equal(
+        await needs(withPlan, { ...grant('all'), ...overbooking }),
+        null,
+        'a full role was asked for a separately named booking right',
+      );
+      assert.equal(
+        await needs(withPlan, { ...grant([read, extra]), ...overbooking }),
+        missing,
+        'a role naming a booking right was given it without a grant',
+      );
       await client.query('ROLLBACK');
     } finally {
       client.release();

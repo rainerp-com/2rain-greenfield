@@ -40,7 +40,7 @@
       "name": "change-db-tick",
       "claim": "A role choice requires the exact grant, even when the author is the owner.",
       "file": "db/migrations/0514_change_rights.sql",
-      "original": "AND (need->>1 IS NULL OR h.resource_id=need->>1)",
+      "original": "AND h.resource_id=need->>1",
       "replacement": "AND true",
       "test": {
         "files": ["test/postgres/change-rights-designs.test.ts"]
@@ -50,6 +50,40 @@
           "file": "test/postgres/change-rights-designs.test.ts",
           "name": "a live change follows the standing members and asks what the author holds together",
           "expected": "the right name on another resource supplied a tick"
+        }
+      ]
+    },
+    {
+      "name": "change-db-resource",
+      "claim": "A right on another resource cannot supply the read that would become available.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "AND h.permission_id=need->>0\n           AND h.resource_id=need->>1",
+      "replacement": "AND h.permission_id=need->>0\n           AND (jsonb_array_length(need)=3 OR h.resource_id=need->>1)",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a read on another resource lifted a mask"
+        }
+      ]
+    },
+    {
+      "name": "change-db-full-role",
+      "claim": "An all-permissions role gains no booking right reserved for a named selection.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "UNION SELECT north_star_internal.booking_explicit_permissions(later))",
+      "replacement": "UNION SELECT north_star_internal.booking_explicit_permissions(later) WHERE false)",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a full role was asked for a separately named booking right"
         }
       ]
     },
