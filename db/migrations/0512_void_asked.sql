@@ -3,7 +3,8 @@
 -- while the old one can neither enter the books nor be made void. Two questions; no right is new and nothing is kept.
 
 -- Which of these papers of one type are in no books, issued before the books of this company began or before the type had a
--- rule to book it ('undeclared': the void is refused for the same reason), and whether this person may make them void. Told to somebody of this company alone, and only once its books have begun.
+-- rule to book it ('undeclared': the void is refused for the same reason), and whether this person may make them void.
+-- Told to somebody of this company alone, and only once its books have begun.
 CREATE FUNCTION platform.open_item_outside_books(released uuid, of_company uuid, entity text, records uuid[])
 RETURNS TABLE (record uuid, may_void boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
