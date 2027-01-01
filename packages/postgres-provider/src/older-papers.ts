@@ -105,6 +105,25 @@ export type OlderPaper = Omit<
   /** Why it stays out, in words; null where it can come in. */
   readonly stays: string | null;
 };
+type PaperRef = Pick<OlderPaper, 'entity' | 'record'>;
+
+/** A record ID belongs to one type in one company. */
+export const olderPaperKey = (company: string, { entity, record }: PaperRef) =>
+  JSON.stringify([company, entity, record]);
+
+/** Legacy reasons and payment links contain a record ID alone. Resolve that
+ * ID only inside this company's plan, and never guess where two match. */
+export function olderPaperIndex(
+  company: string,
+  papers: readonly PaperRef[],
+): ReadonlyMap<string, string> | null {
+  const keys = new Map<string, string>();
+  for (const paper of papers) {
+    if (keys.has(paper.record)) return null;
+    keys.set(paper.record, olderPaperKey(company, paper));
+  }
+  return keys;
+}
 export interface OlderPapers extends Pick<
   Stored,
   'revision' | 'start' | 'eve' | 'ties' | 'beside'
@@ -215,7 +234,7 @@ export async function olderNames(
   gateway: SemanticQueryGateway,
   view: RequestRuntimeView,
   company: string,
-  papers: readonly Pick<OlderPaper, 'entity' | 'party'>[],
+  papers: readonly Pick<OlderPaper, 'entity' | 'record' | 'party'>[],
 ): Promise<ReadonlyMap<string, string>> {
   const storage = await storageOf(pool, view);
   const links = new Map(
@@ -239,8 +258,8 @@ export async function olderNames(
         ({ relationId }) => relationId === links.get(entity),
       )?.targetEntityId,
   );
-  for (const [entityId, of] of byParty) {
-    const ids = of.flatMap(({ party }) => party ?? []);
+  for (const [entityId, sourcePapers] of byParty) {
+    const ids = sourcePapers.flatMap(({ party }) => party ?? []);
     if (!entityId || !ids.length) continue;
     const read = await readManyRecordLabels(
       pool,
@@ -251,7 +270,12 @@ export async function olderNames(
       ids,
       company,
     );
-    for (const [id, name] of read) named.set(id, name);
+    // Each batch reads one target type. Carry its answer back to the
+    // exact paper before another target type can use the same party ID.
+    for (const paper of sourcePapers) {
+      const label = paper.party && read.get(paper.party);
+      if (label) named.set(olderPaperKey(company, paper), label);
+    }
   }
   return named;
 }
@@ -272,18 +296,25 @@ async function readPapers(
         [view.release.releaseId, view.pointer.fence, company],
       );
       const stored = rows[0]!.plan;
-      const seen = await seenIn(client, storage, stored.papers, mayRead);
+      const seen = await seenIn(
+        client,
+        storage,
+        company,
+        stored.papers,
+        mayRead,
+      );
       return { stored, seen };
     },
   );
-  return known(stored, seen);
+  return known(company, stored, seen);
 }
 
 /** Which of these papers this person may see, one by one, as every list of them asks. */
 async function seenIn(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
-  papers: readonly { readonly entity: string; readonly record: string }[],
+  company: string,
+  papers: readonly PaperRef[],
   mayRead: MayRead,
 ): Promise<ReadonlySet<string>> {
   const seen = new Set<string>();
@@ -293,10 +324,11 @@ async function seenIn(
     const ids = all.map(({ record }) => record);
     const mine = own.length
       ? await withModuleRuntimeRole(client, () =>
-          areOwnRecords(client, storage, ids, own),
+          areOwnRecords(client, storage, company, entityId, ids, own),
         )
       : ids;
-    for (const id of mine) seen.add(id);
+    for (const id of mine)
+      seen.add(olderPaperKey(company, { entity: entityId, record: id }));
   }
   return seen;
 }
@@ -304,20 +336,42 @@ async function seenIn(
 export async function stillSeen(
   pool: Pool,
   view: RequestRuntimeView,
-  papers: readonly { readonly entity: string; readonly record: string }[],
+  company: string,
+  papers: readonly PaperRef[],
   mayRead: MayRead,
 ): Promise<ReadonlySet<string>> {
   const storage = await storageOf(pool, view);
   return withRecordRead(
     pool,
     trustedContextForRequestRuntimeView(view),
-    (client) => seenIn(client, storage, papers, mayRead),
+    (client) => seenIn(client, storage, company, papers, mayRead),
   );
 }
 
 /** The plan as whoever sees these papers may know it. */
-export function known(stored: Stored, seen: ReadonlySet<string>): OlderPapers {
+export function known(
+  company: string,
+  stored: Stored,
+  seen: ReadonlySet<string>,
+): OlderPapers {
+  const key = (paper: PaperRef) => olderPaperKey(company, paper);
+  const { revision, start, eve, ties, beside, problem } = stored;
   const waiting = stored.papers.filter(({ waits }) => waits);
+  const index = olderPaperIndex(company, stored.papers);
+  if (!index)
+    return {
+      revision,
+      start,
+      eve,
+      problem: BROKEN,
+      ties: [],
+      beside: [],
+      accounts: [],
+      papers: [],
+      groups: [],
+      unseen: waiting.length,
+      nothing: 0,
+    };
   const accounts = stored.accounts.flatMap((one) =>
     'control' in one ? [one] : [],
   );
@@ -327,10 +381,12 @@ export function known(stored: Stored, seen: ReadonlySet<string>): OlderPapers {
     ),
   );
   const why = new Map<string, string>();
-  for (const one of stored.whys)
-    if (!why.has(one.record)) why.set(one.record, one.why);
+  for (const one of stored.whys) {
+    const id = index.get(one.record);
+    if (id !== undefined && !why.has(id)) why.set(id, one.why);
+  }
   // Papers that hold each other's money are one group.
-  const above = new Map(waiting.map(({ record }) => [record, record]));
+  const above = new Map(waiting.map((one) => [key(one), key(one)]));
   const top = (record: string): string => {
     let at = record;
     while (above.get(at) !== at) {
@@ -339,19 +395,23 @@ export function known(stored: Stored, seen: ReadonlySet<string>): OlderPapers {
     }
     return at;
   };
-  for (const [one, other] of stored.uses)
-    if (above.has(one) && above.has(other)) above.set(top(one), top(other));
+  for (const [source, target] of stored.uses) {
+    const one = index.get(source);
+    const other = index.get(target);
+    if (one && other && above.has(one) && above.has(other))
+      above.set(top(one), top(other));
+  }
 
   const papers = new Map<string, OlderPaper>();
   const groups: OlderPaper[][] = [];
-  for (const members of Map.groupBy(waiting, ({ record }) =>
-    top(record),
+  for (const members of Map.groupBy(waiting, (paper) =>
+    top(key(paper)),
   ).values()) {
-    const hidden = members.filter(({ record }) => !seen.has(record)).length;
+    const hidden = members.filter((paper) => !seen.has(key(paper))).length;
     const own = members.flatMap((one) => {
-      if (!seen.has(one.record)) return [];
+      if (!seen.has(key(one))) return [];
       const code = one.known
-        ? (why.get(one.record) ??
+        ? (why.get(key(one)) ??
           noAccount.get(`${one.direction} ${one.currency}`))
         : 'openItemAdopt.neverBooked';
       const { waits: _waits, known: _known, ...paper } = one;
@@ -375,11 +435,10 @@ export function known(stored: Stored, seen: ReadonlySet<string>): OlderPapers {
             ? `It comes in only together with ${named(held)}, which ${held.length === 1 ? 'stays' : 'stay'} out.`
             : null;
     const told = own.map((one) => ({ ...one, stays: one.stays ?? together }));
-    for (const one of told) papers.set(one.record, one);
+    for (const one of told) papers.set(key(one), one);
     if (together === null)
       groups.push(told.sort((a, b) => (a.record < b.record ? -1 : 1)));
   }
-  const { revision, start, eve, ties, beside, problem } = stored;
   return {
     revision,
     start,
@@ -392,11 +451,11 @@ export function known(stored: Stored, seen: ReadonlySet<string>): OlderPapers {
         ? null
         : (openingBillSentence(problem) ??
           `The books refused it: ${problem.split(':')[0]!}`),
-    papers: stored.papers.flatMap(({ record }) => papers.get(record) ?? []),
+    papers: stored.papers.flatMap((paper) => papers.get(key(paper)) ?? []),
     groups,
-    unseen: waiting.filter(({ record }) => !seen.has(record)).length,
+    unseen: waiting.filter((paper) => !seen.has(key(paper))).length,
     nothing: stored.papers.filter(
-      ({ record, waits }) => !waits && seen.has(record),
+      (paper) => !paper.waits && seen.has(key(paper)),
     ).length,
   };
 }

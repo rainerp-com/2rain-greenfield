@@ -34,6 +34,8 @@ import { uuidV5 } from './linked-step-runner.js';
 import {
   apart,
   olderNames,
+  olderPaperIndex,
+  olderPaperKey,
   olderPapers,
   olderPaperWords,
   olderRights,
@@ -224,6 +226,12 @@ export function olderPapersEngine(options: {
       'SELECT platform.open_item_adopt_yes($1,$2) AS told',
       [ACT, requestKey],
     );
+  const applies = (kept: Kept, view: RequestRuntimeView, company: string) =>
+    !kept.over &&
+    kept.company === company &&
+    kept.input.recordId === company &&
+    kept.release === view.release.releaseId &&
+    olderPaperIndex(company, kept.input.arguments.groups.flat()) !== null;
   const tiesNow = (view: RequestRuntimeView, company: string) =>
     reading<readonly Tie[]>(
       view,
@@ -440,20 +448,30 @@ export function olderPapersEngine(options: {
     const seen = await stillSeen(
       pool,
       view,
+      company,
       groups.slice(from).flat(),
       mayRead,
     );
     const hidden = (group: number) =>
-      groups[group - 1]!.some(({ record }) => !seen.has(record));
+      groups[group - 1]!.some(
+        (paper) => !seen.has(olderPaperKey(company, paper)),
+      );
     let told: Promise<ReadonlyMap<string, string>> | null = null;
     const numbers = async (group: number): Promise<string> => {
       told ??= olderPapers(pool, view, company, mayRead).then(
         ({ papers }) =>
-          new Map(papers.map(({ record, number }) => [record, number])),
+          new Map(
+            papers.map((paper) => [
+              olderPaperKey(company, paper),
+              paper.number,
+            ]),
+          ),
       );
       const known = await told;
       return (
-        groups[group - 1]!.flatMap(({ record }) => known.get(record) || [])
+        groups[group - 1]!.flatMap(
+          (paper) => known.get(olderPaperKey(company, paper)) || [],
+        )
           .sort()
           .join(', ') || papersWord(groups[group - 1]!.length)
       );
@@ -588,11 +606,7 @@ export function olderPapersEngine(options: {
           closed: { same: '' },
         };
       if (kept) {
-        if (
-          kept.over ||
-          kept.company !== company ||
-          kept.release !== view.release.releaseId
-        )
+        if (!applies(kept, view, company))
           return refused(
             'changed',
             'Your yes to this list has ended. Read the list again. What is in the books stays there.',
@@ -689,14 +703,13 @@ export function olderPapersEngine(options: {
           return why;
         }
         const now = await keptUnder(view, yes.requestKey);
+        if (!now || !applies(now, view, company)) return refused('changed');
         // Those this list did not name: typed while it was read.
-        const late = (now?.beside ?? []).filter(
+        const late = now.beside.filter(
           ({ entry }) => !plan.beside.some((one) => one.entry === entry),
         );
         if (late.length) return typedSince(late);
-        return now
-          ? goOn(view, company, yes.requestKey, now, rights, 0, 0)
-          : refused('changed');
+        return goOn(view, company, yes.requestKey, now, rights, 0, 0);
       });
     },
   } satisfies StepEngine);
@@ -868,7 +881,7 @@ async function partsOf(
         label: one.number || 'without a number',
       },
       labels.get(one.entity) ?? '',
-      ...(names ? [(one.party && names.get(one.party)) || ''] : []),
+      ...(names ? [names.get(olderPaperKey(company, one)) ?? ''] : []),
       one.day ? dayText(one.day) : '',
       amount(one.currency, one.total),
       amount(one.currency, one.left),

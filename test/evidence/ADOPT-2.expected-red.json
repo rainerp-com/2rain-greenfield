@@ -57,8 +57,8 @@
       "name": "adopt-unseen-paper",
       "claim": "A paper this person may not see is told by a number alone and does not enter by their yes.",
       "file": "packages/postgres-provider/src/older-papers.ts",
-      "original": "for (const id of mine) seen.add(id);",
-      "replacement": "for (const id of [...mine, ...ids]) seen.add(id);",
+      "original": "for (const id of mine)\n      seen.add(olderPaperKey(company, { entity: entityId, record: id }));",
+      "replacement": "for (const id of [...mine, ...ids])\n      seen.add(olderPaperKey(company, { entity: entityId, record: id }));",
       "test": {
         "files": ["test/postgres/adopt-seen.test.ts"]
       },
@@ -72,6 +72,71 @@
           "file": "test/postgres/adopt-seen.test.ts",
           "name": "a right that goes between two presses: the paper is a number again",
           "expected": "an unseen paper was entered"
+        },
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "the same record ID in another company gives no ownership here",
+          "expected": "the ownership read matched the wrong company"
+        }
+      ]
+    },
+    {
+      "name": "adopt-ownership-another-company",
+      "claim": "The read of a person's own records checks the company of the paper.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "AND ${quoted(entity.legalEntity.column)} = $2::uuid\n      GROUP BY 1 HAVING bool_and",
+      "replacement": "AND $2::uuid IS NOT NULL\n      GROUP BY 1 HAVING bool_and",
+      "test": { "files": ["test/postgres/adopt-seen.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "the same record ID in another company gives no ownership here",
+          "expected": "the ownership read matched the wrong company"
+        }
+      ]
+    },
+    {
+      "name": "adopt-party-id-another-type",
+      "claim": "A name is returned only to the papers that use its own type of party.",
+      "file": "packages/postgres-provider/src/older-papers.ts",
+      "original": "for (const paper of sourcePapers) {",
+      "replacement": "for (const paper of papers) {",
+      "test": { "files": ["test/postgres/adopt-seen.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "an equal party ID on a different type carries no label across",
+          "expected": "the label of a party crossed record types"
+        }
+      ]
+    },
+    {
+      "name": "adopt-shared-record-type",
+      "claim": "A visible invoice cannot reveal a payment with the same ID.",
+      "file": "packages/postgres-provider/src/older-papers.ts",
+      "original": "JSON.stringify([company, entity, record]);",
+      "replacement": "JSON.stringify([company, record]);",
+      "test": { "files": ["test/unit/open-item-carry-in.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "older papers with the same ID cannot share visibility or the reason a payment waits",
+          "expected": "a different kind shared the number"
+        }
+      ]
+    },
+    {
+      "name": "adopt-ambiguous-paper-id",
+      "claim": "When a stored reason or use could refer to either of two papers, the plan is refused.",
+      "file": "packages/postgres-provider/src/older-papers.ts",
+      "original": "if (keys.has(paper.record)) return null;",
+      "replacement": "if (false && keys.has(paper.record)) return null;",
+      "test": { "files": ["test/unit/open-item-carry-in.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "older papers with the same ID cannot share visibility or the reason a payment waits",
+          "expected": "ambiguous stored paper IDs were accepted"
         }
       ]
     },

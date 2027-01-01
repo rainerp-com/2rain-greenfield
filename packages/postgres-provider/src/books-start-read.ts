@@ -16,7 +16,7 @@ import {
   registerEngineSourceReader,
   type EngineRelation,
 } from './engine-source-reads.js';
-import { olderNames, olderPapers } from './older-papers.js';
+import { olderNames, olderPaperKey, olderPapers } from './older-papers.js';
 
 const stands = (what: string) =>
   `north_star_internal.ledger_start_stands($1,'${what}') s`;
@@ -61,7 +61,7 @@ registerEngineSourceReader({
           [OLDER_PAPERS.number]: one.number || null,
           [OLDER_PAPERS.kind]: one.entity,
           ...(names && {
-            [OLDER_PAPERS.who]: (one.party && names.get(one.party)) ?? null,
+            [OLDER_PAPERS.who]: names.get(olderPaperKey(company, one)) ?? null,
           }),
           [OLDER_PAPERS.day]: one.day,
           [OLDER_PAPERS.total]: one.total,
