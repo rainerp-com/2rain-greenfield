@@ -7,6 +7,7 @@ import test from 'node:test';
 import { digestOperationInput } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { auditFieldId } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { readersOfOlderFill } from '../../packages/postgres-provider/src/older-fill-readers.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import {
@@ -517,13 +518,15 @@ test(
            JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
           WHERE (i.tenant_id,i.environment_id,i.execution_principal_id,i.action_id)=($1,$2,$3,$4)
             AND i.channel='UI' AND i.outcome='SUCCEEDED' AND d.revision=2
+            AND d.record_type=$6
             AND EXISTS(SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId'=$5)`,
             [
               actor.tenant,
               actor.environment,
               actor.person,
               question.operationId,
-              question.fieldId,
+              auditFieldId(question.fieldId),
+              entity('crates'),
             ],
           )
         ).rows[0]!.n;
