@@ -18,17 +18,17 @@ In Customize, "Looks and rules", each page of a record has a form "What comes ne
 ## How it works
 - Widened, not new: `addPresentationRevision` holds `nextSteps` (stage, up to four buttons, none at all is "nothing comes next") and `goesTo` on a button. Same form, assistant, approver's words, upgrade and taking back. Surface reader 426 (provisional), only where one of the two is said; else the design and release keep their bytes (the shipped release compiles unchanged).
 - `pageParts` names the stages, the buttons of its lists and which buttons can make a record; `madeTypeOf` says what a button that makes documents makes.
-- What a press made is told by its own answer or its receipt (`made-by-press.ts`), for the person who pressed, and read under their own right before a way is shown. Several made, only changed, or not certain: no way is shown. An engine that says more than one sentence is stayed for.
+- What a press made is told by its own answer or its receipt (`made-by-press.ts`), for the person who pressed, and read under their own right before a way is shown. Several made, only changed, or not certain: no way is shown. A record another step reads back counts as made at revision 1, or where the list of what each engine act inserts says so (a slip is made and set ready in one press). An engine that says more than one sentence is stayed for.
 - The guess (`likelyNext`): an engine's move out of this stage, then the nearest stage that can be left again. A move that only ends is marked only when it is alone.
 - A ready-made step names a button by its label, or the one that takes lines from stock by what it does: its label carries the company's own word for its lines. Before, a company with another word was led past it to "Bill lines".
 - In a set a page may say only its next steps, and only without a look of its own (`NextStepMember`).
 
 ## Tests
-- Read: ACCEPT at 4c4437b44a, no musts. Shoulds 2 to 5 are cured after it, 7 in part (the choice has a control; a person without the right to a list's button has none); 1 and 6 stay.
+- Read: ACCEPT at 4c4437b44a, no musts. Shoulds 2 to 5 are cured after it, 6 for "Take payment" (both trades collect with it), 7 in part (the choice has a control; a person without the right to a list's button has none); 1 and 6 stay.
 - Unit: `next-step` 7; the guess in `surface-runtime-contract`; `page-look`, `starter-install`, `starter-complete`, `starter-complete-orders`.
 - PostgreSQL, clicked in Chromium: `next-step-clicks` 5 (said, pressed from the list's button, stays, leads on, taken back), `staff-next-step` 1 (the real sign-in).
 - Controls: `next-step-ending-marked`, `next-step-none-guessed`, `next-step-older-reader`, `next-step-choice-ignored`; `bs1-lock-page-only` points at its line again.
-- NOT run here: the whole suites. Nobody clicked the starter's own buttons ("Pay", "Take payment") through to a booked payment; its design is drafted and compiled.
+- NOT run here: the whole suites. Nobody clicked the starter's own "Pay" through to a booked payment; its design is drafted and compiled.
 
 ## Limits and decisions
 - The starter's step is made of parts, and those are closed in the real sign-in's starter as before: there an owner chooses by hand. Buttons over ticked rows are closed there too.
