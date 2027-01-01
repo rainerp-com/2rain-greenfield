@@ -118,6 +118,30 @@ test('what cannot say it is refused in words', () => {
   const whole = nextCrate();
   whole.target.lines.short.have = field(`${WISH}_all_wanted`);
   assert.match(refusal(more, whole), /figure of the line itself/u);
+  // What the button makes has to count, or the next press makes it again.
+  const unlinked = nextCrate();
+  delete (unlinked.target.lines as { backLink?: string }).backLink;
+  assert.match(
+    refusal(more, unlinked),
+    /has to write that link into each of them/u,
+    'a button whose lines never count was let through',
+  );
+  const other = applied(
+    more,
+    value(WISHED, {
+      kind: 'total',
+      label: 'Crate lines',
+      operator: 'count',
+      relationId: relation(`${CAME}_of`),
+    }),
+  );
+  assert.match(
+    refusal(other, nextCrate('crate_lines')),
+    /does not add up Came, so what the button makes would not count/u,
+  );
+  const once = nextCrate('crate_lines');
+  once.target.repeat = 'once';
+  applied(other, once);
   // Nor does a figure stand for what is needed.
   assert.match(
     refusal(more, nextCrate('lost', 'came', 'came_so_far')),
@@ -205,10 +229,13 @@ test('the form offers the figures, drafts the same change and says it', async ()
     [`short ${at} into`]: lines.short.into,
   });
   assert.equal(sent.statusCode, 200, sent.html);
-  const { short } = (
-    (drafted[0] as Row).target as { lines: { short: unknown } }
-  ).lines;
-  assert.deepEqual(short, lines.short);
+  // The link too, which nobody is asked for: without it what the button makes
+  // would not count, and the next press would copy the rest once more.
+  assert.deepEqual(
+    ((drafted[0] as Row).target as { lines: unknown }).lines,
+    lines,
+    'the form drafts another change than the button needs',
+  );
 });
 
 test('a total worked out at the look goes live over records; one a saved value reads does not', () => {

@@ -18,7 +18,10 @@ import { lineMoveProblem, type LineMoveDeclaration } from './line-move.js';
 import { createdLists } from './document-generation-schema.js';
 import { createdFilesProblem } from './created-files.js';
 import { answersProblem, listsProblem, sharesList } from './created-lists.js';
-import { shortfallTotalProblem } from './shortfall-total.js';
+import {
+  shortfallCountsProblem,
+  shortfallTotalProblem,
+} from './shortfall-total.js';
 import type {
   DocumentGenerationCreateLines,
   DocumentGenerationCreateMapping,
@@ -1301,6 +1304,20 @@ export function documentGenerationProblem(
             into,
           );
         if (unfit) return unfit;
+        const uncounted =
+          into &&
+          shortfallCountsProblem(
+            v6,
+            {
+              fieldId: short.haveFieldId,
+              toLineEntityId: toLines.entityId,
+              intoFieldId: short.toFieldId,
+              link: lines.backLinkRelationId,
+              again: create.repeat === 'eachPress',
+            },
+            into,
+          );
+        if (uncounted) return uncounted;
       } else if (
         !numeric(needed) ||
         !numeric(have) ||

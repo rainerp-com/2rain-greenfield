@@ -18,6 +18,7 @@ Branch `packet/COPY-LEFT-1`, on `packet/BATCH-307` 955b5576ec. No migration, tab
 ## What was wrong, and the cure
 1. **What is left.** The "short" copy took two stored numbers. `haveFieldId` may now name a total of the line. One rule says which ones (`shortfall-total.ts`), for the form, the change and the compiler: sums and counts of records and figures made of them, of the same kind and unit and with no more decimals than the field it goes into. Refused in words: money, clocked or booked time, a window of dates, TODAY, smallest and largest.
    - `readFigureOf` works it out as the record's page does. The press compares every line's figure again under the key of the source (`linesAsTheyStand`).
+   - The new line names the line it came from, or the figure would never count it and the next press would copy the rest again. The form writes that link by itself (`shortfallLink`). A button that may be pressed again is refused unless its figure adds up the field that the difference goes into (`shortfallCountsProblem`, asked by the change and the compiler). Found by the click test: until then a button made in the form took the rest twice.
    - A figure without a value is refused and names the line; it is never taken for nothing.
    - `seesWhatIsLeft` reads one line as the person before anything is said. Withheld, or over the person's own records alone: refused.
 2. **Stage and button.** Readers of the live design carry the field that a stage is kept in. `extendLifecycle` left it there with the old stages, and the button's check then met two versions of it. It is taken out when a stage is added and made anew, as `put-away.ts` does.
@@ -31,10 +32,11 @@ Quantities into stock papers (1); which changes may go live over records (`deriv
 - PostgreSQL, made-up types: `copy-left-press` (12 of 20, a figure with a fraction, the same press again, taken back, six presses at once, a figure without a value, somebody without the right, somebody who sees only their own records of what is counted), `copy-left-goes-live` (through Customize on a company with records). The shipped starter: `copy-left-starter` (three later ways over an arrival and an order).
 - Unit: `copy-left` 4 (the compiler, the form, the review, every refusal), `stage-and-button` 1 (red first with CANON_STATE_FIELD_COLLISION).
 - Neighbours, green: PostgreSQL `docgen-raise`, `document-from-source`, `derived-chains-customize`, `line-pricing-posting`, `totals-rule-size`; unit `docgen-customize`, `customize-forms`, `customization`, `design-writes`, `closed-parts-kept`, `made-totals`, `role-reads`, `line-prices`, `derived-chains`, all five `starter-*`, and others that name what changed.
-- Controls, seen red and restored: `cl-rest-taken-twice`, `cl-figure-told`, `cl-no-value-is-nothing`, `cl-stored-reader-forgotten`. All older ones still find their lines.
+- Controls, seen red and restored: `cl-rest-taken-twice`, `cl-figure-told`, `cl-no-value-is-nothing`, `cl-stored-reader-forgotten`, `cl-line-link-forgotten`, `cl-uncounted-let-through`. All older ones still find their lines.
 - Types (both projects), eslint and prettier on what changed, `regen-shared --check`: clean.
 - Run again on the merged tree: build, both type checks, the naming check, the three PostgreSQL files, both unit files, `general-blocks`, `repository-hygiene`, `record-names`, `role-reads`, `design-writes`, `closed-parts-kept`, `docgen-customize`, `customize-forms`, and `cl-figure-told`. The other neighbours and controls ran before the merge.
-- NOT run: the whole suites; a browser. `scripts/check-records.sh` did not finish: in a shallow checkout it fails for want of older commits, and with the whole history it was stopped after five minutes without a result.
+- Browser: `copy-left-clicks`, made in Customize and pressed twice.
+- NOT run: the whole database and browser suites.
 
 ## Left
 - What is needed has to be a stored number. Amounts of money, and a value of the record itself (not of its lines), cannot be copied as "what is left".

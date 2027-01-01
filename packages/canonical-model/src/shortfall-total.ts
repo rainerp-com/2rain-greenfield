@@ -33,6 +33,7 @@ interface Total {
   readonly source?: unknown;
   readonly window?: unknown;
   readonly aggregandFieldId?: string;
+  readonly relationId?: string;
 }
 interface Derived {
   readonly fieldId: string;
@@ -150,4 +151,90 @@ export function shortfallTotalProblem(
     ? `${label} has more decimals than ${into.label} keeps.`
     : null;
 }
+
+/**
+ * The links of the new line through which this figure counts what the button
+ * makes, and whether it adds up the field the difference goes into. The new
+ * line has to name its line by such a link, or the next press would find all
+ * of it left once more.
+ */
+function countedLinks(
+  design: Design,
+  fieldId: string,
+  toLineEntityId: string,
+  intoFieldId: string,
+): { readonly links: readonly string[]; readonly grows: boolean } {
+  const derived = new Map(
+    rows<Derived>(design, 'derivedTotals').map((one) => [one.fieldId, one]),
+  );
+  const read = new Set([fieldId]);
+  for (const id of read)
+    for (const operand of derivedOperandIds(
+      derived.get(id)?.expression ?? NOTHING,
+    ))
+      read.add(operand);
+  const mine = new Set(
+    rows<{
+      readonly relationId: string;
+      readonly sourceEntity: { readonly targetId: string };
+    }>(design, 'relations')
+      .filter((one) => one.sourceEntity.targetId === toLineEntityId)
+      .map((one) => one.relationId),
+  );
+  const behind = rows<Total>(design, 'rollups').filter(
+    (one) => read.has(one.fieldId) && mine.has(one.relationId ?? ''),
+  );
+  return {
+    links: [...new Set(behind.map((one) => one.relationId!))],
+    grows: behind.some(
+      (one) => one.operator === 'sum' && one.aggregandFieldId === intoFieldId,
+    ),
+  };
+}
+const NOTHING: DerivedTerm = { kind: 'decimalLiteral', value: '0' };
+
+/** The link the button has to write into each new line; absent where the figure
+ * counts nothing of them, or through more than one link. */
+export function shortfallLink(
+  design: Design,
+  fieldId: string,
+  toLineEntityId: string,
+  intoFieldId: string,
+): string | undefined {
+  const { links } = countedLinks(design, fieldId, toLineEntityId, intoFieldId);
+  return links.length === 1 ? links[0] : undefined;
+}
+
+/** Why what such a button makes would not count, and so be made again; null
+ * where it counts, or where the button is pressed once. */
+export function shortfallCountsProblem(
+  design: Design,
+  button: {
+    readonly fieldId: string;
+    readonly toLineEntityId: string;
+    readonly intoFieldId: string;
+    readonly link: string | undefined;
+    readonly again: boolean;
+  },
+  into: { readonly label: string },
+): string | null {
+  const { links, grows } = countedLinks(
+    design,
+    button.fieldId,
+    button.toLineEntityId,
+    button.intoFieldId,
+  );
+  const label =
+    workedOutLabel(design, button.fieldId) ?? 'The figure for what it has';
+  if (button.again && !grows)
+    return `${label} does not add up ${into.label}, so what the button makes would not count and the next press would make it again. Choose a total of ${into.label}, or let the button be pressed once.`;
+  return links.length && !links.includes(button.link ?? '')
+    ? `${label} counts the new lines by their link to this one, so the button has to write that link into each of them.`
+    : null;
+}
+const workedOutLabel = (design: object, fieldId: string): string | undefined =>
+  [
+    ...rows<Total>(design, 'rollups'),
+    ...rows<Derived>(design, 'derivedTotals'),
+  ].find((one) => one.fieldId === fieldId)?.label;
 const NUMBERS = new Set(['exactDecimalFieldType', 'quantityFieldType']);

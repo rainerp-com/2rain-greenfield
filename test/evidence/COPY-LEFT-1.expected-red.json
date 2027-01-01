@@ -74,6 +74,40 @@
       "test": {
         "files": ["test/unit/copy-left.test.ts"]
       }
+    },
+    {
+      "name": "cl-line-link-forgotten",
+      "claim": "Wrong quantity: a button made in the form writes the link by which its lines count, so the next press does not copy the rest again.",
+      "file": "packages/customization/src/document-generation-draft.ts",
+      "original": "...(link && { backLink: link }),",
+      "replacement": "...(link && false && { backLink: link }),",
+      "kills": [
+        {
+          "file": "test/unit/copy-left.test.ts",
+          "name": "the form offers the figures, drafts the same change and says it",
+          "expected": "another change than the button needs"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/copy-left.test.ts"]
+      }
+    },
+    {
+      "name": "cl-uncounted-let-through",
+      "claim": "Wrong quantity: a button whose lines its own figure never counts is refused, however the change was written.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "if (uncounted) return uncounted;",
+      "replacement": "if (uncounted && false) return uncounted;",
+      "kills": [
+        {
+          "file": "test/unit/copy-left.test.ts",
+          "name": "what cannot say it is refused in words",
+          "expected": "a button whose lines never count was let through|actual"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/copy-left.test.ts"]
+      }
     }
   ]
 }

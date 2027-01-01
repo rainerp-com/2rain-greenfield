@@ -241,6 +241,8 @@ test('a button copies what is left and never more', { timeout: 600_000 }, (t) =>
 // A figure may count a type that the button neither reads from nor makes; then
 // Customize has nothing to refuse, and the press is where it is asked.
 const PARCEL = 'custom_parcel';
+/** Pressed once: what it makes is no parcel. */
+const byParcels = nextCrate('in_parcels');
 const link = (from: string, label: string, to: string) => ({
   kind: 'addLink',
   entity: entity(from),
@@ -272,7 +274,7 @@ test(
         relationId: relation(`${PARCEL}_of`),
         aggregandFieldId: field(`${PARCEL}_held`),
       }),
-      nextCrate('in_parcels'),
+      { ...byParcels, target: { ...byParcels.target, repeat: 'once' } },
       technicianRole,
       {
         kind: 'declareRoleReads',

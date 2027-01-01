@@ -21,6 +21,7 @@ import {
 } from './button-files-draft.js';
 import { DOCGEN_MORE_LISTS } from '../../canonical-model/src/document-generation-schema.js';
 import {
+  shortfallLink,
   shortfallTotalProblem,
   workedOutTotals,
 } from '../../canonical-model/src/shortfall-total.js';
@@ -222,7 +223,10 @@ export interface DocumentGenerationTarget {
      */
     readonly short?: readonly (GenerationChoice & {
       readonly numbers: readonly GenerationChoice[];
-      readonly totals?: readonly GenerationChoice[];
+      /** `link`: what the button writes into the new line so that it counts. */
+      readonly totals?: readonly (GenerationChoice & {
+        readonly link?: string;
+      })[];
     })[];
     /** OUTSIDE-1-A5: the choices of the source line that may say which lines
      * go into this list. */
@@ -527,7 +531,11 @@ export function documentGenerationTargets(
           ),
       )
       .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
-  const shortOf = (fromLines: string, copies: readonly GenerationCopy[]) => {
+  const shortOf = (
+    fromLines: string,
+    toLines: string,
+    copies: readonly GenerationCopy[],
+  ) => {
     const numbers = numbersOf(fromLines);
     const figures = workedOutTotals(def, fromLines);
     const into = copies.flatMap((c) => {
@@ -545,7 +553,14 @@ export function documentGenerationTargets(
                     fieldType: field.fieldType,
                   }) === null,
               )
-              .map((one) => ({ id: one.fieldId, label: one.label }))
+              .map((one) => {
+                const link = shortfallLink(def, one.fieldId, toLines, c.to);
+                return {
+                  id: one.fieldId,
+                  label: one.label,
+                  ...(link && { link }),
+                };
+              })
           : [];
       const stored = numbers.filter((n) => c.from.some((f) => f.id === n.id));
       return stored.length >= 2 || totals.length
@@ -588,7 +603,9 @@ export function documentGenerationTargets(
                 ? [{ ...one, answers: answers.get(one.id)! }]
                 : [],
             );
-        const short = copies?.length ? shortOf(fromLines, copies) : undefined;
+        const short = copies?.length
+          ? shortOf(fromLines, toLines, copies)
+          : undefined;
         return copies?.length
           ? [
               {
@@ -1045,11 +1062,16 @@ function documentGenerationMember(
       list.copy,
       list.answers,
     );
+    // COPY-LEFT-1: the new line names its line, so that the figure counts it.
+    const link = table?.short
+      ?.find((one) => one.id === list.onlyShort?.into)
+      ?.totals?.find((one) => one.id === list.onlyShort?.have)?.link;
     return {
       from: list.from,
       to: list.to,
       map: plain,
       ...(list.onlyShort && { short: list.onlyShort }),
+      ...(link && { backLink: link }),
       ...(list.only && { only: list.only }),
       ...wide,
     };
