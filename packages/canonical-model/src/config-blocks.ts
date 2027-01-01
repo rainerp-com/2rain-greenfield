@@ -20,6 +20,7 @@ import './config-blocks-buttons.js';
 import './config-blocks-keys.js';
 import './config-blocks-limits.js';
 import './config-blocks-looks.js';
+import './config-blocks-marks.js';
 import './config-blocks-unsaid.js';
 import {
   CALENDAR,
@@ -2695,7 +2696,6 @@ for (const [place, because] of [
   ['documentFields', 'a file or a signature: who gives it, and in which stage'],
   ['documentTaxes', 'engine: the tax code of a line before it is issued'],
   ['fileImports', 'which boxes a file fills in'],
-  ['ledgerDimensions', 'engine: a name on an entry'],
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
