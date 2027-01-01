@@ -267,6 +267,11 @@ DO $$ DECLARE x record; said text; BEGIN
     ('north_star_internal.pay_stand(uuid,text,uuid,boolean)', '(SELECT b.books_start IS NOT NULL FROM platform.ledger_companies b
         WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company))', 'north_star_internal.books_begun(company)'),
     -- The open bill of another program, where no books have begun: its number is kept, and no entry is written.
+    ('platform.open_item_carry_in(uuid,uuid,text,uuid)',
+      'l WHERE (l.tenant_id,l.environment_id,l.%I)=($1,$2,$3)',
+      'l WHERE (l.tenant_id,l.environment_id,l.%I)=($1,$2,$3) AND l.legal_entity_id=$4'),
+    ('platform.open_item_carry_in(uuid,uuid,text,uuid)',
+      'INTO lines_left USING t,e,item_id;', 'INTO lines_left USING t,e,item_id,company;'),
     ('platform.open_item_carry_in(uuid,uuid,text,uuid)', '  IF period.books_start IS NULL THEN
     RAISE EXCEPTION ''ledger.booksNotStarted''; END IF;
 ', '  IF NOT north_star_internal.books_begun(company, true) THEN
