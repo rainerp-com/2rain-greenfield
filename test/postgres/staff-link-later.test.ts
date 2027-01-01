@@ -1,4 +1,4 @@
-// postgres-suite: postgres-872 (estimate 90 s)
+// postgres-suite: postgres-910 (estimate 60 s)
 /**
  * OPEN-MORE-1: "May be changed later" in the real sign-in. An owner ticks a link
  * of a type the program has never heard of, with no word of the installer; another

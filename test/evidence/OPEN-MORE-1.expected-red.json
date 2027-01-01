@@ -18,6 +18,57 @@
           "expected": "the installer closed it and the way is there"
         }
       ]
+    },
+    {
+      "name": "om1-a-tree-opens-no-other-part",
+      "claim": "In the real sign-in the yes to trees puts a tree on a page and no other part of an engine, also where the page is written down first.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(first && sources.every((one) => STANDS_BY_ITSELF.has(one)))",
+      "replacement": "first",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "with a tree of records only that part of a page opens, and with a word for trips only the times and links of a set",
+          "expected": "northstar\\.ledger:source\\.accounts"
+        }
+      ]
+    },
+    {
+      "name": "om1-trips-go-by-their-words",
+      "claim": "What the buttons for trips stand on is shut in the database where the installer gave none of their words.",
+      "file": "db/migrations/0512_open_from_the_start.sql",
+      "original": "\n      WHERE EXISTS (SELECT FROM opened o WHERE o.change_kind IN ('fitIn','bookNewTimes','planDay'))",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-trip-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-trip-buttons.test.ts",
+          "name": "the three trip buttons, each opened by its own name, work in the real sign-in for who may, and for nobody else",
+          "expected": "open without a word for trips"
+        }
+      ]
+    },
+    {
+      "name": "om1-a-button-in-one-order",
+      "claim": "A button over several links is worked out again byte for byte, so the change that brings it can be sent and checked.",
+      "file": "packages/canonical-model/src/step-catalog.ts",
+      "original": "    of.set(entityId, [...(of.get(entityId) ?? []), operationId]);\n  return [...of].map(([entityId, operationIds]) => ({\n    entityId,\n    // In one order, however the design holds them: a signed-in person's change\n    // is worked out once more from its stored form, and has to come out the same.\n    operationIds: [...operationIds].sort(),",
+      "replacement": "    of.set(entityId, [...(of.get(entityId) ?? []), operationId]);\n  return [...of].map(([entityId, operationIds]) => ({\n    entityId,\n    // In one order, however the design holds them: a signed-in person's change\n    // is worked out once more from its stored form, and has to come out the same.\n    operationIds: operationIds,",
+      "test": {
+        "files": ["test/unit/stored-set-replay.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/stored-set-replay.test.ts",
+          "name": "a button over several actions comes out the same, in whatever order the design holds them",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }
