@@ -279,6 +279,11 @@ function neededBoxIssues(
     readonly surfaces?: readonly {
       readonly lifecycle?: string;
       readonly form?: { readonly omit?: readonly string[] };
+      readonly layouts?: readonly {
+        readonly body: {
+          readonly showWhen?: readonly { readonly field: string }[];
+        };
+      }[];
     }[];
   };
   return [...neededByCode(normalized)].flatMap(([fieldId, by]) => {
@@ -296,13 +301,18 @@ function neededBoxIssues(
           )),
     );
     const left = surfaces.some(
-      ({ lifecycle, form }) =>
-        lifecycle !== 'retired' && form?.omit?.includes(fieldId),
+      ({ lifecycle, form, layouts }) =>
+        lifecycle !== 'retired' &&
+        (form?.omit?.includes(fieldId) ||
+          // One that shows only after another answer, as for a must.
+          layouts?.some(({ body }) =>
+            body.showWhen?.some(({ field }) => field === fieldId),
+          )),
     );
     return given && !left
       ? []
       : [
-          `“${by}” needs “${fieldOf(fieldId)?.label ?? fieldId}”, and ${left ? 'the form leaves it out' : 'nothing fills it in'}. Show it on the form, or let the program work without it.`,
+          `“${by}” needs “${fieldOf(fieldId)?.label ?? fieldId}”, and ${left ? 'a form leaves it out, or shows it only sometimes' : 'nothing fills it in'}. Show it always, or let the program work without it.`,
         ];
   });
 }

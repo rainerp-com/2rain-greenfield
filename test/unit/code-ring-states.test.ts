@@ -33,7 +33,10 @@ import {
   statedProposal,
 } from '../../packages/customization/src/logic-block-draft.js';
 import { logicBlockReviewLines } from '../../packages/customization/src/logic-block-review.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { logicBlockUseIssues } from '../../packages/postgres-provider/src/logic-block-verification.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
+import { flowRelease, flowView } from '../helpers/workflow-flow-world.js';
 import {
   check,
   code,
@@ -196,6 +199,60 @@ test('the check reads the mark: a box that may stay empty without a word is told
   assert.deepEqual(unmarked(held), ['holds', 2]);
   // And of one that states nothing it is not known what it does.
   assert.equal(unmarked(program('a', [WOOD], GRADE, null))[0], 'notKnown');
+});
+
+test('the mark stands in the one contract that forms, files, programs and the assistant read, and a box that a form hides is refused', async () => {
+  const made = async (values: string[] | null) => {
+    const { compiled } = flowRelease([
+      cask(),
+      code(program('a', [WOOD], GRADE, values)),
+    ]);
+    const { application } = parseCompiledApplication(compiled);
+    const payload = (await flowView(compiled)).projections.operation.payload;
+    return {
+      payload,
+      design: JSON.parse(
+        new TextDecoder().decode(application.normalizedDefinitionBytes),
+      ) as Row,
+      contract: (local: string) =>
+        (
+          (payload as unknown as { operations: Row[] }).operations.find(
+            ({ operationId }) => operationId === operation(local),
+          )!.inputContract as { fields: Row[] }
+        ).fields.find(({ fieldId }) => fieldId === WOOD)!,
+    };
+  };
+  const held = await made(['low']);
+  for (const local of ['cask_create', 'cask_update'])
+    assert.deepEqual(
+      [held.contract(local).required, held.contract(local).neededBy],
+      [true, 'Program a'],
+    );
+  const bare = await made(null);
+  assert.equal(bare.contract('cask_create').required, false);
+  assert.ok(!('neededBy' in bare.contract('cask_create')));
+
+  const issues = (change: (form: Row) => void) => {
+    const design = structuredClone(held.design);
+    change(
+      (design.surfaces as Row[]).find((one) =>
+        String(one.surfaceId).endsWith(':surface.custom_cask_form'),
+      )!,
+    );
+    return logicBlockUseIssues(design, held.payload);
+  };
+  assert.deepEqual(
+    issues(() => undefined),
+    [],
+  );
+  const hides = /“Program a” needs “Wood”, and a form leaves it out/u;
+  assert.match(issues((form) => (form.form = { omit: [WOOD] }))[0]!, hides);
+  assert.match(
+    issues(
+      (form) => (form.layouts = [{ body: { showWhen: [{ field: WOOD }] } }]),
+    )[0]!,
+    hides,
+  );
 });
 
 test('two programs that want different things of one box are a fault', () => {

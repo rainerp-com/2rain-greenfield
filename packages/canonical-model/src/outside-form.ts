@@ -1,3 +1,4 @@
+import { neededByCode } from './code-ring.js';
 import { askableActs, gateIds } from './app-alone.js';
 import { compiledApprovalAmount } from './approval-amount.js';
 import { askedWhenWords } from './asked-when.js';
@@ -735,6 +736,8 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
   );
   const costs = costsAndWhatTellsThem(def);
   const labels = fieldLabels(def);
+  // RING-1: a box that a program of the company has to have is asked too.
+  const neededBoxes = neededByCode(def);
   for (const form of forms) {
     const no = (subject: string, rule: string) => ({
       subject,
@@ -769,7 +772,8 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
       return [
         ...own(def, 'fields', entityId).filter(
           (one) =>
-            one.presence === 'required' &&
+            (one.presence === 'required' ||
+              neededBoxes.has(String(one.fieldId))) &&
             one.numbering === undefined &&
             one.defaultValue === undefined &&
             !String(one.fieldId).endsWith('_line_number'),
@@ -1026,6 +1030,7 @@ export function bindOutsideForms(def: unknown): readonly BoundOutsideForm[] {
       new Set(outsideFormsOf(def).map(({ entityId }) => entityId)),
     ).map((one) => [one.entityId, one]),
   );
+  const neededBoxes = neededByCode(def);
   return outsideFormsOf(def).map((form): BoundOutsideForm => {
     const type = types.get(form.entityId)!;
     const { asks } = judged(def, form, boxesOf);
@@ -1038,7 +1043,10 @@ export function bindOutsideForms(def: unknown): readonly BoundOutsideForm[] {
       fields.map(({ fieldId, must }) => {
         const mine = asked.filter(({ about }) => about === fieldId);
         // Asked of every record by one thing, it is asked, whatever another says.
-        const always = must === true || mine.some(({ only }) => !only);
+        const always =
+          must === true ||
+          neededBoxes.has(fieldId) ||
+          mine.some(({ only }) => !only);
         const some = [
           ...new Set(mine.flatMap(({ only }) => (only ? [only.words] : []))),
         ].join('; or ');

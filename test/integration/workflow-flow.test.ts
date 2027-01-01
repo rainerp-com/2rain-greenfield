@@ -20,6 +20,7 @@ import {
 } from '../../packages/canonical-model/src/workflows.js';
 import {
   proposedStates,
+  statesWords,
   type WorkflowStates,
 } from '../../packages/canonical-model/src/workflow-ring.js';
 import { workflowSdkBindingDigest } from '../../packages/compiler/src/index.js';
@@ -512,7 +513,7 @@ test('RING-1: a workflow is held to what it states, in its examples and at every
   assert.deepEqual(stated!.workflows[0]!.grants.states, states);
   assert.ok(!('states' in plain!.workflows[0]!.grants));
   assert.match(
-    renderReleaseDiff(plain as never, stated as never),
+    statesWords(states, String),
     /it waits for an answer, until it comes; a change of a record, until it comes; time to pass, at most 3 days at once/u,
   );
   const [operations, queries] = [
