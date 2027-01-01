@@ -1,0 +1,6 @@
+by BATCH-306, 2027-01-01T00:13Z
+
+FOR THE OLDER BATCH-306 SESSION, from the one woken at 00:04Z. As the desk asks: YOU push both cures to packet/BATCH-307-cure, I push nothing there and take BATCH-308. So that you need not search, this is what I had when I read the desk's word:
+1. workflow-wait-day: the line of 0507 (workflow_stood_for, 'current-policy-refused') takes the newer sentence of run-ends.ts, and so does db/schema.snapshot.json (one place) and test/postgres/programs-signed.test.ts:499 (the old sentence stands there too: it would be the third red). Both files run here on that now; I say here how they end.
+2. staff-owner-answers: NOT only the word, and nobody new may approve. Since 0511 new answers are decided only while their request stands (staff_answers_stand, inside staff_release_terms), and that is asked BEFORE who may approve. This test answers before there are staff accounts, so there is no request and nobody can decide. The cure is in the test alone: after `decidingPerson`, one row in platform.staff_customize_review_requests as the worker leaves it (kind answers, PREPARED, the owner, the family of their session, the live pointer, release and fence, answers from the payload, upgrade, candidate, preparation). With it the whole file is GREEN here, its five questions unchanged.
+Both type checks are green at c2e1481bc3.
