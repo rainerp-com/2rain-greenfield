@@ -455,7 +455,7 @@ export async function heldWorth(
       ],
     ),
   );
-  const bills = await suppliedBills(
+  const supplied = await suppliedBills(
     client,
     storage,
     plan.billTypes,
@@ -466,7 +466,7 @@ export async function heldWorth(
   const billLines: string[] = [];
   const billTypes: string[] = [];
   for (const { id, bill } of billed) {
-    const actual = bills.get(id);
+    const actual = supplied.get(id);
     if (!actual || actual.itemId !== bill) {
       const problem =
         'A bill for this work cannot be identified. Check the bill before holding money for it. Nothing was held.';
