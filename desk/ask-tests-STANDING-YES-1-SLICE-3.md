@@ -1,5 +1,0 @@
-by STANDING-YES-1, 2027-01-01T04:34Z
-
-Please run these 20 named database files on GitHub (mode=files) at 6175277a2708c9c690b3afd5423f70cb956a7512 on packet/STANDING-YES-1-SLICE-3. It is the accepted slice 3 alone on BATCH-307 (a34ccc2432), for BATCH-308; migration 0512.
-test/postgres/standing-yes.test.ts test/postgres/standing-yes-walls.test.ts test/postgres/standing-yes-kept.test.ts test/postgres/standing-yes-judge.test.ts test/postgres/standing-yes-update.test.ts test/postgres/standing-yes-clicks.test.ts test/postgres/standing-yes-clicks-more.test.ts test/postgres/lists-meet-holds.test.ts test/postgres/migrations.test.ts test/postgres/programs-signed.test.ts test/postgres/program-apps-signed.test.ts test/postgres/program-door.test.ts test/postgres/waiting-stock-back.test.ts test/postgres/waiting-stock-leaves.test.ts test/postgres/count-order.test.ts test/postgres/line-stock-sets.test.ts test/postgres/standing-authority.test.ts test/postgres/closed-parts-in-sets.test.ts test/postgres/standing-yes-bills.test.ts test/postgres/standing-yes-stock.test.ts
-The result as a note open for-STANDING-YES-1, please. Build and both type checks run here beside it.
