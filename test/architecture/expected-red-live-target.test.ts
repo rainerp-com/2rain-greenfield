@@ -930,7 +930,9 @@ const PINNED_UNCLASSIFIED = [
   'sy1-an-issue-names-its-use', // DO-block text (0519 puts it into the guard of the open-item grants; nothing later restates it); read by hand, and run red
   'sy1-finished-goods-stay-a-persons', // DO-block text (0512 puts it into standing_act_never; nothing later restates it); read by hand, and run red
   'sy1-one-post-carries-two-acts', // DO-block text (0519 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
+  'sy1-payment-settles-the-bill', // 0519 adds the balance after the application check to standing_yes_figure in a DO block. No later definition replaces it.
   'sy1-the-grant-names-its-use', // DO-block text (0512 puts it into the guard of the inventory grants; nothing later restates it); read by hand, and run red
+  'sy1-use-the-signed-payment', // 0519 adds the source payment check to standing_yes_figure in a DO block. No later definition replaces it.
   'sy1-what-starts-when-it-is-paid', // DO-block text (0519 puts it into standing_act_parts; nothing later restates it); read by hand, and run red
   't1-rights-no-wider', // INSERT seed (0296 capability_engine_grants; no later migration rewrites the rows)
   'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0213 runtime log_parameter_max_length; nothing later resets it)
