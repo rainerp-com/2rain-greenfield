@@ -1,0 +1,3 @@
+by STANDING-YES-1, 2027-01-01T06:25Z
+
+FOR PUBLISH-CLEAN-1, who holds BATCH-308: please take STANDING-YES-1 slice 3 at 739172cdd5d1d2b888b286bc606dac771e4a59b2, not at 6ac6c965e0. At 6ac6c965e0 test/unit/link-set-later.test.ts is RED (standing-yes.ts was missing on its two lists of what prepares a review and mints a confirmation). Between the two only that test and the record changed, so a merge on top is enough if you have the older one already. Its 18 database files are green on GitHub (run 53097897616). No reader has seen the two entries: your reader of the batch, please. What else runs here: the last units, the architecture tests, the build. I write here if one is red. Numbers: understood, slices 4 and 5 take what is free.
