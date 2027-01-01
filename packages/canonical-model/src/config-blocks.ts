@@ -20,6 +20,7 @@ import './config-blocks-buttons.js';
 import './config-blocks-keys.js';
 import './config-blocks-limits.js';
 import './config-blocks-looks.js';
+import './config-blocks-made.js';
 import './config-blocks-unsaid.js';
 import {
   CALENDAR,
@@ -137,11 +138,14 @@ export const rightsOf = (
 export const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   by: T,
   reads: readonly string[],
+  /** Rights that the engine behind it asks for as well. */
+  inside: readonly string[] = [],
 ): T => ({
   ...by,
   rights: rightsOf(
     ...by.rights.map(({ permissionId, to }) => [permissionId, to] as const),
     ...reads.map((id) => [id, 'read'] as const),
+    ...inside.map((id) => [id, 'inside'] as const),
   ),
 });
 /** The plain read of one record of a type. */
@@ -2699,7 +2703,6 @@ for (const [place, because] of [
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
-  ['recordCopies', 'a button that copies a record: its required values'],
   ['recordFollowers', 'a record that moves when another one does'],
   ['roleReads', 'what a role does not see, and so cannot fill in'],
   ['cardCollections', 'cards that gather records; nobody has tried it'],
