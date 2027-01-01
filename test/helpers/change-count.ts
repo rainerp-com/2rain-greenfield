@@ -127,6 +127,47 @@ export async function paperCounts(
   };
 }
 
+export async function preparedCount(
+  pool: Pool,
+  scope: Pick<Question, 'tenant' | 'environment' | 'company' | 'entity'> & {
+    generate: string;
+    invoice: string;
+  },
+) {
+  await withoutGrants(
+    pool,
+    'north_star_internal.change_prepared_binding(uuid,uuid,uuid,text,text,text)',
+  );
+  await withoutGrants(
+    pool,
+    'north_star_internal.change_prepared_work(uuid,uuid,uuid,uuid,bigint,text,text,text,text)',
+  );
+  const current = await livePointer(pool, scope);
+  return async (
+    overrides: Partial<typeof scope & typeof current & { what: string }> = {},
+    client: Pick<Pool, 'query'> = pool,
+  ) => {
+    const q = { what: 'draft', ...scope, ...current, ...overrides };
+    const {
+      rows: [result],
+    } = await client.query<{ many: string | null }>(
+      'SELECT north_star_internal.change_prepared_work($1,$2,$3,$4,$5,$6,$7,$8,$9)::text AS many',
+      [
+        q.tenant,
+        q.environment,
+        q.company,
+        q.release,
+        q.fence,
+        q.what,
+        q.entity,
+        q.generate,
+        q.invoice,
+      ],
+    );
+    return result!.many === null ? null : BigInt(result!.many);
+  };
+}
+
 export async function stockCount(
   pool: Pool,
   scope: Pick<Question, 'tenant' | 'environment' | 'company' | 'entity'> & {
