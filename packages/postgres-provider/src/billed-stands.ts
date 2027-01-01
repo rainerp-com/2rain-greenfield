@@ -57,7 +57,11 @@ import { billingPlansIn } from './billing-quote.js';
 import { billedWithin } from '../../canonical-model/src/billing-family.js';
 import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import { minorOf } from './billed-shares-read.js';
-import { creditTypesOf, invoiceTypesOf } from './docgen-open-drafts.js';
+import {
+  creditTypesOf,
+  invoiceTypesOf,
+  suppliedBills,
+} from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -361,11 +365,15 @@ export async function whatStandsOf(
 ) {
   const catalog = view.projections.operation.payload;
   const types = invoiceTypesOf(catalog, '');
+  const bills = await suppliedBills(client, storage, types, company, lineIds);
   const left = new Map<string, bigint>();
   const typeOf = new Map<string, string>();
   /** Lines of a credit note or of what is paid out bill nobody. */
   const others = new Set<string>();
-  for (const { item } of types) {
+  for (const binding of types) {
+    const { item } = binding;
+    const mine = lineIds.filter((id) => bills.get(id)?.binding === binding);
+    if (!mine.length) continue;
     const header = entityOf(storage, item.entityId);
     const lines = entityOf(storage, item.lines!.entityId);
     const { rows: found } = await client.query<{
@@ -382,8 +390,13 @@ export async function whatStandsOf(
         WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
           AND l.environment_id = north_star_internal.trusted_environment_id()
           AND l.legal_entity_id=$3 AND h.legal_entity_id=$3
-          AND l.record_id = ANY($1::uuid[])`,
-      [lineIds, item.states.void, company],
+          AND (l.record_id,h.record_id) IN (SELECT * FROM unnest($1::uuid[],$4::uuid[]))`,
+      [
+        mine,
+        item.states.void,
+        company,
+        mine.map((id) => bills.get(id)!.itemId),
+      ],
     );
     for (const { id } of found) typeOf.set(id, item.entityId);
     for (const { id, amount, void: isVoid } of found)
@@ -394,9 +407,14 @@ export async function whatStandsOf(
       else others.add(id);
   }
   for (const { item } of creditTypesOf(catalog)) {
+    const mine = lineIds.filter(
+      (id) => typeOf.get(id) === item.credits!.invoice.entityId,
+    );
+    if (!mine.length) continue;
     const header = entityOf(storage, item.entityId);
     const lines = entityOf(storage, item.lines!.entityId);
     const names = columnOf(storage, lines, item.credits!.lineRelationId);
+    const invoice = columnOf(storage, header, item.credits!.invoiceRelationId);
     const { rows: found } = await client.query<{ id: string; amount: string }>(
       `SELECT l.${names}::text AS id, sum(coalesce(l.${columnOf(storage, lines, item.lines!.amountFieldId)}, 0))::text AS amount
          FROM ${fulfillmentTable(lines)} l
@@ -407,10 +425,15 @@ export async function whatStandsOf(
           AND l.environment_id = north_star_internal.trusted_environment_id()
           AND l.archived_at IS NULL AND h.archived_at IS NULL
           AND h.legal_entity_id=$3 AND l.legal_entity_id=$3
-          AND l.${names} = ANY($1::uuid[])
+          AND (l.${names},h.${invoice}) IN (SELECT * FROM unnest($1::uuid[],$4::uuid[]))
           AND h.${columnOf(storage, header, item.stateFieldId)}::text <> ALL($2::text[])
         GROUP BY 1`,
-      [lineIds, [item.states.draft, item.states.void], company],
+      [
+        mine,
+        [item.states.draft, item.states.void],
+        company,
+        mine.map((id) => bills.get(id)!.itemId),
+      ],
     );
     for (const { id, amount } of found)
       if (left.has(id)) left.set(id, left.get(id)! - decimalUnits(amount));
@@ -477,19 +500,16 @@ export async function billedLines(
       item_id: string;
       share: NonNullable<ReturnType<typeof rows.get>>['share'];
     }>(
-      `WITH asked AS (SELECT DISTINCT * FROM unnest($2::text[], $3::uuid[]) a(entity, id)),
-            shares AS (SELECT s.*, a.entity
-                         FROM platform.open_item_shares_of($1, $3::uuid[]) s
-                         JOIN asked a ON a.id = s.share_line_id)
+      `WITH asked AS (SELECT DISTINCT * FROM unnest($2::text[], $3::uuid[]) a(entity, id))
        SELECT DISTINCT ON (s.line_id) s.line_id::text, s.item_id::text,
               CASE WHEN h.line_id IS NOT NULL THEN jsonb_build_object(
-                'of', h.share_line_id, 'entityId', h.entity,
+                'of', h.share_line_id, 'entityId', origin.sources#>>'{0,entityId}',
                 'percent', h.share_percent::text, 'minor', h.share_minor::text,
                 'agreed', h.share_agreed_minor::text, 'currency', h.currency) END AS share
          FROM asked a
         CROSS JOIN LATERAL platform.open_item_supplied_by_source(a.entity, a.id) s
         JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.legal_entity_id=$1
-         LEFT JOIN shares h ON h.line_id = s.line_id
+         LEFT JOIN platform.open_item_shares_of($1, $3::uuid[]) h ON h.line_id = s.line_id
         WHERE s.issued`,
       [
         company,
@@ -576,7 +596,7 @@ async function restOf(
   scope: StandsScope,
   lines: readonly BilledLine[],
   records: readonly Records[],
-  whole: string | null,
+  whole: { entityId: string; recordId: string } | null,
 ) {
   const { client, storage, view, company } = scope;
   const found: (UnbilledRest & {
@@ -586,11 +606,14 @@ async function restOf(
     readonly leftMinor: string;
   })[] = [];
   const shares = new Map<string, BilledLine[]>();
+  const key = (type: string, id: string) => `${type} ${id}`;
   for (const line of lines)
-    if (line.share)
-      shares.set(line.share.of, [...(shares.get(line.share.of) ?? []), line]);
-  for (const [of, bills] of [...shares].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const { agreed, currency, entityId } = bills.at(-1)!.share!;
+    if (line.share) {
+      const id = key(line.share.entityId, line.share.of);
+      shares.set(id, [...(shares.get(id) ?? []), line]);
+    }
+  for (const bills of shares.values()) {
+    const { of, agreed, currency, entityId } = bills.at(-1)!.share!;
     const billed = bills.reduce((sum, one) => sum + one.share!.minor, 0n);
     if (billed >= agreed || !bills.some((one) => one.stands)) continue;
     const entity = entityOf(storage, entityId);
@@ -653,8 +676,8 @@ async function restOf(
       );
       const open = rows.filter(
         ({ id, parent, state }) =>
-          !shares.has(id) &&
-          (parent === whole ||
+          !shares.has(key(one.lines.entityId, id)) &&
+          ((entityId === whole?.entityId && parent === whole.recordId) ||
             (!!book &&
               state !== null &&
               !isCancelled(book, state) &&
@@ -669,8 +692,8 @@ async function restOf(
           await asRuntime(client, () =>
             client.query<{ source: string }>(
               `SELECT record_id::text AS source
-                 FROM platform.open_item_billed_whole($1,$2::text[]) WHERE issued`,
-              [company, open.map(({ id }) => id)],
+                 FROM platform.open_item_billed_whole($1,$2::text[]) WHERE issued AND entity_id=$3`,
+              [company, open.map(({ id }) => id), one.lines.entityId],
             ),
           )
         ).rows.map(({ source }) => source),
@@ -691,13 +714,21 @@ async function restOf(
       }
     }
   }
-  return found.sort((a, b) => (a.lineId < b.lineId ? -1 : 1));
+  return found.sort((a, b) => {
+    const one = key(a.entityId, a.lineId);
+    const other = key(b.entityId, b.lineId);
+    return one === other ? 0 : one < other ? -1 : 1;
+  });
 }
 type Rest = Awaited<ReturnType<typeof restOf>>;
 /** One name for the lines and amounts a person was shown. */
 const seenOf = (rest: Rest) =>
   createHash('sha256')
-    .update(JSON.stringify(rest.map((one) => [one.lineId, one.leftMinor])))
+    .update(
+      JSON.stringify(
+        rest.map((one) => [one.entityId, one.lineId, one.leftMinor]),
+      ),
+    )
     .digest('hex');
 /** Every type the figures of the rest are told from: these lines and the kinds
  * of bill that hold them, no other. One list of each has to be open. */
@@ -736,7 +767,7 @@ export async function restAsked(
   const lines = await billedLines(scope, records);
   // Of work of which nothing is billed it is told, not asked (`toldBefore`).
   const rest = lines.some((line) => line.stands)
-    ? await restOf(scope, lines, records, record.recordId)
+    ? await restOf(scope, lines, records, record)
     : [];
   if (!rest.length) return { asked: { status: 'none' }, reads: [] };
   return {
@@ -794,7 +825,7 @@ export async function toldBefore(
       scope,
       lines,
       records,
-      told === 'closes' || stands.length ? record.recordId : null,
+      told === 'closes' || stands.length ? record : null,
     );
     if (!rest.length) return null;
     return (await opensEach(restReads(view, rest), (queryId) =>
@@ -978,7 +1009,7 @@ export async function refuseBilledMove(
       if (kind === 'closes') {
         // Work of which nothing is billed is closed as before: it is told.
         const rest = lines.some((line) => line.stands)
-          ? await restOf(scope, lines, records, write.recordId)
+          ? await restOf(scope, lines, records, write)
           : [];
         if (rest.length) {
           if (
@@ -1225,11 +1256,12 @@ export async function agreedPriceOf(
                 ? `SELECT s.issued FROM unnest($2::uuid[]) l(id)
                     CROSS JOIN LATERAL platform.open_item_supplied_by_source($1, l.id) s
                     JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.legal_entity_id=$3`
-                : 'SELECT issued FROM platform.open_item_shares_of($1,$2::uuid[])',
+                : `SELECT s.issued FROM platform.open_item_shares_of($1,$2::uuid[]) s
+                    JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.sources#>>'{0,entityId}'=$3`,
               [
                 marked ? lines.entityId : company,
                 rows.map(({ id }) => id),
-                ...(marked ? [company] : []),
+                marked ? company : lines.entityId,
               ],
             ),
           )
@@ -1366,6 +1398,7 @@ function plainListsOf(
 export async function laterSharesStand(
   scope: StandsScope,
   itemId: string,
+  itemType: string,
   inTurn: () => Promise<unknown>,
   reader: InvoiceReader,
   /** What the words say waits, when it is not the void of this bill. */
@@ -1375,14 +1408,25 @@ export async function laterSharesStand(
 ): Promise<string | null> {
   const { client, storage, view, company } = scope;
   const { rows: mine } = await asRuntime(client, () =>
-    client.query<{ line: string; entity: string }>(
-      `SELECT DISTINCT s.sources#>>'{0,recordId}' AS line, s.sources#>>'{0,entityId}' AS entity
+    client.query<{ id: string; line: string; entity: string }>(
+      `SELECT s.line_id::text AS id, s.sources#>>'{0,recordId}' AS line, s.sources#>>'{0,entityId}' AS entity
          FROM platform.open_item_supplied_of($1) s
         WHERE NOT s.released AND s.legal_entity_id=$3 AND ($2::uuid[] IS NULL OR s.line_id = ANY($2))`,
       [itemId, only, company],
     ),
   );
   if (!mine.length) return null;
+  const types = invoiceTypesOf(view.projections.operation.payload, '');
+  const bills = await suppliedBills(
+    client,
+    storage,
+    types,
+    company,
+    mine.map(({ id }) => id),
+  );
+  if (mine.some(({ id }) => bills.get(id)?.binding.item.entityId !== itemType))
+    return 'The lines on this bill could not be matched. Check the bill before trying again.';
+  const own = new Set(mine.map(({ id }) => id));
   const shares = async () =>
     (
       await asRuntime(client, () =>
@@ -1391,10 +1435,14 @@ export async function laterSharesStand(
           line_id: string;
           item_id: string;
           of: string;
+          entity: string;
           issued: boolean;
         }>(
-          `SELECT line_id::text, item_id::text, share_line_id::text AS of, issued
-             FROM platform.open_item_shares_of($1, $2::uuid[])`,
+          `SELECT s.line_id::text, s.item_id::text, s.share_line_id::text AS of, s.issued,
+                  origin.sources#>>'{0,entityId}' AS entity
+             FROM platform.open_item_shares_of($1, $2::uuid[]) WITH ORDINALITY s
+             JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.item_id=s.item_id AND origin.legal_entity_id=$1
+            ORDER BY s.ordinality`,
           [company, mine.map(({ line }) => line)],
         ),
       )
@@ -1410,7 +1458,12 @@ export async function laterSharesStand(
           row.item_id !== itemId &&
           all
             .slice(0, at)
-            .some((one) => one.item_id === itemId && one.of === row.of),
+            .some(
+              (one) =>
+                own.has(one.line_id) &&
+                one.of === row.of &&
+                one.entity === row.entity,
+            ),
       )
       .map((row) => [row.line_id, row]),
   );
@@ -1427,8 +1480,9 @@ export async function laterSharesStand(
   // Shares of several records may stand on one bill, so the record is named.
   const names = new Set<string>();
   let told = true;
-  for (const of of new Set(stand.map((line) => later.get(line.lineId)!.of))) {
-    const { entity: lineType } = mine.find(({ line }) => line === of)!;
+  for (const { of, entity: lineType } of stand.map((line) =>
+    later.get(line.lineId)!,
+  )) {
     const parent = storage.relations.find(
       (r) =>
         agreedParents(view).has(r.relationId) && r.sourceEntityId === lineType,

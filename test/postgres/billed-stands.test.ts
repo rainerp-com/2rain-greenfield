@@ -10,7 +10,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  billedLines,
+  whatStandsOf,
+} from '../../packages/postgres-provider/src/billed-stands.js';
+import { invoiceNamed } from '../../packages/postgres-provider/src/docgen-invoiced-guard.js';
+import { billsOfReceipt } from '../../packages/postgres-provider/src/press-steps.js';
+import { withBillingTwins } from '../helpers/billing-twins.js';
+import { entity } from '../helpers/proof-names.js';
+import {
   AGREED,
+  CREDIT,
   REPAIR,
   STANDS_STEPS,
 } from '../helpers/billed-stands-fixture.js';
@@ -127,6 +136,40 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
           both.away,
           [],
           'a job in the other company acquired this bill',
+        );
+        const [line] = await w.linesOf(`${BILL}_lines`, bill);
+        const [back] = await w.linesOf(`${CREDIT}_lines`, credit);
+        const lineId = line!.recordId;
+        const number = await o.number(bill);
+        await withBillingTwins(
+          w,
+          [{ type: `${CREDIT}_lines`, from: back!.recordId, to: lineId }],
+          async (scope) =>
+            scope.under(async () => {
+              const { client, storage, view, company } = scope;
+              const debt = await billedLines(scope, [
+                { entityId: entity(REPAIR), ids: [id] },
+              ]);
+              assert.deepEqual(
+                debt.map(({ stands, typeId }) => [stands, typeId]),
+                [[true, entity(BILL)]],
+                'a matching credit line hid the debt',
+              );
+              const names = await invoiceNamed(
+                client,
+                storage,
+                {
+                  operation: view.projections.operation.payload,
+                  query: view.projections.query.payload,
+                },
+                [lineId],
+                {
+                  company: () => Promise.resolve(company),
+                  mayOpen: () => Promise.resolve(true),
+                },
+              );
+              assert.deepEqual(names, [`issued bill ${number}`]);
+            }),
         );
         await o.credit(bill, '30');
         assert.equal(await o.go(id, 'cancel'), 'done');
@@ -463,6 +506,73 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
           'a later share on a void bill holds the earlier one',
         );
         assert.equal(await o.go(one.id, 'close'), 'done');
+      },
+    );
+
+    await t.test(
+      'two draft types with the same bill and line stop Undo',
+      async () => {
+        const invoice = await o.repair('First', ['45']);
+        await o.move(REPAIR, invoice.id, 'open');
+        const issued = await o.issue(
+          (await o.billCosts(invoice.id)).documentId,
+        );
+        const note = await o.credit(issued, '10', false);
+        const job = await o.repair('Other', ['55']);
+        await o.move(REPAIR, job.id, 'open');
+        const draft = (await o.billCosts(job.id)).documentId;
+        const [line] = await w.linesOf(`${BILL}_lines`, draft);
+        const [back] = await w.linesOf(`${CREDIT}_lines`, note);
+        const id = line!.recordId;
+        await withBillingTwins(
+          w,
+          [
+            { type: CREDIT, from: note, to: draft },
+            {
+              type: `${CREDIT}_lines`,
+              from: back!.recordId,
+              to: id,
+              parent: draft,
+            },
+          ],
+          async (read) => {
+            const { client, company } = read;
+            const { rows } = await client.query<{
+              line_id: string;
+              item_id: string;
+              issued: boolean;
+              released: boolean;
+              company: string;
+            }>(
+              `SELECT line_id::text,item_id::text,issued,released,legal_entity_id::text AS company
+             FROM platform.open_item_supplied_state(ARRAY[$1::uuid])`,
+              [id],
+            );
+            assert.equal(rows[0]?.item_id, draft);
+            assert.equal(rows[0]?.issued, false);
+            assert.equal(rows[0]?.released, false);
+            await assert.rejects(
+              billsOfReceipt(
+                read,
+                company,
+                rows.map((row) => ({ ...row, makes: undefined })),
+              ),
+              /cannot be taken off its bill here/u,
+              'Undo chose one of two matching drafts',
+            );
+            const debt = await read.under(() => whatStandsOf(read, [id]));
+            assert.equal(debt.typeOf.has(id), false);
+            assert.equal(debt.stands(id), true);
+          },
+        );
+        assert.equal(
+          (await w.linesOf(`${BILL}_lines`, draft))[0]?.recordId,
+          id,
+        );
+        assert.equal(
+          (await w.linesOf(`${CREDIT}_lines`, note))[0]?.recordId,
+          back!.recordId,
+        );
       },
     );
   }),

@@ -39,7 +39,7 @@ import { companyAccountHorizon } from './open-item-detail.js';
 import { centsText } from '../../canonical-model/src/taken-billing-words.js';
 import { draftLinesOf } from './bill-rules-read.js';
 import { whatStandsOf } from './billed-stands.js';
-import { invoiceTypesOf } from './docgen-open-drafts.js';
+import { invoiceTypesOf, suppliedBills } from './docgen-open-drafts.js';
 import { periodInWords } from './billing-members.js';
 import { billingPlansIn } from './billing-quote.js';
 import { creditLinesOn } from './billing-credited.js';
@@ -1760,7 +1760,7 @@ export async function takeBackPlan(
     read,
     press,
     steps,
-    new Set(invoices.map(({ recordId }) => recordId)),
+    invoices,
     record,
     company,
     mayRead,
@@ -1807,7 +1807,7 @@ export async function takeBackPlan(
   );
   // Read before the locks: whoever was faster is seen now.
   for (const one of [...invoices, ...moves, ...removes])
-    if ((await revisionOf(read, one)) !== one.expectedRevision)
+    if ((await revisionOf(read, { ...one, company })) !== one.expectedRevision)
       return stop(
         'Somebody changed a part of it at this moment. Nothing was undone. Try again.',
       );
@@ -1875,10 +1875,77 @@ const suppliedBy = async (
     )
   ).rows;
 
+const CANNOT_REMOVE =
+  'What it drafted cannot be taken off its bill here. Remove it from the draft by hand first.';
+
+type ReceiptLine = Awaited<ReturnType<typeof suppliedBy>>[number] & {
+  readonly makes: string | undefined;
+};
+
+/** Resolve the whole receipt before locking or naming any of its bills.
+ * A step may also know the type it makes. It cannot settle a disagreement
+ * between that type and the rows still present. */
+export async function billsOfReceipt(
+  {
+    client,
+    storage,
+    view,
+    under,
+  }: Pick<PressStepRead, 'client' | 'storage' | 'view' | 'under'>,
+  company: string,
+  receipts: readonly ReceiptLine[],
+) {
+  const types = invoiceTypesOf(view.projections.operation.payload, '');
+  const made = new Map<string, Set<string>>();
+  const owners = new Map<string, string>();
+  if (!receipts.length) return { made, owners };
+  if (receipts.some((row) => row.company !== company))
+    return stop(CANNOT_REMOVE);
+  const active = receipts.filter(({ released }) => !released);
+  const matches = await under(() =>
+    suppliedBills(
+      client,
+      storage,
+      types,
+      company,
+      active.map(({ line_id }) => line_id),
+    ),
+  );
+  for (const { line_id, item_id, makes } of active) {
+    const match = matches.get(line_id);
+    if (!match || match.itemId !== item_id) return stop(CANNOT_REMOVE);
+    const type = match.binding.item.entityId;
+    if (
+      (makes && makes !== type) ||
+      (owners.has(item_id) && owners.get(item_id) !== type)
+    )
+      return stop(CANNOT_REMOVE);
+    if (!match.live) continue;
+    owners.set(item_id, type);
+    const of = made.get(item_id) ?? new Set<string>();
+    of.add(line_id);
+    made.set(item_id, of);
+  }
+  return { made, owners };
+}
+
+async function linesOfPress(
+  client: PoolClient,
+  press: Pick<EarlierPress, 'key' | 'principal'>,
+  steps: readonly CompiledLinkedStep[],
+) {
+  const rows: ReceiptLine[] = [];
+  for (const step of steps)
+    if (step.operationKind === 'action' && !step.madeBy)
+      for (const row of await suppliedBy(client, press, step))
+        rows.push({ ...row, makes: step.makes });
+  return rows;
+}
+
 /** The bills of a press that are drafts still, and its lines on them, to be
  * locked. `draftsOf` reads them again under the locks. */
 async function draftedBy(
-  { client, storage, view, scope, under }: PressStepRead,
+  read: PressStepRead,
   press: Pick<EarlierPress, 'key' | 'principal'>,
   steps: readonly CompiledLinkedStep[],
   company: string,
@@ -1886,36 +1953,23 @@ async function draftedBy(
   readonly bills: readonly PressedRecord[];
   readonly lines: readonly PressedRecord[];
 }> {
-  const open = new Map<string, string[]>();
-  for (const step of steps)
-    if (step.operationKind === 'action' && !step.madeBy)
-      for (const row of await suppliedBy(client, press, step))
-        if (row.company === company && !row.issued && !row.released)
-          open.set(row.item_id, [
-            ...(open.get(row.item_id) ?? []),
-            row.line_id,
-          ]);
+  const receipts = await linesOfPress(read.client, press, steps);
+  const { made, owners } = await billsOfReceipt(
+    read,
+    company,
+    receipts.filter(({ issued }) => !issued),
+  );
   const bills: PressedRecord[] = [];
   const lines: PressedRecord[] = [];
-  if (open.size)
-    for (const { item } of invoiceTypesOf(
-      view.projections.operation.payload,
-      '',
-    )) {
-      const { rows } = await under(() =>
-        client.query<{ id: string }>(
-          `SELECT record_id::text AS id FROM ${fulfillmentTable(entityOf(storage, item.entityId))}
-            WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
-              AND legal_entity_id=$4 AND archived_at IS NULL`,
-          [scope.tenantId, scope.environmentId, [...open.keys()], company],
-        ),
-      );
-      for (const { id } of rows) {
-        bills.push({ entityId: item.entityId, recordId: id });
-        if (item.lines)
-          for (const recordId of open.get(id)!)
-            lines.push({ entityId: item.lines.entityId, recordId });
-      }
+  for (const { item } of invoiceTypesOf(
+    read.view.projections.operation.payload,
+    '',
+  ))
+    for (const [id, ids] of made) {
+      if (owners.get(id) !== item.entityId) continue;
+      bills.push({ entityId: item.entityId, recordId: id });
+      for (const recordId of ids)
+        lines.push({ entityId: item.lines!.entityId, recordId });
     }
   return { bills, lines };
 }
@@ -1929,7 +1983,7 @@ async function draftsOf(
   read: PressStepRead,
   press: Pick<EarlierPress, 'key' | 'principal'>,
   steps: readonly CompiledLinkedStep[],
-  voided: ReadonlySet<string>,
+  voided: readonly PressedRecord[],
   record: { readonly entityId: string; readonly recordId: string },
   company: string,
   mayRead: MayRead,
@@ -1940,23 +1994,8 @@ async function draftsOf(
   const { client, storage, view, under } = read;
   const catalog = catalogOf(view);
   const types = invoiceTypesOf(view.projections.operation.payload, '');
-  const made = new Map<string, Set<string>>();
-  let bills = false;
-  for (const step of steps) {
-    if (step.operationKind !== 'action' || step.madeBy) continue;
-    const rows = await suppliedBy(client, press, step);
-    bills ||= rows.length > 0;
-    for (const row of rows) {
-      if (row.company !== company)
-        return stop(
-          'What it drafted cannot be taken off its bill here. Remove it from the draft by hand first.',
-        );
-      if (row.released || voided.has(row.item_id)) continue;
-      const of = made.get(row.item_id) ?? new Set<string>();
-      of.add(row.line_id);
-      made.set(row.item_id, of);
-    }
-  }
+  const receipts = await linesOfPress(client, press, steps);
+  const { made, owners } = await billsOfReceipt(read, company, receipts);
   const removes: TakeBackPlan['removes'][number][] = [];
   const says: string[] = [];
   const remove = async (entityId: string, recordId: string) => {
@@ -1971,10 +2010,7 @@ async function draftsOf(
       { entityId, recordId, company },
       'asItIs',
     );
-    if (!archive || !expectedRevision)
-      return stop(
-        'What it drafted cannot be taken off its bill here. Remove it from the draft by hand first.',
-      );
+    if (!archive || !expectedRevision) return stop(CANNOT_REMOVE);
     removes.push({
       operationId: archive.operationId,
       entityId,
@@ -1986,7 +2022,13 @@ async function draftsOf(
     a < b ? -1 : 1,
   ))
     for (const { item } of types) {
-      if (!item.lines) continue;
+      if (!item.lines || owners.get(recordId) !== item.entityId) continue;
+      if (
+        voided.some(
+          (one) => one.entityId === item.entityId && one.recordId === recordId,
+        )
+      )
+        continue;
       const entity = (id: string) =>
         storage.entities.find(({ entityId }) => entityId === id)!;
       const column = (of: string, id: string) =>
@@ -2019,7 +2061,8 @@ async function draftsOf(
           ],
         ),
       );
-      if (!rows.length) continue;
+      const mine = rows.filter(({ id }) => lines.has(id));
+      if (mine.length !== lines.size) return stop(CANNOT_REMOVE);
       if (!rows[0]!.draft) {
         // Void since, or credited in full: nothing of it stands, whether or
         // not it may be billed again, so nothing is in the way.
@@ -2036,8 +2079,6 @@ async function draftsOf(
           );
         continue;
       }
-      const mine = rows.filter(({ id }) => lines.has(id));
-      if (!mine.length) continue;
       for (const { id } of mine) await remove(item.lines.entityId, id);
       const whole = mine.length === rows.length;
       if (whole) await remove(item.entityId, recordId);
@@ -2048,7 +2089,7 @@ async function draftsOf(
       );
     }
   // Drafted anew by a button, corrected or moved since: never left in silence.
-  if (bills) {
+  if (receipts.length) {
     const gone = new Set([...made.values()].flatMap((lines) => [...lines]));
     if (
       (await draftLinesOf({ ...read, company }, record)).some(

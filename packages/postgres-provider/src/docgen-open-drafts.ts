@@ -23,7 +23,10 @@ import {
 import { listCharges } from './record-writer-transaction.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { recordsAbove } from './record-above.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  asTrustedRuntimeLogin,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import {
   suppliedClaims,
   suppliedLineStates,
@@ -67,6 +70,61 @@ export interface LineElsewhere {
   readonly binding: OpenItemIssueBinding;
   /** Its line and its draft are both still there. */
   readonly live: boolean;
+}
+
+/** Older supplies name a company, header and line, but no table. A credit
+ * line can have the same ID as a bill line. If even the header agrees in
+ * two types, neither may be named, credited or removed on that evidence. */
+export async function suppliedBills(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  types: readonly OpenItemIssueBinding[],
+  company: string,
+  lineIds: readonly string[],
+) {
+  const found = new Map<string, (LineElsewhere & { itemId: string }) | null>();
+  if (!lineIds.length) return found;
+  const { rows: pairs } = await asTrustedRuntimeLogin(client, () =>
+    client.query<{ line: string; bill: string }>(
+      `SELECT line_id::text AS line, item_id::text AS bill
+         FROM platform.open_item_supplied_state($1::uuid[]) WHERE legal_entity_id=$2`,
+      [lineIds, company],
+    ),
+  );
+  if (!pairs.length) return found;
+  const headers = new Map(pairs.map(({ line, bill }) => [line, bill]));
+  for (const binding of types) {
+    const { item } = binding;
+    const header = storage.entities.find((e) => e.entityId === item.entityId)!;
+    const lines = storage.entities.find(
+      (e) => e.entityId === item.lines!.entityId,
+    )!;
+    const parent = identifier(
+      storage.relations.find((r) => r.relationId === item.lines!.relationId)!
+        .relationColumn.physicalName,
+    );
+    const { rows } = await client.query<{
+      id: string;
+      bill: string;
+      live: boolean;
+    }>(
+      `SELECT l.record_id::text AS id, h.record_id::text AS bill,
+              l.archived_at IS NULL AND h.archived_at IS NULL AS live
+         FROM ${fulfillmentTable(lines)} l
+         JOIN ${fulfillmentTable(header)} h
+           ON (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+            = (l.tenant_id,l.environment_id,l.legal_entity_id,l.${parent})
+        WHERE l.tenant_id=north_star_internal.trusted_tenant_id()
+          AND l.environment_id=north_star_internal.trusted_environment_id()
+          AND l.legal_entity_id=$2 AND l.record_id=ANY($1::uuid[])`,
+      [[...headers.keys()], company],
+    );
+    for (const { id, bill, live } of rows) {
+      if (headers.get(id) !== bill) continue;
+      found.set(id, found.has(id) ? null : { binding, itemId: bill, live });
+    }
+  }
+  return found;
 }
 
 /**

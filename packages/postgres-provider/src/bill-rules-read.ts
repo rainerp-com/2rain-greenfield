@@ -87,9 +87,13 @@ export const needsNoItem = (line: LineStanding | undefined): boolean =>
   (line.mark === 'agreed' || line.mark === 'never' || line.covered);
 export interface RecordStanding {
   /** Its lines that are marked as the agreed total: one, or it is refused. */
-  readonly totals: readonly { readonly id: string; readonly name: string }[];
+  readonly totals: readonly {
+    readonly id: string;
+    readonly entityId: string;
+    readonly name: string;
+  }[];
   /** Every live line of the tables that say what a line is. */
-  readonly lines: ReadonlyMap<string, LineStanding>;
+  readonly line: (entityId: string, id: string) => LineStanding | undefined;
 }
 
 /** The tables of a record type whose lines say what they are, each once. */
@@ -121,7 +125,7 @@ export async function standingOf(
   record: RecordKey,
 ): Promise<RecordStanding> {
   const { client, storage, view } = scope;
-  const totals: { id: string; name: string }[] = [];
+  const totals: { id: string; entityId: string; name: string }[] = [];
   const found: {
     id: string;
     name: string;
@@ -157,7 +161,8 @@ export async function standingOf(
     for (const row of rows) {
       const mark = lineMark(marks, row.mark);
       const name = row.name?.trim() || 'a line of it';
-      if (mark.kind === 'agreed') totals.push({ id: row.id, name });
+      if (mark.kind === 'agreed')
+        totals.push({ id: row.id, entityId: lines.entityId, name });
       found.push({
         id: row.id,
         name,
@@ -168,6 +173,7 @@ export async function standingOf(
     }
   }
   const lines = new Map<string, LineStanding>();
+  const key = (entityId: string, id: string) => `${entityId} ${id}`;
   for (const { id, name, amount, entityId, mark } of found) {
     const covered = totals.length > 0 && mark.kind === 'ordinary';
     const waits =
@@ -179,7 +185,7 @@ export async function standingOf(
             mark.until,
           )
         : null;
-    lines.set(id, {
+    lines.set(key(entityId, id), {
       name,
       mark: mark.kind,
       covered,
@@ -188,23 +194,19 @@ export async function standingOf(
       amount,
     });
   }
-  return { totals, lines };
+  return { totals, line: (entityId, id) => lines.get(key(entityId, id)) };
 }
 
-/** Of these billed records (a line, or the record itself), the work that the
+/** Of the billed records (a line, or the record itself), the work that the
  * agreed total of the record covers. A line that is gone counts as covered. */
-export async function coveredSources(
-  scope: StandsScope,
-  record: RecordKey,
-  sources: readonly string[],
-): Promise<ReadonlySet<string>> {
-  const { lines } = await standingOf(scope, record);
-  return new Set(
-    sources.filter((id) => {
-      const line = lines.get(id);
+export async function coveredSources(scope: StandsScope, record: RecordKey) {
+  const standing = await standingOf(scope, record);
+  return {
+    has({ entityId, recordId }: RecordKey) {
+      const line = standing.line(entityId, recordId);
       return !line || line.covered || line.mark === 'never';
-    }),
-  );
+    },
+  };
 }
 
 /**
@@ -432,23 +434,22 @@ export async function billedBeforeTotal(
   ).filter((line) => line.stands);
   if (!standing.length) return [];
   const { rows } = await asRuntime(client, () =>
-    client.query<{ line_id: string; source: string | null }>(
-      `SELECT line_id::text, sources#>>'{0,recordId}' AS source
+    client.query<{ line_id: string; source: RecordKey | null }>(
+      `SELECT line_id::text, sources->0 AS source
          FROM platform.open_item_supplied_state($1::uuid[]) WHERE legal_entity_id=$2`,
       [standing.map(({ lineId }) => lineId), scope.company],
     ),
   );
-  const covered = await coveredSources(
-    scope,
-    record,
-    rows.flatMap(({ source }) => (source ? [source] : [])),
-  );
+  const covered = await coveredSources(scope, record);
   const source = new Map(rows.map((row) => [row.line_id, row.source]));
-  const bills = new Map<string, string | null>();
-  for (const { lineId, itemId, typeId } of standing)
-    if (covered.has(source.get(lineId) ?? '')) bills.set(itemId, typeId);
+  const bills = new Map<string, { itemId: string; typeId: string | null }>();
+  for (const { lineId, itemId, typeId } of standing) {
+    const of = source.get(lineId);
+    if (!of || covered.has(of))
+      bills.set(`${typeId ?? ''} ${itemId}`, { itemId, typeId });
+  }
   const found: { itemId: string; number: string }[] = [];
-  for (const [itemId, typeId] of bills) {
+  for (const { itemId, typeId } of bills.values()) {
     const item = invoiceTypesOf(view.projections.operation.payload, '').find(
       (one) => one.item.entityId === typeId,
     )?.item;

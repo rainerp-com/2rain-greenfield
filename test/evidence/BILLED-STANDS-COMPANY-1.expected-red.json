@@ -52,6 +52,57 @@
           "expected": "a job in the other company acquired this bill"
         }
       ]
+    },
+    {
+      "name": "bst-type-line-parent",
+      "claim": "A credit line on a different header cannot hide an invoice line with the same ID.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "if (headers.get(id) !== bill) continue;",
+      "replacement": "if (!headers.has(id)) continue;",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "a matching credit line hid the debt"
+        }
+      ]
+    },
+    {
+      "name": "bst-type-draft-pair",
+      "claim": "Where two types contain the exact same draft pair, Undo must refuse the receipt before planning any removal.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "found.has(id) ? null : { binding, itemId: bill, live }",
+      "replacement": "{ binding, itemId: bill, live }",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "two draft types with the same bill and line stop Undo",
+          "expected": "Undo chose one of two matching drafts"
+        }
+      ]
+    },
+    {
+      "name": "bst-type-agreed-source",
+      "claim": "A covered part and an extra can have the same ID without one taking the other’s mark.",
+      "file": "packages/postgres-provider/src/bill-rules-read.ts",
+      "original": "const key = (entityId: string, id: string) => `${entityId} ${id}`;",
+      "replacement": "const key = (_entityId: string, id: string) => id;",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "an extra on top: 150.00 and 32.00",
+          "expected": "an extra with the same ID left a covered part billable"
+        }
+      ]
     }
   ]
 }

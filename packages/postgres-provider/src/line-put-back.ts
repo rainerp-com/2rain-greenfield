@@ -170,7 +170,7 @@ export async function lineBelowBilled(
     { client, storage: target, view, company },
     { entityId: binding.host.entity, recordId: line.hostId },
   );
-  if (standing.lines.get(write.recordId)?.covered)
+  if (standing.line(write.entityId, write.recordId)?.covered)
     return `${which}: the agreed total of its record stands for it, so it cannot be ${as}. Make it an extra on top, or take the agreed total off first.`;
   const { rows } = await client.query<{ id: string; issued: boolean }>(
     'SELECT line_id::text AS id, issued FROM north_star_internal.open_item_line_invoiced($1,$2)',

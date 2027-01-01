@@ -300,8 +300,8 @@ export async function standsWorld(w: MakeWorld) {
     );
     return `north_star_module.${escapeIdentifier(rows[0]!.name)}`;
   };
-  /** A credit note for one line of a bill, issued. */
-  const credit = async (bill: string, amount: string) => {
+  /** A credit note for one line of a bill, ordinarily issued. */
+  const credit = async (bill: string, amount: string, issue = true) => {
     const [line] = await w.linesOf(`${BILL}_lines`, bill);
     const id = await w.create(
       CREDIT,
@@ -313,7 +313,7 @@ export async function standsWorld(w: MakeWorld) {
       { line_number: '1', item: 'Back', amount },
       { parent: id, invoice_line: line!.recordId },
     );
-    await o.posted(`${CREDIT}_action_issue`, id);
+    if (issue) await o.posted(`${CREDIT}_action_issue`, id);
     return id;
   };
   /** Make the same six IDs exist in another company, without a second

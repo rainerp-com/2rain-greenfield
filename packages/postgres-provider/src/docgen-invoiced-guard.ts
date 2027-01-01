@@ -11,7 +11,7 @@ import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { customerOfLines, isBilledLine } from './billed-line-removal.js';
-import { invoiceTypesOf } from './docgen-open-drafts.js';
+import { invoiceTypesOf, suppliedBills } from './docgen-open-drafts.js';
 import { letGoLines } from './let-go.js';
 import {
   fulfillmentTable,
@@ -415,7 +415,13 @@ export async function invoiceNamed(
 ): Promise<readonly string[] | null> {
   const company = await write.company();
   const named: string[] = [];
-  for (const { item } of invoiceTypesOf(payloads.operation, '')) {
+  const types = invoiceTypesOf(payloads.operation, '');
+  const bills = await suppliedBills(client, storage, types, company, lineIds);
+  if (lineIds.some((id) => !bills.get(id))) return null;
+  for (const binding of types) {
+    const { item } = binding;
+    const mine = lineIds.filter((id) => bills.get(id)?.binding === binding);
+    if (!mine.length) continue;
     const header = storage.entities.find((e) => e.entityId === item.entityId);
     const lines = storage.entities.find(
       (e) => e.entityId === item.lines!.entityId,
@@ -433,10 +439,11 @@ export async function invoiceNamed(
          FROM ${fulfillmentTable(lines)} l
          JOIN ${fulfillmentTable(header)} h
            ON (h.tenant_id, h.environment_id, h.record_id) = (l.tenant_id, l.environment_id, l.${identifier(parent)})
-        WHERE l.record_id = ANY($1::uuid[]) AND h.${identifier(header.legalEntity.column)} = $2
+        WHERE (l.record_id,h.record_id) IN (SELECT * FROM unnest($1::uuid[],$3::uuid[]))
+          AND h.${identifier(header.legalEntity.column)} = $2
           AND l.${identifier(lines.legalEntity.column)} = $2
         ORDER BY 1`,
-      [[...lineIds], company],
+      [mine, company, mine.map((id) => bills.get(id)!.itemId)],
     );
     const numbers = rows.flatMap((row) => row.number ?? []);
     if (!numbers.length) continue;
