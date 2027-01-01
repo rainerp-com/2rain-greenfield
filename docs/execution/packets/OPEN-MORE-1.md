@@ -1,6 +1,6 @@
 # OPEN-MORE-1: names, links, changes, trees and trips open in the real sign-in
 
-Status: CODE FINAL (the first read said REVISE: one must, cured below; the second read follows; full CI rides batch 308)
+Status: CODE FINAL (two reads; the second, of the cure, is ACCEPT at b8ea15e4a2; full CI rides batch 308)
 CI tier: pull request
 Branch `packet/OPEN-MORE-1` from `packet/BATCH-307`. Critical: rights; one migration (0512, provisional: 0512 to 0515 are kept for others). The yes: board, `agreement-desk-decides-openings`, `agreement-desk-link-later`, `agreement-desk-list-of-changes`, by the owner's word of 31 December 2026.
 
@@ -12,7 +12,7 @@ Branch `packet/OPEN-MORE-1` from `packet/BATCH-307`. Critical: rights; one migra
 1. **Other names.** A record can be found by what people call it, in the search box, in a choice on a form and in a file that is read in. Words that mean the same are one list. *Try it:* Customize, "Other names", choose Locations; add "Cold room" to one and type "cold room" in the search box. *The worst:* two records get the same other name; then people are asked which one is meant.
 2. **A link that may be changed later.** Whoever may edit a record changes what it is linked to, after reading old and new. It is refused once the record is billed, paid, booked, signed, in the books or stock was taken for it by that link, for as long as that stands. *Try it:* "May be changed later", tick a link, then "Change a link" on a record. *The worst:* somebody who may edit the record puts it on the wrong one; the history says who, and it is changed back.
 3. **"Changes" on a page.** Who changed what, when, from which value to which, also from before it was turned on. Who may not see a field reads only that something is left out. *Try it:* "Changes on the page", choose a type, open a record. *The worst:* whoever may open a record reads which colleague changed it.
-4. **Trees of records.** What stands in what, opened and closed on a page, a branch moved with all that is in it, nothing inside itself, totals from below. *Try it:* "Tree of records", tick "Nook stands in Cabin"; then "Put a tree on a page". *The worst:* records that stand inside each other already stop the change, and it says why. A tree on a page is not taken off again by a form, and from then on that page gets no new standard parts by itself.
+4. **Trees of records.** What stands in what, opened and closed on a page, a branch moved with all that is in it, nothing inside itself, totals from below. *Try it:* "Tree of records", tick "Nook stands in Cabin"; then "Put a tree on a page". *The worst:* records that stand inside each other already stop the change, and it says why. A tree on a page is not taken off again by a form, and from then on that page gets no new standard parts by itself: tick the lists you want there first ("Changes", other names), then put the tree on it.
 
 **Open with the word for a trip button** (`fitIn`, `bookNewTimes` or `planDay`, which you said yes to):
 

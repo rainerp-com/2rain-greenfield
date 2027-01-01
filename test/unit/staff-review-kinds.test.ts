@@ -230,7 +230,7 @@ test('with a tree of records only that part of a page opens, and with a word for
 // the staff worker ask the design.
 test('a tree takes no other part off its page, also in a change made by hand', () => {
   const opened = openedKinds(['declareRecordTree']);
-  // Two parts stand on each page by themselves; a nook has tables below them.
+  // Two parts stand on each page by themselves.
   const live = authoredWith([
     ...shoreTypes(),
     WHERE_IT_IS,
@@ -266,6 +266,21 @@ test('a tree takes no other part off its page, also in a change made by hand', (
     assert.equal(asks(first, arranged), false);
     assert.equal(asks({ kind: 'changeSet', patches: [first] }), false);
   }
+  // A page with a table: its parts are put in their places among its members.
+  const tabled = after({
+    kind: 'addLineTable',
+    entity: entity('cabin'),
+    label: 'Cabin doors',
+    fields: [{ label: 'Door', type: 'text', required: true }],
+  });
+  const page = pageOfType(tabled, 'cabin');
+  assert.ok(page.body.blocks.some(({ kind }) => kind === 'children'));
+  const whole = treeOn(page);
+  assert.ok(whole.edits.some(({ kind }) => kind === 'move'));
+  assert.equal(asks(whole, tabled), true, 'a page with a table takes no tree');
+  const edits = whole.edits.filter(({ kind }) => kind !== 'move');
+  const out = 'parts out of their places';
+  assert.equal(asks({ ...whole, edits }, tabled), false, out);
   // What is no tree on a page is not asked here.
   assert.equal(asks({ kind: 'addField' }), true);
 });
