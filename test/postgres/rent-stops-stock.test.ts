@@ -372,13 +372,14 @@ test(
           );
           assert.match(has?.place ?? '', /^On its way back since /u);
           assert.equal(has?.who.length, 1);
-          // The late list: this order is agreed for 5 days, 4 too long.
+          // The late list: this order is agreed for 5 days, 4 too long. Days are
+          // counted from now: a midnight of the company may lie behind `start`.
           const client = await admin.connect();
           try {
             await client.query("SET session_replication_role = 'replica'");
             await client.query(
               `UPDATE platform.trust_business_change_documents SET recorded_at=$2 WHERE record_id=$1`,
-              [on.rental, ago(5 * 24)],
+              [on.rental, new Date(Date.now() - 5 * 24 * HOUR)],
             );
           } finally {
             await client.query("SET session_replication_role = 'origin'");
