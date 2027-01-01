@@ -2102,7 +2102,6 @@ registerConfigBlock({
       ]),
     ),
     'documentGenerations.rules': 'what is asked of the figures it takes over',
-    'documentGenerations.readyStateIds': 'when what it takes over is ready',
   },
   states: (design): Statement => {
     const narrowed = narrowings(design);

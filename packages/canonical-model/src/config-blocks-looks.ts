@@ -185,3 +185,22 @@ registerConfigBlock({
     return { acts, open };
   },
 });
+
+// Kinds of a part that is stated elsewhere, each followed to whoever reads it.
+registerConfigBlock({
+  block: 'what is only looked at',
+  nature: shows('declareDocumentGeneration'),
+  reads: {},
+  quiet: {
+    // `unbilled-lines-read.ts` alone: a list of what can be billed now. The press
+    // asks nothing of it (`document-generation.ts`, 1963).
+    'in which stages a list says that it is ready; its button goes by others': {
+      documentGenerations: 'readyStateIds',
+    },
+    // `source-report-sql.ts`: such a line has a place of its own in the sum.
+    'a line of a statement that stands for itself': {
+      surfaces: 'report(body(engine(rows(lines(apart)))))',
+    },
+  },
+  states: () => ({}),
+});

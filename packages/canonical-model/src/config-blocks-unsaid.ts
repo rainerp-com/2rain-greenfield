@@ -68,9 +68,6 @@ const PLACES: Readonly<Record<string, string>> = {
   'outsidePages.parts.kind=dates': 'the days somebody outside asks for',
   'outsidePages.parts.formId': 'what somebody outside fills in there',
   'outsideViews.basket': 'people outside keep its records in a basket',
-  'outsideViews.narrowBy': 'by which boxes people outside may narrow it',
-  'outsideViews.order': 'in which order people outside see it',
-  'outsideViews.search': 'which texts people outside may search',
   [`${PLAN}.afterRows`]: 'which rows of work have to be done before',
   [`${PLAN}.intoRelationId`]: 'which work goes into which',
   [`${PLAN}.passing`]: 'time that has to pass before the next work',
@@ -80,8 +77,6 @@ const PLACES: Readonly<Record<string, string>> = {
   'surfaces.list.views.file.once': 'that a row goes into one file only',
   'surfaces.report.body.engine.explain': 'why a figure of an engine is so',
   'surfaces.report.body.engine.papers': 'which papers stand behind a figure',
-  'surfaces.report.body.engine.rows.lines.apart':
-    'which lines of an engine stand apart',
   // Workflows and roles.
   'workflows.grants.papers': 'which papers it may write',
   'workflows.trigger:file': 'a file that starts it',

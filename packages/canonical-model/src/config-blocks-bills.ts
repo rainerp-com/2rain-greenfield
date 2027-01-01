@@ -205,7 +205,7 @@ export function billGap(design: unknown, button: Json): string | null {
   const more =
     keysOf(lines).find((key) => !LINE_PARTS.includes(key)) ??
     keysOf(goal).find((key) => !PARTS.includes(key)) ??
-    ['rules', 'readyStateIds'].find((key) => button[key] !== undefined);
+    ['rules'].find((key) => button[key] !== undefined);
   if (more) return more;
   if (!['field', 'pressDay'].includes(String((goal.earned as Json)?.kind)))
     return 'earned';
