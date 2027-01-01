@@ -214,7 +214,9 @@ test(
         });
 
         const rent = (first: string, second: string): Json[] => [
-          head({ date: firstOf(0), memo: 'Rent by the assistant' }),
+          // A day that is past in the company too: on the first evening of a month
+          // the first of it is there already in UTC, and still to come in the books.
+          head({ date: firstOf(-1), memo: 'Rent by the assistant' }),
           line({
             number: '1',
             account_code: '6010',
