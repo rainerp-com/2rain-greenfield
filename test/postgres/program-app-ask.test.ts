@@ -378,19 +378,26 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             record: made,
             revision: 4,
           });
-          // Without it there is a form, and nothing to say yes to.
-          const open = await list.review('sayYes', id);
-          assert.match(
-            open.says,
-            /Neither a workflow nor an app fills it in/u,
-            'BATCH-303 the person is not asked',
-          );
-          const review = await list.review('sayYes', id, {
-            value1: 'Alder, away',
-          });
-          assert.match(await review.yes(), /Done: /u);
-          assert.equal((await zibbet(made))[field('name')], 'Alder, away');
-          assert.equal((await stands(id)).stands, 'done');
+          try {
+            // Without it there is a form, and nothing to say yes to.
+            const open = await list.review('sayYes', id);
+            assert.match(
+              open.says,
+              /Neither a workflow nor an app fills it in/u,
+              'BATCH-303 the person is not asked',
+            );
+            const review = await list.review('sayYes', id, {
+              value1: 'Alder, away',
+            });
+            assert.match(await review.yes(), /Done: /u);
+            assert.equal((await zibbet(made))[field('name')], 'Alder, away');
+            assert.equal((await stands(id)).stands, 'done');
+          } finally {
+            // Later tests inspect the whole inbox. Withdraw this question
+            // if it still waits, even when the form above was missing.
+            if ((await stands(id)).stands === 'waits')
+              await send('withdraw', { ask: id, key: randomUUID() });
+          }
         },
       );
 

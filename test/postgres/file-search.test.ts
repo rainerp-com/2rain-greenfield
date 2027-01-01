@@ -908,7 +908,9 @@ test(
 
       await t.test(
         'FILE-SEARCH-3: who may not open the files learns nothing of them, not even a number',
-        async () => {
+        async (caseTest) => {
+          // Pending reads belong to this case even if a count is wrong.
+          caseTest.after(readAll);
           for (const right of ['permission.download', 'permission.view']) {
             await w.holdsOnly(w.ben, {
               key: 'clerk',
@@ -979,13 +981,19 @@ test(
             before,
             'a file that was taken off is counted',
           );
-          await readAll();
         },
       );
 
       await t.test(
         'FILE-SEARCH-3: on a shared record the right to open in one company alone is none',
-        async () => {
+        async (caseTest) => {
+          caseTest.after(async () => {
+            // A missed picture on the shared handbook must not follow
+            // somebody else's search into the next case.
+            await admin.query(
+              `UPDATE platform.file_text_reads SET pictures_left = '{}', pictures_why = 'noWords' WHERE owner_scope = 'shared' AND pictures_why = 'waiting'`,
+            );
+          });
           const handbook = randomUUID();
           const made = await w.invokeAs(w.ana, 'custom_handbooks_create', {
             recordId: handbook,
@@ -1032,9 +1040,6 @@ test(
           );
           await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
           assert.equal((await find('SHXJ-71', w.ben.actor)).missed, three);
-          await admin.query(
-            `UPDATE platform.file_text_reads SET pictures_left = '{}', pictures_why = 'noWords' WHERE owner_scope = 'shared' AND pictures_why = 'waiting'`,
-          );
         },
       );
 
@@ -1090,7 +1095,11 @@ test(
       );
       await t.test(
         'an AI employee tells only what the person who asks may open too',
-        async () => {
+        async (caseTest) => {
+          caseTest.after(async () => {
+            await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+            await readAll();
+          });
           const as = (actor: string) => ({
             headers: { cookie: `northstar-demo-actor=${actor}` },
           });
@@ -1155,8 +1164,6 @@ test(
             /not read yet/u,
             'an AI employee counts a file on a record its person may not see',
           );
-          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
-          await readAll();
         },
       );
 
