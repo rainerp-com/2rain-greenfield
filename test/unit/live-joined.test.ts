@@ -193,6 +193,9 @@ test('an action ends with the yes that it asks, and neither comes back alone', (
   assert.equal(one.ends(set), 'live');
   assert.ok(!text(one.stored()).includes('action_burn'));
   holds(one);
+  // And the whole of it comes back: the right to say yes to it is its own.
+  assert.equal(one.ends(last(one)), 'live');
+  holds(one);
 });
 
 test('a must on a box and on a link, each with its own answer, through endings and our next version', () => {

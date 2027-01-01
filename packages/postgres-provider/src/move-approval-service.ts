@@ -2001,12 +2001,7 @@ export class PostgresMoveApprovalService {
           ? { arguments: input.arguments }
           : {}),
       };
-      if (!move.byEngine)
-        parseMutationInput(
-          target.definition as RegisteredTransitionOperationDefinition,
-          moveInput,
-          view.projections.surface.payload,
-        );
+      // Asked first: it names the box, and the contract does not.
       const missing = await missingBeforeYes(
         client,
         storage,
@@ -2016,6 +2011,12 @@ export class PostgresMoveApprovalService {
       );
       if (missing)
         throw refuse('MODULE_OPERATION_PRECONDITION_REFUSED', missing);
+      if (!move.byEngine)
+        parseMutationInput(
+          target.definition as RegisteredTransitionOperationDefinition,
+          moveInput,
+          view.projections.surface.payload,
+        );
       const image = await moveApprovalImage(
         client,
         storage,

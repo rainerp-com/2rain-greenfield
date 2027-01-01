@@ -95,13 +95,8 @@ export function opensRights(live: Design, next: Design): string | null {
       .filter(active)
       .map(({ entityId }) => entityId),
   );
-  const moves = new Set(
-    list(now, 'operations').flatMap(({ effect, permission }) =>
-      (effect as Json | undefined)?.kind === 'transitionStateEffect'
-        ? [target(permission)]
-        : [],
-    ),
-  );
+  // The rights of a move: to make it, and to say yes to it.
+  const moves = JSON.stringify(list(now, 'stateMachines').filter(active));
   const permissions = new Map(
     list(then, 'permissions').map((one) => [one.permissionId, one]),
   );
@@ -113,7 +108,7 @@ export function opensRights(live: Design, next: Design): string | null {
     else if (
       (!was || !active(was)) &&
       ((types.has(target(one.resource)) &&
-        !moves.has(String(one.permissionId))) ||
+        !moves.includes(JSON.stringify(one.permissionId))) ||
         list(now, 'staffRoles').some(
           ({ applicationPermissions: of }) =>
             Array.isArray(of) && of.includes(one.permissionId),
