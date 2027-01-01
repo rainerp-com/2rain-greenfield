@@ -6,8 +6,8 @@
       "name": "p2j-answer-by-link",
       "claim": "A customer’s yes by a link begins nothing of a part that the company has not got (stock, rights). The mutant never finds a part in the way.",
       "file": "db/migrations/0517_part_press_outside.sql",
-      "original": "  RETURN shut; END $$;",
-      "replacement": "  RETURN false; END $$;",
+      "original": "  IF operation IS NULL THEN RETURN false; END IF;",
+      "replacement": "  RETURN false;",
       "test": {
         "files": ["test/postgres/part-press-customer.test.ts"]
       },

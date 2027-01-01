@@ -123,7 +123,6 @@ test(
           more: () => Promise<unknown>,
         ) => {
           let then = -1;
-          const from = performance.now();
           let slowest = 0;
           const posts = ids.map(async (id, k) => {
             await sleep(k * 30);
