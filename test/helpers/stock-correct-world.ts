@@ -160,7 +160,7 @@ export async function withJustNames(
   await pool.query(
     `INSERT INTO platform.current_policy_permission_grants
        (tenant_id, environment_id, role_id, permission_id, resource_id)
-     SELECT DISTINCT tenant_id, environment_id, $3, permission_id, resource_id
+     SELECT DISTINCT tenant_id, environment_id, $3::uuid, permission_id, resource_id
        FROM platform.current_policy_permission_grants
        WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$4 AND revoked_at IS NULL`,
     [...at, `${N}permission.${type}_read`],

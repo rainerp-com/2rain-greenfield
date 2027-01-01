@@ -882,7 +882,18 @@ test(
         await t.test(
           'no right to places hides an empty list as well',
           async () => {
-            await w.onlyPlace(randomUUID());
+            // The fixture seeds a movement in the first place, so the ordinary
+            // archive must refuse it. Model an empty list only at the end of
+            // this disposable database, without touching the movement.
+            const places = target.entities.find(
+              ({ entityId }) => entityId === `${N}entity.location`,
+            )!;
+            const empty = await pool.query(
+              `UPDATE north_star_module."${places.physicalTableName}" SET archived_at=clock_timestamp()
+                WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL`,
+              [at.tenantId, at.environmentId],
+            );
+            assert.ok(empty.rowCount);
             const seen = await c.read('addStock', peas);
             assert.match(sentence(seen), /There is no place yet/u);
             await fixture.measure(
