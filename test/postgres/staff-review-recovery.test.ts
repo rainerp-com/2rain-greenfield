@@ -397,59 +397,6 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
       );
       assert.deepEqual(await preparations(foreign.patchId), []);
 
-      // 4d. PUBLISH-CLEAN-1: cut between the proof in the trial place and the
-      // company's own. The next pass takes the one that is there, for its witness
-      // holds that digest, and runs no scenario again. Where the witness holds
-      // another, nobody of the worker made it, and the candidate is refused.
-      const betweenProofs = async (key: string) => {
-        const change = await drafted(role(key));
-        await request(change.patchId);
-        assert.deepEqual(
-          await verificationRowsFault.run(
-            () => {
-              throw new Error('cut between the two proofs');
-            },
-            () => pass(),
-          ),
-          ['RETRY'],
-        );
-        const proofs = await pool.query<{ trial: boolean }>(
-          `SELECT e.trial_of IS NOT NULL AS trial
-             FROM platform.release_verification_evidence v
-             JOIN platform.environments e ON (e.tenant_id, e.id) = (v.tenant_id, v.environment_id)
-            WHERE v.release_root = (SELECT content_hash FROM platform.tenant_releases WHERE release_id=$1)`,
-          [change.releaseId],
-        );
-        assert.deepEqual(
-          proofs.rows,
-          [{ trial: true }],
-          'the cut did not leave the proof of the trial place alone',
-        );
-        return change;
-      };
-      const between = await betweenProofs('recovery-between');
-      const checks: CleanupReport[] = [];
-      assert.deepEqual(
-        await cleanupReports.run(checks, () => pass()),
-        ['PREPARED'],
-        'the worker refused its own proof in the trial place',
-      );
-      assert.deepEqual(checks, [], 'the scenarios ran again');
-      assert.equal((await preparations(between.patchId)).length, 1);
-      const unproven = await betweenProofs('recovery-between-foreign');
-      await pool.query(
-        `UPDATE platform.staff_worker_evidence_witness
-            SET result_set_digest=encode(sha256(convert_to(result_set_digest,'UTF8')),'hex')
-          WHERE release_id=$1`,
-        [unproven.releaseId],
-      );
-      assert.deepEqual(
-        await pass(),
-        ['NOT_REPRODUCIBLE'],
-        'the worker took a proof in the trial place that it did not make',
-      );
-      assert.deepEqual(await preparations(unproven.patchId), []);
-
       // 4c. Review M3: a refusal no closed code names is not a waiting
       // condition. It spends one of the three attempts each pass and is then
       // refused, shown with its own code (it used to wait without spending
@@ -608,6 +555,59 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
         await review.drafting.staffReviewRequestStatus(forged.patchId, owner)
       )?.refusalCode;
       assert.equal(forgedLine, 'NOT_REPRODUCIBLE');
+
+      // 6a. PUBLISH-CLEAN-1: cut between the proof in the trial place and the
+      // company's own. The next pass takes the one that is there, for its witness
+      // holds that digest, and runs no scenario again. Where the witness holds
+      // another, nobody of the worker made it, and the candidate is refused.
+      const betweenProofs = async (key: string) => {
+        const change = await drafted(role(key));
+        await request(change.patchId);
+        assert.deepEqual(
+          await verificationRowsFault.run(
+            () => {
+              throw new Error('cut between the two proofs');
+            },
+            () => pass(),
+          ),
+          ['RETRY'],
+        );
+        const proofs = await pool.query<{ trial: boolean }>(
+          `SELECT e.trial_of IS NOT NULL AS trial
+             FROM platform.release_verification_evidence v
+             JOIN platform.environments e ON (e.tenant_id, e.id) = (v.tenant_id, v.environment_id)
+            WHERE v.release_root = (SELECT content_hash FROM platform.tenant_releases WHERE release_id=$1)`,
+          [change.releaseId],
+        );
+        assert.deepEqual(
+          proofs.rows,
+          [{ trial: true }],
+          'the cut did not leave the proof of the trial place alone',
+        );
+        return change;
+      };
+      const between = await betweenProofs('recovery-between');
+      const checks: CleanupReport[] = [];
+      assert.deepEqual(
+        await cleanupReports.run(checks, () => pass()),
+        ['PREPARED'],
+        'the worker refused its own proof in the trial place',
+      );
+      assert.deepEqual(checks, [], 'the scenarios ran again');
+      assert.equal((await preparations(between.patchId)).length, 1);
+      const unproven = await betweenProofs('recovery-between-foreign');
+      await pool.query(
+        `UPDATE platform.staff_worker_evidence_witness
+            SET result_set_digest=encode(sha256(convert_to(result_set_digest,'UTF8')),'hex')
+          WHERE release_id=$1`,
+        [unproven.releaseId],
+      );
+      assert.deepEqual(
+        await pass(),
+        ['NOT_REPRODUCIBLE'],
+        'the worker took a proof in the trial place that it did not make',
+      );
+      assert.deepEqual(await preparations(unproven.patchId), []);
 
       // 6b. Review M2: with no staff worker running, requests are never
       // picked up. After 15 minutes the author reads that the staff worker
