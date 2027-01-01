@@ -1,0 +1,30 @@
+import json,subprocess
+def snap(r):
+    return json.loads(subprocess.check_output(['git','show',r+':db/schema.snapshot.json']))
+J=snap('HEAD')
+def flat(s):
+    out={}
+    def walk(k,v):
+        if isinstance(v,dict):
+            for a,b in v.items(): walk(k+'/'+a,b)
+        elif isinstance(v,list):
+            for i in v:
+                if isinstance(i,dict):
+                    ident=i.get('name') or i.get('identity') or i.get('signature') or json.dumps(i)[:200]
+                    key='/'.join(str(i.get(x)) for x in ('schema','table','name','identity','arguments','signature') if x in i) or str(ident)
+                    out[k+'/'+key]=json.dumps(i,sort_keys=True)
+                else: out[k+'/'+json.dumps(i)]=1
+        else: out[k]=v
+    walk('',s); return out
+j=flat(J); base=flat(snap('cdc865f746')); b307=flat(snap('origin/packet/BATCH-307'))
+print(list(J.keys()),len(j))
+chg=lambda a,b:{k for k in a.keys()|b.keys() if a.get(k)!=b.get(k)}
+S={'B307':(b307,chg(base,b307))}
+for n in ['ROWS','READS','PRESS','FOLLOWED','MOVES']:
+    s=flat(snap('origin/packet/PARTS-2-'+n)); S[n]=(s,chg(base,s))
+for n,(s,c) in S.items():
+    bad=[k for k in c if j.get(k)!=s.get(k)]
+    print(n,'changed',len(c),'differs in join:')
+    for k in sorted(bad): print('   ',k[:160],'| also changed by',[m for m,(x,d) in S.items() if m!=n and k in d and x.get(k)!=s.get(k)])
+allc=set().union(*[c for s,c in S.values()])
+print('join only:'); [print('  ',k[:160]) for k in sorted(chg(base,j)-allc)]

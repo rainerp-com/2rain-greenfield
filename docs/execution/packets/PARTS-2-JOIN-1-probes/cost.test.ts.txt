@@ -1,0 +1,41 @@
+import test from 'node:test';
+import { createHash, randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import pg from 'pg';
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { NS } from '../agent/agent-world.js';
+import { roleReadsRelease, JOB } from '../helpers/role-reads-fixture.js';
+import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
+let heard: string[] | null = null;
+const proto = pg.Client.prototype as any; const asked = proto.query;
+proto.query = function (...of: any[]) { heard?.push(typeof of[0] === 'string' ? of[0] : of[0]?.text ?? ''); return asked.apply(this, of); };
+void randomUUID;
+const OUT = process.env.COST_OUT!;
+const plain = (text: string) => { const ids = new Map<string, string>();
+  return text.replace(/\b[0-9a-f]{64}\b/gu, 'HASH').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, (x) => ids.get(x) ?? (ids.set(x, `#${ids.size}`), ids.get(x)!)).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/gu, 'WHEN'); };
+test('cost', { timeout: 600_000 }, async () => {
+  const release = roleReadsRelease(); const w = await roleReadsWorldOf('zz-cost', release);
+  for (let i = 0; i < 20; i += 1) await w.made(JOB, { name: `J${i}`, value: '3' });
+  const app = await startComposedApplication({ databaseUrl: w.world.databaseUrl, port: 0, tenantSlug: w.world.tenantSlug, compiledApplication: release as never });
+  try {
+  const get = async (path: string) => { const r = await fetch(`${app.baseUrl}${path}`, { headers: { cookie: `northstar-demo-actor=${w.ana.actor}` } }); return { status: r.status, text: await r.text() }; };
+  const url = `/?${new URLSearchParams({ surface: `${NS}:surface.${JOB}_list`, [`${NS}:parameter.${JOB}_list_legal_entity_scope`]: '74000000-0000-4000-8000-000000000001' })}`;
+  const pageOnce = async () => { if ((await get(url)).status !== 200) throw new Error('page'); };
+  const press = () => w.made(JOB, { name: 'P', value: '1' }); const list = () => w.list(w.ana, JOB);
+  const BG = /bulk_jobs_due|workflow_worker|_due\b|claim|heartbeat|sweep/u;
+  const result: any = { cost: {}, pages: {}, statements: {} };
+  const surfaces: string[] = await w.run(w.ana.actor, async (view: any) => view.projections.surface.payload.surfaces.map((s: any) => s.surfaceId));
+  for (const id of ['', ...surfaces]) { const { status, text } = await get(id ? `/?surface=${encodeURIComponent(id)}` : '/'); result.pages[id || 'first'] = [status, plain(text)]; }
+  const theList = plain(JSON.stringify(await list())); result.list = theList;
+  for (const [n, f] of [['page', pageOnce], ['list', list], ['press', press]] as const) {
+    for (let i = 0; i < 30; i += 1) await f();
+    const t: number[] = []; for (let i = 0; i < 100; i += 1) { const s = performance.now(); await f(); t.push(performance.now() - s); }
+    t.sort((a, b) => a - b);
+    let best: string[] | null = null;
+    for (let i = 0; i < 7; i += 1) { heard = []; await f(); const sent = heard.filter((x) => !BG.test(x)); heard = null; if (!best || sent.length < best.length) best = sent; }
+    result.statements[n] = best!.map(plain);
+    result.cost[n] = { half: t[50]!.toFixed(1), p90: t[90]!.toFixed(1), statements: best!.length, digest: createHash('sha256').update(best!.map(plain).sort().join('\n')).digest('hex').slice(0, 12) };
+  }
+  writeFileSync(OUT, JSON.stringify(result)); console.log('# ' + JSON.stringify(result.cost) + ' pages ' + Object.keys(result.pages).length);
+  } finally { await app.close(); }
+});
