@@ -24,7 +24,7 @@ The staff test prepares two ordinary role reviews and signs with a separate revi
 
 The local design test and all 13 architecture checks on control targets passed before the last additions. The five additional controls for options that return bring the total to 17. The design test passed locally again after the first three of these cases. Changed-file lint and formatting passed. The staff test passed locally before the last two catalogue repairs. Run 53127897477 passed the first seven controls. Runs 53128987458 and 53129531801 were requested for the later catalogue repairs. The final database changes passed an independent source review. The final file import and work plan cases, all controls together and the combined worker and database still need their joined checks.
 
-The native ledger already had a duplicate BILLING-RULES-REDO-1 row. The later batch resolves it.
+The last executable change is at `075bbeefe464a102d01d33e30271da0241e7893c`. The following documentation commit records ownership of the complete change. The native ledger already had a duplicate BILLING-RULES-REDO-1 row. The later batch resolves it.
 
 ## Test it yourself
 
@@ -35,7 +35,7 @@ With Docker available, run `node --import tsx --test test/postgres/change-rights
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "CHANGE-RIGHTS-DB-1",
   "base": "f5585eb349b1d2989728641e97e2379bd8524649",
-  "head": "075bbeefe464a102d01d33e30271da0241e7893c",
+  "head": "44fdc1244cd566c692dc5b47f2a96730cada3a30",
   "changedPaths": [
     ".github/workflows/ci.yml",
     "db/migrations/0514_change_rights.sql",
