@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "PAYMENT-TARGET-COMPANY-1",
+  "entries": [
+    {
+      "name": "payment-target-owner",
+      "claim": "An extra draft in a different company cannot stop applying a payment in this company.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "count(*) FILTER (WHERE ${target.company}=$4)::int AS owned",
+      "replacement": "CASE WHEN bool_or(${target.company}=$4) THEN count(*)::int ELSE 0 END AS owned",
+      "test": {
+        "files": ["test/postgres/payment-target-company.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-target-company.proof.ts",
+          "name": "the target of a payment belongs to the company of the payment",
+          "expected": "another company’s draft stopped the payment"
+        }
+      ]
+    },
+    {
+      "name": "payment-target-credit",
+      "claim": "The check of the total uses only the bill in the company of the fresh applications.",
+      "file": "db/migrations/0545_payment_target_company.sql",
+      "original": "WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL",
+      "replacement": "WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) AND $4::uuid IS NOT NULL AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/payment-target-company.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-target-company.proof.ts",
+          "name": "the target of a payment belongs to the company of the payment",
+          "expected": "a credit was checked against the other company’s bill"
+        }
+      ]
+    },
+    {
+      "name": "payment-target-missing",
+      "claim": "Each requested target needs a matching record, even when one ID appears in two companies.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "AND archived_at IS NULL\n                GROUP BY record_id",
+      "replacement": "AND archived_at IS NULL\n                GROUP BY record_id,${target.company}",
+      "test": {
+        "files": ["test/postgres/payment-target-company.proof.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-target-company.proof.ts",
+          "name": "the target of a payment belongs to the company of the payment",
+          "expected": "an extra draft stood in for a missing bill"
+        }
+      ]
+    }
+  ]
+}

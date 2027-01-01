@@ -1,5 +1,5 @@
 /** PAYMENT-TARGET-COMPANY-1. Two companies use the same kind of bill and
- * choose the same record ID. No row or permission is changed for the test. */
+ * choose the same record ID. All writes use the ordinary operations. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -73,6 +73,16 @@ test(
         'a receipt reached a bill held only by the other company',
       );
       assert.equal(await amount(PAYMENT, paid), 0);
+      assert.match(
+        await w.tried(
+          payment,
+          await w.onRecord(PAYMENT, paid, {
+            lines: [line(bill), line(randomUUID())],
+          }),
+        ),
+        /openItem\.recordMissing/u,
+        'an extra draft stood in for a missing bill',
+      );
       await assert.doesNotReject(
         async () =>
           w.press(

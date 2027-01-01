@@ -148,7 +148,7 @@
     },
     {
       "name": "typed-credit-after-line-credit",
-      "file": "db/migrations/0241_open_item_credit_lines.sql",
+      "file": "db/migrations/0545_payment_target_company.sql",
       "claim": "A credit note used on an invoice that has line credits is held to what the invoice billed.",
       "original": "IF taken > doc.billed IS NOT FALSE THEN",
       "replacement": "IF false THEN",
