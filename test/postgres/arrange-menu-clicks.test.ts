@@ -1,4 +1,4 @@
-// postgres-suite: postgres-925 (estimate 280 s)
+// postgres-suite: postgres-82 (estimate 280 s)
 /**
  * ARRANGE-MENU-1 by clicking, in a real browser on the running application: a
  * company arranges its menu with lists of its own types and a page of its own,

@@ -329,7 +329,7 @@ test('mode=join runs the fixed suites in parallel on one resolved commit', () =>
     ),
   );
   assert.ok(suites.includes('    needs: select-join\n'));
-  assert.doesNotMatch(suites, /^    if:/mu);
+  assert.doesNotMatch(suites, /^ {4}if:/mu);
   assert.ok(
     suites.includes('ref: ${{ github.sha }}\n          fetch-depth: 0'),
   );

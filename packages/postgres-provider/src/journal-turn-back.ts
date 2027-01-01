@@ -28,7 +28,7 @@ import { storageOf } from './charge-so-far.js';
 import { calendarOfMoment, daySpans } from './day-spans.js';
 import { ledgerDimensionColumns } from './ledger-capability-executor.js';
 import { LineStockStorage } from './line-stock-guard.js';
-import { quoteFulfillmentIdentifier } from './fulfillment.js';
+import { quotedIdentifier } from './record-table.js';
 import { queryOf } from './line-stock-position-read.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { companyAccountHorizon } from './open-item-detail.js';
@@ -284,7 +284,7 @@ export function turnBackEngine(options: {
       ({ fieldId }) => fieldId === binding.state.field,
     );
     const stateColumn = derived
-      ? quoteFulfillmentIdentifier(derived.physicalName)
+      ? quotedIdentifier(derived.physicalName)
       : storage.column(header, binding.state.field);
     // Posted that day, whatever day it is dated: the history of the type says it.
     const { days, posted } = await withTrustedRequestRead(

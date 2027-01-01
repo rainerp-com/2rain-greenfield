@@ -1,4 +1,4 @@
-// postgres-suite: postgres-926 (estimate 200 s)
+// postgres-suite: postgres-273 (estimate 200 s)
 /**
  * PARTS-2, reads, on PostgreSQL: a report over three companies where one of them
  * does not have the part of what it adds up. The part is made up here; the page is

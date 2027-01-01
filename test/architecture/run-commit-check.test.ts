@@ -68,10 +68,8 @@ const COMMITS: Listed = {
     1,
     'The scanner login, for a file a person uploads over HTTP.',
   ],
-  [`${PROVIDER}/release-verification-service.ts`]: [
-    1,
-    'The administrative login, when a release is verified.',
-  ],
+  // The old federation login is gone. Verification uses request-context
+  // and workflow-admission, both counted above.
   [`${PROVIDER}/module-storage-materializer.ts`]: [
     14,
     'The materializer’s logins, when a release is prepared or goes live.',

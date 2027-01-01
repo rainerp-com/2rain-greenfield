@@ -1,4 +1,4 @@
-// postgres-suite: postgres-924 (estimate 170 s)
+// postgres-suite: postgres-153 (estimate 170 s)
 /**
  * OWNER-WHEN-STUCK-1 (owner, 31 December 2026: "Owner, when stuck. The owner may
  * approve, but only if nobody without own changes can."): two people can approve

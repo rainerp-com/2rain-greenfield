@@ -1,4 +1,4 @@
-// postgres-suite: postgres-922 (estimate 90 s)
+// postgres-suite: postgres-153 (estimate 90 s)
 /**
  * WORDS-PLAIN-CURE, must 2: goods of a finish are taken out again while somebody
  * is clocked in on the record made of the piece. Who may see the time of that

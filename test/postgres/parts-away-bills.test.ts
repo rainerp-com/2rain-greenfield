@@ -1,4 +1,4 @@
-// postgres-suite: postgres-930 (estimate 90 s)
+// postgres-suite: postgres-246 (estimate 90 s)
 /**
  * PARTS-1, slice 2: the engine that drafts a bill stores its rows by itself. A box
  * that the company put on them, and put away again with its part, holds the filler on

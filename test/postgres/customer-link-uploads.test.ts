@@ -1,4 +1,4 @@
-// postgres-suite: postgres-273 (estimate 380 s)
+// postgres-suite: postgres-97 (estimate 151 s)
 /**
  * X14 slice 2 · Submit files. A named, enrolled contact with a live file
  * request stages a photo for a requested slot, the separate scanner process

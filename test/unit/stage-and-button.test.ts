@@ -4,7 +4,6 @@
  * design as it runs (the forms, the drafter, a ready part) finds the field the
  * stage is kept in there already; with one more stage it is made anew.
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

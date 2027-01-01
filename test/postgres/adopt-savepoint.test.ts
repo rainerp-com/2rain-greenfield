@@ -1,4 +1,4 @@
-// postgres-suite: postgres-930 (estimate 65 s)
+// postgres-suite: postgres-241 (estimate 65 s)
 /**
  * ADOPT-1, slice 2, on PostgreSQL: a transaction that plans several entries has
  * written none before, also not inside a savepoint and with the mark of the session
