@@ -3,7 +3,10 @@ import {
   companiesWith,
   engineRowsAway,
   isAway,
+  hasParts,
+  sourceHere,
 } from './part-reads.js';
+import { usedSourceColumns } from '../../canonical-model/src/source-report-body.js';
 import {
   pinnedOtherNames,
   type BoundOtherNames,
@@ -1331,6 +1334,25 @@ export class SemanticQueryGateway {
     );
   }
 
+  /** PARTS-2: whether a report over the rows of an engine uses a column that is not
+   * there in this company: then there is no such report, as with a total. */
+  #restsOnAway(
+    view: IssuedRequestRuntimeView,
+    report: RegisteredReport,
+    company: string,
+  ): boolean {
+    const choices = hasParts(view) && sourceChoicesOf(report);
+    const source = choices && this.reportSources()?.of(choices.sourceId);
+    if (!choices || !source) return false;
+    const here = new Set(
+      sourceHere(view, source, [company])?.columns.map((one) => one.columnId),
+    );
+    const used = usedSourceColumns(source, choices);
+    return source.columns.some(
+      ({ columnId }) => used.has(columnId) && !here.has(columnId),
+    );
+  }
+
   /**
    * RB-3a: the one authorization of a report body, for every caller (released
    * today; saved, ad hoc, card and scheduled runs later). The viewer must hold,
@@ -1357,7 +1379,8 @@ export class SemanticQueryGateway {
         report.queryId,
         reportCollection(report).queryId,
         ...(report.links ?? []).map(({ queryId }) => queryId),
-      ].some((id) => isAway(view, 'reads', id, [company]))
+      ].some((id) => isAway(view, 'reads', id, [company])) ||
+      this.#restsOnAway(view, report, company)
     )
       return null;
     // COST-HIDDEN-1: a report that reads an item's standard cost or an agreed
@@ -2121,7 +2144,12 @@ export class SemanticQueryGateway {
       })) === true;
     return {
       view,
-      sources: this.reportSources(),
+      // PARTS-2: what this company does not have is not named, nor said to be kept.
+      sources: hasParts(view)
+        ? (this.reportSources()?.asIn((source) =>
+            sourceHere(view, source, [company]),
+          ) ?? null)
+        : this.reportSources(),
       mayReport: (queryId) => this.previewReport(view, queryId, company),
       mayWhole: async (queryId) => {
         const report = await this.#authorizeReport(

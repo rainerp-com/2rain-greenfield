@@ -2,6 +2,7 @@ import type { GonePast } from '../../canonical-model/src/ready-before.js';
 import { partsHaveWidth } from '../../canonical-model/src/engine-parts.js';
 import { duringPress, inputWithPast } from './ready-before-press.js';
 import {
+  becauseOf,
   duringAct,
   outsideAnyAct,
   pressIsOf,
@@ -6216,22 +6217,56 @@ export class SemanticOperationGateway {
         const operation = readPinnedOperationCatalog(own).find(
           (op) => op.operationId === deed.operationId,
         );
-        return this.#invokeOne(
-          own,
-          Object.freeze({
-            ...deed,
-            confirmationGrant:
-              operation?.confirmation === 'humanRequired'
-                ? this.mediation.issueOrdinaryGrant(
-                    own,
-                    deed.operationId,
-                    deed.input,
-                  )
-                : null,
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        // PARTS-2: what it follows from: this yes, and of its steps on other
+        // records those that move a record of the type this follows. Any other
+        // step that ends something lets nothing new begin.
+        const from = new Set(
+          entries.flatMap((one) =>
+            [
+              one.operationId,
+              one.updateOperationId,
+              one.takeUpOperationId,
+              ...(one.callOffOperationIds ?? []),
+            ].includes(deed.operationId)
+              ? [one.sourceEntityId]
+              : [],
+          ),
+        );
+        const steps =
+          'linkedSteps' in definition.effect
+            ? (definition.effect.linkedSteps ?? [])
+            : [];
+        const did = [
+          ...actsOfOperation(definition),
+          ...steps.flatMap(({ operationId }) => {
+            const step = readPinnedOperationCatalog(own).find(
+              (op) => op.operationId === operationId,
+            );
+            const moved =
+              step && 'entity' in step.effect
+                ? step.effect.entity.targetId
+                : undefined;
+            return moved !== undefined && from.has(moved) ? [operationId] : [];
           }),
-          this.mediation.issueInvocation(own, invocation.channel, company),
-          true,
+        ];
+        return becauseOf(did, () =>
+          this.#invokeOne(
+            own,
+            Object.freeze({
+              ...deed,
+              confirmationGrant:
+                operation?.confirmation === 'humanRequired'
+                  ? this.mediation.issueOrdinaryGrant(
+                      own,
+                      deed.operationId,
+                      deed.input,
+                    )
+                  : null,
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            }),
+            this.mediation.issueInvocation(own, invocation.channel, company),
+            true,
+          ),
         );
       },
       may: async (own, operationId, company) =>

@@ -10,6 +10,12 @@
  * "away", never "there".
  */
 
+import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
+import {
+  recordColumnLinks,
+  recordColumnPath,
+} from '../../canonical-model/src/record-sources.js';
+
 export type PartStands = 'there' | 'ending' | 'away';
 
 /** What one part consists of, as the switch wrote it down. A thing of several
@@ -218,6 +224,38 @@ export function boxesAway(
     )
       away.add(fieldId);
   return away;
+}
+
+/**
+ * A source as it is in this company: without the columns that are a box away, go by
+ * a link away or rest on a read away; `undefined` where the source itself is away.
+ * So no reader of it can name what is not there, and none is told it lacks a right.
+ */
+export function sourceHere(
+  view: object,
+  source: ProvidedSource,
+  companies: readonly string[],
+): ProvidedSource | undefined {
+  if (!known.has(view)) return source;
+  if (isAway(view, 'reads', source.sourceId, companies)) return undefined;
+  const boxes = boxesAway(view, companies);
+  const columns = source.columns.filter(({ columnId, rests }) => {
+    const { fieldId, via } = recordColumnPath(columnId);
+    return !(
+      [fieldId, ...via, ...(recordColumnLinks(columnId) ?? [])].some((id) =>
+        boxes.has(id),
+      ) || rests?.queryIds?.some((id) => isAway(view, 'reads', id, companies))
+    );
+  });
+  return columns.length === source.columns.length
+    ? source
+    : {
+        ...source,
+        columns,
+        order: source.order.filter(({ columnId }) =>
+          columns.some((one) => one.columnId === columnId),
+        ),
+      };
 }
 
 /**

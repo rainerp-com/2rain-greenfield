@@ -27,6 +27,8 @@ export interface PartPress {
    * live: it does nothing now, so nothing is asked. */
   answered: boolean;
   readonly outer: PartPress | undefined;
+  /** The acts of the press that it follows by itself, in the same yes. */
+  readonly because: readonly string[];
 }
 
 /** What one transaction did besides the press that opened it. */
@@ -45,6 +47,12 @@ export interface PartFurther {
 
 const underWay = new AsyncLocalStorage<PartPress>();
 const transaction = new AsyncLocalStorage<PartLedger>();
+const following = new AsyncLocalStorage<readonly string[]>();
+/** What follows by itself is pressed because of these acts, and by nobody. */
+export const becauseOf = <T>(
+  acts: readonly string[],
+  work: () => Promise<T>,
+): Promise<T> => following.run(acts, work);
 /** A version that is not live is tried on records of its own: no company does it. */
 const tryOut = new AsyncLocalStorage<true>();
 export const tryingOut = <T>(work: () => Promise<T>): Promise<T> =>
@@ -75,6 +83,7 @@ export async function duringAct<T>(
     companies: press.companies?.length === 0 ? null : press.companies,
     answered: false,
     outer: underWay.getStore(),
+    because: following.getStore() ?? [],
   };
   const value = await underWay.run(now, work);
   // It joined a transaction that is still open: that one asks before it commits.

@@ -40,10 +40,14 @@ export async function lendingPart(
   {
     acts,
     finishes,
+    reads = [],
+    pages = [],
     owner: seated,
   }: {
     readonly acts: readonly string[];
     readonly finishes: readonly string[];
+    readonly reads?: readonly string[];
+    readonly pages?: readonly string[];
     /** Whoever sits in the owner's seat already. */
     readonly owner?: string;
   },
@@ -60,9 +64,17 @@ export async function lendingPart(
   });
   await pool.query(
     `INSERT INTO platform.part_things(tenant_id,environment_id,part,width,label,acts,finishes,reads,pages,stops,boxes,release_id)
-     SELECT tenant_id,environment_id,$3,'company','Lending',$4,$5,'{}','{}','{}','[]',release_id
+     SELECT tenant_id,environment_id,$3,'company','Lending',$4,$5,$6,$7,'{}','[]',release_id
        FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)`,
-    [scope.tenantId, scope.environmentId, LENDING, acts, finishes],
+    [
+      scope.tenantId,
+      scope.environmentId,
+      LENDING,
+      acts,
+      finishes,
+      reads,
+      pages,
+    ],
   );
   const owner = seated ?? (await seatStaffAccount(pool, scope, 'staff-owner'));
   const within = async <T>(inside: (client: pg.PoolClient) => Promise<T>) => {

@@ -17,7 +17,7 @@ import type { StepKind } from './step-catalog.js';
  * Where an entry of the step catalogue is asked. `register`: only the register of
  * the engines (`stepEngines`) does it, and whoever finds an engine there does its
  * act under its part; where its button asks what one act of an engine takes, the
- * gateway knows that act by it too. Else why it is not asked everywhere.
+ * gateway knows that act by it too. One without a button is never such an entry. Else why it is not asked everywhere.
  */
 type ActDoor = 'register' | { readonly not: string };
 
@@ -27,6 +27,9 @@ const BY_ITS_OPERATION: ActDoor = {
 const ALSO_PRESSED: ActDoor = {
   not: 'the operation it rests on can be sent without this button, and nothing says yet which operation is its own',
 };
+const WITH_ROWS: ActDoor = {
+  not: 'it comes with the rows of a list and has no button, and what it does for a row can be sent without it',
+};
 const BY_THE_CLOCK: ActDoor = {
   not: 'the clock does the same with nobody there, and is not asked',
 };
@@ -35,17 +38,17 @@ const BY_WORKFLOW: ActDoor = {
 };
 
 export const PART_ACTS: Readonly<Record<StepKind, ActDoor>> = Object.freeze({
-  carryIn: 'register',
-  postJournal: 'register',
-  openBooks: 'register',
-  oldBooks: 'register',
-  putAccounts: 'register',
-  settle: 'register',
-  orderItems: 'register',
-  draftNeeds: 'register',
-  keepExpected: 'register',
-  takeSpare: 'register',
-  takeOver: 'register',
+  carryIn: WITH_ROWS,
+  postJournal: WITH_ROWS,
+  openBooks: WITH_ROWS,
+  oldBooks: WITH_ROWS,
+  putAccounts: WITH_ROWS,
+  settle: WITH_ROWS,
+  orderItems: WITH_ROWS,
+  draftNeeds: WITH_ROWS,
+  keepExpected: WITH_ROWS,
+  takeSpare: WITH_ROWS,
+  takeOver: WITH_ROWS,
   dateLot: 'register',
   allowExpiredLot: 'register',
   datesForLots: 'register',
@@ -97,7 +100,7 @@ export const PART_ACTS: Readonly<Record<StepKind, ActDoor>> = Object.freeze({
   takeOffCode: 'register',
   moveCode: 'register',
   forgetChoice: 'register',
-  openLabels: 'register',
+  openLabels: WITH_ROWS,
   goTo: 'register',
   countLine: 'register',
   openCamera: 'register',

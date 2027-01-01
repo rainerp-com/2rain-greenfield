@@ -95,9 +95,9 @@ async function require(
 const saidBy = (press: PartPress): Ask[] =>
   press.answered || press.companies === undefined
     ? []
-    : [{ acts: press.acts, companies: press.companies }];
+    : [{ acts: press.acts, companies: press.companies, by: press.because }];
 const actsAround = (press: PartPress): readonly string[] =>
-  pressesAround(press).flatMap(({ acts }) => acts);
+  pressesAround(press).flatMap(({ acts, because }) => [...acts, ...because]);
 
 /** Behind the fence: the press that writes, and those it stands inside of. */
 export async function askPressOfParts(client: PoolClient): Promise<void> {
@@ -199,6 +199,19 @@ export const askActOfParts = (
 ): Promise<void> =>
   askFurther(client, { acts: [operationId], company, made: false });
 
+/** Somebody asks a colleague for a yes to an act: what its part would not let
+ * through is not asked for. Behind the fence of whoever files the request. */
+export const askBeforeAsking = async (
+  client: PoolClient,
+  operationId: string,
+  company: string | null,
+): Promise<void> => {
+  if (partsHaveWidth())
+    await require(client, [
+      { acts: [operationId], companies: company === null ? null : [company] },
+    ]);
+};
+
 /** Before the transaction commits: all that was done in it. */
 export async function settleParts(
   client: PoolClient,
@@ -212,7 +225,13 @@ export async function settleParts(
     ...[...presses].flatMap((press) =>
       press.answered
         ? []
-        : [{ acts: press.acts, companies: press.companies ?? null }],
+        : [
+            {
+              acts: press.acts,
+              companies: press.companies ?? null,
+              by: press.because,
+            },
+          ],
     ),
     ...[...ledger.further.values()].map(askOf),
   ];

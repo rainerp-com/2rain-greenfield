@@ -5,7 +5,12 @@
  * its address. No page, part or trade is known here.
  */
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
-import { hasParts, isAway } from '../../../packages/runtime/src/part-reads.js';
+import {
+  boxesAway,
+  hasParts,
+  isAway,
+} from '../../../packages/runtime/src/part-reads.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { pageRowsOf } from '../../../packages/canonical-model/src/page-entries.js';
 import type { RecordPartEntry } from '../../../packages/canonical-model/src/record-parts.js';
 import type {
@@ -27,6 +32,49 @@ export const pageAway = (
     ...(surface.list?.source ? [surface.list.source.sourceId] : []),
     ...(surface.report ? [reportQueryId(surface.report.reportId)] : []),
   ].some((id) => isAway(view, 'reads', id, companies));
+
+/**
+ * Of these links those that are not there in these companies: a box away, or one
+ * that may be left empty and leads to a type of which every list is away. There is
+ * nothing to choose, so nothing is asked; one that has to be filled is refused.
+ */
+export function linksAway(
+  view: RequestRuntimeView,
+  links: readonly {
+    readonly relationId: string;
+    readonly required: boolean;
+    readonly targetEntityId: string | null;
+  }[],
+  companies: readonly string[],
+): ReadonlySet<string> {
+  if (!hasParts(view)) return new Set();
+  const boxes = boxesAway(view, companies);
+  const { queries } = view.projections.query.payload as unknown as {
+    readonly queries: readonly {
+      readonly queryId: string;
+      readonly queryType: string;
+      readonly sourceEntityId: string;
+    }[];
+  };
+  const typeAway = (entityId: string) => {
+    const lists = queries.filter(
+      (one) => one.queryType === 'list' && one.sourceEntityId === entityId,
+    );
+    return (
+      lists.length > 0 &&
+      lists.every(({ queryId }) => isAway(view, 'reads', queryId, companies))
+    );
+  };
+  return new Set(
+    links
+      .filter(
+        ({ relationId, required, targetEntityId }) =>
+          boxes.has(relationId) ||
+          (!required && targetEntityId !== null && typeAway(targetEntityId)),
+      )
+      .map(({ relationId }) => relationId),
+  );
+}
 
 const theirs = new WeakMap<object, CompiledSurfaceManifest>();
 /** The pages this person has in any of their companies, and the menu of them. */

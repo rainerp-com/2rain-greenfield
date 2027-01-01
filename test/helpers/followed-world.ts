@@ -408,3 +408,29 @@ export async function onHandIn(
   );
   return Number(held.rows[0]!.n);
 }
+
+/** What one company has of an item: its pieces under each number. */
+export async function numbersIn(
+  pool: pg.Pool,
+  company: string,
+  item: string,
+): Promise<Readonly<Record<string, number>>> {
+  const { rows } = await pool.query<{ plan: StorageTargetPayloadV1 }>(
+    'SELECT platform.document_storage(tenant_id,environment_id) AS plan FROM platform.active_release_pointers WHERE release_id IS NOT NULL LIMIT 1',
+  );
+  const movement = rows[0]!.plan.entities.find((e) => e.factStorage)!;
+  const column = (name: string) =>
+    movement.columns.find((c) =>
+      c.canonicalFieldId?.endsWith(`:field.inventory_movement_${name}`),
+    )!.physicalName;
+  const [number, quantity] = [
+    column('tracking_number'),
+    column('quantity_delta'),
+  ];
+  const held = await pool.query<{ n: string; q: number }>(
+    `SELECT coalesce("${number}",'-') AS n,sum("${quantity}")::float8 AS q FROM north_star_module."${movement.physicalTableName}"
+      WHERE "${movement.legalEntity!.column}"=$1 AND "${column('item_id')}"::text=$2 GROUP BY 1 HAVING sum("${quantity}")<>0 ORDER BY 1`,
+    [company, item],
+  );
+  return Object.fromEntries(held.rows.map(({ n, q }) => [n, q]));
+}

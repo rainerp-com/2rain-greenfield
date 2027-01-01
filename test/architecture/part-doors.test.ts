@@ -218,7 +218,9 @@ test('every entry of the step catalogue says where it is asked', () => {
   for (const [kind, { button, family }] of Object.entries(STEP_CATALOG)) {
     if (PART_ACTS[kind as keyof typeof PART_ACTS] !== 'register') continue;
     assert.equal(family, 'engine', `${kind} is done past the register`);
-    if (typeof button === 'string') continue;
+    // It comes with the rows of a list: what it does can be sent without it.
+    if (typeof button === 'string')
+      assert.fail(`${kind} has no button, so nothing says what else does it`);
     // One operation, one act: sent without the button it is the same act.
     assert.ok(!button.offered.byOperation, `${kind} can be sent by itself`);
   }

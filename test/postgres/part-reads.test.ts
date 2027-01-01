@@ -504,7 +504,14 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
 
     await t.test('one question, whatever there is', async () => {
       const asked = async (company: string) => {
-        const sent = await statementsOf(() => w.list(w.ana, HIRE, {}, company));
+        // What the workers ask by the clock meanwhile is no question of the list: a
+        // list that is asked three times alike says which are its own.
+        const turns = [];
+        for (let turn = 0; turn < 3; turn += 1)
+          turns.push(
+            await statementsOf(() => w.list(w.ana, HIRE, {}, company)),
+          );
+        const sent = turns.sort((a, b) => a.length - b.length)[0]!;
         assert.equal(sent.filter((text) => /part_/u.test(text)).length, 1);
         // Two questions of a page run side by side: in no order of theirs.
         return [...sent].sort();

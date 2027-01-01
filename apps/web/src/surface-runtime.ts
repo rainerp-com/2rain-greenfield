@@ -2,7 +2,12 @@ import {
   boxesAway,
   hasParts,
 } from '../../../packages/runtime/src/part-reads.js';
-import { companiesInAddress, pageAway, pageHere } from './part-pages.js';
+import {
+  companiesInAddress,
+  linksAway,
+  pageAway,
+  pageHere,
+} from './part-pages.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
 import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
@@ -16775,7 +16780,9 @@ async function loadRelationPickers(
   const pickers: SurfaceRelationPicker[] = [];
   const { tickPress, beside } = selection.selected;
   if (tickPress?.stop) return Object.freeze({ pickers, status: 'ready' });
+  const away = linksAway(view, authority.relationInputs, legalEntitySelection);
   for (const relation of authority.relationInputs) {
+    if (away.has(relation.relationId)) continue;
     // ROLE-SHARED-2: an absent link is left out before its list is read.
     if (tickPress && relation.relationId !== tickPress.relationId) continue;
     // NEW-BESIDE-1: nor a link the small form does not ask.

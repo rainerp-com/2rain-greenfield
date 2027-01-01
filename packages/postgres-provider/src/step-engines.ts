@@ -869,16 +869,6 @@ const companiesOf = (
   ]),
 ];
 
-/** In each of these companies; of none: whoever it is for has it in any. */
-const everyOne = async (
-  companies: readonly string[],
-  there: (company: string | null) => Promise<boolean>,
-): Promise<boolean> => {
-  for (const company of companies.length ? companies : [null])
-    if (!(await there(company))) return false;
-  return true;
-};
-
 /** The same engine: all it writes is written by its act, for these companies,
  * and no button of it is drawn where its part does not let it through. */
 function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
@@ -893,6 +883,20 @@ function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
     const seen = await reading;
     if (seen.kind !== 'review') return seen;
     const companies = companiesOf(kind, thing, answers);
+    // A company that was chosen on the form: that it lacks a right would be a
+    // wrong word for it, and the yes would be refused anyway.
+    for (const company of companies)
+      if (
+        company !== thing.company &&
+        stands &&
+        !(await stands(view, kind, company))
+      )
+        return {
+          kind: 'refused',
+          reason: 'unavailable',
+          sentence:
+            'A company you chose does not have what this belongs to, or is ending it. Nothing was done. Choose another company, or ask the owner.',
+        } satisfies StepRefused;
     return {
       ...seen,
       run: (yes: StepYes) =>
@@ -918,9 +922,9 @@ function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
     ) =>
       (await engine.may(view, thing, answers)) &&
       (!stands ||
-        (await everyOne(companiesOf(kind, thing, answers), (company) =>
-          stands(view, kind, company),
-        ))),
+        // Of the company it stands in alone: one that an answer names is told in
+        // its own words where it is read.
+        (await stands(view, kind, thing.company ?? null))),
     read: (
       view: RequestRuntimeView,
       thing: StepThing,
