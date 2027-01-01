@@ -10,7 +10,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ORDER BY a.change_kind,a.admission_no DESC),
   from_start(change_kind) AS (SELECT unnest(ARRAY[
       -- Other names of any record, and words that mean the same.
-      'declareOtherNames'
+      'declareOtherNames',
+      -- A link that may be changed on a saved record, by whoever may edit it.
+      'declareLinkLater'
     ])),
   opened AS (SELECT l.change_kind FROM latest l WHERE l.opened UNION SELECT s.change_kind FROM from_start s
       WHERE NOT EXISTS (SELECT FROM latest l WHERE l.change_kind=s.change_kind)),

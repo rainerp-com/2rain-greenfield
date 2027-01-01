@@ -39,6 +39,38 @@ export const hiddenOf = (html: string) =>
         : [];
     }),
   ) as Record<string, string>;
+/** A form as it stands on the page: its hidden boxes, what is filled in, ticked
+ * and chosen there, and the press itself. */
+export const asServed = (form: string, press?: string) => {
+  const sent = hiddenOf(form);
+  for (const [tag] of form.matchAll(/<input [^>]*>/gu)) {
+    const name = /name="([^"]+)"/u.exec(tag)?.[1];
+    const ticks = /type="(?:checkbox|radio)"/u.test(tag);
+    if (
+      !name ||
+      /type="hidden"/u.test(tag) ||
+      (ticks && !/ checked/u.test(tag))
+    )
+      continue;
+    sent[plain(name)] = plain(/value="([^"]*)"/u.exec(tag)?.[1] ?? '');
+  }
+  for (const [, name, options] of form.matchAll(
+    /<select[^>]* name="([^"]+)"[^>]*>([\s\S]*?)<\/select>/gu,
+  )) {
+    const all = [...options!.matchAll(/<option value="([^"]*)"([^>]*)>/gu)];
+    const chosen = all.find(([, , more]) => /selected/u.test(more!)) ?? all[0];
+    if (chosen) sent[plain(name!)] = plain(chosen[1]!);
+  }
+  if (press) {
+    const [, name, value] = new RegExp(
+      `<button[^>]* name="([^"]+)" value="([^"]*)"[^>]*>${press}<`,
+      'u',
+    ).exec(form) ?? [undefined, undefined, undefined];
+    assert.ok(name, `the form has no press “${press}”`);
+    sent[name] = plain(value!);
+  }
+  return sent;
+};
 /** The choices of a menu, each by the words a person reads. */
 export const optionsOf = (html: string, name: string) =>
   Object.fromEntries(
@@ -73,8 +105,8 @@ export async function customizeForm(
   return { html: form.html, typed: hiddenOf(form.html) };
 }
 
-/** An ordinary form of new records, saved as a person saves it: by the names of
- * the boxes, with every box that was left empty said to be so. */
+/** An ordinary form of new records, saved as a person saves it: as it was served,
+ * with these boxes filled in by their names. */
 export async function saveNew(
   visit: Visit,
   type: string,
@@ -94,20 +126,11 @@ export async function saveNew(
     html,
   )?.[1];
   assert.ok(form, `no form of ${type}: ${pageSays(html)}`);
-  const sent: Record<string, string> = hiddenOf(form);
+  const sent = asServed(form);
   const recordId = sent.recordId;
   assert.ok(recordId, 'the form names no record');
-  for (const [, name] of form.matchAll(
-    /name="empty:([^"]+)" value="nothing"/gu,
-  ))
-    Object.assign(sent, {
-      [`empty:${name!}`]: 'nothing',
-      [`value:${name!}`]: '',
-    });
-  for (const [name, value] of Object.entries(values)) {
+  for (const [name, value] of Object.entries(values))
     sent[`value:${ns}field.${type}_${name}`] = value;
-    delete sent[`empty:${ns}field.${type}_${name}`];
-  }
   for (const [name, value] of Object.entries(links))
     sent[`relation:${ns}relation.${type}_${name}`] = value;
   const saved = await visit(path, sent);

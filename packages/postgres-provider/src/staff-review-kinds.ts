@@ -124,6 +124,10 @@ const REVIEWED_KINDS = [
   // OTHER-NAMES-1: a list of names and how a search looks. It gives nobody a
   // right: who may not open the list, or the record, learns nothing by it.
   'declareOtherNames',
+  // LINK-SET-LATER: whoever may edit a record changes this link of it, and the
+  // history says so. What bills, money, the books, bookings, stock or signatures
+  // go by keeps its link once one of them stands (`link-rests.ts`).
+  'declareLinkLater',
 ] as const;
 
 /**
@@ -134,6 +138,7 @@ const REVIEWED_KINDS = [
  */
 export const STAFF_KINDS_OPEN_FROM_START: readonly string[] = Object.freeze([
   'declareOtherNames',
+  'declareLinkLater',
 ]);
 
 /**
@@ -191,7 +196,6 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareCostLines',
   'declareLabourCost',
   'declareLineFill',
-  'declareLinkLater',
   'declareLineStock',
   'declareNumbering',
   'declareOpenItem',

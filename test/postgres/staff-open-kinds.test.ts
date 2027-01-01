@@ -36,7 +36,7 @@ const VIEW = {
 const RULING = "test ruling: the owner's yes, Q1";
 
 /** What is open from the first day (OPEN-MORE-1), written out by hand. */
-const FROM_START = ['declareOtherNames'];
+const FROM_START = ['declareLinkLater', 'declareOtherNames'];
 /** And what a review admitted before SIGNIN-KINDS-1, by hand as well. */
 const ALONE = {
   visualBuilder: [
@@ -495,7 +495,7 @@ test('which changes may be sent for review is one list that only the installer w
       // 4. The installer opens one kind, for this customer, by name.
       assert.match(
         await command('open-kinds', 'saveListView'),
-        /^Opened for staff review at \S+, by the ruling "test ruling: the owner's yes, Q1" \(typed, not verified\), database login postgres:\n {2}saveListView: .+\nOpen now, beside what the ready forms send: declareOtherNames, saveListView\n$/u,
+        /^Opened for staff review at \S+, by the ruling "test ruling: the owner's yes, Q1" \(typed, not verified\), database login postgres:\n {2}saveListView: .+\nOpen now, beside what the ready forms send: declareLinkLater, declareOtherNames, saveListView\n$/u,
       );
       assert.match(
         await command('open-kinds', 'saveListView'),
@@ -573,7 +573,7 @@ test('which changes may be sent for review is one list that only the installer w
       // was approved: it does not go live.
       assert.match(
         await command('close-kinds', 'saveListView'),
-        /Open now, beside what the ready forms send: declareOtherNames\n$/u,
+        /Open now, beside what the ready forms send: declareLinkLater, declareOtherNames\n$/u,
       );
       assert.equal(
         await terms(preparation),

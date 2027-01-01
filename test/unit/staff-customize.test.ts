@@ -381,7 +381,10 @@ test('every draft of the page names the person who made it', async () => {
 
 test('each form offered to a signed-in person drafts the kind it stands for', () => {
   const targets = {
-    recordTypes: [{ entityId: 'e', label: 'Location', tenantAuthored: false }],
+    recordTypes: [
+      { entityId: 'e', label: 'Location', tenantAuthored: false },
+      { entityId: 'x:entity.custom_z', label: 'Zorb', tenantAuthored: true },
+    ],
     lists: [
       {
         surfaceId: 's',
@@ -404,6 +407,35 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
       },
     ],
     menuOffers: [{ entries: [] }],
+    linkLaterOffers: [
+      { entityId: 'e', label: 'Walk', links: [], stages: [], roles: [] },
+    ],
+    changeHistoryOffers: [{ entityId: 'e', label: 'Walk', shown: false }],
+    recordTreeOffers: [
+      { tree: null, name: '', stands: 'yes', links: [], now: [] },
+    ],
+    placePlanOffers: [
+      { entityId: 'e', label: 'Zorb', trip: 't', tripLabel: 'Goes', now: null },
+    ],
+    bookingSets: [
+      {
+        entityId: 'e',
+        ownerLabel: 'Flim',
+        roles: [],
+        sets: [
+          {
+            setId: 's',
+            label: 'Whole',
+            slotIds: [],
+            lifecycle: 'active',
+            revision: 'r',
+          },
+        ],
+      },
+    ],
+    bookableResources: [{ entityId: 'e', label: 'Van' }],
+    bookingOwners: [{ entityId: 'o', label: 'Flim', recordPage: true }],
+    linkTargets: [{ entityId: 'e', label: 'Van' }],
     otherNamesOffers: [{ label: 'Words', names: 'on', from: [] }],
   } as never;
   const editors: Readonly<Record<string, string>> = {
@@ -412,7 +444,7 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
     arrangeLayout: 'arrange',
     saveListView: 'saveView',
   };
-  const LISTED = ['declareMenu', 'declareOtherNames'];
+  const LISTED = ['declareMenu', 'declareOtherNames', 'declareLinkLater'];
   for (const [kind, draw] of Object.entries(SIGNED_IN_FORMS)) {
     const html = draw(targets);
     const kinds = [...html.matchAll(/name="kind" value="([^"]+)"/gu)].map(

@@ -95,7 +95,12 @@ export async function signedInOwnerOf(f: BrowserStaffFixture) {
           [patch],
         )
       ).rows[0]?.id;
-      assert.ok(preparation, JSON.stringify(outcomes));
+      // Sending may have prepared it already: then the request says why it ended.
+      const { rows: requests } = await f.pool.query<{ request: unknown }>(
+        'SELECT to_jsonb(r) AS request FROM platform.staff_customize_review_requests r WHERE r.patch_id=$1',
+        [patch],
+      );
+      assert.ok(preparation, JSON.stringify([outcomes, requests]));
       await review.approve(preparation as never, owner);
       const went = await review.activations();
       assert.notEqual(await liveRelease(), before, JSON.stringify(went));
