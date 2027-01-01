@@ -1,3 +1,4 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import {
   EXPLAIN_SURFACE_READER,
   saysWhatChanged,
@@ -752,9 +753,25 @@ function verifyRevisionCommand(command: StoreAppPackageRevisionCommand): void {
   }
 }
 
+/** PARTS-1: a release is made from the design as it is used and compared with
+ * that; the very same revision where no part is away. */
+function revisionInUse(stored: AppPackageRevision): AppPackageRevision {
+  if (stored.languageVersion !== 'v6') return stored;
+  const whole: unknown = JSON.parse(
+    new TextDecoder().decode(stored.desiredState),
+  );
+  const used = designInUse(whole);
+  return used === whole
+    ? stored
+    : {
+        ...stored,
+        desiredState: new TextEncoder().encode(canonicalize(used)),
+      };
+}
+
 function verifyCompiledRelease(
   compiled: CompileSuccess,
-  revision: AppPackageRevision,
+  stored: AppPackageRevision,
   /** Whether it is stored for the first time. */
   first = false,
 ): VerifiedRelease {
@@ -826,8 +843,9 @@ function verifyCompiledRelease(
       'release-manifest bytes differ from the compiler result envelope',
     );
   }
-  verifyReleaseManifestEnvelope(manifest, revision);
+  verifyReleaseManifestEnvelope(manifest, stored);
   verifyAttestation(compiled, manifest);
+  const revision = revisionInUse(stored);
   const layoutInputs = new Map<string, Uint8Array>();
   const layoutDefinition: unknown =
     revision.languageVersion === 'v6'
