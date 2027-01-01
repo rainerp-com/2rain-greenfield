@@ -24,6 +24,7 @@ import {
   draftStageBill,
   stageBillTargets,
 } from '../../packages/customization/src/bill-rules-draft.js';
+import { linkedStepTargets } from '../../packages/customization/src/linked-step.js';
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation-schema.js';
 import { JOB } from '../helpers/proof-jobs.js';
 import { SECTION_STEPS } from '../helpers/stage-bills-sections.js';
@@ -195,6 +196,17 @@ test('the approver reads what each mark does, and how far it reaches', () => {
 
 test('a stage writes one ordinary step for each button, and the way back', () => {
   const targets = stageBillTargets(authored);
+  const edited = structuredClone(authored);
+  assert.deepEqual(
+    stageBillTargets(edited, linkedStepTargets(edited)),
+    targets,
+  );
+  Object.assign(edited, { stateMachines: [] });
+  assert.deepEqual(
+    stageBillTargets(edited),
+    [],
+    'an old offer survived a design edit',
+  );
   const jobs = targets.find((one) => one.entity === entity(JOB))!;
   const complete = jobs.actions.find((one) => one.action === 'Complete')!;
   assert.deepEqual(complete.bills, [

@@ -132,10 +132,71 @@ const validationProjection = z
       Boolean(value.bindings) === Boolean(value.verificationBusinessDate),
   );
 
+type Projection = z.infer<typeof validationProjection>;
+interface ReadRules {
+  readonly bindings: readonly BoundFormulaValidation[];
+  readonly verificationBusinessDate: string | undefined;
+}
+
+// A request view holds one frozen payload through all the trial writes.
+// Remember only that payload's successful parse, never a choice of rules for
+// a write, a permission decision or a result. A shallow freeze can still hide
+// a mutable child or a getter, so it is not evidence for reuse.
+const parsed = new WeakMap<object, ReadRules>();
+
+function frozenData(payload: object): boolean {
+  const pending = new Set([payload]);
+  for (const value of pending) {
+    if (!Object.isFrozen(value)) return false;
+    const prototype = Object.getPrototypeOf(value);
+    if (
+      prototype !== null &&
+      prototype !== (Array.isArray(value) ? Array.prototype : Object.prototype)
+    )
+      return false;
+    for (const field of Object.values(
+      Object.getOwnPropertyDescriptors(value),
+    )) {
+      if (!('value' in field) || typeof field.value === 'function')
+        return false;
+      if (typeof field.value === 'object' && field.value !== null)
+        pending.add(field.value);
+    }
+  }
+  return true;
+}
+
+function freezeRules(value: unknown): void {
+  if (value === null || typeof value !== 'object' || Object.isFrozen(value))
+    return;
+  Object.freeze(value);
+  for (const nested of Object.values(value)) freezeRules(nested);
+}
+
+function rulesOf(payload: unknown): ReadRules {
+  const key = typeof payload === 'object' && payload !== null ? payload : null;
+  const known = key && parsed.get(key);
+  if (known) return known;
+  const projection = validationProjection.parse(payload);
+  const result = {
+    bindings: bindingsOf(projection),
+    verificationBusinessDate: projection.verificationBusinessDate,
+  };
+  if (key && frozenData(key)) {
+    freezeRules(result);
+    parsed.set(key, result);
+  }
+  return result;
+}
+
 export function parseFormulaValidationBindings(
   payload: unknown,
 ): readonly BoundFormulaValidation[] {
-  return (validationProjection.parse(payload).bindings ?? []).map(
+  return rulesOf(payload).bindings;
+}
+
+function bindingsOf(projection: Projection): readonly BoundFormulaValidation[] {
+  return (projection.bindings ?? []).map(
     ({
       watchedRelationIds,
       linkRelationIds,
@@ -189,7 +250,5 @@ function bound(end: z.infer<typeof windowBound>) {
 }
 
 export function formulaVerificationBusinessDate(payload: unknown): string {
-  return z.iso
-    .date()
-    .parse(validationProjection.parse(payload).verificationBusinessDate);
+  return z.iso.date().parse(rulesOf(payload).verificationBusinessDate);
 }
