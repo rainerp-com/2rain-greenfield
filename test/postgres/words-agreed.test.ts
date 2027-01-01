@@ -1,4 +1,4 @@
-// postgres-suite: postgres-919 (estimate 90 s)
+// postgres-suite: postgres-645 (estimate 66 s)
 /**
  * OUTSIDE-1-A4 on PostgreSQL: words an action asks a person to agree to. The
  * very words that were shown are kept, with who and when, in the change document

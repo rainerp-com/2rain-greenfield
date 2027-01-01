@@ -1,4 +1,4 @@
-// postgres-suite: postgres-418 (estimate 45 s)
+// postgres-suite: postgres-817 (estimate 45 s)
 /**
  * BOOKS-START-1 on PostgreSQL: taking back what a ready-made set did, when it
  * stops halfway, when the answer to its last step is lost, and when the books

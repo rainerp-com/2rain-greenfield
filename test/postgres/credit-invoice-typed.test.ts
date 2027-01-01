@@ -185,7 +185,7 @@ test('typed and line credits together never take more than the invoice billed, i
       await booksStart(null);
       const unposted = await words(atStart);
       await booksStart(start!.day);
-      assert.match(unposted, /Books have not started/u);
+      assert.doesNotMatch(unposted, /books|account|journal/iu);
       assert.ok(
         unposted.includes(
           `already taken off this invoice: ${split.number!} (CAD 40.00).`,

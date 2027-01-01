@@ -1,4 +1,4 @@
-// postgres-suite: postgres-619 (estimate 60 s)
+// postgres-suite: postgres-619 (estimate 36 s)
 /**
  * BOOKS-START-1 on PostgreSQL: who sees, fills in, agrees to and goes on with a
  * ready-made set, and the walls of the database behind the page.

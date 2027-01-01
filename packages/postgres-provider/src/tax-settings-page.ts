@@ -8,6 +8,8 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import type { FirstDay } from '../../canonical-model/src/first-day-words.js';
+import { firstDayOf } from './first-day.js';
 import { LEDGER_ACCOUNT_PUT_CAPABILITY } from './ledger-capability-executor.js';
 import { withTrustedRequestRead } from './request-context.js';
 import {
@@ -52,6 +54,8 @@ export interface TaxSettingsScreens extends Pick<
   ): Promise<TaxStanding>;
   /** The application's own "Put account"; null where no page has it. */
   putAccount(view: RequestRuntimeView): string | null;
+  /** BOOKS-WORDS-1: whether the page may speak of books and accounts. */
+  firstDay(view: RequestRuntimeView, company: string): Promise<FirstDay>;
 }
 
 interface HeldRight {
@@ -142,6 +146,12 @@ export function taxSettingsScreens(
       const operation = accountOperation(view);
       return operation?.lifecycle === 'active' ? operation.operationId : null;
     },
+    firstDay: (view, company) =>
+      withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) => firstDayOf(client, company),
+      ),
     async offered(view) {
       if (!accountOperation(view)) return false;
       // Asked on every page: for who holds the rights in every company the

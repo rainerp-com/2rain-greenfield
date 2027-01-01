@@ -346,6 +346,9 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     ) => boolean,
     /** ROLE-SHARED-2: what a tick may write; without it the contacts' list. */
     private readonly pressList?: SharedPressList,
+    /** PROGRAMS-ROLE-1: asked for the robot of a workflow, in the company of its
+     * run: its role is one for programs, so it is held to the rule of an app. */
+    private readonly robotOf?: { readonly companyId: string },
   ) {
     const byId = new Map<string, CurrentPolicyPermissionBinding>();
     for (const binding of [
@@ -433,7 +436,12 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     // is decided live too, every time. A program is held to its own role, in
     // its one company, by the same reads as a person.
     const nobody = { agent: null, standing: null, program: null };
-    const { agent, standing, program } = ruleByActor<{
+    const { robotOf } = this;
+    const {
+      agent,
+      standing,
+      program: app,
+    } = ruleByActor<{
       readonly agent: AgentDelegationClaim | null;
       readonly standing: StandingAuthorityClaim | null;
       readonly program: ProgramCallClaim | null;
@@ -443,6 +451,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       scheduledRun: (claim) => ({ ...nobody, standing: claim }),
       program: (claim) => ({ ...nobody, program: claim }),
     });
+    const program: Pick<ProgramCallClaim, 'companyId'> | null =
+      app ?? robotOf ?? null;
     // The ticks of a person's role (a name, a press) open nothing for a program.
     const asked = program
       ? null
@@ -817,7 +827,11 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         // the design lets an app do alone (0404), always for its own company.
         const company = program.companyId.toLowerCase();
         const own =
-          memberships.length > 0 && memberships.every((id) => id === company);
+          // The robot of a workflow may have a role in each company; an app is in one.
+          app
+            ? memberships.length > 0 &&
+              memberships.every((id) => id === company)
+            : memberships.includes(company);
         const ofCompanies =
           binding.resourceId === COMPANY_LIST_QUERY.sourceEntityId;
         const companyList =

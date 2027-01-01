@@ -162,6 +162,9 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
     [SHOWN]: 'accent brand ground corners rows mode labels',
   },
   declareMenuCount: { [TOLD]: 'entry counts zero' },
+  declareMenu: {
+    [SHOWN]: 'top groups group name icon entries noLink asItComes',
+  },
   declareRecordCopy: {
     [OFFERED]: `copy off name along starts backLink asksLink asksField ${button}`,
   },

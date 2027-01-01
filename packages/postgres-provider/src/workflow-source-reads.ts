@@ -29,6 +29,7 @@ import {
   type EngineRow,
 } from './engine-source-reads.js';
 import { personAsks } from './person-asks.js';
+import { PROGRAMS_CLOSED_LIST } from './programs-here.js';
 import { actLabel, stepWords, stopWords, typeWords } from './workflow-acts.js';
 import {
   workflowAnswersOf,
@@ -350,15 +351,17 @@ async function failedRows(
 }
 
 /** The rows of each source, for the answers of one server. */
-export const workflowSourceRows = (
+export const workflowSourceRows = async (
   answers: WorkflowAnswers,
   ask: SourceAsk,
 ): Promise<EngineRelation> =>
-  ask.sourceId === WORKFLOW_OPEN_SOURCE
-    ? openRows(answers, ask)
-    : ask.sourceId === WORKFLOW_FAILED_SOURCE
-      ? failedRows(answers, ask)
-      : runRows(answers, ask);
+  !(await answers.here(ask.view)).open
+    ? PROGRAMS_CLOSED_LIST
+    : ask.sourceId === WORKFLOW_OPEN_SOURCE
+      ? openRows(answers, ask)
+      : ask.sourceId === WORKFLOW_FAILED_SOURCE
+        ? failedRows(answers, ask)
+        : runRows(answers, ask);
 
 registerEngineSourceReader({
   provider: WORKFLOW_SOURCE_PROVIDER,

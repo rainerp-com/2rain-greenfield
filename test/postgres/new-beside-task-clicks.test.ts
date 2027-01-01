@@ -1,4 +1,4 @@
-// postgres-suite: postgres-216 (estimate 60 s)
+// postgres-suite: postgres-216 (estimate 45 s)
 /**
  * NEW-BESIDE-1 in Chromium: the form of the other kind of button, a Task that
  * books a unit for a record, on made-up types. The unit is not there yet: it is

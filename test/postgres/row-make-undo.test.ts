@@ -1,4 +1,4 @@
-// postgres-suite: postgres-869 (estimate 120 s)
+// postgres-suite: postgres-600 (estimate 114 s)
 /**
  * BANK-RULES-1: the undo of what was made of a row goes by what became of it since, and
  * not by the rule. An entry that was turned back, and a bill that was issued and voided by

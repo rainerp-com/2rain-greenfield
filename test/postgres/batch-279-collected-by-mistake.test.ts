@@ -1,4 +1,4 @@
-// postgres-suite: postgres-743 (estimate 200 s)
+// postgres-suite: postgres-743 (estimate 118 s)
 /**
  * BATCH-279: RENT-STOPS-1 where it meets LOST-SAYS-1, and the two cures its
  * review left to the join. 30.00 a day; day n is n days after the hand-over on

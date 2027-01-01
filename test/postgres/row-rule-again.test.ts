@@ -1,4 +1,4 @@
-// postgres-suite: postgres-897 (estimate 110 s)
+// postgres-suite: postgres-258 (estimate 82 s)
 /**
  * BANK-RULES-1 on real pages: what a person booked by hand is there again at a row
  * with the same words, and after the second time the page asks "Make this a rule?";

@@ -486,6 +486,7 @@ export * from './outside-costs.js';
 export * from './outside-door.js';
 export * from './outside-view.js';
 export * from './menu-count.js';
+export * from './own-menu.js';
 export * from './erasing.js';
 export * from './step-deadline.js';
 export * from './step-deadline-source.js';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-907 (estimate 90 s)
+// postgres-suite: postgres-386 (estimate 86 s)
 /**
  * BOOKS-REPORT-1 on PostgreSQL: reports on stock that a company makes on the
  * form. 12 filters came in for 58.80 and 5 went out: 7 are there, worth 34.30.

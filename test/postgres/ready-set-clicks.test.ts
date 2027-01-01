@@ -1,4 +1,4 @@
-// postgres-suite: postgres-875 (estimate 60 s)
+// postgres-suite: postgres-817 (estimate 60 s)
 /**
  * BOOKS-START-1 on PostgreSQL: "Open the berth yard", a ready-made set a company
  * made itself over a record type no line of the program knows. It is offered,

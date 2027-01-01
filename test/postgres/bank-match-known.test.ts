@@ -1,4 +1,4 @@
-// postgres-suite: postgres-867 (estimate 60 s)
+// postgres-suite: postgres-348 (estimate 47 s)
 /**
  * BANK-MATCH-1, slice 3: that a record is matched with the bank is known and happened. On types
  * a company made: takings with a posting rule of their own, and the trip they are of. The trip is

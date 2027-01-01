@@ -1,4 +1,4 @@
-// postgres-suite: postgres-952 (estimate 90 s)
+// postgres-suite: postgres-495 (estimate 61 s)
 /**
  * PAY-ONLINE-1 on real pages, for an invoice type a company made: it adds the list and two
  * buttons in Customize, asks for a part of an invoice online, sees the link on the paper and

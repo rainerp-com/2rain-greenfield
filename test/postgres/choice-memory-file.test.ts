@@ -1,4 +1,4 @@
-// postgres-suite: postgres-858 (estimate 60 s)
+// postgres-suite: postgres-427 (estimate 46 s)
 /**
  * CHOICE-MEMORY-1 on PostgreSQL: a file of many rows is one press. A blank cell
  * gets what was chosen before for the same maker and says that nobody checked

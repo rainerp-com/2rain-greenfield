@@ -787,6 +787,21 @@ export function withRecordRead<T>(
 export const insideRecordWrite = (): boolean =>
   held.getStore()?.active === true;
 
+/** Whether a read of this request can join the write that is under way: not
+ * while a child of that write runs, for its children go one after another. */
+export function mayJoinRecordWrite(
+  pool: Pool,
+  context: TrustedRequestContext,
+): boolean {
+  const writer = held.getStore();
+  return (
+    writer?.active === true &&
+    !writer.pending &&
+    writer.pool === pool &&
+    writer.context === context
+  );
+}
+
 export type RecordWriterMode = 'commit' | 'rehearsal';
 
 /** Each (job revision, row, step) is stable across retries in one mode. A
@@ -839,16 +854,26 @@ async function checkDeferredWriterConstraints(
     await client.query('SET CONSTRAINTS ALL IMMEDIATE');
     return;
   }
-  // The rehearsal fence must stay deferred until rollback. Check all other
-  // constraints using the role that can resolve their schema-qualified names.
+  // The rehearsal fence must stay deferred until rollback.
+  await checkAllConstraintsBut(client, 'record_writer_rehearsal_fence');
+}
+
+/** Checks now what waits for the commit, all but one of the platform's own, using the
+ * role that can resolve their schema-qualified names. STANDING-YES-1: whatever a check
+ * locks is locked before the counter of a day, which is the last thing of its act. */
+export async function checkAllConstraintsBut(
+  client: PoolClient,
+  name: 'record_writer_rehearsal_fence' | 'standing_yes_kept',
+): Promise<void> {
   const { rows } = await client.query<{ module: boolean; names: string }>(
     `SELECT n.nspname = 'north_star_module' AS module,
             string_agg(DISTINCT format('%I.%I', n.nspname, c.conname), ', ') AS names
        FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace
       WHERE c.condeferrable AND NOT pg_catalog.pg_is_other_temp_schema(n.oid)
-        AND NOT (n.nspname = 'platform' AND c.conname = 'record_writer_rehearsal_fence')
+        AND NOT (n.nspname = 'platform' AND c.conname = $1)
       GROUP BY n.nspname = 'north_star_module'
       ORDER BY module`,
+    [name],
   );
   for (const { module, names } of rows) {
     const check = () => client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');

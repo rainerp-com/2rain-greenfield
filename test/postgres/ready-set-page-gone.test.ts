@@ -1,4 +1,4 @@
-// postgres-suite: postgres-918 (estimate 45 s)
+// postgres-suite: postgres-818 (estimate 45 s)
 /**
  * BOOKS-START-1 on PostgreSQL: the page whose act would take back what a set did
  * is taken off meanwhile. What was made stays, and it is said why; once the page

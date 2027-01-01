@@ -136,6 +136,8 @@ const HISTORY: Answers = {
     words('row_makes'),
   'that a rule was looked at before anybody agreed to it, word for word as it was then':
     words('row_rule_looks'),
+  'the yes a person gave to a list of older papers, kept word for word; it ends within a day':
+    words('open_item_adopt_yeses'),
   'the locks one posting took, read only inside its own transaction': words(
     `
     ledger_entry_plans`,
@@ -200,6 +202,12 @@ const GAPS: Answers = {
   'what a workflow or an app asks about a merged record, or waits for: the merge archives it, so a yes is refused in words, a no is taken, and the wait looks at it as saved':
     words(`
     workflow_proposals workflow_record_waits`),
+  'what a standing yes looked at is not asked: once its record is merged away the act is left to a person, whose yes is refused in words; one that was done is history':
+    words(`
+    standing_yes_asks`),
+  'what an owner signed for one program may fix a value that names the merged record: an act on the record that stays then does not agree with it and is left to a person, until somebody signs again':
+    words(`
+    standing_yes_terms`),
   'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had':
     words(`
     agent_run_contents`),
@@ -343,7 +351,8 @@ const NO_RECORD = [
     staff_housekeeping_jobs staff_invitations staff_login_transactions
     staff_relying_parties
     staff_sessions staff_worker_evidence_witness standing_authorities
-    standing_robots stock_accounting_companies
+    standing_robots standing_stops
+    standing_yes_checked standing_yes_days standing_yes_sums stock_accounting_companies
     stock_accounting_obligations stock_accounting_outcomes
     stock_accounting_releases stock_books_claims
     stock_clearing_retirements stock_cost_claims stock_cost_of_sales_accounts
@@ -363,7 +372,7 @@ const NO_RECORD = [
     workflow_body_blobs workflow_deferred_starts workflow_definitions
     workflow_effect_outbox workflow_event_occurrences
     workflow_event_sources workflow_event_waits workflow_journal
-    workflow_owners workflow_pending_approvals
+    workflow_owners workflow_roles workflow_pending_approvals
     workflow_receipt_scan_positions
     workflow_record_dispositions workflow_record_start_skips
     workflow_retry_decisions workflow_runs workflow_timers
@@ -516,6 +525,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'firstPages',
       'ownPages',
       'menuCounts',
+      'ownMenu',
       'formulaRules',
       'hashAlgorithm',
       'impactAnalyses',

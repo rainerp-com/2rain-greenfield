@@ -9,6 +9,7 @@ import { NOBODY } from '../../canonical-model/src/run-ends.js';
 import {
   CLOCK_COLUMN,
   CLOCK_PROVIDER,
+  CLOCK_ROLE,
   CLOCK_STATE,
   CLOCK_WENT,
   CLOCK_YOURS,
@@ -44,6 +45,8 @@ import type {
   WorkflowClocks,
 } from './workflow-clocks.js';
 import type { Pool } from 'pg';
+import { PROGRAMS_CLOSED_LIST, programsHereOf } from './programs-here.js';
+import { roleWords, workflowRoleEngine } from './workflow-roles.js';
 
 const byPool = new WeakMap<Pool, WorkflowClocks>();
 /** The reading half of a source is registered once for a process, which may hold
@@ -266,7 +269,9 @@ registerEngineSourceReader({
   async prepare({ pool, view, company, only }) {
     const clocks = byPool.get(pool);
     if (!clocks) throw new Error('The clocks are not set up on this server');
+    if (!(await programsHereOf(pool)(view)).open) return PROGRAMS_CLOSED_LIST;
     const standing = await clocks.standing(view, company);
+    const roles = await clocks.roles.standing(view, company);
     const today = standing.some(({ clock, mail }) => clock && !mail)
       ? await clocks.today(view, company)
       : null;
@@ -304,6 +309,9 @@ registerEngineSourceReader({
             )
               ? CLOCK_YOURS.yours
               : CLOCK_YOURS.others,
+          [CLOCK_COLUMN.role]: roleWords(roles.get(one.workflowId)),
+          [CLOCK_COLUMN.hasRole]:
+            CLOCK_ROLE[roles.get(one.workflowId)?.stands ?? 'none'],
         } satisfies EngineRow,
       }))
       .filter(({ rowId }) => !only?.rowIds || only.rowIds.includes(rowId));
@@ -387,6 +395,7 @@ export function workflowClockEngines(
     'It starts within a minute. What it does stands in “What your workflows did”.';
 
   return [
+    workflowRoleEngine(clocks.roles),
     onClock('setClock', (row) => row.maySet, {
       did: under(SET),
       async read(view, row, company, given, filled) {

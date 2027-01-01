@@ -4702,6 +4702,22 @@
       "versions": []
     }
   },
+  "declareMenu": {
+    "change": {
+      "kind": "declareMenu",
+      "groups": [
+        {
+          "name": "Work",
+          "entries": ["northstar.app:surface.custom_repair_order_list"]
+        }
+      ]
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareMenuCount": {
     "change": {
       "kind": "declareMenuCount",

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 75 s)
+// postgres-suite: postgres-568 (estimate 54 s)
 /**
  * OUTSIDE-1-A5: what a press with several lists meets on its way. Lines that
  * come and go while it reads, a retry after its answer was lost, one bad record

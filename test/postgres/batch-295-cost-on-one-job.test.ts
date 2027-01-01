@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 110 s)
+// postgres-suite: postgres-385 (estimate 117 s)
 /**
  * BATCH-295: COST-RATE-1 and WEAR-1 on one job, by hand. A cart is made with two
  * hours at 40.00 and one at 25.00 (105.00), by a field of the cart, and with
