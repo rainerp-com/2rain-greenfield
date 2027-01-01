@@ -906,9 +906,9 @@ const PINNED_UNCLASSIFIED = [
   'p2j-kind-by-old-number',
   'p2j-unit-gone-by-old-number',
   'p2r-carried-switch-is-on', // INSERT (0512 carries the rows of 0306 over; nothing later rewrites them)
-  'parts1-program-written-company', // DO block (0520 binds program_act_write's read of its result to the company; no later restatement)
   'parts1-closed-in-the-database', // DO block (0521, a line it puts into staff_member_closed_part; nothing later restates it)
   'parts1-count-for-two-logins', // GRANT (part_boxes_held to the two logins of the switch, 0521; no later migration grants it more)
+  'parts1-program-written-company', // DO block (0520 binds program_act_write's read of its result to the company; no later restatement)
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
   'pas1-word-lapses-questions', // the same (0508), in program_asks_off
