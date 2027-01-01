@@ -176,6 +176,39 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
         },
       );
 
+      await t.test(
+        'a delivery never takes the quantity of another type with the same line ID',
+        async () => {
+          const first = await came('6');
+          const second = await came('4');
+          // Two receipts in separate transactions can use the same ID for
+          // lines of different types. Plant that pair in the test database.
+          const client = await w.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query("SET LOCAL session_replication_role='replica'");
+            const changed = await client.query(
+              `UPDATE platform.inventory_movement_facts
+              SET source_line_entity_id='made.here:entity.second_lines', source_line_id=$1
+              WHERE source_line_id=$2 AND company_id=$3`,
+              [first.lines[0], second.lines[0], COMPANY],
+            );
+            assert.equal(changed.rowCount, 1);
+            await client.query('COMMIT');
+          } finally {
+            client.release();
+          }
+          const wrong = await w.draftBill(first, [TEN]);
+          await assert.rejects(
+            w.review(wrong, op.issueBill),
+            /only 6 EA of it is left to bill/u,
+            'BILL-TWICE-1: six units borrowed the other four',
+          );
+          assert.equal(await stateOf(wrong), 'draft');
+          await issue(await w.draftBill(first, [of('6')]));
+        },
+      );
+
       await t.test('more than came', async () => {
         const lot = await came();
         await refusedWith(

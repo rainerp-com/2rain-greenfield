@@ -218,6 +218,30 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
             'BILL-TWICE-CURE older: the history does not say it',
           );
           assert.equal(kept.who.kind, 'person');
+          // The header is still readable, but the quantity has since been withheld.
+          const gateway = w.runtime.queryGateway;
+          const fields = gateway.previewWithheldFields.bind(gateway);
+          const masked = t.mock.method(
+            gateway,
+            'previewWithheldFields',
+            async (...args: Parameters<typeof fields>) =>
+              new Set([
+                ...(await fields(...args)),
+                `northstar.app:field.${T.bill}_lines_billed`,
+              ]),
+          );
+          try {
+            const [hidden] = await history(right);
+            assert.match(
+              hidden!.label,
+              /1 bill you may not see/u,
+              'BILL-TWICE-CURE older: a hidden bill quantity appeared in history',
+            );
+            assert.ok(!hidden!.label.includes(number));
+            assert.doesNotMatch(hidden!.label, /10 EA/u);
+          } finally {
+            masked.mock.restore();
+          }
           assert.ok(kept.at);
           // A second new one is refused by the first, which can be made void;
           // the older one is no advice and is not named.

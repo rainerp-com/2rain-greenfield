@@ -213,6 +213,23 @@
           "expected": "BILL-TWICE-CURE older: trial reached a different company"
         }
       ]
+    },
+    {
+      "name": "btc-arrival-right-type",
+      "claim": "A delivery can count only the movements for its own line type, even if another line has the same record ID.",
+      "file": "db/migrations/0517_void_asked.sql",
+      "original": "AND m.source_line_entity_id = $2 AND m.source_line_id = l.id",
+      "replacement": "AND m.source_line_id = l.id",
+      "test": {
+        "files": ["test/postgres/bill-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice.test.ts",
+          "name": "a delivery never takes the quantity of another type with the same line ID",
+          "expected": "BILL-TWICE-1: six units borrowed the other four"
+        }
+      ]
     }
   ]
 }

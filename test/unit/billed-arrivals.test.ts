@@ -130,6 +130,15 @@ test('a bill somebody may not open is not named, and every refusal is told whole
   )!;
   assert.ok(many.length <= 600);
   assert.match(many, /297 more.*Nothing was issued/u);
+  const longUnit = 'E'.repeat(250);
+  const mixed = said(
+    line('10', [
+      bill('OWN', '10'),
+      ...['B', 'C', 'D'].map((id) => bill(id, '2', longUnit)),
+    ]),
+  )!;
+  assert.ok(mixed.length <= 600);
+  assert.match(mixed, /check the quantity, the unit.*Nothing was issued/u);
   const long = 'A very long name '.repeat(20);
   const beyond = {
     ...beyondArrived(

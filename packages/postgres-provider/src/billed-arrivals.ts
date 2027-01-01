@@ -424,8 +424,8 @@ class Arrivals {
       kept: string;
     }>(
       `SELECT line_id::text AS id, trim_scale(-quantity_out)::text AS kept
-         FROM north_star_internal.stock_line_out($1::uuid,$2::uuid[])`,
-      [this.company, arrivals],
+         FROM north_star_internal.stock_line_out($1::uuid,$2::text,$3::uuid[])`,
+      [this.company, lineEntityId, arrivals],
     );
     const kept = new Map(moved.map((one) => [one.id, one.kept]));
     return rows.map((one) => ({
@@ -715,6 +715,16 @@ export function cameWords({ arrived, kept, unit }: ArrivalLine): string {
 const SAID_WHOLE = 600;
 /** The refusal of an Issue: which bill has it, how much, and what to do. */
 export function billedBeyondWords(
+  beyond: BilledBeyond,
+  nameOf: NameOf,
+): string {
+  const words = explainBeyond(beyond, nameOf);
+  if (words.length <= SAID_WHOLE) return words;
+  const places = listed(placesTold(beyond.own));
+  const first = `${beyond.own.length > 1 ? 'Lines' : 'Line'} ${places} of this bill`;
+  return `${first}: check the quantity, the unit and the other bills of this delivery. Correct these lines or take them off this bill.${beyond.ownPage ? ' If an older bill cannot be made void, issue this bill from its own page.' : ''} Nothing was issued.`;
+}
+function explainBeyond(
   { line, own, others, otherUnits, more, ownPage }: BilledBeyond,
   nameOf: NameOf,
 ): string {

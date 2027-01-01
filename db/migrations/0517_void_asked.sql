@@ -2,6 +2,26 @@
 -- because of it. A bill from before the books began can be wrong, and then the right bill of the same goods has no way on
 -- while the old one can neither enter the books nor be made void. Two questions; no right is new and nothing is kept.
 
+-- A company can have more than one delivery line type. A record ID is
+-- unique only within a type. Count the returns on that same type too.
+-- Existing users of the two-argument form keep their original contract.
+CREATE FUNCTION north_star_internal.stock_line_out(company uuid, line_type text, lines uuid[])
+RETURNS TABLE(line_id uuid, quantity_out numeric)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT l.id, coalesce((SELECT -sum(m.quantity_delta) FROM platform.inventory_movement_facts m
+      WHERE (m.tenant_id, m.environment_id, m.company_id) =
+        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1)
+        AND m.source_line_entity_id = $2 AND m.source_line_id = l.id), 0)
+    FROM (SELECT DISTINCT unnest($3) AS id) l
+    WHERE EXISTS (SELECT FROM platform.current_policy_memberships r
+      WHERE (r.tenant_id, r.environment_id, r.principal_id) =
+        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
+          nullif(current_setting('north_star.principal_id', true), '')::uuid)
+        AND r.revoked_at IS NULL AND (r.legal_entity_id IS NULL OR r.legal_entity_id = $1))
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.stock_line_out(uuid, text, uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.stock_line_out(uuid, text, uuid[]) TO north_star_runtime;
+
 -- Which of these papers of one type are in no books, issued before the books of this company began or before the type had a
 -- rule to book it ('undeclared': the void is refused for the same reason), and whether this person may make them void.
 -- Told to somebody of this company alone, and only once its books have begun.
