@@ -77,7 +77,7 @@ export const optionsOf = (html: string, name: string) =>
     [
       ...(
         new RegExp(
-          `<select[^>]* name="${name.replaceAll(/[.:]/gu, '\\$&')}"[^>]*>([\\s\\S]*?)</select>`,
+          `<select[^>]* name="${name.replaceAll('.', '\\.')}"[^>]*>([\\s\\S]*?)</select>`,
           'u',
         ).exec(html)?.[1] ?? ''
       ).matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</gu),

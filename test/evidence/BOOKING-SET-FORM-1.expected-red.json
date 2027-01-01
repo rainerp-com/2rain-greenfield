@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "BOOKING-SET-FORM-1",
+  "entries": [
+    {
+      "name": "bsf1-only-the-roles-that-were-offered",
+      "claim": "A new set of bookings made by its form holds the roles this person was offered and no other one that a hand-made request names.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "roles.length < 2 || roles.some((slotId) => !offered.includes(slotId))",
+      "replacement": "roles.length < 2 || !offered",
+      "test": {
+        "files": ["test/unit/booking-set-times-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-set-times-customize.test.ts",
+          "name": "a new set is made by its form, with the calendar that shows it",
+          "expected": "listed roles"
+        }
+      ]
+    },
+    {
+      "name": "bsf1-times-are-said-alone",
+      "claim": "In the real sign-in a change that makes a set of bookings with its calendar cannot also say that its times may be changed.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(change.kind === 'changeSet' || !isSetOfTrips(member, opened))",
+      "replacement": "!isSetOfTrips(member, opened)",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "a new set of bookings goes with its calendar where both are open, and says no more",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "bsf1-only-what-the-form-lists",
+      "claim": "The form of a set of bookings carries out one of its listed choices, and no other act that a hand-made request writes into it.",
+      "file": "packages/customization/src/change-kinds/booking-set.ts",
+      "original": "({ value }) => value === say",
+      "replacement": "() => true",
+      "test": {
+        "files": ["test/unit/booking-set-times-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-set-times-customize.test.ts",
+          "name": "a new set is made by its form, with the calendar that shows it",
+          "expected": "Choose one of the listed changes"
+        }
+      ]
+    },
+    {
+      "name": "bsf1-a-hidden-type-hides-its-bookings",
+      "claim": "A booking of or by a record type a person may not read is neither offered to them nor taken from them.",
+      "file": "apps/api/src/staff-customize.ts",
+      "original": "[row.ownerEntity, row.resourceEntity].some((one) =>",
+      "replacement": "[row.ownerEntity].some((one) =>",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "a booking of a type nobody here may read is hidden with its sets, and no error names it",
+          "expected": "a:slot\\.shut"
+        }
+      ]
+    },
+    {
+      "name": "bsf1-no-error-names-a-hidden-type",
+      "claim": "What is thrown while a change is worked out of the whole design names no record type the person may not read.",
+      "file": "apps/api/src/staff-customize.ts",
+      "original": "if (!namesHidden(error instanceof Error ? error.message : error, read))",
+      "replacement": "if (read)",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "a booking of a type nobody here may read is hidden with its sets, and no error names it",
+          "expected": "This change does not fit the rest"
+        }
+      ]
+    }
+  ]
+}

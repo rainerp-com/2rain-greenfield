@@ -1318,7 +1318,8 @@ export function everyKindOpened(
       !isOpenedAct(member, opened) &&
       !isTreeOnPage(member, opened) &&
       !isTotalFromBelow(member, opened) &&
-      !isSetOfTrips(member, opened),
+      // Alone, as `staff_part_waits` says it: inside a set its times wait.
+      (change.kind === 'changeSet' || !isSetOfTrips(member, opened)),
   );
   return (
     all.length > 0 &&

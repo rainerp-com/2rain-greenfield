@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import {
   changeIsOpen,
+  hiddenIds,
   namesUnavailable,
   openReviewKinds,
   questionsFor,
@@ -12,6 +13,7 @@ import {
   staffAssistantSetting,
   staffCustomizeSetting,
   withoutHidden,
+  workedWithoutNames,
 } from '../../apps/api/src/staff-customize.js';
 import {
   renderCustomizeScreen,
@@ -99,6 +101,36 @@ test('ticked buttons of acts that were opened go in one set, and with nothing el
   assert.equal(may(act('fitIn'), act('fitIn')), true);
   for (const other of [act('planDay'), act('addAiLimit'), field])
     assert.equal(may(act('fitIn'), other), false, JSON.stringify(other));
+});
+
+// BOOKING-SET-FORM-1: a new set of bookings comes with the calendar that shows it.
+test('a new set of bookings goes with its calendar where both are open, and says no more', () => {
+  const calendar = { kind: 'addCalendarResourceRowsRevision' };
+  const booked = (choices: object = {}) => ({
+    kind: 'declareBookingSet',
+    choices,
+  });
+  const may = (words: string[], ...patches: unknown[]) =>
+    changeIsOpen(
+      { kind: 'changeSet', patches } as unknown as CustomizationPatch,
+      openReviewKinds(new Set(words)),
+      'byPerson',
+    );
+  const both = [calendar.kind, 'declareBookingSet', 'bookNewTimes'];
+  assert.equal(may(both, calendar, booked()), true);
+  for (const word of both.slice(0, 2))
+    assert.equal(
+      may(
+        both.filter((one) => one !== word),
+        calendar,
+        booked(),
+      ),
+      false,
+      `open without ${word}`,
+    );
+  // That its times change is said alone, and nothing else goes along.
+  assert.equal(may(both, calendar, booked({ times: true })), false);
+  assert.equal(may([...both, 'addField'], calendar, booked(), field), false);
 });
 
 // PART-OPEN-1: "Keep these buttons" adds every part a page has, in one set.
@@ -247,6 +279,53 @@ test('a refusal in words never names a record type the person may not read', () 
     'a:entity.pay_day is used',
   ])
     assert.deepEqual(answer(said), { status: 'rejected', message: said });
+});
+
+// BOOKING-SET-FORM-1: a form may be worked out of the whole design.
+test('a booking of a type nobody here may read is hidden with its sets, and no error names it', () => {
+  const books = (
+    slotId: string,
+    ownerEntity: string,
+    resourceEntity: string,
+  ) => ({
+    booking: { slotId, ownerEntity, resourceEntity },
+  });
+  const set = (setId: string, ownerEntity: string, ...slots: string[]) => ({
+    booking: { setId, ownerEntity, slots },
+  });
+  const ids = hiddenIds(
+    {
+      operations: [
+        set('a:set.both', 'a:entity.job', 'a:slot.seen', 'a:slot.shut'),
+        set('a:set.plain', 'a:entity.job', 'a:slot.seen', 'a:slot.seen_too'),
+        set('a:set.of_it', 'a:entity.shut', 'a:slot.own'),
+        books('a:slot.seen', 'a:entity.job', 'a:entity.van'),
+        books('a:slot.seen_too', 'a:entity.job', 'a:entity.van'),
+        books('a:slot.shut', 'a:entity.job', 'a:entity.shut'),
+        books('a:slot.own', 'a:entity.shut', 'a:entity.van'),
+      ],
+    } as never,
+    new Set(['a:entity.shut']),
+  );
+  assert.deepEqual([...ids].sort(), [
+    'a:entity.shut',
+    'a:set.both',
+    'a:set.of_it',
+    'a:slot.own',
+    'a:slot.shut',
+  ]);
+  const read = { hidden: ids, hiddenLabels: ['Oven'] };
+  const thrown = (message: string) => () =>
+    workedWithoutNames(() => {
+      throw new Error(message);
+    }, read);
+  for (const told of ['It belongs to Oven.', 'No such one (a:slot.shut)'])
+    assert.throws(thrown(told), /^Error: This change does not fit the rest/u);
+  assert.throws(thrown('Give the set a name.'), /Give the set a name/u);
+  assert.equal(
+    workedWithoutNames(() => 7, read),
+    7,
+  );
 });
 
 test('nobody is asked about a record type that they may not read', () => {

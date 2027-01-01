@@ -125,11 +125,11 @@ const NEW_TYPE = [
  * kind may be a member of a set here, but for the two presses this page has that
  * make several changes of one kind: every part whose buttons a page has
  * (PART-OPEN-1), and the ticked buttons of acts that were opened by their own
- * names (OPEN-FOUR-1: “Fit in” on two types of work; STOCK-REASON-1: one
- * button on several pages), and a type that is made bookable with its first
- * booking, or a new type with its links, lines and stages (OPEN-MORE-1), each of
- * them open by itself. A staff role stays with its own form, which counts who
- * would lose something.
+ * names (OPEN-FOUR-1 on two types of work and STOCK-REASON-1 on several pages).
+ * OPEN-MORE-1 adds a bookable type with its first booking, or a new type
+ * with its links, lines and stages. BOOKING-SET-FORM-1 adds a booking set
+ * with the calendar that shows it. Each change must be open on its own.
+ * A staff role stays with its own form, which counts who would lose something.
  */
 export function openReviewKinds(
   opened: OpenedKinds = new Set(),
@@ -146,6 +146,8 @@ export function openReviewKinds(
       ...STAFF_ACTS_OPENABLE,
       'declareBookableResource',
       'declareBookingSlot',
+      'addCalendarResourceRowsRevision',
+      'declareBookingSet',
       ...NEW_TYPE,
     ].filter((kind) => opened.has(kind)),
   };
@@ -245,7 +247,7 @@ const DESCRIBABLE: ReadonlySet<string> = new Set([
 type Definition = ReturnType<typeof parseNormalizedApplicationPackageJson>;
 
 /** Every ID that names, or belongs to, a record type in `hidden`. */
-function hiddenIds(
+export function hiddenIds(
   definition: Definition,
   hidden: ReadonlySet<string>,
 ): ReadonlySet<string> {
@@ -266,6 +268,26 @@ function hiddenIds(
     if (hidden.has(target(row.sourceEntity) ?? '')) add(row, 'relationId');
   for (const row of rows(definition.surfaces))
     if (ids.has(target(row.dataSource) ?? '')) add(row, 'surfaceId');
+  // BOOKING-SET-FORM-1: a booking of or by such a type, and a set it is in.
+  const bookings = rows(definition.operations).flatMap(({ booking }) =>
+    booking ? [booking as Row] : [],
+  );
+  for (const row of bookings)
+    if (
+      row.slotId &&
+      [row.ownerEntity, row.resourceEntity].some((one) =>
+        hidden.has(String(one)),
+      )
+    )
+      add(row, 'slotId');
+  for (const row of bookings)
+    if (
+      row.setId &&
+      [row.ownerEntity, ...((row.slots ?? []) as readonly unknown[])].some(
+        (one) => ids.has(String(one)),
+      )
+    )
+      add(row, 'setId');
   return ids;
 }
 
@@ -341,6 +363,8 @@ const MADE_ELSEWHERE =
   'This change was made with a form of its own. Open that form in Customize on a record to send it for review.';
 
 type NotDrafted = Exclude<DraftOutcome, { status: 'drafted' }>;
+const DOES_NOT_FIT =
+  'This change does not fit the rest of the application. Nothing was saved. Ask the owner to make it.';
 /**
  * BATCH-267: a refusal is written with the names of the record types it is
  * about (PAIRS-FIX-1). One that names a type this person may not read, by its
@@ -354,10 +378,20 @@ export function refusedWithoutNames(
     ? {
         status: 'refused',
         code: 'CUSTOMIZE_CHANGE_DOES_NOT_FIT',
-        message:
-          'This change does not fit the rest of the application. Nothing was saved. Ask the owner to make it.',
+        message: DOES_NOT_FIT,
       }
     : outcome;
+}
+/** BOOKING-SET-FORM-1: and what is thrown where a change is worked out of the
+ * whole design, which this person may not read all of. */
+export function workedWithoutNames<T>(work: () => T, read: HiddenNames): T {
+  try {
+    return work();
+  } catch (error) {
+    if (!namesHidden(error instanceof Error ? error.message : error, read))
+      throw error;
+    throw new Error(DOES_NOT_FIT);
+  }
 }
 
 interface HiddenNames {
@@ -820,6 +854,16 @@ export function staffCustomize(
           return notOpen(PARTS_STAY);
         return offered(
           await drafting.draftStaffPreview(input, author, generation, signal),
+        );
+      },
+      async outOfDesign(work, actor) {
+        required(actor);
+        return workedWithoutNames(
+          () =>
+            work(
+              read.definition as unknown as Readonly<Record<string, unknown>>,
+            ),
+          read,
         );
       },
       async reviewChange(patchId, actor) {
