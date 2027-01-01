@@ -22,6 +22,7 @@ import {
 } from '../../packages/canonical-model/src/logic-block.js';
 import {
   proposedStates,
+  statesWords,
   waitsEnd,
   WorkflowStatesSchema,
   workflowStatesProblem,
@@ -469,6 +470,50 @@ test('what a workflow states is proposed out of its own examples, and its exampl
   });
   for (const call of runs.flat())
     assert.equal(workflowStatesProblem(states, call), null);
+  // One call that fills in nothing: then no field is filled in every time.
+  const bare = [make({ [WOOD]: 'oak' }), make({})];
+  const loose = WorkflowStatesSchema.parse(proposedStates([bare]));
+  assert.deepEqual(loose.fills, [{ act: MAKE, always: [], perhaps: [WOOD] }]);
+  for (const call of bare)
+    assert.equal(workflowStatesProblem(loose, call), null);
+});
+
+test('an answer that a day of the calendar ends is stated as just that, and never as so many days', () => {
+  const answerOr = (...more: unknown[]) => ({
+    ...{ kind: 'waitFor', branches: [{ ticket: 0 }, ...more] },
+  });
+  const byDay = answerOr({ day: '2027-06-01' });
+  const states = WorkflowStatesSchema.parse(proposedStates([[byDay]]));
+  assert.deepEqual(states.waits, [
+    { for: 'answer', untilDay: true },
+    { for: 'day' },
+  ]);
+  assert.equal(workflowStatesProblem(states, byDay), null);
+  assert.ok(waitsEnd(states));
+  assert.match(
+    statesWords(states, String),
+    /waits for an answer, until a day it names; a day\./u,
+  );
+  assert.match(
+    workflowStatesProblem(states, answerOr()) ?? '',
+    /without the day it states/u,
+  );
+  // So many days are so many days: a day in June is none of them.
+  const days = WorkflowStatesSchema.parse({
+    fills: [],
+    waits: [{ for: 'answer', atMostDays: 5 }, { for: 'day' }],
+  });
+  assert.match(
+    workflowStatesProblem(days, byDay) ?? '',
+    /longer than the 5 days/u,
+  );
+  const both = [byDay, answerOr({ milliseconds: 2 * DAY })];
+  const mixed = WorkflowStatesSchema.parse(proposedStates([both]));
+  assert.deepEqual(mixed.waits[0], {
+    ...{ for: 'answer', atMostDays: 2, untilDay: true },
+  });
+  for (const call of both)
+    assert.equal(workflowStatesProblem(mixed, call), null);
 });
 
 test('the check reads what a workflow states that it fills in', () => {

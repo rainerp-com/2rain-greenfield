@@ -2357,7 +2357,7 @@ registerConfigBlock({
   reads: {
     workflows: `workflowId
       grants(operations proposes states(fills(act always perhaps)
-        waits(for=answer|day|record|time atMostDays)))
+        waits(for=answer|day|record|time atMostDays untilDay)))
       trigger:recordCreated(recordTypeId)
       trigger:recordTransitioned(recordTypeId toStateId)`,
   },

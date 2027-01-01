@@ -51,10 +51,12 @@ export const WorkflowStatesSchema = z.strictObject({
     .array(
       z.discriminatedUnion('for', [
         /** A person’s answer. `atMostDays`: after so many it goes on without
-         * one; absent: it waits until somebody answers. */
+         * one; `untilDay`: or when a day of the calendar comes; neither: it
+         * waits until somebody answers. */
         z.strictObject({
           for: z.literal('answer'),
           atMostDays: z.int().min(1).max(90).optional(),
+          untilDay: z.literal(true).optional(),
         }),
         /** Time to pass, at most so many days at once. */
         z.strictObject({
@@ -66,6 +68,7 @@ export const WorkflowStatesSchema = z.strictObject({
         z.strictObject({
           for: z.literal('record'),
           atMostDays: z.int().min(1).max(90).optional(),
+          untilDay: z.literal(true).optional(),
         }),
       ]),
     )
@@ -110,18 +113,22 @@ export function filledByCall(call: unknown): {
   return { act: name, given };
 }
 
-/** What a call waits for: each kind, and the days after which it goes on at the
- * latest (null: no time stands beside it; undefined: a day of the calendar). */
+/** What a call waits for: each kind; the days after which it goes on at the
+ * latest (null: no time stands beside it); and whether a day of the calendar
+ * ends it too, which has no length before it is looked up. */
 export function waitedByCall(call: unknown): {
   readonly kinds: readonly WorkflowWait[];
-  readonly days: number | null | undefined;
+  readonly days: number | null;
+  readonly day: boolean;
 } {
   const { kind, milliseconds, branches } = plain(call);
   const days = (value: unknown) => Math.ceil(Number(value) / DAY_MS);
-  if (kind === 'sleep') return { kinds: ['time'], days: days(milliseconds) };
-  if (kind === 'requestApproval') return { kinds: ['answer'], days: null };
+  if (kind === 'sleep')
+    return { kinds: ['time'], days: days(milliseconds), day: false };
+  if (kind === 'requestApproval')
+    return { kinds: ['answer'], days: null, day: false };
   if (kind !== 'waitFor' || !Array.isArray(branches))
-    return { kinds: [], days: null };
+    return { kinds: [], days: null, day: false };
   const all = branches.map(plain);
   const times = all.flatMap((one) =>
     'milliseconds' in one ? [days(one.milliseconds)] : [],
@@ -139,11 +146,8 @@ export function waitedByCall(call: unknown): {
   );
   return {
     kinds: [...kinds],
-    days: times.length
-      ? Math.min(...times)
-      : kinds.has('day')
-        ? undefined
-        : null,
+    days: times.length ? Math.min(...times) : null,
+    day: kinds.has('day'),
   };
 }
 
@@ -165,18 +169,25 @@ export function workflowStatesProblem(
     if (left)
       return `it states that it always fills in ${left} for ${filled.act}, and leaves it empty`;
   }
-  const { kinds, days } = waitedByCall(call);
+  const { kinds, days, day } = waitedByCall(call);
   for (const kind of kinds) {
     const said = states.waits.find((one) => one.for === kind);
     if (!said) return `it waits for ${WAITS[kind]} and does not state it`;
-    // A day of the calendar has no length before it is looked up.
-    if (!('atMostDays' in said) || said.atMostDays === undefined) continue;
-    if (days === undefined) continue;
-    if (days === null || days > said.atMostDays)
-      return `it waits for ${WAITS[kind]} longer than the ${String(said.atMostDays)} days it states`;
+    const end = endOf(said);
+    if (!end.stated || (end.untilDay && day)) continue;
+    if (end.atMostDays === undefined)
+      return `it waits for ${WAITS[kind]} without the day it states`;
+    if (days === null || days > end.atMostDays)
+      return `it waits for ${WAITS[kind]} longer than the ${String(end.atMostDays)} days it states`;
   }
   return null;
 }
+/** What a wait states of its end. */
+const endOf = (one: WorkflowStates['waits'][number]) => {
+  const atMostDays = 'atMostDays' in one ? one.atMostDays : undefined;
+  const untilDay = 'untilDay' in one && one.untilDay === true;
+  return { atMostDays, untilDay, stated: untilDay || atMostDays !== undefined };
+};
 const WAITS: Readonly<Record<WorkflowWait, string>> = {
   answer: 'an answer',
   day: 'a day',
@@ -194,19 +205,22 @@ export function proposedStates(
   runs: readonly (readonly unknown[])[],
 ): WorkflowStates {
   const fills = new Map<string, ReadonlyMap<string, boolean>[]>();
-  const waits = new Map<WorkflowWait, (number | null | undefined)[]>();
+  const waits = new Map<
+    WorkflowWait,
+    { days: number | null; day: boolean }[]
+  >();
   for (const call of runs.flat()) {
     const filled = filledByCall(call);
-    if (filled?.given.size)
+    if (filled)
       fills.set(filled.act, [...(fills.get(filled.act) ?? []), filled.given]);
-    else if (filled) fills.set(filled.act, fills.get(filled.act) ?? []);
-    const { kinds, days } = waitedByCall(call);
+    const { kinds, days, day } = waitedByCall(call);
     for (const kind of kinds)
-      waits.set(kind, [...(waits.get(kind) ?? []), days]);
+      waits.set(kind, [...(waits.get(kind) ?? []), { days, day }]);
   }
   return {
     fills: [...fills]
-      .filter(([, calls]) => calls.length)
+      // One that only ever takes no values has nothing to state.
+      .filter(([, calls]) => calls.some((one) => one.size))
       .map(([act, calls]) => {
         const ids = [
           ...new Set(calls.flatMap((one) => [...one.keys()])),
@@ -222,13 +236,19 @@ export function proposedStates(
       })
       .sort((a, b) => (a.act < b.act ? -1 : 1)),
     waits: [...waits]
-      .map(([kind, days]) => {
-        const known = days.filter((one) => typeof one === 'number');
-        const most = Math.max(1, ...known);
+      .map(([kind, ends]) => {
         if (kind === 'day') return { for: kind };
-        return kind === 'time' || known.length === days.length
-          ? { for: kind, atMostDays: most }
-          : { for: kind };
+        const known = ends.flatMap(({ days }) => (days === null ? [] : [days]));
+        const atMostDays = Math.max(1, ...known);
+        if (kind === 'time') return { for: kind, atMostDays };
+        // One that nothing ends waits until somebody answers.
+        if (ends.some(({ days, day }) => days === null && !day))
+          return { for: kind };
+        return {
+          for: kind,
+          ...(known.length ? { atMostDays } : {}),
+          ...(known.length < ends.length ? { untilDay: true } : {}),
+        };
       })
       .sort((a, b) => (a.for < b.for ? -1 : 1)) as WorkflowStates['waits'],
   };
@@ -237,8 +257,7 @@ export function proposedStates(
 /** Whether what it waits for always ends by itself. */
 export const waitsEnd = (states: WorkflowStates): boolean =>
   states.waits.every(
-    (one) =>
-      one.for === 'day' || one.for === 'time' || one.atMostDays !== undefined,
+    (one) => one.for === 'day' || one.for === 'time' || endOf(one).stated,
   );
 
 /** What whoever approves a workflow reads of its statement. */
@@ -254,12 +273,18 @@ export function statesWords(
         ...(perhaps.length ? [`perhaps ${named(perhaps)}`] : []),
       ].join(', ')}`,
   );
-  const waited = waits.map((one) =>
-    'atMostDays' in one && one.atMostDays !== undefined
-      ? `${WAITS[one.for]}, at most ${String(one.atMostDays)} ${one.atMostDays === 1 ? 'day' : 'days'} at once`
-      : one.for === 'day'
-        ? WAITS.day
-        : `${WAITS[one.for]}, until it comes`,
-  );
+  const waited = waits.map((one) => {
+    const { atMostDays, untilDay, stated } = endOf(one);
+    if (one.for === 'day') return WAITS.day;
+    if (!stated) return `${WAITS[one.for]}, until it comes`;
+    return `${WAITS[one.for]}, ${[
+      ...(atMostDays === undefined
+        ? []
+        : [
+            `at most ${String(atMostDays)} ${atMostDays === 1 ? 'day' : 'days'} at once`,
+          ]),
+      ...(untilDay ? ['until a day it names'] : []),
+    ].join(', or ')}`;
+  });
   return `It states, and is held to it at every run: it fills in ${filled.length ? filled.join('; ') : 'nothing'}; it waits for ${waited.length ? waited.join('; ') : 'nothing'}.`;
 }

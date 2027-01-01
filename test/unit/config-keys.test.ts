@@ -573,7 +573,7 @@ function everyKey(): Row {
       ...{ operations: [starts], proposes: [] },
       states: {
         fills: [{ act: starts, always: [], perhaps: [field('wick_hours')] }],
-        waits: [{ for: 'answer', atMostDays: 3 }],
+        waits: [{ for: 'answer', atMostDays: 3, untilDay: true }],
       },
     },
   });
