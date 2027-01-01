@@ -73,7 +73,7 @@ const ASKED: Answers = {
   'the expiry date of a lot, its switch and a yes to take it: an item followed by lot is never merged away, with nothing on hand either (`trackedItems`)':
     words(`
     stock_expired_taken stock_expired_yes stock_lot_dates stock_lot_rules
-    stock_part_switches`),
+    part_rows`),
   'a hold on a lot, a number or a place: an item followed by number is never merged away (`trackedItems`), and a merge takes nothing out of a held place (`stock_hold_check`)':
     words(`
     stock_holds stock_hold_releases`),
@@ -266,6 +266,7 @@ const NO_RECORD = [
   ),
   ...words(
     `
+    part_carried part_things
     mail_received mail_received_files mail_sign_ins mail_starts mail_stops
     mailbox_days mailbox_events mailbox_looks mailbox_readers mailboxes
     active_release_pointers address_installation_history
