@@ -15,6 +15,7 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { menuKind } from './declare-menu.js';
 import { recordTreeKind } from './declare-record-tree.js';
 import { oddRuleKind } from './declare-odd-rule.js';
 import { expectedNeedKind } from './declare-expected-need.js';
@@ -80,6 +81,7 @@ import { openingBillsKind } from './opening-bills.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { menuKind } from './declare-menu.js';
 export { recordTreeKind } from './declare-record-tree.js';
 export { oddRuleKind } from './declare-odd-rule.js';
 export { expectedNeedKind } from './declare-expected-need.js';
@@ -212,6 +214,7 @@ export const CHANGE_KINDS = Object.freeze([
   loadLimitsKind,
   erasingKind,
   recordTreeKind,
+  menuKind,
   readySetKind,
 ] as const);
 
@@ -272,6 +275,18 @@ export function applyDescribed(
     typeof patch.kind
   >;
   return descriptor.apply(authored, patch as never, context);
+}
+
+/** What a kind asks of a change only while it is drafted. */
+export function askedOnce(
+  authored: Json,
+  patch: SingleCustomizationPatch,
+): Outcome | null {
+  if (!isDescribedPatch(patch)) return null;
+  const descriptor = BY_KIND.get(patch.kind) as ChangeKindDescriptor<
+    typeof patch.kind
+  >;
+  return descriptor.askedOnce?.(authored, patch as never) ?? null;
 }
 
 /** Board-revision supersession sets keyed by every described board kind. */

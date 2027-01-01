@@ -1,5 +1,12 @@
 import type { CustomizationTargets } from '../targets.js';
-import type { AnyChangeKindDescriptor } from './descriptor.js';
+import type {
+  AnyChangeKindDescriptor,
+  ChangeKindBuilderField,
+} from './descriptor.js';
+
+/** How many places a field has that is asked so many times. */
+export const placesOf = ({ places }: ChangeKindBuilderField): number =>
+  typeof places === 'number' ? places : 0;
 
 /**
  * CHANGE-KIND-SCAFFOLD-1: what the visual builder and the AI drafter share.
@@ -68,17 +75,26 @@ export function changeKindFormInput(
         .map((o) => o.value);
       continue;
     }
+    if (field.control === 'places') {
+      if (form[`${field.name}:back`] === 'yes') values.asItComes = true;
+      else
+        Object.assign(
+          values,
+          JSON.parse(form[field.name] ?? '{}') as Record<string, unknown>,
+        );
+      continue;
+    }
     if (field.control === 'ordered') {
       // An empty place is left out; the others keep their order.
       values[field.name] = Array.from(
-        { length: field.places ?? 0 },
+        { length: placesOf(field) },
         (_, at) => form[`${field.name}:${String(at + 1)}`] ?? '',
       ).filter((value) => value !== '');
       continue;
     }
     if (field.control === 'texts') {
       if (field.shown?.(offer) === false) continue;
-      const texts = Array.from({ length: field.places ?? 0 }, (_, at) =>
+      const texts = Array.from({ length: placesOf(field) }, (_, at) =>
         (form[`${field.name}:${String(at + 1)}`] ?? '')
           .replaceAll('\r\n', '\n')
           .trim(),
@@ -91,7 +107,7 @@ export function changeKindFormInput(
     if (field.control === 'groups') {
       const [first, ...rest] = field.of ?? [];
       // One that is empty keeps its place, so that the others keep their number.
-      const groups = Array.from({ length: field.places ?? 0 }, (_, at) => {
+      const groups = Array.from({ length: placesOf(field) }, (_, at) => {
         const said = (name: string) =>
           (form[`${field.name}:${String(at + 1)}:${name}`] ?? '').trim();
         if (!first || !said(first.name)) return null;

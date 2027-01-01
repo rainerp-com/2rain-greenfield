@@ -6,6 +6,7 @@ import {
   changeIsOpen,
   namesUnavailable,
   openReviewKinds,
+  questionsFor,
   refusedWithoutNames,
   speakingPlainly,
   staffAssistantSetting,
@@ -18,6 +19,7 @@ import {
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { STAFF_ACTS_OPENABLE } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 
 const actor = { principalId: 'a person' } as never;
 const field = {
@@ -81,6 +83,22 @@ test("the open kinds are today's, and a set is never open on this page", () => {
     ),
     false,
   );
+});
+
+// OPEN-FOUR-1: two boxes ticked in one press are two buttons in one set.
+test('ticked buttons of acts that were opened go in one set, and with nothing else in it', () => {
+  const act = (action: string) => ({
+    kind: 'addPopupActionRevision',
+    target: { kind: 'engineAction', action },
+  });
+  const set = (...patches: unknown[]) =>
+    ({ kind: 'changeSet', patches }) as unknown as CustomizationPatch;
+  const open = openReviewKinds(new Set(['fitIn', 'addField']));
+  const may = (...patches: unknown[]) =>
+    changeIsOpen(set(...patches), open, 'byPerson');
+  assert.equal(may(act('fitIn'), act('fitIn')), true);
+  for (const other of [act('planDay'), act('addAiLimit'), field])
+    assert.equal(may(act('fitIn'), other), false, JSON.stringify(other));
 });
 
 // PART-OPEN-1: "Keep these buttons" adds every part a page has, in one set.
@@ -231,6 +249,20 @@ test('a refusal in words never names a record type the person may not read', () 
     assert.deepEqual(answer(said), { status: 'rejected', message: said });
 });
 
+test('nobody is asked about a record type that they may not read', () => {
+  const read = {
+    hidden: new Set(['northstar.app:entity.custom_oven']),
+    hiddenLabels: ['Oven'],
+  };
+  const about = (title: string) => ({ asks: [{ title }] });
+  const seen = about('Adds the field “Crate count” (Item)');
+  assert.equal(questionsFor(seen, read), seen);
+  assert.equal(questionsFor(null, read), null);
+  const kept = questionsFor(about('Adds the field “Heat” (Oven)'), read);
+  assert.ok(kept && 'withheld' in kept, 'the question names it all the same');
+  assert.doesNotMatch(kept.withheld, /Oven|Heat/u);
+});
+
 test('only a refusal written for the person reaches the page', async () => {
   const failing = (error: Error) =>
     speakingPlainly({ review: { send: () => Promise.reject(error) } }, () =>
@@ -371,6 +403,7 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         make: [],
       },
     ],
+    menuOffers: [{ entries: [] }],
   } as never;
   const editors: Readonly<Record<string, string>> = {
     addMetricCard: 'metric',
@@ -390,7 +423,8 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         new RegExp(`<select[^>]* name="${editors[kind]}"`, 'u'),
       );
       // CALENDAR-SET-1: named by its act; what it drafts is a button.
-    } else if (kind === 'setCalendar') assert.equal(html, '');
+    } else if ((STAFF_ACTS_OPENABLE as readonly string[]).includes(kind))
+      assert.equal(html, '');
     else if (kind === 'declareEnginePart') {
       // PART-OPEN-1: the way to its form; and, where a page has its buttons as
       // Tasks, the one press a new version waits for.
@@ -405,6 +439,10 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         enginePartOffers: [{ ...enginePartOffers[0], keeps: true }],
       } as never);
       assert.match(kept, /data-keep-buttons.*Keep these buttons/su);
+      // ARRANGE-MENU-1: the way to its form.
+    } else if (kind === 'declareMenu') {
+      assert.deepEqual(kinds, []);
+      assert.match(html, /name="changeKind" value="declareMenu"/u);
     } else assert.deepEqual(kinds, [kind]);
   }
 });

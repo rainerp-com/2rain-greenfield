@@ -1,4 +1,4 @@
-// postgres-suite: postgres-893 (estimate 180 s)
+// postgres-suite: postgres-475 (estimate 120 s)
 /**
  * COST-RATE-1 on PostgreSQL: a rate names any field of the hour's record or of
  * a record one link away; two rates that would be equally close are refused.

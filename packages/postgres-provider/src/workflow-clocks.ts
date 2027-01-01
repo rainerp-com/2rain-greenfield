@@ -30,6 +30,7 @@ import {
 import { calendarDays } from './daily-items.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { companyCalendar, PostgresSchedules } from './schedules.js';
+import { workflowRoles } from './workflow-roles.js';
 
 /** "Leave it out": one that comes later than this is not started. */
 export const CLOCK_LATE_MINUTES = 60;
@@ -221,6 +222,9 @@ export function createWorkflowClocks(pool: Pool) {
     );
 
   return Object.freeze({
+    /** PROGRAMS-ROLE-1: the role of each that a record starts. */
+    roles: workflowRoles(pool),
+
     async standing(
       view: RequestRuntimeView,
       company: string,

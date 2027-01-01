@@ -1,4 +1,4 @@
-// postgres-suite: postgres-923 (estimate 40 s)
+// postgres-suite: postgres-201 (estimate 25 s)
 /**
  * OUTSIDE-1-C6, "Ask outside" (migration `outside_form`): what an owner signs
  * holds the forms of the pages whole, and one that differs waits while the pages

@@ -5,7 +5,7 @@
     {
       "name": "rule-account-guess-between-two",
       "claim": "With two accounts of a kind and none named, neither a rule nor a paper takes one of them: an amount never lands where nobody chose.",
-      "file": "db/migrations/0498_rule_account.sql",
+      "file": "db/migrations/0512_rule_account.sql",
       "original": "    IF cardinality(choices) = 1 THEN account := choices[1]; END IF; END IF;",
       "replacement": "    IF cardinality(choices) >= 1 THEN account := choices[1]; choices := choices[1:1]; END IF; END IF;",
       "test": {
@@ -33,7 +33,7 @@
     {
       "name": "rule-account-of-another-company",
       "claim": "The only account of a kind is looked for among the accounts of the record's own company: another company's never stands in for a missing one.",
-      "file": "db/migrations/0498_rule_account.sql",
+      "file": "db/migrations/0512_rule_account.sql",
       "original": "      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, kind) AND a.active",
       "replacement": "      WHERE (a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, kind) AND a.active\n        AND (a.company_id = company OR NOT EXISTS (SELECT FROM platform.ledger_accounts x\n          WHERE (x.tenant_id, x.environment_id, x.company_id, x.kind_role_id) = (t, e, company, kind) AND x.active))",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "rule-account-name-of-another-company",
       "claim": "An account that one company named for a kind is never used by another: each says its own.",
-      "file": "db/migrations/0498_rule_account.sql",
+      "file": "db/migrations/0512_rule_account.sql",
       "original": "    WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) = (t, e, company, kind)\n",
       "replacement": "    WHERE (b.tenant_id, b.environment_id, b.role_id) = (t, e, kind)\n      AND (b.company_id = company OR NOT EXISTS (SELECT FROM platform.ledger_account_bindings x\n        WHERE (x.tenant_id, x.environment_id, x.company_id, x.role_id) = (t, e, company, kind)))\n",
       "test": {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-857 (estimate 150 s)
+// postgres-suite: postgres-259 (estimate 76 s)
 /**
  * AI-JOIN-1: the five AI packets at once, in one company, in Chromium, on a
  * record type that no line of the program names and with a scripted model.

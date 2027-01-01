@@ -5,7 +5,7 @@
     {
       "name": "g12-s2-exact-component",
       "claim": "A qualified tax liability can only resolve the same component.",
-      "file": "db/migrations/0498_rule_account.sql",
+      "file": "db/migrations/0512_rule_account.sql",
       "original": "      AND b.qualifier IS NOT DISTINCT FROM component\n",
       "replacement": "      AND b.qualifier IS NOT DISTINCT FROM CASE WHEN EXISTS (SELECT FROM platform.ledger_account_bindings x WHERE (x.tenant_id, x.environment_id, x.company_id, x.role_id, x.qualifier) = (t, e, company, kind, component)) THEN component END\n",
       "test": {

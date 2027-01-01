@@ -326,10 +326,14 @@ type Door = (
 const each = (ask: (id: string) => Promise<unknown>) =>
   Promise.all([proposalId, askedId].map(ask));
 const DOORS: Readonly<Record<keyof WorkflowAnswers, Door>> = {
+  // PROGRAMS-SIGNED-1: whether programs are open here; of no record and no person.
+  here: (answers, view) => answers.here(view),
   open: (answers, view) => answers.open(view),
   told: (answers, view) => each((id) => answers.told(view, id)),
   asks: (answers, view) => each((id) => answers.asks(view, id)),
   read: (answers, view) => each((id) => answers.read(view, id)),
+  // STANDING-YES-1: why a person is asked; nobody signed anything here.
+  whyAsked: (answers, view) => each((id) => answers.whyAsked(view, id)),
   yes: (answers, view) => each((id) => answers.yes(view, id, digest)),
   // STANDING-YES-1: the yes to an act of an engine; these are none.
   press: (answers, view) =>

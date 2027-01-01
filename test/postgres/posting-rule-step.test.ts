@@ -1113,3 +1113,51 @@ test(
     );
   },
 );
+
+test(
+  'BOOKS-WORDS-1: a step that books in a company without books is refused, and only who sets up the books reads of them',
+  { timeout: 600_000 },
+  () =>
+    withBooks('rule-words', [forfeitMember], async (books) => {
+      const { pool, second, depositIn, stepOf } = books;
+      const [designated, bare] = [
+        await depositIn(COMPANY, '150'),
+        await depositIn(second, '150'),
+      ];
+      const firstDay = (day: string | null) =>
+        setClosedThroughAsOwner(
+          pool,
+          'UPDATE platform.ledger_companies SET books_start=$1',
+          [day],
+        );
+      // This world runs without the acts of the ledger, so nobody holds the
+      // right to set up books until it is given here, to every role.
+      await pool.query(
+        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+           SELECT tenant_id,environment_id,role_id,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books'
+             FROM platform.current_policy_roles`,
+      );
+      const press = (record: string) =>
+        stepOf('deposit_action_forfeit', record);
+      const refused = 'MODULE_POSTING_RULE_REFUSED ';
+      await firstDay(null);
+      assert.equal(
+        await press(designated),
+        `${refused}The company's books have not started: set the books start before taking this step.`,
+      );
+      await pool.query(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
+          WHERE permission_id='northstar.ledger:permission.books_configure'`,
+      );
+      // Also where no account is designated, which the kernel finds first.
+      for (const record of [designated, bare])
+        assert.equal(
+          await press(record),
+          `${refused}This step cannot be done in this company yet. Ask who set it up.`,
+        );
+      // Once there is a first day, what is missing is told to whoever presses.
+      await firstDay('2026-01-01');
+      assert.match(await press(bare), /no account designated for/u);
+      assert.equal(await press(designated), 'succeeded');
+    }),
+);

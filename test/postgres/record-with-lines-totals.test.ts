@@ -1,4 +1,4 @@
-// postgres-suite: postgres-865 (estimate 120 s)
+// postgres-suite: postgres-247 (estimate 77 s)
 /**
  * COPY-RECORD-1, for the one writer of a record with its lines: a rule of the
  * record over its lines is asked once, when all of them stand, in the look and

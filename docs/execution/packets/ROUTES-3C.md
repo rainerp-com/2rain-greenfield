@@ -2,6 +2,7 @@
 
 Status: BUILT (final in the lane; one independent reader follows)
 CI tier: pull request
+**Since then:** the button opens by its own name (`planDay`), by the owner's yes of 31 December 2026. See [OPEN-FOUR-1](OPEN-FOUR-1.md).
 
 **Which blocks make this, and can a company build the same without us?** Its two record types with a work plan at a place, and one button on the list of the pieces of work, which it adds, words, moves and takes off itself. Yes, all in Customize, by hand or through the assistant.
 The last slice of [ROUTES-3](ROUTES-3.md); its page there holds the design, as built. It stands on [ROUTES-3B-2](ROUTES-3B-2.md) and BATCH-303: begun at 0a74f34d82, with 1459431a8 of it merged since.

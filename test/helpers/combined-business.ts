@@ -221,7 +221,7 @@ export function composeBusinesses(applier?: ChainApplier): Composed {
   return { authored, chain, kept, refused, reused };
 }
 
-const IN_PROCESS = {
+export const IN_PROCESS = {
   kind: 'processIsolatedCompile',
   heapLimitBytes: 2 * 1024 * 1024 * 1024,
   wallClockLimitMilliseconds: 120_000,

@@ -68,7 +68,7 @@ DO $do$ DECLARE
 $a$; BEGIN
   IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN
     RAISE EXCEPTION 'RULE-ACCOUNT-1: posting_rule_step is not the text this change was written for'; END IF;
-  EXECUTE replace(said, was, $b$      -- As a paper finds it (0498): named, else the only active one of its kind; never a guess between two.
+  EXECUTE replace(said, was, $b$      -- As a paper finds it (0512): named, else the only active one of its kind; never a guess between two.
       IF NOT accounts ? (leg->>'roleId') THEN
         DECLARE pick record; BEGIN
         SELECT f.* INTO pick FROM north_star_internal.ledger_account_for(doc.company, leg->>'roleId', NULL, doc.currency) f;

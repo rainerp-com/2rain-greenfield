@@ -1,4 +1,4 @@
-// postgres-suite: postgres-954 (estimate 120 s)
+// postgres-suite: postgres-247 (estimate 77 s)
 /**
  * RECORD-TREE-4 on PostgreSQL: what stood in a record and when, and where a
  * record has stood, as each person may read it. The types are a made-up shore's

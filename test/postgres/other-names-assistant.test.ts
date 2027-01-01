@@ -1,4 +1,4 @@
-// postgres-suite: postgres-899 (estimate 70 s)
+// postgres-suite: postgres-348 (estimate 49 s)
 /**
  * OTHER-NAMES-1: the assistant finds a record by what people call it and says by
  * which name; a name it proposes is written after a person's yes and not before.

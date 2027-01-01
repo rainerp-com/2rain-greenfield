@@ -274,7 +274,7 @@ test(
 );
 
 /**
- * The plan of a paper as it stood before 0498 and as it stands, asked the same thing in
+ * The plan of a paper as it stood before 0512 and as it stands, asked the same thing in
  * many states of the books: every mix of the names, the accounts of one kind and their
  * currencies. The answer, or the refusal, is the same text.
  */
@@ -285,7 +285,7 @@ async function plansOfBefore(
   const PLAN = 'north_star_internal.open_item_post_account_plan';
   const swaps = changesInPlace(
     PLAN,
-    readFileSync('db/migrations/0498_rule_account.sql', 'utf8'),
+    readFileSync('db/migrations/0512_rule_account.sql', 'utf8'),
   );
   assert.equal(swaps.length, 1);
   const [was, now] = swaps[0]!;
