@@ -240,10 +240,10 @@ $x$),
       UNION SELECT w.tenant_id,w.environment_id,w.proposal_id,c.change_document_id FROM platform.trust_business_change_documents c
         JOIN platform.workflow_proposals w ON (w.tenant_id,w.environment_id,w.made_id::text)=(c.tenant_id,c.environment_id,c.record_id) AND w.act='northstar.steps:act.pay_whole'
         JOIN platform.standing_yes_asks k ON (k.tenant_id,k.environment_id,k.proposal_id)=(w.tenant_id,w.environment_id,w.proposal_id)
-        -- By whom it wrote, which its key begins with: a receipt has no index by its document.
-        JOIN platform.standing_authorities b ON (b.tenant_id,b.environment_id,b.authority_id)=(k.tenant_id,k.environment_id,k.authority_id)
-        JOIN platform.semantic_operation_receipts r ON (r.tenant_id,r.environment_id,r.principal_id,r.change_document_id)=(c.tenant_id,c.environment_id,b.robot_principal_id,c.change_document_id)
-         AND k.pairs @> jsonb_build_array(jsonb_build_object('operation',r.action_id,'key',r.idempotency_key))
+        -- By operation and key, which is the key of a receipt: it has no index by its document.
+        CROSS JOIN LATERAL jsonb_array_elements(k.pairs) own
+        JOIN platform.semantic_operation_receipts r ON (r.tenant_id,r.environment_id,r.action_id,r.idempotency_key)=(k.tenant_id,k.environment_id,own->>'operation',(own->>'key')::uuid)
+         AND r.change_document_id=c.change_document_id
        WHERE c.change_document_id=ANY(documents)) p JOIN platform.standing_yes_asks q$x$)
     -- Which operation an act runs, for the pages: they compare its line and press it.
     ,($x$platform.standing_yes_row(uuid)$x$, $x$'act',p.act,$x$, $x$'act',p.act,'runs',north_star_internal.standing_runs(north_star_internal.standing_design(p.tenant_id,p.environment_id),p.act),$x$),

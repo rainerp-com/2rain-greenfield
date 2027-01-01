@@ -10,10 +10,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import {
-  withTrustedRequestRead,
-  withTrustedRequestTransaction,
-} from '../../packages/postgres-provider/src/request-context.js';
+import { withTrustedRequestRead } from '../../packages/postgres-provider/src/request-context.js';
 import { NS, sha, ZIBBETS } from '../helpers/program-door-world.js';
 import {
   programPlace,
@@ -167,17 +164,12 @@ test('the word shuts every door of an app, and the two processes start by it alo
             [401, { error: 'Not accepted.' }],
           );
         }
-        // By hand as well, in a call that was taken before.
+        // By hand as well: the door itself asks the word first, before it asks who calls.
         await assert.rejects(
-          withTrustedRequestTransaction(
-            pools.program,
-            await app.contextOf(taken),
-            (client) =>
-              client.query('SELECT platform.program_wishes_say($1)', [
-                JSON.stringify(WISHED.wishes),
-              ]),
-          ),
-          /programs\.closed|program\.notCalling/u,
+          pools.program.query('SELECT platform.program_wishes_say($1)', [
+            JSON.stringify(WISHED.wishes),
+          ]),
+          /programs\.closed/u,
         );
         const past = await app.pass(ofApp(app), request);
         assert.deepEqual([past.outcome, past.pass], ['refused', null]);
