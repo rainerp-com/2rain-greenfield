@@ -1,6 +1,6 @@
 # BOOKING-SET-FORM-1: a new set of bookings is made by a form
 
-Status: BUILDING (the gates run)
+Status: BUILT (gates green in lane; the independent read follows; full CI rides the batch)
 CI tier: pull request
 Branch `packet/BOOKING-SET-FORM-1` from `packet/OPEN-MORE-1`. Critical: rights only by what a signed-in page may send. No migration, table, right, login or kind. The open note it answers: `open-booking-set-form`.
 
@@ -33,10 +33,10 @@ Behind the real sign-in it needs two words of the installer: one of the words fo
 | What may go in one change | unit `staff-customize` |
 
 ## Controls (`test/evidence/BOOKING-SET-FORM-1.expected-red.json`)
-`bsf1-only-the-roles-that-were-offered`, `bsf1-times-are-said-alone`.
+`bsf1-only-the-roles-that-were-offered`, `bsf1-times-are-said-alone`. An older one quotes the list that got longer and points at it again: `part-open-set-of-parts-alone`.
 
 ## Gates
-Still running; nothing is claimed here yet.
+In the lane, pinned Node and locked libraries: build, both type checks, lint and prettier on the changed files, the naming check, `regen-shared --check`, `check-expected-red`; the two controls and the older one red and restored. Units: the 88 files that name a form of Customize or the layout code, 1,446 tests. PostgreSQL: `staff-booking-set`, `staff-trip-buttons`, `staff-trips-from-nothing`, `staff-open-kinds`. Architecture: reachability and general blocks green; in `dependency-boundaries` three tests of the container guard are red here alone, for they ask `docker ps` and this machine has a stand-in without it. Left to the full run: `customization-upgrade`, cut off by a time limit.
 
 ## For whoever joins
 - After OPEN-MORE-1, which it stands on. Suite 911 is provisional.
