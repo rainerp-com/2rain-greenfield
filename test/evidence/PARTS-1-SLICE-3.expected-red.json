@@ -59,7 +59,7 @@
         {
           "file": "test/postgres/part-put-away.test.ts",
           "name": "nobody but the two logins of the switch may ask the count",
-          "expected": "deep-equal"
+          "expected": "north_star_identity"
         }
       ]
     },
@@ -77,6 +77,23 @@
           "file": "test/postgres/part-put-away.test.ts",
           "name": "records are named only to who reads every one, in every company",
           "expected": "of one"
+        }
+      ]
+    },
+    {
+      "name": "parts1-closed-in-the-database",
+      "claim": "Nobody who signs in puts boxes of a part away while that waits for its review: the database refuses it by itself.",
+      "file": "db/migrations/0512_part_boxes_held.sql",
+      "original": "      ('declareEnginePart','$.**.away'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "the database keeps it closed in the real sign-in as well",
+          "expected": "boxes go"
         }
       ]
     }

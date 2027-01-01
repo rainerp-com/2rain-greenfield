@@ -492,6 +492,33 @@ test('parts are put away and added again', { timeout: 900_000 }, async (t) => {
         );
 
         await t.test(
+          'the database keeps it closed in the real sign-in as well',
+          async () => {
+            const closed = async (writes: object) =>
+              (
+                await pool.query<{ closed: boolean }>(
+                  'SELECT north_star_internal.staff_member_closed_part($1::jsonb) AS closed',
+                  [
+                    JSON.stringify({
+                      kind: 'declareEnginePart',
+                      part: TIPS.partId,
+                      show: false,
+                      writes: { buttons: [], lists: [], things: [], ...writes },
+                    }),
+                  ],
+                )
+              ).rows[0]!.closed;
+            assert.equal(await closed({}), false);
+            assert.equal(
+              await closed({ away: { boxes: [], choices: [] } }),
+              true,
+              'boxes go',
+            );
+            assert.equal(await closed({ back: true }), true, 'boxes come back');
+          },
+        );
+
+        await t.test(
           'nobody but the two logins of the switch may ask the count',
           async () => {
             const { rows } = await pool.query<{ who: string }>(

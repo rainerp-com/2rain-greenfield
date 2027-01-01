@@ -899,6 +899,7 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
+  'parts1-closed-in-the-database', // DO block (0512, a line it puts into staff_member_closed_part; nothing later restates it)
   'parts1-count-for-two-logins', // GRANT (part_boxes_held to the two logins of the switch, 0512; no later migration grants it more)
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',

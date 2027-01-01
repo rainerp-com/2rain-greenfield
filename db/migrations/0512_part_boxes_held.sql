@@ -63,3 +63,15 @@ DECLARE
 REVOKE ALL ON FUNCTION north_star_internal.part_boxes_held(uuid, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.part_boxes_held(uuid, jsonb)
   TO north_star_runtime, north_star_activation_verifier;
+
+-- Putting boxes away, and adding them again, stays closed in the real sign-in until the first part that has some is
+-- reviewed: here as well as by the list of reviewed parts in the program. One line more in staff_member_closed_part,
+-- whatever its last text is (as in 0495), so that no line of a later one is lost. STAFF_PARTS_CLOSED holds the same.
+DO $$ DECLARE said text; was constant text:='SELECT EXISTS (SELECT FROM (VALUES'; BEGIN
+  said:=pg_catalog.pg_get_functiondef('north_star_internal.staff_member_closed_part(jsonb)'::regprocedure);
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN
+    RAISE EXCEPTION 'PARTS-1: staff_member_closed_part is not the text this change was written for'; END IF;
+  EXECUTE replace(said,was,was||$b$
+      -- PARTS-1: boxes and answers that go with a part, or are back with it.
+      ('declareEnginePart','$.**.away'),
+      ('declareEnginePart','$.**.back'),$b$); END $$;

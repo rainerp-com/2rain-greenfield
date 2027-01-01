@@ -11364,6 +11364,16 @@ export class PostgresCustomizationService {
       return this.#askedOfLast(context, active, patch);
     const members = patch.kind === 'changeSet' ? patch.patches : [patch];
     // BOOKS-PARTS-1: what is due by the clock of a part that is taken off.
+    // PARTS-1: read before the transaction, for a signed-in person has one at a time.
+    const boxes = members.some(
+      (one) =>
+        one.kind === 'declareEnginePart' &&
+        (one.writes?.away || one.writes?.back),
+    )
+      ? parseNormalizedApplicationPackageJson(
+          (await this.#live(context, active)).normalizedDefinitionBytes,
+        )
+      : null;
     const clock = members.some(({ kind }) => kind === 'declareEnginePart')
       ? await withTrustedRequestTransaction(
           this.connection.runtimePool,
@@ -11371,15 +11381,14 @@ export class PostgresCustomizationService {
           async (client) =>
             [
               await partClockSentence(client, patch),
-              await partsAwayCounted(
-                client,
-                context,
-                active.releaseId,
-                parseNormalizedApplicationPackageJson(
-                  (await this.#live(context, active)).normalizedDefinitionBytes,
-                ),
-                patch,
-              ),
+              boxes &&
+                (await partsAwayCounted(
+                  client,
+                  context,
+                  active.releaseId,
+                  boxes,
+                  patch,
+                )),
             ]
               .filter(Boolean)
               .join(' ') || null,
