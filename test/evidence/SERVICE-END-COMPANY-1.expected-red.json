@@ -69,6 +69,23 @@
           "expected": "another type held a bill open"
         }
       ]
+    },
+    {
+      "name": "service-end-read-bill-type",
+      "claim": "A source of a supplied line stays with its bill type when a credit note has the same number (money).",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "bills.get(line_id)?.binding.item.entityId !== invoice.entityId",
+      "replacement": "bills.get(line_id)?.binding.item.entityId === undefined",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "two draft types with the same bill and line stop Undo",
+          "expected": "a second type showed the sources of the bill"
+        }
+      ]
     }
   ]
 }
