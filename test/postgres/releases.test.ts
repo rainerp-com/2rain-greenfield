@@ -69,7 +69,6 @@ import {
   ReleasePersistenceIntegrityError,
 } from '../../packages/postgres-provider/src/release-repository.js';
 import {
-  PostgresReleaseVerificationFederationService,
   PostgresReleaseVerificationService,
   ReleaseVerificationIntegrityError,
   releaseVerificationBinding,
@@ -77,6 +76,7 @@ import {
   verificationScenarioDeriver,
   verificationEvidenceIdForCandidate,
 } from '../../packages/postgres-provider/src/release-verification-service.js';
+import { trialPlaceFor } from '../../packages/postgres-provider/src/trial-environment.js';
 import {
   loadMigrations,
   runMigrations,
@@ -850,7 +850,7 @@ test('durable verification evidence round-trips both partitions and refuses a co
   const revisionId = minted('a3000000-0000-4000-8000-000000000201');
   const bootstrapRevisionId = minted('a3000000-0000-4000-8000-000000000202');
   const partitionReleaseId = minted('a4000000-0000-4000-8000-000000000201');
-  const federatedReleaseId = minted('a4000000-0000-4000-8000-000000000202');
+  const trialTargetReleaseId = minted('a4000000-0000-4000-8000-000000000202');
   const bootstrapReleaseId = minted('a4000000-0000-4000-8000-000000000203');
   const fullEvidenceId = minted('a5000000-0000-4000-8000-000000000201');
   const droppedEvidenceId = minted('a5000000-0000-4000-8000-000000000202');
@@ -891,14 +891,14 @@ test('durable verification evidence round-trips both partitions and refuses a co
           releaseId: partitionReleaseId,
           tenantId: contextA.tenantId,
         });
-        const federationTarget = await repository.stageTenantReleaseCandidate(
+        const trialTarget = await repository.stageTenantReleaseCandidate(
           contextAPreview,
           {
             appPackageRevisionId: revisionId,
             compiledRelease: vertical,
             createdBy: contextAPreview.principalId,
             environmentId: contextAPreview.environmentId,
-            releaseId: federatedReleaseId,
+            releaseId: trialTargetReleaseId,
             tenantId: contextAPreview.tenantId,
           },
         );
@@ -947,35 +947,59 @@ test('durable verification evidence round-trips both partitions and refuses a co
         });
 
         await t.test(
-          'federation rewrites the exact partition through the durable writer',
+          'the proof of the company names the one of its trial place, and no scenario runs again',
           async () => {
-            const federated =
-              await new PostgresReleaseVerificationFederationService(
-                pool,
-              ).federate({
+            const trial = await trialPlaceFor(
+              pool,
+              runtimePool,
+              contextAPreview,
+              vertical,
+              revisionId,
+            );
+            await insertDurableResultSet(
+              pool,
+              trial.context,
+              trial.evidenceId,
+              partitioned,
+            );
+            const taken: string[] = [];
+            const named = await verification.executeSemanticCandidateAndPersist(
+              contextAPreview,
+              {
                 compiledRelease: vertical,
-                sourceEnvironmentId: contextA.environmentId,
-                sourceEvidenceId: staged.verificationEvidenceId,
-                sourceTenantId: contextA.tenantId,
-                targetContext: contextAPreview,
-                targetEvidenceId: federationTarget.verificationEvidenceId,
-                targetReleaseId: federatedReleaseId,
-              });
+                evidenceId: trialTarget.verificationEvidenceId,
+                releaseId: trialTargetReleaseId,
+              },
+              () => Promise.reject(new Error('the scenarios ran again')),
+              {
+                ...trial,
+                beforeTaken: async (digest) => {
+                  taken.push(digest);
+                },
+              },
+            );
+            assert.deepEqual(taken, [partitioned.resultSetDigest]);
+            assert.deepEqual(
+              [
+                named.executedTenantId,
+                named.executedEnvironmentId,
+                named.executedEvidenceId,
+              ],
+              [
+                trial.context.tenantId,
+                trial.context.environmentId,
+                trial.evidenceId,
+              ],
+            );
             assert.equal(
-              federated.schemaVersion,
+              named.schemaVersion,
               'northstar.verification-result-set/v2',
             );
-            assert.ok('derivations' in federated);
-            assert.deepEqual(federated.derivations, partitioned.derivations);
-            assert.equal(
-              federated.resultSetDigest,
-              partitioned.resultSetDigest,
-            );
+            assert.ok('derivations' in named);
+            assert.deepEqual(named.derivations, partitioned.derivations);
+            assert.equal(named.resultSetDigest, partitioned.resultSetDigest);
             assert.deepEqual(
-              await evidenceHeader(
-                pool,
-                federationTarget.verificationEvidenceId,
-              ),
+              await evidenceHeader(pool, trialTarget.verificationEvidenceId),
               {
                 closed_document: true,
                 derived_count: partitioned.derivations.length,

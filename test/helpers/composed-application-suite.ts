@@ -2639,11 +2639,13 @@ export async function assertDurableProductEvidence(
   assert.ok(evidence, 'the active product release has a durable admission');
   assert.equal(evidence.release_root, runtime.releaseRoot);
   assert.equal(evidence.executed_tenant_id, runtime.identity.tenantId);
-  assert.equal(
-    evidence.executed_environment_id,
-    runtime.identity.environmentId,
+  // PUBLISH-CLEAN-1: it was tried beside the company's environment, not in it.
+  const place = await pool.query<{ trial_of: string | null }>(
+    `SELECT trial_of FROM platform.environments WHERE (tenant_id, id) = ($1, $2)`,
+    [evidence.executed_tenant_id, evidence.executed_environment_id],
   );
-  assert.equal(
+  assert.equal(place.rows[0]?.trial_of, runtime.identity.environmentId);
+  assert.notEqual(
     evidence.executed_evidence_id,
     evidence.verification_evidence_id,
   );

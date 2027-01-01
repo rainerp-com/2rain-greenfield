@@ -291,7 +291,8 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
           await runtime.query(
             `INSERT INTO platform.release_verification_evidence
              SELECT (jsonb_populate_record(v, jsonb_build_object('verification_evidence_id',r.verification_evidence_id,
-               'release_root',r.content_hash,'created_by',$3::uuid))).*
+               'release_root',r.content_hash,'created_by',$3::uuid,
+               'executed_environment_id',r.environment_id,'executed_evidence_id',r.verification_evidence_id))).*
                FROM platform.release_verification_evidence v
                JOIN platform.tenant_releases r ON r.release_id=$2
               WHERE v.verification_evidence_id=(SELECT verification_evidence_id FROM platform.release_activation_preparations

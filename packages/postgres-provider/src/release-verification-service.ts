@@ -1174,7 +1174,9 @@ export class PostgresReleaseVerificationService {
 function withoutWorkflows(
   binding: ReleaseVerificationBinding,
 ): ReleaseVerificationBinding {
-  return { ...binding, workflows: undefined };
+  const { workflows, ...rest } = binding;
+  void workflows;
+  return rest;
 }
 
 export function verificationEvidenceIdForCandidate(
@@ -1891,12 +1893,10 @@ class CandidateDefinitionLoader implements RequestRuntimeDefinitionLoader {
           [context.tenantId, context.environmentId],
         );
         const row = result.rows[0];
-        if (!row) {
-          throw failure(
-            'VERIFICATION_POINTER_MISSING',
-            'candidate verification requires an initialized release pointer',
-          );
-        }
+        // Every environment has a pointer but a trial place (0512). The one
+        // named here is nowhere, so whatever asks for the live version by it
+        // is refused.
+        if (!row) return { fence: 0, pointerId: context.environmentId };
         return { fence: Number(row.fence), pointerId: row.pointer_id };
       },
     );

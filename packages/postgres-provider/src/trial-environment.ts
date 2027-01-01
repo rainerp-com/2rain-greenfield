@@ -8,11 +8,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { CompileSuccess } from '@north-star/compiler';
+import type { MintedUuid } from '@north-star/platform-runtime';
 import {
   AuthenticatedRequestEntryAdapter,
-  type MintedUuid,
   type TrustedRequestContext,
-} from '@north-star/platform-runtime';
+} from '@north-star/runtime';
 import type pg from 'pg';
 
 import { PostgresImmutableReleaseRepository } from './release-repository.js';
