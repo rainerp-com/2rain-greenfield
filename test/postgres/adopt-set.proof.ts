@@ -10,6 +10,7 @@ import { withOlderPapersAct } from '../helpers/older-papers-act.js';
 import {
   BILL,
   INVOICE,
+  NS,
   PAYMENT,
   START,
 } from '../helpers/older-papers-world.js';
@@ -307,11 +308,12 @@ test(
             await w.warden('buyer', at);
             await w.as('manager', async (view) => {
               const review = w.engineFor(w.everything).reviewedList!;
-              assert.ok(await review.may(view, at, [BILL]));
+              const bill = `${NS}:entity.${BILL}`;
+              assert.ok(await review.may(view, at, [bill]));
               assert.equal(
                 await review.may(view, at, [
-                  BILL,
-                  'northstar.app:entity.custom_removed_paper',
+                  bill,
+                  `${NS}:entity.custom_removed_paper`,
                 ]),
                 false,
                 'a vanished type was ignored in an old review',
