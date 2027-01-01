@@ -5,7 +5,7 @@
     {
       "name": "stock-reason-only-the-owner",
       "claim": "Permission: only the owner's seat says whether a company asks why its stock is corrected; no right a role can hold does.",
-      "file": "db/migrations/0498_stock_reason_switch.sql",
+      "file": "db/migrations/0512_stock_reason_switch.sql",
       "original": "  IF NOT platform.stock_tracking_owner() THEN RAISE EXCEPTION 'stockReason.ownerOnly' USING ERRCODE='42501'; END IF;\n",
       "replacement": "",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "stock-reason-one-company-alone",
       "claim": "Company separation: the yes for one company never changes what another company asks.",
-      "file": "db/migrations/0498_stock_reason_switch.sql",
+      "file": "db/migrations/0512_stock_reason_switch.sql",
       "original": "    WHERE (p.tenant_id,p.environment_id)=(t,e) AND p.legal_entity_id=c AND p.adjustment_reason_requirement<>wanted;\n",
       "replacement": "    WHERE (p.tenant_id,p.environment_id)=(t,e) AND p.adjustment_reason_requirement<>wanted;\n",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "stock-reason-never-under-a-posting",
       "claim": "Stock: the setting is not switched while a posting that has read it is under way.",
-      "file": "db/migrations/0498_stock_reason_switch.sql",
+      "file": "db/migrations/0512_stock_reason_switch.sql",
       "original": "  PERFORM 1 FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e) FOR UPDATE;\n",
       "replacement": "",
       "test": {
@@ -66,8 +66,8 @@
     {
       "name": "stock-buttons-open-two-acts-alone",
       "claim": "In the real sign-in the names addStock and takeOffStock open those two acts of an engine and no other, in the database.",
-      "file": "db/migrations/0499_stock_acts_openable.sql",
-      "original": "    AND member#>>'{target,action}'=ANY(ARRAY['setCalendar','addStock','takeOffStock']) AND member#>>'{target,action}'=ANY(opened)\n",
+      "file": "db/migrations/0513_stock_acts_openable.sql",
+      "original": "    AND member#>>'{target,action}'=ANY(ARRAY['setCalendar','fitIn','bookNewTimes','planDay','addStock','takeOffStock']) AND member#>>'{target,action}'=ANY(opened)\n",
       "replacement": "    AND (member#>>'{target,action}'=ANY(opened) OR 'takeOffStock'=ANY(opened))\n",
       "test": {
         "files": ["test/postgres/staff-stock-buttons.test.ts"]

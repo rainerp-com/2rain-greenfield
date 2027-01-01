@@ -1,4 +1,4 @@
-// postgres-suite: postgres-743 (estimate 120 s)
+// postgres-suite: postgres-743 (estimate 46 s)
 /**
  * OUTSIDE-1 on PostgreSQL: no price of the time where a meter goes with it, for
  * a record of another company, or for somebody without the prices.

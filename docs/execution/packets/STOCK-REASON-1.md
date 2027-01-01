@@ -12,7 +12,7 @@ Branch `packet/STOCK-REASON-1` from 9c49ff9a46, with the cures of `packet/STOCK-
 **RULE ZERO.** Which blocks make this? None is added. The switch stands on the page of Customize that has the setting for lots and serial numbers; the buttons are acts of the catalogue that a company puts on a page itself.
 
 ## The switch
-- `0498`: `stock_reason_set(company, ask)` and `stock_reasons_shown()`, for the pages' login (`north_star_runtime`) alone. The seat is `stock_tracking_owner` (0244, 0245). Who and when: one more part, `correctionReason`, in `stock_part_switches` (0306), whose rows are only added.
+- `0512` (provisional; `0498` until batch 307 came in): `stock_reason_set(company, ask)` and `stock_reasons_shown()`, for the pages' login (`north_star_runtime`) alone. The seat is `stock_tracking_owner` (0244, 0245). Who and when: one more part, `correctionReason`, in `stock_part_switches` (0306), whose rows are only added.
 - **The trap.** `provision_inventory_scope` no longer compares this one setting; every other one is compared as before. So the installer's word is only how a new company begins (`composition-root.ts`: `codeOnly`).
 - **The lock** is the row of the live version, taken alone as a go-live does. A posting shares it before it reads the setting and until it ends. The switch waits two seconds, then says "Somebody is saving right now". One effect: for that moment all writes of the customer wait.
 - The signed-in Customize page had no way to the settings of stock at all; it has one now.
@@ -32,7 +32,7 @@ The same setting also holds for goods received or shipped by our built-in papers
 ## The page of today, for a company that is not asked
 Reason is still wanted, without a mark, at Post: the kernel always wants a code. Product, From or To, and the number of a followed product have no mark either. Cure here: the refusal now says in words what to do. **For PARTS-1, one line:** the mark on Reason belongs to the part `stock.reasons`, for the design says "must" of a type, never of a company.
 
-## What opens (the last commit of code, `0499`; it can be left out alone)
+## What opens (the last commit of code, `0513`, which was `0499`; it can be left out alone)
 - **What:** the installer may type `staff open-kinds --ruling "..." addStock takeOffStock`. Nothing opens by the migration. Then the owner ticks the pages, another person approves, and the buttons are there.
 - **Who can do it then who could not before:** nobody. Whoever may make and post a stock document can press; the same person can do the same today on the page of nine boxes.
 - **The worst it could do:** somebody with that right takes goods off faster, by mistake or on purpose, and where nobody is asked the history has no reason. It says who, when and how many, and the other button puts them back.

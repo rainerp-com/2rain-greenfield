@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 150 s)
+// postgres-suite: postgres-869 (estimate 150 s)
 /**
  * GOODS-ODD-1, refused goods on PostgreSQL. Ten lamps come at 9.00 and one is
  * broken. Borne by the supplier, nine are in stock at 9.00 and 81.00 is owed;

@@ -19,11 +19,11 @@ import {
 import { stockCostsKind } from '../../packages/customization/src/change-kinds/declare-stock-costs.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { billPriceDesign } from '../helpers/bill-price-design.js';
-import { oddDesign } from '../helpers/goods-odd-world.js';
+import { oddDesign } from '../helpers/goods-odd-design.js';
 import {
   ARRIVALS,
   refusedGoodsDesign,
-} from '../helpers/refused-goods-world.js';
+} from '../helpers/refused-goods-design.js';
 
 type Json = Record<string, unknown>;
 const patch = { kind: 'declareStockCosts', entity: ARRIVALS, refused: true };

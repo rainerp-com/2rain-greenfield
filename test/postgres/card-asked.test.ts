@@ -1,4 +1,4 @@
-// postgres-suite: postgres-871 (estimate 200 s)
+// postgres-suite: postgres-413 (estimate 151 s)
 /**
  * CARD-1 slice 3: the paper of a line is asked for. What is asked stands in one place, and
  * its undo there is the only one; the walls that keep one purchase from being a cost twice

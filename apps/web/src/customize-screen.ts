@@ -3,8 +3,9 @@ import {
   answerUpgradePage,
   proposedAnswersPage,
   questionsPage,
-  upgradeNotice,
+  signedUpgradePanel,
   upgradePanel,
+  type SignedUpgradeAnswers,
   type UpgradeAnswering,
 } from './customize-upgrade-answers.js';
 import type { UpgradeAnswer } from '../../../packages/customization/src/upgrade-answers.js';
@@ -385,6 +386,7 @@ import {
   CONSENT_LOCALES,
   changeKindDescriptor,
   changeKindFormInput,
+  placesOf,
   changeKindMembers,
   CHANGE_KINDS,
   changeKindOffers,
@@ -498,6 +500,8 @@ interface CustomizationStatus {
   readonly activeFence: number;
   readonly historyUnavailable?: true;
   readonly rollbackAvailable: boolean;
+  /** ROAD-SIGNED-1: the change that went live last, where this person may read it. */
+  readonly latest?: CustomizationStatus['activeChain'][number];
   /** COST-HOME-1: what nobody is told any more once it is rolled back. */
   readonly rollbackHides?: string;
   /** UPGRADE-REPAIR-1: what stays open until the newer version is live again. */
@@ -824,6 +828,8 @@ import {
   customizeTable,
 } from './customize-condition.js';
 import { escapeHtml } from './html.js';
+import { PLACES_SCRIPT } from './places-client.js';
+import { PLACES_STYLESHEET_HREF, placesControl } from './places-form.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
 import {
   CHOICE_IN_TEXT,
@@ -955,6 +961,21 @@ export type CustomizeReviewOffer =
   /** The sentence shown in place of "Send for review". */
   | { readonly withheld: string };
 
+/** ROAD-SIGNED-1: how a step back stands for whoever opened the page. */
+export interface StepBackState {
+  readonly offered: boolean;
+  /** What went live last is a new version of ours. */
+  readonly version: boolean;
+  readonly refused: string | null;
+  readonly asked: { readonly me: boolean; readonly name: string } | null;
+  readonly mine: {
+    readonly requestId: string;
+    readonly status: string;
+    readonly sentence: string;
+    readonly open: boolean;
+  } | null;
+}
+
 /** SIGNIN-PAGE-1: the signed-in server's part of the screen. */
 export interface CustomizeReview {
   /** The kinds a form may be offered for; every other form is left out. */
@@ -993,6 +1014,16 @@ export interface CustomizeScreenService extends UpgradeAnswering {
   activate?(patchId: string): Promise<ActivationOutcome>;
   /** SIGNIN-PAGE-1: the signed-in server sends a change for review instead. */
   readonly review?: CustomizeReview;
+  /** ROAD-SIGNED-2: a new version, answered and approved like a change. */
+  readonly upgradeAnswers?: SignedUpgradeAnswers;
+  /** ROAD-SIGNED-1: one step back, asked for and approved like a change. */
+  readonly stepBack?: {
+    /** Null: it could not be read just now. */
+    state(): Promise<StepBackState | null>;
+    ask(releaseId: string, fence: string): Promise<void>;
+    /** False where somebody decided it meanwhile. */
+    withdraw(requestId: string): Promise<boolean>;
+  };
   reviewWorkflow?(
     patchId: string,
     actor?: TrustedRequestContext,
@@ -3525,6 +3556,33 @@ export async function renderCustomizeScreen(
           `${pageHeading('Sent for review', 'Nothing is live yet')}<p role="status">Your change was sent. It goes live after it is approved on Decisions.</p>${reviewRequests(await service.review.requests())}${backLink()}`,
           'data-customize-result="sent"',
         );
+      case 'askStepBack':
+        if (!service.stepBack) return failure(NOT_AN_ACTION);
+        if (!submission.releaseId || !submission.fence)
+          return failure(
+            'Open Customize again and read what one step back takes away.',
+          );
+        await service.stepBack.ask(submission.releaseId, submission.fence);
+        return page(
+          'Asked for one step back',
+          `${pageHeading('Asked for one step back', 'Nothing is live yet')}<p role="status">Your request was sent. The version before is live again after it is approved on Decisions.</p>${backLink()}`,
+          'data-customize-result="sent"',
+        );
+      case 'withdrawStepBack': {
+        if (!service.stepBack) return failure(NOT_AN_ACTION);
+        const gone = await service.stepBack.withdraw(
+          String(submission.requestId ?? ''),
+        );
+        return gone
+          ? page(
+              'Withdrawn',
+              `${pageHeading('Withdrawn', 'Nothing changed')}<p role="status">Nobody can approve this step back any more.</p>${backLink()}`,
+              'data-customize-result="withdrawn"',
+            )
+          : failure(
+              'It was decided or ended meanwhile, so it could not be withdrawn.',
+            );
+      }
       case 'answerUpgrade': {
         const answer = await answerUpgradePage(
           service,
@@ -3533,12 +3591,32 @@ export async function renderCustomizeScreen(
           actor,
         );
         if (!answer) return failure(NOT_AN_ACTION);
+        const heading = answer.sent
+          ? 'Answers sent'
+          : answer.done
+            ? 'The new version is ready'
+            : 'Answer the new version';
         return page(
-          answer.done ? 'The new version is ready' : 'Answer the new version',
-          `${pageHeading(answer.done ? 'The new version is ready' : 'Answer the new version', 'Nothing is live yet')}${answer.body}${backLink()}`,
-          `data-customize-result="${answer.done ? 'drafted' : 'refused'}"`,
+          heading,
+          `${pageHeading(heading, 'Nothing is live yet')}${answer.body}${backLink()}`,
+          `data-customize-result="${answer.sent ? 'sent' : answer.done ? 'drafted' : 'refused'}"`,
           answer.done ? 200 : 422,
         );
+      }
+      case 'withdrawUpgradeAnswers': {
+        if (!service.upgradeAnswers) return failure(NOT_AN_ACTION);
+        const gone = await service.upgradeAnswers.withdraw(
+          String(submission.requestId ?? ''),
+        );
+        return gone
+          ? page(
+              'Withdrawn',
+              `${pageHeading('Withdrawn', 'Nothing changed')}<p role="status">Nobody can approve the new version with these answers any more. It is asked again in a few minutes.</p>${backLink()}`,
+              'data-customize-result="withdrawn"',
+            )
+          : failure(
+              'It was decided or ended meanwhile, so it could not be withdrawn.',
+            );
       }
       case 'answerUpgradeAgain': {
         const again = await answerAgainPage(
@@ -4137,15 +4215,24 @@ export const SIGNED_IN_FORMS: Readonly<
       ? `<section class="panel"><h3>Keep the buttons you have</h3>${keepsButtons(targets)}</section>`
       : '') +
     listedChangeKindForm(changeKindDescriptor('declareEnginePart')!, targets),
+  // ARRANGE-MENU-1: one form for the whole menu.
+  declareMenu: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareMenu')!, targets),
   saveListView: savedViewPicker,
-  // CALENDAR-SET-1: the one act of an engine that opens by its own name.
-  setCalendar: ({ popupActions = [] }) =>
-    missingButtons(
-      actsWithoutButton(popupActions).filter(
-        ({ engine }) => engine?.kind === 'setCalendar',
-      ),
-    ),
-  // STOCK-REASON-1: two more, which may stand on any page, so each names them.
+  // CALENDAR-SET-1: the acts of engines that open by a name of their own. Which
+  // of them are open is asked where the forms are chosen, as for every row here.
+  ...Object.fromEntries(
+    ['setCalendar', 'fitIn', 'bookNewTimes', 'planDay'].map((act) => [
+      act,
+      ({ popupActions = [] }: CustomizationTargets) =>
+        missingButtons(
+          actsWithoutButton(popupActions).filter(
+            ({ engine }) => engine?.kind === act,
+          ),
+        ),
+    ]),
+  ),
+  // STOCK-REASON-1: two more acts, which may stand on any page, so each names them.
   addStock: ({ popupActions = [] }) =>
     missingButtons(onAnyPage(popupActions, 'addStock')),
   takeOffStock: ({ popupActions = [] }) =>
@@ -4169,6 +4256,43 @@ function reviewRequests(
       ? `<ul>${requests.map((one) => `<li data-review-request="${escapeHtml(one.status)}"><strong>${escapeHtml(one.label)}</strong>: ${escapeHtml(one.sentence)}</li>`).join('')}</ul>`
       : '<p>Your review requests could not be read just now.</p>'
   }</section>`;
+}
+
+/** ROAD-SIGNED-1: what one step back takes away, before anybody asks for it. */
+function stepBackPanel(
+  back: StepBackState | null,
+  status: CustomizationStatus,
+): string {
+  const said = [
+    back?.mine &&
+      `<p data-step-back-mine="${escapeHtml(back.mine.status)}"><strong>Your request</strong>: ${escapeHtml(back.mine.sentence)}</p>${back.mine.open ? button('withdrawStepBack', 'Withdraw it', { requestId: back.mine.requestId }) : ''}`,
+    !back
+      ? '<p>Whether there is a step back could not be read just now.</p>'
+      : back.asked
+        ? back.asked.me
+          ? ''
+          : `<p data-step-back-asked>${escapeHtml(back.asked.name)} asked for one step back already. It is on Decisions, or goes live in a moment.</p>`
+        : back.refused
+          ? `<p data-step-back-refused>There is no step back now. ${escapeHtml(back.refused)}</p>`
+          : back.offered
+            ? `<p data-step-back-of>Takes back what went live last: ${
+                back.version
+                  ? 'the new version of the application'
+                  : status.latest
+                    ? escapeHtml(describe(status.latest))
+                    : 'the latest change'
+              }. The version before it is live again. What was typed under it is kept, and is there again when the same is added once more.</p>${
+                status.rollbackHides
+                  ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>`
+                  : ''
+              }${underWayList(status.rollbackLeaves)}<p>It is approved on Decisions, as every change is.</p>${button('askStepBack', 'Ask to go one step back', { releaseId: status.activeReleaseId, fence: String(status.activeFence) })}`
+            : '',
+  ]
+    .filter(Boolean)
+    .join('');
+  return said
+    ? `<section class="panel" data-step-back><h2>One step back</h2>${said}</section>`
+    : '';
 }
 
 /**
@@ -4216,7 +4340,15 @@ async function signedInOverview(
           : 'The standard application, with no customizations.'
     }</p></section>`,
     `<p class="panel" data-stock-settings>${STOCK_SETTINGS_LINKS}</p>`,
-    upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),
+    await signedUpgradePanel(
+      service.upgradeAnswers,
+      status.upgradeStands,
+      forms.includes('data-keep-buttons'),
+      button,
+    ),
+    service.stepBack
+      ? stepBackPanel(await service.stepBack.state(), status)
+      : '',
     reviewRequests(await review.requests()),
     `<section class="panel" data-customize-changes><h2>Your changes</h2>${
       rows.length
@@ -4358,7 +4490,7 @@ function fieldRows(mode: 'record' | 'line' | 'additional'): string {
 }
 
 function recordTypeForm(targets: CustomizationTargets): string {
-  return `<form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type</legend><label>Name of the record type <input name="label" required placeholder="Equipment"></label><label>Ownership <select name="companyOwnership"><option value="">Shared across companies</option><option value="entityOwned">Each record belongs to one company</option></select></label>${fieldRows('record')}<p>The first field names each record. Leave unused rows empty.</p>${recordTypeDetails(targets.linkTargets ?? [])}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordType"><p><button class="primary-action" type="submit">Draft this record type</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type</legend><label>Name of the record type <input name="label" required placeholder="Work orders"></label><label>What one of them is called (optional) <input name="one" maxlength="80" placeholder="Work order"></label><label>Ownership <select name="companyOwnership"><option value="">Shared across companies</option><option value="entityOwned">Each record belongs to one company</option></select></label>${fieldRows('record')}<p>The first field names each record. Leave unused rows empty.</p>${recordTypeDetails(targets.linkTargets ?? [])}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordType"><p><button class="primary-action" type="submit">Draft this record type</button></p></fieldset></form>`;
 }
 
 function extendRecordTypeForm(targets: CustomizationTargets): string {
@@ -5905,6 +6037,7 @@ export function patchFromForm(
               ).filter((entry) => entry !== null),
               kind: 'addRecordType',
               label,
+              ...(form.one?.trim() ? { one: form.one.trim() } : {}),
               ...(form.companyOwnership
                 ? { companyOwnership: form.companyOwnership }
                 : {}),
@@ -6720,7 +6853,7 @@ function renderPage(
     ? `<link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${/role="status" hidden|data-show-when/u.test(body) ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${/role="status" hidden|data-show-when/u.test(body) ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}${body.includes(' data-places ') ? `<link rel="stylesheet" href="${PLACES_STYLESHEET_HREF}"><script>${PLACES_SCRIPT}</script>` : ''}</body></html>`,
     statusCode,
   });
 }
@@ -12544,9 +12677,11 @@ export function renderChangeKindForm(
               `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"${ticked.includes(o.value) ? ' checked' : ''}> ${h(o.label)}</label>`,
           )
           .join('')}</fieldset>`;
+      if (field.control === 'places' && typeof field.places === 'function')
+        return placesControl(field.name, field.places(offer));
       if (field.control === 'ordered') {
         return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
-          { length: field.places ?? 0 },
+          { length: placesOf(field) },
           (_, at) =>
             `<label>${String(at + 1)}. <select name="${h(`${field.name}:${String(at + 1)}`)}"><option value="">Nothing</option>${options
               .map(
@@ -12565,13 +12700,13 @@ export function renderChangeKindForm(
           .join('')}</select></label>`;
       if (field.control === 'texts')
         return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
-          { length: field.places ?? 0 },
+          { length: placesOf(field) },
           (_, at) =>
             `<label>${String(at + 1)}. <textarea name="${h(`${field.name}:${String(at + 1)}`)}"${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(ticked[at] ?? '')}</textarea></label>`,
         ).join('')}</fieldset>`;
       if (field.control === 'groups') {
         const standing = field.groups?.(offer) ?? [];
-        return Array.from({ length: field.places ?? 0 }, (_, at) => {
+        return Array.from({ length: placesOf(field) }, (_, at) => {
           const boxes = (field.of ?? []).map((box) => {
             const name = h(`${field.name}:${String(at + 1)}:${box.name}`);
             const value = standing[at]

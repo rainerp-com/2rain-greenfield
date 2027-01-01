@@ -175,7 +175,9 @@ test('every way to run a posting is named here, and stops or shows the warning',
 /** OUTSIDE-1-A4: whoever looks at the warnings before a move also says the words
  * it asks for; or it tries the move before there is a yes, and the move itself
  * refuses in words. */
-const WORDS: Readonly<Record<string, 'says' | 'tries' | 'hands on'>> = {
+const WORDS: Readonly<
+  Record<string, 'says' | 'tries' | 'hands on' | 'never signed'>
+> = {
   'apps/web/surface-composition.ts': 'says',
   'apps/web/surface-runtime.ts': 'says',
   'packages/operations-agent/session.ts': 'says',
@@ -187,6 +189,9 @@ const WORDS: Readonly<Record<string, 'says' | 'tries' | 'hands on'>> = {
   'packages/postgres-provider/workflow-answers.ts': 'tries',
   'packages/postgres-provider/module-runtime-interpreter.ts': 'hands on',
   'packages/postgres-provider/serving-gateways.ts': 'hands on',
+  // STANDING-YES-1: a move that asks for words cannot be signed for beforehand
+  // (`standing-acts.test.ts`), and a warning makes the act wait for a person.
+  'packages/postgres-provider/standing-yes.ts': 'never signed',
   // An approver reads the warnings; who presses agrees to the words.
   'packages/runtime/approval-card.ts': 'hands on',
 };
@@ -200,6 +205,8 @@ test('whoever looks at the warnings before a move says the words it asks for', (
     if (WORDS[file] === 'says') assert.match(text, /\bpreviewWords\(/u, file);
     if (WORDS[file] === 'tries')
       assert.match(text, /rehearseConfirmedSteps\(/u, file);
+    if (WORDS[file] === 'never signed')
+      assert.match(text, /readByAPerson\(/u, file);
   }
 });
 

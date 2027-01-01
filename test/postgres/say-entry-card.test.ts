@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 50 s)
+// postgres-suite: postgres-305 (estimate 53 s)
 /**
  * SAY-ENTRY-1 on PostgreSQL: what the yes to an entry is given to. The card of a
  * Post lists every journal with its day, accounts and amounts, and marks what the
@@ -14,10 +14,10 @@ import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediat
 import type { ModelAdapter } from '../../packages/operations-agent/src/model.js';
 import { RunTalk } from '../../packages/operations-agent/src/run-talk.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { BUSINESS_CALENDAR } from '../agent/agent-world.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
 import { assistantOf } from '../helpers/books-hands-world.js';
 import {
+  BOOKS_CALENDAR,
   firstOf,
   NS,
   withMonthlyBooks,
@@ -459,7 +459,7 @@ test(
                 workerPool,
                 cookies: ['northstar-demo-actor=manager'],
                 immediateEdits: firstPartyImmediateEdits(),
-                businessCalendar: BUSINESS_CALENDAR,
+                businessCalendar: BOOKS_CALENDAR,
                 model: () => Promise.resolve(takesBack),
                 pollMilliseconds: 20,
               });

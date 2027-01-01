@@ -1,4 +1,4 @@
-// postgres-suite: postgres-33 (estimate 739 s)
+// postgres-suite: postgres-33 (estimate 257 s)
 /**
  * APPROVAL-COMPOSES-1 on PostgreSQL: a repair order an owner built in
  * Customize, whose "Parts used" move needs a staff approval, also takes,

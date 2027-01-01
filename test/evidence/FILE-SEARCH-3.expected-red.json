@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "FILE-SEARCH-3",
+  "entries": [
+    {
+      "name": "file-missed-own-records-only",
+      "file": "packages/postgres-provider/src/file-text-place.ts",
+      "claim": "Where a person sees only their own records of a type, unread files on the records of others are not counted to them.",
+      "original": "    if (own.has(type))\n      theirs.set(",
+      "replacement": "    if (own.has(type) && !rows.length)\n      theirs.set(",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "FILE-SEARCH-3: who may not open the files learns nothing of them, not even a number",
+          "expected": "a file on somebody else’s record is counted"
+        }
+      ]
+    },
+    {
+      "name": "file-missed-ai-employee-asks-for-both",
+      "file": "db/migrations/0501_file_missed.sql",
+      "claim": "An AI employee counts no unread file that the person who asks it may not open.",
+      "original": "    askers := askers || asks; END IF;",
+      "replacement": "    askers := askers; END IF;",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "an AI employee tells only what the person who asks may open too",
+          "expected": "an AI employee counts files its person may not open"
+        }
+      ]
+    },
+    {
+      "name": "file-missed-not-when-taken-off",
+      "file": "db/migrations/0501_file_missed.sql",
+      "claim": "A file that was taken off its record is not counted as unread.",
+      "original": "         AND NOT platform.document_link_off(v.tenant_id, v.environment_id, v.link_id)\n       GROUP BY",
+      "replacement": "       GROUP BY",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "FILE-SEARCH-3: who may not open the files learns nothing of them, not even a number",
+          "expected": "a file that was taken off is counted"
+        }
+      ]
+    }
+  ]
+}

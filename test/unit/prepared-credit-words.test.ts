@@ -6,8 +6,7 @@ import test from 'node:test';
 
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { ordinaryWords } from '../../apps/web/src/surface-runtime.js';
-import { billInitial } from '../helpers/staff-credit-lines.js';
-import { BILL, CREDIT } from '../helpers/staff-held-money.js';
+import { BILL, billInitial, CREDIT } from '../helpers/staff-bill-design.js';
 import { flowView } from '../helpers/workflow-flow-world.js';
 
 test('a credit that is only issued says that it lowers no invoice by itself', async () => {

@@ -157,6 +157,8 @@ const STEP_EXEMPT: Exempt = {
     'answerNoBillYet sayNoBillYet',
   'what an owner says of an app, its role and its key is kept beside its connection, never on a record':
     'connectApp chooseAppRole newAppKey endAppKeys turnAppOff turnAppOn pauseApp endApp',
+  'what a program may do by itself, and which role a workflow has, is kept beside its signature, never on a record':
+    'letProgramAct stopPrograms endStandingYes giveWorkflowRole',
   'it writes again what stood there before, by the edit of the record that wrote it':
     'takeActBack undoAppAct',
   'the ID of the row and the reason a person typed: no amount and no day':
@@ -237,7 +239,7 @@ const SECTION_EXEMPT: Exempt = {
   'it says of the design itself what it is, or how it was tried':
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
-    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules erasings farDates firstPages mapPlacements menuCounts monthlyBooks newBeside noBillYetRules orderedCosts otherNames outsideForms outsidePages outsideViews ownPages partnerCodes recordTrees stepDeadlines',
+    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules erasings farDates firstPages mapPlacements menuCounts monthlyBooks newBeside noBillYetRules orderedCosts otherNames ownMenu outsideForms outsidePages outsideViews ownPages partnerCodes recordTrees stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'the copy writes each field from the same field of the first record':
     'recordCopies',
@@ -1208,7 +1210,7 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareErasing declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareNoBillYet declareOrderedCost declareOtherNames declareOutsideForm declareOutsidePage declareOutsideView declarePartnerCodes declareReadySet declareRecordTree declareStepDeadline saveListView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareErasing declareFarDates declareFirstPage declareMatching declareMenu declareMenuCount declareMonthlyBooks declareNewBeside declareNoBillYet declareOrderedCost declareOtherNames declareOutsideForm declareOutsidePage declareOutsideView declarePartnerCodes declareReadySet declareRecordTree declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':

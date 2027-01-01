@@ -49,6 +49,12 @@ export function firstOf(months: number): string {
     .toISOString()
     .slice(0, 10);
 }
+/** The calendar of the books here. Their assistant reads the same one, as it
+ * does for whoever signs in: with another zone "today" is two days each evening. */
+export const BOOKS_CALENDAR = {
+  timeZone: 'UTC',
+  businessDayBoundary: '00:00:00',
+} as const;
 export const today = () => new Date().toISOString().slice(0, 10);
 
 export interface Page {
@@ -155,8 +161,8 @@ async function worldOf(
   const { tenantId, environmentId } = app.runtime.identity;
   await seedBusinessCalendar(pool, {
     tenantId,
-    timeZone: 'UTC',
-    boundary: '00:00',
+    timeZone: BOOKS_CALENDAR.timeZone,
+    boundary: BOOKS_CALENDAR.businessDayBoundary,
   });
   /** Statements of the books' owner, in this tenant. */
   const asOwner = async <T extends object>(

@@ -180,14 +180,52 @@ it had made a change of its own. It widens the exception above and adds no secon
 - **A design reviewer does not count here.** Somebody who reviews designs only may never
   approve a new version, so an owner beside whom there is only a design reviewer is the
   only one who can. The page therefore speaks of a second approver, not of a reviewer.
-- **Where everybody who can approve made a change that is live**, nobody may approve the
-  next version, as before this amendment: whoever made part of it does not approve it, and
-  the exception is for somebody who is alone. Then nobody finds it under Decisions. The
-  notice on Customize says so to everybody: that whoever made a change cannot approve it,
-  and that another second approver, who made none, has to be named. Who should decide there is an open question
-  for the owner.
+- **Where everybody who can approve made a change that is live**, the owner decides since
+  the amendment of 2026-12-31 below.
 - **Where every live change is by people who left**, the owner made no part of the version
   and approves it in the ordinary way: no sentence, and no own approval in the record.
+
+## Amendment 2026-12-31 — the owner approves a new version where everybody made changes (accepted)
+
+Owner decision, 2026-12-31. Asked "When everyone who can approve has made changes, who
+approves our new version?", in the owner's words: "Owner, when stuck. The owner may
+approve, but only if nobody without own changes can." It widens the one exception above
+once more and adds no second one (OWNER-WHEN-STUCK-1, migration 0503).
+
+- **What changes.** For an upgrade, "nobody else could approve it" becomes "nobody else
+  could approve it who made no part of it" (`staff_owner_decides`), asked where it was
+  asked: at the review and the press, by the verifier, and by the approval row. Everything
+  else of the amendment of 2026-12-30 holds, that it replays exactly the live changes too.
+- **Who made a part**: whoever wrote a change that it replays, or gave the answers it
+  carries. Whoever cannot be told to have made one counts as somebody who can approve, and
+  the owner waits. So does somebody in recovery who made none.
+- **Only the owner's seat.** Another approver who made a change is refused as before and
+  reads that the owner can approve it now. Where no owner can, nobody may, and the page says
+  to name another second approver, who made none.
+- **A design stays as it was**: whoever else can approve it does, whatever they made.
+- **Said and recorded.** The review says: "Everybody who can approve a new version has made
+  changes that this one carries, so you are approving it yourself, as the owner. Nobody who
+  made none of them has checked it. To have somebody else check, name a second approver who
+  has made no changes." `staff_own_approval` has the reason `owner-when-stuck` and names the
+  others who could approve and had made a change (`makers`), beside those who left.
+
+## Amendment 2026-12-31 — one step back in the real sign-in is a decision like every other (accepted)
+
+Decided by the desk on 31 December 2026, on the owner's word of that day that it decides
+openings inside the product (ROAD-SIGNED-1). Until then a store with the real sign-in had no
+step back at all.
+
+- Whoever may change the application asks for it, from a change of the company or from a new
+  version of ours. Whoever asks is its **maker**; who made the version that comes back decides
+  nothing here.
+- Somebody else approves it with their passkey, or the sole owner by the exception above, with
+  the same record. A design reviewer may approve the way back from a change, never from a new
+  version of ours.
+- That a version was live once is no shorter way. A right given by name only, a role that names
+  more, and an approval that goes are asked of whoever asks, when it is prepared, read, signed,
+  recorded and when it goes live. The last one needs the owner's seat.
+- It goes back one step, to the version whose go-live the live one followed, by the evidence that
+  version was approved with. Another go-live in between ends the request, and it says so.
 
 ## Amendment 2026-12-21 — a business approval with a named approver (accepted)
 

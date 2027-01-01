@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 50 s)
+// postgres-suite: postgres-502 (estimate 30 s)
 /**
  * FIRST-GUESS-1 with real sign-in: a question for guesses is counted against
  * the company's monthly limit before it is sent and settled with what it did

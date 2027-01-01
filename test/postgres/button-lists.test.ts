@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 60 s)
+// postgres-suite: postgres-220 (estimate 67 s)
 /**
  * OUTSIDE-1-A5: one press makes a record with several lists of lines, choices,
  * an address and dates with a time, on types that no line of the program names.

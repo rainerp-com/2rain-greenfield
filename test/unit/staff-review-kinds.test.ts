@@ -30,7 +30,11 @@ import {
   staffReviewAdmits,
   holdsClosedPart,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
-import { engineParts } from '../../packages/canonical-model/src/engine-parts.js';
+import {
+  enginePart,
+  engineParts,
+} from '../../packages/canonical-model/src/engine-parts.js';
+import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
 import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
@@ -105,9 +109,17 @@ test('one act behind a button opens by its name, the same in SQL, and nothing el
         : { kind: 'changeSet', patches: members }) as CustomizationPatch,
       openedKinds(names),
     );
+  // OPEN-FOUR-1: each of the six by its own name, and by no other's.
   assert.deepEqual(
     [...STAFF_ACTS_OPENABLE],
-    ['setCalendar', 'addStock', 'takeOffStock'],
+    [
+      'setCalendar',
+      'fitIn',
+      'bookNewTimes',
+      'planDay',
+      'addStock',
+      'takeOffStock',
+    ],
     'another act: who said yes to it by name?',
   );
   for (const act of STAFF_ACTS_OPENABLE) {
@@ -129,10 +141,23 @@ test('one act behind a button opens by its name, the same in SQL, and nothing el
       button(act, { more: { kind: 'workflowStart' } }),
       { kind: 'addPopupActionRevision', target: { kind: 'task' } },
       { kind: 'addField' },
+      { kind: 'declarePlacePlan' },
+      { kind: 'declareBookingSet', times: true },
     ]) {
       assert.equal(open(name, other), false, JSON.stringify(other));
       assert.equal(open(name, button(act), other), false);
     }
+  }
+});
+
+// OPEN-FOUR-1: a press of a person. No workflow, app or assistant does or
+// prepares one of the three by itself.
+test('the three acts on trips are a person’s own press', () => {
+  for (const act of ['fitIn', 'bookNewTimes', 'planDay'] as const) {
+    const entry = STEP_CATALOG[act] as object;
+    assert.ok(!('workflowMayPrepare' in entry), act);
+    assert.ok(!('byAssistant' in entry), act);
+    assert.ok('notAStep' in entry, act);
   }
 });
 
@@ -192,6 +217,25 @@ test('every part of an engine was reviewed for the real sign-in, act by act, or 
     assert.equal(open(other), false, 'a part nobody read is open');
     assert.equal(open(bank, other), false);
   }
+  // OPEN-FOUR-1: the owner's yes of 31 December 2026 is to these six, with the
+  // buttons they had that day. Registered now: a seventh, and one button more in
+  // one of the six. Both are shut by themselves, though the kind is open.
+  assert.equal(Object.keys(REVIEWED_PARTS).length, 6);
+  for (const partId of PARTS_AFTER_OWN_REVIEW) {
+    assert.ok(enginePart(partId), partId);
+    assert.equal(open(partId), false, 'a seventh part is open');
+    assert.equal(open(bank, partId), false);
+  }
+  const listed = enginePart(bank)! as { acts?: readonly string[] };
+  const { acts } = listed;
+  try {
+    listed.acts = [...acts!, 'payByItself'];
+    assert.equal(open(bank), false, 'a new button of a part is open');
+    assert.equal(open(books), true);
+  } finally {
+    listed.acts = acts!;
+  }
+  assert.equal(open(bank), true);
 });
 
 test('a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review', () => {

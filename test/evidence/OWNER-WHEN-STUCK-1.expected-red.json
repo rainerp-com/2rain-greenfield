@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "OWNER-WHEN-STUCK-1",
+  "entries": [
+    {
+      "name": "stuck-only-without-another",
+      "claim": "The owner approves a new version with changes of theirs only while nobody who made none of them could (release approved that should be refused).",
+      "file": "db/migrations/0503_owner_when_stuck.sql",
+      "original": "(others > 0 AND waits = 0) IS NOT TRUE",
+      "replacement": "(others > 0) IS NOT TRUE",
+      "test": {
+        "files": ["test/postgres/staff-owner-when-stuck.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-when-stuck.test.ts",
+          "name": "the owner approves a new version where everybody who can approve made changes, and only while nobody without one could",
+          "expected": "the owner was offered a new version while somebody without a change can approve it"
+        }
+      ]
+    },
+    {
+      "name": "stuck-cannot-tell-waits",
+      "claim": "Somebody of whom nobody can tell whether they made a part counts as one who can approve, and the owner waits (release approved that should be refused).",
+      "file": "db/migrations/0503_owner_when_stuck.sql",
+      "original": "coalesce(north_star_internal.staff_upgrade_maker(t,e,upgrade,other.principal_id),false)",
+      "replacement": "coalesce(north_star_internal.staff_upgrade_maker(t,e,upgrade,other.principal_id),true)",
+      "test": {
+        "files": ["test/postgres/staff-owner-when-stuck.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-when-stuck.test.ts",
+          "name": "the owner approves a new version where everybody who can approve made changes, and only while nobody without one could",
+          "expected": "somebody of whom nobody can tell counted as a maker"
+        }
+      ]
+    },
+    {
+      "name": "stuck-row-asks-again",
+      "claim": "The approval row itself asks again whether somebody without a change can approve (release approved that should be refused).",
+      "file": "db/migrations/0503_owner_when_stuck.sql",
+      "original": "    OR north_star_internal.staff_owner_decides(NEW.tenant_id,NEW.environment_id,NEW.approving_human_id,NEW.preparation_id,NEW.customization_upgrade_id)\n      ->>'reason' IS DISTINCT FROM granted->>'reason'\n",
+      "replacement": "    OR false\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-when-stuck.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-when-stuck.test.ts",
+          "name": "the owner approves a new version where everybody who can approve made changes, and only while nobody without one could",
+          "expected": "the approval row did not ask whether somebody without a change can approve"
+        }
+      ]
+    },
+    {
+      "name": "stuck-never-a-design",
+      "claim": "The wider exception is for a new version of ours only: a design still waits for whoever else can approve (release approved that should be refused).",
+      "file": "db/migrations/0503_owner_when_stuck.sql",
+      "original": "      granted := north_star_internal.staff_owner_decides(t,e,p,target,upgrade);\n",
+      "replacement": "      granted := CASE WHEN upgrade IS NULL THEN '{\"reason\":\"owner-when-stuck\",\"approvers\":2}'::jsonb ELSE north_star_internal.staff_owner_decides(t,e,p,target,upgrade) END;\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-when-stuck.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-when-stuck.test.ts",
+          "name": "the owner approves a new version where everybody who can approve made changes, and only while nobody without one could",
+          "expected": "the owner was offered a design while somebody else can approve"
+        }
+      ]
+    },
+    {
+      "name": "stuck-only-the-owner",
+      "claim": "Of those who made changes only somebody with the owner's seat may approve the new version (wider right).",
+      "file": "db/migrations/0503_owner_when_stuck.sql",
+      "original": "(platform.staff_has_role(t,e,p,'staff-owner') AND NOT north_star_internal.is_not_a_person(t,e,p))",
+      "replacement": "(NOT north_star_internal.is_not_a_person(t,e,p))",
+      "test": {
+        "files": ["test/postgres/staff-owner-when-stuck.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-when-stuck.test.ts",
+          "name": "the owner approves a new version where everybody who can approve made changes, and only while nobody without one could",
+          "expected": "an approver who is no owner was offered what they made a part of"
+        }
+      ]
+    },
+    {
+      "name": "stuck-makers-recorded",
+      "claim": "The approval keeps for ever who else could approve and had made a change (missing audit row).",
+      "file": "db/migrations/0503_owner_when_stuck.sql",
+      "original": "\n    || CASE WHEN granted ? 'makers' THEN jsonb_build_object('makers',granted->'makers') ELSE '{}'::jsonb END;",
+      "replacement": ";",
+      "test": {
+        "files": ["test/postgres/staff-owner-when-stuck.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-when-stuck.test.ts",
+          "name": "the owner approves a new version where everybody who can approve made changes, and only while nobody without one could",
+          "expected": "the record does not name who else could approve and made a change"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-642 (estimate 300 s)
+// postgres-suite: postgres-642 (estimate 292 s)
 /**
  * LINES-FOLLOW-1 in Chromium. An owner ticks in Customize what happens when a
  * line is changed later, reads it and puts it live. A person then lowers a line

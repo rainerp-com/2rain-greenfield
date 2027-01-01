@@ -76,9 +76,14 @@ import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { programAppEngines } from './program-app-acts.js';
 import { appUndoEngine } from './program-app-did.js';
+import { standingActs } from '../../canonical-model/src/standing-acts.js';
+import type { StandingYesHost } from './standing-yes.js';
+import { standingYesEngines } from './standing-yes-engines.js';
+import type { SignableActs } from './standing-yes-terms.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { answerAskEngine, personAsks } from './person-asks.js';
 import { sendEngine } from './send-step.js';
+import { whereProgramsAre } from './programs-here.js';
 import { workflowEngines } from './workflow-acts.js';
 import {
   serveWorkflowClocks,
@@ -684,6 +689,7 @@ export function composeServingGateways(
     let queries: CompanyQueryDesign | undefined;
     let acts: ReturnType<typeof assistantStands> | undefined;
     let preparing: ReturnType<typeof preparedOffers> | undefined;
+    let signable: SignableActs | undefined;
     const money = new Map<string, readonly NamedOwnMoney[]>();
     return Object.freeze({
       /** CODE-READ-1: walked once for a release, when somebody first asks. */
@@ -695,6 +701,16 @@ export function composeServingGateways(
       /** STANDING-YES-1: and those a workflow may prepare. */
       preparedOffers: () =>
         (preparing ??= preparedOffers(openAccounts().definition)),
+      /** STANDING-YES-1: what an owner may sign for, and on what each right is. */
+      standingActs: () =>
+        (signable ??= {
+          acts: standingActs(openAccounts().definition),
+          resources: new Map(
+            releasePolicyBindings(release.normalizedDefinitionBytes, false).map(
+              ({ permissionId, resourceId }) => [permissionId, resourceId],
+            ),
+          ),
+        }),
       /** AI-BASE-1: worked out for a type once, when somebody first asks. */
       ownMoney: (entityId: string): readonly NamedOwnMoney[] => {
         const known = money.get(entityId);
@@ -1563,14 +1579,21 @@ export function composeServingGateways(
       landing: (view, documents) =>
         recordMerges.landing(view as never, documents),
     }),
-    ...workflowEngines(workflowAnswers, preparedActs),
-    ...workflowClockEngines(workflowClocks),
+    ...whereProgramsAre(workflowAnswers.here, [
+      ...workflowEngines(workflowAnswers, preparedActs),
+      ...workflowClockEngines(workflowClocks),
+    ]),
     answerAskEngine(runtimePool, queryGateway),
     // AI-SEND-1: the local demo only, as the list the messages stand in.
     ...(options.localDemoIdentity
       ? [sendEngine({ pool: runtimePool, queryGateway, actorIssuer })]
       : []),
     ...programAppEngines({ pool: runtimePool }),
+    ...standingYesEngines({
+      pool: runtimePool,
+      signable: async (releaseId) =>
+        (await servingFor(releaseId)).standingActs(),
+    }),
     appUndoEngine({ ...acting, pool: runtimePool, queryGateway }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
@@ -1816,6 +1839,15 @@ export function composeServingGateways(
   return {
     readySets,
     workflowAnswers,
+    // STANDING-YES-1: the same pool, so that an act and its yes are one transaction.
+    standingYesHost: {
+      pool: runtimePool,
+      operationGateway,
+      operationMediation,
+      policy: new PostgresCurrentPolicyGateway(runtimePool, []),
+      signable: async (releaseId: string) =>
+        (await servingFor(releaseId)).standingActs(),
+    } satisfies StandingYesHost,
     repeats,
     // SAY-ENTRY-1: the local demo only, until its own opening is agreed.
     assistantActs: options.localDemoIdentity
@@ -1902,6 +1934,7 @@ interface ReleaseServing {
   readonly companyQueries: () => CompanyQueryDesign;
   readonly assistantStands: () => ReturnType<typeof assistantStands>;
   readonly preparedOffers: () => ReturnType<typeof preparedOffers>;
+  readonly standingActs: () => SignableActs;
   readonly ownMoney: (entityId: string) => readonly NamedOwnMoney[];
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-703 (estimate 120 s)
+// postgres-suite: postgres-703 (estimate 50 s)
 /**
  * BATCH-277: LINK-START-1 and PAPER-NAMES-1. A slip that names only its request
  * gets the client of that request by itself, and the paper prints that name; a

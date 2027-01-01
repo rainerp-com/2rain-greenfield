@@ -23,6 +23,7 @@ import { isRowPaper } from '../../../packages/canonical-model/src/row-papers.js'
 import { isAddressTyped } from './address-field.js';
 import { totalLink, totalLinks } from './surface-composition.js';
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
+import { ownMenuOf } from '../../../packages/canonical-model/src/own-menu.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import type {
   LinePutBackAsk,
@@ -379,6 +380,7 @@ import {
 } from '../../../packages/canonical-model/src/open-item-void.js';
 import type { VoidDue } from './void-asks.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { createStandsOnPage } from './own-page.js';
 import { reportBox } from './source-report.js';
 import {
   DAY_MISSING,
@@ -1674,9 +1676,11 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     surfaceSlotRegistry['board:' + context.slot.slot]?.className ?? '',
   );
 }
-function listCreateLink(
-  context: SurfaceComponentContext,
-): { readonly href: string; readonly label: string } | null {
+function listCreateLink(context: SurfaceComponentContext): {
+  readonly href: string;
+  readonly label: string;
+  readonly stands: boolean;
+} | null {
   if (!operationForIntent(context, 'create')) return null;
   if (!isRecordTypesOwnList(context)) return null;
   const form = relatedSurface(context, 'form');
@@ -1692,8 +1696,35 @@ function listCreateLink(
     return null;
   return {
     href: surfaceHref(form, undefined, false, context),
-    label: entityLabel(form),
+    label: newRecordLabel(form, context.surfaces ?? []),
+    stands: createStandsOnPage(form.surfaceId),
   };
+}
+
+/**
+ * LIST-LOOK-1: what a button that makes one record says. The word for one is
+ * the name of the type's form. Where the design calls the form as it calls the
+ * list, it has no word for one, and none is guessed by cutting letters.
+ */
+export function newRecordLabel(
+  form: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+): string {
+  const one = entityLabel(form);
+  const same = surfaces.some(
+    ({ lifecycle, surfaceRole, list, label }) =>
+      lifecycle === 'active' &&
+      surfaceRole === 'list' &&
+      list !== undefined &&
+      label.toLowerCase() === one.toLowerCase(),
+  );
+  return same ? `New: ${one}` : `New ${one.toLowerCase()}`;
+}
+
+/** The same where the page has no such button of its own beside this list. */
+function offeredCreateLink(context: SurfaceComponentContext) {
+  const create = listCreateLink(context);
+  return create?.stands ? null : create;
 }
 
 /**
@@ -1765,7 +1796,7 @@ function renderListTitle(context: SurfaceComponentContext): string {
 
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${create && !create.stands ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context) +
       (context.data && 'keptFiles' in context.data
         ? (context.data.keptFiles?.made ?? '')
@@ -1970,7 +2001,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           ...(context.data?.status === 'READY' && context.data.keptFiles
             ? { makeFile: context.data.keptFiles.press }
             : {}),
-          createLink: source ? null : listCreateLink(context),
+          createLink: source ? null : offeredCreateLink(context),
           list: totalled.list,
           ...(context.surface.presentation
             ? { presentation: context.surface.presentation }
@@ -2112,14 +2143,14 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     data.status === 'EMPTY'
       ? context.queryParameterValues?.q
         ? `<section class="panel data-empty" data-data-state="empty">${narrowedListBody(unfilteredListHref(context))}</section>`
-        : emptyDataPanel(listCreateLink(context))
+        : emptyDataPanel(offeredCreateLink(context))
       : renderListSurfaceContent(
           context.surface,
           records,
           data.status === 'READY' ? data.result : undefined,
           relatedSurface(context, 'record'),
           context,
-          listCreateLink(context),
+          offeredCreateLink(context),
         );
   return slotPanel(
     context,
@@ -2430,6 +2461,13 @@ function navigationGroupLabel(
   view: SurfaceComponentContext['view'],
   surfaceId: string,
 ): string | null {
+  // ARRANGE-MENU-1: in a menu the company arranged, its own group; else none.
+  const arranged = ownMenuOf(view.projections.surface.payload);
+  if (arranged)
+    return (
+      arranged.groups.find(({ entries }) => entries.includes(surfaceId))
+        ?.label ?? null
+    );
   let navigation;
   try {
     navigation = readCompiledSurfaceManifest(view).navigation;
@@ -5200,7 +5238,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     'A full return reverses the original cost without changing customer credits or payments. The cost method is fixed after publication.';
   const combinedEffect = valuedPlan
     ? costReview
-    : 'It changes quantities only. No journal entry is created.';
+    : 'It changes quantities only.';
   const stockTerms = receiving
     ? `Link the receipt to <strong>${headerName}</strong> and enter Received at. On each line, choose <strong>${referenceName}</strong> and Stock location, then enter a positive <strong>${value}</strong> and the item’s base Unit. ` +
       (againstLines
@@ -5212,7 +5250,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       (pricedReceipt
         ? 'Enter Currency on the receipt and Unit cost on each line. Both are required. Use one supported currency. Enter zero only for items received free of charge. Confirm Receive stock to set the status to Received and add stock at the actual cost. This creates no supplier bill. ' +
           'By default, no journal entry is created. With stock accounting, an administrator must enable this action once; it stays on until a design changes how the action works. Confirmation debits inventory and credits the accrued liability for unbilled goods. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal.'
-        : 'Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. Companies using stock accounting cannot post this receipt.')
+        : 'Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. Companies using stock accounting cannot post this receipt.')
     : planning
       ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
         (combined
@@ -5220,9 +5258,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
       : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
         'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
-        (stock === 'withCost'
-          ? costReview
-          : 'This changes quantities only. No journal entry is created.');
+        (stock === 'withCost' ? costReview : 'This changes quantities only.');
   const invoice = document?.invoice;
   const invoiceName = escapeHtml(invoice?.label ?? '');
   const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
@@ -6970,13 +7006,15 @@ function taxNumbers(page: TaxMain): string {
       ? taxLink(page, 'number', 'Add a tax number')
       : page.allCompanies
         ? 'Add a place first. Then you can add a tax number.'
-        : 'There is no place yet. A person who may set up the accounts of all companies adds it first.'
+        : `There is no place yet. A person who may set up ${page.booksUnsaid ? '' : 'the accounts of '}all companies adds it first.`
   }</p></section>`;
 }
 
 function taxAccounts(page: TaxMain): string {
   const { settings } = page;
   const { accounts } = settings;
+  // BOOKS-WORDS-1: nothing is said of accounts where there are no books.
+  if (page.booksUnsaid) return '';
   if (!accounts)
     return '<section class="panel" data-tax-accounts><h2>Accounts</h2><p>You may not see the accounts of this company, so “Still missing” says nothing about them.</p></section>';
   const rows = settings.taxes.flatMap((tax) =>
@@ -7405,7 +7443,7 @@ export function taxSettingsBody(
         '',
       )}<p><button class="primary-action" type="submit" name="taxStep" value="confirm">${escapeHtml(shown.yes)}</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">No, go back</a></p></form></section>`;
   }
-  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxProofs(page)}${taxHistory(page)}`;
+  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(TAX_WORDS[`${page.allCompanies ? 'shared' : 'own'}${page.booksUnsaid ? 'Unsaid' : ''}`])}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxProofs(page)}${taxHistory(page)}`;
 }
 
 /** SIGNIN-CARE-1: the reversals that wait for a person, on Today, until each
@@ -8856,7 +8894,7 @@ function emptyCreateLink(create: {
   readonly href: string;
   readonly label: string;
 }): string {
-  return `<a class="primary-action" data-empty-create href="${escapeHtml(create.href)}">New ${escapeHtml(create.label.toLowerCase())}</a>`;
+  return `<a class="primary-action" data-empty-create href="${escapeHtml(create.href)}">${escapeHtml(create.label)}</a>`;
 }
 
 function narrowedListBody(unfilteredHref: string | undefined): string {
@@ -11322,7 +11360,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : null;
   const empty =
     coverage.totalCount === 0
-      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${input.engine?.answersText ? `<h3>${state.search.trim() ? (coverage.unread?.length ? 'Nothing found in what was searched.' : 'Nothing found that you may open.') : 'Type a number, a name or a word.'}</h3>` : emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
+      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${input.engine?.answersText ? `<h3>${state.search.trim() ? (coverage.unread?.length || coverage.untold ? 'Nothing found in what was searched.' : 'Nothing found that you may open.') : 'Type a number, a name or a word.'}</h3>` : emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
       : '';
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;
@@ -11366,7 +11404,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join(', '),
       )}.</p>`
     : '';
-  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${input.drawing && 'note' in input.drawing ? input.drawing.note : ''}${empty}${drawn && !empty ? drawn.html : ''}${input.records.length > 0 && !drawn ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}${state.typing && typed.size > 0 ? '<th scope="col"><span class="sr-only">Save</span></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${totals}${paging}</section>`;
+  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}${input.records.length > 0 && !drawn ? '<button type="button" class="secondary-action" data-more-columns="on" hidden>More columns →</button>' : ''}</div></div>${withheld}${toneNote}${controlBar}${input.drawing && 'note' in input.drawing ? input.drawing.note : ''}${empty}${drawn && !empty ? drawn.html : ''}${input.records.length > 0 && !drawn ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}${state.typing && typed.size > 0 ? '<th scope="col"><span class="sr-only">Save</span></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${totals}${paging}</section>`;
 }
 
 export function renderDocumentSection(
@@ -11991,9 +12029,7 @@ function openAccountsLedger(answer: OpenAccounts): string {
     body =
       ledger.kind === 'notReadable'
         ? '<p data-ledger="notReadable">Not compared with the ledger: you do not have access to the posted books of this company.</p>'
-        : ledger.kind === 'beforeBooks'
-          ? '<p data-ledger="beforeBooks">Not compared with the ledger: this day is before the books of this company start. What was owed then is there as a sum of the old books, without its papers.</p>'
-          : '<p data-ledger="notStarted">Not compared with the ledger: this company has not started its books.</p>';
+        : '<p data-ledger="beforeBooks">Not compared with the ledger: this day is before the books of this company start. What was owed then is there as a sum of the old books, without its papers.</p>';
   const unposted =
     ledger.kind === 'compared' && answer.unposted.length
       ? `<p>Documents of these types never post to the ledger, so any that are open here would cause a difference: ${escapeHtml(answer.unposted.join(', '))}.</p>`
