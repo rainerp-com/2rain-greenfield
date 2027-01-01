@@ -60,7 +60,7 @@ export interface WorkflowRoleStanding {
   /** Needs in words of the pages: "read Outing, make Levy". */
   readonly say: (needs: readonly RoleNeed[]) => string;
 }
-interface Choice {
+export interface Choice {
   readonly version: string;
   readonly label: string;
   readonly reads: string;
