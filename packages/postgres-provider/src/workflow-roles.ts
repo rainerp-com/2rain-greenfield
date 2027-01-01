@@ -460,8 +460,8 @@ export function workflowRoleEngine(roles: WorkflowRoles): StepEngine {
             ...(row.role
               ? [
                   row.kept && row.kept !== 'rests'
-                    ? `Nothing works with the role “${row.role}” here, and this takes it away.`
-                    : 'It stops at its next step, also a run that is under way, and what that run asked for can no longer be answered.',
+                    ? `Nothing works with the role “${row.role}” here, and this takes it away.${row.kept === 'before' ? ' The workflow that is here now stands still until then; after it, it does the steps that need no role.' : ''}`
+                    : 'It stops at its next step, also a run that is under way, and what that run asked for can no longer be answered. Taken off the design and put back later, it is like one that never had a role: it does the steps that need none.',
                   SIGN,
                 ]
               : ['The choice that waits for a passkey is taken back.']),

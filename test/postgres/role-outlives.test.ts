@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import pg from 'pg';
 
@@ -224,6 +225,14 @@ test(
                 `SELECT count(*)::text AS v FROM platform.current_policy_memberships WHERE principal_id=$1 AND revoked_at IS NULL`,
                 robot,
               );
+            const elsewhere = randomUUID();
+            /** Whether what was signed last there is still for what runs now. */
+            const counts = (company: string) =>
+              one<boolean>(
+                `SELECT left_at IS NULL AS v FROM platform.workflow_roles
+                  WHERE company_id=$1 AND proof_id IS NOT NULL ORDER BY signed_at DESC LIMIT 1`,
+                company,
+              );
             /** What the last passkey for this choice said counts from now on. */
             const applied = async (target: string) => {
               await applyStaffDecision(verifier, f.realm, {
@@ -337,7 +346,16 @@ test(
               // A choice that waits for its passkey goes with the workflow.
               await press('Narrow robot');
               assert.ok(await choice());
+              // Another company gave it a role too.
+              await f.pool.query(
+                `INSERT INTO platform.workflow_roles(tenant_id,environment_id,company_id,workflow_id,role_version,role_key,label,grants,chosen_by,proof_id,signed_at)
+                   SELECT tenant_id,environment_id,$1,workflow_id,role_version,role_key,label,grants,chosen_by,proof_id,signed_at
+                     FROM platform.workflow_roles WHERE proof_id IS NOT NULL`,
+                [elsewhere],
+              );
+              assert.equal(await counts(elsewhere), true);
               await takeOff();
+              assert.equal(await counts(elsewhere), false);
               assert.equal(await choice(), undefined);
               assert.equal(await holds(), '1');
               assert.match(
@@ -358,6 +376,9 @@ test(
                 assert.deepEqual(await trip('Back'), refused);
                 await press('Yard robot');
                 assert.doesNotMatch(await sign(), /untilNow/u);
+                // A yes counts in its own company alone.
+                assert.equal(await counts(f.company), true);
+                assert.equal(await counts(elsewhere), false);
                 assert.match(await list(), /It has the role “Yard robot”\./u);
                 assert.deepEqual(await trip('Signed again'), works);
               },
@@ -374,13 +395,62 @@ test(
                 assert.match(said, /Taking the role from/u);
                 assert.match(
                   review,
-                  /Nothing works with the role “Yard robot” here/u,
+                  /Nothing works with the role “Yard robot” here.* The workflow that is here now stands still until then/u,
                 );
-                assert.match(await sign(), /was taken off the design/u);
+                assert.match(
+                  await sign(),
+                  /was taken off the design.*that one does the steps that need no role/u,
+                );
                 assert.equal(await holds(), '0');
                 assert.doesNotMatch(await list(), /Yard robot/u);
                 // It needs no role, and what another one had holds it up no more.
                 assert.deepEqual(await trip('Without'), works);
+              },
+            );
+
+            await t.test(
+              'taken away while another owner’s yes is just going in, it stops what that yes gave',
+              async () => {
+                await press('Yard robot');
+                const given = (await choice())!;
+                await walk.signs(who.owner, {
+                  kind: 'connectionActivate',
+                  company: f.company,
+                  targets: [given],
+                  outcome: 'activate',
+                });
+                const waiting = async (count: number) => {
+                  for (let n = 0; n < 600; n += 1) {
+                    const now = await one<number>(
+                      `SELECT count(*)::integer AS v FROM pg_stat_activity
+                        WHERE datname=current_database() AND wait_event_type='Lock'`,
+                    );
+                    if (now! >= count) return;
+                    await sleep(50);
+                  }
+                  assert.fail(`never ${String(count)} waiting`);
+                };
+                // The yes stops half way: the choice is signed, the robot has nothing yet.
+                const held = await f.pool.connect();
+                try {
+                  await held.query('BEGIN');
+                  await held.query(
+                    'LOCK TABLE platform.current_policy_memberships IN SHARE MODE',
+                  );
+                  const yes = applied(given);
+                  await waiting(1);
+                  const takes = press(TAKE_AWAY);
+                  await waiting(2);
+                  await held.query('COMMIT');
+                  await yes;
+                  assert.match((await takes).said, /Taking the role from/u);
+                } finally {
+                  held.release();
+                }
+                assert.equal(await holds(), '1');
+                assert.match(await sign(), /It stops at its next step/u);
+                assert.equal(await holds(), '0');
+                assert.deepEqual(await trip('Taken away'), refused);
               },
             );
 
