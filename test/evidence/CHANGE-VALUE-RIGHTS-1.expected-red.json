@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "CHANGE-VALUE-RIGHTS-1",
+  "entries": [
+    {
+      "name": "change-value-owner",
+      "claim": "Only an owner may end a stored calculation and restore entry on the field.",
+      "file": "db/migrations/0516_change_value_rights.sql",
+      "original": "OR EXISTS (SELECT FROM ended_calculations)",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a calculation ended without the owner seat"
+        }
+      ]
+    },
+    {
+      "name": "change-value-global",
+      "claim": "Permission in a single company cannot restore entry in every company.",
+      "file": "db/migrations/0516_change_value_rights.sql",
+      "original": "AND (need->3 IS DISTINCT FROM 'true'::jsonb OR h.company IS NULL)",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "shared names turned company rights into global writes"
+        }
+      ]
+    },
+    {
+      "name": "change-value-actions",
+      "claim": "Both create and update must have active operations.",
+      "file": "db/migrations/0516_change_value_rights.sql",
+      "original": "LEFT JOIN jsonb_array_elements(later->'operations') op",
+      "replacement": "JOIN jsonb_array_elements(later->'operations') op",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a missing update action was ignored"
+        }
+      ]
+    },
+    {
+      "name": "change-value-resource",
+      "claim": "An active permission must name the same record type as its operation.",
+      "file": "db/migrations/0516_change_value_rights.sql",
+      "original": " AND p.resource=ended.entity",
+      "replacement": " AND true",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a writer on the wrong resource counted"
+        }
+      ]
+    },
+    {
+      "name": "change-value-mixed",
+      "claim": "The writer check still applies when another right comes back with it.",
+      "file": "db/migrations/0516_change_value_rights.sql",
+      "original": "UNION SELECT jsonb_build_array(id,entity,false,true) FROM value_writers",
+      "replacement": "UNION SELECT jsonb_build_array(id,entity,false,true) FROM value_writers WHERE NOT EXISTS (SELECT FROM selected)",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a second change excused the missing global write"
+        }
+      ]
+    },
+    {
+      "name": "change-value-moved",
+      "claim": "The field must remain on the record type whose calculation ended.",
+      "file": "db/migrations/0516_change_value_rights.sql",
+      "original": "AND ended.previous_entity=ended.entity",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a field moved to another record type when its calculation ended"
+        }
+      ]
+    }
+  ]
+}

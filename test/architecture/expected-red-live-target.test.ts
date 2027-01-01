@@ -856,6 +856,13 @@ const PINNED_UNCLASSIFIED = [
   'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
   // CHANGE-ACT: a row of the live text of `staff_member_closed_part`, put in place by its migration.
   'change-act-asking-closed',
+  // 0516 changes the standing staff_live_needs and staff_live_holds in place.
+  'change-value-actions',
+  'change-value-global',
+  'change-value-mixed',
+  'change-value-moved',
+  'change-value-owner',
+  'change-value-resource',
   'changed-terms-told-to-nobody', // DO block (0509 changes staff_apply_decision in place; run red, nothing later restates it)
   'code-flow-signed-in-rows-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'company-set-up-grant', // GRANT EXECUTE of a function of 0502, granted once and never again
