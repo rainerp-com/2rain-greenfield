@@ -12,7 +12,7 @@ import {
   type World,
 } from './config-machine-make.js';
 
-type Of<K extends Part['part']> = Extract<Part, { part: K }>;
+export type Of<K extends Part['part']> = Extract<Part, { part: K }>;
 export const partsOf = <K extends Part['part']>(world: World, kind: K) =>
   world.parts.filter((one): one is Of<K> => one.part === kind);
 

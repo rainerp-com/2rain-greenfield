@@ -37,6 +37,7 @@ import {
   typeOf,
   type Does,
   type Map_,
+  type Of,
   type Pressed,
   type Stands,
 } from './config-machine-map.js';
