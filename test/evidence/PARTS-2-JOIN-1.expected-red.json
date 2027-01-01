@@ -3,6 +3,23 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-return-other-company",
+      "claim": "A return on either half of a move checks both companies even when the form asks for none.",
+      "file": "packages/postgres-provider/src/company-move-step.ts",
+      "original": "      affectedCompanies: [shown.from.id, shown.to.id],",
+      "replacement": "      affectedCompanies: [],",
+      "test": {
+        "files": ["test/postgres/part-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-together.test.ts",
+          "name": "a return must still be allowed by the other company",
+          "expected": "the return ignored the other company"
+        }
+      ]
+    },
+    {
       "name": "p2j-answer-by-link",
       "claim": "A customer’s yes by a link begins nothing of a part that the company has not got (stock, rights). The mutant never finds a part in the way.",
       "file": "db/migrations/0517_part_press_outside.sql",

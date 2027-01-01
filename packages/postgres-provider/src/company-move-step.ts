@@ -205,6 +205,7 @@ export function companyMoveEngines({
     const { digest, grant } = shown;
     return {
       kind: 'review',
+      affectedCompanies: [shown.from.id, shown.to.id],
       parts: partsOf(shown, typeOf(view, 'item')),
       agreed: { digest },
       locks: null,

@@ -382,6 +382,54 @@ test(
             assert.deepEqual(await under(RENTAL), { 'L-3': 5 });
             await whole('after it began again');
           });
+
+          await t.test(
+            'a return must still be allowed by the other company',
+            async () => {
+              // This version does not count a move back as finishing an open
+              // loan. The earlier version above did, and the same act completed.
+              const changed = await pool.query(
+                `INSERT INTO platform.part_things(tenant_id,environment_id,part,width,label,acts,finishes,reads,pages,stops,boxes,release_id)
+               SELECT tenant_id,environment_id,part,width,label,acts,array_remove(finishes,'takeMoveBack'),reads,pages,stops,boxes,release_id
+                 FROM platform.part_things
+                WHERE (tenant_id,environment_id,part)=($1,$2,$3)
+                ORDER BY change_no DESC LIMIT 1`,
+                [scope.t, scope.e, LENDING],
+              );
+              assert.equal(changed.rowCount, 1);
+              const sent = await pool.query<{ id: string }>(
+                `SELECT from_transaction_id AS id FROM platform.stock_company_moves
+                WHERE (tenant_id,environment_id,from_company_id,to_company_id)=($1,$2,$3,$4)
+                  AND from_transaction_id <> $5 AND undoes IS NULL`,
+                [scope.t, scope.e, SHOP, RENTAL, moved],
+              );
+              assert.equal(sent.rowCount, 1);
+              const half = pageOf(
+                'inventory_transaction',
+                sent.rows[0]!.id,
+                SHOP,
+              );
+              const prior = engineForm(
+                (await http.open(half, home)).html,
+                'review',
+              );
+              assert.ok(prior.stepKey);
+              await parts.row(RENTAL, 'ending');
+              const denied =
+                /Another company involved in this step .*Nothing was done/u;
+              const seen = await http.open(half, home);
+              assert.match(
+                plain(seen.html),
+                denied,
+                'the return ignored the other company',
+              );
+              assert.ok(!engineForm(seen.html, 'review').stepKey);
+              const late = await http.post(half, prior);
+              assert.match(plain(late.html), denied);
+              assert.deepEqual(await under(RENTAL), { 'L-3': 5 });
+              await whole('after the return was refused');
+            },
+          );
         } finally {
           await app.close();
         }

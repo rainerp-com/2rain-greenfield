@@ -416,6 +416,9 @@ export type StepLock =
 export interface StepReading {
   readonly kind: 'review';
   readonly parts: readonly StepPart[];
+  /** Companies the engine found in the records it reviewed, even where
+   * the form asks for none. All must admit the act through the write. */
+  readonly affectedCompanies?: readonly string[];
   /** The act answers with a file: the person says which kind with the yes. */
   readonly givesFile?: true;
   /** Everything the yes is given to, in canonical values. */
@@ -854,15 +857,16 @@ export type ActStands = (
   company: string | null,
 ) => Promise<boolean>;
 
-/** The companies an act is done in: that of the thing, and each one that an
- * answer names. All of them have to have its part. */
+/** The companies of the thing, the form and the records read by the engine. */
 const companiesOf = (
   kind: string,
   thing: Pick<StepThing, 'company'>,
   answers: StepAnswers,
+  affected: readonly string[] = [],
 ): readonly string[] => [
   ...new Set([
     ...(thing.company ? [thing.company] : []),
+    ...affected,
     ...(buttonEntry(kind)?.button.asks ?? []).flatMap(({ id, type }) =>
       type === 'company' && answers[id] ? [answers[id]] : [],
     ),
@@ -882,7 +886,7 @@ function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
   ) => {
     const seen = await reading;
     if (seen.kind !== 'review') return seen;
-    const companies = companiesOf(kind, thing, answers);
+    const companies = companiesOf(kind, thing, answers, seen.affectedCompanies);
     // A company that was chosen on the form: that it lacks a right would be a
     // wrong word for it, and the yes would be refused anyway.
     for (const company of companies)
@@ -894,8 +898,9 @@ function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
         return {
           kind: 'refused',
           reason: 'unavailable',
-          sentence:
-            'A company you chose does not have what this belongs to, or is ending it. Nothing was done. Choose another company, or ask the owner.',
+          sentence: companiesOf(kind, thing, answers).includes(company)
+            ? 'A company you chose does not have what this belongs to, or is ending it. Nothing was done. Choose another company, or ask the owner.'
+            : 'Another company involved in this step does not have what this belongs to, or is ending it. Nothing was done. Ask the owner.',
         } satisfies StepRefused;
     return {
       ...seen,
