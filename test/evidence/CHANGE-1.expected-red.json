@@ -50,8 +50,8 @@
       "name": "ch1-role-widens",
       "claim": "No role gets more by an ending (silent harm: a right comes back and nobody is told).",
       "file": "packages/customization/src/live-rights.ts",
-      "original": "    if (more) said.push(",
-      "replacement": "    if (more && !was) said.push(",
+      "original": "    if (more) {",
+      "replacement": "    if (more && !was) {",
       "test": {
         "files": ["test/unit/live-change.test.ts"]
       },
@@ -67,8 +67,8 @@
       "name": "ch1-approval-goes",
       "claim": "No approval goes or changes by an ending (silent harm: a step that nobody has to agree to any more).",
       "file": "packages/customization/src/live-rights.ts",
-      "original": "  if (approvalsChanged(before, after, { before, after: before }))\n",
-      "replacement": "  if (approvalsChanged(before, before, { before, after: before }))\n",
+      "original": "  if (approvalsChanged(before, after, { before, after: before })) {\n",
+      "replacement": "  if (approvalsChanged(before, before, { before, after: before })) {\n",
       "test": {
         "files": ["test/unit/live-change.test.ts"]
       },

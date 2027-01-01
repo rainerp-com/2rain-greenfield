@@ -182,6 +182,9 @@ export function compileCustomizationCandidate(input: {
    * sections (a draft's preview). The chain is then replayed from the base.
    */
   readonly changeSetPreview?: boolean;
+  /** Private service review only. The caller checks the author against the
+   * resulting design before recording, preparing and activating an ending. */
+  readonly reviewEndingOn?: string;
 }): CustomizationCandidateResult {
   const last = input.chain.at(-1);
   const stored = input.base === 'tip';
@@ -299,10 +302,11 @@ export function compileCustomizationCandidate(input: {
     input.acknowledgement,
     known,
   );
-  // CHANGE-1: until slice 5 nobody gets a right back by ending something, and
-  // no approval goes or changes by it, whatever kind it is about.
+  // A caller without an author check can never bring a right back.
   const opens =
-    !input.upgradeReplay && last?.kind === 'declareLiveChange'
+    !input.upgradeReplay &&
+    last?.kind === 'declareLiveChange' &&
+    input.reviewEndingOn !== input.parent.compiled.releaseRoot
       ? opensRights(
           parseNormalizedApplicationPackageJson(
             input.parent.normalizedDefinitionBytes,

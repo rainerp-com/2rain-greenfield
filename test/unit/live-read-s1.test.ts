@@ -15,9 +15,16 @@ import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
 } from '../../packages/customization/src/index.js';
-import { reproducesLiveChange } from '../../packages/customization/src/live-review.js';
+import {
+  endingMembers,
+  reproducesLiveChange,
+  returningRevisions,
+} from '../../packages/customization/src/live-review.js';
 import type { LiveChange } from '../../packages/customization/src/what-stands.js';
-import { opensRights } from '../../packages/customization/src/live-rights.js';
+import {
+  opensRights,
+  restoredRights,
+} from '../../packages/customization/src/live-rights.js';
 import { holdsOnLive } from '../../packages/customization/src/live-change.js';
 import { DESIGN, same } from '../helpers/live-chance.js';
 import { company, type LiveCompany } from '../helpers/live-company.js';
@@ -183,4 +190,293 @@ test('review works out the ending again, including what does not change the rele
     await reproducesLiveChange(stored, parent, async () => null),
     false,
   );
+});
+
+test('restored rights come from what people can do after the ending', () => {
+  const read = id('permission', 'zorble_read');
+  const change = id('permission', 'zorble_change');
+  const edit = id('operation', 'zorble_edit');
+  const desk = {
+    roleKey: 'desk',
+    label: 'Desk',
+    applicationPermissions: [read],
+  };
+  const small = {
+    queries: [],
+    entities: [{ entityId: ZORBLE }],
+    staffRoles: [desk],
+    permissions: [
+      { permissionId: read, action: 'read', resource: { targetId: ZORBLE } },
+      { permissionId: change, action: 'write', resource: { targetId: ZORBLE } },
+    ],
+    operations: [{ operationId: edit, permission: { targetId: change } }],
+  };
+  const compare = (before: Json, after: Json) =>
+    restoredRights(
+      { ...small, ...before } as never,
+      { ...small, ...after } as never,
+    );
+  const wider = { ...desk, applicationPermissions: [read, change] };
+  const role = compare({}, { staffRoles: [wider] });
+  assert.ok(role && !role.owner && !role.problem);
+  assert.deepEqual(
+    role.grants,
+    [
+      { permission: read, resource: ZORBLE },
+      { permission: change, resource: ZORBLE },
+    ],
+    'the whole returning role must be held',
+  );
+  assert.equal(compare({ staffRoles: [wider] }, {}), null);
+  const shared = compare({}, { staffRoles: [{ ...wider, sharedNames: true }] });
+  assert.ok(shared?.owner && shared.grants.every((grant) => grant.shared));
+  const all = compare(
+    {},
+    { staffRoles: [{ ...desk, applicationPermissions: 'all' }] },
+  );
+  assert.ok(all?.owner && all.grants.length === 2);
+  const allRole = { ...desk, applicationPermissions: 'all' };
+  const booking = { ...small.operations[0], booking: { overbook: true } };
+  const limited = { operations: [booking] };
+  const general = compare(limited, { ...limited, staffRoles: [allRole] });
+  assert.deepEqual(
+    general?.grants,
+    [{ permission: read, resource: ZORBLE }],
+    'all gave the permission to overbook',
+  );
+  const generalAgain = compare(limited, {});
+  assert.deepEqual(
+    generalAgain?.grants,
+    [{ permission: change, resource: ZORBLE }],
+    'removing the last Overbook restriction was overlooked',
+  );
+  const special = compare(
+    { ...limited, staffRoles: [allRole] },
+    { ...limited, staffRoles: [wider] },
+  );
+  assert.ok(
+    special?.grants.some((grant) => grant.permission === change),
+    'an explicit permission hidden from all was overlooked',
+  );
+  assert.ok(
+    compare(
+      {},
+      {
+        staffRoles: [wider],
+        permissions: [
+          small.permissions[0],
+          { ...small.permissions[1], resource: {} },
+        ],
+      },
+    )?.problem,
+    'a role returned without its permission resource',
+  );
+  const other = entity('another');
+  const moved = compare(
+    {},
+    {
+      permissions: [
+        small.permissions[0],
+        { ...small.permissions[1], resource: { targetId: other } },
+      ],
+    },
+  );
+  assert.deepEqual(
+    moved?.grants,
+    [{ permission: change, resource: other }],
+    'a permission switched record types without a check',
+  );
+  const byName = compare(
+    {
+      permissions: [
+        { ...small.permissions[0], byNameOnly: true },
+        small.permissions[1],
+      ],
+    },
+    {},
+  );
+  assert.deepEqual(byName?.grants, [{ permission: read, resource: ZORBLE }]);
+  const open = compare(
+    { operationRoleNarrowings: [{ roleKey: 'desk', operationId: edit }] },
+    {},
+  );
+  assert.deepEqual(
+    open?.grants,
+    [{ permission: change, resource: ZORBLE }],
+    'the ending lost the action permission',
+  );
+  assert.equal(
+    compare(
+      { operationRoleNarrowings: [{ roleKey: 'desk', operationId: edit }] },
+      { operations: [] },
+    ),
+    null,
+  );
+  const gate = compare(
+    { operations: [{ operationId: edit, permission: { targetId: read } }] },
+    {},
+  );
+  assert.deepEqual(gate?.grants, [{ permission: change, resource: ZORBLE }]);
+  for (const scope of [
+    { ownTreeId: 'tree' },
+    { ownRelationId: 'who' },
+    { hiddenFieldIds: ['name'] },
+  ]) {
+    const old = { roleKey: 'desk', entityId: ZORBLE, ...scope };
+    const more = compare({ roleReads: [old] }, {});
+    assert.ok(more?.owner, 'restoring a wider view needs the owner');
+    assert.deepEqual(more.grants, [{ permission: read, resource: ZORBLE }]);
+    assert.ok(compare({ roleReads: [old] }, { permissions: [] })?.problem);
+  }
+  const shown = compare(
+    {},
+    {
+      roleReads: [
+        { roleKey: 'desk', entityId: ZORBLE, shownFieldIds: ['price'] },
+      ],
+    },
+  );
+  assert.deepEqual(shown?.grants, [{ permission: read, resource: ZORBLE }]);
+  const outside = compare({}, { documentEmails: [{ entityId: ZORBLE }] });
+  assert.equal(outside?.owner, true);
+  const granted = compare(
+    {},
+    { staffRoles: [{ ...desk, choices: ['closeMonth'] }] },
+  );
+  assert.ok(
+    granted?.grants.some((one) => one.resource !== ZORBLE),
+    'the tick lost its exact resource',
+  );
+  const withoutTick = compare(
+    { staffRoles: [{ ...desk, choices: ['closeMonth'] }] },
+    {},
+  );
+  assert.ok(!withoutTick?.grants.some((one) => one.resource !== ZORBLE));
+});
+
+test('a returning button is checked from the resulting design', () => {
+  const surface = id('surface', 'zorble');
+  const operationId = id('operation', 'edit');
+  const earlier = {
+    schemaVersion: 'v6',
+    surface,
+    slot: id('slot', 'edit'),
+    actionId: 'northstar.app:action.custom_try',
+    revisionId: 'c8a0bad5-a1fa-407f-b149-220a29ce8c73',
+    predecessor: null,
+    status: 'active',
+    label: { schemaVersion: 'v6', text: 'Edit' },
+    target: {
+      schemaVersion: 'v6',
+      kind: 'update',
+      operationId,
+      contractVersion: 'a'.repeat(64),
+    },
+    inputs: [],
+  };
+  const now = {
+    ...earlier,
+    revisionId: '8f7bd348-6314-4d41-b278-bda75488ff70',
+    predecessor: earlier.revisionId,
+    target: { ...earlier.target, operationId: id('operation', 'another') },
+  };
+  const withButton = (one: Json) =>
+    ({ surfaces: [{ surfaceId: surface, popupActions: [one] }] }) as never;
+  const current = withButton(now);
+  const retired = {
+    surfaces: [
+      { surfaceId: surface, lifecycle: 'retired', popupActions: [now] },
+    ],
+  } as never;
+  assert.deepEqual(returningRevisions(current, retired), []);
+  assert.deepEqual(
+    returningRevisions(retired, current),
+    [{ kind: 'addPopupActionRevision', ...now }],
+    'a button came back with its surface',
+  );
+  assert.deepEqual(
+    returningRevisions(current, withButton(earlier)),
+    [{ kind: 'addPopupActionRevision', ...earlier }],
+    'the binding that comes back was missed',
+  );
+  assert.deepEqual(returningRevisions(current, current), []);
+  assert.deepEqual(
+    returningRevisions(current, withButton({ ...now, status: 'retired' })),
+    [],
+  );
+  assert.equal(
+    returningRevisions(current, withButton({ ...earlier, target: {} })),
+    null,
+    'a malformed earlier binding was ignored',
+  );
+});
+
+test('ending a later choice checks the earlier form that comes back', () => {
+  const first = 'c8a0bad5-a1fa-407f-b149-220a29ce8c73';
+  const later = '8f7bd348-6314-4d41-b278-bda75488ff70';
+  const other = '86257eca-493e-4260-b00d-27af55195f4c';
+  const role = {
+    roleKey: 'desk',
+    label: 'Desk',
+    applicationPermissions: [id('permission', 'read')],
+  };
+  const narrow = { kind: 'saveStaffRole', role };
+  const tick = { ...narrow, role: { ...role, choices: ['closeMonth'] } };
+  const unrelated = { ...tick, role: { ...tick.role, roleKey: 'other' } };
+  const old = {
+    kind: 'declareRoleReads',
+    roleKey: role.roleKey,
+    entity: ZORBLE,
+    hiddenFields: [],
+  };
+  const own = { ...old, ownUnder: id('tree', 'branches') };
+  const before = { kind: 'requireApproval', entity: ZORBLE, action: 'Move' };
+  const steps = { ...before, inOrder: [{ roleKey: 'desk' }] };
+  for (const [earlier, edit] of [
+    [tick, narrow],
+    [own, old],
+    [steps, before],
+  ] as const) {
+    const result = endingMembers(
+      [earlier, edit, unrelated] as never,
+      [first, later, other],
+      [],
+      { kind: 'declareLiveChange', of: later },
+    );
+    assert.deepEqual(
+      result.applied,
+      [earlier],
+      'a prior choice came back without being checked',
+    );
+    assert.deepEqual(result.examined, [edit, earlier]);
+    assert.deepEqual(
+      endingMembers([earlier, edit] as never, [first, later], [], {
+        kind: 'declareLiveChange',
+        of: first,
+      }).applied,
+      [],
+      'an earlier edit still covered by a later edit came back',
+    );
+  }
+});
+
+test('ending a removal checks the file import and its actual per-row action', () => {
+  const operationId = id('operation', 'record');
+  const page = { entityId: ZORBLE, id: id('page', 'rows') };
+  const prior = { fileImports: [page] } as never;
+  const later = { fileImports: [{ ...page, step: { operationId } }] } as never;
+  assert.deepEqual(
+    returningRevisions(prior, later),
+    [
+      {
+        kind: 'declareFileImport',
+        entity: ZORBLE,
+        take: true,
+        step: operationId,
+      },
+    ],
+    'an earlier import action bypassed the draft check',
+  );
+  assert.deepEqual(returningRevisions(later, later), []);
+  assert.deepEqual(returningRevisions(later, {} as never), []);
 });
