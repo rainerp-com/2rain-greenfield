@@ -1995,9 +1995,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return row;
   }
 
-  /** All payment paths take the same locks in record order, with the type
-   * breaking ties. Keep the source apart from the targets: an ID is unique
-   * only within its own company and type. */
+  /** All payment paths lock in record order. On a tie the debit target
+   * comes before the credit source, as in #lockCreditedInvoice. An ID is
+   * unique only within its own company and type. */
   async #lockApplicationEnds(
     client: PoolClient,
     request: Execution,
@@ -2015,9 +2015,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       ...target.ids.map((id) => ({ item: target.item, id, isSource: false })),
     ].sort((a, b) => {
       if (a.id !== b.id) return a.id < b.id ? -1 : 1;
-      const left = a.item.binding.entityId;
-      const right = b.item.binding.entityId;
-      return left < right ? -1 : left > right ? 1 : 0;
+      return Number(a.isSource) - Number(b.isSource);
     });
     const touched: LockedEnd[] = [];
     const targetEnds = new Map<string, LockedEnd>();
