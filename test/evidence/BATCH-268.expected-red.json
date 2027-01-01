@@ -373,7 +373,7 @@
       "name": "batch-268-drafted-credit-asked-again",
       "claim": "A credit that a person drafted and nobody issued is named and taken off what is asked for (silent harm: a second person gives it once more).",
       "file": "packages/postgres-provider/src/billing-corrected.ts",
-      "original": "      .filter((one) => !button.has(one.creditLineId))\n",
+      "original": "      .filter((one) => !button.has(one))\n",
       "replacement": "      .filter(() => false)\n",
       "test": {
         "files": ["test/postgres/batch-268-corrected.test.ts"]

@@ -26,6 +26,11 @@ import {
 import { answering } from '../helpers/credit-frees-world.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { day, workshop } from '../helpers/proof2-make-world.js';
+import {
+  marginCredit,
+  marginTwins,
+  type MarginPaper,
+} from '../helpers/margin-papers.js';
 import { N, entity, field, relation } from '../helpers/proof-names.js';
 import { recordTables } from '../helpers/sections-tables.js';
 import { link, set, STEPS, type Step } from '../helpers/three-in-one-setup.js';
@@ -174,6 +179,7 @@ test(
           },
         );
 
+        let first: MarginPaper | undefined;
         for (const [what, press, invoice, credit] of [
           [
             'not posted to the job',
@@ -256,11 +262,21 @@ test(
                   'the invoice is not posted to the job',
                 );
               await reads(whole);
-              if (!credit) return;
+              if (!credit) {
+                assert.ok(first);
+                await marginTwins(w, first, {
+                  type: invoice,
+                  id: documentId,
+                  line: line!,
+                  job: job.id,
+                });
+                return;
+              }
               const part = await credited('100');
               await reads(whole);
               await w.posted(`${credit}_action_issue`, part);
               await reads('500.00 127.00 85.50 212.50 287.50');
+              await marginCredit(w, job.id, documentId, part);
               assert.equal(
                 await w.tried(
                   `${credit}_action_void`,
@@ -293,6 +309,12 @@ test(
               await w.edit(invoice, again.documentId, { document_date: day() });
               await w.posted(`${invoice}_action_issue`, again.documentId);
               await reads(whole);
+              first = {
+                type: invoice,
+                id: again.documentId,
+                job: job.id,
+                line: (await w.linesOf(invoice, again.documentId))[0]!,
+              };
             },
           );
       },

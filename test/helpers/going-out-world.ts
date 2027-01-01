@@ -62,8 +62,8 @@ export function goingOver(w: MoneyWorld) {
     };
   };
   /** So much of a payment used on a bill; `back` takes it off again. */
-  const pay = async (bill: string, amount: string) => {
-    const payment = await w.receive(amount);
+  const pay = async (bill: string, amount: string, paymentId?: string) => {
+    const payment = await w.receive(amount, undefined, paymentId);
     const use = async () => {
       const applicationId = randomUUID();
       await w.press(
@@ -77,6 +77,9 @@ export function goingOver(w: MoneyWorld) {
     let used = await use();
     return {
       payment,
+      get applicationId() {
+        return used;
+      },
       back: async () =>
         w.press(
           `${USES}_archive`,
