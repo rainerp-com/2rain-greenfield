@@ -64,9 +64,21 @@ test(
   'a yes that was signed under 0498 alone acts on after the update, and tells its figure to who may read it',
   { timeout: 600_000 },
   async () => {
+    // The application of today needs every step but these three, which are what a yes
+    // takes here. So the others come first in their own order, and these three after them.
     const older = mkdtempSync(join(tmpdir(), 'standing-yes-'));
-    for (const file of readdirSync(ALL).filter((name) => name < '0512'))
-      cpSync(join(ALL, file), join(older, file));
+    const after = mkdtempSync(join(tmpdir(), 'standing-yes-after-'));
+    const files = readdirSync(ALL).sort();
+    const late = files.filter((name) =>
+      /^\d{4}_standing_(?:yes_stock|wishes|yes_books)\.sql$/u.test(name),
+    );
+    assert.equal(late.length, 3);
+    const early = files.filter((name) => !late.includes(name));
+    [...early, ...late].forEach((file, at) => {
+      const to = `${String(at + 1).padStart(4, '0')}${file.slice(4)}`;
+      cpSync(join(ALL, file), join(after, to));
+      if (at < early.length) cpSync(join(ALL, file), join(older, to));
+    });
     try {
       await withEphemeralPostgres(
         'standing-yes-update',
@@ -85,7 +97,7 @@ test(
                   'SELECT name FROM north_star_internal.schema_migrations ORDER BY ordinal DESC LIMIT 1',
                 )
               ).rows[0]!.name;
-            assert.match(await newest(), /^0511/u);
+            assert.doesNotMatch(await newest(), /standing_/u);
             // The application of today asks who answers with the operations beside it; that
             // one answer 0512 brings, and it drops whatever stood there before.
             const identity =
@@ -130,11 +142,11 @@ test(
                 [gone],
               );
               await client.query('COMMIT');
-              await runMigrations(client, await loadMigrations(ALL));
+              await runMigrations(client, await loadMigrations(after));
             } finally {
               client.release();
             }
-            assert.doesNotMatch(await newest(), /^0511/u);
+            assert.match(await newest(), /standing_yes_books/u);
 
             const { rows } = await pool.query<{
               id: string;
@@ -208,7 +220,8 @@ test(
         LINEAGE_INSTALL_VOLUME,
       );
     } finally {
-      rmSync(older, { recursive: true, force: true });
+      for (const made of [older, after])
+        rmSync(made, { recursive: true, force: true });
     }
   },
 );

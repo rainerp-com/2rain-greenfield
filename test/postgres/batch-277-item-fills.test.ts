@@ -356,7 +356,8 @@ test(
       const { rowCount } = await w.admin.query(
         `INSERT INTO north_star_module."${of.physicalTableName}" (tenant_id, environment_id, record_id, "${party_}", "${list_}")
          SELECT tenant_id, environment_id, gen_random_uuid(), $1, $2::uuid
-           FROM north_star_module."${of.physicalTableName}" LIMIT 1`,
+           FROM north_star_module."${of.physicalTableName}"
+          WHERE environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL) LIMIT 1`,
         [customer, listId],
       );
       assert.equal(rowCount, 1);
