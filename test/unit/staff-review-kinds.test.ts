@@ -28,6 +28,8 @@ import {
   STAFF_KINDS_OPENABLE,
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
+  staffEndingMemberAdmitted,
+  staffReturningPartsAdmitted,
   holdsClosedPart,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import {
@@ -582,6 +584,145 @@ test('with nothing opened a review admits exactly the kinds it admitted before',
     'saveStaffRole',
   ]);
   assert.deepEqual(admitted('reviewedCode'), []);
+});
+
+test('an ending checks the channel and closed parts of each earlier change', () => {
+  const admits = (kind: string, channel = 'visualBuilder', more = {}) =>
+    staffEndingMemberAdmitted(
+      channel,
+      { kind, ...more } as Parameters<typeof staffEndingMemberAdmitted>[1],
+      openedKinds(['saveListView']),
+    );
+  assert.ok(admits('saveStaffRole'));
+  const role = { choices: ['closeMonth'] };
+  assert.equal(admits('saveStaffRole', 'visualBuilder', { role }), false);
+  assert.ok(
+    staffEndingMemberAdmitted(
+      'visualBuilder',
+      { kind: 'saveStaffRole', role } as never,
+      openedKinds(['roleChoices', 'roleMonthClose']),
+    ),
+  );
+  assert.ok(admits('requireApproval', 'conversationalAi'));
+  assert.ok(admits('addField'));
+  assert.equal(admits('addField', 'conversationalAi'), false);
+  assert.equal(admits('saveStaffRole', 'reviewedCode'), false);
+  assert.equal(admits('declareLiveChange'), false);
+  assert.ok(admits('saveListView'));
+  assert.equal(
+    admits('saveListView', 'visualBuilder', { fileLayout: {} }),
+    false,
+    'the earlier change carried a closed part',
+  );
+});
+
+test('a restored option still needs its own opening on the resulting design', () => {
+  const check = (prior: object, next: object, ...open: string[]) =>
+    staffReturningPartsAdmitted(
+      'visualBuilder',
+      prior as never,
+      next as never,
+      openedKinds(open),
+    );
+  const ticks = { staffRoles: [{ roleKey: 'desk', choices: ['closeMonth'] }] };
+  assert.equal(
+    check({}, ticks, 'roleChoices'),
+    false,
+    'month close came back without its own review',
+  );
+  assert.ok(check({}, ticks, 'roleChoices', 'roleMonthClose'));
+  assert.ok(check(ticks, ticks));
+  assert.ok(check(ticks, {}));
+  const template = (activeRevisionId: string | null) => ({
+    documentTemplatePointers: [{ templateId: 'a', activeRevisionId }],
+    documentTemplateRevisions: [
+      { templateId: 'a', revisionId: 'plain', layout: [] },
+      {
+        templateId: 'a',
+        revisionId: 'linked',
+        layout: [{ kind: 'linkedTable' }],
+      },
+    ],
+  });
+  const admitTemplate = (revision: string) =>
+    check(template(null), template(revision), 'addDocumentTemplateRevision');
+  assert.ok(admitTemplate('plain'));
+  assert.equal(
+    admitTemplate('linked'),
+    false,
+    'a linked table came back through a retired template',
+  );
+  assert.equal(admitTemplate('missing'), false);
+  for (const [kind, design] of [
+    [
+      'declareFileImport',
+      { fileImports: [{ step: { operationId: 'import' } }] },
+    ],
+    ['declareRoleReads', { roleReads: [{ ownTreeId: 'people' }] }],
+    [
+      'addWorkPlan',
+      {
+        surfaces: [
+          {
+            surfaceId: 'one',
+            calendarResourceRows: {
+              body: {
+                sources: [{ kind: 'plannedWork', afterRows: 'earlier' }],
+              },
+            },
+          },
+        ],
+      },
+    ],
+    [
+      'requireApproval',
+      {
+        stateMachines: [
+          { transitions: [{ transitionId: 't', approval: { inOrder: [{}] } }] },
+        ],
+      },
+    ],
+    [
+      'requireApproval',
+      {
+        operations: [
+          { operationId: 'o', changeApproval: { whileIn: ['new'] } },
+        ],
+      },
+    ],
+    [
+      'addReportRevision',
+      { surfaces: [{ report: { body: { kind: 'chart' } } }] },
+    ],
+    [
+      'addMeasureRevision',
+      { surfaces: [{ measure: { body: { raised: true } } }] },
+    ],
+    ['declareRowRule', { rowRules: [{ ruleId: 'one', alone: true }] }],
+    ['declareMatching', { amountMatching: [{ itself: true }] }],
+    ['declareRecordCodes', { recordCodes: [{ camera: true }] }],
+    [
+      'declareStartingValue',
+      { resolvedValues: [{ remembers: { guess: true } }] },
+    ],
+    [
+      'declareNumbering',
+      { fields: [{ fieldId: 'n', numbering: { onMoves: ['send'] } }] },
+    ],
+    ['declareFollower', { recordFollowers: [{ date: { stopOf: 'end' } }] }],
+    [
+      'declareFirstPage',
+      { ownPages: [{ pageId: 'p', parts: [{ kind: 'try' }] }] },
+    ],
+  ] as const) {
+    assert.equal(
+      check({}, design, kind),
+      false,
+      kind + ' regained a closed option',
+    );
+    assert.ok(check(design, design), kind + ' itself did not change');
+    assert.ok(check(design, {}), kind + ' went away');
+  }
 });
 
 test('an opened kind is admitted, a closed member closes the whole set, and a closed kind stays closed', () => {

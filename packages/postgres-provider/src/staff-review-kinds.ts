@@ -1,6 +1,10 @@
 import '../../canonical-model/src/books-acts.js';
 import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
 import { enginePart } from '../../canonical-model/src/engine-parts.js';
+import {
+  canonicalize,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
 import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import type {
   CustomizationPatch,
@@ -1179,6 +1183,122 @@ export function everyKindOpened(
   );
 }
 
+/** CHANGE-RIGHTS-1: check each effective form on the original channel.
+ * A role, an approval and some fields can be reviewed without a separate
+ * opening. Even then a closed part stays closed. This grants no admission
+ * to the outer ending or to a set. */
+export function staffEndingMemberAdmitted(
+  channel: string,
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (partWaits(member, opened) || holdsClosedPart(member)) return false;
+  const record = { channel, kind: member.kind };
+  return (
+    staffReviewAdmits(record, opened) &&
+    (staffReviewAdmits(record, openedKinds(null)) ||
+      everyKindOpened(member, opened))
+  );
+}
+
+/** A version can be uncovered in place, even by ending a removal whose
+ * payload holds no options. Inspect the effective designs too. These forms
+ * are only for the read-only kind and part predicates, never for execution.
+ * Keep the projections paired with staff_live_returns. */
+export function staffReturningPartsAdmitted(
+  channel: string,
+  prior: VersionedNormalizedApplicationPackage,
+  later: VersionedNormalizedApplicationPackage,
+  opened: OpenedKinds,
+): boolean {
+  type Row = Record<string, unknown>;
+  const list = (one: Row, field: string) => (one[field] ?? []) as Row[];
+  const live = (one: Row) => one.lifecycle !== 'retired';
+  const forms = (definition: VersionedNormalizedApplicationPackage) => {
+    const design = definition as unknown as Row;
+    const parts = new Map<string, SingleCustomizationPatch>();
+    const put = (kind: SingleCustomizationPatch['kind'], value: Row) => {
+      const form = { ...value, kind } as SingleCustomizationPatch;
+      parts.set(canonicalize(form), form);
+    };
+    for (const role of list(design, 'staffRoles'))
+      if ('choices' in role) put('saveStaffRole', { role });
+    for (const row of list(design, 'roleReads'))
+      if ('ownTreeId' in row)
+        put('declareRoleReads', { ...row, ownUnder: row.ownTreeId });
+    for (const machine of list(design, 'stateMachines').filter(live))
+      for (const move of list(machine, 'transitions'))
+        if (move.approval)
+          put('requireApproval', {
+            ...(move.approval as Row),
+            transition: move.transitionId,
+          });
+    for (const op of list(design, 'operations').filter(live))
+      if (op.changeApproval)
+        put('requireApproval', {
+          operation: op.operationId,
+          changes: op.changeApproval,
+        });
+    for (const surface of list(design, 'surfaces').filter(live)) {
+      if (surface.report) put('addReportRevision', surface.report as Row);
+      if (surface.measure) put('addMeasureRevision', surface.measure as Row);
+      const calendar = surface.calendarResourceRows as Row | undefined;
+      const body = calendar?.body as Row | undefined;
+      if (body)
+        for (const source of list(body, 'sources'))
+          if (source.kind === 'plannedWork')
+            put('addWorkPlan', { surface: surface.surfaceId, source });
+    }
+    const templates = new Map(
+      list(design, 'documentTemplateRevisions').map((row) => [
+        JSON.stringify([row.templateId, row.revisionId]),
+        row,
+      ]),
+    );
+    for (const pointer of list(design, 'documentTemplatePointers')) {
+      if (pointer.activeRevisionId == null) continue;
+      const active = templates.get(
+        JSON.stringify([pointer.templateId, pointer.activeRevisionId]),
+      );
+      if (!active) return null;
+      put('addDocumentTemplateRevision', active);
+    }
+    for (const row of list(design, 'fileImports'))
+      if ('step' in row) put('declareFileImport', row);
+    for (const row of list(design, 'amountMatching'))
+      if ('itself' in row)
+        put('declareMatching', { ...row, byItself: row.itself });
+    for (const row of list(design, 'rowRules'))
+      if ('alone' in row) put('declareRowRule', row);
+    for (const row of list(design, 'resolvedValues'))
+      if ((row.remembers as Row | undefined)?.guess !== undefined)
+        put('declareStartingValue', row);
+    for (const row of list(design, 'recordCodes'))
+      if ('camera' in row) put('declareRecordCodes', row);
+    for (const field of list(design, 'fields').filter(live))
+      if ((field.numbering as Row | undefined)?.onMoves !== undefined)
+        put('declareNumbering', {
+          fieldId: field.fieldId,
+          numbering: field.numbering,
+        });
+    for (const row of list(design, 'recordFollowers'))
+      if ((row.date as Row | undefined)?.stopOf !== undefined)
+        put('declareFollower', row);
+    for (const page of list(design, 'ownPages'))
+      for (const part of list(page, 'parts'))
+        if (part.kind === 'try')
+          put('declareFirstPage', { page: page.pageId, asks: part });
+    return parts;
+  };
+  const before = forms(prior);
+  const after = forms(later);
+  if (!before || !after) return false;
+  for (const [key, member] of after)
+    if (!before.has(key) && !staffEndingMemberAdmitted(channel, member, opened))
+      return false;
+  return true;
+}
+
 /** A named list, never "any change that happens to need no storage". */
 export const reviewableWithoutStorage = (
   change: CustomizationPatch,
@@ -1195,7 +1315,9 @@ export const reviewableWithoutStorage = (
  * asks the same in the database.
  */
 export function mayLoosenApproval(
-  change: CustomizationPatch,
+  change:
+    | CustomizationPatch
+    | { kind: 'changeSet'; patches: readonly SingleCustomizationPatch[] },
   live: {
     readonly entities: readonly { readonly entityId: string }[];
     readonly stateMachines?: readonly {

@@ -114,5 +114,5 @@
   "declareReadyBefore": "due link list past past=yes remove remove=yes step until view who",
   "declarePlacePlan": "back books ends ends=lastStop ends=start entity from keep leaves leftOut minutes place remove remove=yes speed start trip tripCosts turn unevenCosts until urgent waitCosts within within=begin within=finish",
   "declareLoadLimits": "amount aside brings carrier collects counts each each=piece each=together entity limit most over passing passing=refuse passing=warn reach reach=anywhere reach=end reloads remove remove=yes say say=carrier say=does say=limit ungiven ungiven=refuse ungiven=say when",
-  "declareLiveChange": "at change change(unknown) change{} difference instead instead(unknown) instead{} leaves member now now(unknown) of old old=newOnly old=whenEdited one packed place was"
+  "declareLiveChange": "at change change(unknown) change{} difference does does=back does=before does=ends does=other instead instead(unknown) instead{} leaves member names now now(unknown) of old old=every old=newOnly old=whenEdited one packed place was with"
 }

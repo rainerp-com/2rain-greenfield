@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "packet": "CHANGE-RIGHTS-1",
+  "entries": [
+    {
+      "name": "change-rights-stored-replay",
+      "claim": "Review replays an ending from the request. A changed description is refused even when the compiled release has the same bytes (permissions).",
+      "file": "packages/customization/src/live-review.ts",
+      "original": "made !== null && canonicalize(made) === canonicalize(stored)",
+      "replacement": "made !== null && canonicalize(made) === canonicalize(made)",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "review works out the ending again, including what does not change the release",
+          "expected": "review trusted an unverified description"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-exact-tick",
+      "claim": "A returning tick needs its exact permission and resource (permissions).",
+      "file": "packages/customization/src/live-rights.ts",
+      "original": "for (const [id, resource] of ticks) requireGrant(id, resource ?? null);",
+      "replacement": "for (const [id, resource] of ticks.slice(1)) requireGrant(id, resource ?? null);",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "restored rights come from what people can do after the ending",
+          "expected": "the tick lost its exact resource"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-special-grant",
+      "claim": "A named permission can widen an earlier role with all ordinary permissions (permissions).",
+      "file": "packages/customization/src/live-rights.ts",
+      "original": "? !priorOrdinary.has(id)",
+      "replacement": "? false",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "restored rights come from what people can do after the ending",
+          "expected": "an explicit permission hidden from all was overlooked"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-read-mask",
+      "claim": "Restoring a hidden field still needs the owner and read permission (permissions).",
+      "file": "packages/customization/src/live-rights.ts",
+      "original": "((one.hiddenFieldIds ?? []) as string[]).some((id) => !hidden.has(id))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "restored rights come from what people can do after the ending",
+          "expected": "restoring a wider view needs the owner"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-binding",
+      "claim": "Review checks a button that reappears even when its prior revision stayed in the chain (permissions).",
+      "file": "packages/customization/src/live-review.ts",
+      "original": "if (one.status !== 'retired')",
+      "replacement": "if (one.status === 'retired')",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "a returning button is checked from the resulting design",
+          "expected": "the binding that comes back was missed"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-resource",
+      "claim": "A grant for another record type cannot supply a returning role (permissions).",
+      "file": "packages/postgres-provider/src/live-change-rights.ts",
+      "original": "AND h.resource_id=n.resource",
+      "replacement": "AND TRUE",
+      "test": {
+        "files": ["test/postgres/live-change-delegation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-delegation.test.ts",
+          "name": "a returning role is checked for the author at draft, approval and activation",
+          "expected": "a grant for a different record type restored the role"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-one-company",
+      "claim": "A returning role cannot be borrowed across companies (isolation).",
+      "file": "packages/postgres-provider/src/live-change-rights.ts",
+      "original": "AND (h.company IS NULL OR h.company=scope.company)",
+      "replacement": "AND TRUE",
+      "test": {
+        "files": ["test/postgres/live-change-delegation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-delegation.test.ts",
+          "name": "a returning role is checked for the author at draft, approval and activation",
+          "expected": "different companies lent each other a grant"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-approval",
+      "claim": "The person who asked must still hold the permission at review (permissions).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "if (change?.kind === 'declareLiveChange')\n      await this.#assertEndingAuthor(",
+      "replacement": "if (change?.kind === 'declareLiveChange' && !this.options.reviewLiveRights)\n      await this.#assertEndingAuthor(",
+      "test": {
+        "files": ["test/postgres/live-change-delegation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-delegation.test.ts",
+          "name": "a returning role is checked for the author at draft, approval and activation",
+          "expected": "approval kept a stale author grant"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-activation",
+      "claim": "The last check must still refuse if the permission was lost after approval (permissions).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "if ('kind' in record && record.kind === 'declareLiveChange')\n        await this.#assertEndingAuthor(",
+      "replacement": "if ('kind' in record && record.kind === 'declareLiveChange' && !this.options.reviewLiveRights)\n        await this.#assertEndingAuthor(",
+      "test": {
+        "files": ["test/postgres/live-change-delegation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-delegation.test.ts",
+          "name": "a returning role is checked for the author at draft, approval and activation",
+          "expected": "activation kept a stale author grant"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-earlier-choice",
+      "claim": "A closed choice restored by ending a later edit must pass its own checks (permissions).",
+      "file": "packages/customization/src/live-review.ts",
+      "original": "for (const [identity, form] of currentChoices(after))",
+      "replacement": "for (const [identity, form] of currentChoices(before))",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "ending a later choice checks the earlier form that comes back",
+          "expected": "a prior choice came back without being checked"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-template",
+      "claim": "The active template on the resulting design cannot bring back a closed field. (permissions)",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "put('addDocumentTemplateRevision', active);",
+      "replacement": "if (!active) put('addDocumentTemplateRevision', active);",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "a restored option still needs its own opening on the resulting design",
+          "expected": "a linked table came back through a retired template"
+        }
+      ]
+    },
+    {
+      "name": "change-rights-import-step",
+      "claim": "A restored file import exposes its per-row action to review. (permissions)",
+      "file": "packages/customization/src/live-review.ts",
+      "original": "...(page.step && { step: page.step.operationId })",
+      "replacement": "...{}",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "ending a removal checks the file import and its actual per-row action",
+          "expected": "an earlier import action bypassed the draft check"
+        }
+      ]
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import {
   liveChangeEffects,
   liveChangeWords,
 } from '../../customization/src/live-change-words.js';
+import { restoredRights } from '../../customization/src/live-rights.js';
 import { relationLabels } from '../../customization/src/relation-labels.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { lacksSql } from './musts-asked.js';
@@ -37,7 +38,9 @@ export function liveWords(
         one.normalizedDefinitionBytes,
       ) as unknown as Row,
   ) as [Row, Row];
-  return liveChangeWords(patch, was, next);
+  const rights = restoredRights(was as never, next as never);
+  const words = liveChangeWords(patch, was, next);
+  return rights ? [...words, rights.sentence] : words;
 }
 
 /** What is a must in `next` and was none in `live`, where it stood before. */

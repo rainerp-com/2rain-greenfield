@@ -72,6 +72,9 @@ export interface SandboxRequest {
   readonly questions?: true;
   /** PUBLISH-SET-1: build the last step's change-set member sections. */
   readonly changeSetPreview?: boolean;
+  /** Private service review only. The caller checks the author against the
+   * resulting design before recording, preparing and activating an ending. */
+  readonly reviewEndingOn?: string;
 }
 
 /** CHANGE-1: nothing is compiled; what an ending, or another form of an earlier

@@ -65,6 +65,10 @@ export function compileChain(
       ...(applier && { applier }),
       ...(request.changeSetPreview &&
         length === request.chain.length && { changeSetPreview: true }),
+      ...(request.reviewEndingOn !== undefined &&
+        length === request.chain.length && {
+          reviewEndingOn: request.reviewEndingOn,
+        }),
       sandbox,
     });
     if (result.status === 'replayConflict') {
