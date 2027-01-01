@@ -1,5 +1,6 @@
 // postgres-suite: postgres-910 (estimate 170 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-2: what happens between two presses, and how a person goes on. */
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import {
@@ -212,7 +213,7 @@ test('between two presses', { timeout: 900_000 }, async (t) => {
           9_200,
         );
         const a = await on(x, 'asks about the new balances');
-        l.same(a.kind, 'refused', 'it does not go on beside them');
+        assert.equal(a.kind, 'refused', 'it goes on beside them');
         l.same(
           /1300 Still to come from customers, CAD 92\.00/u.test(
             String(a.sentence),

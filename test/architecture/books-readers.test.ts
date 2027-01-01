@@ -44,7 +44,7 @@ const READERS: Readonly<Record<Way, string>> = {
     ledger_start_held ledger_start_rests stock_finish_lines line_cost_read tax_report_page
     pay_payout_lines pay_source_payouts
     bank_counts_twice bank_paper_part bank_row_hold bank_rows_open no_bill_yet_read
-    open_item_adopt_plan open_item_ties
+    open_item_ties open_item_typed
     tax_return_currencies tax_return_plan tax_return_review tax_rows_of`,
   oneEntry: `
     bank_difference_planned bank_entry_left bank_match_parts bank_match_undo bank_match_whole bank_shown

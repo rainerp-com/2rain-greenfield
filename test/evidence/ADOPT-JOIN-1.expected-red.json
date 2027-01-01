@@ -12,8 +12,8 @@
       "kills": [
         {
           "file": "test/postgres/adopt-in-the-middle.test.ts",
-          "name": "between two presses",
-          "expected": "it does not go on beside them"
+          "name": "balances that hold the same debt are typed between the yes and the next press",
+          "expected": "it goes on beside them"
         }
       ]
     }

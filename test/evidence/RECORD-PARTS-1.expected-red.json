@@ -57,8 +57,8 @@
       "name": "rp-left-out-silently",
       "claim": "Where a part of an engine's rows is kept from the person, the page says that something is left out.",
       "file": "packages/postgres-provider/src/engine-source-list.ts",
-      "original": "        leftOut,",
-      "replacement": "        leftOut: false,",
+      "original": "    : partIds.length < source.parts.length ||",
+      "replacement": "    : false ||",
       "test": {
         "files": ["test/postgres/record-parts-rows.test.ts"]
       },
