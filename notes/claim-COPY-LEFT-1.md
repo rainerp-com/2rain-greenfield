@@ -1,4 +1,4 @@
-by COPY-LEFT-1, 2027-01-01T00:07Z
+by COPY-LEFT-1, 2027-01-01T05:58Z
 
-Branch packet/COPY-LEFT-1, from packet/BATCH-307 (67912e75b1). Three things: a make-record button that copies only what is left where "have" is a worked-out total; stage + make-record button in one change set (CANON_STATE_FIELD_COLLISION); a worked-out value on a type that has records.
-Files I expect to change: customization/src/apply (document generation, computed values, lifecycle), canonical-model/src/normalize.ts near the state field check, the generation part of postgres-provider, customization-service.ts and release-activation-service.ts at CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS. NEXT-STEP-1 has apply/lifecycle.ts (next) and surface-runtime.ts: I keep out of those lines.
+COPY-LEFT-1 on packet/COPY-LEFT-1 at 9f3272be19219bac0fd4ae349e6e0c79aac51a13, on packet/BATCH-307 at 955b5576ec (duet/COPY-LEFT-1 is in). BUILT: a button copies only what is left, by a total worked out at the press; a stage and a button in one change; totals go live over records. No migration. READ-COPY-LEFT-1 recruited. Running now: unit suites, records check, browser files that meet it. For BATCH-308 once it is read ACCEPT.
+Files: customization/src (document-generation-draft, render, apply/lifecycle), canonical-model/src (document-generation, shortfall-total), domain/src/starters/trade-steps, postgres-provider/src (docgen-copied-lines, docgen-capability-executor, derived-value-admission, customization-service, module-runtime-interpreter: readFigureOf).
