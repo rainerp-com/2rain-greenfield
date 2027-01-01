@@ -735,6 +735,7 @@ type DraftOutcome =
       readonly renderedDiff: string;
       /** BILL-CONTROL-1: what was issued before an approval comes onto it. */
       readonly issuedBefore?: string;
+      readonly numbers?: readonly string[];
       readonly workflowReviewDigest?: string;
       /** START-1: the workflow of this change as a picture. */
       readonly workflowPicture?: Picture;
@@ -825,6 +826,8 @@ import {
   typedCondition,
   customizeTable,
 } from './customize-condition.js';
+import { liveChangeLink, liveChangePage } from './customize-live-change.js';
+import type { LiveChangeShown } from '../../../packages/customization/src/live-change-shown.js';
 import { escapeHtml } from './html.js';
 import { PLACES_SCRIPT } from './places-client.js';
 import { PLACES_STYLESHEET_HREF, placesControl } from './places-form.js';
@@ -1120,6 +1123,11 @@ export interface CustomizeScreenService extends UpgradeAnswering {
     patchId: string,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockDefinition | null>;
+  /** CHANGE-JOIN-1: a change that is live, with the parts of it that stand. */
+  liveChange?(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<LiveChangeShown | null>;
   /** BANK-RULES-1: the rules for rows a recorded change makes or changes; `live`:
    * those of the live design that may go by themselves. */
   draftedRules?(
@@ -1433,6 +1441,18 @@ export async function renderCustomizeScreen(
       }
       // BANK-RULES-1: whoever is asked to agree to a rule sees what it would
       // have done with their own rows.
+      const about = url.searchParams.get('liveChange');
+      if (about && service.liveChange)
+        return page(
+          'A change that is live',
+          pageHeading('End or change this') +
+            liveChangePage(
+              /^[0-9a-f-]{36}$/u.test(about)
+                ? await service.liveChange(about, actor)
+                : null,
+            ) +
+            backLink(),
+        );
       const ruled = url.searchParams.get('ruleRows');
       if (ruled)
         return page(
@@ -3871,7 +3891,9 @@ async function overview(
               : button('approve', 'Approve', { patchId: patch.patchId })
           : patch.state === 'approved'
             ? button('activate', 'Activate', { patchId: patch.patchId })
-            : '';
+            : patch.state === 'live' && service.liveChange
+              ? liveChangeLink(patch.patchId)
+              : '';
       const rowsOf =
         patch.kind === 'saveLogicBlock' &&
         ['drafted', 'approved'].includes(patch.state) &&
@@ -6337,7 +6359,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${outcome.workflowPicture ? `<section class="panel"><h2>The workflow as a picture</h2>${workflowPictureHtml(outcome.workflowPicture)}</section>` : ''}${diffBlock(outcome.renderedDiff)}${outcome.issuedBefore ? `<p role="status" data-issued-before>${escapeHtml(outcome.issuedBefore)}</p>` : ''}${seeDrawing(outcome.patchId, outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${outcome.workflowPicture ? `<section class="panel"><h2>The workflow as a picture</h2>${workflowPictureHtml(outcome.workflowPicture)}</section>` : ''}${diffBlock(outcome.renderedDiff)}${outcome.issuedBefore ? `<p role="status" data-issued-before>${escapeHtml(outcome.issuedBefore)}</p>` : ''}${outcome.numbers?.length ? `<ul role="status" data-live-numbers>${outcome.numbers.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>` : ''}${seeDrawing(outcome.patchId, outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }

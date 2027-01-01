@@ -37,6 +37,29 @@ export const LiveChangePatch = z.strictObject({
     .min(1)
     .max(100)
     .optional(),
+  /** Written by the server too: the later parts that stand on what ends, and go
+   * with it in this one change, or stay without it in another form. */
+  with: z
+    .array(
+      z.strictObject({
+        of: z.uuid(),
+        member: z.number().int().min(0).max(255),
+        instead: z.record(z.string(), z.unknown()).optional(),
+      }),
+    )
+    .min(1)
+    .max(64)
+    .optional(),
+  /** Written by the server: what it is about and what goes with it, as people
+   * read it; each of `with` has its own, in the same order. */
+  names: z
+    .strictObject({
+      of: z.string().max(400),
+      /** It ends, is there again, stands in another form, or as before that. */
+      does: z.enum(['ends', 'back', 'other', 'before']),
+      with: z.array(z.string().max(400)).max(64).optional(),
+    })
+    .optional(),
   /** Worked out by the server when it is drafted, and only copied ever after.
    * Not called `edits`: the upgrade reads those as the places of a page. */
   difference: z
@@ -81,10 +104,15 @@ export const liveChangeKind = defineChangeKind({
   },
   apply: applyLiveChange,
   drafter: {
-    input: LiveChangePatch.omit({ difference: true, leaves: true }),
+    input: LiveChangePatch.omit({
+      difference: true,
+      leaves: true,
+      with: true,
+      names: true,
+    }),
     guidance:
       'End an earlier change of this company from today, or give it another form. Name it by its ID. Publishing adds no permissions.',
-    hidden: ['difference', 'leaves'],
+    hidden: ['difference', 'leaves', 'with', 'names'],
     examples: [
       {
         kind: 'declareLiveChange',
@@ -93,6 +121,7 @@ export const liveChangeKind = defineChangeKind({
     ],
   },
   builder: {
-    reviewLabel: () => 'Changes, or ends from today, an earlier change',
+    reviewLabel: (label) =>
+      label || 'Changes, or ends from today, an earlier change',
   },
 });

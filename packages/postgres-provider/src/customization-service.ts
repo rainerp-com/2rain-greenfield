@@ -357,6 +357,11 @@ import {
   readableLineReferences,
   readableRefundReferences,
 } from './staff-field-preview.js';
+import { liveChangeNumbers, liveWords } from './live-change-numbers.js';
+import {
+  liveChangeShown,
+  type LiveChangeShown,
+} from '../../customization/src/live-change-shown.js';
 import {
   ANSWERS_MARK,
   answersMark,
@@ -1543,6 +1548,9 @@ export type DraftOutcome =
        * first. The approval still binds `renderedDiff` (the whole set).
        */
       readonly changeSet?: ChangeSetPreview;
+      /** CHANGE-JOIN-1: how many records it is about, counted now. Beside the text
+       * the approval is bound to, never in it. */
+      readonly numbers?: readonly string[];
       /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
       readonly reuse?: readonly ReuseReport[];
       /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
@@ -6566,6 +6574,12 @@ export class PostgresCustomizationService {
     });
     if (recorded.status === 'refused') return recorded;
     const before = await this.#issuedBefore(context, active, patch);
+    const numbers = await this.#liveNumbers(
+      context,
+      patch,
+      prepared.live,
+      candidate,
+    );
     const rendered = reviewedText(step.rendered.text, {
       ...nothingAdded,
       change: {
@@ -6573,6 +6587,7 @@ export class PostgresCustomizationService {
         drafted: patch,
         ...(reuse && { reuse }),
       },
+      live: liveWords(patch, prepared.live, candidate),
       returning: recorded.reused
         ? await this.#returningOf(context, recorded, prepared.live, candidate)
         : returning,
@@ -6586,6 +6601,7 @@ export class PostgresCustomizationService {
       renderedDigest: rendered.renderedDigest,
       renderedDiff: rendered.renderedText,
       ...(before && { issuedBefore: before }),
+      ...(numbers.length && { numbers }),
       ...(workflowReview && {
         workflowReviewDigest: workflowReviewDecision(
           recorded.patchId,
@@ -6976,12 +6992,14 @@ export class PostgresCustomizationService {
       }),
     );
     const before = patch && (await this.#issuedBefore(context, active, patch));
+    const numbers = await this.#liveNumbers(context, patch, parent, candidate);
     return {
       status: 'drafted' as const,
       patchId,
       renderedDiff: binding.renderedText,
       // Beside the text the approval is bound to, never in it.
       ...(before && { issuedBefore: before }),
+      ...(numbers.length && { numbers }),
       ...(changeSet && { changeSet }),
       ...(reuse && { reuse }),
     };
@@ -11069,6 +11087,7 @@ export class PostgresCustomizationService {
             drafted: patch,
           }
         : null,
+      live: liveWords(patch, parent, candidate),
       returning: await this.#returningOf(
         context,
         { patchId: record.patchId, releaseId: record.resultingReleaseId },
@@ -11076,6 +11095,47 @@ export class PostgresCustomizationService {
         candidate,
       ),
     };
+  }
+
+  /** CHANGE-JOIN-1: how many records an ending, or another form, is about. */
+  async #liveNumbers(
+    context: TrustedRequestContext,
+    patch: CustomizationPatch | undefined,
+    live: ParsedRelease,
+    candidate: Pick<ParsedRelease, 'normalizedDefinitionBytes'>,
+  ): Promise<readonly string[]> {
+    if (patch?.kind !== 'declareLiveChange') return [];
+    const [was, next] = [live, candidate].map((one) =>
+      parseNormalizedApplicationPackageJson(one.normalizedDefinitionBytes),
+    ) as [object, object];
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        liveChangeNumbers(
+          client,
+          projectionBinding(live.compiled, PROJECTION_FAMILY_IDS.storageTarget)
+            .payload as StorageTargetPayloadV1,
+          was as Record<string, unknown>,
+          next as Record<string, unknown>,
+        ),
+    );
+  }
+
+  /** CHANGE-JOIN-1: a live change as its page shows it: each part that stands,
+   * and the boxes of it that can become a must. Null: it is not live. */
+  async liveChange(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<LiveChangeShown | null> {
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    return liveChangeShown(
+      patchId,
+      await this.#readPatches(context, active.chain),
+      active.chain.map((one) => one.patchId),
+      active.upgrade?.answers ?? [],
+    );
   }
 
   /** A saved change with what is stored beside it. */
