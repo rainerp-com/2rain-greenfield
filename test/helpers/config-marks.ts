@@ -4,7 +4,7 @@
  */
 import type { Row } from './company-rule-fixture.js';
 import { designOf, entity, link, relation, type } from './config-made-up.js';
-import { kindOfAccount, oilPapers } from './config-papers.js';
+import { kindOfAccount, oilPapers, withRightsOnly } from './config-papers.js';
 
 /** `sure`: every line names a lighthouse; `kinds`: what a line may be booked as,
  * where it says so itself. */
@@ -44,5 +44,17 @@ export const markedPapers = ({
     ];
   }),
 ];
+/** Somebody who may issue these bills with what the check says it takes, and one who
+ * may not read the lighthouse. */
+export const markedClerks = (rights: readonly string[]): Row =>
+  designOf([
+    ...markedPapers({ sure: true }),
+    withRightsOnly('clerk', 'clerk', rights),
+    withRightsOnly(
+      'nohouse',
+      'no house',
+      rights.filter((one) => !one.endsWith('lighthouse_read')),
+    ),
+  ]);
 export const marked = (more: Parameters<typeof markedPapers>[0] = {}): Row =>
   designOf(markedPapers(more));

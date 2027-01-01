@@ -237,8 +237,8 @@ registerConfigBlock({
         entityId,
         by: withRights(
           person(design, op, narrowings(design)),
-          [],
           lines.map((one) => target(maker(design, one.entityId)?.permission)),
+          'inside',
         ),
         shows: asked.map((value) => ({
           value,

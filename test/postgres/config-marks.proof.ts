@@ -20,9 +20,9 @@ import {
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import { hireRelease } from '../helpers/company-rule-fixture.js';
 import { field, operation, relation } from '../helpers/config-made-up.js';
-import { marked } from '../helpers/config-marks.js';
+import { marked, markedClerks } from '../helpers/config-marks.js';
 import { booksOf, papersOf } from '../helpers/config-papers-world.js';
-import { kindOfAccount } from '../helpers/config-papers.js';
+import { kindOfAccount, withRole } from '../helpers/config-papers.js';
 import { pressWay, sayWay } from '../helpers/config-ways.js';
 import {
   ConfigDriver,
@@ -33,12 +33,13 @@ import {
 const DAY = { document_date: '2026-06-01' };
 const ISSUE = operation('oil_bills_action_issue');
 const told: Readonly<Record<string, RegExp>> = {
+  'ledger.costObjectUnavailable': /names a record that is archived, that you/u,
   'openItemPost.costObjectRole': /Only a line of income or cost can name/u,
   'openItemPost.dimensionRole': /its amount is neither income nor cost/u,
 };
 const at = (
   name: string,
-  more: Parameters<typeof marked>[0],
+  of: Parameters<typeof marked>[0] | (() => ReturnType<typeof marked>),
   work: (desk: {
     books: ReturnType<typeof booksOf>;
     thing: (type: string) => Promise<string>;
@@ -52,13 +53,15 @@ const at = (
         readonly kind?: string;
         readonly bears?: string;
         readonly before?: () => Promise<void>;
+        /** Who presses it, by their role; the owner makes it. */
+        readonly by?: string;
       },
     ) => Promise<void>;
     ways: (begun: string, ...kinds: readonly string[][]) => Promise<void>;
   }) => Promise<void>,
 ) =>
   test(name, { timeout: 500_000 }, async (t) => {
-    const design = marked(more);
+    const design = typeof of === 'function' ? of() : marked(of);
     const { acts } = together(design);
     const no: string[] = [];
     await withConfigWorld(
@@ -104,7 +107,12 @@ const at = (
               false,
             );
           },
-          issue: async (what, names, code, { kind, bears, before } = {}) => {
+          issue: async (
+            what,
+            names,
+            code,
+            { kind, bears, before, by } = {},
+          ) => {
             const bill = await make(
               'oil_bills',
               {
@@ -140,7 +148,9 @@ const at = (
               },
             );
             await before?.();
+            if (by) papers.be(withRole(by));
             const said = await papers.press('oil_bills', 'issue', bill);
+            papers.be();
             t.diagnostic(`${what}: ${said}`);
             if (
               code === null
@@ -150,6 +160,7 @@ const at = (
               no.push(`${what}: ${said}`);
             else if (
               code !== null &&
+              by !== 'no house' &&
               !acts.get(ISSUE)!.needs.some(({ refusal }) => refusal === code)
             )
               no.push(`${what}: ${code} is stated by nobody`);
@@ -275,6 +286,36 @@ void describe('what a line is booked for', { concurrency: 2 }, () => {
             kind,
           },
         );
+    },
+  );
+  at(
+    'Clerks',
+    () => {
+      const { by } = together(marked({ sure: true })).acts.get(ISSUE)!;
+      assert.ok(by.kind === 'person');
+      const rights = by.rights.map(({ permissionId }) => permissionId);
+      assert.ok(rights.some((one) => one.endsWith('lighthouse_read')));
+      return markedClerks(rights);
+    },
+    async ({ books, thing, issue }) => {
+      const [house, pier] = [await thing('lighthouse'), await thing('pier')];
+      await books.start('2026-01-01');
+      for (const one of ['expense', 'payable']) await books.account(one);
+      await issue('with these rights alone', { lighthouse: house }, null, {
+        by: 'clerk',
+      });
+      await issue(
+        'without that of the lighthouse',
+        { lighthouse: house },
+        'ledger.costObjectUnavailable',
+        { by: 'no house' },
+      );
+      await issue(
+        'a pier that they may not read',
+        { lighthouse: house, pier },
+        null,
+        { by: 'clerk' },
+      );
     },
   );
 });

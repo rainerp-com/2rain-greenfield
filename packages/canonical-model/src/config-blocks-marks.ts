@@ -99,6 +99,18 @@ registerConfigBlock({
       ];
       for (const { id, code, line } of marks) {
         const name = `the ${labelOf(design, linkTo(design, id))} that ${line ? 'a line' : 'it'} names`;
+        // `ledger_may`, for whoever presses it. Where every line names one, that
+        // right is a right of the act (`readsOfNamed`).
+        if (
+          code === 'costObject' &&
+          rowOf(design, 'relations', 'relationId', id)?.required !== true
+        )
+          ask(
+            `ledger.${code}Unavailable`,
+            `whoever presses it has to be able to read ${name}`,
+            { kind: 'limit', values: [] },
+            `Let whoever presses it read ${labelOf(design, linkTo(design, id))}.`,
+          );
         // `ledger_cost_target_sql`, `ledger_dimension_target_sql`: there, and not
         // archived. Nobody gets there: what a line names is not put away
         // (`MODULE_ARCHIVE_RESTRICTED`), and no link that a paper books by may be

@@ -138,15 +138,13 @@ export const rightsOf = (
     .map(([permissionId, to]) => ({ permissionId, to }));
 export const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   by: T,
-  reads: readonly string[],
-  /** Rights that the engine behind it asks for as well. */
-  inside: readonly string[] = [],
+  more: readonly string[],
+  as: ActRight['to'] = 'read',
 ): T => ({
   ...by,
   rights: rightsOf(
     ...by.rights.map(({ permissionId, to }) => [permissionId, to] as const),
-    ...reads.map((id) => [id, 'read'] as const),
-    ...inside.map((id) => [id, 'inside'] as const),
+    ...more.map((id) => [id, as] as const),
   ),
 });
 /** The plain read of one record of a type. */
