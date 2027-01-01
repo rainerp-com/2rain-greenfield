@@ -17,7 +17,7 @@ In Customize, "Looks and rules", each page of a record has a form "What comes ne
 
 ## Stopped on 1 January 2027, handed over
 - **Done after the read (4c4437b44a), not read yet:** its shoulds; the starter's step finds the button that takes lines from stock by what it does (`starter-parts.ts`); a slip made and set ready in one press counts as made (`insertsWhatItReadsBack`).
-- **RED, a fault of the program:** "Take payment" on an open invoice ends in "could not be completed safely" on Confirm, in both trades. Cause not found. It is the generation `custom_customer_invoices_customer_payments_generate` of `trade-steps.ts`; the text of the database error is withheld (`FAKE_PG_KEEP_LOG=<file>` keeps the log).
+- **Cured, 1 January 2027:** "Take payment" on an open invoice ended in "could not be completed safely" on Confirm, in both trades. The button asks for a stage, and the press looked for the stage field among ordinary moves alone; an open item has none, its engine moves it. `sourceStateFieldId` (`docgen-bill.ts`) now reads the engines' own moves too, for every type. It was no error of the database.
 - **Tests:** `starter-complete-trading` and `starter-complete-trades` are red at that press (`invoiceAndCollect`); what follows it is not shown. Green: `next-step-clicks` 5, `staff-next-step` 1, the unit files touched, build and both type checks. Run a PostgreSQL file with `--import ./test/helpers/use-books-design.ts`.
 - **Not done:** the controls were not run again, the difference is not read, no line on open-next-batch.
 

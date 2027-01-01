@@ -69,6 +69,23 @@
           "expected": "block"
         }
       ]
+    },
+    {
+      "name": "next-step-engine-stage-not-found",
+      "claim": "A button that is offered in some stages alone finds the stage of a record that only an engine moves.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "    ({ recordTypeId }) => recordTypeId === entityId,\n",
+      "replacement": "    ({ recordTypeId }) => recordTypeId === `${entityId}:`,\n",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the stage of a type that an engine alone moves is found for a button on it",
+          "expected": "the stage of an open item was not found"
+        }
+      ]
     }
   ]
 }
