@@ -4,7 +4,8 @@
  * the workflow is taken off the design, in the real sign-in, on types that no
  * code names. The list still shows it and an owner takes it away; nothing that
  * has the ID later works with it, also not the same program after a step back.
- * One that only rests, or is changed in place, keeps its role.
+ * One that only rests, or is changed in place, keeps its role. It is the only
+ * workflow there is: the list stays when it goes.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -134,14 +135,13 @@ test(
             (await f.pool.query<{ v: T }>(sql, values)).rows[0]?.v;
           try {
             await openAll(f.pool, scope);
+            await f.pool.query(
+              `INSERT INTO north_star_internal.staff_change_admissions(tenant_id,environment_id,change_kind,opened,ruling)
+                 VALUES($1,$2,'requireApproval',true,'test ruling')`,
+              [...scope],
+            );
             const saved = await walk.written(made);
-            // A second one stays: the list is there while there is a workflow.
-            const beside = await walk.written({
-              ...made,
-              workflowId: 'beside-it',
-            });
             await walk.live(saved);
-            await walk.live(beside);
             const second = await walk.secondOwner();
             const { patches } = readyList(CLOCK_SOURCE)(
               flowRelease([...ROLES, saved]).authored,
@@ -339,7 +339,8 @@ test(
                 await walk.live(await walk.written(onlyAsks()), second);
                 assert.equal(await holds(), '1');
                 assert.deepEqual(await trip('Another'), refused);
-                const { review } = await press(TAKE_AWAY);
+                const { review, said } = await press(TAKE_AWAY);
+                assert.match(said, /Taking the role from/u);
                 assert.match(
                   review,
                   /Nothing works with the role “Yard robot” here/u,
@@ -410,8 +411,8 @@ test(
                 }
                 assert.equal(await holds(), '0');
                 const now = await list();
+                assert.match(now, /Clocks/u);
                 assert.doesNotMatch(now, /levy-over-250/u);
-                assert.match(now, /beside-it/u);
               },
             );
           } finally {
@@ -421,7 +422,13 @@ test(
         },
         {
           drafts: true,
-          customize: { openKinds: openedForOwner },
+          customize: {
+            openKinds: async () => {
+              const opened = await openedForOwner();
+              const more = ['requireApproval', ...opened.byPerson];
+              return { byPerson: more, byAssistant: more, inSet: more };
+            },
+          },
           initial: { authored, compiled },
         },
       );

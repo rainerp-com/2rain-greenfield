@@ -100,8 +100,19 @@ export const allOf = (...terms: readonly Condition[]): Condition =>
 registerEngineSourceProvider({
   provider: P,
   sources: (revision) => {
-    const workflows = (revision as { readonly workflows?: unknown }).workflows;
-    if (!Array.isArray(workflows) || !workflows.length) return [];
+    const { workflows, surfaces } = revision as {
+      readonly workflows?: unknown;
+      readonly surfaces?: readonly {
+        readonly list?: { readonly source?: { readonly sourceId?: string } };
+      }[];
+    };
+    // ROLE-OUTLIVES-1: a list over it that a company has goes on after the last
+    // workflow is taken off: what that one left behind is seen there.
+    if (
+      (!Array.isArray(workflows) || !workflows.length) &&
+      !surfaces?.some(({ list }) => list?.source?.sourceId === CLOCK_SOURCE)
+    )
+      return [];
     return [
       {
         sourceId: CLOCK_SOURCE,
