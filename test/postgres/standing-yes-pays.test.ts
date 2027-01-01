@@ -96,7 +96,8 @@ test(
         const done = async (what: string, bill: string, faults = 0) => {
           const at = await y.nudge(what, bill);
           await y.pass();
-          assert.equal(y.faults.splice(0).length, faults);
+          const met = y.faults.splice(0);
+          assert.equal(met.length, faults, met.map(String).join('\n'));
           return { at, seen: await y.ask(at) };
         };
         const bills = async () =>
