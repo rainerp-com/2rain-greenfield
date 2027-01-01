@@ -4235,10 +4235,10 @@ const keyOf = ({ answer, question, block, subject, of }: Finding) =>
  * be of the design or of the people (somebody leaves, a role is taken away).
  */
 export function configChange(
-  before: ConfigReport,
-  after: ConfigReport,
+  before: Pick<ConfigReport, 'findings'>,
+  after: Pick<ConfigReport, 'findings'>,
 ): { readonly brings: readonly Finding[]; readonly cures: readonly Finding[] } {
-  const less = (one: ConfigReport, other: ConfigReport) => {
+  const less = (one: typeof before, other: typeof before) => {
     const known = new Set(other.findings.map(keyOf));
     return one.findings.filter((finding) => !known.has(keyOf(finding)));
   };

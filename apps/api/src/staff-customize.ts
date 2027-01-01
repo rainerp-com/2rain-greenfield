@@ -32,6 +32,7 @@ import {
   type OpenedKinds,
 } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
+import { toldTo } from '../../../packages/canonical-model/src/config-told.js';
 import { recordReadQuery } from '../../../packages/canonical-model/src/record-read-query.js';
 import { PINNED_STAFF_DEFINITION_SQL } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import type { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
@@ -95,6 +96,8 @@ export interface StaffCustomizeSource {
     | Exclude<DraftOutcome, { status: 'drafted' }>
   >;
   readonly draftFromRequest: PostgresCustomizationService['draftFromRequest'];
+  /** GATE-1: what does not fit in a set-up. Absent: nobody is told here. */
+  readonly setupFindings?: PostgresCustomizationService['setupFindings'];
   /** The kinds the installer opened, read for this person. */
   readonly staffOpenedKinds: PostgresCustomizationService['staffOpenedKinds'];
 }
@@ -804,6 +807,16 @@ export function staffCustomize(
           };
         return offered(await source.reviewChange(patchId, author));
       },
+      // GATE-1: whoever may open a change here reads what was found in it, by
+      // the same measure: nothing that names what they may not read.
+      ...(source.setupFindings && {
+        async setupFindings(patchId, actor) {
+          const author = required(actor);
+          if (patchId !== null && !(await saved(patchId))) return null;
+          const said = await source.setupFindings!(patchId, author);
+          return said && toldTo(said, (one) => namesHidden(one, read));
+        },
+      }),
       ...(describe &&
         describable.length && {
           async draftFromRequest(request, signal, actor) {

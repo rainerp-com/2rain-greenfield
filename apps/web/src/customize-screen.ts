@@ -942,6 +942,11 @@ import {
 } from '../../../packages/customization/src/logic-block-draft.js';
 import { canonicalize as canonicalJson } from '../../../packages/canonical-model/src/canonicalize.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
+import {
+  pageOf,
+  setupFindingsPanel,
+  type SetUpTelling,
+} from './setup-findings-page.js';
 
 /** The page shape the app server writes; the stylesheet is the runtime's own. */
 export interface CustomizeScreenResponse {
@@ -1001,7 +1006,7 @@ export interface CustomizeReview {
  * This is the minimal screen the six-week test needs, not the §8.5 builder
  * archetype (filed).
  */
-export interface CustomizeScreenService extends UpgradeAnswering {
+export interface CustomizeScreenService extends UpgradeAnswering, SetUpTelling {
   /**
    * SIGNIN-PAGE-1: Approve, Activate, Recover and Roll back exist only where
    * the composition hands them in (the local demo). In the signed-in server
@@ -1173,6 +1178,7 @@ export async function renderCustomizeScreen(
         ? preview +
             (await rulesTried(service, outcome.patchId, actor, tryRules))
         : preview,
+      outcome.status === 'drafted' ? await fits(outcome.patchId) : '',
     );
   const failure = renderFailure.bind(null, page);
   const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -1180,7 +1186,21 @@ export async function renderCustomizeScreen(
     const targets = await service.targets(actor);
     return keptBack.length ? { ...targets, keptBack } : targets;
   };
+  // GATE-1: what in the set-up does not fit. It is told and stops nothing.
+  const fits = (patchId: string | null) =>
+    setupFindingsOn(service, patchId, loadTargets, actor);
   try {
+    if (!submission && url.searchParams.get('setup') === 'live') {
+      const found = await fits(null);
+      return found
+        ? page(
+            'What is live',
+            pageHeading('What is live: does it fit together?') +
+              found +
+              backLink(),
+          )
+        : failure(NOT_AN_ACTION);
+    }
     // SIGNIN-PAGE-1: an editor opened by address meets the same list.
     const closed =
       !submission && service.review
@@ -3677,7 +3697,7 @@ export async function renderCustomizeScreen(
         );
         return page(
           'Approved',
-          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${seeDrawing(String(submission.patchId), approved.renderedDiff)}${seeRules(String(submission.patchId), approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
+          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${seeDrawing(String(submission.patchId), approved.renderedDiff)}${seeRules(String(submission.patchId), approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${await fits(String(submission.patchId))}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
         );
       }
       case 'activate': {
@@ -4230,6 +4250,39 @@ export const SIGNED_IN_FORMS: Readonly<
   ),
 });
 
+/** GATE-1: the findings of a change, or of the live design, each with the part of
+ * this very page where it is cured. */
+async function setupFindingsOn(
+  service: CustomizeScreenService,
+  patchId: string | null,
+  loadTargets: LoadTargets,
+  actor?: TrustedRequestContext,
+): Promise<string> {
+  const said = (await service.setupFindings?.(patchId, actor)) ?? null;
+  if (!said) return '';
+  const offered = said.state === 'checked' ? await loadTargets() : null;
+  const places = !offered
+    ? []
+    : service.review
+      ? service.review.kinds.flatMap((kind) =>
+          Object.hasOwn(SIGNED_IN_FORMS, kind)
+            ? [
+                {
+                  id: 'customize-forms',
+                  title: 'Describe a change',
+                  content: SIGNED_IN_FORMS[kind]!(offered),
+                },
+              ]
+            : [],
+        )
+      : overviewGroups(service, offered);
+  return setupFindingsPanel(
+    said,
+    (changes) => pageOf(changes, places, EDITOR_KINDS),
+    patchId === null,
+  );
+}
+
 /** What may follow a saved change: send it, or why it cannot be sent. */
 function reviewOffer(offer: CustomizeReviewOffer | undefined): string {
   if (!offer) return '';
@@ -4345,7 +4398,7 @@ async function signedInOverview(
         ? customizeTable(['Change', 'State', 'Saved', ''], rows)
         : '<p>You have saved no changes yet.</p>'
     }</section>`,
-    `<section class="customize-editors"><h2>Describe a change</h2><p>A saved change goes live only after it is sent for review and approved. Record types with lines, staff roles and approvals have their own forms: open a record and choose Customize.</p>${askForm(service)}${forms}</section>`,
+    `<section class="customize-editors" id="customize-forms"><h2>Describe a change</h2><p>A saved change goes live only after it is sent for review and approved. Record types with lines, staff roles and approvals have their own forms: open a record and choose Customize.</p>${askForm(service)}${forms}</section>`,
   ].join('');
 }
 
@@ -6268,6 +6321,8 @@ function renderDraft(
   approves: boolean,
   outcome: DraftOutcome,
   preview = '',
+  /** GATE-1: what the check of the set-up says of it. */
+  fits = '',
 ): CustomizeScreenResponse {
   if (outcome.status !== 'drafted') {
     return page(
@@ -6299,7 +6354,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${outcome.workflowPicture ? `<section class="panel"><h2>The workflow as a picture</h2>${workflowPictureHtml(outcome.workflowPicture)}</section>` : ''}${diffBlock(outcome.renderedDiff)}${outcome.issuedBefore ? `<p role="status" data-issued-before>${escapeHtml(outcome.issuedBefore)}</p>` : ''}${seeDrawing(outcome.patchId, outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${outcome.workflowPicture ? `<section class="panel"><h2>The workflow as a picture</h2>${workflowPictureHtml(outcome.workflowPicture)}</section>` : ''}${diffBlock(outcome.renderedDiff)}${outcome.issuedBefore ? `<p role="status" data-issued-before>${escapeHtml(outcome.issuedBefore)}</p>` : ''}${seeDrawing(outcome.patchId, outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${fits}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }

@@ -51,6 +51,7 @@ import { engineTransitionMoves } from '../../canonical-model/src/engine-transiti
 import { countedAtZero, emptiedBy, emptiedNote } from './credit-limit-zero.js';
 import { askedOfLastSentence } from './asked-of-last.js';
 import { issuedBeforeSentence } from './issued-before.js';
+import { setupFindingsOf, type SetupFindings } from './setup-findings.js';
 import { partClockSentence } from './part-clock-due.js';
 import {
   leadWithVerificationSentence,
@@ -2203,6 +2204,8 @@ export class PostgresCustomizationService {
   #asked:
     | { readonly key: string; readonly asks: readonly UpgradeAsk[] | null }
     | undefined;
+  /** GATE-1: the check of a set-up, with the answers it has worked out. */
+  #findings: SetupFindings | undefined;
   /** What is worked out while nobody waits for it. */
   #behind: Promise<void> = Promise.resolve();
   readonly #stopping = new AbortController();
@@ -5665,6 +5668,15 @@ export class PostgresCustomizationService {
         return parsed.success && parsed.data.looksUp ? parsed.data : null;
       },
     );
+  }
+
+  /** GATE-1: what in the set-up does not fit, of a recorded change or, with none,
+   * of the live design. It warns, and stops nothing. */
+  async setupFindings(patchId: string | null, actor?: TrustedRequestContext) {
+    const context = await this.#context(actor);
+    if (patchId !== null && !/^[0-9a-f-]{36}$/u.test(patchId)) return null;
+    this.#findings ??= setupFindingsOf(this.connection.runtimePool);
+    return this.#findings(context, patchId);
   }
 
   /**
