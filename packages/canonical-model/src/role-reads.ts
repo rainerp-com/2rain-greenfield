@@ -537,22 +537,19 @@ export function hiddenWith(
   const hidden = new Set(fieldIds);
   if (!hidden.size) return hidden;
   const seen = new Set(shown);
-  const made = [
-    ...also.map(({ fieldId, from }) => ({
-      fieldId,
-      text: JSON.stringify(from) ?? '',
-    })),
+  followHiddenFields(hidden, [
+    ...also,
     ...WORKED_OUT.flatMap((section) =>
       rowsOf(definition, section).map(({ fieldId, ...from }) => ({
         fieldId: String(fieldId),
-        text: JSON.stringify(from),
+        from,
       })),
     ),
     // PRICE-LIST-ANY-1: a field that says of itself which one it tells, for as
     // long as it is there, also when no rule fills it any more.
     ...rowsOf(definition, 'fields').flatMap(({ fieldId, tellsFieldId }) =>
       typeof tellsFieldId === 'string'
-        ? [{ fieldId: String(fieldId), text: JSON.stringify([tellsFieldId]) }]
+        ? [{ fieldId: String(fieldId), from: [tellsFieldId] }]
         : [],
     ),
     ...startsOf(definition).flatMap((rule) =>
@@ -561,16 +558,58 @@ export function hiddenWith(
         startingValueReads(rule),
         startingValueCopies(rule),
         seen,
-      ).map(({ fieldId, from }) => ({ fieldId, text: JSON.stringify(from) })),
+      ),
     ),
-  ];
+  ]);
+  return hidden;
+}
+
+/** Follow the same exact field names in the design and in the saved
+ * calculations and copies of earlier releases. Extend the caller's set. */
+export function followHiddenFields(
+  hidden: Set<string>,
+  formulas: readonly { readonly fieldId: string; readonly from: unknown }[],
+): void {
+  if (!hidden.size || !formulas.length) return;
+  const made = formulas.map(({ fieldId, from }) => ({
+    fieldId,
+    text: JSON.stringify(from) ?? '',
+  }));
+  let inputs: ReturnType<typeof quotedInputs> | undefined;
+  // Keep the previous declaration and insertion order, including cycles.
   for (let before = -1; before !== hidden.size;) {
     before = hidden.size;
-    for (const { fieldId, text } of made)
-      if ([...hidden].some((id) => text.includes(`"${id}"`)))
-        hidden.add(fieldId);
+    // A few direct checks take less work than splitting every expression.
+    if (before <= 8) {
+      for (const { fieldId, text } of made)
+        if ([...hidden].some((id) => text.includes(`"${id}"`)))
+          hidden.add(fieldId);
+      continue;
+    }
+    inputs ??= quotedInputs(made, hidden);
+    for (const { fieldId, names } of inputs)
+      if (names.some((id) => hidden.has(id))) hidden.add(fieldId);
   }
-  return hidden;
+}
+
+/** An app may have thousands of waiting fields. Index the quoted names
+ * in each expression once. A literal match in the serialized text
+ * includes keys and exact strings. Do not unescape labels or match parts
+ * of longer names. A name containing a quote can span several pieces. */
+function quotedInputs(
+  made: readonly { readonly fieldId: string; readonly text: string }[],
+  hidden: ReadonlySet<string>,
+) {
+  const possible = new Set([...hidden, ...made.map(({ fieldId }) => fieldId)]);
+  const quoted = [...possible].filter((id) => id.includes('"'));
+  return made.map(({ fieldId, text }) => {
+    const names = text
+      .split('"')
+      .slice(1, -1)
+      .filter((id) => possible.has(id));
+    for (const id of quoted) if (text.includes(`"${id}"`)) names.push(id);
+    return { fieldId, names };
+  });
 }
 
 export function roleReadsOf(

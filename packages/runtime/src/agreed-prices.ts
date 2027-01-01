@@ -24,6 +24,7 @@ import {
   recordWithoutFields,
 } from './item-costs.js';
 import {
+  followHiddenFields,
   markUpFields,
   startTells,
 } from '../../canonical-model/src/role-reads.js';
@@ -153,11 +154,7 @@ type WorkedOut = readonly {
 
 /** `found`, and everything worked out from it, however many steps away. */
 export function followed(found: Set<string>, formulas: WorkedOut): void {
-  for (let size = -1; size !== found.size;) {
-    size = found.size;
-    for (const { fieldId, from } of formulas)
-      if (namesField(from, found)) found.add(fieldId);
-  }
+  followHiddenFields(found, formulas);
 }
 
 const knownCosts = new WeakMap<object, ByShown>();

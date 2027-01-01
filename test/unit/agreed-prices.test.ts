@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { namesField } from '../../packages/canonical-model/src/item-costs.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { projectionBinding } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -51,4 +52,66 @@ test('an agreed price is followed through formulas, stored totals and the button
     [],
     'an invoice hides its own prices',
   );
+});
+
+test('a deferred price stays hidden through the last earlier copy and its calculations', () => {
+  const entityId = 'northstar.app:entity.custom_row';
+  const sourceEntityId = 'northstar.app:entity.party';
+  const id = (key: string) => 'northstar.app:field.custom_row_' + key;
+  const source = { queryType: 'get', lifecycle: 'active', sourceEntityId };
+  const projections = {
+    query: { payload: { queries: [source] } },
+    operation: { payload: {} },
+    surface: { payload: {} },
+  };
+  for (const count of [0, 1, 6, 7, 8, 80]) {
+    const formerUnread = Array.from({ length: count }, (_, i) => ({
+      entityId,
+      fieldId: id(String(i)),
+    }));
+    const input = formerUnread.at(-1)?.fieldId ?? OWN_RATE;
+    const copy = (fieldId: string, from: unknown) => ({
+      fieldId,
+      entityId,
+      from,
+      by: 'a calculation',
+      prices: [],
+    });
+    const formerCopies = [
+      ...formerUnread.map(({ fieldId }) => copy(fieldId, id('unused'))),
+      copy(id('last'), id('via')),
+      copy(id('via'), [id('first'), id('last')]),
+      copy(id('longer'), input + '_other'),
+      copy(id('words'), JSON.stringify([input])),
+      copy(id('loop'), id('other')),
+      copy(id('other'), id('loop')),
+      {
+        ...copy(id('first'), { nested: [{ fieldId: input }] }),
+        prices: [{ entityId: sourceEntityId, fieldId: OWN_RATE }],
+      },
+    ];
+    const guarded = agreedPriceFieldIds({
+      projections,
+      formerUnread,
+      formerCopies,
+    } as unknown as RequestRuntimeView);
+    assert.ok(guarded.has(id('last')), 'a late calculation disclosed the rate');
+    assert.ok(
+      !guarded.has(id('words')) &&
+        !guarded.has(id('longer')) &&
+        !guarded.has(id('loop')),
+      'a label or an unrelated calculation was hidden',
+    );
+    // Compare the exact order to the original runtime check.
+    const direct = new Set([
+      OWN_RATE,
+      ...formerUnread.map((one) => one.fieldId),
+    ]);
+    for (let size = -1; size !== direct.size;) {
+      size = direct.size;
+      for (const { fieldId, from } of formerCopies)
+        if (namesField(from, direct)) direct.add(fieldId);
+    }
+    assert.deepEqual([...guarded], [...direct]);
+  }
 });
