@@ -272,12 +272,9 @@ test('a void asks', { timeout: 900_000 }, (t) =>
       async () => {
         const job = await w.priced(JOB, 'Same number', REPAIR);
         const bill = await w.billAndIssue(JOB, job.id);
-        assert.equal(
-          await voiding(w, bill, { reason: 'x', again: 'notBilled' }),
-          'succeeded',
-        );
-        const other = randomUUID();
-        // A bill of another company, and a bill of another type in this one,
+        // Another company, listed before this one wherever both are read.
+        const other = '00000000-0000-4000-8000-000000000313';
+        // Lines of its bill, and of a bill of another type in this company,
         // that have the very same ID. Both are live and were never let go.
         const theirs = randomUUID();
         const otherType = randomUUID();
@@ -297,6 +294,36 @@ test('a void asks', { timeout: 900_000 }, (t) =>
             client.release();
           }
         };
+        const bills = await w.tableOf(BILL);
+        // The other company's paper with this ID, removed or live.
+        const twin = (archived: boolean) =>
+          asSetup(async (client) => {
+            await client.query(
+              `DELETE FROM north_star_module.${bills} WHERE record_id=$1 AND legal_entity_id=$2`,
+              [bill, other],
+            );
+            const { rows: stored } = await client.query<{ names: string }>(
+              `SELECT string_agg(quote_ident(attname),',') AS names FROM pg_attribute
+                WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+              [`north_star_module.${bills}`],
+            );
+            const names = stored[0]!.names;
+            const { rowCount } = await client.query(
+              `INSERT INTO north_star_module.${bills} (${names})
+                 SELECT ${names} FROM (
+                   SELECT (jsonb_populate_record(b, jsonb_build_object('legal_entity_id',$2::uuid,
+                     'archived_at',CASE WHEN $3 THEN clock_timestamp() END))).*
+                     FROM north_star_module.${bills} b
+                    WHERE b.record_id=$1 AND b.legal_entity_id=$4) twin`,
+              [bill, other, archived, COMPANY],
+            );
+            assert.equal(rowCount, 1);
+            // Ours is written again, so a read without its company meets theirs first.
+            await client.query(
+              `UPDATE north_star_module.${bills} SET record_id=record_id WHERE record_id=$1 AND legal_entity_id=$2`,
+              [bill, COMPANY],
+            );
+          });
         const forget = (lines: string[]) =>
           asSetup((client) =>
             client.query(
@@ -312,8 +339,22 @@ test('a void asks', { timeout: 900_000 }, (t) =>
               [bill],
             )
           ).rows.map(({ line }) => line);
+        await twin(true);
+        assert.equal(
+          await voiding(w, bill, { reason: 'x', again: 'notBilled' }),
+          'succeeded',
+        );
+        const { rows: kept } = await w.pool.query<{ company: string }>(
+          'SELECT company_id::text AS company FROM platform.open_item_voids WHERE record_id=$1',
+          [bill],
+        );
+        assert.deepEqual(
+          kept,
+          [{ company: COMPANY }],
+          'the void was kept for the company of a removed bill',
+        );
         const own = await standing();
-        assert.equal(own.length, 1);
+        assert.equal(own.length, 1, 'the line left unbilled was not kept');
         const copy = (client: PoolClient, line: string, company: string) =>
           client.query(
             `INSERT INTO platform.open_item_supplied_lines
@@ -362,7 +403,20 @@ test('a void asks', { timeout: 900_000 }, (t) =>
             'a bill of another type can be billed twice',
           );
           await forget([otherType]);
-          assert.equal(await again(), 'succeeded');
+          // Two live papers with one ID are not one paper to press on.
+          await twin(false);
+          assert.match(
+            await again(),
+            /recordMissing/u,
+            'a press chose one of two companies’ bills',
+          );
+          assert.deepEqual(await standing(), [own[0]!, theirs].sort());
+          await twin(true);
+          assert.equal(
+            await again(),
+            'succeeded',
+            'a removed bill of another company stood in for this one',
+          );
           assert.deepEqual(
             await standing(),
             [theirs],
@@ -370,6 +424,12 @@ test('a void asks', { timeout: 900_000 }, (t) =>
           );
         } finally {
           await forget([theirs, otherType]);
+          await asSetup((client) =>
+            client.query(
+              `DELETE FROM north_star_module.${bills} WHERE record_id=$1 AND legal_entity_id=$2`,
+              [bill, other],
+            ),
+          );
         }
         assert.deepEqual(await w.amounts((await w.bill(JOB, job.id))!), [
           '182.00',
