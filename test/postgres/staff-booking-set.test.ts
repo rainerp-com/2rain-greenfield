@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { resolveTypedEntry } from '../../packages/canonical-model/src/date-time-field.js';
+import { bookingSetIds } from '../../packages/customization/src/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { releaseOf } from '../helpers/clocks-fixture.js';
@@ -22,7 +23,6 @@ import {
   link,
   NORP,
   QUAX,
-  SET,
 } from '../helpers/place-plan-bookings.js';
 import {
   MADE_UP,
@@ -64,6 +64,11 @@ const [STOP, TRIP, THING, WHO] = [
 ] as const;
 const DRAFTED = /data-customize-result="drafted"/u;
 const KIND = 'declareBookingSet';
+// A name unique to this set lets us check the entire page. "Whole" also
+// appears in the ordinary "Whole number" option, even before any set exists.
+const SET_NAME = 'Plivox';
+const SET = bookingSetIds(FLIM, SET_NAME.toLowerCase(), true);
+const HIDDEN_BOOKING = new RegExp(`norp|${SET_NAME}`, 'iu');
 
 /** What goes out and who goes along, with a work plan; nothing is booked yet. */
 const initial = () => {
@@ -141,7 +146,7 @@ test(
         const typed = {
           ...form.typed,
           say: says['A new set: book several together']!,
-          setName: 'Whole',
+          setName: SET_NAME,
           'roles:1': roles.Quax!,
           'roles:2': roles.Norp!,
         };
@@ -164,10 +169,11 @@ test(
         await who.installer('close-kinds', 'addCalendarResourceRowsRevision');
         assert.match((await draft(typed)).html, NOT_OPEN);
         await who.installer('open-kinds', 'addCalendarResourceRowsRevision');
-        assert.match(await publish(typed), /Whole/u);
+        assert.ok((await publish(typed)).includes(SET_NAME));
 
         // 3. All it books can be moved together.
         const now = await customizeForm(who.visit, KIND, /^Flims: /u);
+        assert.ok(now.html.includes(SET_NAME), 'the owner sees the new set');
         const times = Object.entries(optionsOf(now.html, 'say')).find(
           ([label]) => /times of all it books can be changed/u.test(label),
         );
@@ -184,10 +190,10 @@ test(
         });
         const { html: seen } = await blind(CUSTOMIZE);
         assert.match(seen, /data-customize-screen/u);
-        assert.doesNotMatch(seen, /norp|whole/iu);
+        assert.doesNotMatch(seen, HIDDEN_BOOKING);
         const own = await blind(`${CUSTOMIZE}=&changeKind=${KIND}&offer=0`);
         assert.match(own.html, /name="say"/u, pageSays(own.html));
-        assert.doesNotMatch(own.html, /norp|whole/iu);
+        assert.doesNotMatch(own.html, HIDDEN_BOOKING);
         const asks = async (say: unknown, more = {}) => {
           const { html } = await draft(
             {
@@ -217,7 +223,7 @@ test(
             'roles:2': NORP,
           }),
         ];
-        for (const told of answers) assert.doesNotMatch(told, /norp|whole/iu);
+        for (const told of answers) assert.doesNotMatch(told, HIDDEN_BOOKING);
         assert.equal(answers[0], answers[1], 'it tells which types there are');
         // And the same change, whole and by hand, with no form at all.
         const byHand = await draft(
@@ -236,6 +242,7 @@ test(
           pageSays(byHand.html),
           /There is no such record type here/u,
         );
+        assert.doesNotMatch(pageSays(byHand.html), HIDDEN_BOOKING);
 
         // 4. The button, from its box on the same page.
         const box =
