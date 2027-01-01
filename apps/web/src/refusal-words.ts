@@ -310,7 +310,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
     standing: 'afterTheCount attribution onlyLists otherField otherRecord',
     standingYes:
-      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherFigure otherWords',
+      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherDay otherFigure otherUnit otherWords',
     stockAccounting: 'incomplete',
     readyBefore: 'boundaryUnnamed kept noPress noSuchCheck notPassable unasked',
     supplierCredit: 'postingRequired',

@@ -34,6 +34,7 @@ import { readByAPerson } from '../../runtime/src/review-warnings.js';
 import type { ScheduleScope } from '../../runtime/src/schedule-work.js';
 import {
   parsePinnedOperationCatalog,
+  requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   takesUpCharged,
   type SemanticOperationGateway,
@@ -66,11 +67,11 @@ export interface StandingYesHost {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewMoveWarnings'
+    'invoke' | 'prepareIssueConfirmation' | 'previewMoveWarnings'
   >;
   readonly operationMediation: Pick<
     SemanticOperationMediationAuthority,
-    'issueInvocation'
+    'issueConfirmationGrant' | 'issueInvocation'
   >;
   readonly policy: CurrentPolicyGateway;
   /** What an owner may sign for in this release. */
@@ -211,30 +212,55 @@ async function doneAlone(
       if (words)
         throw new Waits('There is a warning that somebody has to read first.');
     }
+    // What books or moves goods is done as its own review says it now.
+    const reviewed = requiresIssueReview(own, row.act)
+      ? await host.operationGateway.prepareIssueConfirmation(
+          own,
+          row.act,
+          row.record_id,
+          row.company_id,
+          undefined,
+          undefined,
+          'within',
+        )
+      : null;
+    if (reviewed && readByAPerson(reviewed.review))
+      throw new Waits('There is a warning that somebody has to read first.');
+    const input =
+      reviewed?.review.input ??
+      inputOfProposal(
+        definition,
+        {
+          plan: row.plan ?? {
+            input: {
+              recordId: row.record_id,
+              ...(row.app_input?.values &&
+                Object.keys(row.app_input.values).length && {
+                  patch: row.app_input.values,
+                }),
+            },
+          },
+        },
+        taken.revision ?? 0,
+        row.fixed,
+      );
     const result = await host.operationGateway.invoke(
       own,
       {
         schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
         operationId: row.act,
-        input: inputOfProposal(
-          definition,
-          {
-            plan: row.plan ?? {
-              input: {
-                recordId: row.record_id,
-                ...(row.app_input?.values &&
-                  Object.keys(row.app_input.values).length && {
-                    patch: row.app_input.values,
-                  }),
-              },
-            },
-          },
-          taken.revision ?? 0,
-          row.fixed,
-        ),
+        input,
         idempotencyKey: row.proposal_id,
-        // Nobody confirmed it: there is no token, and none is made.
-        confirmationGrant: null,
+        // Nobody confirmed it: where a person would, it is the proof of this one use.
+        confirmationGrant:
+          definition.confirmation === 'humanRequired'
+            ? (reviewed?.grant ??
+              host.operationMediation.issueConfirmationGrant(
+                own,
+                row.act,
+                input,
+              ))
+            : null,
       },
       host.operationMediation.issueInvocation(own, 'SYSTEM', row.company_id),
     );
@@ -268,6 +294,9 @@ async function doneAlone(
 const SAID: Readonly<Record<string, string>> = {
   'standingYes.noFigure': 'It has no amount that can be counted.',
   'standingYes.belowZero': 'Its amount is below nothing.',
+  'standingYes.otherUnit': 'It moves goods that are counted in another unit.',
+  'standingYes.otherDay':
+    'It is dated on another day than the standing yes allows.',
   'standingYes.otherCurrency': 'Its amount is in another currency.',
   'standingYes.otherFigure': 'Its amount changed while it was done.',
   'standingYes.notCounted': 'It was not counted, so nothing of it was kept.',
@@ -296,6 +325,7 @@ export async function answerAlone(
         holder_principal_id: string;
         company_id: string;
         work: string;
+        operations: readonly string[];
       }>(
         workerPool,
         ask.scope,
@@ -313,6 +343,7 @@ export async function answerAlone(
           work: row.work,
           leaseToken: ask.leaseToken,
           executor: row.executor,
+          operations: row.operations,
         },
       };
     }),
@@ -348,7 +379,13 @@ export async function answerAlone(
       host.reportFault?.(error);
       return { kind: 'again' };
     }
-    const known = error instanceof Error ? SAID[error.message] : undefined;
+    const { detail, message } = error as Error & { readonly detail?: string };
+    const known =
+      message === 'standingYes.otherUnit' && detail
+        ? `It moves goods that are counted ${detail}.`
+        : error instanceof Error
+          ? SAID[message]
+          : undefined;
     // The act's own words may quote the record. Whoever says yes reads them there,
     // as far as they may; an owner's list of today is no place for them.
     if (!known) host.reportFault?.(new Error(dailyRefusalWords(error)));
