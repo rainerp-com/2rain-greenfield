@@ -313,6 +313,7 @@ export function payWholeEngine(options: {
           {
             kind: 'follows',
             sentences: [
+              ...(read.warned ?? []),
               ...read.said,
               'One payment is made, issued and used on this document, and nothing is left to pay of it.',
               'No bank is told: make the payment at your bank yourself.',

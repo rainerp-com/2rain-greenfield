@@ -822,6 +822,22 @@ export const withoutEngine = (
   { of }: StepEngines,
   kind: StepEngineKind,
 ): StepEngines => ({ of: (one) => (one === kind ? null : of(one)) });
+/** STANDING-YES-1: whoever is asked for a yes reads what stops a program. A page draws
+ * the parts alone, so a warning that an engine left out of them comes first here. */
+export const warnedInside = <T extends Pick<StepReading, 'parts' | 'warnings'>>(
+  seen: T,
+): T => {
+  const told = JSON.stringify(seen.parts);
+  const untold = (seen.warnings ?? []).filter(
+    (one) => !told.includes(JSON.stringify(one).slice(1, -1)),
+  );
+  return untold.length
+    ? {
+        ...seen,
+        parts: [{ kind: 'follows', sentences: untold }, ...seen.parts],
+      }
+    : seen;
+};
 export function stepEngines(engines: readonly StepEngine[]): StepEngines {
   const byKind = new Map(engines.map((one) => [one.kind, one]));
   if (byKind.size !== engines.length) throw new Error('A step has two engines');
@@ -2273,7 +2289,9 @@ export function createStepButtonGateway(options: {
       const seen = await engine.read(view, thing, now, given);
       return seen.kind === 'ask'
         ? withLists(seen, companyOf(now, seen.starts), now)
-        : seen;
+        : seen.kind === 'review'
+          ? warnedInside(seen)
+          : seen;
     };
     const found = typed
       ? await foundByWords(button, answers, typed.search, async (now) => {

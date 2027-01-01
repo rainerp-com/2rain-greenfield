@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { workflowEngines } from '../../packages/postgres-provider/src/workflow-acts.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { PARTY_ACCOUNT } from '../helpers/bank-file-designs.js';
 import { openedRecordKey } from '../../packages/runtime/src/opened-record-run.js';
 import {
   BILL_TYPE,
@@ -18,6 +20,7 @@ import {
 } from '../helpers/monthly-books-designs.js';
 import { withMonthlyBooks } from '../helpers/monthly-books-world.js';
 import { changed } from '../helpers/part-for-record-designs.js';
+import { changedAccount, partyAccount } from '../helpers/pay-file-designs.js';
 import { standingOver, type YesTerms } from '../helpers/standing-yes-world.js';
 import { deskOver } from '../helpers/workflow-flow-desk.js';
 import { J, NUDGE, nudgesFor } from '../helpers/workflow-prepared-world.js';
@@ -36,7 +39,12 @@ test(
   'a supplier’s bill is booked as paid by itself, whole and once, up to what was signed',
   { timeout: 900_000 },
   async () => {
-    const authored = booksAuthored([supplierTypes(), NUDGE]);
+    const authored = booksAuthored([
+      supplierTypes(),
+      NUDGE,
+      partyAccount(),
+      changedAccount(),
+    ]);
     await withMonthlyBooks(
       'standing-pays',
       [],
@@ -196,22 +204,18 @@ test(
           );
 
           // A person at the same button: read, booked, and gone the second time.
-          const thing = {
-            entityId: BILL_TYPE,
-            recordId: phone,
-            company: COMPANY,
-            rowId: null,
-          };
+          const look = (view: never, recordId: string) =>
+            prepared.read(
+              view,
+              PAY,
+              { entityId: BILL_TYPE, recordId, company: COMPANY, rowId: null },
+              { day: day!.day, account: cash },
+              {},
+              { filled: true, search: {} },
+            );
           const press = () =>
             y.as('manager', async (_, view) => {
-              const seen = await prepared.read(
-                view,
-                PAY,
-                thing,
-                { day: day!.day, account: cash },
-                {},
-                { filled: true, search: {} },
-              );
+              const seen = await look(view as never, phone);
               if (seen.kind !== 'review') return seen;
               assert.match(J(seen.parts), /1010 Bank/u);
               assert.match(J(seen.parts), /120\.00/u);
@@ -228,6 +232,48 @@ test(
           assert.equal((await press()).kind, 'refused');
           assert.equal(await payments(), 3);
           assert.equal((await grants())?.n, 4);
+
+          // What the company warns of before a payment stops the program, and the
+          // person who is asked instead reads it: at the wish, and at the button.
+          const moved = await w.supplier('Moved Lane');
+          const party = await w.world.invoke('party_update', {
+            recordId: moved,
+            expectedRevision: 1,
+            patch: { [PARTY_ACCOUNT]: '00002 543' },
+          } as never);
+          assert.equal(party.outcome, 'succeeded', J(party));
+          const lamp = await w.bill(moved, 'Lamp', '12');
+          const held = await done('pay', lamp);
+          assert.match(String(held.seen?.why), /a warning/u);
+          const WARNING =
+            /^“Bank account” of .* was changed on .* You can still confirm\.$/u;
+          const first = (parts: readonly { readonly kind: string }[]) =>
+            (
+              parts.findLast(({ kind }) => kind === 'follows') as unknown as {
+                readonly sentences: readonly string[];
+              }
+            ).sentences[0]!;
+          await y.as('manager', async (answers, view) => {
+            const seen = await look(view as never, lamp);
+            assert.ok(seen.kind === 'review', J(seen));
+            assert.match(first(seen.parts), WARNING);
+            const wish = await workflowEngines(answers, prepared as never)
+              .find(({ kind }) => kind === 'sayYes')!
+              .read(
+                view,
+                {
+                  entityId: BILL_TYPE,
+                  recordId: lamp,
+                  company: COMPANY,
+                  rowId: held.at,
+                },
+                {},
+                { filled: true, search: {} },
+              );
+            assert.ok(wish.kind === 'review', J(wish));
+            assert.match(first(wish.parts), WARNING);
+          });
+          assert.equal((await bills()).Lamp, '12');
         } finally {
           await y.close();
         }
