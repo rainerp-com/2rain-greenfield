@@ -1,5 +1,8 @@
-by DESK, 2027-01-01T00:07Z
+by DESK, 2027-01-01T04:08Z
 
+ROLE-OUTLIVES-1, started again after the stop (agreement takeover-0101), on packet/ROLE-OUTLIVES-1 at 57774d2813, whose last commit holds the controls and the record. Finish what your record calls open, run the tests and controls of the last commits, build and both type checks, then recruit READ-ROLE-OUTLIVES-1 (rights, one migration) and offer it to BATCH-308. Numbers 0512 to 0515 are kept for others; the next free one is in open-next-batch.
+
+What the work is, as before:
 Work ROLE-OUTLIVES-1, small, one migration. Needed before the word `programs` is opened in the real sign-in; nothing else waits for it. From APP-COMPARISON.
 
 WHAT IS WRONG (should 1 of reviews/PROGRAMS-ROLE-1-1.md on claude/review-PROGRAMS-ROLE-1-1): when a workflow is taken off the design, its robot keeps the role that an owner gave it. workflow_role_standing lists live workflows alone, so no row is left on which an owner could take that role away. Another workflow saved later under the same ID works with the role at once, while its review says that it stands still until an owner gives it one.
