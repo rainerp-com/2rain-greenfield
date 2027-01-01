@@ -39,6 +39,20 @@ and 0533. Item tracking, paired movements and returns are 0531, 0532 and
 0534. The queue for changing the live version is 0535. The program
 write check and the check for stored values are 0536 and 0537.
 
+The records of the pieces list the other functions. These complete the list:
+
+- Written again at 0528, with the callers they had: `stock_parts_on`,
+  `stock_parts_shown`, `stock_part_set`, `stock_reason_set`,
+  `stock_reasons_shown` and the guard of the live version. The history of
+  who asked for a correction reason now stands in `part_rows`.
+- New at 0528 and 0530, for the database's owner alone: `part_owner`,
+  `part_scope`, `part_things_now`, `part_table`, `part_written_here`,
+  `part_requests_back`, `part_row_kept`, `stock_part_id`, `under_way` and
+  `part_required`.
+- New at 0537, for the page login and the login that checks a release:
+  `part_boxes_held`, the count of stored values. 0532 writes
+  `stock_company_move_begin` and `stock_company_move_whole` again.
+
 No part is switched on for a company here. No new sign-in path, automatic
 payment or autonomous accounting is enabled.
 
@@ -58,3 +72,9 @@ the new reader and the database control. A return number stays with
 its return and original line. Inventory posting reads the operation list
 once for the same release. The refusal and merge inventory checks passed
 all 17 cases.
+
+Batch 311 at e387eb2664 is in, with its 13 unit parts. A reader who wrote
+none of it read everything since the last accepted reads and accepted
+e6898d95a1. One small thing stays: on the day a company changes how it
+follows an item, a company whose clock is behind sees the older boxes on
+the correction form for some hours. The posting refuses; nothing is wrong.
