@@ -36,6 +36,9 @@ export interface AbsentColumns {
   /** What an engine writes over a stored row: another value is refused as above,
    * and what stands in such a box stays as it is. */
   edit<V>(cells: Cells<V>): Cells<V>;
+  /** A direct change to named columns cannot omit one of its assignments.
+   * State the refusal before the update if there are rows to change. */
+  changeProblem(cells: Cells<unknown>): ModuleRuntimeInterpreterError | null;
 }
 
 interface CreateOperation {
@@ -82,6 +85,7 @@ const NOTHING: AbsentColumns = {
   row: (row) => row,
   cells: (cells) => cells,
   edit: (cells) => cells,
+  changeProblem: () => null,
 };
 
 export function absentColumns(
@@ -146,6 +150,21 @@ export function absentColumns(
   );
   return {
     row: held,
+    changeProblem: (cells) => {
+      for (const [name, sent] of cells)
+        for (const { one, column, same } of columns) {
+          if (quoted.get(name) !== column) continue;
+          const judged = judgeAbsent(one, sent, 'edit', same);
+          if (judged !== 'asSent' && 'refused' in judged)
+            return new ModuleRuntimeInterpreterError(
+              'MODULE_FIELD_VALUE_NOT_ALLOWED',
+              judged.refused,
+              absentId(one),
+              { part: one.part },
+            );
+        }
+      return null;
+    },
     edit: (cells) => {
       held(Object.fromEntries(known(cells)));
       return cells.filter(([name]) => !boxes.has(name));

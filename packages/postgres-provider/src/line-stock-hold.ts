@@ -154,7 +154,7 @@ export function holdWriteColumns(
   catalog: unknown,
 ): HoldWriteColumns | null {
   const cols = holdColumns(target);
-  // Asked only where a hold is made: most of who comes here makes none.
+  // Ask only where a hold is made or changed.
   return (
     cols && {
       ...cols,
@@ -672,12 +672,13 @@ export async function declinePending(
   scope: Scope,
   company: string,
   hostId: string,
+  reasons: readonly string[] = [DECLINED],
 ): Promise<boolean> {
   const found = await client.query(
     `SELECT 1 FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
         AND ${cols.record} = $4 ${cols.own}
-        AND ${cols.state} = $5 AND ${cols.reason} = $6
+        AND ${cols.state} = $5 AND ${cols.reason} = ANY($6::text[])
         AND archived_at IS NULL
       LIMIT 1`,
     [
@@ -686,7 +687,7 @@ export async function declinePending(
       company,
       hostId,
       cols.released,
-      DECLINED,
+      reasons,
     ],
   );
   return (found.rowCount ?? 0) > 0;
@@ -699,11 +700,26 @@ export async function declinePending(
  */
 async function settleDeclines(
   client: PoolClient,
-  cols: HoldColumns,
+  cols: HoldWriteColumns,
   scope: Scope,
   company: string,
   hostId: string,
 ): Promise<void> {
+  const problem = cols.absent.changeProblem([
+    [cols.reason, DECLINE_SETTLED],
+    [cols.reason, FOLLOW_SETTLED],
+  ]);
+  if (problem) {
+    // Most records have nothing to settle. Do not block a new hold for them.
+    if (
+      await declinePending(client, cols, scope, company, hostId, [
+        DECLINED,
+        FOLLOWED,
+      ])
+    )
+      throw problem;
+    return;
+  }
   await client.query(
     `UPDATE ${cols.table}
         SET ${cols.reason} = CASE ${cols.reason} WHEN $6 THEN $7 ELSE $9 END,
@@ -729,12 +745,14 @@ async function settleDeclines(
 
 async function releaseHold(
   client: PoolClient,
-  cols: HoldColumns,
+  cols: HoldWriteColumns,
   scope: Scope,
   company: string,
   hold: LiveHold,
   reason: string,
 ): Promise<void> {
+  const problem = cols.absent.changeProblem([[cols.reason, reason]]);
+  if (problem) throw problem;
   const updated = await client.query<{ company: string }>(
     `UPDATE ${cols.table}
         SET ${cols.state} = $5, ${cols.reason} = $6, revision = revision + 1
@@ -772,12 +790,15 @@ async function releaseHold(
  */
 async function lowerHold(
   client: PoolClient,
-  cols: HoldColumns,
+  cols: HoldWriteColumns,
   scope: Scope,
   company: string,
   hold: LiveHold,
   quantity: bigint,
 ): Promise<void> {
+  const kept = fulfillmentDecimal(quantity);
+  const problem = cols.absent.changeProblem([[cols.quantity, kept]]);
+  if (problem) throw problem;
   const updated = await client.query(
     `UPDATE ${cols.table}
         SET ${cols.quantity} = $5::numeric, revision = revision + 1
@@ -789,7 +810,7 @@ async function lowerHold(
       scope.environmentId,
       company,
       hold.id,
-      fulfillmentDecimal(quantity),
+      kept,
       cols.active,
       fulfillmentDecimal(hold.quantity),
     ],
@@ -892,6 +913,12 @@ export async function holdsFollowLine(
     }
     const was = holds?.before.find((one) => one.id === hold.id);
     const reason = was ? was.reason : hold.reason;
+    const nextReason = !stands && placedByMove({ reason }) ? SAVED : reason;
+    const problem = cols.absent.changeProblem([
+      [cols.record, to],
+      [cols.reason, nextReason],
+    ]);
+    if (problem) throw problem;
     const moved = await client.query(
       `UPDATE ${cols.table}
           SET ${cols.record} = $6, ${cols.reason} = $7, revision = revision + 1
@@ -904,7 +931,7 @@ export async function holdsFollowLine(
         hold.id,
         from,
         to,
-        !stands && placedByMove({ reason }) ? SAVED : reason,
+        nextReason,
       ],
     );
     if (moved.rowCount !== 1)
@@ -1227,6 +1254,7 @@ async function lockIdentities(
 export async function releaseLineStockHoldsOf(
   client: PoolClient,
   target: StorageTargetPayloadV1,
+  catalog: unknown,
   scope: Scope,
   company: string,
   hostId: string,
@@ -1238,8 +1266,14 @@ export async function releaseLineStockHoldsOf(
    */
   named = true,
 ): Promise<FreedStock[]> {
-  const cols = holdColumns(target);
+  const cols = holdWriteColumns(target, catalog);
   if (!cols) return [];
+  const problem = cols.absent.changeProblem([[cols.reason, reason]]);
+  if (problem) {
+    const holds = await liveHolds(client, cols, scope, company, hostId);
+    if (holds.some((hold) => hold.state === cols.active)) throw problem;
+    return [];
+  }
   const released = await client.query<{
     id: string;
     unit: string;
@@ -1783,6 +1817,7 @@ export async function applyLineStockHold(
       const freed = await releaseLineStockHoldsOf(
         client,
         target,
+        catalog,
         scope,
         company,
         hostId,
@@ -3439,6 +3474,7 @@ export async function releaseLineStockHoldsOnDecline(
       await releaseLineStockHoldsOf(
         client,
         target,
+        catalog,
         scope,
         company,
         hostId,

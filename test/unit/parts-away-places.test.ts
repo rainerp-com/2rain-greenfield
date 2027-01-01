@@ -608,6 +608,7 @@ test('whoever stores a record by an INSERT of its own stands on the closed list'
 /** Whoever writes over a stored record, past the wall, and what it writes. */
 test('whoever writes over a stored record stands on a list of its own', () => {
   const HELD = 'figures and words of the document: held to what is not there';
+  const CHANGED = 'direct changes checked against every absent field';
   const STATE = 'its state, its revision or its end';
   const OWN = 'what the engine alone keeps there, and nobody fills in';
   const WRITES: Readonly<Record<string, readonly [number, string]>> = {
@@ -617,7 +618,7 @@ test('whoever writes over a stored record stands on a list of its own', () => {
     'fulfillment-projections.ts': [1, STATE],
     'inventory-posting-service.ts': [6, STATE],
     'line-stock-draft.ts': [1, STATE],
-    'line-stock-hold.ts': [5, OWN],
+    'line-stock-hold.ts': [5, CHANGED],
     'line-stock-owed.ts': [1, OWN],
     'module-storage-materializer.ts': [2, OWN],
     'open-item-capability-executor.ts': [3, HELD],
@@ -634,6 +635,12 @@ test('whoever writes over a stored record stands on a list of its own', () => {
       ),
     ].length;
     if (WRITES[name]?.[1] === HELD) assert.match(text, /\.edit\(/u, name);
+    if (WRITES[name]?.[1] === CHANGED)
+      assert.equal(
+        [...text.matchAll(/\.absent\.changeProblem\(/gu)].length,
+        count,
+        name,
+      );
     return count ? [[name, count] as const] : [];
   });
   assert.deepEqual(

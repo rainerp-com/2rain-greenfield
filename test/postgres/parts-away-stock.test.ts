@@ -31,6 +31,12 @@ import {
   SLIP_LINES,
 } from '../helpers/line-stock-world.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import {
+  followChange,
+  withoutFollowing,
+} from '../helpers/lines-follow-designs.js';
+import { linesFollowWorld, refusal } from '../helpers/lines-follow-world.js';
+import { changed, JOB } from '../helpers/part-for-record-designs.js';
 import { goLiveOn } from '../helpers/parts-away-doors-world.js';
 import { fixed, kitePart, without } from '../helpers/parts-away-world.js';
 import {
@@ -337,6 +343,72 @@ test(
           });
         } finally {
           await w.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'a hold keeps its quantity and release reason when their part is away',
+  { timeout: 600_000 },
+  async () => {
+    const design = changed(
+      withoutFollowing(),
+      followChange(JOB, { held: true, putBack: false, help: false }),
+    );
+    const away = without(
+      design,
+      kitePart('Bundles', {
+        boxes: () => [
+          { fieldId: `${NS}field.reservation_quantity`, fill: fixed('8') },
+          { fieldId: `${NS}field.reservation_reason` },
+        ],
+      }),
+    );
+    await withEphemeralPostgres(
+      'parts-away-hold',
+      async ({ connection, pool }) => {
+        const w = await linesFollowWorld(
+          away,
+          'parts-away-hold',
+          connection,
+          pool,
+        );
+        try {
+          const job = w.of(JOB);
+          const item = await w.item('BUNDLE');
+          await w.shelve(item, '10');
+          const order = await job.open('Hose', [[item, '8']]);
+          const line = order.lines[0]!;
+          const unchanged = async () => {
+            assert.equal(await job.needs(line), 8);
+            assert.equal(await w.heldFor(line), 8);
+            assert.deepEqual(await w.shelf(item), {
+              here: 10,
+              held: 8,
+              free: 2,
+            });
+          };
+          await unchanged();
+          assert.match(
+            await refusal(job.need(line, '3')),
+            /“Quantity” belongs to “Bundles”/u,
+            'an edit lowered the hidden quantity of a hold',
+          );
+          await unchanged();
+          assert.match(
+            await refusal(job.remove(line)),
+            /“Release reason” belongs to “Bundles”/u,
+            'a release changed the hidden reason of a hold',
+          );
+          await unchanged();
+          // An edit which changes no hold is still possible.
+          w.succeeded(await job.save(line, { description: 'Long hose' }));
+          await unchanged();
+        } finally {
+          await w.runtime.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,

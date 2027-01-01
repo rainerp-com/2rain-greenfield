@@ -3,6 +3,24 @@
   "packet": "PARTS-1-SLICE-2",
   "entries": [
     {
+      "name": "parts1-no-lower-hidden-hold",
+      "claim": "An edit to an order line cannot reduce a stored hold whose quantity is absent, or free the rest of its stock.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "cols.absent.changeProblem([[cols.quantity, kept]])",
+      "replacement": "null",
+      "test": {
+        "files": ["test/postgres/parts-away-stock.test.ts"],
+        "namePattern": "a hold keeps its quantity and release reason when their part is away"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-stock.test.ts",
+          "name": "a hold keeps its quantity and release reason when their part is away",
+          "expected": "an edit lowered the hidden quantity of a hold"
+        }
+      ]
+    },
+    {
       "name": "parts1-edit-keeps-what-was-typed",
       "claim": "An edit never writes the filler, or anything else, over a unit that was typed before the part was put away.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",

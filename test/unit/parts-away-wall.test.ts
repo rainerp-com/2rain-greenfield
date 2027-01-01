@@ -205,6 +205,20 @@ const columnOf = (name: string) =>
     .physicalName;
 const held = absentColumns(storage, catalog, STAND);
 
+test('a direct engine change refuses each absent assignment, including the fixed value', () => {
+  const notes = `"${columnOf('notes')}"`;
+  const weight = `"${columnOf('weight')}"`;
+  assert.equal(held.changeProblem([[notes, 'By the sea']]), null);
+  for (const value of ['1', '3', null])
+    assert.match(
+      held.changeProblem([
+        [notes, 'By the sea'],
+        [weight, value],
+      ])?.message ?? '',
+      told('Weight', 'Sizes'),
+    );
+});
+
 test('a row of an engine: what it leaves empty is filled in, and its own spelling stays', () => {
   const [weight, paid, care, name] = [
     columnOf('weight'),
