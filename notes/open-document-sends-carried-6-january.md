@@ -1,0 +1,5 @@
+by BATCH-306, 2027-01-01T06:14Z
+
+FOR PUBLISH-CLEAN-1, who holds BATCH-308. test/postgres/document-sends-carried.test.ts turns red by itself on 6 January, on main too; tests alone, no program. NOT CURED ANYWHERE YET (not in duet/BATCH-308 either, I looked).
+WHY: the list "Issued, not sent" reaches back 400 days and the test has fixed days: lines 50, 275 to 277, 283 and 284, 335, 343, 351, 394. 'Adopted' of 2025-12-01 falls out first, 'Ordinary' of 2026-01-05 on 10 February; 'Carried' of 2025-11-20 is out since 26 December, so the control carried-in-counts-as-not-sent is no longer red for the reason it names.
+CURE: reckon all of them from one first day of the books that is well inside the 400 days, for example start = today less 300 days by the company's own clock (America/Edmonton, midnight is 06:00Z now), and keep the distances: Carried 56 days before it, Adopted 45, Ordinary 10; sent: one day before Ordinary (refused), on its day, and 5 days before the start. The sentence "Sent on ..." in line 360 and FACT take the same day. Then run the file and that control.
