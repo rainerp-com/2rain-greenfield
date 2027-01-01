@@ -7,7 +7,7 @@ In May she adds "Units" again with one yes: every unit stands where it stood, al
 
 # PARTS-1, slice 3: put away, and add again
 
-Status: STOPPED (handed over on 1 January 2027; the code is in, the gates are not finished)
+Status: STOPPED (the owner's stop of 1 January 2027; the code is in, the last gates are not finished)
 CI tier: pull request
 Branch `packet/PARTS-1-AWAY` from 356b7c9a7f. Design: `PARTS-1-design.md`, sections 2 to 5. RUN = I ran it; NOT RUN is said.
 **RULE ZERO.** Which blocks make this? None is added: the change kind `declareEnginePart` does both ways. Nothing names a part, a box, a type or a trade. The proof stands on a made-up "Kite stand", with parts that only the tests register.
@@ -36,26 +36,36 @@ Branch `packet/PARTS-1-AWAY` from 356b7c9a7f. Design: `PARTS-1-design.md`, secti
 - RUN on PostgreSQL: with an arranged form and one answer away, the release could not be read back. An arrangement now says of its page what that is now, both ways.
 
 ## Controls
-Three are written in `test/evidence/PARTS-1-SLICE-3.expected-red.json`: `parts1-switch-counts-again`, `parts1-archived-records-count`, `parts1-count-for-two-logins`. Their texts are found in the code (`check-expected-red.sh`). **No run that turned them red is known: NOT RUN by the session that stopped.**
+Five, in `test/evidence/PARTS-1-SLICE-3.expected-red.json`; their texts are found in the code.
+- **RUN red and restored:** `parts1-switch-counts-again`, `parts1-archived-records-count`, `parts1-records-named-to-who-reads-all`. The lines they change did not change since.
+- **Not finished:** `parts1-count-for-two-logins` went red at the right step, with another text than it declared; the text is put right and it was not run again to its end. `parts1-closed-in-the-database` is new and was never run to its end.
+
+## Found in these gates, and cured
+- A signed-in owner could not add "Books" any more (`staff-engine-part`, `staff-engine-part-kept`; green on 307 alone). The live design was read inside an open transaction, and a signed-in person has one at a time. Both green after the cure.
+- The database did not close putting boxes away. 0512 puts two lines into `staff_member_closed_part` (`away`, `back`); `STAFF_PARTS_CLOSED` holds the same. No right is new.
+- Whoever says yes read "Removes field" of a box that only goes with a part, and "New field" when it came back.
+- Who may read only some records is told of none by name (`readsEvery`): it had no test.
 
 ## Gates
-- **RUN at 1616cf1d12, before the merge:** `test/unit/part-put-away.test.ts` 12 green; `test/postgres/part-put-away.test.ts` 9 green (8 steps and the whole, 5.5 minutes).
-- **RUN at f031e590f8, with BATCH-307 b8caa12979 merged in** (the migration is 0512 there): both type checks, the build, eslint and prettier on the changed files, `regen-shared --check`, `check-expected-red.sh`: green.
-- **Architecture at f031e590f8** (without `preflight`, `test-lock-observability`, `tenant-completeness`): 519 green, 7 red. `ci-checkout` 2 and `repository-hygiene` 1 (the wait for a lock) were red for slice 1 here too. **Open, read from their output, none cured:** `expected-red-live-target`: `parts1-count-for-two-logins` has to be reviewed by hand and pinned. `record-names`: `part-away-count.ts` reads the name of a record by itself, beside the shared place; use `names.told`, or admit it with a reason. `test-reachability`: this slice's shard 978 leaves a gap after 909; and `postgres-638`, which holds no file of this slice, is over its time (535 s of 480).
-- Red and open: `new-document-names.ts` names `step-back-text.ts` and `menu-suggestion.ts`, which this slice does not change. `check-records.sh` ended for want of an older commit in this copy.
-- **NOT RUN after the merge:** every unit and PostgreSQL test. NOT RUN at all: the check of the schema snapshot (it was started without the stand-in for Docker), the files of others that name what changed here.
+Base: slice 1 as batch 308 takes it (f65a484314 on `packet/PARTS-1-PART-1`), with BATCH-307 at 955b5576ec. The last code is the commit before this record.
+- **RUN on the last code:** `staff-review-kinds` 17, eslint and prettier on what the last commit touched, `check-expected-red.sh`, `staff-closed-go-live-notice`. With the same code before its commit: `staff-engine-part`, `staff-engine-part-kept`, `expected-red-live-target`, `record-names`.
+- **RUN one commit earlier, not on the last code:** `test/postgres/part-put-away.test.ts` whole (9 steps; the tenth, of the database, is new and NOT RUN), `test/unit/part-put-away.test.ts` 13.
+- **RUN while the code still changed:** 72 unit files that name what changes here: 69 green. `customization` was red for an older commit missing in this copy, and is 80 green with it. `staff-review-kinds` is cured. `customization-upgrade` has one red, 146 ("the isolated compile exited before answering"): **not looked into.** PostgreSQL, green: `record-tree`, `customization-world`, `books-parts-older`, `parts-away`, `parts-away-step`, `closed-parts-in-sets`, `put-back-rollback-used`, `derived-chains-customize`.
+- `release-activation`: 13 green, one step red for want of a real `docker pause`. `upgrade-not-locked-out`: red because 0512 was edited while it ran; **not run again to its end.**
+- **NOT RUN on the last code:** both type checks, the build, `regen-shared --check` after the last commit, the schema check (the snapshot was written anew from the last 0512), `test/architecture` as a whole, `staff-trip-buttons`, `staff-menu`, `staff-upgrade-settles`. `check-records.sh` ended for want of an older commit.
+- **Not read by anybody** but the lane.
 
-## What meets (tried in a throw-away tree on f031e590f8)
-- `packet/PARTS-1-WALL` c95e6d99db: one conflict, `test/unit/parts-away-places.test.ts`.
-- `packet/CHANGE-1` 23f2d0a75b: twelve conflicts; none in `customization-service.ts`. In the program: `apply/shared.ts`, `change-kinds/index.ts`, `patch.ts`, `targets.ts` of `packages/customization`.
-- `packet/CHANGE-JOIN-1` deaaf63882: six; in the program `customization-service.ts` and `release-activation-service.ts`.
-- Only the conflicts were listed; no merged tree was built or tested.
+## What meets (by git alone; no merged tree was built or tested)
+- `packet/PARTS-1-WALL` dcb2ddcc8a: three lists of tests and `parts-away-step.test.ts`.
+- `packet/CHANGE-JOIN-1` 16fb06df14: in the program `customization-service.ts` and `release-activation-service.ts`, each time two lines side by side; both stay. Its `assertMustsFilled` compares whole designs, so a must that is back with a part does not stop it (READ).
+- `packet/CHANGE-1` 23f2d0a75b: in the program `apply/shared.ts`, `change-kinds/index.ts`, `patch.ts`, `targets.ts` of `packages/customization`.
 
 ## Limits
 - Until slice 2 (the wall) is joined, a new record gets no filler, and a must that is away stops it. The tests use values that stand there already.
 - A saved list that is saved again while a part is away loses that part's column; only forms keep hidden places.
 - Two parts that share a check come back only in one change; a form of Customize makes one at a time, the assistant a set.
-- A part with boxes is closed in the real sign-in by the program's list; the database closes the whole kind. A row of its own in the database comes with the first part that is reviewed.
+- A part with boxes is closed in the real sign-in by the program and by the database, until the first one is reviewed.
+- Who puts a box away is told the one value that all records hold, also if they may not read those records: it becomes part of the design. For the reader of this slice to judge.
 - NOT RUN: the real sign-in, a browser, a second company, a real model, an upgrade (slice 4).
 - By mistake I ran `npx tsc` once without the project's packages: npm fetched an unrelated, deprecated package of that name, which printed a notice. I deleted it; nothing of it is in the repository.
 
