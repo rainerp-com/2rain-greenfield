@@ -83,6 +83,7 @@ test(
       });
 
       let review = await at.open();
+      const papers = { '1100': 150000, '2000': -45000, '3900': -105000 };
       await t.test('a wrong name is known before the yes', async () => {
         const wrong = await w.give(at, review, 'papers|Supplier', [
           WE_OWE[0]!,
@@ -122,7 +123,6 @@ test(
           const cut = await w.toEnd(at, await at.yes(review));
           await w.pool.query('DROP FUNCTION public.lists_gone() CASCADE');
           assert.match(cut.text, /not known yet/u, cut.text.slice(0, 1500));
-          const papers = { '1100': 150000, '2000': -45000, '3900': -105000 };
           assert.deepEqual(await w.net(), papers);
           // The rest would now be another one than was read.
           const more = await w.confirm(
@@ -155,6 +155,11 @@ test(
         // The list takes longer than one press has. What stopped it before is
         // over: the page goes on by itself and says nothing of it.
         const stopped = await at.open();
+        assert.deepEqual(
+          await w.net(),
+          papers,
+          'the resumed list did not start with just the agreed papers',
+        );
         assert.match(stopped.text, /It stopped here/u);
         await w.pool
           .query(`CREATE FUNCTION public.lists_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -164,9 +169,15 @@ test(
         );
         const going = await at.press(stopped.form('goOn'));
         await w.pool.query('DROP FUNCTION public.lists_slow() CASCADE');
+        // Finish this run before checking the page we captured. Even a page
+        // that lost its automatic continuation still has the manual button.
+        const done = await w.toEnd(at, await at.press(going.form('goOn')));
+        assert.doesNotMatch(
+          going.text,
+          /It stopped here/u,
+          'the running list repeated its old stop',
+        );
         assert.match(going.html, /data-step-go-on/u, going.text.slice(0, 900));
-        assert.doesNotMatch(going.text, /It stopped here/u);
-        const done = await w.toEnd(at, going);
         assert.match(done.text, /All of it is done/u, done.text.slice(0, 3000));
         assert.equal(await w.firstDay(), DAY);
         assert.deepEqual(await w.net(), OPENED);

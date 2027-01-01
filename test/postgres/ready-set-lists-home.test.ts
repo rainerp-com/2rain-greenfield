@@ -73,12 +73,12 @@ test(
         await t.test('typed balances in another currency', async () => {
           await at.save(await at.open(), typed('USD', '5000.00'));
           const review = await at.save(await at.open(), {}, 'review');
-          assert.equal(review.status, 422, review.text.slice(0, 2500));
           assert.match(
             review.text,
             /This list is in USD\. For now, balances and old months can be brought in only in CAD/u,
-            review.text.slice(0, 2500),
+            'typed USD balances lost the CAD refusal',
           );
+          assert.equal(review.status, 422, review.text.slice(0, 2500));
           await nothing();
         });
 
@@ -94,12 +94,12 @@ test(
             inUsd,
           );
           const review = await at.save(await at.open(), {}, 'review');
-          assert.equal(review.status, 422, review.text.slice(0, 2500));
           assert.match(
             review.text,
             /This list is in USD\. For now, balances/u,
-            review.text.slice(0, 2500),
+            'uploaded USD balances lost the CAD refusal',
           );
+          assert.equal(review.status, 422, review.text.slice(0, 2500));
           await nothing();
         });
 
@@ -110,12 +110,12 @@ test(
             inUsd,
           );
           const review = await at.save(await at.open(), {}, 'review');
-          assert.equal(review.status, 422, review.text.slice(0, 2500));
           assert.match(
             review.text,
             /These papers are in USD, and your books are kept in CAD/u,
-            review.text.slice(0, 2500),
+            'USD papers lost the CAD refusal',
           );
+          assert.equal(review.status, 422, review.text.slice(0, 2500));
           await nothing();
         });
 
@@ -126,18 +126,19 @@ test(
             const { pool } = w;
             await openStockDifferences(pool, false, 'openPapersHome');
             const shut = await at.save(await at.open(), {}, 'review');
-            assert.equal(shut.status, 422, shut.text.slice(0, 2500));
             assert.doesNotMatch(
               shut.text,
               /your books are kept in CAD/u,
               'BATCH-304 the currency of the books was told before the yes',
             );
+            await openStockDifferences(pool, true, 'openPapersHome');
+            const open = await at.save(await at.open(), {}, 'review');
             assert.match(
               shut.text,
               /Which currency your books are kept in is not told here yet/u,
+              'a signed-in review lost the closed currency refusal',
             );
-            await openStockDifferences(pool, true, 'openPapersHome');
-            const open = await at.save(await at.open(), {}, 'review');
+            assert.equal(shut.status, 422, shut.text.slice(0, 2500));
             assert.match(open.text, /your books are kept in CAD/u);
             await nothing();
           },

@@ -83,12 +83,17 @@
         {
           "file": "test/postgres/record-under-companies.test.ts",
           "name": "one company never counts what is another’s",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "the list counted a namesake from another company"
         },
         {
           "file": "test/postgres/record-under-companies.test.ts",
           "name": "a shared type is asked for as a whole",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "SOURCE_LIST_TOO_MANY"
+        },
+        {
+          "file": "test/postgres/record-under-companies.test.ts",
+          "name": "the page of a record all companies share",
+          "expected": "the shared page lost the first company’s own figures"
         },
         {
           "file": "test/postgres/record-under-companies.test.ts",
