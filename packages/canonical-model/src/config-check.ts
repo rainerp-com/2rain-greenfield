@@ -125,6 +125,10 @@ export interface Finding {
   /** GATE-1: whoever presses it cannot put it right there, and it can still be
    * filled in: on another record, or by somebody else. */
   readonly later?: true;
+  /** GATE-1: nothing leads on from that stage but the way back to where the record
+   * was before, and that is shut for good. Whether the work is over there, or the
+   * record waits to go on, no design says. */
+  readonly back?: true;
   /** The shortest way to the place where it stops. */
   readonly way?: readonly WayStep[];
 }
@@ -132,6 +136,8 @@ export interface Finding {
 export const HINT_KINDS = Object.freeze({
   onlyArchive: 'nothing leads on any more, and only Archive is left',
   neverThere: 'an act stands in a stage where it never works',
+  wayBack:
+    'the only way out of a stage leads back, and it is shut for good: right if the work is over there',
   otherAnswer: 'with one answer it is refused, wherever the others stand',
   fillInLater:
     'it can still be filled in, on another record or by somebody else, and nothing says beforehand that it is needed',
@@ -4096,7 +4102,8 @@ function inTime({
       const { act, block } = first;
       const words = own.words(at, [...block.waitsFor, 0]);
       const never = `${says(block)}. ${words ? `When ${words}, that` : 'That'} never comes any more`;
-      const cure = `Let that be changed while it is “${real.name(stage)}”, or add a way to call it off.`;
+      const back = onlyBack(acts, ground.first(entityId), stage);
+      const cure = `${back ? 'If the work is not over there: let' : 'Let'} that be changed while it is “${real.name(stage)}”, or add ${back ? 'another way on' : 'a way to call it off'}.`;
       if (!hard)
         hints.push({
           kind: 'onlyArchive',
@@ -4109,8 +4116,9 @@ function inTime({
           ...{ answer: 'doesNotHold', question: 'when' },
           ...{ block: block.need?.block ?? act.block, subject: act.actId },
           of: valueOf(block.need?.want ?? { kind: 'some' }) || stage,
-          story: `${story(entityId, stage, at)} “${act.label}”: ${never}. Nothing there can be changed or tied to another one, and nothing else leads on: it is stuck for ever.${own.kept(at)}`,
+          story: `${story(entityId, stage, at)} “${act.label}”: ${never}. Nothing there can be changed or tied to another one, and nothing else leads on: it ${back ? `stays “${real.name(stage)}”` : 'is stuck'} for ever.${own.kept(at)}`,
           cure,
+          ...(back && { back }),
           way: own.way(at),
         });
     }
@@ -4167,6 +4175,20 @@ function inTime({
     });
   }
   return { findings, hints, follows, because };
+}
+
+/** Whether all that leads out of a stage leads back: to where the record can have
+ * been before it came there for the first time. */
+function onlyBack(acts: readonly Act[], first: string, stage: string): boolean {
+  const before = new Set(first === stage ? [] : [first]);
+  const moves = acts.filter(({ to }) => to !== undefined);
+  for (const at of before)
+    for (const { from, to } of moves)
+      if (to !== stage && from?.includes(at) !== false) before.add(to!);
+  const out = moves.filter(
+    ({ from, to }) => to !== stage && from?.includes(stage) !== false,
+  );
+  return out.length > 0 && out.every(({ to }) => before.has(to!));
 }
 
 /** What an act waits for in a set-up that is right. */

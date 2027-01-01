@@ -48,6 +48,7 @@ import {
   lines,
   link,
   operation,
+  role,
   stages,
   type,
   waits,
@@ -133,6 +134,44 @@ test('what people still answer on a line as they work is good to know, and no fa
   const [first] = hints;
   assert.equal(first?.kind, 'fillInLater');
   assert.match(first.says, /“Finish”: every line needs one of the asked/u);
+});
+
+test('a way back that is shut for good is no fault, and a way on that is, is one', () => {
+  // A wick is trimmed in the light; once its lamp is spent, no light comes back,
+  // and nobody here may archive a wick.
+  const spent = (from: string, to: string, label: string) =>
+    checkedSetUp(
+      designOf([
+        type('Lamp', []),
+        stages('lamp', ['Lit', 'Spent', 'Burn']),
+        type('Wick', []),
+        link('wick', 'Lamp', 'lamp', true),
+        stages('wick', ['Whole', 'Trimmed', 'Trim'], [from, to, label]),
+        waits('wick', label, {
+          kind: 'linkedIn',
+          link: 'northstar.app:relation.custom_wick_lamp',
+          states: ['Lit'],
+        }),
+        role('keeper', 'Keeper', [
+          ...['lamp', 'wick'].flatMap((of) =>
+            ['create', 'read', 'update'].map((does) => `${of}_${does}`),
+          ),
+          ...['lamp_action_burn', 'wick_action_trim'],
+          `wick_action_${label.toLowerCase()}`,
+        ]),
+      ]),
+      [{ name: 'Lou', roles: [{ roleKey: 'keeper', companies: 'all' }] }],
+    );
+  const stuck = (said: CheckedSetUp) =>
+    toldDesign(said).stood.filter(({ says }) => /for ever/u.test(says));
+  const back = spent('Trimmed', 'Whole', 'Undo');
+  assert.deepEqual(stuck(back), []);
+  const [one] = back.hints.filter(({ kind }) => kind === 'wayBack');
+  assert.match(one?.says ?? '', /it stays “Trimmed” for ever/u);
+  assert.match(one?.cure ?? '', /^If the work is not over there: /u);
+  const on = spent('Trimmed', 'Burning', 'Light');
+  assert.equal(stuck(on).length, 1, JSON.stringify(on.findings));
+  assert.match(stuck(on)[0]!.says, /it is stuck for ever/u);
 });
 
 test('one cause is told once: stuck for good says more than that no box said so', () => {

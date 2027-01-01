@@ -88,6 +88,11 @@ const byWeight = (all: readonly Finding[]): readonly Finding[] => {
     .sort((a, b) => WEIGHT[a.question] - WEIGHT[b.question]);
 };
 
+/** What is wrong, and not what nobody knows, nor what people put right as they
+ * work (`later`), nor what is right if the work is over there (`back`). */
+const isFault = ({ answer, later, back }: Finding): boolean =>
+  answer === 'doesNotHold' && !later && !back;
+
 const only = (all: readonly (string | undefined)[]): readonly string[] => [
   ...new Set(all.filter((one) => one !== undefined)),
 ];
@@ -145,12 +150,13 @@ export function checkedSetUp(
       // Somebody is refused and can put it right there: to know, and no fault.
       // A list to tick off is made so on purpose, so no cure is told either.
       ...report.findings
-        .filter((one) => one.answer === 'doesNotHold' && one.later)
+        .filter((one) => one.answer === 'doesNotHold' && !isFault(one))
         .map((one) => ({
-          kind: 'fillInLater' as const,
+          kind: one.back ? ('wayBack' as const) : ('fillInLater' as const),
           subject: one.subject,
           says: one.story,
           about: aboutOf(one),
+          ...(one.back && { cure: one.cure }),
         })),
       ...report.hints.map(({ kind, subject, story, cure }) => ({
         kind,
@@ -168,12 +174,8 @@ export function checkedSetUp(
   };
 }
 
-/** What is wrong, and not what nobody knows, nor what people put right as they
- * work (`later`). */
 const faults = ({ findings }: CheckedSetUp) => ({
-  findings: findings.filter(
-    ({ answer, later }) => answer === 'doesNotHold' && !later,
-  ),
+  findings: findings.filter(isFault),
 });
 const hintKey = ({ kind, subject, says }: CheckedSetUp['hints'][number]) =>
   JSON.stringify([kind, subject, says]);
