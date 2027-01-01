@@ -99,7 +99,10 @@ import {
 import type { FollowHost } from '../../runtime/src/record-follows-press.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
-import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  totalsRead,
+  type DiaryAnswer,
+} from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
   TIME_ENTRIES_READ_CAPABILITY,
@@ -771,6 +774,7 @@ import {
   ownRecordsFor,
   type OwnRecords,
 } from '../../runtime/src/role-reads.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   opensRecords,
   totalsBehind,
@@ -14148,6 +14152,75 @@ async function readDeclaredAmount(
   if (unreadTotals[declared.fieldId] === 'tooLarge')
     throw derivedTotalTooLarge(declared.fieldId);
   return { amount: text(values[declared.fieldId]), currency };
+}
+
+/**
+ * COPY-LEFT-1: one figure of several records of a type as this transaction
+ * sees it, worked out as their own page works it out: a total, or one made of
+ * totals and of their own numbers. Null where it has no value; a record that is
+ * not there, or is of another company, is not in the answer. Nobody's right to
+ * see the figure is asked here. Runs under the module role.
+ */
+export async function readFigureOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  entityId: string,
+  fieldId: string,
+  recordIds: readonly string[],
+  company: string,
+): Promise<ReadonlyMap<string, string | null>> {
+  if (!recordIds.length) return new Map();
+  const entity = requiredEntity(storage, entityId);
+  const query = pinnedRecordReadQuery(view, entityId);
+  const totals = query ? totalsBehind(query, fieldId) : [];
+  const made = new Set(totalsRead(query ?? {}, [fieldId]));
+  const derived = (query?.derivedTotals ?? []).filter((one) =>
+    made.has(one.fieldId),
+  );
+  if (
+    !query ||
+    ![...totals, ...derived].some((one) => one.fieldId === fieldId) ||
+    !totals.every(opensRecords)
+  )
+    throw failure(
+      'MODULE_QUERY_CONTRACT_INVALID',
+      'a button reads a figure that the record does not have',
+      fieldId,
+    );
+  const plans = totals.map((total) =>
+    resolveAggregatePlan(storage, entity, rollupSpec(total)),
+  );
+  const values: unknown[] = [];
+  const predicates = archivePredicate(entity, false);
+  predicates.push(
+    `${quoted(entity.recordIdentity.column)} = ANY(${parameter(values, [...recordIds])}::uuid[])`,
+  );
+  const scope = approvalCompanyPredicate(entity, company, values);
+  if (scope) predicates.push(scope.slice(5));
+  const expressions = plans.map((plan, index) =>
+    rollupExpression(entity, plan, index, undefined, values),
+  );
+  const { rows } = await client.query<QueryResultRow>(
+    selectSql(entity, predicates, '', [], expressions),
+    values,
+  );
+  return new Map(
+    rows.map((row) => {
+      const record = withRollupValues(rawRecord(entity, row), plans, row);
+      const shown = withRollups(
+        {
+          ...toDto(entity, record, query.selections),
+          values: record.values,
+        },
+        record,
+        { authorized: totals.map((one) => one.fieldId), withheld: [] },
+        derived,
+      );
+      const value = shown.values[fieldId];
+      return [record.recordId, typeof value === 'string' ? value : null];
+    }),
+  );
 }
 
 /** What the live lines of a record add up to; null while one has no amount, or

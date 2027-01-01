@@ -1,0 +1,260 @@
+/**
+ * COPY-LEFT-1: a button that makes a record copies only what is left of each
+ * line, where what the line has is worked out from the records that link to
+ * it. On made-up types that no code names.
+ */
+import '../helpers/use-orders-design.js';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  CustomizationPatchSchema,
+  applyCustomizationPatches,
+  customizationTargets,
+  documentGenerationSentence,
+  preparePatchForRecording,
+  renderReleaseDiff,
+} from '../../packages/customization/src/index.js';
+import { changedStoredComputations } from '../../packages/postgres-provider/src/derived-value-admission.js';
+import {
+  CAME,
+  CAME_SO_FAR,
+  CRATE,
+  DESIGN,
+  DONE_WITH,
+  field,
+  id,
+  nextCrate,
+  relation,
+  TYPES,
+  value,
+  WISH,
+  WISHED,
+} from '../helpers/copy-left-design.js';
+import { installableRelease } from '../helpers/combined-business.js';
+
+type Row = Record<string, unknown>;
+const base = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+) as Row;
+const put = (on: Row, ...members: readonly unknown[]) =>
+  applyCustomizationPatches(
+    on as never,
+    members.map((one) =>
+      preparePatchForRecording(CustomizationPatchSchema.parse(one)),
+    ),
+  );
+const applied = (on: Row, ...members: readonly unknown[]): Row => {
+  const outcome = put(on, ...members);
+  assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+  return outcome.authored as Row;
+};
+const refusal = (on: Row, member: unknown): string => {
+  const outcome = put(on, member);
+  assert.notEqual(outcome.status, 'applied');
+  return (outcome as { message: string }).message;
+};
+const design = applied(base, ...DESIGN);
+
+test('a total of linked records, and a figure made of one, say what a line has', () => {
+  for (const have of ['came_so_far', 'done_with']) {
+    installableRelease([...DESIGN, nextCrate(have)] as never);
+    const after = applied(design, nextCrate(have));
+    const review = renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(design as never) as never,
+      to: normalizeApplicationPackage(after as never) as never,
+      storage: [],
+    }).text;
+    assert.match(
+      review,
+      have === 'came_so_far'
+        ? /whose “Wanted” is more than their “Came so far” .* with the difference copied into “Came”; “Came so far” is worked out at the moment of the press/u
+        : /more than their “Done with”/u,
+    );
+  }
+});
+
+test('what cannot say it is refused in words', () => {
+  const more = applied(
+    design,
+    value(WISHED, {
+      kind: 'total',
+      label: 'Largest crate',
+      operator: 'max',
+      relationId: relation(`${CAME}_of`),
+      aggregandFieldId: field(`${CAME}_came`),
+    }),
+    value(WISHED, {
+      kind: 'derivedTotal',
+      label: 'Half',
+      expression: {
+        kind: 'arithmetic',
+        operator: 'divide',
+        left: { kind: 'value', label: 'Came so far' },
+        right: { kind: 'decimalLiteral', value: '2' },
+      },
+      scale: 4,
+    }),
+    value(WISH, {
+      kind: 'total',
+      label: 'All wanted',
+      relationId: relation(`${WISHED}_parent`),
+      aggregandFieldId: field(`${WISHED}_wanted`),
+    }),
+  );
+  assert.match(
+    refusal(more, nextCrate('largest_crate')),
+    /smallest or the largest/u,
+  );
+  assert.match(refusal(more, nextCrate('half')), /more decimals than Came/u);
+  // A figure of the whole record says nothing of one line.
+  const whole = nextCrate();
+  whole.target.lines.short.have = field(`${WISH}_all_wanted`);
+  assert.match(refusal(more, whole), /figure of the line itself/u);
+  // Nor does a figure stand for what is needed.
+  assert.match(
+    refusal(more, nextCrate('lost', 'came', 'came_so_far')),
+    /stored numbers|stored quantity/u,
+  );
+});
+
+test('the form offers the figures, drafts the same change and says it', async () => {
+  const targets = customizationTargets(design as never);
+  const offered = targets.documentGenerations!.find(
+    (one) =>
+      one.source === id('entity', WISH) && one.entity === id('entity', CRATE),
+  )!;
+  const into = offered.lineTables[0]!.short!.find(
+    (one) => one.id === field(`${CAME}_came`),
+  )!;
+  assert.deepEqual(
+    into.totals?.map(({ label }) => label),
+    ['Came so far', 'Done with'],
+  );
+  // The field without decimals takes none of them.
+  assert.equal(
+    offered.lineTables[0]!.short!.find(
+      (one) => one.id === field(`${CAME}_whole`),
+    ),
+    undefined,
+  );
+  const member = nextCrate();
+  assert.match(
+    documentGenerationSentence(offered, member as never),
+    /whose Wanted is more than its Came so far .* the difference in Came/u,
+  );
+  const drafted: unknown[] = [];
+  const service = {
+    draft: (input: unknown) => {
+      drafted.push(input);
+      return Promise.resolve({
+        canonicalDiffDigest: 'c'.repeat(64),
+        patchId: '11111111-1111-4111-8111-111111111111',
+        releaseId: 'r',
+        releaseRoot: 'b'.repeat(64),
+        renderedDigest: 'd'.repeat(64),
+        renderedDiff: 'drafted',
+        revisionId: 'v',
+        reused: false,
+        status: 'drafted',
+      });
+    },
+    status: () =>
+      Promise.resolve({
+        rollbackAvailable: false,
+        activeChain: [],
+        activeFence: 1,
+        upgrades: [],
+        upgradeRefusal: null,
+        activeReleaseId: 'r',
+        patches: [],
+      }),
+    targets: () => Promise.resolve(targets),
+  } as unknown as CustomizeScreenService;
+  const shown = await renderCustomizeScreen(
+    service,
+    'http://local/?customize',
+    null,
+  );
+  assert.match(
+    shown.html,
+    /<optgroup label="Worked out at the press"><option value="[^"]*came_so_far">Came so far/u,
+  );
+  const { lines } = member.target;
+  const at = `${lines.from} ${lines.to}`;
+  const sent = await renderCustomizeScreen(service, 'http://local/?customize', {
+    action: 'draft',
+    kind: 'declareDocumentGeneration',
+    raiseFrom: member.source,
+    creates: member.target.entity,
+    label: member.label,
+    backLink: member.target.backLink,
+    repeat: 'eachPress',
+    lines: at,
+    [`copy ${member.target.header[0]!.to}`]: member.target.header[0]!.from,
+    [`line ${at} ${lines.map[0]!.to}`]: lines.map[0]!.from,
+    [`short ${at} needed`]: lines.short.needed,
+    [`short ${at} have`]: lines.short.have,
+    [`short ${at} into`]: lines.short.into,
+  });
+  assert.equal(sent.statusCode, 200, sent.html);
+  const { short } = (
+    (drafted[0] as Row).target as { lines: { short: unknown } }
+  ).lines;
+  assert.deepEqual(short, lines.short);
+});
+
+test('a total worked out at the look goes live over records; one a saved value reads does not', () => {
+  const bare = applied(base, ...TYPES);
+  // None of these stands in a record: the first look counts what is there.
+  assert.deepEqual(changedStoredComputations(bare, design), []);
+  assert.deepEqual(changedStoredComputations(design, bare), []);
+  // A value that is written when a wish is saved, made of a total of its lines.
+  const header = applied(
+    bare,
+    {
+      kind: 'addField',
+      entity: id('entity', WISH),
+      field: { label: 'Twice', type: 'decimal', scale: 2 },
+    },
+    value(WISH, {
+      kind: 'total',
+      label: 'All wanted',
+      relationId: relation(`${WISHED}_parent`),
+      aggregandFieldId: field(`${WISHED}_wanted`),
+    }),
+  );
+  const stored = applied(
+    header,
+    value(WISH, {
+      kind: 'derived',
+      fieldId: field(`${WISH}_twice`),
+      expression: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'value', label: 'All wanted' },
+        right: { kind: 'decimalLiteral', value: '2' },
+      },
+    }),
+  );
+  assert.deepEqual(changedStoredComputations(header, stored), [
+    id('entity', WISH),
+  ]);
+  // The rule stays, and the total it reads counts something else.
+  const other = structuredClone(stored);
+  (other.rollups as Row[]).find(
+    (one) => one.fieldId === field(`${WISH}_all_wanted`),
+  )!.aggregandFieldId = field(`${WISHED}_lost`);
+  assert.deepEqual(changedStoredComputations(stored, other), [
+    id('entity', WISH),
+    id('entity', WISHED),
+  ]);
+  void [CAME_SO_FAR, DONE_WITH];
+});

@@ -20,6 +20,10 @@ import {
   type FileButton,
 } from './button-files-draft.js';
 import { DOCGEN_MORE_LISTS } from '../../canonical-model/src/document-generation-schema.js';
+import {
+  shortfallTotalProblem,
+  workedOutTotals,
+} from '../../canonical-model/src/shortfall-total.js';
 import { noteUnreadOffer } from './unread-offers.js';
 import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import {
@@ -213,10 +217,12 @@ export interface DocumentGenerationTarget {
      * Each entry is a field of the new line the difference may go into, with
      * the stored numbers of the source line that can each be copied into it:
      * any two of them are what a line needs and what it has. Absent when no
-     * field takes two numbers.
+     * field takes two numbers. COPY-LEFT-1: `totals` are figures worked out
+     * from the records that link to the line; one of them may be what it has.
      */
     readonly short?: readonly (GenerationChoice & {
       readonly numbers: readonly GenerationChoice[];
+      readonly totals?: readonly GenerationChoice[];
     })[];
     /** OUTSIDE-1-A5: the choices of the source line that may say which lines
      * go into this list. */
@@ -523,10 +529,34 @@ export function documentGenerationTargets(
       .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
   const shortOf = (fromLines: string, copies: readonly GenerationCopy[]) => {
     const numbers = numbersOf(fromLines);
+    const figures = workedOutTotals(def, fromLines);
     const into = copies.flatMap((c) => {
-      const from = numbers.filter((n) => c.from.some((f) => f.id === n.id));
-      return from.length >= 2
-        ? [{ id: c.to, label: c.toLabel, numbers: from }]
+      const from = numbers.filter((n) =>
+        c.from.some((f) => f.id === n.id && !f.withCurrency),
+      );
+      const field = fields.find((f) => f.fieldId === c.to);
+      const totals =
+        from.length && field
+          ? figures
+              .filter(
+                ({ fieldId }) =>
+                  shortfallTotalProblem(def, fromLines, fieldId, {
+                    label: c.toLabel,
+                    fieldType: field.fieldType,
+                  }) === null,
+              )
+              .map((one) => ({ id: one.fieldId, label: one.label }))
+          : [];
+      const stored = numbers.filter((n) => c.from.some((f) => f.id === n.id));
+      return stored.length >= 2 || totals.length
+        ? [
+            {
+              id: c.to,
+              label: c.toLabel,
+              numbers: stored,
+              ...(totals.length && { totals }),
+            },
+          ]
         : [];
     });
     return into.length ? into : undefined;
@@ -1250,13 +1280,14 @@ export function draftDocumentGeneration(
             : `${lines.fromLabel} has no two numbers to compare; copy every line.`,
         );
       const number = (x: string) => into.numbers.some((n) => n.id === x);
+      const figure = into.totals?.some((n) => n.id === only.have);
       if (
         !number(only.needed) ||
-        !number(only.have) ||
+        (!number(only.have) && !figure) ||
         only.needed === only.have
       )
         throw new Error(
-          `Choose two different numbers of each ${lines.fromLabel} line, what it needs and what it has, from: ${into.numbers.map((n) => n.label).join(', ')}.`,
+          `Choose two different numbers of each ${lines.fromLabel} line, what it needs and what it has, from: ${into.numbers.map((n) => n.label).join(', ')}.${into.totals ? ` What it has may also be worked out: ${into.totals.map((n) => n.label).join(', ')}.` : ''}`,
         );
     }
     // The difference is a copy of what a line needs into its field, so the
@@ -1297,7 +1328,10 @@ export function documentGenerationSentence(
     const named = (id: string) =>
       [
         ...(lines.short ?? []),
-        ...(lines.short ?? []).flatMap((i) => i.numbers),
+        ...(lines.short ?? []).flatMap((i) => [
+          ...i.numbers,
+          ...(i.totals ?? []),
+        ]),
       ].find((n) => n.id === id)?.label ?? id;
     const by = lines.choices?.find((one) => one.id === only?.field);
     const which = by

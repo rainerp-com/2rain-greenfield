@@ -6281,9 +6281,15 @@ function documentGenerationSentence(
     String(rows?.find((row) => row[key] === id)?.label ?? id);
   const entity = (id: string) => `“${label(to.entities, 'entityId', id)}”`;
   const linkLabel = relationLabels(to);
+  const figure = (id: string) =>
+    [...(to.rollups ?? []), ...(to.derivedTotals ?? [])].find(
+      (one) => one.fieldId === id,
+    );
   const named = (id: string) => {
     const field = to.fields.find((f) => f.fieldId === id);
     if (field) return `“${String(field.label)}”`;
+    const total = figure(id);
+    if (total) return `“${String(total.label)}”`;
     const relation = to.relations?.find((r) => r.relationId === id);
     // A copied link is named by its own label, not its record type's.
     return relation ? `“${linkLabel(id)}”` : `“${id}”`;
@@ -6658,7 +6664,12 @@ function documentGenerationSentence(
         : ''
     } into ${lineTable(list.toRelationId)}${list.map.length ? ` (copying ${and(list.map.map(says))})` : ''}${
       list.shortfall
-        ? `, with the difference copied into ${named(list.shortfall.toFieldId)}; if no line is short the button refuses`
+        ? `, with the difference copied into ${named(list.shortfall.toFieldId)}; ${
+            // COPY-LEFT-1: what is left, and who may be told.
+            figure(list.shortfall.haveFieldId)
+              ? `${named(list.shortfall.haveFieldId)} is worked out at the moment of the press, and two presses at once never both take the rest; if nothing is left the button says so, and whoever may not see all that it counts is refused`
+              : 'if no line is short the button refuses'
+          }`
         : ''
     }`;
   // More than one link on the new record points back at the source type:

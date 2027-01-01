@@ -11455,7 +11455,7 @@ function documentGenerationForms(
                   (l) =>
                     `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}${onlyFields(l)}${
                       l.short
-                        ? `<fieldset><legend>Only lines short of what they need (optional)</legend><label>What a line needs <select name="${escapeHtml(`short ${l.from} ${l.to} needed`)}"><option value="">Copy every line</option>${options(shortNumbers(l.short))}</select></label><label>What it has <select name="${escapeHtml(`short ${l.from} ${l.to} have`)}"><option value="">Choose...</option>${options(shortNumbers(l.short))}</select></label><label>Put the difference in <select name="${escapeHtml(`short ${l.from} ${l.to} into`)}"><option value="">Choose...</option>${options(l.short.map((n) => [n.id, n.label]))}</select></label></fieldset>`
+                        ? `<fieldset><legend>Only lines short of what they need (optional)</legend><label>What a line needs <select name="${escapeHtml(`short ${l.from} ${l.to} needed`)}"><option value="">Copy every line</option>${options(shortNumbers(l.short))}</select></label><label>What it has <select name="${escapeHtml(`short ${l.from} ${l.to} have`)}"><option value="">Choose...</option>${options(shortNumbers(l.short))}${shortTotals(l.short)}</select></label>${shortTotalsHint(l.short)}<label>Put the difference in <select name="${escapeHtml(`short ${l.from} ${l.to} into`)}"><option value="">Choose...</option>${options(l.short.map((n) => [n.id, n.label]))}</select></label></fieldset>`
                         : ''
                     }</fieldset>`,
                 )
@@ -11499,6 +11499,24 @@ function shortNumbers(
   for (const n of short.flatMap((i) => i.numbers)) seen.set(n.id, n.label);
   return [...seen];
 }
+
+/** COPY-LEFT-1: what a line has, worked out from the records that link to it. */
+function shortTotals(
+  short: NonNullable<DocumentGenerationTarget['lineTables'][number]['short']>,
+): string {
+  const seen = new Map(
+    short.flatMap((i) => i.totals ?? []).map((n) => [n.id, n.label]),
+  );
+  return seen.size
+    ? `<optgroup label="Worked out at the press">${options([...seen])}</optgroup>`
+    : '';
+}
+const shortTotalsHint = (
+  short: NonNullable<DocumentGenerationTarget['lineTables'][number]['short']>,
+): string =>
+  short.some((i) => i.totals)
+    ? '<p class="hint">A figure that is worked out is read at the moment of the press, and two presses at once never both take the rest. What the button made counts as soon as that figure counts it, so choose one that counts drafts too where the new record starts as a draft. Nothing left: the button says so and makes nothing.</p>'
+    : '';
 
 function documentGenerationSubmission(
   targets: readonly DocumentGenerationTarget[],

@@ -95,6 +95,8 @@ import {
   ownButton,
   conditionHolds,
   withCopies,
+  LEFT_UNSEEN,
+  seesWhatIsLeft,
   type Copies,
 } from './docgen-copied-lines.js';
 import {
@@ -594,6 +596,12 @@ function docgenExecutor(
       const builtIn = !/:entity\.custom_/u.test(target.entityId);
       // OUTSIDE-1-A5: every list it copies, its first one first.
       const lists = madeLists(storage, target);
+      // COPY-LEFT-1: what a line has is no stored number of it.
+      const goesByFigure = ({ shortfall }: (typeof lists)[number]) =>
+        shortfall !== undefined &&
+        !storage.entities.some((e) =>
+          e.columns.some((c) => c.canonicalFieldId === shortfall.haveFieldId),
+        );
       const lineCreateOps = lists.map(({ toRelationId }) =>
         catalog.find(
           (op) =>
@@ -808,6 +816,7 @@ function docgenExecutor(
               : await linesAsTheyStand(
                   client,
                   storage,
+                  r.view,
                   linked ? [] : readLists,
                   scope,
                   company,
@@ -819,6 +828,7 @@ function docgenExecutor(
                 await copiedLines(
                   client,
                   storage,
+                  r.view,
                   list,
                   scope,
                   company,
@@ -991,6 +1001,7 @@ function docgenExecutor(
                 linesAsTheyStand(
                   client,
                   storage,
+                  r.view,
                   readLists,
                   scope,
                   company,
@@ -1010,6 +1021,7 @@ function docgenExecutor(
               each: await withCopies(
                 client,
                 storage,
+                r.view,
                 own,
                 scope,
                 company,
@@ -1036,6 +1048,24 @@ function docgenExecutor(
           };
         },
       );
+      // COPY-LEFT-1: what is left tells what a line has, and whoever sees a
+      // part of it would take too much. Asked before anything is said of it.
+      if (
+        !read.replay &&
+        !(await seesWhatIsLeft(
+          ctx.pool,
+          r.context,
+          ctx.queryGateway,
+          r.view,
+          storage,
+          readLists,
+          company,
+          linked
+            ? read.each.filter((x) => x.own === true).map(({ id }) => id)
+            : [sourceId],
+        ))
+      )
+        refused(`${generation.label}: ${LEFT_UNSEEN}`);
       // MANY-MAKERS-1: by name, only what the person may see, at most a cap.
       const chosen =
         linked && !read.replay
@@ -1062,7 +1092,11 @@ function docgenExecutor(
         lists.some(({ shortfall }) => shortfall) &&
         read.lines.length === 0
       )
-        refused(`${generation.label}: no line of this record is short.`);
+        refused(
+          lists.some(goesByFigure)
+            ? `${generation.label}: nothing is left. Every line has all it needs.`
+            : `${generation.label}: no line of this record is short.`,
+        );
       if (
         !read.replay &&
         target.ownLine &&
@@ -1305,6 +1339,7 @@ function docgenExecutor(
           const stand = await linesAsTheyStand(
             client,
             storage,
+            r.view,
             readLists,
             scope,
             company,
@@ -1605,6 +1640,7 @@ async function previewLinked(
         rows: await withCopies(
           client,
           storage,
+          request.view,
           own,
           scope,
           company,
@@ -1626,6 +1662,22 @@ async function previewLinked(
       message: `${generation.label} is not available in this record's current state.`,
     };
   if (unread) return { kind: 'refused', message: unread };
+  if (
+    !(await seesWhatIsLeft(
+      ctx.pool,
+      request.context,
+      ctx.queryGateway,
+      request.view,
+      storage,
+      own?.buttons.map(({ lines }) => lines) ?? [],
+      company,
+      rows.filter((x) => x.own).map(({ id }) => id),
+    ))
+  )
+    return {
+      kind: 'refused',
+      message: `${generation.label}: ${LEFT_UNSEEN}`,
+    };
   const plan = await planLinked(
     ctx.queryGateway,
     request.view,
