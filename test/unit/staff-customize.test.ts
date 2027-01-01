@@ -449,6 +449,7 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
     'declareOtherNames',
     'declareLinkLater',
     'declareChangeHistory',
+    'declareRecordTree',
   ];
   for (const [kind, draw] of Object.entries(SIGNED_IN_FORMS)) {
     const html = draw(targets);

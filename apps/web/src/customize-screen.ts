@@ -4225,6 +4225,10 @@ export const SIGNED_IN_FORMS: Readonly<
       changeKindDescriptor('declareChangeHistory')!,
       targets,
     ),
+  // And a tree, with the one press that puts it on a page.
+  declareRecordTree: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareRecordTree')!, targets) +
+    treesOnPages(targets),
   saveListView: savedViewPicker,
   // CALENDAR-SET-1: the acts of engines that open by a name of their own. Which
   // of them are open is asked where the forms are chosen, as for every row here.
@@ -7628,6 +7632,30 @@ function layoutEditor(target: LayoutTarget) {
       .join('') +
     addForms
   );
+}
+/** OPEN-MORE-1: each tree of records on each page it can stand on and does not
+ * yet, as the whole form of parts adds it: the same boxes, the same press. */
+function treesOnPages({ layouts = [] }: CustomizationTargets): string {
+  const h = escapeHtml;
+  const forms = layouts.flatMap((target) =>
+    target.body.mode !== 'detail'
+      ? []
+      : (target.known?.sources ?? [])
+          .filter(
+            ({ sourceId, form }) =>
+              form === 'tree' &&
+              !target.body.parts?.some(({ entries }) =>
+                entries.some(({ source }) => source === sourceId),
+              ),
+          )
+          .map(
+            (one) =>
+              `<details><summary>${h(`“${one.label}” on ${target.label}`)}</summary><form method="post" data-tree-part="${h(target.body.surfaceId)}">${layoutSource(target)}${partFields(target, one.label, [partOfSource(one)])}<button class="primary-action" name="edit" value="addPart">Add to this page</button></form></details>`,
+          ),
+  );
+  return forms.length
+    ? `<section class="panel"><h3>Put a tree on a page</h3><p>People open and close it there, and move a record with all that stands under it.</p>${forms.join('')}</section>`
+    : '';
 }
 function layoutSubmission(
   targets: readonly LayoutTarget[],

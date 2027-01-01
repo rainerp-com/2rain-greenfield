@@ -275,7 +275,7 @@
     {
       "name": "kinds-closed-part",
       "claim": "Wider authority (review B1): a kind that is open stays closed in the database when it holds a closed power: ending customer links, a tax code, stock, a workflow start.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0512_open_from_the_start.sql",
       "original": "    AND NOT north_star_internal.staff_member_closed_part(member), false)",
       "replacement": "    AND true, false)",
       "test": {

@@ -102,16 +102,79 @@ test('what is open from the first day is one list, the same in SQL, of reviewed 
   assert.deepEqual(list('from_start'), [...STAFF_KINDS_OPEN_FROM_START]);
   assert.deepEqual(
     [...STAFF_KINDS_OPEN_FROM_START],
-    ['declareOtherNames', 'declareLinkLater', 'declareChangeHistory'],
+    [
+      'declareOtherNames',
+      'declareLinkLater',
+      'declareChangeHistory',
+      'declareRecordTree',
+    ],
     'another kind from the first day: who said yes to it, and was it read?',
   );
   for (const kind of STAFF_KINDS_OPEN_FROM_START)
     assert.ok(STAFF_KINDS_OPENABLE.includes(kind), kind);
 });
 
-test('“Changes” opens without what was asked for and not to be had', () => {
-  const asks = (names: string[], member: object) =>
-    everyKindOpened(member as CustomizationPatch, openedKinds(names));
+test('with a tree of records only that part of a page opens', () => {
+  const tree = 'northstar.tree:source.custom_where_it_is';
+  const part = (...sources: string[]) => ({
+    kind: 'placePart',
+    part: { entries: sources.map((source) => ({ source })) },
+  });
+  const page = (...edits: object[]) => ({ kind: 'addLayoutRevision', edits });
+  const asks = (names: string[], ...members: object[]) =>
+    everyKindOpened(
+      (members.length === 1
+        ? members[0]
+        : { kind: 'changeSet', patches: members }) as CustomizationPatch,
+      openedKinds(names),
+    );
+  const TREE = ['declareRecordTree'];
+  const first = { kind: 'arrangeParts' };
+  const own = 'northstar.history:source.changes';
+  assert.equal(asks(TREE, page(part(tree))), true);
+  assert.equal(
+    asks(TREE, page(first, part(own), { kind: 'move' }, part(tree))),
+    true,
+    'what stood on the page by itself may not go along',
+  );
+  assert.equal(asks([], page(part(tree))), false);
+  for (const closed of [
+    page(part(own)),
+    page(part(tree, own)),
+    page(part(tree), part(own)),
+    page(first, part(own)),
+    page(first, part(tree), part('northstar.ledger:source.accounts')),
+    page(part(tree), { kind: 'move' }),
+    page(first, part(tree), { kind: 'removePart' }),
+    page(part(tree), { kind: 'rename' }),
+  ])
+    assert.equal(asks(TREE, closed), false, JSON.stringify(closed));
+  // A total from below in a view: no column of another engine, no new list, and
+  // not what the books hold as cost.
+  const sum = 'northstar.under:figure.custom_where.custom_cabin';
+  const view = (columns: string[], more: object = {}) => ({
+    kind: 'saveListView',
+    written: { columns: columns.map((columnId) => ({ columnId })), ...more },
+  });
+  const VIEWS = ['saveListView', ...TREE];
+  for (const open of [
+    `${sum}.of.custom_room`,
+    `${sum}.hours`,
+    `${sum}.of.cost`,
+  ])
+    assert.equal(asks(VIEWS, view([open], { page: 50 })), true, open);
+  for (const closed of [
+    view([`${sum}.cost`]),
+    view([`${sum}.cost.currency`]),
+    view([`${sum}.hours`, 'northstar.time:figure.hours']),
+    view([`${sum}.hours`], { query: 'x' }),
+    view([]),
+    { ...view([`${sum}.hours`]), totals: ['a'] },
+  ])
+    assert.equal(asks(VIEWS, closed), false, JSON.stringify(closed));
+  assert.equal(asks(['saveListView'], view([`${sum}.hours`])), false);
+  assert.equal(asks(TREE, view([`${sum}.hours`])), false);
+  // And what was asked for and not to be had stays shut beside “Changes”.
   const changes = { kind: 'declareChangeHistory', show: true };
   assert.equal(asks(['declareChangeHistory'], changes), true);
   assert.equal(

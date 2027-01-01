@@ -14,7 +14,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       -- A link that may be changed on a saved record, by whoever may edit it.
       'declareLinkLater',
       -- "Changes" on the page of a record: who changed what, and when.
-      'declareChangeHistory'
+      'declareChangeHistory',
+      -- Trees of records.
+      'declareRecordTree'
     ])),
   opened AS (SELECT l.change_kind FROM latest l WHERE l.opened UNION SELECT s.change_kind FROM from_start s
       WHERE NOT EXISTS (SELECT FROM latest l WHERE l.change_kind=s.change_kind)),
@@ -22,4 +24,27 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       WHERE EXISTS (SELECT FROM opened o WHERE o.change_kind='stockHold') OR EXISTS (SELECT FROM platform.stock_holds h
         WHERE (h.tenant_id,h.environment_id)=(t,e) AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=h.hold_id)))
   SELECT coalesce(array_agg(k.change_kind ORDER BY k.change_kind COLLATE "C"),'{}') FROM every k
+$$;
+
+-- A tree of records on a page is open with the tree itself, while every other part of a page stays closed. The first change
+-- of a page writes down what stood on it by itself (`arrangeParts`); then other parts go along, and the program says which
+-- may (`isTreeOnPage`). 0277's text as 0479 left it, with the last conditions more; the list of closed parts keeps its rows.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_member_opened(opened text[],member jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce(member->>'kind'=ANY(opened)
+    AND NOT north_star_internal.staff_kind_never_opened(member->>'kind')
+    AND NOT north_star_internal.staff_member_closed_part(member), false)
+    OR north_star_internal.staff_act_opened(opened,member)
+    OR coalesce(member->>'kind'='addLayoutRevision' AND 'declareRecordTree'=ANY(opened)
+      AND jsonb_path_exists(member,'$.edits[*] ? (@.kind == "placePart").part.entries[*].source ? (@ starts with "northstar.tree:source.")')
+      AND NOT jsonb_path_exists(member,'$.edits[*] ? (!(@.kind == "arrangeParts" || @.kind == "placePart" || @.kind == "move"))')
+      AND (jsonb_path_exists(member,'$.edits[*] ? (@.kind == "arrangeParts")')
+        OR NOT jsonb_path_exists(member,'$.edits[*] ? (@.kind != "placePart")')
+          AND NOT jsonb_path_exists(member,'$.edits[*].part.entries[*].source ? (!(@ starts with "northstar.tree:source."))')), false)
+    -- A view with a total from below, where views and trees are open; never what the books hold as cost.
+    OR coalesce(member->>'kind'='saveListView' AND ARRAY['saveListView','declareRecordTree'] <@ opened
+      AND jsonb_path_exists(member,'$.written.columns[0]') AND (member->'written') - ARRAY['columns','page'] = '{}'::jsonb
+      AND NOT EXISTS (SELECT FROM jsonb_path_query(member,'$.written.columns[*]') c
+        WHERE (c->>'columnId' LIKE 'northstar.under:figure.%' AND c->>'columnId' !~ '(?<![.]of)[.]cost([.]|$)') IS NOT TRUE)
+      AND NOT north_star_internal.staff_member_closed_part(member - 'written'), false)
 $$;

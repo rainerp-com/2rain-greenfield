@@ -1,5 +1,7 @@
 import '../../canonical-model/src/books-acts.js';
 import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
+import { DEFAULT_RECORD_PARTS } from '../../canonical-model/src/record-part-defaults.js';
+import { isTreeSource } from '../../canonical-model/src/record-tree-level-source.js';
 import { enginePart } from '../../canonical-model/src/engine-parts.js';
 import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import type {
@@ -131,6 +133,9 @@ const REVIEWED_KINDS = [
   // HISTORY-1: it only shows, to whoever may open the record and read the field.
   // What was asked for and not to be had (`of=askedShort`) stays closed.
   'declareChangeHistory',
+  // RECORD-TREE-1 to 6: which links make a tree. It gives nobody a right and
+  // changes no record; who sees what in it is asked at each look.
+  'declareRecordTree',
 ] as const;
 
 /**
@@ -143,6 +148,7 @@ export const STAFF_KINDS_OPEN_FROM_START: readonly string[] = Object.freeze([
   'declareOtherNames',
   'declareLinkLater',
   'declareChangeHistory',
+  'declareRecordTree',
 ]);
 
 /**
@@ -179,7 +185,6 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareOddRule',
   'declareRecordCopy',
   'declarePartnerCodes',
-  'declareRecordTree',
   'declareNewBeside',
   'declareReadyBefore',
   'declareClockStages',
@@ -1044,6 +1049,13 @@ export function staffReviewAdmits(
     STAFF_ACTS_OPENABLE.some((act) => opened.has(act))
   )
     return true;
+  // OPEN-MORE-1: and which part of a page it is.
+  if (
+    base &&
+    record.kind === 'addLayoutRevision' &&
+    opened.has('declareRecordTree')
+  )
+    return true;
   return !!base && (base.includes(record.kind) || opened.has(record.kind));
 }
 
@@ -1154,6 +1166,75 @@ export function isOpenedAct(
   );
 }
 
+const STANDS_BY_ITSELF: ReadonlySet<string> = new Set(
+  DEFAULT_RECORD_PARTS.flatMap(({ entries }) =>
+    entries.map(({ source }) => source),
+  ),
+);
+/**
+ * OPEN-MORE-1: a tree of records put on a page, open with `declareRecordTree`
+ * while every other part of a page waits for its review. The first change of a
+ * page writes down what stood on it by itself; such parts go along, and no
+ * other. `staff_member_opened` asks for the shape: a part that is no tree goes
+ * only with the writing down; which parts stand by themselves is asked here.
+ */
+export function isTreeOnPage(
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (member.kind !== 'addLayoutRevision' || !opened.has('declareRecordTree'))
+    return false;
+  const first = member.edits.some(({ kind }) => kind === 'arrangeParts');
+  if (
+    !member.edits.every(
+      ({ kind }) =>
+        kind === 'placePart' ||
+        (first && (kind === 'arrangeParts' || kind === 'move')),
+    )
+  )
+    return false;
+  const parts = member.edits.flatMap((edit) =>
+    edit.kind === 'placePart'
+      ? [edit.part.entries.map(({ source }) => source)]
+      : [],
+  );
+  return (
+    parts.some((sources) => sources.every(isTreeSource)) &&
+    parts.every(
+      (sources) =>
+        sources.every(isTreeSource) ||
+        (first && sources.every((one) => STANDS_BY_ITSELF.has(one))),
+    )
+  );
+}
+
+/** A figure of `record-under-source.ts`, but what the books hold as cost. */
+const FROM_BELOW = /^northstar\.under:figure\.(?!.*(?<!\.of)\.cost(?:\.|$))/u;
+/**
+ * OPEN-MORE-1: a view with a total from below, where both views and trees are
+ * open. A view takes such a column over from its engine (`written`), which is
+ * closed for every other engine; the cost in the books stays closed as well.
+ * `staff_member_opened` says the same.
+ */
+export function isTotalFromBelow(
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (
+    member.kind !== 'saveListView' ||
+    !opened.has(member.kind) ||
+    !opened.has('declareRecordTree')
+  )
+    return false;
+  const { written, ...view } = member;
+  return (
+    !!written?.columns?.length &&
+    Object.keys(written).every((key) => ['columns', 'page'].includes(key)) &&
+    written.columns.every(({ columnId }) => FROM_BELOW.test(columnId)) &&
+    !holdsClosedPart(view)
+  );
+}
+
 /** Whether every kind in a change was opened; one closed member closes a set. */
 export function everyKindOpened(
   change: CustomizationPatch,
@@ -1161,7 +1242,12 @@ export function everyKindOpened(
 ): boolean {
   const all = change.kind === 'changeSet' ? change.patches : [change];
   // One that opens by a name of its own is asked by that name.
-  const members = all.filter((member) => !isOpenedAct(member, opened));
+  const members = all.filter(
+    (member) =>
+      !isOpenedAct(member, opened) &&
+      !isTreeOnPage(member, opened) &&
+      !isTotalFromBelow(member, opened),
+  );
   return (
     all.length > 0 &&
     members.every(
