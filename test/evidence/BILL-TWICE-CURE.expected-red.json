@@ -91,8 +91,8 @@
       "name": "btc-older-outside-alone",
       "claim": "Only a bill that is in no books is passed by (a request that names one of the books as older bills its goods again).",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "new Set(read?.filter((one) => outside.has(one))),",
-      "replacement": "new Set(read),",
+      "original": "new Set(mayGoOn ? read?.filter((one) => outside.has(one)) : []),",
+      "replacement": "new Set(mayGoOn ? read : []),",
       "test": {
         "files": ["test/postgres/bill-twice-older.test.ts"]
       },
