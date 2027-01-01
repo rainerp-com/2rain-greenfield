@@ -118,26 +118,29 @@ test('a bill somebody may not open is not named, and every refusal is told whole
   assert.doesNotMatch(hidden, /secret/u);
   assert.match(hidden, /line 2 of its delivery, .*another bill for 10 EA/u);
   const long = 'A very long name '.repeat(20);
-  const beyond = beyondArrived(
-    [
-      line(
-        '8.125',
-        [
-          ...[1, 2, 3].map((at) => bill('OWN', '99999.125', 'EACH', at)),
-          ...['1', '2', '3', '4', '5'].map((name) =>
-            bill(name, '99999.125', 'EACH'),
-          ),
-        ],
-        {
-          unit: 'EACH',
-          arrived: '99999.125',
-          credited: '99.125',
-        },
-      ),
-      line('0', [bill('OWN', '1')]),
-    ],
-    'OWN',
-  )!;
+  const beyond = {
+    ...beyondArrived(
+      [
+        line(
+          '8.125',
+          [
+            ...[1, 2, 3].map((at) => bill('OWN', '99999.125', 'EACH', at)),
+            ...['1', '2', '3', '4', '5'].map((name) =>
+              bill(name, '99999.125', 'EACH'),
+            ),
+          ],
+          {
+            unit: 'EACH',
+            arrived: '99999.125',
+            credited: '99.125',
+          },
+        ),
+        line('0', [bill('OWN', '1')]),
+      ],
+      'OWN',
+    )!,
+    ownPage: true,
+  };
   const words = billedBeyondWords(beyond, () => long);
   assert.match(words, /and 2 more have it already/u);
   assert.match(words, /1 more delivery line is billed too often here\./u);
@@ -178,8 +181,20 @@ test('older bills outside the books are told and not counted, and nothing else i
   const { told } = of(line('10', [bill('OWN', '10'), bill('OLD', '10')]));
   assert.match(
     olderBilledWords(told, () => null),
-    /10 EA came in on line 2 of their delivery, and another bill for 10 EA\. That bill was issued before the books began/u,
+    /10 EA came in on line 2 of their delivery, and another bill for 10 EA\. That bill is in no books, and you cannot make it void\./u,
   );
+});
+
+test('where nobody can be asked, the way on past an older bill is said', () => {
+  const beyond = beyondArrived(
+    [line('10', [bill('OWN', '10'), bill('OLD', '10')])],
+    'OWN',
+  )!;
+  assert.match(
+    billedBeyondWords({ ...beyond, ownPage: true }, nameOf),
+    /make it void first\. .* If it is in no books and cannot be made void, issue this bill from its own page\. Nothing was issued\.$/u,
+  );
+  assert.doesNotMatch(billedBeyondWords(beyond, nameOf), /own page/u);
 });
 
 test('the history names an older bill only to who may open it', () => {
@@ -247,6 +262,12 @@ test('another price is told with both figures and what it comes to', () => {
     price({ price: '9', currency: 'USD', amount: '27' }),
     'Wool: 3 EA, received at CAD 1.005 each, billed at USD 9.00, USD 27.00 for the line.',
   );
+  // A type whose lines hold no price of their own.
+  assert.equal(
+    price({ ...ten, price: null, amount: '150' }),
+    'Wool: 10 EA, received at CAD 5.00 each, billed at CAD 150.00 for the line. The difference is CAD 100.00 more.',
+  );
+  assert.equal(price({ ...ten, price: null, amount: '50' }), null);
   assert.equal(
     price({ unit: 'BOX', price: '9', amount: '27' }),
     'Wool: 3 BOX, received at CAD 1.005 for one EA, billed at CAD 9.00 for one BOX, CAD 27.00 for the line.',

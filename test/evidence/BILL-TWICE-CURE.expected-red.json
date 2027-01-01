@@ -133,6 +133,45 @@
           "file": "test/postgres/bill-twice-older.test.ts",
           "name": "who holds no right to make bills void is told and goes on",
           "expected": "BILL-TWICE-CURE older: who may not make it void was not told"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill of a type that was not booked yet is told and passed too",
+          "expected": "BILL-TWICE-CURE undeclared: the right bill has no way on"
+        }
+      ]
+    },
+    {
+      "name": "btc-older-undeclared",
+      "claim": "An older bill whose type had no rule to book it does not close its delivery for ever (the right bill is refused, and the void it advises is refused too).",
+      "file": "db/migrations/0512_void_asked.sql",
+      "original": "d.not_posted IN ('booksNotStarted', 'undeclared')",
+      "replacement": "d.not_posted = 'booksNotStarted'",
+      "test": {
+        "files": ["test/postgres/bill-twice-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill of a type that was not booked yet is told and passed too",
+          "expected": "BILL-TWICE-CURE undeclared: the right bill has no way on"
+        }
+      ]
+    },
+    {
+      "name": "btc-older-asked-again",
+      "claim": "An older bill that can be made void by the time of the press is not passed by on a yes read before (its goods stand on two bills and the advice would have worked).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "if (stuck.size < asked.size) olderBillUnread();",
+      "replacement": "void stuck;",
+      "test": {
+        "files": ["test/postgres/bill-twice-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "once the older bill can be made void, the new one is refused and the advice works",
+          "expected": "BILL-TWICE-CURE older: a bill that can be made void was passed by"
         }
       ]
     }

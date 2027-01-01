@@ -967,7 +967,7 @@ interface Applied {
 
 const olderBillUnread = (): never =>
   refused(
-    'An older bill from before the books began has goods of this bill already, and what there is to read about it changed. Look at this bill again, then issue it. Nothing was issued.',
+    'An older bill that is in no books has goods of this bill already, and what there is to read about it changed. Look at this bill again, then issue it. Nothing was issued.',
   );
 /** BILL-TWICE-CURE: a bill of goods may carry the older bills that were read of;
  * anything else under that name is refused with the other unknown keys. */
@@ -2964,7 +2964,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<readonly OlderBilled[]> {
     if (!item.posting?.counterRole.stockLines) return [];
     await lockIssueNumbers(client, context, company, [item.number.sequenceId]);
-    const { lines, outside } = await billedLines(
+    const { lines, outside, mayGoOn } = await billedLines(
       client,
       this.#storage.target,
       view,
@@ -2976,13 +2976,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const { beyond, told } = beyondOlder(
       lines,
       recordId,
-      new Set(read?.filter((one) => outside.has(one))),
+      new Set(mayGoOn ? read?.filter((one) => outside.has(one)) : []),
     );
     if (!beyond) return told;
+    const olderAlone = !beyondOlder(lines, recordId, new Set(outside.keys()))
+      .beyond;
     // Goods went back since, say: an older bill it meets now was not there to read.
-    if (read && !beyondOlder(lines, recordId, new Set(outside.keys())).beyond)
-      return olderBillUnread();
-    throw new BilledBeyondError(beyond);
+    if (read && mayGoOn && olderAlone) return olderBillUnread();
+    throw new BilledBeyondError({
+      ...beyond,
+      ownPage: read !== null && olderAlone,
+    });
   }
   /** BILL-TWICE-CURE: what was read still holds: each of these older bills that
    * is in no books cannot be made void. Asked before the write opens. */
@@ -3033,7 +3037,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     company: string,
     recordId: string,
   ): Promise<{ readonly says: string; readonly bills: string[] } | null> {
-    const { lines, outside } = await withRecordWrite(
+    const { lines, outside, mayGoOn } = await withRecordWrite(
       this.context.pool,
       context,
       (client) =>
@@ -3048,13 +3052,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ),
     );
     // Inside a list nothing can be asked beside its open transaction: there an
-    // older bill stops the new one, which then is issued from its own page.
+    // older bill stops the new one, which then is issued from its own page. So
+    // it is for work that runs by itself.
+    const asks = mayGoOn && !recordWriterAttempt(this.context.pool, context);
     const stuck =
-      outside.size && !recordWriterAttempt(this.context.pool, context)
+      outside.size && asks
         ? await cannotBeVoid(this.context.pool, view, company, outside)
         : new Set<string>();
     const { beyond, told } = beyondOlder(lines, recordId, stuck);
-    if (beyond) await this.#sayBilled(view, company, beyond);
+    if (beyond)
+      await this.#sayBilled(view, company, {
+        ...beyond,
+        ownPage:
+          !asks &&
+          !beyondOlder(lines, recordId, new Set(outside.keys())).beyond,
+      });
     if (!told.length) return null;
     const nameOf = await namesOfBills(
       this.context.queryGateway,

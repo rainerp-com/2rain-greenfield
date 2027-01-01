@@ -37,7 +37,8 @@ export function otherPriceSentence(
     readonly arrivedUnit: string | null;
     readonly cost: string;
     readonly costCurrency: string;
-    readonly price: string;
+    /** Null where the lines of this type of bill hold no price of their own. */
+    readonly price: string | null;
     readonly currency: string;
     /** What the line comes to on the bill. */
     readonly amount: string;
@@ -53,13 +54,17 @@ export function otherPriceSentence(
   const minorOf = (value: bigint) => (value + step / 2n) / step;
   const cost = minorOf(exact(line.quantity) * exact(line.cost));
   const billed = minorOf(exact(line.amount) * 10n ** 18n);
-  if (comparable && exact(line.cost) === exact(line.price) && cost === billed)
+  if (
+    comparable &&
+    (line.price === null || exact(line.cost) === exact(line.price)) &&
+    cost === billed
+  )
     return null;
   const each = (unit: string | null) =>
     alike || !unit ? ' each' : ` for one ${unit}`;
   const both =
     `${line.item}: ${priceText(line.quantity, 0)}${line.unit ? ` ${line.unit}` : ''}, received at ${line.costCurrency} ${priceText(line.cost, scale)}${each(line.arrivedUnit)}, ` +
-    `billed at ${line.currency} ${priceText(line.price, scale)}${alike ? '' : each(line.unit)}, ` +
+    `billed at ${line.price === null ? '' : `${line.currency} ${priceText(line.price, scale)}${alike ? '' : each(line.unit)}, `}` +
     `${line.currency} ${bankDecimal(String(billed), scale)} for the line.`;
   if (!comparable) return both;
   const difference = billed - cost;
@@ -115,6 +120,10 @@ export async function otherPrices(
   if (!roles.unitCost || !roles.currency) return '';
   const billField = (name: string) =>
     `${item.lines!.entityId.replace(':entity.', ':field.')}_${name}`;
+  // Lines without a price of their own are told from what they come to.
+  const unpriced = !target.entities
+    .find(({ entityId }) => entityId === item.lines!.entityId)
+    ?.columns.some((one) => one.canonicalFieldId === billField('price'));
   const seen = new Map<string, SemanticRecordDto | undefined>();
   const read = async (
     entityId: string,
@@ -157,15 +166,15 @@ export async function otherPrices(
     const cost = told(came, roles.unitCost);
     const amount = told(line, item.lines.amountFieldId);
     const costCurrency = told(head, roles.currency);
-    // A bill whose lines hold no price of their own has none to compare.
-    if (line && !(billField('price') in line.values)) continue;
     if (
-      !price ||
+      (!price && !unpriced) ||
       !quantity ||
       !cost ||
       !amount ||
       !costCurrency ||
-      ![price, quantity, cost, amount].every((value) => PLAIN.test(value))
+      ![price ?? '0', quantity, cost, amount].every((value) =>
+        PLAIN.test(value),
+      )
     ) {
       unseen += 1;
       continue;

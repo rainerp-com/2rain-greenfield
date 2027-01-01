@@ -1,6 +1,6 @@
 /**
- * BILL-TWICE-CURE: a delivery that an older bill has already, one from before
- * the books began that is in no books and that this person cannot make void.
+ * BILL-TWICE-CURE: a delivery that an older bill has already, one that is in no
+ * books and that this person cannot make void.
  * The new bill goes on, but a person reads it before the yes, and the history
  * of the new bill says afterwards that they went on and in spite of which bills.
  */

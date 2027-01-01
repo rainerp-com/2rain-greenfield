@@ -7,8 +7,8 @@
  * not: before the yes with the bills by name, and again in the transaction that
  * issues, with one turn for each arrival line. It keeps nothing: the bills'
  * own lines and the movements of stock are the only truth, so bills from before
- * this rule count as well. Only a bill that was issued before the books began,
- * is in no books and cannot be made void by this person is told instead: it
+ * this rule count as well. Only a bill that is in no books and cannot be made
+ * void by this person is told instead: it
  * would close its delivery to the right bill for ever. A line is found by what the design declares of the
  * bill's lines (`stockLines`: the link to what arrived, and the quantity),
  * never by the name of a type.
@@ -248,8 +248,9 @@ class Arrivals {
     return rows.map((one) => ({ ...one, entityId: item.entityId }));
   }
 
-  /** BILL-TWICE-CURE: of these bills the ones issued before the books began
-   * that are in no books, and whether this person may make them void. */
+  /** BILL-TWICE-CURE: of these bills the ones in no books, issued before the
+   * books began or before their type was booked at all, and whether this person
+   * may make them void. */
   async outside(
     release: string,
     bills: readonly BilledLine[],
@@ -493,6 +494,9 @@ export interface BilledBeyond {
   readonly otherUnits: boolean;
   /** How many more of this bill's arrival lines are beyond as well. */
   readonly more: number;
+  /** Only bills in no books are in its way, and here nobody can be asked
+   * whether to go on past them: on the bill's own page a person can. */
+  readonly ownPage?: boolean;
 }
 
 /** The rule itself, over what was read. */
@@ -575,10 +579,13 @@ export async function billedLines(
 ): Promise<{
   readonly lines: readonly ArrivalLine[];
   readonly outside: Outside;
+  /** Whether who presses may go on past an older bill at all. */
+  readonly mayGoOn: boolean;
 }> {
   const [bill] = goodsBill(item);
   const arrival = bill && arrivalOf(target, bill.receiptLink);
-  if (!bill || !arrival) return { lines: [], outside: new Map() };
+  const mayGoOn = goesOn(view);
+  if (!bill || !arrival) return { lines: [], outside: new Map(), mayGoOn };
   const read = new Arrivals(client, target, view, company);
   const named = await read.named(bill, recordId);
   if (hold) await read.takeTurns(named);
@@ -587,10 +594,10 @@ export async function billedLines(
   const others = allBeyond(lines, recordId).flatMap((one) => one.others);
   return {
     lines,
-    outside:
-      others.length && goesOn(view)
-        ? await read.outside(view.release.releaseId, others)
-        : new Map<string, never>(),
+    outside: others.length
+      ? await read.outside(view.release.releaseId, others)
+      : new Map<string, never>(),
+    mayGoOn,
   };
 }
 
@@ -672,7 +679,7 @@ export function cameWords({ arrived, kept, unit }: ArrivalLine): string {
 
 /** The refusal of an Issue: which bill has it, how much, and what to do. */
 export function billedBeyondWords(
-  { line, own, others, otherUnits, more }: BilledBeyond,
+  { line, own, others, otherUnits, more, ownPage }: BilledBeyond,
   nameOf: NameOf,
 ): string {
   const places = own.map(({ place }) => String(place));
@@ -682,7 +689,7 @@ export function billedBeyondWords(
   const also = more
     ? ` ${String(more)} more ${more === 1 ? 'delivery line is' : 'delivery lines are'} billed too often here.`
     : '';
-  const end = `${also} Nothing was issued.`;
+  const end = `${ownPage ? ' If it is in no books and cannot be made void, issue this bill from its own page.' : ''}${also} Nothing was issued.`;
   if (decimalUnits(line.kept) <= 0n && !others.length)
     return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${from}, and ${
       decimalUnits(line.arrived) > 0n
@@ -740,7 +747,7 @@ export function olderBilledWords(
   const many =
     new Set(told.flatMap(({ older }) => older.map(({ bill }) => bill))).size >
     1;
-  return `${lines.join(' ')} ${many ? 'Those bills were' : 'That bill was'} issued before the books began, ${many ? 'are' : 'is'} in no books, and you cannot make ${many ? 'them' : 'it'} void. Make sure the supplier is not paid twice. The history of this bill will say that you went on.`;
+  return `${lines.join(' ')} ${many ? 'Those bills are' : 'That bill is'} in no books, and you cannot make ${many ? 'them' : 'it'} void. Make sure the supplier is not paid twice. The history of this bill will say that you went on.`;
 }
 /** What the history keeps of it: each older bill once, with its number. */
 export const olderBillsOf = (

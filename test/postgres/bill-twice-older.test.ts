@@ -119,6 +119,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
         later: await came(),
         voidable: await came(),
         noRight: await came(),
+        undeclared: await came(),
       };
       const before = async (bill: Promise<string>) => {
         const id = await bill;
@@ -133,7 +134,23 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
         later: await before(w.draftBill(lots.later, [of('4')])),
         voidable: await before(w.draftBill(lots.voidable, [of('10')])),
         noRight: await before(w.draftBill(lots.noRight, [of('10')])),
+        undeclared: await before(w.draftBill(lots.undeclared, [of('10')])),
       };
+      // As an issue is kept whose type had no rule to book it yet. This design
+      // has one from its first release, so the word is set past the kernel.
+      const db = await w.pool.connect();
+      try {
+        await db.query('BEGIN');
+        await db.query("SET LOCAL session_replication_role='replica'");
+        const { rowCount } = await db.query(
+          "UPDATE platform.open_item_post_dispositions SET not_posted='undeclared' WHERE record_id=$1 AND not_posted='booksNotStarted'",
+          [older.undeclared],
+        );
+        assert.equal(rowCount, 1);
+        await db.query('COMMIT');
+      } finally {
+        db.release();
+      }
       await t.test('with no books an older bill is refused as ever', () =>
         w
           .draftBill(lots.wrong, [of('10')])
@@ -153,7 +170,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
           assert.match(
             said.summary,
             new RegExp(
-              `Line 1 of this bill bills goods that an older bill has already: 10 EA came in on line 1 of Delivery, and ${number} \\(Bill\\) for 10 EA\\. That bill was issued before the books began, is in no books, and you cannot make it void\\..*You can still confirm\\.`,
+              `Line 1 of this bill bills goods that an older bill has already: 10 EA came in on line 1 of Delivery, and ${number} \\(Bill\\) for 10 EA\\. That bill is in no books, and you cannot make it void\\..*You can still confirm\\.`,
               'u',
             ),
             'BILL-TWICE-CURE older: nobody was told of the older bill',
@@ -248,7 +265,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
           const half = await w.draftBill(lots.pieces, [of('5')]);
           assert.match(
             (await issue(half)).summary,
-            / for 5 pcs\. That bill was/u,
+            / for 5 pcs\. That bill is/u,
             'BILL-TWICE-CURE older: nobody was told of the older bill in pcs',
           );
           await refusedWith(
@@ -293,12 +310,37 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
           );
           assert.match(
             (await issue(six)).summary,
-            / for 4 EA\. That bill was/u,
+            / for 4 EA\. That bill is/u,
             'BILL-TWICE-CURE older: nobody was told of the older bill it meets now',
           );
         },
       );
 
+      await t.test(
+        'an older bill of a type that was not booked yet is told and passed too',
+        async () => {
+          await refusedWith(
+            w.voidIt(T.bill, older.undeclared),
+            /voidBeforeBooks/u,
+          );
+          const right = await w.draftBill(lots.undeclared, [of('10')]);
+          const said = await issue(right).then(
+            ({ summary }) => summary,
+            (error: unknown) => String((error as Error).message),
+          );
+          assert.match(
+            said,
+            / for 10 EA\. That bill is in no books, and you cannot make it void\./u,
+            'BILL-TWICE-CURE undeclared: the right bill has no way on',
+          );
+          assert.equal((await history(right)).length, 1);
+        },
+      );
+
+      const readBefore = await w.review(
+        await w.draftBill(lots.voidable, [of('10')]),
+        op.issueBill,
+      );
       // As a later packet lets papers of no books be made void.
       const body = (
         await w.pool.query<{ body: string }>(
@@ -315,6 +357,16 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
       await t.test(
         'once the older bill can be made void, the new one is refused and the advice works',
         async () => {
+          // Read while it could not: the yes of then does not pass it now.
+          const late = await w.post(readBefore, op.issueBill).then(
+            ({ outcome }) => String(outcome),
+            (error: unknown) => String((error as Error).message),
+          );
+          assert.match(
+            late,
+            /Look at this bill again, then issue it\. Nothing was issued\./u,
+            'BILL-TWICE-CURE older: a bill that can be made void was passed by',
+          );
           const right = await w.draftBill(lots.voidable, [of('10')]);
           await refusedWith(
             issue(right),

@@ -2,8 +2,8 @@
 -- because of it. A bill from before the books began can be wrong, and then the right bill of the same goods has no way on
 -- while the old one can neither enter the books nor be made void. Two questions; no right is new and nothing is kept.
 
--- Which of these papers of one type were issued before the books of this company began and are in no books, and whether
--- this person holds the right to make them void. Told to somebody of this company alone, and only once its books have begun.
+-- Which of these papers of one type are in no books, issued before the books of this company began or before the type had a
+-- rule to book it ('undeclared': the void is refused for the same reason), and whether this person may make them void. Told to somebody of this company alone, and only once its books have begun.
 CREATE FUNCTION platform.open_item_outside_books(released uuid, of_company uuid, entity text, records uuid[])
 RETURNS TABLE (record uuid, may_void boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -14,7 +14,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     FROM platform.open_item_post_dispositions d
     WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.reason_code)
         = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $2, $3, 'openItem.issue')
-      AND d.record_id = ANY ($4) AND d.not_posted = 'booksNotStarted'
+      AND d.record_id = ANY ($4) AND d.not_posted IN ('booksNotStarted', 'undeclared')
       AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions x WHERE (x.tenant_id, x.environment_id, x.entity_id, x.record_id)
         = (d.tenant_id, d.environment_id, d.entity_id, d.record_id) AND x.reason_code <> 'openItem.issue')
       AND EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (d.tenant_id, d.environment_id, $2)
