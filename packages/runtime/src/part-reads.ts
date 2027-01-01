@@ -210,9 +210,20 @@ export const boxesOfParts = (view: object): readonly string[] => {
     : [];
 };
 const NONE: ReadonlySet<string> = new Set();
-/** Those of them that are there in none of these companies, or in none of the
- * person's where none is named. A total is not there where something it adds up is
- * not: "not shown to you" would say that there is something. */
+/** One projection describes every row. A word must belong to all companies
+ * left in that projection. A genuinely shared row names no company and keeps
+ * the answer for any one of this person's companies. */
+function missingFromSelection(
+  view: object,
+  kind: 'boxes' | 'reads',
+  thing: string,
+  companies: readonly string[],
+): boolean {
+  const present = companiesWith(view, kind, thing, companies);
+  return present !== null && present.length < Math.max(1, companies.length);
+}
+
+/** A total disappears with anything that it adds up. */
 export function boxesAway(
   view: object,
   companies: readonly string[],
@@ -220,12 +231,17 @@ export function boxesAway(
   const stands = known.get(view);
   if (!stands) return NONE;
   const away = new Set(
-    stands.boxes.filter((one) => isAway(view, 'boxes', one, companies)),
+    stands.boxes.filter((one) =>
+      missingFromSelection(view, 'boxes', one, companies),
+    ),
   );
   // In the order they were found: one that adds up another stands behind it.
   for (const { fieldId, needs } of stands.totals)
     if (
-      needs.some((id) => away.has(id) || isAway(view, 'reads', id, companies))
+      needs.some(
+        (id) =>
+          away.has(id) || missingFromSelection(view, 'reads', id, companies),
+      )
     )
       away.add(fieldId);
   return away;
@@ -242,14 +258,18 @@ export function sourceHere(
   companies: readonly string[],
 ): ProvidedSource | undefined {
   if (!known.has(view)) return source;
-  if (isAway(view, 'reads', source.sourceId, companies)) return undefined;
+  if (missingFromSelection(view, 'reads', source.sourceId, companies))
+    return undefined;
   const boxes = boxesAway(view, companies);
   const columns = source.columns.filter(({ columnId, rests }) => {
     const { fieldId, via } = recordColumnPath(columnId);
     return !(
       [fieldId, ...via, ...(recordColumnLinks(columnId) ?? [])].some((id) =>
         boxes.has(id),
-      ) || rests?.queryIds?.some((id) => isAway(view, 'reads', id, companies))
+      ) ||
+      rests?.queryIds?.some((id) =>
+        missingFromSelection(view, 'reads', id, companies),
+      )
     );
   });
   return columns.length === source.columns.length

@@ -124,6 +124,28 @@ test('the company without the part', { timeout: 300_000 }, async (t) => {
       const log = await w.made(LOG, { name: 'Day' }, {}, w.ana, harbour);
       assert.doesNotMatch(await form(harbour, { record: log }), /Ferry/iu);
     });
+    await t.test(
+      'a selection of both companies leaves out the word and link',
+      async () => {
+        await w.run(w.ana.actor, async (view) => {
+          const missing = (companies: readonly string[]) =>
+            app.runtime.queryGateway.previewWithheldFields(
+              view as never,
+              `${NS}:query.${LOG}_list`,
+              companies,
+            );
+          const one = await missing([TIDEWATER]);
+          const both = await missing([TIDEWATER, harbour]);
+          for (const id of [
+            field(`${LOG}_pump_word`),
+            relation(`${LOG}_ferry`),
+          ]) {
+            assert.equal(one.has(id), false, id);
+            assert.equal(both.has(id), true, id);
+          }
+        });
+      },
+    );
     await t.test('2. what the assistant is told', async () => {
       const asks = async (company: string) => {
         const session = new OperationsAgentSession({

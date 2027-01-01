@@ -100,6 +100,9 @@ test('what all companies share is there where one of theirs has it', () => {
   assert.equal(isAway(of(rows, [A, B]), 'boxes', box), false);
   assert.equal(isAway(of(rows, [B]), 'boxes', box), true);
   assert.equal(isAway(of(rows, []), 'boxes', box), true);
+  assert.equal(boxesAway(of(rows, [A, B]), []).has(box), false);
+  assert.equal(boxesAway(of(rows, [B]), []).has(box), true);
+  assert.equal(boxesAway(of(rows, [A, B]), [A, B]).has(box), true);
 });
 
 test('a total is there where all that it adds up is', () => {
@@ -127,6 +130,7 @@ test('a total is there where all that it adds up is', () => {
   };
   const view = of([[A, lending, 'there']], null, queries);
   assert.deepEqual([...boxesAway(view, [A])], []);
+  assert.deepEqual(boxesAway(view, [A, B]), boxesAway(view, [B]));
   assert.deepEqual([...boxesAway(view, [B])].sort(), [
     'made.up:field.glue',
     'made.up:field.loans',

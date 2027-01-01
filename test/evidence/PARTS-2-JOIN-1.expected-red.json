@@ -3,6 +3,23 @@
   "packet": "PARTS-2-JOIN-1",
   "entries": [
     {
+      "name": "p2j-word-in-one-company",
+      "claim": "A query selecting several companies discloses and compares only fields available in all of them.",
+      "file": "packages/runtime/src/part-reads.ts",
+      "original": "present.length < Math.max(1, companies.length)",
+      "replacement": "present.length === 0",
+      "test": {
+        "files": ["test/integration/semantic-query-legal-entity-scope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/semantic-query-legal-entity-scope.test.ts",
+          "name": "a mixed list cannot select or sort by a field of just one company",
+          "expected": "the selection exposed a field of the other company"
+        }
+      ]
+    },
+    {
       "name": "p2j-return-tracking-restart",
       "claim": "The locked move plan refuses to reuse a number after a company has stopped and restarted tracking, even if both modes take numbers.",
       "file": "db/migrations/0516_two_numbers_a_move.sql",
@@ -130,8 +147,8 @@
       "name": "p2j-assistant-names-the-box",
       "claim": "In a company without a part the assistant is not told its boxes, nor that they are kept from it, and no report over them is there (rights, companies apart). The mutant gives out the source as the other company has it.",
       "file": "packages/runtime/src/part-reads.ts",
-      "original": "  if (!known.has(view)) return source;\n  if (isAway(view, 'reads', source.sourceId, companies)) return undefined;",
-      "replacement": "  if (known.has(view)) return source;\n  if (isAway(view, 'reads', source.sourceId, companies)) return undefined;",
+      "original": "  if (!known.has(view)) return source;\n  if (missingFromSelection(view, 'reads', source.sourceId, companies))\n    return undefined;",
+      "replacement": "  if (known.has(view)) return source;\n  if (missingFromSelection(view, 'reads', source.sourceId, companies))\n    return undefined;",
       "test": {
         "files": ["test/postgres/part-reads-away-words.test.ts"]
       },

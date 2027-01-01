@@ -55,6 +55,60 @@ const scopeParameterId = 'northstar.bootstrap:parameter.entity_scope';
 const rowParameterId = 'northstar.bootstrap:parameter.row_text';
 const permissionId = 'northstar.bootstrap:permission.read';
 
+const specialField = 'northstar.bootstrap:field.pump_word';
+
+test('a mixed list cannot select or sort by a field of just one company', async () => {
+  const part = 'northstar.bootstrap:part.rafts';
+  const fixture = createFixture({
+    parts: {
+      seen: '1',
+      mine: [ENTITY_A, ENTITY_B],
+      things: [
+        {
+          partId: part,
+          label: 'Rafts',
+          reads: [],
+          pages: [],
+          boxes: [specialField],
+        },
+      ],
+      rows: [{ company: ENTITY_A, part, state: 'there' }],
+    },
+  });
+  const ask = (companies: readonly string[], order?: string) =>
+    fixture.queryApi.handle(authenticationInput, {
+      arguments: {
+        [scopeParameterId]: companies,
+        list: sharedListArguments(order),
+      },
+      queryId: scopedQueryId,
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    });
+  const selected = () => {
+    const request = fixture.executor.lastRequest;
+    assert.ok(
+      request && request.definition.queryType === 'list' && request.list,
+    );
+    return request.definition.selections.map(({ fieldId }) => fieldId);
+  };
+  await ask([ENTITY_A], specialField);
+  assert.ok(selected().includes(specialField));
+  await ask([ENTITY_B, ENTITY_A]);
+  assert.deepEqual(
+    selected(),
+    ['northstar.bootstrap:field.id'],
+    'the selection exposed a field of the other company',
+  );
+  fixture.executor.lastRequest = null;
+  await assert.rejects(
+    () => ask([ENTITY_A, ENTITY_B], specialField),
+    (error: unknown) =>
+      error instanceof SharedListContractError &&
+      error.code === 'LIST_FIELD_NOT_AUTHORIZED',
+  );
+  assert.equal(fixture.executor.lastRequest, null);
+});
+
 const authenticationInput = Object.freeze({
   headers: Object.freeze({ authorization: 'Bearer q1p5-scope-fixture' }),
 });
@@ -512,6 +566,7 @@ class RecordingPolicyGateway implements CurrentPolicyGateway {
 }
 
 interface FixtureOptions {
+  readonly parts?: LoadedRequestRuntimeDefinition['parts'];
   readonly dropParameterDeclaration?: boolean;
   readonly parameterDeclaration?: ImmutableJsonValue;
   readonly retiredQuery?: boolean;
@@ -526,6 +581,7 @@ class FixtureDefinitionLoader implements RequestRuntimeDefinitionLoader {
     context: TrustedRequestContext,
   ): Promise<LoadedRequestRuntimeDefinition> {
     return Promise.resolve({
+      ...(this.options.parts && { parts: this.options.parts }),
       environmentId: context.environmentId,
       pointer: { fence: 7, pointerId },
       projections: {
@@ -632,6 +688,15 @@ function scopedQueryCatalog(options: FixtureOptions): ImmutableJsonValue {
             orderKey: 0,
             selectionId: 'northstar.bootstrap:selection.id',
           },
+          ...(options.parts
+            ? [
+                {
+                  fieldId: specialField,
+                  orderKey: 10,
+                  selectionId: 'northstar.bootstrap:selection.pump_word',
+                },
+              ]
+            : []),
         ],
         sourceEntityId: 'northstar.bootstrap:entity.master',
         tier: 'q0',
@@ -641,7 +706,9 @@ function scopedQueryCatalog(options: FixtureOptions): ImmutableJsonValue {
   };
 }
 
-function sharedListArguments(): ImmutableJsonValue {
+function sharedListArguments(
+  fieldId = 'northstar.bootstrap:field.id',
+): ImmutableJsonValue {
   return {
     cursor: null,
     matchMode: 'substring',
@@ -652,7 +719,7 @@ function sharedListArguments(): ImmutableJsonValue {
     sort: [
       {
         direction: 'ascending',
-        fieldId: 'northstar.bootstrap:field.id',
+        fieldId,
       },
     ],
   };

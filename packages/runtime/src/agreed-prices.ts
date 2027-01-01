@@ -521,7 +521,7 @@ export async function fieldsWithheldFrom(
     )
       evidence.forEach((id) => hidden.add(id));
   }
-  // PARTS-2: boxes of a part that none of these companies has.
+  // PARTS-2: boxes missing from any company in this selection.
   const away = boxesAway(view, companies);
   if (away.size) {
     const text = JSON.stringify(named) ?? '';
