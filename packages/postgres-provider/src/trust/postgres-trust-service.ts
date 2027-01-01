@@ -1,3 +1,7 @@
+import {
+  partRefusedInSql,
+  pressWasAnswered,
+} from '../../../runtime/src/part-press.js';
 import { asksOfPress } from '../ready-before.js';
 import {
   assertTrustedRequestContext,
@@ -247,6 +251,8 @@ export class PostgresTrustService {
       if (existing) {
         // A stored receipt is no fresh write: it is authorized, then returned,
         // and needs no fence (ruling A3/A7).
+        // PARTS-2: the first answer stands, also after its part was ended.
+        pressWasAnswered();
         await authorizeBeforeReplay?.(client);
         if (
           existing.principal_id.toLowerCase() !==
@@ -469,7 +475,12 @@ async function openActOfApp(
       ],
     )
     .catch((error: unknown) => {
-      throw appActAsks(error) ?? appActTooMany(error) ?? error;
+      throw (
+        appActAsks(error) ??
+        appActTooMany(error) ??
+        partRefusedInSql(error) ??
+        error
+      );
     });
   return rows[0]?.opened === true;
 }

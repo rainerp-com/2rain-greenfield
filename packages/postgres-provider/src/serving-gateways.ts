@@ -1569,250 +1569,257 @@ export function composeServingGateways(
         company,
       ).list(),
   });
-  const engines = stepEngines([
-    ...approvalAnswerEngines({
-      pool: runtimePool,
-      approvals: recordApprovals,
-      queryGateway,
-      operationGateway,
-      landing: (view, documents) =>
-        recordMerges.landing(view as never, documents),
-    }),
-    ...whereProgramsAre(workflowAnswers.here, [
-      ...workflowEngines(workflowAnswers, preparedActs),
-      ...workflowClockEngines(workflowClocks),
-    ]),
-    answerAskEngine(runtimePool, queryGateway),
-    // AI-SEND-1: the local demo only, as the list the messages stand in.
-    ...(options.localDemoIdentity
-      ? [sendEngine({ pool: runtimePool, queryGateway, actorIssuer })]
-      : []),
-    ...programAppEngines({ pool: runtimePool }),
-    ...standingYesEngines({
-      pool: runtimePool,
-      signable: async (releaseId) =>
-        (await servingFor(releaseId)).standingActs(),
-    }),
-    appUndoEngine({ ...acting, pool: runtimePool, queryGateway }),
-    lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
-    mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
-    lotEngine('dateLot', { lots: expiringLots, queryGateway }),
-    lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
-    ...lotSetupEngines({ lots: expiringLots, queryGateway }),
-    pickSourceEngine({ stock: expiringLots }),
-    ...stockHoldEngines({ pool: runtimePool, queryGateway }),
-    ...goodsOddEngines({ ...acting, pool: runtimePool, queryGateway }),
-    customerAccessEngine(documents),
-    documentMarkEngine('markSent', marking),
-    documentMarkEngine('takeBackSent', marking),
-    clockInNamedEngine({ ...acting, queryGateway }),
-    fillLinesEngine({
-      ...acting,
-      queryGateway,
-      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
-    }),
-    copyRecordEngine({
-      operationGateway,
-      queryGateway,
-      records: withLines,
-      readTogether: (work) => withManyReads(runtimePool, work),
-    }),
-    changeLinkEngine({
-      ...acting,
-      pool: runtimePool,
-      links: linkChanges,
-      queryGateway,
-      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
-    }),
-    ...placePlanEngines({
-      ...acting,
-      pool: runtimePool,
-      links: linkChanges,
-      queryGateway,
-      mayRead: async (view, rests, company) =>
-        mayReadRestsWhole(
-          await restsAskerOf(view.release.releaseId),
-          view,
-          [rests],
-          company,
-        ),
-    }),
-    timeCorrectionEngine('correct', { ...acting, queryGateway }),
-    timeCorrectionEngine('remove', { ...acting, queryGateway }),
-    ...timeRuleEngines({
-      ...acting,
-      pool: runtimePool,
-      policy,
-      queryGateway,
-    }),
-    giveNumbersEngine({
-      ...acting,
-      pool: runtimePool,
-      policy,
-      release: async (releaseId) => (await servingFor(releaseId)).openItems(),
-    }),
-    ...companyMoveEngines({ moves: companyMoves, queryGateway }),
-    ...ownEquipmentEngines(stockActs),
-    ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
-    ...noBillYetEngines({
-      ...acting,
-      pool: runtimePool,
-      policy,
-      queryGateway,
-    }),
-    ...codeEngines,
-    forgetChoiceEngine({
-      pool: runtimePool,
-      queryGateway,
-      operationGateway,
-      ask: async (view, company) =>
-        restsAsker(
-          {
-            gateway: queryGateway,
-            policy: (await servingFor(view.release.releaseId)).policy,
-          },
-          view,
-          company,
-        ),
-      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
-    }),
-    goToEngine(runtimePool, queryGateway),
-    countLineEngine(queryGateway, recordCodes),
-    openCameraEngine,
-    openLabelsEngine({
-      codes: recordCodes,
-      documents,
-      // A row is called alike, whatever is done with it.
-      called: codeEngines.find(({ kind }) => kind === 'makeCode')!.called!,
-    }),
-    prepareDueEngine(
-      runtimePool,
-      queryGateway,
-      operationGateway,
-      operationMediation,
-    ),
-    emailEngine('emailPaper', emailing),
-    emailEngine('sendReminder', emailing),
-    ...mailboxEngines({
-      pool: runtimePool,
-      queryGateway,
-      ...(options.outlookApp && { outlook: options.outlookApp }),
-    }),
-    ...buyingNeeds(
-      runtimePool,
-      buyingOrders(
+  const engines = stepEngines(
+    [
+      ...approvalAnswerEngines({
+        pool: runtimePool,
+        approvals: recordApprovals,
+        queryGateway,
+        operationGateway,
+        landing: (view, documents) =>
+          recordMerges.landing(view as never, documents),
+      }),
+      ...whereProgramsAre(workflowAnswers.here, [
+        ...workflowEngines(workflowAnswers, preparedActs),
+        ...workflowClockEngines(workflowClocks),
+      ]),
+      answerAskEngine(runtimePool, queryGateway),
+      // AI-SEND-1: the local demo only, as the list the messages stand in.
+      ...(options.localDemoIdentity
+        ? [sendEngine({ pool: runtimePool, queryGateway, actorIssuer })]
+        : []),
+      ...programAppEngines({ pool: runtimePool }),
+      ...standingYesEngines({
+        pool: runtimePool,
+        signable: async (releaseId) =>
+          (await servingFor(releaseId)).standingActs(),
+      }),
+      appUndoEngine({ ...acting, pool: runtimePool, queryGateway }),
+      lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+      mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
+      lotEngine('dateLot', { lots: expiringLots, queryGateway }),
+      lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
+      ...lotSetupEngines({ lots: expiringLots, queryGateway }),
+      pickSourceEngine({ stock: expiringLots }),
+      ...stockHoldEngines({ pool: runtimePool, queryGateway }),
+      ...goodsOddEngines({ ...acting, pool: runtimePool, queryGateway }),
+      customerAccessEngine(documents),
+      documentMarkEngine('markSent', marking),
+      documentMarkEngine('takeBackSent', marking),
+      clockInNamedEngine({ ...acting, queryGateway }),
+      fillLinesEngine({
+        ...acting,
+        queryGateway,
+        storage: async (releaseId) =>
+          (await servingFor(releaseId)).storageTarget,
+      }),
+      copyRecordEngine({
+        operationGateway,
+        queryGateway,
+        records: withLines,
+        readTogether: (work) => withManyReads(runtimePool, work),
+      }),
+      changeLinkEngine({
+        ...acting,
+        pool: runtimePool,
+        links: linkChanges,
+        queryGateway,
+        storage: async (releaseId) =>
+          (await servingFor(releaseId)).storageTarget,
+      }),
+      ...placePlanEngines({
+        ...acting,
+        pool: runtimePool,
+        links: linkChanges,
+        queryGateway,
+        mayRead: async (view, rests, company) =>
+          mayReadRestsWhole(
+            await restsAskerOf(view.release.releaseId),
+            view,
+            [rests],
+            company,
+          ),
+      }),
+      timeCorrectionEngine('correct', { ...acting, queryGateway }),
+      timeCorrectionEngine('remove', { ...acting, queryGateway }),
+      ...timeRuleEngines({
+        ...acting,
+        pool: runtimePool,
+        policy,
+        queryGateway,
+      }),
+      giveNumbersEngine({
+        ...acting,
+        pool: runtimePool,
+        policy,
+        release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+      }),
+      ...companyMoveEngines({ moves: companyMoves, queryGateway }),
+      ...ownEquipmentEngines(stockActs),
+      ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
+      ...noBillYetEngines({
+        ...acting,
+        pool: runtimePool,
+        policy,
+        queryGateway,
+      }),
+      ...codeEngines,
+      forgetChoiceEngine({
+        pool: runtimePool,
+        queryGateway,
+        operationGateway,
+        ask: async (view, company) =>
+          restsAsker(
+            {
+              gateway: queryGateway,
+              policy: (await servingFor(view.release.releaseId)).policy,
+            },
+            view,
+            company,
+          ),
+        storage: async (releaseId) =>
+          (await servingFor(releaseId)).storageTarget,
+      }),
+      goToEngine(runtimePool, queryGateway),
+      countLineEngine(queryGateway, recordCodes),
+      openCameraEngine,
+      openLabelsEngine({
+        codes: recordCodes,
+        documents,
+        // A row is called alike, whatever is done with it.
+        called: codeEngines.find(({ kind }) => kind === 'makeCode')!.called!,
+      }),
+      prepareDueEngine(
         runtimePool,
         queryGateway,
         operationGateway,
         operationMediation,
       ),
-      queryGateway,
-      operationGateway,
-    ).engines(),
-    ...[expectedEngine, spareEngine, takeOverEngine].map((engine) =>
-      engine(runtimePool, queryGateway, operationGateway, operationMediation),
-    ),
-    settleRows(
-      runtimePool,
-      policy,
-      queryGateway,
-      operationGateway,
-      operationMediation,
-    ),
-    // IMPORT-BOOKS-1: what may follow on a record a row made.
-    carryInEngine({
-      ...acting,
-      pool: runtimePool,
-      openAccounts,
-      queryGateway,
-    }),
-    issueEngine({ ...acting, pool: runtimePool }),
-    ledgerFileEngine({ files: ledgerFiles, queryGateway }),
-    calendarEngine(
-      (view, companyId) =>
-        new CalendarOfOwner(
+      emailEngine('emailPaper', emailing),
+      emailEngine('sendReminder', emailing),
+      ...mailboxEngines({
+        pool: runtimePool,
+        queryGateway,
+        ...(options.outlookApp && { outlook: options.outlookApp }),
+      }),
+      ...buyingNeeds(
+        runtimePool,
+        buyingOrders(
           runtimePool,
-          trustedContextForRequestRuntimeView(view),
-          companyId,
+          queryGateway,
+          operationGateway,
+          operationMediation,
         ),
-    ),
-    // AI-BASE-1: the local demo only, as the runs they are about.
-    ...(options.localDemoIdentity
-      ? aiLimitEngines(
-          (view, companyId) =>
-            new AgentLimitsOfPerson(
-              runtimePool,
-              trustedContextForRequestRuntimeView(view),
-              companyId,
-            ),
-          async (view) => (await servingFor(view.release.releaseId)).ownMoney,
-        )
-      : []),
-    // BULK-1: where the jobs are.
-    ...(options.localDemoIdentity
-      ? bulkJobEngines((view, companyId) => {
-          const person = trustedContextForRequestRuntimeView(view);
-          const jobs = new BulkJobsOfCompany(runtimePool, person, companyId);
-          return {
-            list: () => jobs.list(),
-            stop: (jobId) => jobs.stop(jobId),
-            mayChange: () =>
+        queryGateway,
+        operationGateway,
+      ).engines(),
+      ...[expectedEngine, spareEngine, takeOverEngine].map((engine) =>
+        engine(runtimePool, queryGateway, operationGateway, operationMediation),
+      ),
+      settleRows(
+        runtimePool,
+        policy,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+      // IMPORT-BOOKS-1: what may follow on a record a row made.
+      carryInEngine({
+        ...acting,
+        pool: runtimePool,
+        openAccounts,
+        queryGateway,
+      }),
+      issueEngine({ ...acting, pool: runtimePool }),
+      ledgerFileEngine({ files: ledgerFiles, queryGateway }),
+      calendarEngine(
+        (view, companyId) =>
+          new CalendarOfOwner(
+            runtimePool,
+            trustedContextForRequestRuntimeView(view),
+            companyId,
+          ),
+      ),
+      // AI-BASE-1: the local demo only, as the runs they are about.
+      ...(options.localDemoIdentity
+        ? aiLimitEngines(
+            (view, companyId) =>
               new AgentLimitsOfPerson(
                 runtimePool,
-                person,
+                trustedContextForRequestRuntimeView(view),
                 companyId,
-              ).mayChange(),
-          };
-        })
-      : []),
-    moveEngine({ ...acting, pool: runtimePool }),
-    turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
-    postJournalEngine({ ...acting, pool: runtimePool }),
-    openingBalancesEngine({ ...acting, pool: runtimePool }),
-    oldBooksEngine({ ...acting, pool: runtimePool }),
-    putAccountEngine({ ...acting, pool: runtimePool, queryGateway }),
-    // BOOKS-PROOF-1: an act of the assistant, by the step that takes it back.
-    takeActBackEngine({
-      ...acting,
-      trail: new AgentTrail(runtimePool),
-      queryGateway,
-      engineOf: (kind) => engines.of(kind),
-    }),
-    journalRepeatEngine({ repeats, pool: runtimePool, actorIssuer }),
-    // EXPLAIN-1: a row of the odd entries that is right.
-    sayRightEngine({ ...acting, rowsOfSource: sourceLists.rowsOfRecord }),
-    moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
-    ...companyActEngines({
-      ...acting,
-      pool: runtimePool,
-      queryGateway,
-      rowsOfRecord: sourceLists.rowsOfRecord,
-      readyBefore,
-    }),
-    ...matching.engines,
-    ...paperEngines({ operationGateway, pool: runtimePool, queryGateway }),
-    ...outsideRowsEngines({ pool: runtimePool }),
-    ...onlinePaymentEngines({
-      pool: runtimePool,
-      queryGateway,
-      services: options.paymentServices ?? PAYMENT_SERVICES,
-      companyCivilDays,
-    }),
-    ...onlinePaymentBooking({ ...acting, pool: runtimePool, queryGateway }),
-    onlinePayoutEngine({ ...acting, pool: runtimePool, queryGateway }),
-    ...rowMaking.engines,
-    ...statementEngines({
-      ...acting,
-      pool: runtimePool,
-      queryGateway,
-      files: heldFiles,
-      papers: paper !== null,
-    }),
-    writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
-    wearEngine({ ...acting, pool: runtimePool, queryGateway }),
-    ...taxReturnEngines({ ...acting, pool: runtimePool, queryGateway }),
-    ...gatheredCostEngines({ ...acting, pool: runtimePool }),
-  ]);
+              ),
+            async (view) => (await servingFor(view.release.releaseId)).ownMoney,
+          )
+        : []),
+      // BULK-1: where the jobs are.
+      ...(options.localDemoIdentity
+        ? bulkJobEngines((view, companyId) => {
+            const person = trustedContextForRequestRuntimeView(view);
+            const jobs = new BulkJobsOfCompany(runtimePool, person, companyId);
+            return {
+              list: () => jobs.list(),
+              stop: (jobId) => jobs.stop(jobId),
+              mayChange: () =>
+                new AgentLimitsOfPerson(
+                  runtimePool,
+                  person,
+                  companyId,
+                ).mayChange(),
+            };
+          })
+        : []),
+      moveEngine({ ...acting, pool: runtimePool }),
+      turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+      postJournalEngine({ ...acting, pool: runtimePool }),
+      openingBalancesEngine({ ...acting, pool: runtimePool }),
+      oldBooksEngine({ ...acting, pool: runtimePool }),
+      putAccountEngine({ ...acting, pool: runtimePool, queryGateway }),
+      // BOOKS-PROOF-1: an act of the assistant, by the step that takes it back.
+      takeActBackEngine({
+        ...acting,
+        trail: new AgentTrail(runtimePool),
+        queryGateway,
+        engineOf: (kind) => engines.of(kind),
+      }),
+      journalRepeatEngine({ repeats, pool: runtimePool, actorIssuer }),
+      // EXPLAIN-1: a row of the odd entries that is right.
+      sayRightEngine({ ...acting, rowsOfSource: sourceLists.rowsOfRecord }),
+      moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+      ...companyActEngines({
+        ...acting,
+        pool: runtimePool,
+        queryGateway,
+        rowsOfRecord: sourceLists.rowsOfRecord,
+        readyBefore,
+      }),
+      ...matching.engines,
+      ...paperEngines({ operationGateway, pool: runtimePool, queryGateway }),
+      ...outsideRowsEngines({ pool: runtimePool }),
+      ...onlinePaymentEngines({
+        pool: runtimePool,
+        queryGateway,
+        services: options.paymentServices ?? PAYMENT_SERVICES,
+        companyCivilDays,
+      }),
+      ...onlinePaymentBooking({ ...acting, pool: runtimePool, queryGateway }),
+      onlinePayoutEngine({ ...acting, pool: runtimePool, queryGateway }),
+      ...rowMaking.engines,
+      ...statementEngines({
+        ...acting,
+        pool: runtimePool,
+        queryGateway,
+        files: heldFiles,
+        papers: paper !== null,
+      }),
+      writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
+      wearEngine({ ...acting, pool: runtimePool, queryGateway }),
+      ...taxReturnEngines({ ...acting, pool: runtimePool, queryGateway }),
+      ...gatheredCostEngines({ ...acting, pool: runtimePool }),
+    ],
+    (view, kind, company) =>
+      operationGateway.actStands(view as never, kind, company),
+  );
   const stepButtons = createStepButtonGateway({
     receipts,
     operationGateway,
@@ -2631,6 +2638,18 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewTaskEligibility']>
   ): ReturnType<SemanticOperationGateway['previewTaskEligibility']> {
     return (await this.#gateway(args[0])).previewTaskEligibility(...args);
+  }
+
+  override async mayByRight(
+    ...args: Parameters<SemanticOperationGateway['mayByRight']>
+  ): ReturnType<SemanticOperationGateway['mayByRight']> {
+    return (await this.#gateway(args[0])).mayByRight(...args);
+  }
+
+  override async actStands(
+    ...args: Parameters<SemanticOperationGateway['actStands']>
+  ): ReturnType<SemanticOperationGateway['actStands']> {
+    return (await this.#gateway(args[0])).actStands(...args);
   }
 
   override async previewTickEligibility(

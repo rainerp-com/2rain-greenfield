@@ -8071,3 +8071,9 @@ engineActTypes((revision, acts) => {
       )
     : [];
 });
+
+/** PARTS-2: the acts whose button asks what this act of an engine takes. */
+export const actsAskingFor = (capabilityId: string): readonly StepKind[] =>
+  Object.values(STEP_CATALOG).flatMap(({ kind, button }) =>
+    typeof button === 'object' && button.asksFor === capabilityId ? [kind] : [],
+  );

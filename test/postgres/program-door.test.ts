@@ -580,6 +580,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'runs nsm_unicode_case_fold_v1',
               'runs part_reads',
               'runs part_things_read',
+              'runs part_acts',
+              'runs part_press',
               'runs part_state',
               'runs parts_of',
               'runs pg_advisory_xact_lock',
@@ -797,6 +799,14 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           item_followed: {
             asks: /thing_answers\(company/u,
             run: `north_star_internal.item_followed('${companyA}',ARRAY[gen_random_uuid()],current_date)`,
+          },
+          part_acts: {
+            asks: /parts_of\(acts\)/u,
+            run: "north_star_internal.part_acts(ARRAY['a.b:operation.c'],NULL)",
+          },
+          part_press: {
+            asks: /parts_of\(acts\)/u,
+            run: "north_star_internal.part_press(ARRAY['a.b:operation.c'],NULL,false)",
           },
           part_state: {
             asks: /part_scope\(\)/u,

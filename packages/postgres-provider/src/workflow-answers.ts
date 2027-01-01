@@ -96,6 +96,7 @@ type Operations = Pick<
   | 'invoke'
   | 'previewRuleWorth'
   | 'previewTaskEligibility'
+  | 'mayByRight'
   | 'mayTouchRecord'
   | 'prepareIssueConfirmation'
   | 'previewMoveWarnings'
@@ -1035,7 +1036,7 @@ export function createWorkflowAnswers(options: {
             answersOf(row),
           ))
         : !definitionOf(view, row.act) ||
-          (await operations.previewTaskEligibility(
+          (await operations.mayByRight(
             own,
             [row.act],
             // Of a list that all companies share: by whoever may change it for all.

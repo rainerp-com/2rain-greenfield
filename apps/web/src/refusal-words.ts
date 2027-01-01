@@ -1624,6 +1624,11 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Lot and serial numbers cannot be switched off once they are on.',
 
   // ---- Paying online ---------------------------------------------------------
+  // Where the name of the part is known, the press says it (`part-press.ts`).
+  'part.away':
+    'This belongs to a part of the program that this company does not have.',
+  'part.ending':
+    'This part is ending here: nothing new begins. What is open can still be finished.',
   'part.busy':
     'Somebody is saving something right now, so nothing was changed. Press again in a moment.',
   'part.companiesNotSaid':
@@ -2351,7 +2356,13 @@ export function refusalWords(error: unknown): RefusalWords | null {
       return { code: carried, sentence: why, certain: true };
     // LOGIC-MUST-1: what a company's calculation gave and its field cannot
     // take. The sentence holds labels and limits of the design, never a value.
-    if (carried === 'MODULE_LOGIC_VALUE_INVALID' && at.message)
+    // PARTS-2: which part, by the name the design gives it.
+    if (
+      (carried === 'MODULE_LOGIC_VALUE_INVALID' ||
+        carried === 'MODULE_PART_AWAY' ||
+        carried === 'MODULE_PART_BUSY') &&
+      at.message
+    )
       return { code: carried, sentence: at.message, certain: true };
     const codes = [
       CODE.exec(at.message)?.[1],

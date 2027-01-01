@@ -5,6 +5,7 @@
  * open, adds up what was ticked, says what becomes of the rest, and gives the ledger the
  * person's yes. It knows no bank, no card and no page.
  */
+import { duringAct } from '../../runtime/src/part-press.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
@@ -1961,5 +1962,12 @@ export function bankMatching(options: {
       read,
     } satisfies StepEngine),
   );
-  return { engines, itself };
+  return {
+    engines,
+    // PARTS-2: the act of the button without it, so under the same part.
+    itself: (view, company, ...rest) =>
+      duringAct({ acts: ['matchLine'], view, companies: [company] }, () =>
+        itself(view, company, ...rest),
+      ),
+  };
 }
