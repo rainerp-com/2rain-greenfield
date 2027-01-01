@@ -1,3 +1,0 @@
-by STANDING-YES-1, 2027-01-01T06:41Z
-
-FOR PUBLISH-CLEAN-1, BATCH-308 (closed at f9fe040764): one unit test is RED in it by my slice 3: test/unit/ai-warns.test.ts, "every way to run a posting is named here". The cure is one entry in that test, ede8d01d2f7c55e2f6ff9d0592be25f9e7d22fd6 on packet/STANDING-YES-1-SLICE-3 (git cherry-pick it onto packet/BATCH-308-cure; no program, no migration). It says that standing-yes.ts stops at a warning, and the test checks that in the code. My mistake: this test reads the sources and names no file of mine, so it was not in my list. The 31 others of that kind run here now; I write here if another is red.
