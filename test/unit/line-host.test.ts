@@ -161,6 +161,7 @@ import {
   ROLE_GOODS_ODD_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { CODE_RING_OPERATION_READER } from '../../packages/canonical-model/src/code-ring.js';
+import { PART_STATEMENT_OPERATION_READER } from '../../packages/canonical-model/src/parts-away.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
@@ -775,6 +776,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // RING-1: one in the family of operations, one in that of pages.
     CODE_RING_OPERATION_READER,
     WORKFLOW_STATES_SURFACE_READER,
+    // PARTS-2. The statement names who has the part and what can finish.
+    PART_STATEMENT_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,
