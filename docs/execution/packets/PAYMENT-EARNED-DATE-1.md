@@ -15,6 +15,7 @@ Voiding the payment must leave the bill and its work intact.
 - The existing posting rule still refuses a bill whose own work has no earned date or a later earned date.
 - Migration 0544 checks the company held by the writer. The lookup from 0543 matches each candidate line to its type and parent in the pinned release.
 - A paper with no lines owns no supplied work. When two types fit the same line and parent the lookup refuses to guess.
+- The void checks the order of billed shares for documents with lines. No paper without a line type can have a share of its own.
 - No caller, grant, tax treatment or automatic action changes.
 
 ## Test it yourself
@@ -29,9 +30,10 @@ same work remains billed and the first bill retains its revision and balance.
 ## Controls and gates
 
 - `payment-id-earned` restores the old rejection for unrelated work in the same company.
+- `payment-id-void` repeats the first hosted void failure when an unrelated bill shares the payment ID.
 - `g12-s2-earned-through` checks the two refusals for a bill’s own work.
-- All 544 migrations loaded. Lint, formatting, targeted TypeScript checks and the independent read passed. Hosted file and control results and the joined schema check are pending.
+- All 544 migrations loaded. Lint, formatting, targeted TypeScript checks and the independent read passed. The first hosted payment reached void, which mistook a bill’s shares for the payment’s. The rerun and the joined schema check are pending.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"PAYMENT-EARNED-DATE-1","base":"491d2624c79d590bb0bbea0b8fa3f14d368fba5d","head":"6413b5a285ee2c6b958ce2d1a0ad37950e0877f5","changedPaths":["db/migrations/0544_payment_earned_date.sql","test/architecture/expected-red-live-target.test.ts","test/evidence/PAYMENT-EARNED-DATE-1.expected-red.json","test/helpers/money-asks-world.ts","test/postgres/payment-typed-id.proof.ts"],"symbols":[]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"PAYMENT-EARNED-DATE-1","base":"491d2624c79d590bb0bbea0b8fa3f14d368fba5d","head":"207a2fec609063c26a933fe0c99f998711307da3","changedPaths":["db/migrations/0544_payment_earned_date.sql","packages/postgres-provider/src/open-item-capability-executor.ts","test/architecture/expected-red-live-target.test.ts","test/evidence/PAYMENT-EARNED-DATE-1.expected-red.json","test/helpers/money-asks-world.ts","test/postgres/payment-typed-id.proof.ts"],"symbols":[]}
 ```
