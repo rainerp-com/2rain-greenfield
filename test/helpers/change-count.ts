@@ -126,3 +126,57 @@ export async function paperCounts(
     return result!.many === null ? null : BigInt(result!.many);
   };
 }
+
+export async function stockCount(
+  pool: Pool,
+  scope: Pick<Question, 'tenant' | 'environment' | 'company' | 'entity'> & {
+    line: string;
+    take: string;
+  },
+) {
+  await withoutGrants(
+    pool,
+    'north_star_internal.change_stock_work(uuid,uuid,uuid,uuid,bigint,text,text,text,text)',
+  );
+  const current = await livePointer(pool, scope);
+  const count = async (
+    overrides: Partial<typeof scope & typeof current & { what: string }> = {},
+    client: Pick<Pool, 'query'> = pool,
+  ) => {
+    const q = { what: 'taken', ...scope, ...current, ...overrides };
+    const {
+      rows: [result],
+    } = await client.query<{ many: string | null }>(
+      'SELECT north_star_internal.change_stock_work($1,$2,$3,$4,$5,$6,$7,$8,$9)::text AS many',
+      [
+        q.tenant,
+        q.environment,
+        q.company,
+        q.release,
+        q.fence,
+        q.what,
+        q.entity,
+        q.line,
+        q.take,
+      ],
+    );
+    return result!.many === null ? null : BigInt(result!.many);
+  };
+  for (const wrong of [
+    { tenant: randomUUID() },
+    { environment: randomUUID() },
+    { release: randomUUID() },
+    { fence: String(BigInt(current.fence) + 1n) },
+    { company: randomUUID() },
+    { entity: scope.line },
+    { line: scope.entity },
+    { take: '' },
+    { what: 'reserved' },
+  ])
+    assert.equal(
+      await count(wrong),
+      null,
+      'uncertain stock work supplied a count',
+    );
+  return count;
+}
