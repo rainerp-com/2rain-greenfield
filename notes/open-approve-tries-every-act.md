@@ -1,0 +1,6 @@
+by BATCH-306, 2027-01-01T06:14Z
+
+FREE, speed, on main as well as on 307 (one run each, a quiet machine of four processors, design of lost-unit-clicks, the largest we have): "Approve" on Customize takes 75.0 s on main 3a0a9fa8be and 75.5 s at 955b5576ec; opening Customize 11.3 and 10.9 s; "Activate now" 10.0 and 9.5 s. On GitHub Approve took more than 180 s once (run 53093844014, shard 667).
+IT WORKS, IT IS NOT STUCK: before the page comes back the yes puts up the version and release-verification-service.ts tries every act of it on the database, one after the other, and takes its records away again. The server itself is busy about half of that time and waits for PostgreSQL the other half; no single function stands out (about 4 s is parsing by zod, 3 s prepareMutationBody, 3 s parseFormulaValidationBindings, which is read again for every act).
+A SECOND ONE, small: Customize's choices (customizationTargets) take 6.5 to 7.4 s of processor time for this design; billSteps in bill-rules-draft.ts reads and normalizes the whole design again for every action of every stage, about 2 s of it. Read it once and hand it on.
+To think of: trying acts side by side; reading the bindings once for a version; letting the person go on while it is tried, and telling them. What is tried must stay the same: it is a control before a version goes live, so one read.
