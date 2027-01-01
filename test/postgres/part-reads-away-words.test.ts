@@ -127,7 +127,9 @@ test('the company without the part', { timeout: 300_000 }, async (t) => {
     await t.test(
       'a selection of both companies leaves out the word and link',
       async () => {
-        await w.run(w.ana.actor, async (view) => {
+        // The original fixture read the release before its parts were installed.
+        // Enter the same application that serves these pages and the assistant.
+        await app.runtime.entry.run({ headers: { cookie } }, async (view) => {
           const missing = (companies: readonly string[]) =>
             app.runtime.queryGateway.previewWithheldFields(
               view as never,
