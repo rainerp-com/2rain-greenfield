@@ -82,8 +82,8 @@
       "name": "stock-add-unasked-is-not-read",
       "claim": "Stock: a reason sent for a box that was not drawn never reaches the document.",
       "file": "packages/postgres-provider/src/stock-correct-step.ts",
-      "original": "            reason: (now.words && answers.reason?.trim()) || null,\n",
-      "replacement": "            reason: answers.reason?.trim() || null,\n",
+      "original": "            reason: now.words ? listedReason(view, docs, answers) : null,\n",
+      "replacement": "            reason: listedReason(view, docs, answers),\n",
       "test": {
         "files": ["test/postgres/stock-add.test.ts"]
       },
