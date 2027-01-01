@@ -23,32 +23,59 @@ test('C: counts', { timeout: 900_000 }, async (t) =>
     const follow = followedWorld(w.pool, scope, seat);
     await follow.declare();
     await follow.carry();
-    const over = (item: string, place: string, a: string | null, b: string | null, n = '1') =>
-      restate(w.pool, COMPANY, item, place, a, b, n);
+    const over = (
+      item: string,
+      place: string,
+      a: string | null,
+      b: string | null,
+      n = '1',
+    ) => restate(w.pool, COMPANY, item, place, a, b, n);
 
     const f = (name: string) => `${NS}field.stock_count_line_${name}`;
     const open = async (place = w.yard) => {
       const o = (name: string) => `${NS}option.stock_count_${name}`;
       const { recordId } = await w.world.create('stock_count', {
-        state: o('state_draft'), kind: o('kind_initial'), counted_at: new Date().toISOString(), location_id: place,
-        count_type: o('count_type_cycle'), counting_mode: o('counting_mode_open'), reason_code: 'CYCLE', reason_narrative: 'Counted',
+        state: o('state_draft'),
+        kind: o('kind_initial'),
+        counted_at: new Date().toISOString(),
+        location_id: place,
+        count_type: o('count_type_cycle'),
+        counting_mode: o('counting_mode_open'),
+        reason_code: 'CYCLE',
+        reason_narrative: 'Counted',
       });
       const press = async (verb: string) =>
-        w.world.invoke(`stock_count_${verb}`, { recordId, expectedRevision: (await w.world.read('stock_count', recordId)).revision });
+        w.world.invoke(`stock_count_${verb}`, {
+          recordId,
+          expectedRevision: (await w.world.read('stock_count', recordId))
+            .revision,
+        });
       await press('start');
       return { recordId, press };
     };
     const lines = async (count: string, of: string, physical: string) => {
       const line = `${NS}entity.stock_count_line`;
-      const { rows } = await w.pool.query<{ id: string; r: number; item: string; e: string }>(
+      const { rows } = await w.pool.query<{
+        id: string;
+        r: number;
+        item: string;
+        e: string;
+      }>(
         `SELECT record_id::text AS id,revision::int AS r,${w.line.column(line, f('item_id'))}::text AS item,trim_scale(${w.line.column(line, f('expected_quantity'))})::text AS e
            FROM ${w.line.table(line)} WHERE ${w.line.relation(`${NS}relation.stock_count_line_session`)}=$1`,
         [count],
       );
-      assert.ok(rows.some((row) => row.item === of), 'the count has no line of it');
+      assert.ok(
+        rows.some((row) => row.item === of),
+        'the count has no line of it',
+      );
       for (const row of rows)
         await w.world.invoke('stock_count_line_update', {
-          recordId: row.id, expectedRevision: row.r, patch: { [f('physical_quantity')]: row.item === of ? physical : row.e },
+          recordId: row.id,
+          expectedRevision: row.r,
+          patch: {
+            [f('physical_quantity')]: row.item === of ? physical : row.e,
+          },
         });
     };
     await t.test('a count over the start and over the end', async () => {
@@ -90,13 +117,25 @@ test('C: counts', { timeout: 900_000 }, async (t) =>
         await one.press('review');
         const [posted, began] = await Promise.all([
           said(one.press('post')),
-          said(new Promise((r) => setTimeout(r, round * 60)).then(() =>
-            follow.beginHeld(COMPANY, BATCHES, tack, place, () => new Promise((r) => setTimeout(r, 100))))),
+          said(
+            new Promise((r) => setTimeout(r, round * 60)).then(() =>
+              follow.beginHeld(
+                COMPANY,
+                BATCHES,
+                tack,
+                place,
+                () => new Promise((r) => setTimeout(r, 100)),
+              ),
+            ),
+          ),
         ]);
         ends.push(`${posted} / ${began}`);
         assert.deepEqual(await misfits(w.pool, COMPANY, tack), []);
-        assert.deepEqual(await under(w.pool, COMPANY, tack), { '-': posted === 'done' ? 18 : 20 });
-        if (posted !== 'done') assert.equal(await said(one.press('cancel')), 'done');
+        assert.deepEqual(await under(w.pool, COMPANY, tack), {
+          '-': posted === 'done' ? 18 : 20,
+        });
+        if (posted !== 'done')
+          assert.equal(await said(one.press('cancel')), 'done');
       }
       note('count beside start', ends);
       assert.doesNotMatch(ends.join(), /deadlock/iu);

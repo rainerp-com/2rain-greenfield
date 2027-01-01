@@ -102,7 +102,8 @@ export async function misfits(pool: pg.Pool, company: string, item: string) {
 /** 'done', or every word of why not. */
 export const said = async (run: Promise<unknown>): Promise<string> => {
   try {
-    const done = (await run) as { kind?: string; sentence?: string } | undefined;
+    const done = (await run) as
+      { kind?: string; sentence?: string } | undefined;
     return done?.kind === 'refused' ? `refused: ${done.sentence!}` : 'done';
   } catch (error) {
     const parts: string[] = [];
@@ -141,6 +142,7 @@ export async function cured(pool: pg.Pool, name: string) {
     [name],
   );
   const [was, becomes] = swaps[name]!;
-  if (rows.length !== 1 || rows[0]!.d.split(was).length !== 2) throw new Error(`the text of ${name} is another`);
+  if (rows.length !== 1 || rows[0]!.d.split(was).length !== 2)
+    throw new Error(`the text of ${name} is another`);
   await pool.query(rows[0]!.d.replace(was, () => becomes));
 }

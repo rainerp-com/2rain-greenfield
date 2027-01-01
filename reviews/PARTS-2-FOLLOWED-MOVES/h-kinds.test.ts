@@ -18,11 +18,16 @@ test('free of a kind before and after an end', { timeout: 900_000 }, () =>
     const scope = { tenantId, environmentId };
     await cured(w.pool, 'booking_kind_unstocked');
     const y = await kindYard(w, '-Z', { numbered: true });
-    const follow = followedWorld(w.pool, scope, await seatStaffAccount(w.pool, scope, 'staff-owner'));
+    const follow = followedWorld(
+      w.pool,
+      scope,
+      await seatStaffAccount(w.pool, scope, 'staff-owner'),
+    );
     await follow.declare();
     await follow.carry();
     const free = [await y.free()];
-    for (const n of ['P-1', 'P-2', 'P-3']) await restate(w.pool, COMPANY, y.item, y.depot, n, null, '1');
+    for (const n of ['P-1', 'P-2', 'P-3'])
+      await restate(w.pool, COMPANY, y.item, y.depot, n, null, '1');
     await follow.end(COMPANY, PIECES, y.item);
     assert.deepEqual(await under(w.pool, COMPANY, y.item), { '-': 3 });
     free.push(await y.free());
