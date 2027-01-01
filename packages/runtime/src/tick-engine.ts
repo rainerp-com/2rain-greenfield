@@ -48,6 +48,8 @@ export interface TickResult {
   /** What a person has to look at before the yes, as the act's own page says it;
    * the yes covers it, and nothing of it is said again once it is done. */
   readonly first?: readonly string[];
+  /** The warnings that `summary` says as well: whoever acts without a reader stops. */
+  readonly warned?: readonly string[];
   readonly money?: { readonly currency: string; readonly amount: string };
   /** What each row adds to `money`, by record. */
   readonly parts?: Readonly<Record<string, string>>;

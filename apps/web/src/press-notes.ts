@@ -1,4 +1,5 @@
 import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-runtime-view.js';
+import { onlyNamesRecord } from '../../../packages/runtime/src/press-notes.js';
 import { escapeHtml } from './html.js';
 
 /**
@@ -12,6 +13,8 @@ import { escapeHtml } from './html.js';
  */
 export interface PressNotes {
   readonly notes: readonly string[];
+  /** All the notes together only name this newly made record. */
+  readonly onlyNamesRecord?: string;
   /** The engine counts what it drafts, and this press drafted nothing. */
   readonly nothingDrafted: boolean;
   /** LOST-SAYS-1: an old press sent again, which was taken back since. */
@@ -25,10 +28,11 @@ export function pressNotes(
 ): PressNotes {
   if (!result || typeof result !== 'object' || Array.isArray(result))
     return NONE;
-  const { notes, drafted, takenBack } = result as Readonly<
-    Record<string, ImmutableJsonValue>
-  >;
+  const stored = result as Readonly<Record<string, ImmutableJsonValue>>;
+  const { notes, drafted, takenBack } = stored;
+  const named = onlyNamesRecord(stored);
   return {
+    ...(named && { onlyNamesRecord: named }),
     notes: Array.isArray(notes)
       ? notes.filter((note): note is string => typeof note === 'string')
       : [],
@@ -38,13 +42,23 @@ export function pressNotes(
 }
 
 /** The presses of one Task together: nothing drafted only when none did. */
-export const joinedPressNotes = (presses: readonly PressNotes[]): PressNotes =>
-  presses.length
-    ? {
-        notes: presses.flatMap(({ notes }) => notes),
-        nothingDrafted: presses.every(({ nothingDrafted }) => nothingDrafted),
-      }
-    : NONE;
+export function joinedPressNotes(presses: readonly PressNotes[]): PressNotes {
+  if (!presses.length) return NONE;
+  const notes = presses.flatMap((press) => press.notes);
+  const named =
+    notes.length === 1 && presses.find((p) => p.notes.length)?.onlyNamesRecord;
+  return {
+    notes,
+    ...(named && { onlyNamesRecord: named }),
+    nothingDrafted: presses.every(({ nothingDrafted }) => nothingDrafted),
+    ...(presses.some(({ takenBack }) => takenBack) && { takenBack: true }),
+  };
+}
+
+export const needsReadingBeforeOpen = (press: PressNotes, recordId: string) =>
+  press.takenBack === true ||
+  press.nothingDrafted ||
+  (press.notes.length > 0 && press.onlyNamesRecord !== recordId);
 
 /** What stands after the Task's name: never "done" when nothing was drafted. */
 export const pressOutcomeWords = (press: PressNotes): string =>

@@ -5,6 +5,7 @@ import {
   COLUMN_WIDTHS,
   FIELD_SPANS,
   MAX_BUTTON_MENUS,
+  MAX_NEXT_BUTTONS,
   TONES,
   type ButtonIcon,
   type ButtonLook,
@@ -128,7 +129,7 @@ export function lookEditor(target: PresentationTarget): string {
     hidden('looks', target.surfaceId) +
     hidden('source', digest(target));
   const now = active(target);
-  return `${target.page ? pageSizes(target, source) : listSizes(target, source)}${newRules(target, source)}${
+  return `${target.page ? pageSizes(target, source) + nextSteps(target, source) : listSizes(target, source)}${newRules(target, source)}${
     (now?.toneRules.length ?? 0) + (now?.states?.length ?? 0)
       ? `<section class="panel"><h2>Rules now</h2><ul class="look-rules">${[
           ...(now?.toneRules ?? []).map(
@@ -227,11 +228,11 @@ function pageSizes(target: PresentationTarget, source: string): string {
     now?.labels ?? 'standard',
   )}</details>
 ${page.tables.map((table, at) => tableSizes(target, table, at)).join('')}
-<details open><summary>Buttons</summary><p>The application paints each button for what it does, so a careful one looks the same everywhere.</p><div class="data-table-wrap"><table class="look-table"><thead><tr><th scope="col">Button</th><th scope="col">What it is for</th><th scope="col">Picture</th><th scope="col">Where it stands</th><th scope="col">Also on the form</th></tr></thead><tbody>${page.buttons
+<details open><summary>Buttons</summary><p>The application paints each button for what it does, so a careful one looks the same everywhere.</p><div class="data-table-wrap"><table class="look-table"><thead><tr><th scope="col">Button</th><th scope="col">What it is for</th><th scope="col">Picture</th><th scope="col">Where it stands</th><th scope="col">Also on the form</th><th scope="col">Afterwards</th></tr></thead><tbody>${page.buttons
     .map((one, at) => {
       const look = looks.get(one.id);
       const n = String(at);
-      return `<tr><th scope="row">${h(one.label)}</th><td>${select(`purpose${n}`, `What ${one.label} is for`, [['', 'As it is'], ...BUTTON_PURPOSES.map((value): Choice => [value, PURPOSE_WORDS[value]])], look?.purpose, true)}</td><td>${select(`icon${n}`, `Picture of ${one.label}`, [['', 'None'], ...BUTTON_ICONS.map((value): Choice => [value, ICON_WORDS[value]])], look?.icon, true)}</td><td>${select(`place${n}`, `Where ${one.label} stands`, [...places, ...(one.opens ? popupPlaces : one.id === 'edit' ? popupPlaces.slice(0, 3) : [])], placeNow(look), true)}</td><td>${one.opens ? `<label><input type="checkbox" name="form${n}" value="yes"${look?.onForm ? ' checked' : ''}><span class="sr-only"> ${h(one.label)} in the form’s “…” menu</span></label>` : '<span class="muted">—</span>'}</td></tr>`;
+      return `<tr><th scope="row">${h(one.label)}</th><td>${select(`purpose${n}`, `What ${one.label} is for`, [['', 'As it is'], ...BUTTON_PURPOSES.map((value): Choice => [value, PURPOSE_WORDS[value]])], look?.purpose, true)}</td><td>${select(`icon${n}`, `Picture of ${one.label}`, [['', 'None'], ...BUTTON_ICONS.map((value): Choice => [value, ICON_WORDS[value]])], look?.icon, true)}</td><td>${select(`place${n}`, `Where ${one.label} stands`, [...places, ...(one.opens ? popupPlaces : one.id === 'edit' ? popupPlaces.slice(0, 3) : [])], placeNow(look), true)}</td><td>${one.opens ? `<label><input type="checkbox" name="form${n}" value="yes"${look?.onForm ? ' checked' : ''}><span class="sr-only"> ${h(one.label)} in the form’s “…” menu</span></label>` : '<span class="muted">—</span>'}</td><td>${one.makes ? `<label><input type="checkbox" name="goes${n}" value="made"${look?.goesTo ? ' checked' : ''}> Go to what it made<span class="sr-only">, after ${h(one.label)}</span></label>` : '<span class="muted">—</span>'}</td></tr>`;
     })
     .join('')}</tbody></table></div></details>
 <details${menus.length ? ' open' : ''}><summary>Drop-downs</summary><p>Several buttons under one name, when they do not all fit. Name one here, then put buttons in it above. One without buttons goes away.</p><div class="data-table-wrap"><table class="look-table"><thead><tr><th scope="col">Drop-down</th><th scope="col">Name</th><th scope="col">What it is for</th><th scope="col">Picture</th><th scope="col">Where it stands</th></tr></thead><tbody>${menuSlots
@@ -265,6 +266,90 @@ ${page.tables.map((table, at) => tableSizes(target, table, at)).join('')}
     .join(
       '',
     )}</tbody></table></div></details><button class="primary-action">Draft change</button></form>`;
+}
+
+/** NEXT-STEP-1: what the page marks as the next step, stage by stage. */
+function nextSteps(target: PresentationTarget, source: string): string {
+  const { stages, buttons, listButtons } = target.page!;
+  if (!stages.length) return '';
+  const now = new Map(
+    (active(target)?.nextSteps ?? []).map((one) => [one.stateId, one.buttons]),
+  );
+  const offered: Choice[] = [
+    ...buttons.map((one, at): Choice => [`b${String(at)}`, one.label]),
+    ...listButtons.map((one, at): Choice => [
+      `l${String(at)}`,
+      `${one.label} (from its list, for this one)`,
+    ]),
+  ];
+  const valueOf = (id: string | undefined) => {
+    const at = buttons.findIndex((one) => one.id === id);
+    const listed = listButtons.findIndex((one) => one.id === id);
+    return at >= 0 ? `b${String(at)}` : listed >= 0 ? `l${String(listed)}` : '';
+  };
+  return `<form method="post" class="panel look-editor" data-next-steps>${source}<input type="hidden" name="look" value="next"><h2>What comes next</h2><p>The page marks one button as the next step. Say for each stage which one it is. If the first cannot be pressed then, because it is done, hidden or not for this person, the next one counts. It gives nobody a right.</p><div class="data-table-wrap"><table class="look-table"><thead><tr><th scope="col">Stage</th><th scope="col">Next step</th>${Array.from({ length: MAX_NEXT_BUTTONS - 1 }, () => '<th scope="col">Else</th>').join('')}</tr></thead><tbody>${stages
+    .map((stage, at) => {
+      const chosen = now.get(stage.id);
+      return `<tr><th scope="row">${h(stage.label)}</th>${Array.from(
+        { length: MAX_NEXT_BUTTONS },
+        (_, n) =>
+          `<td>${select(
+            `next${String(at)}_${String(n)}`,
+            n
+              ? `Else, at ${stage.label}, choice ${String(n + 1)}`
+              : `Next step at ${stage.label}`,
+            [
+              ...(n
+                ? ([['', '—']] as const)
+                : ([
+                    ['', 'As the page works it out'],
+                    ['none', 'Nothing comes next'],
+                  ] as const)),
+              ...offered,
+            ],
+            n || chosen?.length ? valueOf(chosen?.[n]) : chosen ? 'none' : '',
+            true,
+          )}</td>`,
+      ).join('')}</tr>`;
+    })
+    .join(
+      '',
+    )}</tbody></table></div><button class="primary-action">Draft change</button></form>`;
+}
+
+/** What the form above says: only the stages that it changes. */
+function nextDraft(target: PresentationTarget, form: Form) {
+  const page = target.page;
+  if (!page) throw new Error('Choose a record page.');
+  const now = new Map(
+    (active(target)?.nextSteps ?? []).map((one) => [one.stateId, one.buttons]),
+  );
+  return {
+    nextSteps: page.stages.flatMap((stage, at) => {
+      const said = Array.from(
+        { length: MAX_NEXT_BUTTONS },
+        (_, n) => form[`next${String(at)}_${String(n)}`] ?? '',
+      );
+      const buttons = said.flatMap((value) => {
+        const found = /^([bl])(\d+)$/u.exec(value);
+        const one =
+          found &&
+          (found[1] === 'b' ? page.buttons : page.listButtons)[
+            Number(found[2])
+          ];
+        return one ? [one.id] : [];
+      });
+      if (said[0] === 'none' && buttons.length)
+        throw new Error(
+          `Say at “${stage.label}” either that nothing comes next, or which button does.`,
+        );
+      if (new Set(buttons).size !== buttons.length)
+        throw new Error(`Name each button once at “${stage.label}”.`);
+      if (!buttons.length && said[0] !== 'none')
+        return now.has(stage.id) ? [{ stage: stage.id }] : [];
+      return [{ stage: stage.id, buttons }];
+    }),
+  };
 }
 
 type Table = NonNullable<PresentationTarget['page']>['tables'][number];
@@ -464,7 +549,9 @@ export function lookSubmission(
         ? ruleDraft(target, form)
         : form.look === 'list'
           ? listDraft(target, form)
-          : pageDraft(target, form);
+          : form.look === 'next'
+            ? nextDraft(target, form)
+            : pageDraft(target, form);
   const member = presentationMember(targets, {
     kind: 'addPresentationRevision',
     surface: target.surfaceId,
@@ -589,6 +676,7 @@ function pageDraft(target: PresentationTarget, form: Form) {
         ...(form[`purpose${n}`] ? { purpose: form[`purpose${n}`] } : {}),
         ...(form[`icon${n}`] ? { icon: form[`icon${n}`] } : {}),
         ...(form[`form${n}`] === 'yes' ? { onForm: true } : {}),
+        ...(form[`goes${n}`] === 'made' ? { goesTo: 'made' } : {}),
         ...(named
           ? { at: 'menu', menu: named }
           : place.startsWith('rows')

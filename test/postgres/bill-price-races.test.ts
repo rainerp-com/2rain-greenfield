@@ -222,7 +222,7 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
       );
       assert.equal(first.status, 'fulfilled', JSON.stringify(first));
       // Nothing of the arrival is left to bill: as any second bill is refused.
-      failed(second, /stockLineExpense/u);
+      failed(second, /for 10 EA has it already/u);
       assert.deepEqual(await told(item), ['10', 'CAD 130.00', 'CAD 13']);
       await w.agree('two bills');
     });

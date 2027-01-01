@@ -19,6 +19,11 @@ import {
   STOCK_TRACKING_SETTING,
   StockTrackingSwitchRefusal,
 } from './stock-tracking-switch.js';
+import {
+  stockReasonSettings,
+  type StockReasonChange,
+  type StockReasonSettings,
+} from './stock-reason-switch.js';
 
 /**
  * LOT-SERIAL-2: what the app shows of lot and serial tracking. The owner's
@@ -38,6 +43,11 @@ export interface StockTrackingScreens {
     view: RequestRuntimeView,
     turnOn?: { readonly company: string; readonly confirmation: string },
   ): Promise<StockTrackingSettings>;
+  /** STOCK-REASON-1: beside it, whether a company asks why. */
+  reasons(
+    view: RequestRuntimeView,
+    change?: StockReasonChange,
+  ): Promise<StockReasonSettings>;
   itemNote(
     view: RequestRuntimeView,
     record: {
@@ -61,6 +71,7 @@ export const ITEM_TRACKING_NOTES = Object.freeze({
 
 export function stockTrackingScreens(pool: Pool): StockTrackingScreens {
   return {
+    reasons: (view, change) => stockReasonSettings(pool, view, change),
     async settings(view, turnOn) {
       const context = trustedContextForRequestRuntimeView(view);
       let refusal: string | null = null;

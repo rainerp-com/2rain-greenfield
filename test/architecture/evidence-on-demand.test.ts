@@ -53,7 +53,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
 
   assert.match(
     workflow,
-    /^on:\n {2}pull_request:\n {4}types: \[labeled, synchronize, opened, reopened\]\n {2}workflow_dispatch:\n {4}inputs:\n {6}ref:\n(?: {8}.+\n)+? {6}controls:\n(?: {8}.+\n)+(?: {6}files:\n(?: {8}.+\n)+)?(?: {6}day:\n(?: {8}.+\n)+)? {6}mode:\n(?: {8}.+\n)+\n/mu,
+    /^on:\n {2}pull_request:\n {4}types: \[labeled, synchronize, opened, reopened\]\n {2}workflow_dispatch:\n {4}inputs:\n {6}ref:\n(?: {8}.+\n)+? {6}controls:\n(?: {8}.+\n)+(?: {6}files:\n(?: {8}.+\n)+)?(?: {6}day:\n(?: {8}.+\n)+)?(?: {6}program:\n(?: {8}.+\n)+)? {6}mode:\n(?: {8}.+\n)+\n/mu,
     'a labelled pull request or a dispatch with a ref, a controls filter and a mode',
   );
   assert.match(
@@ -98,17 +98,23 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
       /uses: actions\/checkout@[0-9a-f]{40} # v4\n {8}with:\n {10}ref: (.+)\n/gu,
     ),
   ].map((match) => match[1]);
+  const requested =
+    "${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.head.sha }}";
+  const dispatched = '${{ github.sha }}';
   assert.deepEqual(checkouts, [
-    '${{ github.event.pull_request.head.sha || inputs.ref }}',
-    '${{ needs.select-controls.outputs.head_sha }}',
-    '${{ needs.select-controls.outputs.head_sha }}',
-    '${{ needs.select-controls.outputs.head_sha }}',
-    '${{ needs.select-controls.outputs.head_sha }}',
-    '${{ needs.select-controls.outputs.head_sha }}',
+    requested,
+    requested,
+    requested,
+    requested,
+    requested,
+    requested,
     '${{ github.event.pull_request.head.sha }}',
-    '${{ inputs.ref }}',
-    '${{ inputs.ref }}',
-    '${{ needs.select-files.outputs.head_sha }}',
+    dispatched,
+    dispatched,
+    dispatched,
+    dispatched,
+    dispatched,
+    dispatched,
   ]);
   assert.equal(
     checkouts.length,
@@ -125,8 +131,20 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     'regen-snapshot',
     'snapshot-dispatch',
     'select-files',
+    'program',
     'files',
+    'select-join',
+    'join',
   ]);
+  // Beside named files the program is built and its types are checked.
+  const program = workflowJob(workflow, 'program');
+  for (const part of [
+    '    needs: select-files\n    if: inputs.program\n',
+    '        run: corepack pnpm build\n',
+    '        if: success() || failure()\n',
+    '        run: corepack pnpm typecheck\n',
+  ])
+    assert.ok(program.includes(part), part);
   const select = workflowJob(workflow, 'select-controls');
   const control = workflowJob(workflow, 'control');
   const snapshot = workflowJob(workflow, 'regen-snapshot');
@@ -153,34 +171,43 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
       "BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}",
     ),
   );
-  // A dispatch input appears only as a checkout's ref, inside the PR_BODY
-  // expression and in the two mode conditions: never in a `run:` block, a
-  // `--base` or an `echo`.
+  // Inputs can select a mode or reach fixed code through an environment
+  // variable. A requested ref is only an assertion about the event commit.
   assert.deepEqual(
     inputUseLines(workflow).map((line) => line.trim().split(':')[0]),
     [
       "(github.event_name == 'workflow_dispatch' && inputs.mode == 'controls') ||",
-      'ref',
+      'REQUESTED_REF',
       'PR_BODY',
       'if',
-      'ref',
+      'REQUESTED_REF',
       'if',
-      'ref',
+      'REQUESTED_REF',
       'FILES',
       'DAY',
+      'if',
       'DAY',
+      'if',
+      'REQUESTED_REF',
     ],
   );
-  // The cited SHA is the resolved commit, never github.sha (on a dispatch that
-  // is the tip of the branch the workflow ran from, not the commit tested).
+  // Artifacts and citations name the commit read back from Git.
   assert.ok(select.includes('HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}'));
   assert.ok(
     control.includes('HEAD_SHA: ${{ needs.select-controls.outputs.head_sha }}'),
   );
-  assert.doesNotMatch(workflow, /github\.sha/u);
+  assert.deepEqual(
+    workflow
+      .split('\n')
+      .filter((line) => line.includes('github.sha'))
+      .map((line) => line.trim()),
+    checkouts
+      .filter((ref) => ref?.includes('github.sha'))
+      .map((ref) => 'ref: ' + ref),
+  );
   assert.match(
     select,
-    /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| inputs\.ref \}\}\n {10}fetch-depth: 0\n/u,
+    /ref: \$\{\{ github\.event_name == 'workflow_dispatch' && github\.sha \|\| github\.event\.pull_request\.head\.sha \}\}\n {10}fetch-depth: 0\n/u,
     'the merge base needs the whole history',
   );
 
@@ -193,7 +220,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
   // out the whole history, whatever its name.
   assert.match(
     control,
-    /uses: actions\/checkout@[0-9a-f]{40} # v4\n {8}with:\n {10}ref: \$\{\{ needs\.select-controls\.outputs\.head_sha \}\}\n {10}fetch-depth: 0\n/u,
+    /uses: actions\/checkout@[0-9a-f]{40} # v4\n {8}with:\n {10}ref: \$\{\{ github\.event_name == 'workflow_dispatch' && github\.sha \|\| github\.event\.pull_request\.head\.sha \}\}\n {10}fetch-depth: 0\n/u,
     'the control checkout must use fetch-depth: 0 for every control',
   );
   assert.doesNotMatch(control, /fetch-depth: \$\{\{/u);
@@ -247,7 +274,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
   assert.match(snapshotDispatch, /^ {4}timeout-minutes: 30$/mu);
   assert.match(
     snapshotDispatch,
-    /ref: \$\{\{ inputs\.ref \}\}\n {10}fetch-depth: 0\n/u,
+    /ref: \$\{\{ github\.sha \}\}\n {10}fetch-depth: 0\n/u,
   );
   assert.ok(
     snapshotDispatch.includes(
@@ -279,6 +306,139 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     /\bgit\s+(?:push|commit|add|tag|config)\b|\bgh\s+(?:pr|api|release)\b/u,
     'the snapshot job must never push, commit or publish',
   );
+});
+
+test('mode=join runs the fixed suites in parallel on one resolved commit', () => {
+  const workflow = readFileSync(workflowPath, 'utf8');
+  const select = workflowJob(workflow, 'select-join');
+  const suites = workflowJob(workflow, 'join');
+  assert.ok(
+    workflow.includes(
+      'options: [controls, snapshots, files, join]\n        default: controls',
+    ),
+  );
+  assert.ok(
+    select.includes(
+      "    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'join'\n",
+    ),
+  );
+  assert.ok(select.includes('head_sha: ${{ steps.resolve.outputs.head_sha }}'));
+  assert.ok(
+    select.includes(
+      'run: echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"',
+    ),
+  );
+  assert.ok(suites.includes('    needs: select-join\n'));
+  assert.doesNotMatch(suites, /^ {4}if:/mu);
+  assert.ok(
+    suites.includes('ref: ${{ github.sha }}\n          fetch-depth: 0'),
+  );
+  for (const job of [select, suites])
+    assert.ok(job.includes('persist-credentials: false'));
+  assert.deepEqual(inputUseLines(suites), []);
+
+  const fixed = [
+    ...Array.from({ length: 13 }, (_, i) => `test:unit:core:${String(i + 1)}`),
+    'test:unit:compile-perf',
+    'test:unit:upgrade',
+    'test:unit:walkthroughs',
+    'test:architecture',
+    'test:architecture:long',
+    'test:compiler',
+    'test:integration',
+    'test:agent',
+    'test:contracts',
+    'preflight',
+  ];
+  const scripts = (
+    JSON.parse(readFileSync('package.json', 'utf8')) as {
+      scripts: Record<string, string>;
+    }
+  ).scripts;
+  for (const name of fixed) assert.ok(Object.hasOwn(scripts, name), name);
+  assert.deepEqual(
+    suites
+      .slice(suites.indexOf('    strategy:'), suites.indexOf('    steps:'))
+      .trimEnd()
+      .split('\n'),
+    [
+      '    strategy:',
+      '      fail-fast: false',
+      '      matrix:',
+      '        suite:',
+      ...fixed.map((name) => `          - ${name}`),
+    ],
+    'only the fixed suite names can reach pnpm',
+  );
+  for (const required of [
+    'node-version-file: .node-version',
+    'run: corepack enable',
+    'run: bash scripts/ci-install.sh',
+    "if: ${{ !startsWith(matrix.suite, 'test:architecture') && matrix.suite != 'preflight' }}\n        run: corepack pnpm build",
+    "if: matrix.suite != 'preflight'\n        run: node --import tsx test/helpers/begin-reachability-run.ts",
+    "if: matrix.suite == 'test:integration'",
+    'sudo apparmor_parser -r /etc/apparmor.d/erp-code-room',
+    'sudo apt-get install -y --no-install-recommends tesseract-ocr=',
+    'SUITE: ${{ matrix.suite }}\n        run: corepack pnpm "$SUITE"',
+    "if: matrix.suite == 'preflight'",
+    "PREFLIGHT_CONCURRENCY: '1'",
+    'run: corepack pnpm preflight',
+    'git diff --exit-code',
+    'test -z "$(git status --porcelain --untracked-files=all)"',
+  ])
+    assert.ok(suites.includes(required), required);
+});
+
+test('a dispatch refuses a different commit before checkout in every mode', () => {
+  const workflow = readFileSync(workflowPath, 'utf8');
+  for (const name of [
+    'select-controls',
+    'select-files',
+    'snapshot-dispatch',
+    'select-join',
+  ]) {
+    const job = workflowJob(workflow, name);
+    const checkout = job.indexOf('uses: actions/checkout@');
+    const verify = job.indexOf('- name: Verify the selected commit');
+    assert.ok(verify >= 0 && verify < checkout, name);
+    const step = job.slice(verify, checkout);
+    assert.ok(step.includes('REQUESTED_REF: ${{ inputs.ref }}'));
+    if (name === 'select-controls')
+      assert.ok(step.includes("if: github.event_name == 'workflow_dispatch'"));
+    else assert.doesNotMatch(step, /^ +if:/mu);
+    const script = /^ {8}run: \|\n((?: {10}.*\n?|\n)+)/mu.exec(step)?.[1];
+    assert.ok(script, name);
+    const sha = 'a'.repeat(40);
+    const status = (request: string, ref = 'heads/packet/Approved') =>
+      spawnSync('bash', ['-c', script], {
+        encoding: 'utf8',
+        env: {
+          GITHUB_SHA: sha,
+          GITHUB_REF: 'refs/' + ref,
+          GITHUB_REF_NAME: ref.slice(ref.indexOf('/') + 1),
+          REQUESTED_REF: request,
+        },
+      }).status;
+    for (const request of [
+      sha,
+      'refs/heads/packet/Approved',
+      'packet/Approved',
+    ])
+      assert.equal(status(request), 0, name);
+    assert.equal(status('v1', 'tags/v1'), 0, name);
+    for (const request of [
+      'main',
+      sha.slice(0, 8),
+      'packet/approved',
+      'packet/*',
+      'refs/tags/packet/Approved',
+      '',
+      'a\nb',
+      'b'.repeat(40),
+    ])
+      assert.equal(status(request), 1, name + ' accepted a different ref');
+    assert.equal(status('b'.repeat(40), 'heads/' + 'b'.repeat(40)), 1, name);
+  }
 });
 
 test('mode=files takes 20 named files, and refuses a 21st, an unknown or an escaping path', () => {

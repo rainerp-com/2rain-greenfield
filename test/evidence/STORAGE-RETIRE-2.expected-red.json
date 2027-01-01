@@ -78,7 +78,7 @@
     {
       "name": "application-refuses-undeclared-option",
       "claim": "Claim 7 (M3), review F3: the database check now admits an option a refused change added, so the application is the guard. After Paused is live, On hold written through the gateway (form, API, import, workflow and AI writes all run through it) is refused by the interpreter itself. The mutant accepts any well-formed option ID (release verification's undeclared probe is not one, so verification stays green); On hold is then stored silently, which only this assertion sees.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "file": "packages/canonical-model/src/field-value.ts",
       "original": "      valid = typeof value === 'string' && field.enumOptionIds.includes(value);\n",
       "replacement": "      valid =\n        typeof value === 'string' &&\n        (field.enumOptionIds.includes(value) || value.includes(':option.'));\n",
       "test": {

@@ -1,4 +1,6 @@
 import {
+  BILLED_BEYOND_COLUMNS,
+  BILLED_BEYOND_SOURCE,
   BOOKED_COLUMNS,
   BOOKED_SOURCE,
   CREDIT_EXPECTED_COLUMNS,
@@ -12,6 +14,10 @@ import {
   TAKEN_SOURCE,
   UNUSED_TIME_SOURCE,
 } from '../../../../packages/canonical-model/src/stock-facts-source.js';
+import {
+  billedBeyondSaid,
+  type BilledBeyondPage,
+} from '../../../../packages/canonical-model/src/billed-beyond.js';
 import type { BookedStock } from '../../../../packages/canonical-model/src/booked-stock.js';
 import type { CreditsWaiting } from '../../../../packages/canonical-model/src/credits-waiting.js';
 import type { ReturnCreditOffer } from '../../../../packages/canonical-model/src/return-credit.js';
@@ -102,6 +108,21 @@ const creditAnswer = (waiting: CreditsWaiting): RecordPartAnswer => ({
   ],
 });
 
+/** BILL-TWICE-1: a line of an arrival of which more is billed than is there. */
+const beyondAnswer = (page: BilledBeyondPage): RecordPartAnswer => ({
+  source: BILLED_BEYOND_SOURCE,
+  columns: named(BILLED_BEYOND_COLUMNS),
+  rows: page.rows.map((one, k) =>
+    row(BILLED_BEYOND_COLUMNS, String(k), [
+      one.line,
+      one.came,
+      one.billed,
+      one.bills,
+    ]),
+  ),
+  say: billedBeyondSaid(page),
+});
+
 /** RETURN-CREDIT-1: on the page of a return, the way to the button of the record
  * the goods came back from; on that record the button stands with the others.
  * CREDIT-AHEAD-1: and what was billed ahead and not used, on its own page. */
@@ -182,6 +203,7 @@ registerEngineSourceReader({
     CREDIT_EXPECTED_SOURCE,
     CREDIT_TO_GIVE_SOURCE,
     UNUSED_TIME_SOURCE,
+    BILLED_BEYOND_SOURCE,
   ],
   record: async (at, wants) => {
     const { view, record, company, companies, working } = at;
@@ -238,6 +260,17 @@ registerEngineSourceReader({
           ? notTold(CREDIT_EXPECTED_SOURCE, 'withheld')
           : waiting
             ? creditAnswer(waiting)
+            : null;
+      }),
+      read(BILLED_BEYOND_SOURCE, async () => {
+        const beyond =
+          company && !record.archived
+            ? await engines.billedBeyond?.(view, company, record)
+            : null;
+        return beyond === 'withheld'
+          ? notTold(BILLED_BEYOND_SOURCE, 'withheld')
+          : beyond
+            ? beyondAnswer(beyond)
             : null;
       }),
     ]);

@@ -269,6 +269,8 @@ const AUDIT_TABLE = 'platform.trust_action_invocations';
  */
 const QUESTION_TABLES: ReadonlySet<string> = new Set([
   'platform.connection_calls',
+  // STANDING-YES-1: what it says that it would like, which allows nothing, likewise.
+  'platform.program_wishes',
   'platform.workflow_proposals',
 ]);
 const NO_TABLES: ReadonlySet<string> = new Set();

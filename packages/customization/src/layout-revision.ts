@@ -51,7 +51,7 @@ import {
   stateFieldIdOf,
   target,
 } from '../../canonical-model/src/record-fact.js';
-import { partValues } from './known-for-page.js';
+import { knownForPages, partValues } from './known-for-page.js';
 
 const id = z.string().min(1).max(512);
 const version = z.literal('v6');
@@ -1221,6 +1221,78 @@ function withDefaultParts(
         position: k ? { after: wanted[k - 1]! } : { edge: 'first' },
       });
   return { body: next, before };
+}
+
+/**
+ * OPEN-MORE-1: whether a change of a record page only adds parts, of sources
+ * that `mayAdd` takes, and leaves all that stands there. The first change of a
+ * page writes down what it shows by itself: then exactly that, part for part
+ * and place for place, before what is added. And no part is put under an ID
+ * that the page or the change holds already: it would take the place of
+ * another one. `definition` is the design the change is made on.
+ */
+export function onlyAddsParts(
+  definition: unknown,
+  change: LayoutRevision,
+  mayAdd: (sourceId: string) => boolean,
+): boolean {
+  const surface = rows(definition, 'surfaces').find(
+    ({ surfaceId }) => surfaceId === change.surface,
+  );
+  if (!surface) return false;
+  const now = currentLayout(
+    definition as LayoutDefinition,
+    surface,
+    change.mode,
+  );
+  if (!now || now.predecessor !== change.predecessor) return false;
+  const written = withDefaultParts(
+    {
+      ...now,
+      known: knownForPages(definition)(surface),
+      composed: surface.composition !== undefined,
+    },
+    { action: 'addPart' },
+  ).before.intents;
+  const ids = change.edits.flatMap((edit) =>
+    edit.kind === 'placePart' ? [edit.id] : [],
+  );
+  // Every draft gives what it writes down IDs of its own: they are read as the
+  // ones of this writing down, by where they stand in the change.
+  const own = new Map(
+    written.flatMap((one, at) => {
+      const edit = change.edits[at];
+      return one.kind === 'placePart' && edit?.kind === 'placePart'
+        ? [[edit.id, one.id] as const]
+        : [];
+    }),
+  );
+  const read = (value: unknown): unknown =>
+    typeof value === 'string'
+      ? (own.get(value) ?? value)
+      : Array.isArray(value)
+        ? value.map(read)
+        : value && typeof value === 'object'
+          ? Object.fromEntries(
+              Object.entries(value).map(([key, held]) => [key, read(held)]),
+            )
+          : value;
+  const added = change.edits.slice(written.length);
+  return (
+    added.length > 0 &&
+    new Set(ids).size === ids.length &&
+    !ids.some((one) => locate(now.body, one)) &&
+    written.every((one, at) => {
+      const { expected, ...edit } = change.edits[at]!;
+      void expected;
+      return canonicalize(read(edit)) === canonicalize(one);
+    }) &&
+    added.every(
+      (edit) =>
+        edit.kind === 'placePart' &&
+        edit.part.entries.every(({ source }) => mayAdd(source)),
+    )
+  );
 }
 
 /** Both authoring channels resolve ids and anchor the edit to the layout they showed. */

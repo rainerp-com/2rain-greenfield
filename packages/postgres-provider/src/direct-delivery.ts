@@ -34,7 +34,7 @@ import {
   slipLineBackSql,
 } from './line-stock-guard.js';
 import { readLinesOf, recordStandsAt, slipLinesOf } from './line-stock-hold.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import { followedMode } from './inventory-write-invariants.js';
 import { planJournalEntries } from './entry-plan.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { acquireStockIdentityLocks } from './stock-serializer.js';
@@ -188,7 +188,7 @@ export async function readDelivery(
     const item = target.entities.find(
       (e) => e.entityId === `${binding.host.entity.split(':')[0]!}:entity.item`,
     )!;
-    const tracking = itemTrackingMode(target);
+    const tracking = followedMode(target);
     const { rows } = await client.query<{
       state: string;
       id: string;

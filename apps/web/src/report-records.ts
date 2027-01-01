@@ -88,4 +88,6 @@ export interface OpenedRecord {
   readonly href: string | null;
   /** Null: this one record is not shown to the person. */
   readonly title: string | null;
+  /** NEXT-STEP-1: one that stands at 1 was only just made. */
+  readonly revision?: number | null;
 }

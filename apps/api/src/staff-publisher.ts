@@ -155,6 +155,8 @@ export async function openStaffPublisher(
           return service.activateApprovedAttempt(attempt);
         },
         reconcileServing: () => service.reconcileServing(),
+        // PUBLISH-CLEAN-1: trial records a check that was cut off left live.
+        clearUnfinishedChecks: () => service.clearUnfinishedChecks(),
         // OWNER-SEAT-3: drafted upgrades onto this release, staged for a
         // decision; the storage login is fully checked first (review fix 7).
         // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1): the preparation

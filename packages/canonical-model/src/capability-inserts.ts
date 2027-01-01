@@ -579,6 +579,19 @@ export const madeByOrdinaryCreate = (
   operation.effect.capability.targetId === DOCGEN &&
   capabilityVariant(operation, revision) === 'create';
 
+/** NEXT-STEP-1: whether the record this operation reads back is one it inserted,
+ * however often the same press went on to write it (a slip is made and set
+ * ready at once, so its revision does not tell). */
+export const insertsWhatItReadsBack = (operation: {
+  readonly effect: {
+    readonly kind: string;
+    readonly capability?: { readonly targetId: string };
+  };
+}): boolean =>
+  CAPABILITY_INSERTS[operation.effect.capability?.targetId ?? '']?.variants[
+    '*'
+  ] === 'readBackAndLines';
+
 /**
  * What this registered capability operation inserts into module records
  * (amendment 2: by capability and variant; the default is `unknown`).

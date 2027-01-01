@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "packet": "ROLE-OUTLIVES-1",
+  "entries": [
+    {
+      "name": "role-outlives-counts-for-no-other",
+      "claim": "A role that was given to a workflow taken off since counts for nothing that has its ID later.",
+      "file": "db/migrations/0513_role_outlives.sql",
+      "original": "THEN NOT own.held ELSE own.held END",
+      "replacement": "THEN NOT own.held ELSE false END",
+      "test": {
+        "files": ["test/postgres/role-outlives.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "the same program is back by a step back, and needs a new yes",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "another program under the same ID works with nothing of it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "role-outlives-is-listed",
+      "claim": "The list shows an owner the role of a workflow that is not there any more.",
+      "file": "db/migrations/0513_role_outlives.sql",
+      "original": "AND (live.event_type IS NULL OR NOT north_star_internal",
+      "replacement": "AND (live.event_type IS NULL AND signed.left_at IS NULL OR NOT north_star_internal",
+      "test": {
+        "files": ["test/postgres/role-outlives.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "taken off, the list shows its role",
+          "expected": "This workflow is not there any more"
+        },
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "taken off, and its role taken away by clicking",
+          "expected": "its role is: “Narrow robot”"
+        }
+      ]
+    },
+    {
+      "name": "role-outlives-says-it-runs-on",
+      "claim": "Who takes away a role that nothing works with is not told that the workflow stops.",
+      "file": "db/migrations/0513_role_outlives.sql",
+      "original": "AND NOT north_star_internal.workflow_takes_role(d.event_type))\n          THEN 'What starts",
+      "replacement": "AND false)\n          THEN 'What starts",
+      "test": {
+        "files": ["test/postgres/role-outlives.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "what starts it takes no role now: the yes says that it runs on",
+          "expected": "runs on"
+        }
+      ]
+    },
+    {
+      "name": "programs-role-nothing-beyond-the-approver",
+      "claim": "A role adds nothing to what whoever approved the live version may, also for a list that all companies share.",
+      "file": "packages/postgres-provider/src/workflow-gateway.ts",
+      "original": "            human.decision === 'ALLOW' &&\n            human.policyVersion === actorDecision.policyVersion\n              ? 'ALLOW'",
+      "replacement": "            human.policyVersion === actorDecision.policyVersion\n              ? 'ALLOW'",
+      "test": {
+        "files": [
+          "test/postgres/programs-role.test.ts",
+          "test/postgres/programs-role-shared.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-role.test.ts",
+          "name": "it adds nothing to who approved the live version",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "nor what whoever approved it may not read",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "programs-role-shared-only-by-the-mark",
+      "claim": "A workflow reads a list that all companies share only by the mark for it.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "              row.record_mark === true &&",
+      "replacement": "              row.record_mark !== undefined &&",
+      "test": {
+        "files": ["test/postgres/programs-role-shared.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "without the mark it finds nothing",
+          "expected": "Back at Harbour"
+        },
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "the mark in one role and the read in another do not add up",
+          "expected": "Back at Harbour"
+        }
+      ]
+    },
+    {
+      "name": "programs-role-shared-no-act",
+      "claim": "An act that names no company is refused to the robot of a workflow, also where it holds the mark for a shared list.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "              ? scope.legalEntityIds.length > 0 &&\n                scope.legalEntityIds.every((id) => id.toLowerCase() === company)\n              : scope",
+      "replacement": "              ? scope.legalEntityIds.every((id) => id.toLowerCase() === company)\n              : scope",
+      "test": {
+        "files": ["test/postgres/programs-role-shared.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "the mark opens no act",
+          "expected": "'ALLOW' !== 'DENY'"
+        }
+      ]
+    }
+  ]
+}

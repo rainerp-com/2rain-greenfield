@@ -48,7 +48,10 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
       });
       assert.deepEqual(await told(item), ['9', 'CAD 81.00', 'CAD 9']);
       // Ten cannot be billed: one of them never came into stock.
-      await assert.rejects(w.billed(lot, '10', '9'), /openItemPost/u);
+      await assert.rejects(
+        w.billed(lot, '10', '9'),
+        /only 9 EA of it is left to bill: 9 EA came in/u,
+      );
       assert.deepEqual(await changed(() => w.billed(lot, '9', '9')), {
         accrued_liability: 8100,
         payable: -8100,

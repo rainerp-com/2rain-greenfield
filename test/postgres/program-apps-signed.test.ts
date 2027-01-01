@@ -79,7 +79,7 @@ test('the word shuts every door of an app, and the two processes start by it alo
       values: { [field('name')]: name },
     });
     const call = async (
-      path: 'list' | 'do' | 'ask' | 'asks',
+      path: 'list' | 'do' | 'ask' | 'asks' | 'wishes',
       asked: unknown,
     ) => {
       await app.forgetCalls();
@@ -115,8 +115,22 @@ test('the word shuts every door of an app, and the two processes start by it alo
             )
           ).rowCount,
       );
+    // What it says it would like, and what the form of an owner shows of that.
+    const WISHED = {
+      wishes: [
+        { act: act('update'), because: 'It is the same each time.', aDay: 5 },
+      ],
+    };
+    const shows = async () =>
+      (
+        await byOwner('SELECT * FROM platform.standing_yes_askers($1)', [
+          company,
+        ])
+      ).length;
     try {
       assert.equal(await asks(), 1);
+      assert.equal((await call('wishes', WISHED)).status, 200);
+      assert.equal(await shows(), 1);
       // Two calls of the time before: one that knocked, and one that was taken.
       await app.forgetCalls();
       const request = sha('one request');
@@ -143,19 +157,27 @@ test('the word shuts every door of an app, and the two processes start by it alo
       await t.test('a call under way ends, and none begins', async () => {
         await assert.rejects(reads());
         assert.equal(await app.take(knocked, request), undefined);
-        for (const path of ['list', 'do', 'ask', 'asks'] as const) {
+        for (const path of ['list', 'do', 'ask', 'asks', 'wishes'] as const) {
           const said = await call(path, path === 'list' ? list : made('Elm'));
           assert.deepEqual(
             [said.status, said.body],
             [401, { error: 'Not accepted.' }],
           );
         }
+        // By hand as well: the door itself asks the word first, before it asks who calls.
+        await assert.rejects(
+          pools.program.query('SELECT platform.program_wishes_say($1)', [
+            JSON.stringify(WISHED.wishes),
+          ]),
+          /programs\.closed/u,
+        );
         const past = await app.pass(ofApp(app), request);
         assert.deepEqual([past.outcome, past.pass], ['refused', null]);
       });
 
       await t.test('nobody is asked, and nobody connects one', async () => {
         assert.equal(await asks(), 0);
+        assert.equal(await shows(), 0);
         await assert.rejects(
           byOwner(
             'SELECT platform.program_app_put($1,gen_random_uuid(),$2,$3,$4)',
@@ -194,6 +216,15 @@ test('the word shuts every door of an app, and the two processes start by it alo
       });
 
       await openPrograms(pool);
+      // What an app would like to do alone is asked for only where one may act alone.
+      assert.equal(
+        (
+          await pool.query<{ open: boolean }>(
+            'SELECT north_star_internal.standing_wishes_open() AS open',
+          )
+        ).rows[0]!.open,
+        false,
+      );
       // The login has ten connections, and this test's own pools rest on some.
       await pool.query(
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='north_star_program' AND state='idle'",

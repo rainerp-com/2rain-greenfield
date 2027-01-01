@@ -14,6 +14,7 @@ import {
   listsTold,
   type EngineRests,
 } from '../../canonical-model/src/engine-sources.js';
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import { fieldsThere } from '../../canonical-model/src/role-reads.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import {
@@ -129,7 +130,8 @@ export function workflowReadsThen(
       'read committed',
     );
     return rows[0]
-      ? make(JSON.parse(rows[0].design.toString('utf8')) as Design)
+      ? // PARTS-1: a box that was put away is gone, and nobody is told of it.
+        make(designInUse(JSON.parse(rows[0].design.toString('utf8'))) as Design)
       : null;
   };
 

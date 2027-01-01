@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { notesFor } from '../../packages/postgres-provider/src/standing-yes-told.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import type { COMPANY } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -23,7 +25,7 @@ import {
   rel,
   STOCK,
 } from '../helpers/sets-design.js';
-import { ISSUE, setsWorld } from '../helpers/sets-world.js';
+import { ISSUE, MANAGER_COOKIE, setsWorld } from '../helpers/sets-world.js';
 import {
   seatStaffAccount,
   switchStockTracking,
@@ -290,6 +292,33 @@ test(
                 /Short here: FRAME \(7 of 9\), WHEEL \(16 of 27\)\./u,
               );
               const { recordId } = w.succeeded(drafted);
+              // Whoever reads what an act said of a slip reads what is on a shelf only
+              // with a right to all of it: the items, and what is there of them.
+              const told = async () => {
+                const { rows } = await pool.query<{
+                  result: ImmutableJsonValue;
+                }>(
+                  "SELECT mutation_result AS result FROM platform.semantic_operation_receipts WHERE mutation_result->>'slipId'=$1",
+                  [recordId],
+                );
+                assert.equal(rows.length, 1);
+                const { runtime } = w.app;
+                return (
+                  await runtime.entry.run(MANAGER_COOKIE, (view) =>
+                    notesFor(runtime.queryGateway, view, w.company, {
+                      ...(rows[0]!.result as object),
+                    }),
+                  )
+                ).join(' ');
+              };
+              assert.match(await told(), /^Short here: FRAME \(7 of 9\)/u);
+              const stock = `${NS}permission.posted_stock_balance_read`;
+              await w.mayAll(stock, false);
+              assert.equal(
+                await told(),
+                'Something is short here. Nothing of it leaves until all of it is there, or less is taken.',
+              );
+              await w.mayAll(stock, true);
               await w.refused(
                 w.review(recordId, ISSUE).then((read) => w.post(read, ISSUE)),
               );

@@ -1,4 +1,5 @@
 import { active, rows, target } from './record-fact.js';
+import type { DesignIndex, StepOffer } from './step-catalog.js';
 
 /** TICK-ACT-1 (was BOOKS-MONTH-1): which documents can be made whole by a press,
  * issued and used on others: the engine of the entry `settle`. */
@@ -97,4 +98,29 @@ export function settlingApplications(
         : [];
     }),
   );
+}
+
+/** STANDING-YES-1: where one press can pay a document whole, on its own page, and
+ * what it runs: the payment that is made, its Issue, and its use there. */
+export function payWholeOffers({
+  design: definition,
+  operationsOf,
+}: DesignIndex): readonly StepOffer[] {
+  const offers = new Map<string, StepOffer>();
+  // Two ways to pay one type: the first by its name, here as in the database and its engine.
+  const ways = [...settlingApplications(definition)].sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  );
+  for (const [apply, { by, on }] of ways) {
+    const issue = rows(definition, 'openItems').find(
+      ({ entityId }) => entityId === by,
+    )?.issue as Row | undefined;
+    const create = operationsOf(by, 'createRecordEffect')[0]?.operationId;
+    if (create !== undefined && issue && !offers.has(on))
+      offers.set(on, {
+        entityId: on,
+        operationIds: [create, issue.operationId, apply].map(String),
+      });
+  }
+  return [...offers.values()];
 }

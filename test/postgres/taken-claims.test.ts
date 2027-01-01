@@ -475,14 +475,32 @@ test('BILL-TAKEN-1: the database bills a taken quantity once, never more than is
             'openItem.suppliedImmutable',
             change,
           );
-        const granted = await pool.query<{ name: string; roles: string[] }>(
-          `SELECT p.proname AS name, array_agg(a.grantee::regrole::text ORDER BY 1) AS roles
-           FROM pg_proc p, aclexplode(p.proacl) a
-          WHERE p.proname IN ('stock_line_out','open_item_lock_origins') AND a.grantee <> p.proowner
-          GROUP BY p.proname`,
+        // 0517 adds the type-aware lookup. Each signature must have
+        // precisely the intended caller. The lock stays private.
+        const granted = await pool.query<{
+          name: string;
+          role: string;
+          delegable: boolean;
+        }>(
+          `SELECT format('%I.%I(%s)', n.nspname, p.proname, oidvectortypes(p.proargtypes)) AS name,
+                  a.grantee::regrole::text AS role, a.is_grantable AS delegable
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) a
+            WHERE p.proname IN ('stock_line_out','open_item_lock_origins') AND a.grantee <> p.proowner
+            ORDER BY p.pronargs, name, role`,
         );
         assert.deepEqual(granted.rows, [
-          { name: 'stock_line_out', roles: ['north_star_runtime'] },
+          {
+            name: 'north_star_internal.stock_line_out(uuid, uuid[])',
+            role: 'north_star_runtime',
+            delegable: false,
+          },
+          {
+            name: 'north_star_internal.stock_line_out(uuid, text, uuid[])',
+            role: 'north_star_runtime',
+            delegable: false,
+          },
         ]);
       },
     );

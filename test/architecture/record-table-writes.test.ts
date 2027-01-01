@@ -93,6 +93,10 @@ const IN_DATABASE: Readonly<Record<string, readonly [number, string]>> = {
     'what an app writes by itself: no type and no act that a limit reads is offered to it (`app-alone.ts`)',
   ],
   'platform.ledger_apply_opening': [1, ENGINE],
+  'platform.open_item_void_tried': [
+    1,
+    'a question whether a bill can be made void: it always raises, so the write never stands',
+  ],
 };
 
 test('no other function of the database writes the table of a record', () => {

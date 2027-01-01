@@ -49,9 +49,9 @@ proposes, through the shared safe actions, and has no network access. Owner,
 30 December 2026: "Free, with limits. Companies tick what code does alone, money
 included, with amount limits." So an act that the company's owner signed for
 beforehand, up to a limit, is done at once (ADR-0073, "A standing yes"); everything
-else waits for a person. Built for changing and making records, and closed in the real
-sign-in; it never posts, pays or sends by itself, and never signs or approves. The
-limits of plan 10.4 stand.
+else waits for a person. Built for changing and making records, for goods that move,
+slips and drafts of bills, and closed in the real sign-in; it issues, pays or sends
+nothing by itself, and never signs or approves. The limits of plan 10.4 stand.
 Owner, 27 December: it may look up data, run special workflows, and draw a company's
 own screen with "what ever visual" and links to records, but "not actually able to
 change anything". Such a screen shows only what the person looking may read.

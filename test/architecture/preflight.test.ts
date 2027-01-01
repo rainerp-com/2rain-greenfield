@@ -213,10 +213,9 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
   assert.deepEqual(
     declarations?.command,
     [
-      'corepack',
-      'pnpm',
-      'exec',
-      'tsc',
+      process.execPath,
+      '--max-old-space-size=6144',
+      'node_modules/typescript/bin/tsc',
       '--project',
       'tsconfig.build.json',
       '--emitDeclarationOnly',

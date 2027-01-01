@@ -23,6 +23,9 @@ export interface TradeNames {
     readonly again: string;
   };
   readonly bill: { readonly step: string; readonly name: string };
+  /** The steps that make the payments of bills, and of invoices. */
+  readonly pay: { readonly step: string };
+  readonly take: { readonly step: string };
   readonly sell: {
     readonly step: string;
     readonly name: string;
@@ -45,16 +48,31 @@ const CHANGE = 'Change';
 /** The other stages those documents are made with. */
 const NOT_TAKEN = ['Draft', 'Closed', 'Cancelled'];
 const OWED = ['Name', 'Number', 'Document date', 'Total', 'Balance', 'Status'];
+/** What a company calls it; each can be reworded. */
+const PAY = 'Pay';
+const TAKE = 'Take payment';
+const BILL_LINES = 'Bill lines';
+/** Called after the company's own word for its lines. */
+const TAKES_LINES = { does: 'takesLinesFromStock' } as const;
+const PAID_INVOICE = 'For invoice';
 const CREDIT_OF_ITS_LINES = 'northstar.openitem:credit.invoice_lines';
 const PRICE_DIFFERENCE = 'northstar.ledger:role.purchase_price_variance';
 
-export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
+export function tradeSteps({
+  buy,
+  receive,
+  bill,
+  pay,
+  take,
+  sell,
+}: TradeNames) {
   const orders = { step: sell.step } as const;
   const orderLines = { step: sell.step, lines: true } as const;
   const invoices = { step: sell.step, second: true } as const;
   const purchases = { step: buy.step } as const;
   const purchaseLines = { step: buy.step, lines: true } as const;
   const bills = { step: bill.step } as const;
+  const receipts = { step: take.step } as const;
   const type = <const T extends object>(of: T) =>
     ({ ref: 'type', ...of }) as const;
   const field = <const T extends object>(of: T, name: string) =>
@@ -489,6 +507,99 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
         ),
         card(bills, 'Unpaid', bill.name, OPEN, OWED),
         card(bills, 'Paid in part', bill.name, 'Partially settled', OWED),
+      ],
+    },
+    {
+      id: 'what-comes-next',
+      kind: 'parts',
+      name: 'What comes next on each page',
+      about: `The page of a record marks its next step. On ${sell.name} goods are taken and then billed. “${PAY}” stands over the ticked rows of ${bill.name}, and on the page of one it begins with that one. “${TAKE}” on one of ${sell.invoices} drafts the customer’s payment of what is still open; you change the amount where less came, issue it and use it on the invoice. Pressed twice it leaves two drafts. Nothing is marked where only closing or making void is left. After a button that makes one record you stand on that record. It gives nobody a right, and every press is read and confirmed as before.`,
+      needs: [buy.step, sell.step, bill.step, pay.step, take.step],
+      parts: [
+        {
+          form: 'tickedButton',
+          on: bills,
+          label: PAY,
+          does: 'settle',
+          by: { step: pay.step },
+        },
+        {
+          form: 'change',
+          change: {
+            kind: 'addLink',
+            entity: type(receipts),
+            label: PAID_INVOICE,
+            target: type(invoices),
+            required: false,
+          },
+        },
+        {
+          form: 'change',
+          change: {
+            kind: 'declareDocumentGeneration',
+            schemaVersion: 'v6',
+            label: TAKE,
+            source: type(invoices),
+            gate: {
+              states: ['Open', 'Partially settled'].map((name) => ({
+                ref: 'stage',
+                name,
+                ...invoices,
+              })),
+            },
+            target: {
+              kind: 'create',
+              entity: type(receipts),
+              backLink: link(receipts, PAID_INVOICE),
+              header: [
+                ...[
+                  ['Name', 'Name'],
+                  ['Currency', 'Currency'],
+                  ['Balance', 'Amount'],
+                ].map(([from, to]) => ({
+                  from: field(invoices, from!),
+                  to: field(receipts, to!),
+                })),
+                {
+                  from: link(invoices, 'Customer'),
+                  to: link(receipts, 'Customer'),
+                },
+              ],
+              repeat: 'eachPress',
+            },
+          },
+        },
+        {
+          form: 'nextSteps',
+          on: purchases,
+          // “Make the arrival” is there where the bill comes first.
+          stages: { Draft: [OPEN], [OPEN]: ['Make the arrival'] },
+        },
+        {
+          form: 'nextSteps',
+          on: orders,
+          stages: {
+            Draft: [OPEN],
+            [OPEN]: [TAKES_LINES, BILL_LINES],
+          },
+          goesTo: [TAKES_LINES, BILL_LINES],
+        },
+        ...[
+          { on: bills, label: PAY, goesTo: [] },
+          { on: invoices, label: TAKE, goesTo: [TAKE] },
+        ].map(
+          ({ on, label, goesTo }) =>
+            ({
+              form: 'nextSteps',
+              on,
+              stages: {
+                Draft: ['Issue'],
+                [OPEN]: [label],
+                'Partially settled': [label],
+              },
+              goesTo,
+            }) as const,
+        ),
       ],
     },
   ] as const;

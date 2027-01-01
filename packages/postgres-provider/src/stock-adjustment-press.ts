@@ -62,10 +62,13 @@ export const ADJUSTMENT_PRESSES = {
   },
 } as const;
 export type AdjustmentPress = keyof typeof ADJUSTMENT_PRESSES;
+/** STOCK-ADD-1: a person's own correction, through a button. What it writes is
+ * told as any document somebody wrote by hand, so it has no words above. */
+export type HandPress = 'correct-stock';
 /** The request key under which an act makes, and posts, its document. The
  * receipt under it tells such a document from one that a person wrote. */
 export const adjustmentKey = (
-  press: AdjustmentPress,
+  press: AdjustmentPress | HandPress,
   recordId: string,
   does: 'make' | 'post',
 ) => uuidV5(recordId, `${press}|${does}`);
@@ -85,10 +88,10 @@ export interface StockAdjustment {
   readonly company: string;
   readonly document: string;
   readonly at: string;
-  readonly reason: { readonly code: string; readonly narrative: string };
+  readonly reason: { readonly code: string; readonly narrative: string | null };
   readonly lines: readonly StockAdjustmentLine[];
   /** Names the press in every key it gives away. */
-  readonly press: AdjustmentPress;
+  readonly press: AdjustmentPress | HandPress;
 }
 
 /**
@@ -144,7 +147,9 @@ export function stockAdjustmentPress(
             'inventory_transaction_state_draft',
           ),
           [field('inventory_transaction_reason_code')]: reason.code,
-          [field('inventory_transaction_reason_narrative')]: reason.narrative,
+          ...(reason.narrative !== null && {
+            [field('inventory_transaction_reason_narrative')]: reason.narrative,
+          }),
           [field('inventory_transaction_effective_at')]: at,
           [field('inventory_transaction_recorded_at')]: at,
           [field('inventory_transaction_actor_id')]: view.principalId,

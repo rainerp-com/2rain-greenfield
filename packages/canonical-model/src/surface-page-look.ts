@@ -1,4 +1,5 @@
 import { selectedFieldIds } from './board.js';
+import { madeTypeOf } from './made-type.js';
 import { PAGE_BUTTONS } from './surface-presentation-schema.js';
 
 /**
@@ -20,20 +21,42 @@ export interface PageTable extends PagePart {
 export interface PageButton extends PagePart {
   /** It opens a task of the record, so it can stand on a row or a form. */
   readonly opens: boolean;
+  /** It can make a record, so a person may stand on that one afterwards. */
+  readonly makes?: true;
+}
+/** A button over the ticked rows of a list of these records: pressed from the
+ * record, its form opens with this one record ticked. */
+export interface ListButton extends PagePart {
+  readonly listId: string;
 }
 export interface PageParts {
   readonly fields: readonly PagePart[];
   readonly sections: readonly PagePart[];
   readonly tables: readonly PageTable[];
   readonly buttons: readonly PageButton[];
+  /** NEXT-STEP-1: the stages its stepper shows, each by the ID of its state. */
+  readonly stages: readonly PagePart[];
+  readonly listButtons: readonly ListButton[];
 }
 interface PageSource {
   readonly fields?: readonly Row[];
   readonly surfaces: readonly Row[];
   readonly queries: readonly Row[];
   readonly operations?: readonly Row[];
+  readonly documentGenerations?: readonly Row[];
+}
+interface StepLike {
+  readonly label: string;
+  readonly current: readonly {
+    readonly value: { readonly source: string; readonly field?: string };
+    readonly operator: string;
+    readonly compare?: unknown;
+  }[];
 }
 interface CompositionLike {
+  readonly presentation?: {
+    readonly progression?: { readonly steps: readonly StepLike[] };
+  };
   readonly fields?: readonly { field: string; label: string }[];
   readonly children?: readonly {
     datasetId: string;
@@ -62,7 +85,32 @@ const PAGE_BUTTON_LABELS: Readonly<
   Record<(typeof PAGE_BUTTONS)[number], string>
 > = { edit: 'Edit', create: 'New', archive: 'Archive' };
 
-const NONE: PageParts = { fields: [], sections: [], tables: [], buttons: [] };
+const NONE: PageParts = {
+  fields: [],
+  sections: [],
+  tables: [],
+  buttons: [],
+  stages: [],
+  listButtons: [],
+};
+
+/**
+ * NEXT-STEP-1: the stage a step of a stepper stands for, and the field that
+ * says it: a step that is current while one field of the record has one value.
+ */
+export function stageOfStep(
+  step: StepLike,
+): { readonly fieldId: string; readonly stateId: string } | null {
+  const [one, more] = step.current;
+  return one &&
+    !more &&
+    one.operator === 'equals' &&
+    one.value.source === 'record' &&
+    one.value.field !== undefined &&
+    typeof one.compare === 'string'
+    ? { fieldId: one.value.field, stateId: one.compare }
+    : null;
+}
 
 export function pageParts(def: PageSource, surface: Row): PageParts {
   if (surface.surfaceRole !== 'record' || !live(surface)) return NONE;
@@ -125,11 +173,71 @@ export function pageParts(def: PageSource, surface: Row): PageParts {
           actionId: string;
           status: string;
           label: { text: string };
-          target?: { kind: string };
+          target?: { kind: string; operationId?: string };
         }[]
       | undefined) ?? []
   ).filter((popup) => popup.status === 'active');
+  const operationOf = new Map(
+    (def.operations ?? []).map((one) => [String(one.operationId), one]),
+  );
+  const generations = new Map(
+    (def.documentGenerations ?? []).map((one) => [
+      String(one.operationId),
+      madeTypeOf(one.target as Parameters<typeof madeTypeOf>[0]) !== null,
+    ]),
+  );
+  /** By what it runs: a document it drafts, a record it reads back that is of
+   * another type, or one that it opens beside the move. */
+  const makes = (ids: readonly (string | undefined)[]) =>
+    ids.some((id) => {
+      const generation = generations.get(String(id));
+      if (generation !== undefined) return generation;
+      const operation = operationOf.get(String(id));
+      if (!operation) return false;
+      const read = target(
+        def.queries.find((q) => q.queryId === target(operation.readBack))
+          ?.sourceEntity,
+      );
+      return (
+        operation.opens !== undefined || (read !== undefined && read !== entity)
+      );
+    })
+      ? { makes: true as const }
+      : {};
+  const own = new Set(
+    def.queries.flatMap((q) =>
+      target(q.sourceEntity) === entity ? [String(q.queryId)] : [],
+    ),
+  );
   return {
+    stages: (composition?.presentation?.progression?.steps ?? []).flatMap(
+      (step) => {
+        const stage = stageOfStep(step);
+        return stage ? [{ id: stage.stateId, label: step.label }] : [];
+      },
+    ),
+    listButtons: def.surfaces.flatMap((list) => {
+      const shown = list.list as { source?: unknown } | undefined;
+      if (
+        !live(list) ||
+        !shown ||
+        shown.source !== undefined ||
+        !own.has(String(target(list.dataSource)))
+      )
+        return [];
+      return ((list.popupActions as typeof popups | undefined) ?? []).flatMap(
+        (button) =>
+          button.status === 'active' && button.target?.kind === 'tickedRows'
+            ? [
+                {
+                  id: button.actionId,
+                  label: button.label.text,
+                  listId: String(list.surfaceId),
+                },
+              ]
+            : [],
+      );
+    }),
     fields: [...labels].map(([id, label]) => ({ id, label })),
     sections: (detail?.sections ?? []).map((section) => ({
       id: section.id,
@@ -158,17 +266,23 @@ export function pageParts(def: PageSource, surface: Row): PageParts {
         label: popup.label.text,
         // An engine's act has its own place beside lines, rows and lists.
         opens: popup.target?.kind !== 'engineAction',
+        // What an engine's act makes is known once it was pressed.
+        ...(popup.target?.kind === 'engineAction'
+          ? { makes: true as const }
+          : makes([popup.target?.operationId])),
       })),
       ...actions.map((action) => ({
         id: action.actionId,
         label: action.label,
         // A link to another record is followed on the page that names it.
         opens: !action.navigate,
+        ...makes((action.steps ?? []).map((step) => target(step.operation))),
       })),
       ...moves.map((operation) => ({
         id: String(operation.operationId),
         label: String(operation.label ?? moveName(operation.operationId)),
         opens: false,
+        ...(operation.opens !== undefined && { makes: true as const }),
       })),
       ...PAGE_BUTTONS.map((id) => ({
         id,

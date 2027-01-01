@@ -76,10 +76,8 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
-import {
-  deadlockRetryNotice,
-  withTrustedRequestTransaction,
-} from './request-context.js';
+import { withinPress } from './record-writer-transaction.js';
+import { deadlockRetryNotice } from './request-context.js';
 import {
   overtakenError,
   overtakenRefusal,
@@ -361,7 +359,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     } else {
       // Older contracts only carry a record id. Discover just its scope before policy.
       const b = this.#binding;
-      const header = await withTrustedRequestTransaction(
+      const header = await withinPress(
         this.context.pool,
         request.context,
         (client) =>
@@ -832,7 +830,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     const bookedAt =
       document.openingAt ??
       (now > hydrated.countedAt ? now : hydrated.countedAt);
-    const error = await withTrustedRequestTransaction(
+    const error = await withinPress(
       this.context.pool,
       request.context,
       (client) =>
@@ -1607,7 +1605,7 @@ async function assertOpeningIntoEmptyStock(
   draft: HydratedAdjustmentDraft,
 ): Promise<void> {
   const balance = binding.balance;
-  await withTrustedRequestTransaction(context.pool, requestContext, (client) =>
+  await withinPress(context.pool, requestContext, (client) =>
     withModuleRuntimeRole(client, async () => {
       for (const line of draft.lines) {
         const stored = await client.query<{ quantity: unknown }>(
@@ -1647,7 +1645,7 @@ async function hydrateInventoryDraft(
   recordId: string,
   company: string,
 ): Promise<HydratedAdjustmentDraft> {
-  return withTrustedRequestTransaction(context.pool, requestContext, (client) =>
+  return withinPress(context.pool, requestContext, (client) =>
     withModuleRuntimeRole(client, async () => {
       const fields = binding.transaction.columns;
       const header = await client.query<Record<string, unknown>>(

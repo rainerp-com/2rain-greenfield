@@ -364,7 +364,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
-    anchored: 1,
+    // NEXT-STEP-1 also offers a list action on the current record.
+    anchored: 2,
     // Review the selected balance and amount before the separate confirmation.
     // CREDIT-PART-1: + Review held money, one per held amount.
     '<button type="submit" class="primary-action">': 2,
@@ -464,10 +465,11 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
   );
   // DEFERRED-REVENUE-1 adds the seventh: the review door of a reviewed Task.
   // BUTTON-ACTS-1 adds the eighth: the button a company places on an act.
+  // NEXT-STEP-1 adds the ninth for the list button on a single record.
   assert.equal(
     anchored,
-    8,
-    'the eight anchored renderer sites the records name',
+    9,
+    'the nine anchored renderer sites the records name',
   );
   const registry = readFileSync(
     resolve('apps/web/src/component-registry.ts'),

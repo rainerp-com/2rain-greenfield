@@ -76,6 +76,7 @@ Who did it is told by one function, from the invocation: “Late fees” by itse
 5. `standing_may` without the operation → a right signed for one posting answers for another (`ledger.unavailable`).
 6. `standing_may` without the holder of today, and `stock_cost_right` with the robot's companies → an act passes in a company, or at a cost, that the holder may not see.
 7. The count left out, once for an open item and once for a journal, that one posted inside a savepoint → `standingYes.otherFigure`: 5,000.00 posted and 5.00 counted.
+   **As built:** there is no such control for the two books. The check is one trigger on the proposal, whatever was posted, and `sy1-what-was-done-was-counted` (slice 2) proves that one: an act that nobody counted does not commit. The figure itself is read again at that commit by `written_xact`, which is the ID of the whole transaction, also inside a savepoint; its own controls are `sy1-one-post-carries-two-acts`, `sy1-a-paper-of-another-day` and `sy1-a-payment-is-for-this-document`.
 And no controls: a robot without a standing yes, an app, an assistant and a run are refused in all three places and at the three inserts, and an act under a standing yes in older stock, bookings and custody, with the words of today; a person's posting leaves the very rows of today in each of them, `standing_ask` empty; two acts at once on one item, one book and one day.
 
 ## 10. ADR-0073, the two sentences that change
@@ -84,3 +85,4 @@ And no controls: a robot without a standing yes, an app, an assistant and a run 
 
 ## 11. In this order, and each closed by its own word
 Slice 3: `makeSlip`, `billLines`, `billTime`, `moveGoods`, `takeStock`, `changeLink`, `fillLines` (`aloneStock`). Slice 4: `issueBill`, `turnBack`, `costsWait`, `costsBack`, `moveMoney`, `writeOff`, `postBankLine`, `recognizeOverTime`, `reverseRecognized` (`aloneBooks`); last `settle` for one open document (`alonePays`). Each opens on the owner's word alone.
+**As built, five of these were left out of slice 4 and stay a person's:** `writeOff` asks for a reason, which only a person gives; `moveMoney`, `postBankLine`, `recognizeOverTime` and `reverseRecognized` are about a whole company, and no record would say which one was signed for.

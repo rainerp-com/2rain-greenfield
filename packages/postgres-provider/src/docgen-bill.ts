@@ -16,6 +16,7 @@ import {
   type DocumentGenerationRelationLines,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
@@ -322,19 +323,24 @@ function typedShares(input: unknown): ReadonlyMap<string, bigint> | undefined {
 /**
  * The source type's lifecycle state field, as its moves write it (a
  * Customize lifecycle stores its state in a plain column, not a derived
- * state field); undefined when the type has no lifecycle.
+ * state field); undefined when the type has no lifecycle. Where only an engine
+ * moves it (an open item is issued and settled, never moved by hand), it is the
+ * field that the engine's own moves name (NEXT-STEP-1).
  */
 export function sourceStateFieldId(
   operationPayload: unknown,
   entityId: string,
 ): string | undefined {
-  for (const op of parsePinnedOperationCatalog(operationPayload))
+  const operations = parsePinnedOperationCatalog(operationPayload);
+  for (const op of operations)
     if (
       op.effect.kind === 'transitionStateEffect' &&
       op.effect.entity.targetId === entityId
     )
       return op.effect.stateFieldId;
-  return undefined;
+  return engineTransitionMoves({ operations }).find(
+    ({ recordTypeId }) => recordTypeId === entityId,
+  )?.fieldId;
 }
 
 /** The supply key prefix of one source record (W2c). */

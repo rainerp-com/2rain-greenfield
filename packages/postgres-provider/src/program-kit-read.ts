@@ -136,6 +136,9 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
     [company],
   );
   const { design } = designs[0]!;
+  const { rows: open } = await at.client.query<{ open: boolean }>(
+    'SELECT north_star_internal.standing_wishes_open() AS open',
+  );
   const fields = new Map(design.fields.map((field) => [field.fieldId, field]));
   const { queries } = at.view.projections.query.payload as unknown as {
     readonly queries: readonly Query[];
@@ -313,7 +316,7 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
         'asks',
         'Asked: how it stands',
         '{}\nFor one alone: {"ask":"(its id)"}',
-        'asks: ask, act, stands (waits, done, declined, withdrawn, lapsed), record (what was made or changed), asked, until\nThe 200 newest. Who answered, and why not, is not told.',
+        'asks: ask, act, stands (waits, done, declined, withdrawn, lapsed), atOnce (true where it was done under a yes that the owner had signed before you asked), record (what was made or changed), asked, until\nThe 200 newest. Who answered, and why not, is not told. What waits has no answer yet.',
       ),
       call(
         'withdraw',
@@ -321,6 +324,16 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
         '{"ask":"(its id)","key":"your-own-word-for-taking-back-0001"}',
         'ask, stands. What was answered before stays answered.',
       ),
+      ...(open[0]!.open
+        ? [
+            call(
+              'wishes',
+              'Say what it would like to do by itself',
+              `${JSON.stringify({ wishes: [{ act: rows[0]!.rowId.split(':ask:')[1], because: 'Why nobody would have to read each one.', aDay: 20, amountFieldId: '(the id of the field)', mostOne: '200.00', mostDay: '1500.00', currency: 'CAD' }] })}\nAll of them each time; an empty list takes back what was said. Where an amount of the record counts, "amountFieldId" names its field, and without it the amounts are not filled in; where nothing but how many counts, leave out all four; of goods, "unit" is the one they are counted in; of a change, "fills" the fields that it fills in.`,
+              'wishes: the acts\nIt allows nothing. The owner reads it, chooses the numbers and signs, or does not. Until then, and above the numbers, a person is asked.',
+            ),
+          ]
+        : []),
     ];
   };
   return {

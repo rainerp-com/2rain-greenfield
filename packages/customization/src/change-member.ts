@@ -229,6 +229,7 @@ const KIND_EFFECTS: Readonly<
 const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   guardMove: 'Adds a rule on an action',
   addPopupActionRevision: 'Adds a button',
+  addPresentationRevision: 'Changes how values are shown',
   declareJournalCostObject: 'Posts a cost object to the journal',
   declareResourceBlock: 'Plans a resource',
   declareResourceEligibility: 'Sets who a resource may serve',
@@ -383,7 +384,6 @@ const REFUSED_IN_SETS: Readonly<
   Record<Exclude<CustomizationPatchKind, ChangeSetMember['kind']>, string>
 > = {
   addLayoutRevision: 'Arranges a page',
-  addPresentationRevision: 'Changes how values are shown',
   saveStaffRole: 'Makes or changes a staff role',
   saveWorkflow: 'Makes or changes a workflow',
   saveLogicBlock: 'Makes or changes a program of your own',

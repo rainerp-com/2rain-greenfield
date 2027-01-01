@@ -13,6 +13,7 @@ import {
   type LogicBlockDefinition,
 } from '../../../canonical-model/src/logic-block.js';
 import { givesOldStart } from '../../../canonical-model/src/workflow-trigger-events.js';
+import { wishWithoutAct } from '../../../canonical-model/src/standing-wish.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { declareList } from './editor.js';
 import {
@@ -56,6 +57,12 @@ export function saveWorkflow(
     ({ workflowId }) => workflowId !== patch.workflow.workflowId,
   );
   if (!('takenOff' in patch.workflow)) {
+    const beyond = wishWithoutAct(patch.workflow);
+    if (beyond !== null)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `The workflow would like to do ${beyond} by itself, and it does not propose it. Name the act in grants.proposes as well.`,
+      );
     authored.workflows = [...others, patch.workflow];
     return null;
   }

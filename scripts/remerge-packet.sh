@@ -158,7 +158,7 @@ wait_run() {
       IFS=$'\t' read -r status conclusion actual_workflow event actual_ref sha title <<< "$state"
       [[ $actual_workflow == ".github/workflows/$workflow" && $event == workflow_dispatch && $actual_ref == "$ref" ]] ||
         die "$label run $url does not match $workflow on $ref"
-      if [[ -n $expected && ( $sha != "$expected" || $title != "CI full · $expected" ) ]]; then
+      if [[ -n $expected && ( $sha != "$expected" || ( $workflow == ci.yml && $title != "CI full · $expected" ) ) ]]; then
         die "$label run $url did not test $expected"
       fi
       if [[ $status == completed ]]; then break; fi
@@ -191,8 +191,9 @@ refresh_snapshots() {
      { [[ -z $merge ]] || git diff --quiet "$merge^1" "$merge" -- db/migrations; }; then
     return
   fi
-  dispatch evidence.yml --ref main -f mode=snapshots -f "ref=$published"
-  wait_run SNAPSHOTS evidence.yml main
+  assert_remote_head "$branch" "$published"
+  dispatch evidence.yml --ref "$branch" -f mode=snapshots -f "ref=$published"
+  wait_run SNAPSHOTS evidence.yml "$branch" "$published"
   gh run download "$run_id" -R "$repo" -n "$artifact" -D "$tmp/artifact"
   for path in db/schema.snapshot.json test/postgres/fresh-tenant-full-replay-schema.snapshot.json; do
     [[ -f "$tmp/artifact/$path" && ! -L "$tmp/artifact/$path" && ! -L $path ]] ||

@@ -1,3 +1,4 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import type { ListFilesGateway } from './list-files.js';
@@ -17,6 +18,8 @@ import { draftProofsRead } from './tax-proofs.js';
 import { appUncheckedRead } from './program-app-did.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
+import type { MadeByPressGateway } from '../../runtime/src/made-by-press.js';
+import { madeByPressRead } from './made-by-press.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
 import type { StandingYesHost } from './standing-yes.js';
@@ -24,10 +27,13 @@ import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
 import type { repeatingJournals } from './repeating-journals.js';
 import type { AssistantActs } from './assistant-acts.js';
+import { billedBeyondRead } from './billed-arrivals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import {
   leftByUnfinishedCheck,
+  recordName,
+  unfinishedChecks,
   leftoverCandidateReleases,
   releaseScopeLockKey,
 } from './verification-leftovers.js';
@@ -125,7 +131,10 @@ import {
   CustomizationLineageError,
   readCustomizationLineage,
 } from './customization-lineage.js';
-import type { UpgradePreparation } from './customization-service.js';
+import type {
+  PostgresCustomizationService,
+  UpgradePreparation,
+} from './customization-service.js';
 import {
   COMPILER_TRANSITION_FACTS_VERSION,
   EXECUTOR_APPLIED_STATE_EVIDENCE_VERSION,
@@ -193,6 +202,7 @@ import {
   ReleaseVerificationIntegrityError,
   releaseVerificationBinding,
 } from './release-verification-service.js';
+import { workerLogDetail } from './worker-log-detail.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import { AgentLimitsOfPerson, deedReceipt } from './agent-limits.js';
 import { BulkJobs } from './bulk-jobs.js';
@@ -539,6 +549,7 @@ export interface ComposedApplicationRuntime {
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
   readonly appUnchecked: ReturnType<typeof appUncheckedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
+  readonly madeByPress: MadeByPressGateway;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
   /** LINE-OWED-1, without what bills say of the lines. */
@@ -580,6 +591,8 @@ export interface ComposedApplicationRuntime {
   } & ReturnType<typeof heldWordsRead>;
   /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
   readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
+  /** BILL-TWICE-1: an arrival of which more is billed than is there. */
+  readonly billedBeyond: ReturnType<typeof billedBeyondRead>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -764,6 +777,35 @@ export async function createComposedApplicationRuntime(
           identities.authorityOperatorId,
         );
     }
+    // PUBLISH-CLEAN-1: before anybody is served, and before a newer version is
+    // prepared. A start never fails on it.
+    await clearUnfinishedChecksAtStart(
+      runtimePool,
+      runtimeContext,
+      options.customization &&
+        (async () => {
+          const { PostgresCustomizationService } =
+            await import('./customization-service.js');
+          return new PostgresCustomizationService(
+            {
+              adminPool,
+              runtimePool: runtimePool!,
+              materializerPool: materializerPool!,
+              modulePool: modulePool!,
+              identities,
+            },
+            {
+              ...options.customization!,
+              compiledApplication:
+                selected.compiledApplication ?? options.compiledApplication,
+              providerErrorMappings: options.providerErrorMappings,
+              writeInvariants: options.writeInvariants,
+              capabilityOperationExecutorFactories:
+                options.capabilityOperationExecutorFactories ?? [],
+            },
+          );
+        }),
+    );
     let customizationUpgrade: UpgradePreparation | null = selected.diagnostic;
     let questionsBehind: ((signal: AbortSignal) => Promise<void>) | undefined;
     if (selected.prepareReplay) {
@@ -1096,6 +1138,7 @@ export async function createComposedApplicationRuntime(
       recordOrdered: recordOrderedRead(queryGateway),
       appUnchecked: appUncheckedRead(runtimePool),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      madeByPress: madeByPressRead(runtimePool),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       lineStockPosition: lineStockPositionRead(
         queryGateway,
@@ -1140,6 +1183,7 @@ export async function createComposedApplicationRuntime(
         ...heldWordsRead(runtimePool, queryGateway),
       },
       creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
+      billedBeyond: billedBeyondRead(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:
@@ -1201,6 +1245,37 @@ export async function createComposedApplicationRuntime(
         .map((pool) => pool.end().catch(() => undefined)),
     );
     throw error;
+  }
+}
+
+/**
+ * PUBLISH-CLEAN-1: trial records a check left live when the program before this
+ * one was cut off, archived at the start. One look at what is stored; the
+ * service that archives is made only where something is found.
+ */
+async function clearUnfinishedChecksAtStart(
+  runtimePool: pg.Pool,
+  context: TrustedRequestContext,
+  service:
+    | (() => Promise<
+        Pick<PostgresCustomizationService, 'clearUnfinishedChecks'>
+      >)
+    | undefined,
+): Promise<void> {
+  try {
+    const { findings } = await withTrustedRequestTransaction(
+      runtimePool,
+      context,
+      (client) => unfinishedChecks(client, context, null),
+    );
+    if (!findings.leftovers.length) return;
+    const cleared = service
+      ? await (await service()).clearUnfinishedChecks({ waits: true })
+      : { left: findings.leftovers.map(recordName) };
+    if (cleared)
+      console.warn('UNFINISHED_CHECK_CLEARED', JSON.stringify(cleared));
+  } catch (error) {
+    console.error('UNFINISHED_CHECK_NOT_CLEARED', workerLogDetail(error));
   }
 }
 
@@ -2760,8 +2835,8 @@ export async function ensurePersistedRelease(
 /** Structural parity for the registered business operations independent of
  * the acting person's permissions. The gateways still decide every request. */
 export function assertAgentOperationsPlannable(release: ParsedRelease): void {
-  const definition = parseNormalizedApplicationPackageJson(
-    release.normalizedDefinitionBytes,
+  const definition = designInUse(
+    parseNormalizedApplicationPackageJson(release.normalizedDefinitionBytes),
   );
   // BOOKS-PARTS-1: what no page of the company has is not in its release.
   const payload = (family: string) =>

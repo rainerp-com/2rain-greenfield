@@ -545,6 +545,9 @@ export interface CompiledSurfaceOperationBinding {
     readonly stateFieldId: string;
     readonly fromStateId: string;
     readonly toStateId: string;
+    /** NEXT-STEP-1: it only ends the record, or cancels it: no move leaves the
+     * stage it goes to, and it does nothing besides. */
+    readonly ends?: true;
   };
   readonly capabilityId: string | null;
   readonly confirmation: RegisteredOperationDefinition['confirmation'];
@@ -859,6 +862,16 @@ function bindSurfaceData(
       }
     }
   }
+  /** The stages that some move of the design leaves. */
+  const left = new Set(
+    operationCatalog.flatMap((one) =>
+      one.lifecycle !== 'active'
+        ? []
+        : one.effect.kind === 'transitionStateEffect'
+          ? [one.effect.fromStateId]
+          : [capabilityStateGuard(one).stateGuard?.fromStateId ?? ''],
+    ),
+  );
   for (const value of operationCatalog) {
     // PARTS-BY-SECTION-1: a link is changed on a page of its own, which reads
     // what moves; no form or command of a record binds it.
@@ -978,7 +991,11 @@ function bindSurfaceData(
       Object.freeze({
         ...(paymentApplication ? { paymentApplication } : {}),
         ...(value.effect.kind === 'transitionStateEffect'
-          ? { transition: value.effect }
+          ? {
+              transition: onlyEnds(value.effect, left)
+                ? { ...value.effect, ends: true as const }
+                : value.effect,
+            }
           : capabilityStateGuard(value)),
         capabilityId: operation.capabilityId,
         confirmation: operation.confirmation,
@@ -1150,6 +1167,16 @@ export function pickerEnumerationQuery(
  * draft; a stock document (receive, take, put back) leaves its stated from
  * state. Every other binding states no single from-status and keeps no guard.
  */
+const onlyEnds = (
+  effect: Extract<
+    RegisteredOperationDefinition['effect'],
+    { kind: 'transitionStateEffect' }
+  >,
+  left: ReadonlySet<string>,
+): boolean =>
+  effect.cancels === true ||
+  (!left.has(effect.toStateId) && !effect.linkedSteps?.length);
+
 export function capabilityStateGuard(value: RegisteredOperationDefinition): {
   stateGuard?: { stateFieldId: string; fromStateId: string };
 } {

@@ -196,13 +196,30 @@ test(
           button('addAiLimit'),
           button('fitIn', { scan: true }),
           button('fitIn', { more: { kind: 'workflowStart' } }),
-          placePlan(MADE_UP),
-          { kind: 'declareBookingSet', choices: { times: true } },
+          { kind: 'declareLoadLimits' },
           { kind: 'guardMove', requires: { kind: 'planHolds' } },
         ]) {
           assert.equal(await admitted(other), false, JSON.stringify(other));
           assert.equal(await admitted(button('fitIn'), other), false);
         }
+        // OPEN-MORE-1: and what the buttons stand on is open with any of them.
+        const under = [
+          placePlan(MADE_UP),
+          { kind: 'declareBookableResource' },
+          { kind: 'declareBookingSlot' },
+          { kind: 'declareBookingSet', choices: { times: true, links: [{}] } },
+        ];
+        const stands = () => Promise.all(under.map((one) => admitted(one)));
+        const most = all.slice(1);
+        await who.installer('close-kinds', ...most);
+        assert.deepEqual(await stands(), [true, true, true, true]);
+        await who.installer('close-kinds', all[0]!);
+        assert.deepEqual(
+          await stands(),
+          [false, false, false, false],
+          'open without a word for trips',
+        );
+        await who.installer('open-kinds', ...all);
         // By hand, with one of them closed again: the whole press is refused.
         await who.installer('close-kinds', 'planDay');
         assert.doesNotMatch(

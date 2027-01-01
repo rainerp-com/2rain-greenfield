@@ -59,6 +59,9 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'outside-rows-work.ts': 'rows worker',
   'standing-yes.ts': 'the loop that answers for a signed program',
   'workflow-consumer.ts': 'workflow worker',
+  // No act stands on it yet (SETUP-CHECK-1); the first that does takes this line
+  // off and gives its codes a sentence.
+  'act-behavior.ts': 'words its refusals itself',
   // Pages that word their own refusals beside the field.
   'file-rows.ts': 'the import page, each with its own message',
   'profile.ts': 'the import page',

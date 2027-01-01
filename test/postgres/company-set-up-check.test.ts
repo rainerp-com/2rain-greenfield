@@ -121,14 +121,16 @@ test(
           await app.close();
           app = await start();
           assert.deepEqual(
-            (await live()).filter((id) => left.includes(id)),
-            left,
-            'the start put them away, so it proves nothing',
-          );
-          assert.deepEqual(
             await rows(),
             sorted(COMPANY, older),
             'the start took a company of a cut check for a real one',
+          );
+          // PUBLISH-CLEAN-1: they were live when the start judged them; only then
+          // are they archived.
+          assert.deepEqual(
+            (await live()).filter((id) => left.includes(id)),
+            [],
+            'a company that a cut check left is live after the start',
           );
 
           const mine = await make('MINE');

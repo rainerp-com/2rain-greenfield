@@ -14,7 +14,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { declareCostPlanChoice } from './parts-by-section-choice.js';
 import { BUILD_STEPS, JOB, PART, SECTION, TYPES } from './proof2-make-build.js';
-import { entity, relation } from './proof-names.js';
+import { entity, field, N, relation } from './proof-names.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
 export const PROJECT = 'custom_projects';
@@ -37,6 +37,86 @@ export const SECTION_STEPS: readonly Step[] = [
   {
     name: 'The parts of a line count for its section',
     draft: (authored) => declareCostPlanChoice(authored, entity(JOB)),
+  },
+];
+
+export const RECIPE = 'custom_recipes';
+/** KIND-1-CURE-2: a work order gets its parts from a recipe, which names no
+ * section, and what a part is charged at stands on its section. */
+export const RECIPE_STEPS: readonly Step[] = [
+  ...SECTION_STEPS,
+  {
+    name: 'Recipes with parts, and what a section charges',
+    draft: () =>
+      set([
+        recordType('Recipes', [
+          { label: 'Name', type: 'text', required: true },
+        ]),
+        {
+          kind: 'addLineTable',
+          entity: entity(RECIPE),
+          label: 'Pieces',
+          fields: [
+            { label: 'Note', type: 'text', required: true },
+            { label: 'Needed', type: 'decimal', scale: 2, required: true },
+          ],
+        },
+        link(entity(`${RECIPE}_lines`), 'Product', entity('item'), true),
+        link(entity(JOB), 'Recipe', entity(RECIPE), false),
+        {
+          kind: 'addField',
+          entity: entity(SECTION),
+          field: {
+            ...{ label: 'Charge', type: 'money' },
+            currency: { kind: 'fixed', code: 'CAD' },
+          },
+        },
+      ]),
+  },
+  {
+    name: 'The currency of a work order stays',
+    draft: () => ({
+      ...{ kind: 'addDerivedValue', schemaVersion: 'v6', entity: entity(JOB) },
+      value: { kind: 'createOnly', fieldId: field(`${JOB}_currency`) },
+    }),
+  },
+  {
+    name: 'A part is charged as its section says',
+    draft: () => ({
+      ...{ kind: 'declareStartingValue', entity: entity(PART) },
+      fieldId: field(`${PART}_charge`),
+      from: `${relation(`${PART}_for_section`)} ${field(`${SECTION}_charge`)}`,
+    }),
+  },
+  {
+    name: 'The parts of a work order from its recipe',
+    draft: () => ({
+      ...{ kind: 'declareLineFill', schemaVersion: 'v6' },
+      recordType: entity(JOB),
+      lines: relation(`${PART}_parent`),
+      sourceLink: relation(`${JOB}_recipe`),
+      sourceLines: relation(`${RECIPE}_lines_parent`),
+      quantity: field(`${JOB}_how_many`),
+      map: [
+        ...(
+          [
+            ['line_number', 'line_number', false],
+            ['note', 'description', false],
+            ['needed', 'needed', true],
+          ] as const
+        ).map(([from, to, scaled]) => ({
+          from: field(`${RECIPE}_lines_${from}`),
+          to: field(`${PART}_${to}`),
+          scaled,
+        })),
+        {
+          from: relation(`${RECIPE}_lines_product`),
+          to: relation(`${PART}_product`),
+          scaled: false,
+        },
+      ],
+      ...{ states: [`${N}state.${JOB}_draft`], mode: 'append' },
+    }),
   },
 ];
 

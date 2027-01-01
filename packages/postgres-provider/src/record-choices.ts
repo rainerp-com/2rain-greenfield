@@ -17,6 +17,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
+  type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   readRecordLabels,
@@ -130,11 +131,14 @@ export async function recordChoices(
   chosen: readonly string[],
   /** For a type whose records belong to companies: the one they are of. */
   company: string | null = null,
-  most = 50,
+  /** 'all' follows the type's list through its last page before a caller
+   * decides that only one answer is possible. */
+  most: number | 'all' = 50,
   /** PARTNER-CODES-1: what the record it is chosen for names already. */
   named: readonly LinkedRecord[] = [],
 ): Promise<readonly { readonly id: string; readonly label: string }[]> {
   const fields = recordLabelFields(view, entityId);
+  const pageSize = most === 'all' ? 50 : most;
   const name = fields.title ?? fields.code;
   const list = name ? listOfType(view, entityId, name) : undefined;
   const found = new Map<string, string>();
@@ -161,7 +165,7 @@ export async function recordChoices(
             type,
             search.trim().slice(0, 64),
             'substring',
-            most,
+            pageSize,
           )
         ).found)
           called.set(recordId, other);
@@ -171,45 +175,68 @@ export async function recordChoices(
     readonly search: string;
     readonly recordIds?: readonly string[];
   }) => {
-    if (!list || !name || (scope && !company)) return;
+    if (!list || !name || (scope && !company)) return false;
     try {
-      const { records } = requireSharedListResult(
-        await queryGateway.invoke(view, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: list.queryId,
-          arguments: {
-            includeArchived: false,
-            ...(scope && {
-              [scope.operand.parameterId]:
-                scope.cardinality === 'exactlyOne' ? company : [company!],
-            }),
-            list: {
-              schemaVersion: SHARED_LIST_QUERY_VERSION,
-              cursor: null,
-              pageSize: Math.min(most, list.maximumResultCount),
-              matchMode: 'substring',
-              sort: [{ fieldId: name, direction: 'ascending' }],
-              relationLabels: [],
-              ...more,
+      let cursor: string | null = null;
+      let offset = 0;
+      do {
+        const page: ReturnType<
+          typeof requireSharedListResult<SemanticRecordDto>
+        > = requireSharedListResult(
+          await queryGateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: list.queryId,
+            arguments: {
+              includeArchived: false,
+              ...(scope && {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne' ? company : [company!],
+              }),
+              list: {
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                cursor,
+                pageSize: Math.min(pageSize, list.maximumResultCount),
+                matchMode: 'substring',
+                sort: [{ fieldId: name, direction: 'ascending' }],
+                relationLabels: [],
+                ...more,
+              },
             },
-          },
-        }),
-      );
-      for (const record of records)
-        if (!record.archived)
-          found.set(record.recordId, recordLabel(record, fields));
+          }),
+        );
+        const { records, listCoverage } = page;
+        for (const record of records)
+          if (!record.archived)
+            found.set(record.recordId, recordLabel(record, fields));
+        if (most !== 'all') return true;
+        if (
+          listCoverage.pageOffset !== offset ||
+          (listCoverage.hasMore &&
+            (!records.length || listCoverage.nextCursor === cursor))
+        )
+          return false;
+        offset += records.length;
+        cursor = listCoverage.nextCursor;
+      } while (cursor !== null);
+      return true;
     } catch (error) {
       if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+      return false;
     }
   };
   for (const search of searches.length ? new Set(searches) : [''])
-    await read({ search: search.trim().slice(0, 64) });
+    if (!(await read({ search: search.trim().slice(0, 64) })) && most === 'all')
+      return [];
   // A name may be of a record that was removed or merged away: only what the
   // list still gives is offered.
-  const step = Math.min(most, list?.maximumResultCount ?? most, 100);
+  const step = Math.min(pageSize, list?.maximumResultCount ?? pageSize, 100);
   const unread = [...called.keys()].filter((id) => !found.has(id));
   for (let at = 0; at < unread.length; at += step)
-    await read({ search: '', recordIds: unread.slice(at, at + step) });
+    if (
+      !(await read({ search: '', recordIds: unread.slice(at, at + step) })) &&
+      most === 'all'
+    )
+      return [];
   const lost = [...new Set([...chosen, ...coded.keys()])].filter(
     (id) => id && !found.has(id),
   );

@@ -373,11 +373,32 @@ export async function task(o: OwnerClicks, name: string): Promise<string> {
   return reviewed;
 }
 
+/** The same where the starter leads on: a person stands on what it made. */
+async function makes(o: OwnerClicks, name: string, standsOn: RegExp) {
+  await o.press(name);
+  await o.press('Review ' + name);
+  await o.press('Confirm ' + name);
+  const shown = await o.text();
+  assert.match(shown, standsOn);
+  assert.doesNotMatch(shown, new RegExp(name + ': done', 'u'));
+}
+/** The button that the page of the record marks as its next step. */
+const marked = (o: OwnerClicks, name: string, next: string) =>
+  o
+    .text()
+    .then((shown) =>
+      assert.match(
+        shown,
+        new RegExp(`NEXT STEP ${name} is Open\\. ${next} `, 'u'),
+      ),
+    );
+
 /** What the order holds is taken from stock and confirmed. */
 export async function ship(o: OwnerClicks, w: TradeWords, order: string) {
   await openRecord(o, w.orders, order);
-  await task(o, `Take ${w.lines} from stock`);
-  await o.press(`Open ${w.lines} slip`);
+  const take = `Take ${w.lines} from stock`;
+  await marked(o, order, take);
+  await makes(o, take, /NEXT STEP .* is Ready\. Take from stock /u);
   assert.match(await act(o, 'Take from stock'), /Take from stock complete\./u);
 }
 
@@ -391,9 +412,7 @@ export async function invoiceAndCollect(
 ) {
   const today = companyToday();
   await openRecord(o, w.orders, order);
-  await task(o, 'Bill lines');
-  await list(o, w.invoices);
-  await o.openRow(customer, 'Draft');
+  await makes(o, 'Bill lines', /is Draft\. Issue /u);
   await o.press('Edit');
   await o.fill('Document date', today);
   await o.press('Save draft');
@@ -402,15 +421,15 @@ export async function invoiceAndCollect(
     new RegExp(`Number ${w.invoicePrefix}-000001`, 'u'),
   );
   assert.match(await o.text(), new RegExp(`Total ${amount} CAD`, 'u'));
-  await list(o, w.payments);
-  await o.press('New');
-  await o.fill('Customer', customer);
-  await o.fill('Name', 'Transfer');
-  await o.fill('Currency', 'CAD');
+  // The invoice's own next step drafts the payment of what is open.
+  await marked(o, `${customer} .*`, 'Take payment');
+  await makes(o, 'Take payment', /is Draft\. Issue /u);
+  assert.match(await o.text(), new RegExp(`Amount ${amount} CAD`, 'u'));
+  await o.press('Edit');
   await o.fill('Document date', today);
-  await o.fill('Amount', amount);
   await o.press('Save');
-  await o.open('Transfer');
+  assert.match(await o.text(), /Update complete\./u);
+  await o.press('Cancel');
   await act(o, 'Issue');
   await o.press('Show open balances');
   await o.fill(

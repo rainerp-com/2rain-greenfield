@@ -46,6 +46,8 @@ export const CLOCK_ROLE = {
   enough: `${P}:role.enough`,
   waits: `${P}:role.waits`,
   none: `${P}:role.none`,
+  /** ROLE-OUTLIVES-1: it has one, and is not there or takes none any more. */
+  left: `${P}:role.left`,
 } as const;
 /** Said of the person looking: a view that asks for it says whom it tells. */
 export const CLOCK_YOURS = {
@@ -98,8 +100,19 @@ export const allOf = (...terms: readonly Condition[]): Condition =>
 registerEngineSourceProvider({
   provider: P,
   sources: (revision) => {
-    const workflows = (revision as { readonly workflows?: unknown }).workflows;
-    if (!Array.isArray(workflows) || !workflows.length) return [];
+    const { workflows, surfaces } = revision as {
+      readonly workflows?: unknown;
+      readonly surfaces?: readonly {
+        readonly list?: { readonly source?: { readonly sourceId?: string } };
+      }[];
+    };
+    // ROLE-OUTLIVES-1: a list over it that a company has goes on after the last
+    // workflow is taken off: what that one left behind is seen there.
+    if (
+      (!Array.isArray(workflows) || !workflows.length) &&
+      !surfaces?.some(({ list }) => list?.source?.sourceId === CLOCK_SOURCE)
+    )
+      return [];
     return [
       {
         sourceId: CLOCK_SOURCE,
@@ -145,6 +158,7 @@ registerEngineSourceProvider({
             [CLOCK_ROLE.enough, 'It has'],
             [CLOCK_ROLE.waits, 'It waits'],
             [CLOCK_ROLE.none, 'It needs none'],
+            [CLOCK_ROLE.left, 'It has one that nothing uses'],
           ]),
         ],
         parts: [

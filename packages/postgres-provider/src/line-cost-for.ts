@@ -62,6 +62,15 @@ const rulesOf = (view: View) =>
       host.costFor ? [{ host, costFor: host.costFor }] : [],
   );
 
+/** The link by which a line of this type names what its parts are for: a write
+ * fills it in, or puts another one there. */
+export const linkOfLineCost = (
+  view: View,
+  lineEntity: string,
+): string | undefined =>
+  rulesOf(view).find(({ host }) => host.lineEntity === lineEntity)?.costFor
+    .relation;
+
 /** The links of a new line, with what its parts are for. */
 export async function newLineCostFor(
   client: PoolClient,

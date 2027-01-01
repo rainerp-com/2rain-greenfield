@@ -218,10 +218,9 @@ export function steps(changed) {
       id: 'declarations',
       title: 'emit portable TypeScript declarations',
       command: [
-        'corepack',
-        'pnpm',
-        'exec',
-        'tsc',
+        node,
+        '--max-old-space-size=6144',
+        'node_modules/typescript/bin/tsc',
         '--project',
         'tsconfig.build.json',
         '--emitDeclarationOnly',

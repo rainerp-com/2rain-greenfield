@@ -109,11 +109,11 @@ const STEP_EXEMPT: Exempt = {
   'it writes each field from the same field of another record of that type: who may not read it there may not read it here':
     'copyRecord',
   'it copies how many pieces of what onto a slip, never an amount':
-    'makeSlip moveLine moveToCompany takeMoveBack',
+    'makeSlip moveLine moveToCompany takeMoveBack addStock takeOffStock',
   'the price rule of the design works out what it charges, on a bill':
     'billTime prepareDue',
   'it posts what is written already':
-    'issueBill settle postJournal openBooks oldBooks',
+    'issueBill settle payWhole postJournal openBooks oldBooks',
   'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
     'chooseCosts costsWait costsBack becomeEquipment backToStock chooseWear',
   'the engine’s own note that a choice is not proposed any more: it changes no record':
@@ -244,6 +244,8 @@ const SECTION_EXEMPT: Exempt = {
   'the copy writes each field from the same field of the first record':
     'recordCopies',
   'which pages and statements of an engine a company placed': 'placedThings',
+  'what is written for a box that was put away stands in the design, and is copied from no field':
+    'partsAway',
   'in what order work at a place is reached and what may stand on what: it is worked out and read; its three buttons are ruled on as steps':
     'placePlans',
   'which lists have to be empty before a step: it only refuses': 'readyBefore',

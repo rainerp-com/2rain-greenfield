@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { canonicalize } from '../../packages/canonical-model/src/index.js';
@@ -8,6 +9,7 @@ import {
   parseCustomizationPatch,
   preparePatchForRecording,
   recordsAsStored,
+  withEngineButtons,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
@@ -17,6 +19,8 @@ import {
 import { fillMember } from '../helpers/bom-fill-fixture.js';
 import { docgenTypes, raiseRepairOrder } from '../helpers/docgen-fixture.js';
 import { lineStockMember } from '../helpers/line-stock-fixture.js';
+import { placed } from '../helpers/place-plan-fixture.js';
+import { entity, link, shoreTypes } from '../helpers/record-tree-types.js';
 
 const parse = (input: unknown): CustomizationPatch => {
   const parsed = parseCustomizationPatch(input);
@@ -129,4 +133,37 @@ test('no openable kind is recorded with an ID this rebuild does not know', () =>
       .sort(),
     known,
   );
+});
+
+// OPEN-MORE-1: a button over two links was stored in the order they were added
+// and worked out again in the order of the design's stored form, so the staff
+// worker refused it as NOT_REPRODUCIBLE and nobody could send it.
+test('a button over several actions comes out the same, in whatever order the design holds them', () => {
+  const shipped = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Record<string, unknown>;
+  const live = placed(
+    shipped,
+    shoreTypes().filter(({ kind }) => kind !== 'declareLinkLater'),
+  );
+  const member = {
+    kind: 'declareLinkLater',
+    entity: entity('nook'),
+    links: [link('nook_in_nook'), link('nook_in_cabin')],
+    change: 'yes',
+  };
+  const candidate = placed(live, [member]);
+  const operations = candidate.operations as { operationId: string }[];
+  const buttons = [operations, operations.toReversed()].map(
+    (held) =>
+      (
+        withEngineButtons(
+          parse(member),
+          live as never,
+          { ...candidate, operations: held } as never,
+        ) as { buttons?: { target: { operationIds: string[] } }[] }
+      ).buttons,
+  );
+  assert.equal(buttons[0]?.[0]?.target.operationIds.length, 2);
+  assert.deepEqual(buttons[0], buttons[1]);
 });

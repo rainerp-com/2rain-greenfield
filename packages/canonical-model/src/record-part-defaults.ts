@@ -223,6 +223,13 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'table',
     ['return', 'open', 'went_back', 'amount'],
   ),
+  part(
+    'body',
+    'More is billed than is here',
+    'outstanding/billed_beyond',
+    'table',
+    ['line', 'came', 'billed', 'bills'],
+  ),
   part('body', 'Held by bookings', 'outstanding/held_by_bookings', 'table', [
     'item',
     'place',

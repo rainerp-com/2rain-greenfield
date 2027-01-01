@@ -47,7 +47,14 @@ const LIST_SCOPE = `${NS}parameter.custom_fee_note_list_legal_entity_scope`;
 const GET_SCOPE = `${NS}parameter.custom_fee_note_get_legal_entity_scope`;
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const CARRIED = 'Taken over from your old system; sending is not recorded here';
-const FACT = { sentOn: '2026-01-10', way: 'post', sentTo: 'Accounts' };
+/**
+ * Days around the start of the books, a month ago: the list "Issued, not sent"
+ * reaches back 400 days, so days that stand still grow too old for it.
+ */
+const BOOKS_START = Date.now() - 30 * 86_400_000;
+const day = (fromStart: number) =>
+  new Date(BOOKS_START + fromStart * 86_400_000).toISOString().slice(0, 10);
+const FACT = { sentOn: day(-5), way: 'post', sentTo: 'Accounts' };
 
 const MARK = placedButton('markSent', 'custom_fee_note', 'detail');
 
@@ -106,7 +113,7 @@ test(
               });
               return found.records[0]!;
             });
-          const draft = async (name: string, day: string) =>
+          const draft = async (name: string, date: string) =>
             (
               await ok('custom_fee_note_create', {
                 recordId: randomUUID(),
@@ -114,13 +121,13 @@ test(
                 values: {
                   [note('name')]: name,
                   [note('currency')]: 'CAD',
-                  [note('document_date')]: day,
+                  [note('document_date')]: date,
                 },
                 relations: { [NOTE_ACCOUNT]: account },
               })
             ).recordId;
-          const issued = async (name: string, day: string) => {
-            const recordId = await draft(name, day);
+          const issued = async (name: string, date: string) => {
+            const recordId = await draft(name, date);
             const row = await ok('custom_fee_note_lines_create', {
               recordId: randomUUID(),
               legalEntityId: COMPANY,
@@ -272,17 +279,17 @@ test(
 
           // Three documents of one company: issued here before the books
           // started and later adopted, issued here, and taken over.
-          const adopted = await issued('Adopted', '2025-12-01');
-          const ordinary = await issued('Ordinary', '2026-01-05');
-          const carried = await draft('Carried', '2025-11-20');
+          const adopted = await issued('Adopted', day(-45));
+          const ordinary = await issued('Ordinary', day(-10));
+          const carried = await draft('Carried', day(-56));
           // The receipt row is the gateway's; this carry-in has none.
           await pool.query(
             'ALTER TABLE platform.open_item_approval_grants DISABLE TRIGGER open_item_approval_grants_receipt',
           );
           await pool.query(
-            `INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2026-01-15')
-               ON CONFLICT (tenant_id,environment_id,company_id) DO UPDATE SET books_start='2026-01-15'`,
-            [...scope, COMPANY],
+            `INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)
+               ON CONFLICT (tenant_id,environment_id,company_id) DO UPDATE SET books_start=excluded.books_start`,
+            [...scope, COMPANY, day(0)],
           );
           await pool.query(
             'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
@@ -332,7 +339,7 @@ test(
             'the day it was sent is not before the document’s own date',
             async () => {
               assert.match(
-                await mark(ordinary, '2026-01-04'),
+                await mark(ordinary, day(-11)),
                 /openItem\.sendBeforeDocument/u,
                 'a document was recorded as sent before its own date',
               );
@@ -340,7 +347,7 @@ test(
                 app.baseUrl,
                 MANAGER.headers,
               ).review(recordPath(ordinary), MARK, {
-                sentOn: '2026-01-04',
+                sentOn: day(-11),
                 way: 'post',
                 sentTo: 'Accounts',
               });
@@ -348,7 +355,7 @@ test(
                 refused,
                 /cannot be before the document’s own date/u,
               );
-              assert.equal(await mark(ordinary, '2026-01-05'), 'succeeded');
+              assert.equal(await mark(ordinary, day(-10)), 'succeeded');
             },
           );
 
@@ -357,7 +364,13 @@ test(
             async () => {
               assert.equal(await mark(carried, FACT.sentOn), 'succeeded');
               const own = await page(recordPath(carried));
-              assert.match(own, /Sent on 2026-01-10, by post, to Accounts\./u);
+              assert.match(
+                own,
+                new RegExp(
+                  `Sent on ${FACT.sentOn}, by post, to Accounts\\.`,
+                  'u',
+                ),
+              );
               assert.ok(!own.includes(CARRIED));
               assert.deepEqual(await notSent(), [adopted]);
             },
@@ -391,7 +404,7 @@ test(
                 /name="ask:sentOn"[^>]* required [^>]*value=""/u,
               );
               assert.match(own, /By UTC it is \d{4}-\d{2}-\d{2} now/u);
-              assert.equal(await mark(adopted, '2026-01-10'), 'succeeded');
+              assert.equal(await mark(adopted, day(-5)), 'succeeded');
               assert.match(
                 await page(recordPath(adopted)),
                 /on \d{4}-\d{2}-\d{2} \(UTC\)\./u,

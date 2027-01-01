@@ -1,7 +1,10 @@
 import '../../canonical-model/src/books-acts.js';
 import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
+import { DEFAULT_RECORD_PARTS } from '../../canonical-model/src/record-part-defaults.js';
+import { isTreeSource } from '../../canonical-model/src/record-tree-level-source.js';
 import { enginePart } from '../../canonical-model/src/engine-parts.js';
 import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
+import { onlyAddsParts } from '../../customization/src/layout-revision.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -121,7 +124,33 @@ const REVIEWED_KINDS = [
   // ARRANGE-MENU-1: where the links of the menu stand. It gives and takes nobody
   // a right; the way back to Customize keeps its link.
   'declareMenu',
+  // OTHER-NAMES-1: a list of names and how a search looks. It gives nobody a
+  // right: who may not open the list, or the record, learns nothing by it.
+  'declareOtherNames',
+  // LINK-SET-LATER: whoever may edit a record changes this link of it, and the
+  // history says so. What bills, money, the books, bookings, stock or signatures
+  // go by keeps its link once one of them stands (`link-rests.ts`).
+  'declareLinkLater',
+  // HISTORY-1: it only shows, to whoever may open the record and read the field.
+  // What was asked for and not to be had (`of=askedShort`) stays closed.
+  'declareChangeHistory',
+  // RECORD-TREE-1 to 6: which links make a tree. It gives nobody a right and
+  // changes no record; who sees what in it is asked at each look.
+  'declareRecordTree',
 ] as const;
+
+/**
+ * OPEN-MORE-1: reviewed kinds that whoever may change the application has from
+ * the first day, with no word of the installer, until he closes them
+ * (`staff close-kinds`). `staff_open_change_kinds` holds the same list and alone
+ * says what is open; nothing here opens anything.
+ */
+export const STAFF_KINDS_OPEN_FROM_START: readonly string[] = Object.freeze([
+  'declareOtherNames',
+  'declareLinkLater',
+  'declareChangeHistory',
+  'declareRecordTree',
+]);
 
 /**
  * Owner's Q3: money, stock and booking parts, each opened only after a full
@@ -144,7 +173,6 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingSet',
   'declareBookingSlot',
   'declareBudget',
-  'declareChangeHistory',
   'declareFarDates',
   // BANK-MATCH-1: what is booked with a match.
   'declareMatching',
@@ -158,8 +186,6 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareOddRule',
   'declareRecordCopy',
   'declarePartnerCodes',
-  'declareOtherNames',
-  'declareRecordTree',
   'declareNewBeside',
   'declareReadyBefore',
   'declareClockStages',
@@ -179,7 +205,6 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareCostLines',
   'declareLabourCost',
   'declareLineFill',
-  'declareLinkLater',
   'declareLineStock',
   'declareNumbering',
   'declareOpenItem',
@@ -291,6 +316,27 @@ export function isReviewedPart(partId: string): boolean {
     lists.every((list) => known.lists?.includes(list))
   );
 }
+
+/**
+ * OPEN-MORE-1: what the three buttons for trips stand on. These kinds wait for a
+ * review as the rest of the list they stand on, and have no word of their own:
+ * they are open while the installer gave one of the words, and with them the
+ * times and links of a set of bookings. `staff_open_change_kinds` holds both.
+ */
+export const STAFF_KINDS_WITH_TRIPS: {
+  readonly words: readonly StaffPart[];
+  readonly kinds: readonly string[];
+} = Object.freeze({
+  words: Object.freeze(['fitIn', 'bookNewTimes', 'planDay'] as const),
+  kinds: Object.freeze([
+    'declareBookableResource',
+    'declareBookingSet',
+    'declareBookingSlot',
+    'declarePlacePlan',
+  ]),
+});
+const tripsOpen = (opened: OpenedKinds) =>
+  STAFF_KINDS_WITH_TRIPS.words.some((word) => opened.has(word));
 
 /** What the installer's command may name. A new kind is on none of the three
  * lists, so it stays closed until somebody decides (a unit test asks for it). */
@@ -685,6 +731,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   fitIn          one piece of work is put into something that goes out already
  *   bookNewTimes   what goes along is booked for the time that its plan needs
  *   planDay        the work of one day is put into what goes out on it
+ * and STOCK-REASON-1, two more of them (migration `stock_acts_openable`), each by itself:
+ *   addStock       goods are put in by hand, by a button
+ *   takeOffStock   goods are taken off by hand, by a button
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -722,6 +771,8 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'fitIn',
   'bookNewTimes',
   'planDay',
+  'addStock',
+  'takeOffStock',
   'eraseRules',
   'moreFiles',
   'usedBeyond',
@@ -1025,6 +1076,13 @@ export function staffReviewAdmits(
     STAFF_ACTS_OPENABLE.some((act) => opened.has(act))
   )
     return true;
+  // OPEN-MORE-1: and which part of a page it is.
+  if (
+    base &&
+    record.kind === 'addLayoutRevision' &&
+    opened.has('declareRecordTree')
+  )
+    return true;
   return !!base && (base.includes(record.kind) || opened.has(record.kind));
 }
 
@@ -1105,14 +1163,16 @@ export const holdsClosedPart = (member: SingleCustomizationPatch): boolean =>
 /**
  * CALENDAR-SET-1: acts of engines that open by a name of their own, while
  * `engineAction` stays a closed part of every other button. The owner's yes of
- * 31 December 2026 is to these four, each by itself. `staff_act_opened` holds
- * the same list.
+ * 31 December 2026 is to the first four, each by itself; the two of stock were decided by the desk
+ * the same day (STOCK-REASON-1). `staff_act_opened` holds the same list.
  */
 export const STAFF_ACTS_OPENABLE: readonly StaffPart[] = Object.freeze([
   'setCalendar',
   'fitIn',
   'bookNewTimes',
   'planDay',
+  'addStock',
+  'takeOffStock',
 ]);
 /** A button of such an act, with nothing else in it that is closed. */
 export function isOpenedAct(
@@ -1135,6 +1195,115 @@ export function isOpenedAct(
   );
 }
 
+/**
+ * OPEN-MORE-1: a set of bookings whose times change together, or whose roles book
+ * what a link names, open with the words for trips; alone, for no form puts one
+ * into a set. `staff_member_opened` says the same.
+ */
+export function isSetOfTrips(
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (member.kind !== 'declareBookingSet' || !tripsOpen(opened)) return false;
+  const { times: _times, links: _links, ...choices } = member.choices ?? {};
+  void [_times, _links];
+  return (
+    opened.has(member.kind) &&
+    !holdsClosedPart({ ...member, choices } as SingleCustomizationPatch)
+  );
+}
+
+const STANDS_BY_ITSELF: ReadonlySet<string> = new Set(
+  DEFAULT_RECORD_PARTS.flatMap(({ entries }) =>
+    entries.map(({ source }) => source),
+  ),
+);
+/**
+ * OPEN-MORE-1: a tree of records put on a page, open with `declareRecordTree`
+ * while every other part of a page waits for its review. The first change of a
+ * page writes down what stood on it by itself; such parts go along, and no
+ * other. `staff_member_opened` asks for the shape: a part that is no tree goes
+ * only with the writing down; which parts stand by themselves is asked here,
+ * and whether all of them were written down by `treesOnlyAdded`.
+ */
+export function isTreeOnPage(
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (member.kind !== 'addLayoutRevision' || !opened.has('declareRecordTree'))
+    return false;
+  const first = member.edits.some(({ kind }) => kind === 'arrangeParts');
+  if (
+    !member.edits.every(
+      ({ kind }) =>
+        kind === 'placePart' ||
+        (first && (kind === 'arrangeParts' || kind === 'move')),
+    )
+  )
+    return false;
+  const parts = member.edits.flatMap((edit) =>
+    edit.kind === 'placePart'
+      ? [edit.part.entries.map(({ source }) => source)]
+      : [],
+  );
+  return (
+    parts.some((sources) => sources.every(isTreeSource)) &&
+    parts.every(
+      (sources) =>
+        sources.every(isTreeSource) ||
+        (first && sources.every((one) => STANDS_BY_ITSELF.has(one))),
+    )
+  );
+}
+
+/**
+ * OPEN-MORE-1: whether a tree that `isTreeOnPage` lets by only comes to its page.
+ * Taking a part off and changing one stay closed, also by a change made by hand
+ * that leaves a part out where the page is written down first, or that puts the
+ * tree under the ID of a part that stands there. The shape does not tell, so it
+ * is asked beside `everyKindOpened` wherever the design is at hand: at the draft
+ * and by the staff worker. Alone: in a set another change could come first.
+ */
+export const treesOnlyAdded = (
+  change: CustomizationPatch,
+  opened: OpenedKinds,
+  definition: unknown,
+): boolean =>
+  (change.kind === 'changeSet' ? change.patches : [change]).every(
+    (member) =>
+      !isTreeOnPage(member, opened) ||
+      (change.kind !== 'changeSet' &&
+        member.kind === 'addLayoutRevision' &&
+        onlyAddsParts(definition, member, isTreeSource)),
+  );
+
+/** A figure of `record-under-source.ts`, but what the books hold as cost. */
+const FROM_BELOW = /^northstar\.under:figure\.(?!.*(?<!\.of)\.cost(?:\.|$))/u;
+/**
+ * OPEN-MORE-1: a view with a total from below, where both views and trees are
+ * open. A view takes such a column over from its engine (`written`), which is
+ * closed for every other engine; the cost in the books stays closed as well.
+ * `staff_member_opened` says the same.
+ */
+export function isTotalFromBelow(
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (
+    member.kind !== 'saveListView' ||
+    !opened.has(member.kind) ||
+    !opened.has('declareRecordTree')
+  )
+    return false;
+  const { written, ...view } = member;
+  return (
+    !!written?.columns?.length &&
+    Object.keys(written).every((key) => ['columns', 'page'].includes(key)) &&
+    written.columns.every(({ columnId }) => FROM_BELOW.test(columnId)) &&
+    !holdsClosedPart(view)
+  );
+}
+
 /** Whether every kind in a change was opened; one closed member closes a set. */
 export function everyKindOpened(
   change: CustomizationPatch,
@@ -1142,7 +1311,13 @@ export function everyKindOpened(
 ): boolean {
   const all = change.kind === 'changeSet' ? change.patches : [change];
   // One that opens by a name of its own is asked by that name.
-  const members = all.filter((member) => !isOpenedAct(member, opened));
+  const members = all.filter(
+    (member) =>
+      !isOpenedAct(member, opened) &&
+      !isTreeOnPage(member, opened) &&
+      !isTotalFromBelow(member, opened) &&
+      !isSetOfTrips(member, opened),
+  );
   return (
     all.length > 0 &&
     members.every(

@@ -9,6 +9,7 @@ import {
 import {
   assertActivationLineageKept,
   assertStepBackLineageKept,
+  type ClearedChecks,
   CustomizationServiceRefusal,
   type UpgradeStagingMemory,
   type StaffReviewRequestOutcome,
@@ -343,6 +344,8 @@ export const ACTIVATION_NOTICE_AFTER = 5;
 export interface StaffPublisher {
   activateApprovedAttempt(attempt: string): Promise<unknown>;
   reconcileServing(): Promise<void>;
+  /** PUBLISH-CLEAN-1: archive what a check that was cut off left live. */
+  clearUnfinishedChecks?(): Promise<ClearedChecks | null>;
   /** OWNER-SEAT-3: stage drafted platform upgrades for a staff decision. */
   stageDraftedUpgrades?(
     memory?: UpgradeStagingMemory,
@@ -838,6 +841,21 @@ export async function runStaffWorkerPass(
     // A cut verification refuses the repair until this pass resumes it below.
     if (describeRefusal(error).status === 'FAILED') throw error;
   });
+  // PUBLISH-CLEAN-1: nobody waits for the next publish to be rid of them. A
+  // failure leaves them for a later pass and never ends this one.
+  try {
+    const cleared = await worker.publisher.clearUnfinishedChecks?.();
+    if (cleared)
+      process.stderr.write(
+        'STAFF_UNFINISHED_CHECK_CLEARED ' + JSON.stringify(cleared) + '\n',
+      );
+  } catch (error) {
+    process.stderr.write(
+      'STAFF_UNFINISHED_CHECK_WAITING ' +
+        JSON.stringify(describeRefusal(error)) +
+        '\n',
+    );
+  }
   const activations = await runApprovedActivations(worker, realm);
   if (activations.some((outcome) => outcome.status === 'SWAPPED_VERIFIED'))
     await worker.publisher.reconcileServing();

@@ -53,6 +53,9 @@ export interface StepAsk {
   /** What it offers depends on the answer to this one, asked before it: beside
    * that one stands a button that brings what is offered up to date. */
   readonly after?: string;
+  /** STANDING-YES-1: another choice of it is another form: what stood beside the
+   * former one goes, and every box starts anew. */
+  readonly startsAnew?: true;
   /** BUTTON-FORMS-1: what is typed here never stands in an address. */
   readonly private?: true;
   /** BOOKS-EASE-1: it is picked from the rows of a source of

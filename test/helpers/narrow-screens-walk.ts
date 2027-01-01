@@ -87,7 +87,7 @@ export async function walkNarrowScreens(
   await page.goto(w.detail('custom_repair_order', repair));
   await button(/Open parts slip/u).tap();
   await see('parts slip');
-  await run(/^Take from stock$/u, 'taking stock', async () => {
+  await run(/^Next action: Take from stock$/u, 'taking stock', async () => {
     // What is frozen into the books is on the screen before Confirm.
     const values = page
       .locator('table.review-pairs td[data-column-label="Frozen value"]')
@@ -114,7 +114,7 @@ export async function walkNarrowScreens(
   await run(/^Take parts from stock$/u, 'preparing too many parts');
   await page.goto(w.detail('custom_repair_order', w.shortages[walk]!));
   await button(/Open parts slip/u).tap();
-  const takeTooMany = button(/^Take from stock$/u);
+  const takeTooMany = button(/^Next action: Take from stock$/u);
   await page.waitForLoadState('networkidle');
   if (!(await takeTooMany.isVisible()))
     await page.getByLabel('More record actions', { exact: true }).tap();

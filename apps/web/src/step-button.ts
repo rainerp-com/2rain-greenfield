@@ -62,6 +62,7 @@ const TICKED = '@';
 const WRITTEN = '+';
 /** A file as the page sent it. */
 export const STEP_FILE = 'file:';
+import { BEFORE } from '../../../packages/postgres-provider/src/step-engines.js';
 export { STEP_FILE_BYTES } from '../../../packages/postgres-provider/src/step-engines.js';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
@@ -671,7 +672,10 @@ export function stepPage(
         };
       };
       const drawnAsk = (ask: StepAskShown) => {
-        const { box, under } = field(ask);
+        const { box: own, under } = field(ask);
+        const box = ask.startsAnew
+          ? `${hidden(`${ANSWER}${ask.id}${BEFORE}`, ask.value)}${own}`
+          : own;
         // Many boxes to tick are one ask: its name stands over all of them.
         if (ask.type === 'several')
           return `<fieldset class="form-field" data-step-several id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend>${box}${under}</fieldset>`;

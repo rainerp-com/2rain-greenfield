@@ -4,6 +4,7 @@ import { changeMemberTitle } from '../../../packages/customization/src/change-me
 import {
   STAFF_KINDS_AFTER_OWN_REVIEW,
   STAFF_KINDS_OPENABLE,
+  STAFF_KINDS_WITH_TRIPS,
   STAFF_PARTS_OPENABLE,
 } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import type { StaffRealm } from './staff-protocol.js';
@@ -90,6 +91,10 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'A company adds the button “Book the new times”: what goes along is booked for the time that its plan needs',
   planDay:
     'A company adds the button “Plan a day”: a person puts up to 40 pieces of work into what goes out on one day',
+  addStock:
+    'A company adds the button “Add”: whoever may post stock puts goods in with a number',
+  takeOffStock:
+    'A company adds the button “Take off”: whoever may post stock takes goods off with a number',
 };
 export const kindTitle = (kind: string): string =>
   ALONE_TITLES[kind] ?? changeMemberTitle({ kind });
@@ -121,6 +126,10 @@ export function staffKindsRequest(
     if (!(CUSTOMIZATION_PATCH_KINDS as readonly string[]).includes(kind))
       return refuse(
         `"${kind}" is not a change kind of this version. Nothing was changed.`,
+      );
+    if (STAFF_KINDS_WITH_TRIPS.kinds.includes(kind))
+      return refuse(
+        `"${kind}" has no word of its own: it is open while one of ${STAFF_KINDS_WITH_TRIPS.words.join(', ')} is. Nothing was changed.`,
       );
     // Closing is never refused for what a kind is.
     if (mode === 'close-kinds') continue;

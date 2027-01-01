@@ -1,4 +1,7 @@
-import { arrangedColumns } from '../../../packages/canonical-model/src/surface-page-look.js';
+import {
+  arrangedColumns,
+  stageOfStep,
+} from '../../../packages/canonical-model/src/surface-page-look.js';
 import {
   judgePage,
   type AppliedTone,
@@ -200,6 +203,16 @@ export class PageLook {
     return `<div class="field-opens">${opens.slice(0, from)}<span class="field-opens__value">${value}</span><span class="field-opens__does">${opens.slice(from, until)}</span>${opens.slice(until)}</div>`;
   }
 
+  /** Hidden or greyed out now, so it is nobody's next step. */
+  stops(buttonId: string): boolean {
+    const key = `button:${buttonId}`;
+    return this.#judged.hidden.has(key) || this.#judged.disabled.has(key);
+  }
+  /** NEXT-STEP-1: whether a person stands on what this button made. */
+  goesToMade(buttonId: string): boolean {
+    return this.#buttons.get(buttonId)?.goesTo === 'made';
+  }
+
   hides(kind: 'field' | 'formSection' | 'lineTable', id: string): boolean {
     return this.#judged.hidden.has(`${kind}:${id}`);
   }
@@ -265,6 +278,20 @@ export function labelsMark(
 ): string {
   const labels = page && activeRevision(page)?.labels;
   return labels ? ` data-labels="${labels}"` : '';
+}
+
+/** NEXT-STEP-1: the buttons the company named for the stage this record stands
+ * at, in their order; undefined where it left that to the page. */
+export function chosenNextButtons(
+  surface: CompiledSurfaceDefinition,
+  record: Pick<SemanticRecordDto, 'values'>,
+): readonly string[] | undefined {
+  const said = activeRevision(surface)?.nextSteps;
+  if (!said) return undefined;
+  const at = surface.composition?.presentation?.progression?.steps
+    .map((step) => stageOfStep(step))
+    .find((one) => one && record.values[one.fieldId] === one.stateId);
+  return said.find((one) => one.stateId === at?.stateId)?.buttons;
 }
 
 const looks = new WeakMap<object, Map<string, PageLook>>();

@@ -12,12 +12,15 @@ import {
   LABEL_PLACES,
   MAX_BUTTON_LOOKS,
   MAX_BUTTON_MENUS,
+  MAX_NEXT_BUTTONS,
+  MAX_NEXT_STAGES,
   MAX_SIZING_ENTRIES,
   MAX_STATE_RULES,
   MAX_TONE_RULES,
   TONES,
   type ButtonLook,
   type ButtonMenu,
+  type NextStepChoice,
   type StateRule,
   type ToneRule,
   type SurfacePresentationRevision,
@@ -26,6 +29,7 @@ import {
   bindToneCondition,
   compilePresentation,
   lookValues,
+  nextStepKey,
   placementKey,
   presentationOperands,
   typedByRule,
@@ -277,6 +281,8 @@ export const PresentationDraftSchema = z.strictObject({
         opens: z.boolean().optional(),
         /** Also in the "…" menu of the record's edit form. */
         onForm: z.boolean().optional(),
+        /** Where it made one record, the person stands on that one. */
+        goesTo: z.literal('made').optional(),
       }),
     )
     .max(MAX_BUTTON_LOOKS)
@@ -293,6 +299,18 @@ export const PresentationDraftSchema = z.strictObject({
       }),
     )
     .max(MAX_BUTTON_MENUS)
+    .optional(),
+  /** What comes next at a stage: its buttons, the first that can be pressed
+   * counts; none at all says that nothing comes next. Without buttons the page
+   * works it out by itself again. */
+  nextSteps: z
+    .array(
+      z.strictObject({
+        stage: id,
+        buttons: z.array(id).max(MAX_NEXT_BUTTONS).optional(),
+      }),
+    )
+    .max(MAX_NEXT_STAGES)
     .optional(),
   /** What is hidden or greyed out while a condition holds. */
   rules: z
@@ -487,12 +505,13 @@ export function presentationMember(
         draft.lineTables?.length ||
         draft.buttons?.length ||
         draft.menus?.length ||
+        draft.nextSteps?.length ||
         draft.rules?.length
   )
     throw new Error(
       target.page
         ? 'A record page has fields, line tables and buttons to size, not list columns.'
-        : 'A list has columns and rows to present; field names, fields, line tables, buttons and rules are of a record page.',
+        : 'A list has columns and rows to present; field names, fields, line tables, buttons, next steps and rules are of a record page.',
     );
   const namespace = target.surfaceId.split(':')[0]!;
   const active =
@@ -510,6 +529,18 @@ export function presentationMember(
     buttons: (active.buttons ?? []).filter((one) => binds(one.buttonId)),
     menus: (active.menus ?? []).filter((one) => binds(one.menuId)),
     states: (active.states ?? []).filter((rule) => binds(rule.ruleId)),
+    nextSteps: (active.nextSteps ?? [])
+      .filter((one) => binds(one.stateId))
+      .flatMap((one) => {
+        const buttons = one.buttons.filter((button) =>
+          binds(nextStepKey(one.stateId, button)),
+        );
+        // One whose every button went is worked out again; it never becomes
+        // the company's word that nothing comes next.
+        return buttons.length || !one.buttons.length
+          ? [{ ...one, buttons }]
+          : [];
+      }),
     viewDensity: active.viewDensity.filter((view) => binds(view.viewId)),
   };
   const operand = (fieldId: string, among = target.operands) => {
@@ -708,7 +739,24 @@ export function presentationMember(
                 : { at: 'bar' },
       }),
       ...(asked.onForm && { onForm: true as const }),
+      ...(asked.goesTo && { goesTo: asked.goesTo }),
     };
+  });
+  const comesNext = (draft.nextSteps ?? []).map((asked) => {
+    const stage = target.page?.stages.find((one) => one.id === asked.stage);
+    if (!stage)
+      throw new Error(
+        'Choose one of the stages this page shows of its record.',
+      );
+    const offered = [
+      ...(target.page?.buttons ?? []),
+      ...(target.page?.listButtons ?? []),
+    ];
+    if (asked.buttons?.some((one) => !offered.some(({ id }) => id === one)))
+      throw new Error(
+        `Choose the next step at “${stage.label}” from the buttons of this record.`,
+      );
+    return { stage: asked.stage, buttons: asked.buttons };
   });
   const sizing = [
     ...(draft.replaceSizing ? [] : (current?.sizing ?? [])).filter((entry) => {
@@ -795,7 +843,21 @@ export function presentationMember(
     current?.buttons ?? [],
     buttons,
     (one) => one.buttonId,
-  ).filter((one) => one.purpose || one.icon || one.place || one.onForm);
+  ).filter(
+    (one) => one.purpose || one.icon || one.place || one.onForm || one.goesTo,
+  );
+  const nextSteps = byRule<NextStepChoice>(
+    (current?.nextSteps ?? []).filter(
+      (one) =>
+        !comesNext.some(
+          ({ stage, buttons: next }) => stage === one.stateId && !next,
+        ),
+    ),
+    comesNext.flatMap(({ stage, buttons: next }) =>
+      next ? [{ schemaVersion: v, stateId: stage, buttons: next }] : [],
+    ),
+    (one) => one.stateId,
+  );
   const inUse = (menu: ButtonMenu) =>
     nextButtons.some(
       (one) => one.place?.at === 'menu' && one.place.menuId === menu.menuId,
@@ -823,6 +885,7 @@ export function presentationMember(
     ...(nextButtons.length ? { buttons: nextButtons } : {}),
     ...(nextMenus.length ? { menus: nextMenus } : {}),
     ...(nextStates.length ? { states: nextStates } : {}),
+    ...(nextSteps.length ? { nextSteps } : {}),
   };
   if (draft.retire) {
     if (target.current?.status !== 'active')
@@ -957,6 +1020,15 @@ export function presentationReplayProblem(
   for (const look of patch.buttons ?? [])
     if (!parts.buttons.some((one) => one.id === look.buttonId))
       return { subject: look.buttonId, message: 'removed button' };
+  const steps = new Set(
+    [...parts.buttons, ...parts.listButtons].map((one) => one.id),
+  );
+  for (const next of patch.nextSteps ?? []) {
+    if (!parts.stages.some((one) => one.id === next.stateId))
+      return { subject: next.stateId, message: 'removed stage' };
+    const gone = next.buttons.find((one) => !steps.has(one));
+    if (gone) return { subject: gone, message: 'removed button' };
+  }
   for (const { place } of [...(patch.buttons ?? []), ...(patch.menus ?? [])]) {
     if (
       place?.at === 'field' &&

@@ -1,0 +1,16 @@
+{
+  "packet": "STANDING-YES-1",
+  "rationale": {
+    "unobserved": "What the author of a workflow would like it to do by itself is an opt-in member of a workflow a company saves through Customize (saveWorkflow); it gives no right, and the first-party release declares none. test/unit/standing-wish.test.ts covers what may be said and how it reads; test/postgres/standing-yes-walls.test.ts and standing-yes-wishes.test.ts run it on PostgreSQL for record types that no code names."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.workflows[].wishes.$presence",
+    "authoredLanguage:$.workflows[].wishes[].amountFieldId.$presence",
+    "authoredLanguage:$.workflows[].wishes[].currency",
+    "authoredLanguage:$.workflows[].wishes[].currency.$presence",
+    "authoredLanguage:$.workflows[].wishes[].fills.$presence",
+    "authoredLanguage:$.workflows[].wishes[].mostDay.$presence",
+    "authoredLanguage:$.workflows[].wishes[].mostOne.$presence",
+    "authoredLanguage:$.workflows[].wishes[].unit.$presence"
+  ]
+}

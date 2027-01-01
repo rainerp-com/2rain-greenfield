@@ -19,6 +19,11 @@ import {
   pageRowsShown,
   type PageRows,
 } from '../../../packages/canonical-model/src/page-entries.js';
+import { insertsWhatItReadsBack } from '../../../packages/canonical-model/src/capability-inserts.js';
+import type {
+  MadeByPressGateway,
+  MadeRecord,
+} from '../../../packages/runtime/src/made-by-press.js';
 import type { PressToldGateway } from './press-told.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import {
@@ -257,6 +262,7 @@ import {
 } from './journal-reversal.js';
 import {
   joinedPressNotes,
+  needsReadingBeforeOpen,
   pressNotes,
   pressNotesHtml,
   pressOutcomeWords,
@@ -3449,6 +3455,15 @@ type NextStep =
   | { readonly action: Action }
   | { readonly operationId: string; readonly control: () => string };
 
+/** NEXT-STEP-1: a task of the page itself that can be started now. */
+export const offeredRecordTasks = (
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+): readonly Action[] =>
+  (surface.composition?.actions ?? []).filter(
+    (action) => !action.datasetId && applicable(action, data),
+  );
+
 export function compositionNextStep(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
@@ -5389,6 +5404,14 @@ interface TaskSession {
   receipt: string | null;
   /** PRICED-SUPPLY-1: what the Task's presses returned as they committed. */
   presses?: ImmutableJsonValue[];
+  /** NEXT-STEP-1: the presses this process made, for what each of them made;
+   * one that another process made is not asked again. */
+  made?: {
+    readonly operationId: string;
+    readonly key: string;
+    readonly result: ImmutableJsonValue | null;
+    readonly readBack: SemanticRecordDto;
+  }[];
   /** Reviewed reference inputs by their labels, for a refusal sentence. */
   labels?: Readonly<Record<string, string>>;
   requestedApproval?: string;
@@ -5773,9 +5796,19 @@ export async function submitCompositionAction(
   /** TASKS-SURVIVE-1: the Task token cookies this response sets or clears. */
   effects?: {
     readonly cookies: Map<string, { value: string; maxAge: number }>;
+    /** NEXT-STEP-1: the page of a record a press made, by name; null for who
+     * may not open it. */
+    readonly pageOf?: (made: MadeRecord) => Promise<MadePage | null>;
+    /** Where the person goes on, as the company chose for this button. */
+    location?: string;
   },
 ): Promise<CompositionResponse> {
-  const track: { token?: string; session?: TaskSession } = {};
+  const track: {
+    token?: string;
+    session?: TaskSession;
+    made?: MadePage;
+    pageOf?: (made: MadeRecord) => Promise<MadePage | null>;
+  } = { ...(effects?.pageOf && { pageOf: effects.pageOf }) };
   const response = await submitTaskStage(
     view,
     surface,
@@ -5786,6 +5819,14 @@ export async function submitCompositionAction(
     track,
   );
   const { token, session } = track;
+  // What the press had to say is read first; the way on then stands beside it.
+  if (
+    effects &&
+    track.made?.says === false &&
+    session &&
+    pageLook(surface, session.data.record)?.goesToMade(session.action.actionId)
+  )
+    effects.location = track.made.href;
   if (effects && token && session) {
     const name = taskCookieName(
       view,
@@ -6193,7 +6234,12 @@ async function submitTaskStage(
     statusCode: number,
     outcome?: { readonly inline: boolean; readonly html: string },
   ) => CompositionResponse,
-  track: { token?: string; session?: TaskSession },
+  track: {
+    token?: string;
+    session?: TaskSession;
+    made?: MadePage;
+    readonly pageOf?: (made: MadeRecord) => Promise<MadePage | null>;
+  },
   /** COUNT-ORDER-2: what a way out just did, said above what comes next. */
   doneBefore?: string,
 ): Promise<CompositionResponse> {
@@ -9565,6 +9611,12 @@ async function submitTaskStage(
               `${compositionMessage('COMPOSITION_COMMITTED_WITHHELD', 'status')}${press.notes.length ? '<p data-task-notes-withheld>It also left notes about lines it did not bill or took off. Ask someone who may read this record to check its draft.</p>' : ''}<pre>${h(JSON.stringify(result.trust))}</pre>${back}`,
           );
         }
+        (current.made ??= []).push({
+          operationId: operation.operationId,
+          key: current.keys[current.next]!,
+          result: result.capabilityResult ?? null,
+          readBack: result.readBack,
+        });
         // A per-row run's read-back is its row's alone: only that row's later
         // per-row steps read it.
         if (run.row === null) current.results[step.stepId] = result.readBack;
@@ -9616,9 +9668,17 @@ async function submitTaskStage(
           ),
         ),
       );
+      const made = current.requestedApproval
+        ? null
+        : await madePage(view, gateways, current, track.pageOf);
+      if (made)
+        track.made = {
+          ...made,
+          says: journalLeft || needsReadingBeforeOpen(press, made.recordId),
+        };
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
-        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: ${pressOutcomeWords(press)}`}</h3>${pressNotesHtml(press)}${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
+        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: ${pressOutcomeWords(press)}`}</h3>${pressNotesHtml(press)}${made ? `<p><a class="primary-action" data-task-made href="${h(made.href)}">Open ${h(made.title)}</a></p>` : ''}${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
       return taskDocument(
         () =>
           `${outcome()}<p>Closing this task does not undo submitted work.</p>${back}`,
@@ -10968,7 +11028,61 @@ interface NumbersOf {
   readonly onHand: StockNumbersAtPlace | 'withheld' | null;
 }
 
+/**
+ * NEXT-STEP-1: the page of the one record a finished Task made, whatever made
+ * it: a document its button drafts, or a record of another type that its step
+ * reads back. Null where it made none or several, where a step of it ran
+ * somewhere else, or where this person may not open it.
+ */
+async function madePage(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  session: TaskSession,
+  pageOf: ((made: MadeRecord) => Promise<MadePage | null>) | undefined,
+): Promise<(MadePage & { readonly recordId: string }) | null> {
+  const presses = session.made ?? [];
+  if (!pageOf || !presses.length || presses.length !== session.plan?.length)
+    return null;
+  const { record } = session.data;
+  const found = new Map<string, MadeRecord>();
+  const drafts = new Set(
+    parsePinnedOperationCatalog(view.projections.operation.payload)
+      .filter(insertsWhatItReadsBack)
+      .map((one) => one.operationId),
+  );
+  try {
+    for (const { operationId, key, result, readBack } of presses) {
+      const made =
+        readBack.entityId !== record.entityId
+          ? // One that was there before was only moved on.
+            readBack.revision === 1 || drafts.has(operationId)
+            ? [readBack]
+            : []
+          : ((await gateways.madeByPress?.(view, operationId, key, result)) ??
+            []);
+      for (const one of made) found.set(`${one.entityId} ${one.recordId}`, one);
+    }
+    const [one, more] = [...found.values()];
+    if (!one || more) return null;
+    const page = await pageOf(one);
+    return page && { ...page, recordId: one.recordId };
+  } catch {
+    // What was done stands; only the way to it is not shown.
+    return null;
+  }
+}
+
+/** NEXT-STEP-1: one record that a press made, where a person can open it. */
+export interface MadePage {
+  readonly href: string;
+  readonly title: string;
+  /** The press had something to say that is read before going on. */
+  readonly says?: boolean;
+}
+
 export interface CompositionGateways {
+  /** NEXT-STEP-1: the records a press made, by its own receipt. */
+  readonly madeByPress?: MadeByPressGateway;
   /** EXCHANGE-ASKS-1: whether a record is signed, before its hand-over. */
   readonly documents?: Pick<DocumentGateway, 'signatures'> | null;
   readonly receiptRootKids?: readonly string[];

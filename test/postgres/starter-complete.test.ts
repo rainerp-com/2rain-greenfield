@@ -63,7 +63,7 @@ test('a blank company takes the first four rounds of the starter', async (t) => 
       ],
     );
     const steps = Object.values(await shownSteps(page));
-    assert.equal(steps.length, 24);
+    assert.equal(steps.length, 25);
     assert.equal(steps.filter((state) => state === 'live').length, 20);
     // Every step was read in words before the one approval that carried it.
     for (const said of [

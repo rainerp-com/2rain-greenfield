@@ -711,14 +711,15 @@ test('BOOKED-NUMBER-1', { timeout: 1_200_000 }, async (t) => {
           const button = page
             .locator(`button[name="taskStage"][value="${name}"]`)
             .last();
-          await button.waitFor().catch(async () => {
+          await button.waitFor({ timeout: 60_000 }).catch(async () => {
             assert.fail(`no ${name}: ${(await said()).slice(-1500)}`);
           });
           await button.click();
           // The page answers once every row of the Task has run.
           if (name === 'confirm')
             await button.waitFor({ state: 'detached', timeout: 60_000 });
-          else await page.waitForLoadState('networkidle');
+          // After Prepare the caller waits for the offered number, the
+          // refusal or the confirmation itself, whichever is due.
         };
 
         await page.goto(w.pages.purchasePage(order.orderId));
@@ -775,7 +776,9 @@ test('BOOKED-NUMBER-1', { timeout: 1_200_000 }, async (t) => {
           await input('ship_lines_location').selectOption(w.yard);
           await input('ship_lines_reference_kind').selectOption({ index: 1 });
           await stage('prepare');
-          await input(`ship_lines_numbers@${sold}~D-1`).waitFor();
+          await input(`ship_lines_numbers@${sold}~D-1`).waitFor({
+            timeout: 60_000,
+          });
           await input(`ship_lines_quantity@${sold}`).fill('1');
           assert.equal(
             await input(`ship_lines_numbers@${sold}~D-2`).count(),
@@ -791,7 +794,7 @@ test('BOOKED-NUMBER-1', { timeout: 1_200_000 }, async (t) => {
             /Number D-2 is booked for Smith from \d{4}-\d\d-\d\d \d\d:\d\d, so it cannot be taken here\./u,
           )
           .first()
-          .waitFor()
+          .waitFor({ timeout: 60_000 })
           .catch(async () => {
             assert.fail(`no reason given: ${(await said()).slice(0, 1500)}`);
           });

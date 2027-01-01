@@ -345,30 +345,116 @@ export async function recordChangeDocuments(
   return rows.map(documentFromRow);
 }
 
+/**
+ * The record types there are documents of, each found by one step in the index
+ * (tenant, environment, type, time), so that a look at what is new reads what is
+ * new and not all that a company ever wrote.
+ */
+const RECORD_TYPES = `types(record_type) AS (
+       (SELECT record_type FROM platform.trust_business_change_documents
+         WHERE tenant_id = $1 AND environment_id = $2
+         ORDER BY record_type LIMIT 1)
+       UNION ALL
+       SELECT (SELECT n.record_type
+                 FROM platform.trust_business_change_documents n
+                WHERE n.tenant_id = $1 AND n.environment_id = $2
+                  AND n.record_type > types.record_type
+                ORDER BY n.record_type LIMIT 1)
+         FROM types WHERE types.record_type IS NOT NULL),
+     `;
+
 /** Every change document of every candidate record (see `classifyLeftovers`). */
 export async function leftoverChangeDocuments(
   client: PoolClient,
   scope: { readonly tenantId: string; readonly environmentId: string },
   principalId: string,
   releaseIds: readonly string[],
+  /** Only records first written from this moment on (as the database wrote it). */
+  since: string | null = null,
 ): Promise<LeftoverChangeDocument[]> {
   if (!releaseIds.length) return [];
   const { rows } = await client.query<DocumentRow>(
-    `WITH created AS (
-       SELECT DISTINCT record_type, record_id
-         FROM platform.trust_business_change_documents
-        WHERE tenant_id = $1 AND environment_id = $2
-          AND release_id = ANY($4::uuid[]) AND revision = 1
-          AND execution_principal_kind = 'HUMAN'
-          AND execution_principal_id = $3::uuid)
+    `WITH RECURSIVE ${since === null ? '' : RECORD_TYPES}created AS (
+       SELECT DISTINCT d.record_type, d.record_id
+         FROM ${
+           since === null
+             ? 'platform.trust_business_change_documents d'
+             : `types CROSS JOIN LATERAL (
+           SELECT * FROM platform.trust_business_change_documents
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND record_type = types.record_type
+              AND recorded_at >= $5::timestamptz) d`
+         }
+        WHERE d.tenant_id = $1 AND d.environment_id = $2
+          AND d.release_id = ANY($4::uuid[]) AND d.revision = 1
+          AND d.execution_principal_kind = 'HUMAN'
+          AND d.execution_principal_id = $3::uuid)
      SELECT ${DOCUMENT_COLUMNS}
        FROM platform.trust_business_change_documents d
        JOIN created USING (record_type, record_id)
       WHERE d.tenant_id = $1 AND d.environment_id = $2
       ORDER BY d.record_type, d.record_id, d.revision, d.recorded_at`,
-    [scope.tenantId, scope.environmentId, principalId, releaseIds],
+    [
+      scope.tenantId,
+      scope.environmentId,
+      principalId,
+      releaseIds,
+      ...(since === null ? [] : [since]),
+    ],
   );
   return rows.map(documentFromRow);
+}
+
+/** What unfinished checks left in a tenant environment, and when it was looked. */
+export interface UnfinishedChecks {
+  /** Somebody holds the release scope lock: what is found may be a check that runs. */
+  readonly held: boolean;
+  /** From where the next look may begin once nothing was found and `held` is false. */
+  readonly next: string;
+  readonly findings: LeftoverFindings;
+}
+
+/**
+ * PUBLISH-CLEAN-1: what checks of any release left live, by the same proof,
+ * without a release of one's own to check. With no check running, everything
+ * that was written is committed, so the next look needs only what came after
+ * this one; five minutes are looked at twice, for a statement that a killed
+ * program had already sent.
+ */
+export async function unfinishedChecks(
+  client: PoolClient,
+  scope: {
+    readonly tenantId: string;
+    readonly environmentId: string;
+    readonly principalId: string;
+  },
+  since: string | null,
+): Promise<UnfinishedChecks> {
+  const { rows } = await client.query<{ next: string }>(
+    `SELECT (clock_timestamp() - interval '5 minutes')::text AS next`,
+  );
+  const held = await releaseScopeLockHeld(client, scope);
+  // With `others` every release is looked at; the one named here is none.
+  const releases = await leftoverCandidateReleases(
+    client,
+    scope,
+    scope.tenantId,
+    true,
+  );
+  const findings = classifyLeftovers(
+    await leftoverChangeDocuments(
+      client,
+      scope,
+      scope.principalId,
+      releases,
+      since,
+    ),
+    {
+      principalId: scope.principalId,
+      candidateReleaseIds: new Set(releases),
+    },
+  );
+  return { held, next: rows[0]!.next, findings };
 }
 
 /**

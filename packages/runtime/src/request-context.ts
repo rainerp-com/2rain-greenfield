@@ -47,6 +47,9 @@ export interface StandingAuthorityClaim {
   readonly leaseToken: string;
   /** Who carries it out: the schedule's own robot, or an AI employee. */
   readonly executor: 'robot' | 'aiEmployee';
+  /** STANDING-YES-1: the operations that this one use may carry out although a
+   * person confirms them otherwise. Only for the work `ask:`; absent: none. */
+  readonly operations?: readonly string[];
 }
 
 /**
@@ -218,6 +221,19 @@ export function ruleByActor<T>(
   }
 }
 
+/** STANDING-YES-1: the one use of a standing yes this request is, or null. The step of
+ * an action works under a copy of its request with an ID of its own: that is no such
+ * use, and what a use alone may do is refused there. */
+export function leasedAsk(
+  context: TrustedRequestContext,
+): StandingAuthorityClaim | null {
+  if (!issuedContexts.has(context)) return null;
+  const who = whoActs(context);
+  return who.kind === 'scheduledRun' && who.claim.work.startsWith('ask:')
+    ? who.claim
+    : null;
+}
+
 function validatedProgramClaim(program: ProgramCallClaim): ProgramCallClaim {
   const claim = Object.freeze({
     connectionId: program.connectionId,
@@ -251,8 +267,22 @@ function validatedStandingClaim(
     work: standing.work,
     leaseToken: standing.leaseToken,
     executor: standing.executor,
+    ...(standing.operations && {
+      operations: Object.freeze([...standing.operations]),
+    }),
   });
-  for (const [name, value] of Object.entries(claim))
+  const { operations = [], ...named } = claim;
+  if (
+    (operations.length > 0 && !claim.work.startsWith('ask:')) ||
+    operations.length > 64 ||
+    operations.some(
+      (one) => typeof one !== 'string' || !/^[a-z][\w.:-]{0,199}$/u.test(one),
+    )
+  )
+    throw new InvalidAuthenticatedIdentityError(
+      'standing authority operations are malformed',
+    );
+  for (const [name, value] of Object.entries(named))
     if (
       typeof value !== 'string' ||
       !(

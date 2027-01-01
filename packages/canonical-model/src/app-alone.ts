@@ -17,6 +17,7 @@
  */
 import { z } from 'zod';
 
+import { absentFills, designInUse } from './parts-away.js';
 import {
   fieldIsWorkedWith,
   linkIsMoreThanAName,
@@ -108,6 +109,8 @@ const SHOWS_ONLY: ReadonlySet<string> = new Set([
   'documentCategories',
   'documentFields',
   'documentTemplatePointers',
+  // PARTS-1: says what is not there, and acts on nothing.
+  'partsAway',
   'documentTemplateRevisions',
   'entities',
   'fields',
@@ -432,7 +435,9 @@ export const AloneActSchema = z.strictObject({
   setsOff: z.array(z.string()).min(1).optional(),
 });
 
-export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
+export function aloneActs(whole: unknown): ReadonlyMap<string, AloneAct> {
+  // PARTS-1: nobody sets a box that was put away.
+  const design = designInUse(whole);
   const operations = rowsOf(design, 'operations');
   const fields = rowsOf(design, 'fields');
   const relations = rowsOf(design, 'relations');
@@ -741,13 +746,17 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
     const worked = new Set(worksOut.map(({ fieldId }) => fieldId));
     // Only what a rule writes on this very record, never what others start from.
     const written = writtenFields(valueRules);
-    const fills = ids(
-      of.filter(
-        ({ fieldId }) =>
-          !may.includes(String(fieldId)) &&
-          (written.has(String(fieldId)) || worked.has(fieldId)),
+    const fills = [
+      ...ids(
+        of.filter(
+          ({ fieldId }) =>
+            !may.includes(String(fieldId)) &&
+            (written.has(String(fieldId)) || worked.has(fieldId)),
+        ),
       ),
-    );
+      // PARTS-1: and what it writes for a box that was put away.
+      ...absentFills(design, entityId),
+    ].sort();
     return {
       operationId,
       entityId,

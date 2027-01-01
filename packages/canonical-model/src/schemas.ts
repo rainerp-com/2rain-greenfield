@@ -121,6 +121,7 @@ import {
 } from './source-report.js';
 import { noBillYetSchemas } from './no-bill-yet.js';
 import { monthlyBookSchemas } from './monthly-books.js';
+import { partsAwaySchemas } from './parts-away-schema.js';
 import { placedThingSchemas } from './placed-things-schema.js';
 import { readySetSchemas } from './ready-set-schema.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
@@ -144,6 +145,7 @@ import { outsideViewSchemas } from './outside-view-schema.js';
 import { menuCountSchemas } from './menu-count.js';
 import { ownMenuSchemas } from './own-menu.js';
 import { CompanyLookSchema } from './company-look.js';
+import { StandingWishesSchema } from './standing-wish.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { placePlanSchemas } from './place-plan-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -1263,7 +1265,7 @@ const compositionTaskValue = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('input'), inputId: CanonicalIdSchema }),
   compositionTaskColumn.extend({ source: z.literal('column') }),
 ]);
-const compositionStockImpact = z.strictObject({
+export const compositionStockImpact = z.strictObject({
   /** A document-wide posting may affect a child dataset without running per row. */
   datasetId: CanonicalIdSchema.optional(),
   query: compositionReference('queryReference'),
@@ -4067,6 +4069,8 @@ const monthlyBooks = {
 };
 // BOOKS-PARTS-1: the pages and statements of engines' parts that are placed.
 const placedThings = placedThingSchemas(CanonicalIdSchema);
+// PARTS-1: the boxes and answers a company put away with a part.
+const partsAway = partsAwaySchemas(CanonicalIdSchema);
 const readySets = readySetSchemas(CanonicalIdSchema);
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
 const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
@@ -4550,6 +4554,12 @@ export const WorkflowDefinitionSchema = z.strictObject({
       )
       .optional(),
   }),
+  /**
+   * STANDING-YES-1: what its author would like it to do by itself, for an owner to
+   * read beside the form where they sign that, or do not. No grant: it is no part of
+   * what runs, and never of what was signed.
+   */
+  wishes: StandingWishesSchema.optional(),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
 /** CODE-FLOW-1: instead of a definition in a change: this one is taken off. */
@@ -4751,6 +4761,7 @@ const v6NormalizedShape = {
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...partsAway,
   ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,
@@ -4966,6 +4977,7 @@ const v6AuthoredShape = {
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...partsAway,
   ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,

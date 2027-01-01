@@ -29,7 +29,12 @@ test('the starter goes on with its fifth round where four are live', async (t) =
       rounds.map((round) => [...round.steps]),
       [
         // SOURCES-MORE-1: "Approvals", in place of a hand-made page.
-        ['return-credit', 'customer-refunds', 'approvals-list'],
+        [
+          'return-credit',
+          'customer-refunds',
+          'approvals-list',
+          'what-comes-next',
+        ],
       ],
     );
     const steps = await shownSteps(page);
@@ -37,6 +42,7 @@ test('the starter goes on with its fifth round where four are live', async (t) =
       Object.keys(steps).filter((step) => steps[step] !== 'live'),
       ['credit-limit'],
     );
+    assert.equal(steps['what-comes-next'], 'live');
     assert.equal(steps['credit-limit'], 'open');
     o.assertClean('after the fifth round of the starter');
   });

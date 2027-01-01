@@ -120,6 +120,9 @@ const ADMITTED: readonly {
     why: "Billing, stock, counting and other engines. A type with such a part cannot be kept to a role's own records (`ownRecordsProblem`), so its reads show all or nothing.",
     files: {
       'bill-rules-read.ts': 4,
+      // BILL-TWICE-CURE: the number of an older bill, kept for the history, which
+      // names it only to who may open that bill (`olderBillsWords`).
+      'billed-arrivals.ts': 1,
       'billed-shares-read.ts': 1,
       'billed-stands.ts': 5,
       'billing-corrected.ts': 1,

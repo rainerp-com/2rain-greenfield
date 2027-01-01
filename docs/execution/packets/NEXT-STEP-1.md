@@ -1,0 +1,46 @@
+# NEXT-STEP-1: a page says what comes next, and leads on to what a button made
+
+Status: CODE FINAL, the difference since 4c4437b44a waits for its read
+CI tier: pull request
+Branch `packet/NEXT-STEP-1` from `packet/BATCH-307` 67912e75b1. No migration, table, login, right, package or new kind of change.
+
+**FOR THE OWNER**
+In Customize, "Looks and rules", each page of a record has a form "What comes next". For each stage you choose the button that the page marks as the next step, or that there is none. If the first cannot be pressed (done, hidden, not for this person), your second choice counts.
+- **Any button of the record counts:** one that makes another record, one of an engine, and one over the ticked rows of its list. "Pay" on a bill opens the list's own review with this one bill ticked.
+- **After a button that makes one record** the page shows the way to it. With "Go to what it made" you stand on it at once. If the press had something to tell you, such as a line it left out, you read that first.
+- **Where you say nothing** the page guesses better: never "Close" or "Cancel" while something else can be done.
+- **The ready-made trading company** says its own, as the step "What comes next on each page": orders are taken from stock and then billed, a bill offers "Pay", an invoice "Take payment", which drafts the customer's payment of what is open.
+- **What opens in the real sign-in** (own commit; decided by the desk): whoever may change how a page is shown can say this too, once the installer named that kind. **The worst it could do:** the page marks an unhelpful button. Nobody gets a right, and every press is read and confirmed as before.
+- **Try it:** Customize, Looks and rules, "Sales orders", "What comes next".
+
+**RULE ZERO.** One general choice for every record type with stages; no code names a type, button or trade. Proven on rounds and their papers, types made up in the tests. The starters use the same choice, as data.
+
+## After the read (4c4437b44a), to be read as a difference
+- Its shoulds 2 to 5. The starter's step finds the button that takes lines from stock by what it does (`starter-parts.ts`): with another word for its lines a company was led past it to "Bill lines".
+- A record made and set ready in one press (a slip) counts as made, by the list of what each engine act inserts (`insertsWhatItReadsBack`).
+- "Take payment" ended in "could not be completed safely": the press looked for the stage field among ordinary moves alone, and an open item has none. `sourceStateFieldId` (`docgen-bill.ts`) reads the engines' own moves too, for every type. Taking back a press and "one for each linked record" ask the same function, so they now see the stage of an invoice or a payment too.
+- packet/BATCH-307 at 955b5576e8 is merged. A PostgreSQL file run alone needs `--import ./test/helpers/use-books-design.ts`.
+
+## How it works
+- Widened, not new: `addPresentationRevision` holds `nextSteps` (stage, up to four buttons, none at all is "nothing comes next") and `goesTo` on a button. Same form, assistant, approver's words, upgrade and taking back. Surface reader 426 (provisional), only where one of the two is said; else the design and release keep their bytes (the shipped release compiles unchanged).
+- `pageParts` names the stages, the buttons of its lists and which buttons can make a record; `madeTypeOf` says what a button that makes documents makes.
+- What a press made is told by its own answer or its receipt (`made-by-press.ts`), for the person who pressed, and read under their own right before a way is shown. Several made, only changed, or not certain: no way is shown. A record another step reads back counts as made at revision 1, or where the list of what each engine act inserts says so (a slip is made and set ready in one press). An engine that says more than one sentence is stayed for.
+- The guess (`likelyNext`): an engine's move out of this stage, then the nearest stage that can be left again. A move that only ends is marked only when it is alone.
+- In a set a page may say only its next steps, and only without a look of its own (`NextStepMember`).
+
+## Tests
+- Read: ACCEPT at 4c4437b44a, no musts. Shoulds 2 to 5 are cured after it, 7 in part (the choice has a control; a person without the right to a list's button has none); 6 for "Take payment" (both trades collect with it); 1 stays.
+- Unit: `next-step` 9; `open-item-issue-apply` (the stage of a type that an engine alone moves); the guess in `surface-runtime-contract`; `page-look`, `starter-install`, `starter-complete`, `starter-complete-orders`.
+- PostgreSQL, clicked in Chromium: `next-step-clicks` 5 (said, pressed from the list's button, stays, leads on, taken back), `staff-next-step` 1 (the real sign-in), `starter-complete-trading` 1 and `starter-complete-trades` 10 (taken, billed and paid by the marked steps, under two trades' names). On GitHub 19 files that reach what changed, all green (run 53099142711).
+- Controls: `next-step-ending-marked`, `next-step-none-guessed`, `next-step-older-reader`, `next-step-choice-ignored`, `next-step-engine-stage-not-found` (all five red and restored); `bs1-lock-page-only` points at its line again.
+- NOT run here: the whole suites. Nobody clicked the starter's own "Pay" through to a booked payment; its design is drafted and compiled.
+
+## Limits and decisions
+- The starter's step is made of parts, and those are closed in the real sign-in's starter as before: there an owner chooses by hand. Buttons over ticked rows are closed there too.
+- A customer's payment has no one-press engine, as a bill has. "Take payment" drafts it; a person issues it and uses it on the invoice. It stays marked while a draft waits, so two presses leave two drafts (should 1 of the read).
+- An open purchase order of the starter says that nothing comes next, unless "Make the arrival" is there: no button of it receives goods.
+- "Take order lines from stock" stays the next step after all is taken, since the button stays. A rule that greys it out lets the next one count.
+- A page without a stepper has no next step. A list of several steps that makes records shows no way to them.
+
+## Test it yourself
+1. Customize, "Looks and rules", choose a record page. 2. Under "What comes next" choose a button for a stage; draft, approve, activate. 3. Open such a record and press it. 4. Tick "Go to what it made" beside a button that makes a record, and press that. 5. Set the stage to "As the page works it out".

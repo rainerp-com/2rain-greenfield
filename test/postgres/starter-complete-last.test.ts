@@ -18,9 +18,11 @@ test('the last round of the starter leaves every step live', async (t) => {
   await withStarterWorld('starter-last', async (world) => {
     const before = await publishRounds(world, [
       [0, 1, 2],
-      [3, 4],
+      // The two rounds together exceed the owner's 100-change limit.
+      [3],
+      [4],
     ]);
-    assert.equal(before.length, 23);
+    assert.equal(before.length, 24);
     const { o, page } = await world.person('manager');
     const { rounds, words } = await roundsByClicking(
       page,
@@ -34,7 +36,7 @@ test('the last round of the starter leaves every step live', async (t) => {
     );
     assert.match(words[0]!, /is refused when the customer’s unpaid invoices/u);
     const steps = await shownSteps(page);
-    assert.equal(Object.keys(steps).length, 24);
+    assert.equal(Object.keys(steps).length, 25);
     assert.deepEqual([...new Set(Object.values(steps))], ['live']);
     assert.match(await said(page), /Every step is live\./u);
     o.assertClean('after the last round of the starter');

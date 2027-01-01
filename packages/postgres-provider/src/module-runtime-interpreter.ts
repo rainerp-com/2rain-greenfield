@@ -1,3 +1,8 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
+import {
+  fieldValueProblem,
+  isValidIsoDate,
+} from '../../canonical-model/src/field-value.js';
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
 import { asksTogether, pageSetRead } from './charge-page.js';
 import {
@@ -624,7 +629,6 @@ import {
 import {
   PROGRESS_REMAINING_CAPABILITY,
   CONTENT_HASH_DOMAIN,
-  DateTimeWriteSchema,
   SavedDateTimeSchema,
   canonicalZone,
   formatRecordZone,
@@ -34246,7 +34250,10 @@ async function pinnedLogicBlockDefinition(
   // just above), so one parse serves every request of that version.
   const known = pinnedDefinitions.get(digest as string);
   if (known) return known;
-  const parsed = JSON.parse(Buffer.from(bytes).toString('utf8')) as {
+  // PARTS-1: a must that was put away is no must.
+  const parsed = designInUse(
+    JSON.parse(Buffer.from(bytes).toString('utf8')),
+  ) as {
     logicBlocks?: LogicBlockDefinition[];
     fields?: LogicBlockFieldShape[];
     relations?: { relationId?: unknown; label?: unknown }[];
@@ -35066,68 +35073,15 @@ function validateFieldValue(
     }
     return;
   }
-  let valid = false;
-  switch (field.fieldKind) {
-    case 'addressFieldType':
-      valid = AddressWriteSchema.safeParse(value).success;
-      break;
-    case 'booleanFieldType':
-      valid = typeof value === 'boolean';
-      break;
-    case 'textFieldType':
-      valid =
-        typeof value === 'string' &&
-        (field.bounds.maximumLength === null ||
-          [...value].length <= field.bounds.maximumLength);
-      // A declared allowed-values list is exact and case-sensitive.
-      if (
-        valid &&
-        field.allowedTexts &&
-        !field.allowedTexts.includes(value as string)
-      )
-        throw failure(
-          'MODULE_FIELD_VALUE_NOT_ALLOWED',
-          `Choose ${allowedText(field.allowedTexts)}.`,
-          field.fieldId,
-        );
-      break;
-    case 'enumFieldType':
-      valid = typeof value === 'string' && field.enumOptionIds.includes(value);
-      break;
-    case 'integerFieldType':
-      valid =
-        typeof value === 'string' && /^(?:0|-[1-9]\d*|[1-9]\d*)$/u.test(value);
-      break;
-    case 'exactDecimalFieldType':
-    case 'moneyFieldType':
-    case 'quantityFieldType':
-      valid =
-        typeof value === 'string' &&
-        decimalFits(value, field.bounds.precision, field.bounds.scale);
-      break;
-    case 'dateFieldType':
-      valid = typeof value === 'string' && isValidIsoDate(value);
-      break;
-    case 'timeFieldType':
-      valid =
-        typeof value === 'string' &&
-        isValidIsoTime(value, field.temporal.precision);
-      break;
-    case 'dateTimeFieldType':
-      // A logical ADR-0087 value is checked against its declaration inside
-      // the write; a plain instant field refuses an object there.
-      valid =
-        (typeof value === 'string' &&
-          isValidIsoDateTime(
-            value,
-            field.temporal.precision,
-            field.temporal.timezoneSemantics,
-          )) ||
-        (field.temporal.timezoneSemantics === 'utcInstant' &&
-          DateTimeWriteSchema.safeParse(value).success);
-      break;
-  }
-  if (!valid) {
+  const problem = fieldValueProblem(field, value);
+  // A declared allowed-values list is exact and case-sensitive.
+  if (problem === 'notAllowed')
+    throw failure(
+      'MODULE_FIELD_VALUE_NOT_ALLOWED',
+      `Choose ${allowedText(field.allowedTexts!)}.`,
+      field.fieldId,
+    );
+  if (problem) {
     throw failure(
       field.fieldKind === 'enumFieldType'
         ? 'MODULE_ENUM_VALUE_INVALID'
@@ -35143,92 +35097,6 @@ function allowedText(values: readonly string[]): string {
   return values.length === 1
     ? values[0]!
     : `${values.slice(0, -1).join(', ')} or ${values.at(-1)!}`;
-}
-
-function decimalFits(
-  value: string,
-  precision: number | null,
-  scale: number | null,
-): boolean {
-  if (
-    precision === null ||
-    scale === null ||
-    !/^-?(?:0|[1-9]\d*)(?:\.\d*[1-9])?$/u.test(value) ||
-    value === '-0'
-  ) {
-    return false;
-  }
-  const unsigned = value.startsWith('-') ? value.slice(1) : value;
-  const [integer, fraction = ''] = unsigned.split('.');
-  const integerDigits = integer === '0' ? 0 : integer!.length;
-  return (
-    fraction.length <= scale &&
-    integerDigits <= precision - scale &&
-    Math.max(1, integerDigits + fraction.length) <= precision
-  );
-}
-
-function isValidIsoDate(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1) return false;
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return day <= days[month - 1]!;
-}
-
-function isValidIsoTime(
-  value: string,
-  precision: 'millisecond' | 'second' | null,
-): boolean {
-  if (precision === null) return false;
-  const match = new RegExp(
-    `^(\\d{2}):(\\d{2}):(\\d{2})${precision === 'millisecond' ? '\\.\\d{3}' : ''}$`,
-    'u',
-  ).exec(value);
-  return (
-    match !== null &&
-    Number(match[1]) < 24 &&
-    Number(match[2]) < 60 &&
-    Number(match[3]) < 60
-  );
-}
-
-function isValidIsoDateTime(
-  value: string,
-  precision: 'millisecond' | 'second' | null,
-  timezoneSemantics:
-    'calendarDate' | 'localWallTime' | 'offsetDateTime' | 'utcInstant' | null,
-): boolean {
-  if (
-    precision === null ||
-    (timezoneSemantics !== 'utcInstant' &&
-      timezoneSemantics !== 'offsetDateTime')
-  ) {
-    return false;
-  }
-  const fraction = precision === 'millisecond' ? '(\\.\\d{3})' : '';
-  const zone =
-    timezoneSemantics === 'utcInstant' ? '(Z)' : '([+-](\\d{2}):(\\d{2}))';
-  const match = new RegExp(
-    `^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2}:\\d{2})${fraction}${zone}$`,
-    'u',
-  ).exec(value);
-  if (!match || !isValidIsoDate(match[1]!)) return false;
-  const time = `${match[2]}${precision === 'millisecond' ? match[3] : ''}`;
-  if (!isValidIsoTime(time, precision)) return false;
-  if (timezoneSemantics === 'utcInstant') return true;
-  const zoneValue = match.at(-3);
-  const offsetHour = Number(match.at(-2));
-  const offsetMinute = Number(match.at(-1));
-  if (zoneValue === '-00:00') return false;
-  return (
-    offsetMinute < 60 &&
-    (offsetHour < 14 || (offsetHour === 14 && offsetMinute === 0))
-  );
 }
 
 export function assertModuleSemanticStorageContract(

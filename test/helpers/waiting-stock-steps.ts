@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { entity, JOB, ns } from './part-for-record-designs.js';
 import type { PartForRecordWorld } from './part-for-record-world.js';
@@ -57,11 +58,17 @@ export function waitingSteps(w: PartForRecordWorld) {
         },
         { session: id },
       );
-    const press = async (action: string, revision: number) =>
+    const press = async (
+      action: string,
+      revision: number,
+      /** In the books: what the page of the count showed and carries along. */
+      read: Readonly<Record<string, ImmutableJsonValue>> = {},
+    ) =>
       w.succeeded(
         await w.world.invoke(`stock_count_${action}`, {
           recordId: id,
           expectedRevision: revision,
+          ...read,
         }),
       ).revision;
     const revision = await press('review', await press('start', 1));
@@ -79,7 +86,8 @@ export function waitingSteps(w: PartForRecordWorld) {
             },
           ),
         ),
-      post: () => press('post', revision),
+      post: (read?: Readonly<Record<string, ImmutableJsonValue>>) =>
+        press('post', revision, read),
     };
   };
   return {

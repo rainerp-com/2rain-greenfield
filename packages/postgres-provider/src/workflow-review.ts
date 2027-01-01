@@ -4,6 +4,10 @@ import type {
   WorkflowDefinition,
   WorkflowTakenOff,
 } from '../../canonical-model/src/schemas.js';
+import {
+  standingWishWords,
+  WISH_ALLOWS_NOTHING,
+} from '../../canonical-model/src/standing-wish.js';
 import type { PaperFill } from '../../canonical-model/src/paper-fill.js';
 import type { verifyWorkflowBundle } from './workflow-bundle.js';
 import type { WorkflowCall } from './workflow-sdk.js';
@@ -112,6 +116,10 @@ export function renderWorkflowReview(
       (act) =>
         `Nobody here may do ${label(act)} today, so nobody could say yes to it. Give somebody that right first.`,
     ),
+    ...(workflow.wishes ?? []).flatMap((wish) => [
+      `Its author would like it to do ${label(wish.act)} by itself. ${standingWishWords(wish, (id) => labels.get(id))}`,
+      WISH_ALLOWS_NOTHING,
+    ]),
     ...paperLines(workflow.grants.papers ?? [], label, doubtsShown, handedIn),
     ...roleLines(workflow, label),
     'Calls in the script',
@@ -155,7 +163,7 @@ function roleLines(
       : []),
   ];
   return [
-    `A record starts this workflow, not a person, so it needs a role of its own: one made for programs that lets it ${needs.join(', and ')}. Once it is live an owner gives it that role on the list of clocks, with “Give it a role”. Until then it stands still at the first step that needs one.`,
+    `A record starts this workflow, not a person, so it needs a role of its own: one made for programs that lets it ${needs.join(', and ')}. Once it is live an owner gives it that role on the list of clocks, with “Give it a role”. Until then it stands still at the first step that needs one. A workflow that is live now keeps the role it has, also in this version; a role that one taken off the design left behind counts for nothing.`,
     'It never may more than whoever approves this version, or any later change of the design, may do themselves.',
   ];
 }

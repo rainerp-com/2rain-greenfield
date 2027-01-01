@@ -119,7 +119,7 @@
       "name": "sched-3a-no-minted-yes",
       "claim": "The process never signs a confirmation for work with nobody present.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "    if (kind === 'scheduledRun' || kind === 'program')\n      throw new SemanticOperationConfirmationRequiredError(operationId);\n",
+      "original": "    if (\n      kind === 'program' ||\n      (kind === 'scheduledRun' && !standing?.operations?.includes(operationId))\n    )\n      throw new SemanticOperationConfirmationRequiredError(operationId);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/standing-authority-run.test.ts"]

@@ -211,10 +211,9 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
               /not charged Tax B: “Paper <4471>” Keep the ordinary tax code/u,
               'the draft does not say that its customer has a proof',
             );
-            await page.getByLabel('More record actions').click();
+            // Issue is the offered next step on this draft.
             await page
-              .getByRole('button', { name: /^Issue\b/u })
-              .first()
+              .getByRole('button', { name: /^Next action: Issue\b/u })
               .click();
             await page.waitForLoadState('load');
             assert.match(

@@ -125,6 +125,7 @@ export function documentTaxSchemas(canonicalId: z.ZodType<string>) {
 export const taxFieldOf = <T>(
   tax: { readonly lineTaxCodeFieldId?: T } | undefined,
 ): T | undefined => tax?.lineTaxCodeFieldId;
+export const TAXED_BY = 'taxCode';
 export const taxedBy = <T>(
-  line: { readonly taxCode?: T } | undefined,
-): T | undefined => line?.taxCode;
+  line: { readonly [TAXED_BY]?: T } | undefined,
+): T | undefined => line?.[TAXED_BY];

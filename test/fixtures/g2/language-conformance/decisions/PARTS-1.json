@@ -1,0 +1,12 @@
+{
+  "packet": "PARTS-1",
+  "rationale": {
+    "unobserved": "What a company put away with a part of an engine (partsAway: the part, its boxes with what is written for them, and its answers) is absent in every design until a part with boxes is registered, and none is in slice 1. test/unit/parts-away.test.ts takes a box, a link, an answer and a must of a made-up record type away and back through the compiler; test/unit/parts-away-places.test.ts asks every place that may name one, what may be written for each kind of box, right and wrong, and what is refused; test/postgres/parts-away.test.ts releases such a design, reads it as two people and takes the box back."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.partsAway.$presence",
+    "authoredLanguage:$.partsAway[].boxes[].fill.$presence",
+    "authoredLanguage:$.partsAway[].boxes[].fill.kind",
+    "authoredLanguage:$.partsAway[].boxes[].fill.value"
+  ]
+}

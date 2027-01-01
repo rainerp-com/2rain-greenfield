@@ -89,7 +89,7 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   addPresentationRevision: {
     [SHOWN]:
-      'status toneRules ruleId target sectionId buttonId tableId metricId tone reason sizing width overflow bar span height size order hidden density viewDensity viewId labels buttons purpose icon place at menuId as opens onForm menus states effect kind:formSection kind:button kind:listCell kind:listRow kind:lineRow kind:lineCell kind:boardCard kind:metricCard kind:listColumn kind:formField kind:card kind:lineColumn kind:lineTable',
+      'status toneRules ruleId target sectionId buttonId tableId metricId tone reason sizing width overflow bar span height size order hidden density viewDensity viewId labels buttons purpose icon place at menuId as opens onForm goesTo nextSteps stateId menus states effect kind:formSection kind:button kind:listCell kind:listRow kind:lineRow kind:lineCell kind:boardCard kind:metricCard kind:listColumn kind:formField kind:card kind:lineColumn kind:lineTable',
   },
   addBoardViewRevision: {
     [SHOWN]: `${view} grouping machineId state stages stateId kind:lifecycleState`,

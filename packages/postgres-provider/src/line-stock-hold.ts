@@ -43,7 +43,7 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import type { LineHoldsBefore } from '../../runtime/src/semantic-operation-gateway.js';
 import { partWrites, setWithoutParts } from './set-parts.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import { followedMode } from './inventory-write-invariants.js';
 import {
   lineStockBindings,
   lineStockWaitingAt,
@@ -366,7 +366,7 @@ export async function readLinesOf(
       throw new Error(`line-stock hold storage is missing ${fieldId}`);
     return quote(found.physicalName);
   };
-  const tracking = itemTrackingMode(target);
+  const tracking = followedMode(target);
   const lineLocation =
     binding.host.location.on === 'line'
       ? `l.${storage.relation(line, binding.host.location.relation)}::text`
@@ -2624,6 +2624,7 @@ export async function planLineStockSentBack(
         hostId,
         label,
         slipName: '',
+        hostEntityId: binding.host.entity,
         ended: 'Went back to the supplier',
         rows,
       });

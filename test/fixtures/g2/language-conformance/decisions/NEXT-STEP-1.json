@@ -1,0 +1,12 @@
+{
+  "packet": "NEXT-STEP-1",
+  "rationale": {
+    "unobserved": "NEXT-STEP-1 lets a design list the next buttons by stage and open the one record a press made. The shipped corpus has no examples of these optional choices. test/unit/next-step.test.ts checks omitted choices, revisions, invalid stages and buttons, and which acts can open a record. test/postgres/next-step-clicks.test.ts follows the button to its paper in a browser and removes the choice again. test/postgres/staff-next-step.test.ts checks the signed-in form."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].presentation.buttons[].goesTo",
+    "authoredLanguage:$.surfaces[].presentation.buttons[].goesTo.$presence",
+    "authoredLanguage:$.surfaces[].presentation.nextSteps.$presence",
+    "authoredLanguage:$.surfaces[].presentation.nextSteps[].schemaVersion"
+  ]
+}
