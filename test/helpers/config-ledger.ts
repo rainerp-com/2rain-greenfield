@@ -45,6 +45,8 @@ export const rule = (
   more: Row = {},
 ): Row => ({
   ...{ kind: 'addPostingRule', schemaVersion: 'v6', entity: entity(owner) },
+  // What the platform saves when a new rule is drafted now.
+  switchedOn: true,
   postStep: step(`${owner}_${post}`),
   ...(reverse ? { reverseStep: step(`${owner}_${reverse}`) } : {}),
   dateField: field(`${owner}_day`),

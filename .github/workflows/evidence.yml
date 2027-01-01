@@ -13,8 +13,8 @@ name: Evidence on demand
 # for a run and cite it: docs/execution/evidence-on-demand.md.
 #
 # CI-7: a lane that opens no pull request dispatches the controls by hand
-# (`gh workflow run evidence.yml -f ref=<branch or full commit sha> -f controls="a b"`). A
-# dispatch defaults to run-controls, on the commit the `ref` input names, and
+# (`gh workflow run evidence.yml --ref <branch> -f ref=<full commit sha> -f controls="a b"`). A
+# dispatch verifies its ref input before checkout. In controls mode
 # every dispatch keeps its own concurrency group so lanes never cancel each
 # other.
 #
@@ -48,7 +48,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch, tag or full 40-character commit SHA to test
+        description: Expected full commit SHA or name of the branch or tag selected for this run
         type: string
         required: true
       controls:
@@ -121,14 +121,26 @@ jobs:
       count: ${{ steps.select.outputs.count }}
       head_sha: ${{ steps.resolve.outputs.head_sha }}
     steps:
+      - name: Verify the selected commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$REQUESTED_REF" == "$GITHUB_SHA" || "$REQUESTED_REF" == "$GITHUB_REF" ]]; then
+            exit 0
+          fi
+          if [[ "$REQUESTED_REF" =~ ^[[:xdigit:]]{40}$ || "$REQUESTED_REF" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Choose the branch or tag being tested with --ref and give its full commit SHA as the ref input."
+            exit 1
+          fi
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || inputs.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      # Resolved once, so every control job and every cited line names the same
-      # commit even when `ref` was a branch that moves.
+      # Report the actual checkout. All control jobs use the same event commit.
       - name: Resolve the commit under test
         id: resolve
         run: echo "head_sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
@@ -177,7 +189,7 @@ jobs:
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.select-controls.outputs.head_sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up pinned Node.js
@@ -246,7 +258,7 @@ jobs:
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.select-controls.outputs.head_sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up pinned Node.js
@@ -313,7 +325,7 @@ jobs:
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.select-controls.outputs.head_sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up pinned Node.js
@@ -380,7 +392,7 @@ jobs:
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.select-controls.outputs.head_sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up pinned Node.js
@@ -436,7 +448,7 @@ jobs:
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.select-controls.outputs.head_sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -522,10 +534,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Verify the selected commit
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$REQUESTED_REF" == "$GITHUB_SHA" || "$REQUESTED_REF" == "$GITHUB_REF" ]]; then
+            exit 0
+          fi
+          if [[ "$REQUESTED_REF" =~ ^[[:xdigit:]]{40}$ || "$REQUESTED_REF" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Choose the branch or tag being tested with --ref and give its full commit SHA as the ref input."
+            exit 1
+          fi
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       # Resolved once, so the artifact and every printed line name one commit
@@ -590,10 +614,22 @@ jobs:
       files: ${{ steps.validate.outputs.files }}
       head_sha: ${{ steps.validate.outputs.head_sha }}
     steps:
+      - name: Verify the selected commit
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$REQUESTED_REF" == "$GITHUB_SHA" || "$REQUESTED_REF" == "$GITHUB_REF" ]]; then
+            exit 0
+          fi
+          if [[ "$REQUESTED_REF" =~ ^[[:xdigit:]]{40}$ || "$REQUESTED_REF" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Choose the branch or tag being tested with --ref and give its full commit SHA as the ref input."
+            exit 1
+          fi
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       # The input reaches the script through the environment only. Every path
       # must be a test TypeScript file or a browser spec that exists at the ref.
@@ -637,7 +673,7 @@ jobs:
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.select-files.outputs.head_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up pinned Node.js
@@ -670,7 +706,7 @@ jobs:
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.select-files.outputs.head_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up pinned Node.js
@@ -750,10 +786,22 @@ jobs:
     outputs:
       head_sha: ${{ steps.resolve.outputs.head_sha }}
     steps:
+      - name: Verify the selected commit
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$REQUESTED_REF" == "$GITHUB_SHA" || "$REQUESTED_REF" == "$GITHUB_REF" ]]; then
+            exit 0
+          fi
+          if [[ "$REQUESTED_REF" =~ ^[[:xdigit:]]{40}$ || "$REQUESTED_REF" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Choose the branch or tag being tested with --ref and give its full commit SHA as the ref input."
+            exit 1
+          fi
       - name: Check out the commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Resolve the ref once for every suite
         id: resolve
@@ -794,7 +842,7 @@ jobs:
       - name: Check out the pinned commit and its history
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.select-join.outputs.head_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up pinned Node.js

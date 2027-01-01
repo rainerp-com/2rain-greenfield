@@ -214,5 +214,6 @@ export const SIGNED_CODES = all(
    standing.otherRecord standing.otherField standingYes.notCounted
    standingYes.otherFigure standingYes.otherWords standingYes.notMeasured
    standingYes.noFigure standingYes.otherCurrency standingYes.noField
-   standingYes.belowZero`,
+   standingYes.belowZero standingYes.otherUnit standingYes.otherDay
+   standingYes.otherCompany`,
 );

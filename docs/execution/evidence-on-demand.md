@@ -30,21 +30,22 @@ gh pr edit <n> --add-label regen-snapshot
 
 ## Asking for a run without a pull request (CI-7)
 
-A lane that opens no pull request dispatches the controls by hand. The `ref`
-input is a branch, tag or full 40-character commit SHA (a short SHA is refused), and the run resolves it to one SHA that every
-control job checks out and every cited line names. The `controls` input is a
+For a manual run, select the branch or tag under test with `--ref`.
+Every job checks out the commit GitHub selected for this run. Use its full
+40-character SHA for `-f ref=` so a branch that moved fails before checkout.
+The exact selected branch or tag name, short or fully qualified, also works.
+A pull request always runs at its own head. The `controls` input is a
 space-separated list of entry names; empty runs the entries the ref adds or
 changes against `origin/main`.
 
 ```bash
-gh workflow run evidence.yml --ref <branch carrying the workflow> -f ref=<branch or sha> -f controls="name1 name2"
+gh workflow run evidence.yml --ref <your-branch> -f ref=<full-sha> -f controls="name1 name2"
 gh run list --workflow evidence.yml --limit 3
 ```
 
-A dispatch without a mode runs only the controls. Each dispatch has its
-own concurrency group, so two lanes never cancel each other. GitHub accepts a
-dispatch only for a workflow file that exists on the ref it runs from, so
-until this workflow is on `main`, run it from the branch that carries it.
+The default mode runs controls. Each dispatch has its own concurrency
+group, so two branches can finish independently. The selected branch or tag
+must contain the workflow.
 
 ## Reading the result
 
@@ -270,7 +271,7 @@ annotates whether each is IDENTICAL to or DIFFERS from the committed file, and
 uploads both as the artifact `schema-snapshots-<full sha>` (kept 7 days).
 
 ```bash
-gh workflow run evidence.yml --ref <branch that carries the workflow> -f mode=snapshots -f ref=<your branch or full sha>
+gh workflow run evidence.yml --ref <your-branch> -f mode=snapshots -f ref=<full-sha>
 gh run list --workflow evidence.yml --limit 3
 gh run download <run-id> -n schema-snapshots-<full sha> -D "$dir"
 cp "$dir/db/schema.snapshot.json" db/
@@ -278,9 +279,7 @@ cp "$dir/test/postgres/fresh-tenant-full-replay-schema.snapshot.json" test/postg
 ```
 
 Commit the files yourself, with the change that needed them. The full run's
-schema step checks them. Until the workflow is on `main`, dispatch it from the branch that
-carries it. The `ref` should already contain the migration or release change, so
-push first.
+schema step checks them. Push the migration or release change to the branch before dispatching.
 
 ## Running named test files
 
@@ -288,15 +287,15 @@ push first.
 20 named Node tests or browser specs, one job each, and uploads each full output as `files-output-<full sha>-<path>`.
 One job beside them builds the program and checks all types at that commit (EARLY-CHECK-BUILDS-1); with several dispatches for
 one commit, give all but the first `-f program=false`.
-GitHub takes the workflow from `--ref`: from a branch older than this there is no such job, and nothing says so. Use `--ref main`.
+Use a branch that contains the build job. Check the run for both the named files and the build.
 With `-f day=2027-01-02T12:00Z` the runner's clock, and the database with it, stands at that moment when each file starts (NEW-YEAR-1).
 
 ## Checking a join before a pull request
 
-Push the commit to test, then dispatch from a branch that carries `mode=join`.
+Push the commit to a branch with the join check and dispatch from that branch.
 
 ```bash
-gh workflow run evidence.yml --ref <branch carrying the workflow> -f mode=join -f ref=<full sha>
+gh workflow run evidence.yml --ref <your-branch> -f mode=join -f ref=<full-sha>
 ```
 
 The 21 parallel jobs share one resolved commit. Check the SHA in their names.

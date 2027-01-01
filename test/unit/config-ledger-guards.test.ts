@@ -58,6 +58,11 @@ const acts = new Map(
   Object.keys(LOOKS).map((id) => [id, saidOf(plain, () => [id])] as const),
 );
 const RULES = ledgerDesign(guarded(), wages(), splits(), costs());
+// Keep a later switch among the rules that can post. The other rules
+// were switched on when made and do not need a later start date.
+(RULES.postingRules as Row[]).find((rule) =>
+  String(rule.sourceTypeId).endsWith('.custom_lamp_costs'),
+)!.switchedOn = 'later';
 const ofRules = (ends: RegExp) =>
   saidOf(RULES, (all) =>
     [...all.keys()].filter((id) => /custom_lamp/u.test(id) && ends.test(id)),
@@ -186,6 +191,7 @@ test('red: a statement that is taken out again, and an account nobody asked abou
     [TABLES.ledger_lines, 'fixedAsset.sourceCapitalized'],
     [TABLES.ledger_entries, 'ledger.beforeBooksStart'],
     [TABLES.bank_deposits, 'ledger.accountInactive'],
+    [TABLES.bank_deposits, 'bank.entryUnknown'],
     [TABLES.fixed_assets, 'fixedAsset.accountRefused'],
   ] as const)
     assert.match(without(act, code), new RegExp(code, 'u'), act);

@@ -127,6 +127,8 @@ export function reachedFrom(
 /** What stands as a trigger on a table that these acts write, beside `GUARDS`. */
 export const STOCK_GUARDS: Words = {
   ...SIGNED_GUARDS,
+  standing_grant_of_an_ask:
+    'only where the stock grant names a standing ask by a robot (0512, NEW.standing_ask IS NOT NULL)',
   ...all(
     'refuses a person: each of its codes is stated, not known, or explained below',
     `stock_cost_movement_guard stock_cost_outcome_guard stock_return_within_issue
@@ -304,6 +306,9 @@ const AT_HOME = all(
 /** By a sentence of the act that says it in words of its own. */
 const TOLD: Words = {
   'calendar.undeclared': 'by the business calendar of the company',
+  // companyAccountHorizon raises calendar.undeclared under this code
+  // when business_calendar_read returns no single row for this company.
+  SEMANTIC_OPERATION_INPUT_INVALID: 'by the business calendar of the company',
   INVENTORY_TENANT_CALENDAR_UNDECLARED:
     'by the business calendar of the company',
   'ledger.beforeBooksStart': 'may not be before their first',
@@ -333,7 +338,11 @@ export interface StockLook {
   /** Codes that are “not known”, by the key or the subject that says so. */
   readonly unknown: Words;
 }
-const DIMENSIONS = { 'ledger.dimensionUnavailable': 'ledgerDimensions' };
+// The open question for stock is the mark on goods. A mark on an
+// invoice line is checked separately by config-blocks-marks.
+const DIMENSIONS = {
+  'ledger.dimensionUnavailable': 'ledgerDimensions.goodsLinks',
+};
 const LISTS = {
   'readyBefore.noPress': 'readyBefore',
   'readyBefore.noSuchCheck': 'readyBefore',
@@ -667,6 +676,10 @@ export const SAYS: Readonly<
         ...['is one piece. Enter 1 to put it back', 'took …, not ….'],
       ),
       'Nothing on this record is left to take': 'has to be left to take',
+      // draftTake gives a person who may see the lines the quantities,
+      // and everyone else the same refusal without them.
+      'was used already and was not on the list of stock':
+        'was used already without being on the list of stock',
       'were used already and were not on the list of stock':
         'was used already without being on the list of stock',
       'needs a location to take': 'because the goods are taken from there',
