@@ -76,6 +76,15 @@ of its own, so tests that read any row of a table met the trial's rows, or misse
 what the check used to leave behind. They now name the company's own place. Since
 0521 a bill from before the books can be made void, so the cases of a bill that
 cannot be are set up as a type without a rule. The list of 5,000 older papers
-passed its time once and passed when repeated. Nothing in the product changed.
+passed its time once and passed when repeated.
 Runs 53204708216 and 53210085319 show most of the cured files green; the last three
 passed on a cloud computer and are in the next whole run.
+
+The second whole run, 53213495672 at cf30f61ba4, was red twice. One test looked
+for 777 and found it inside a random ID. The other was a fault of the product,
+on main too: changing where a machine is kept sometimes ran out of time. The
+database compiled the questions of a press before it asked them. That took up
+to 8.2 seconds, and the answer itself took 0.04. Whether it compiled hung on an
+estimate. Every page and every press now ask without compiling
+(`setTrustedIdentity`). `read-snapshot.test.ts` and the control
+`request-never-compiles` hold it. Reports already did so.
