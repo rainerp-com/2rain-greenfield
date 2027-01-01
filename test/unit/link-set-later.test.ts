@@ -308,6 +308,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'packages/postgres-provider/src/row-make.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
     'packages/postgres-provider/src/settle-rows.ts',
+    // STANDING-YES-1: the review that a person would read, read by the program first:
+    // a warning in it stops the program, and its proof is for that one use.
+    'packages/postgres-provider/src/standing-yes.ts',
     'packages/postgres-provider/src/tick-run.ts',
     // STANDING-YES-1: an act that a workflow or an app prepared. It is shown by a
     // run that is undone, and done inside the person's own yes, for the digest
@@ -365,6 +368,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // again behind the locks and compared before anything is written.
     'packages/postgres-provider/src/row-make.ts',
     'packages/postgres-provider/src/settle-rows.ts',
+    // STANDING-YES-1: no person's yes: the proof of one use of a yes that an owner
+    // signed beforehand, for the very act, record and input that the database took
+    // under it; it is for no page, and the posting names that use at the commit.
+    'packages/postgres-provider/src/standing-yes.ts',
     // BANK-LINES-1: the one yes to a statement that comes in or is taken back, to
     // an account that has statements, and to a reconciliation started on its
     // lines; it posts nothing. What comes in is bound to the plan that was read,

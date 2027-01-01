@@ -1,6 +1,6 @@
 # STANDING-YES-1: a company's code acts by itself, where the owner said yes beforehand, up to a limit
 
-Status: CODE FINAL for slice 3, which lands with BATCH-308 as migration 0512 (slices 4 and 5 are not in it). Accepted at 65db8cc0a8 with 3a6eeb1485, and its join with BATCH-307 at 6ac6c965e0 (`read-STANDING-YES-1-SLICE-3-JOIN`). Green on that base here: `standing-yes-stock`, `-stock-back`, `-bills`, the type check of the database tests and the build; the rest stands in `BATCH-308.md`. `step-buttons` was ended by hand after 14 minutes on an overloaded machine, not known why: look at it in the whole run.
+Status: CODE FINAL for slice 3, alone, for BATCH-308: on BATCH-307 at 955b5576ec, migration 0512. The join was read, ACCEPT, no musts (review `claude/review-STANDING-YES-1-slice-3-join`). **Green here:** both type checks, the build and the naming check; `standing-yes-stock`, `-stock-back`, `-bills`. Still running when this was written: 18 database files on GitHub, the units that name its files, the architecture tests. `step-buttons` takes long on this machine also without this slice; its unit part is green on GitHub for 307 (23 minutes).
 CI tier: pull request
 Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: money, stock, rights, once only, company separation. **RULE ZERO. Which blocks make this, and can a company build the same without us?** The list where workflows and apps ask, its two buttons, and one source more; a company places them itself.
 
