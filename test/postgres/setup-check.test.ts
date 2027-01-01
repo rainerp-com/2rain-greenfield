@@ -1,4 +1,4 @@
-// postgres-suite: postgres-660 (estimate 75 s)
+// postgres-suite: postgres-774 (estimate 75 s)
 /**
  * SETUP-CHECK-1: the check of a set-up against the application, not against
  * itself. On made-up types: everything it calls possible is done at the

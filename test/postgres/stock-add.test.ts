@@ -1,4 +1,4 @@
-// postgres-suite: postgres-650 (estimate 80 s)
+// postgres-suite: postgres-770 (estimate 80 s)
 /**
  * STOCK-ADD-1: "Add" and "Take off" with a number and nothing else, on
  * PostgreSQL through the released operations. A made-up seed library: what has
