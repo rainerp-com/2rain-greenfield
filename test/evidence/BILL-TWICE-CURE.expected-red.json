@@ -118,6 +118,21 @@
           "file": "test/postgres/bill-twice-older.test.ts",
           "name": "the right bill goes on, is told of the older one first, and the history keeps it",
           "expected": "BILL-TWICE-CURE older: nobody was told of the older bill"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "the other half, where the older bill says pcs",
+          "expected": "BILL-TWICE-CURE older: nobody was told of the older bill in pcs"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "an older bill that was in nobody’s way when this one was read is read first",
+          "expected": "BILL-TWICE-CURE older: nobody was told of the older bill it meets now"
+        },
+        {
+          "file": "test/postgres/bill-twice-older.test.ts",
+          "name": "who holds no right to make bills void is told and goes on",
+          "expected": "BILL-TWICE-CURE older: who may not make it void was not told"
         }
       ]
     }

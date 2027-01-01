@@ -249,6 +249,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
           assert.match(
             (await issue(half)).summary,
             / for 5 pcs\. That bill was/u,
+            'BILL-TWICE-CURE older: nobody was told of the older bill in pcs',
           );
           await refusedWith(
             issue(await w.draftBill(lots.pieces, [of('6')])),
@@ -293,6 +294,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
           assert.match(
             (await issue(six)).summary,
             / for 4 EA\. That bill was/u,
+            'BILL-TWICE-CURE older: nobody was told of the older bill it meets now',
           );
         },
       );
@@ -351,6 +353,7 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
           assert.match(
             (await issue(right)).summary,
             /you cannot make it void/u,
+            'BILL-TWICE-CURE older: who may not make it void was not told',
           );
           assert.equal((await history(right)).length, 1);
         },
