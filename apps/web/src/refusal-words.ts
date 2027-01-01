@@ -2252,6 +2252,12 @@ export function refusalWords(error: unknown): RefusalWords | null {
     // take. The sentence holds labels and limits of the design, never a value.
     if (carried === 'MODULE_LOGIC_VALUE_INVALID' && at.message)
       return { code: carried, sentence: at.message, certain: true };
+    // PARTS-1: it names a box and its part, wherever the act met it.
+    if (
+      carried === 'MODULE_FIELD_VALUE_NOT_ALLOWED' &&
+      (at as { readonly details?: { readonly part?: string } }).details?.part
+    )
+      return { code: carried, sentence: at.message, certain: true };
     const codes = [
       CODE.exec(at.message)?.[1],
       typeof carried === 'string' ? carried : undefined,

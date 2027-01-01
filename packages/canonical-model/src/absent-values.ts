@@ -75,6 +75,17 @@ export function judgeAbsent(
     : refused;
 }
 
+/** What a page of before posts for such a box: a yes or a no is no text. */
+export const absentTyped = (
+  one: AbsentInput,
+  text: string,
+): string | boolean => {
+  const fill = 'fill' in one ? one.fill?.value : undefined;
+  return typeof fill === 'boolean' && /^(?:true|false)$/u.test(text)
+    ? text === 'true'
+    : text;
+};
+
 const folded = (text: string) => text.trim().toLocaleLowerCase('en');
 /** What somebody calls by this name that is not there: a box or a link, by its ID
  * or its name; the heading of a column in a file, the key of a given record. */

@@ -1,3 +1,9 @@
+import {
+  absentId,
+  absentTyped,
+  boxAway,
+  judgeAbsent,
+} from '../../../packages/canonical-model/src/absent-values.js';
 import { loadFieldPicks, withFieldPicks } from './field-picks.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
@@ -2788,6 +2794,12 @@ async function editorResponse(
     return null;
   };
   /** The create operation's declared inputs for one of the editor's surfaces. */
+  /** PARTS-1: what is not there any more on the records of this form. */
+  const absentOf = (surfaceId: string) =>
+    (
+      operationFor(view, surfaceFor(surfaces, surfaceId), 'create')
+        .absentInputs ?? []
+    ).filter(boxAway);
   const inputsOf = (
     surfaceId: string,
   ): Map<string, CompiledSurfaceInputField> =>
@@ -4994,6 +5006,35 @@ async function editorResponse(
             buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused><p>${h(
               [...new Set(refusedLabels)].join(', '),
             )}: choose one of the offered values.</p></div>`;
+            statusCode = 422;
+          }
+          // PARTS-1: a page of before still has a box of a part that was put away
+          // since. What was typed there is not passed over: it is said by name.
+          const gone = [
+            [buffer.header, definition.headerFormSurfaceId] as const,
+            ...buffer.lines
+              .filter((line) => !line.removed)
+              .map((line) => [line, definition.lineFormSurfaceId] as const),
+          ].flatMap(([row, formId]) =>
+            absentOf(formId).flatMap((one) => {
+              const typed = submission[inputName(row, absentId(one))];
+              const judged = typed
+                ? judgeAbsent(
+                    one,
+                    absentTyped(one, typed),
+                    row.record ? 'edit' : 'new',
+                  )
+                : 'asSent';
+              return typeof judged === 'object' && 'refused' in judged
+                ? [judged.refused]
+                : [];
+            }),
+          );
+          if (gone.length) {
+            refused = true;
+            buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused><p>${h(
+              [...new Set(gone)].join(' '),
+            )} Nothing was saved. Load this page again.</p></div>`;
             statusCode = 422;
           }
           // A reference changed by the form itself -- not by select or create

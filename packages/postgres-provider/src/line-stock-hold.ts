@@ -154,10 +154,17 @@ export function holdWriteColumns(
   catalog: unknown,
 ): HoldWriteColumns | null {
   const cols = holdColumns(target);
+  // Asked only where a hold is made: most of who comes here makes none.
   return (
     cols && {
       ...cols,
-      absent: absentColumns(target, catalog, cols.binding.reservation.entityId),
+      get absent() {
+        return absentColumns(
+          target,
+          catalog,
+          cols.binding.reservation.entityId,
+        );
+      },
     }
   );
 }

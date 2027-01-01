@@ -5830,10 +5830,12 @@ function parseQueryDefinition(
   if (value.queryType === 'search' && !hasInfrastructure) {
     throw invalid('search requires the v1 infrastructure contract');
   }
+  // PARTS-1: one that found a record by a box that was put away is retired and
+  // has no key left; nobody can ask it, and the release that says so is sound.
   if (
     value.queryType === 'resolve' &&
     (!Array.isArray(value.resolveMatchKeys) ||
-      value.resolveMatchKeys.length === 0)
+      (value.resolveMatchKeys.length === 0 && value.lifecycle !== 'retired'))
   ) {
     throw invalid('resolve requires explicit match authority');
   }

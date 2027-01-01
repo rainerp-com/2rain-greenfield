@@ -1,3 +1,8 @@
+import {
+  absentId,
+  absentTyped,
+  boxAway,
+} from '../../../packages/canonical-model/src/absent-values.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
 import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
@@ -17153,6 +17158,15 @@ function fieldInput(
       continue;
     }
     entries.push([fieldId, mutation.kind === 'clear' ? null : mutation.value]);
+  }
+  // PARTS-1: a box of a part that was put away while the page was open is never
+  // passed over in silence: the one wall says by name that it is not there.
+  for (const one of (operation.absentInputs ?? []).filter(boxAway)) {
+    const id = absentId(one);
+    const typed = submission[`value:${id}`];
+    if (typed) entries.push([id, absentTyped(one, typed)]);
+    else if (submission[`${FORM_EMPTY_INTENT_PREFIX}${id}`] === 'clear')
+      entries.push([id, null]);
   }
   return Object.freeze(Object.fromEntries(entries));
 }
