@@ -60,3 +60,12 @@ Run 53123975151 replayed both database snapshots at 878562eb36. Both
 matched byte for byte. The subsequent default repair changes no migration.
 The checks of the pieces and their limits are recorded in their own packets.
 The build, type checks, all unit groups and architecture precede the full run.
+
+At the join with 310 the clock and role changes move to 0526 and 0527.
+The form and the setup check read the design in use. An independent read
+covered the setup panel in Customize, the two named readers of the stored
+design, the approval history query and the renewal example. The check with
+a part put away and brought back ran alongside the staff examples. All 84
+passed. Kept the ledger examples that need a database separate from the
+unit tests. The seven document previews retain their rendered pages and
+pin the reviewed form script.
