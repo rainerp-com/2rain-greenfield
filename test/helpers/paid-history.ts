@@ -5,11 +5,15 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { escapeIdentifier } from 'pg';
 
+import { isOpenItemTargetIssue } from '../../packages/canonical-model/src/open-item.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { BILL, JOB, PAYMENT } from './money-asks-design.js';
+import { BILL, HELD, JOB, PAYMENT } from './money-asks-design.js';
+import { MANAGER } from './money-asks-world.js';
 import { LINE_CREDIT, type takesOff } from './paid-amount-credits.js';
-import { relation } from './proof-names.js';
+import { entity, relation } from './proof-names.js';
 
 export async function checkPaidHistory(
   w: Awaited<ReturnType<typeof takesOff>>,
@@ -74,6 +78,62 @@ export async function checkPaidHistory(
     }
   };
   const payment = await table(PAYMENT);
+  // Use the actual state names in the release. An ordinary payment on a
+  // bill and one used to issue a deposit share their source, not a target.
+  const source = await w.runtime.entry.run(MANAGER, async (view) => {
+    const bindings = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).flatMap((operation) =>
+      'openItem' in operation && operation.openItem ? [operation.openItem] : [],
+    );
+    const standard = bindings.flatMap((one) =>
+      one.bindingVersion === 'openItem.apply/v1' &&
+      one.source.entityId === entity(PAYMENT) &&
+      one.target.entityId === entity(BILL)
+        ? [one.source]
+        : [],
+    )[0];
+    const deposit = bindings.flatMap((one) =>
+      isOpenItemTargetIssue(one) &&
+      one.apply.source.entityId === entity(PAYMENT) &&
+      one.apply.target.entityId === entity(HELD)
+        ? [one.apply.source]
+        : [],
+    )[0];
+    assert.ok(standard && deposit);
+    assert.equal(deposit.stateFieldId, standard.stateFieldId);
+    assert.deepEqual(deposit.states, standard.states);
+    return standard;
+  });
+  const fields = await w.pool.query<{ name: string }>(
+    `SELECT DISTINCT c->>'physicalName' AS name
+       FROM platform.active_release_pointers p,
+            jsonb_array_elements(north_star_internal.booking_projection(p.tenant_id,p.environment_id,p.release_id,'storageTargetPayload')->'entities') e,
+            jsonb_array_elements(e->'columns' || COALESCE(e->'derivedStateFields','[]'::jsonb)) c
+      WHERE e->>'entityId'=$1 AND COALESCE(c->>'canonicalFieldId',c->>'fieldId')=$2`,
+    [source.entityId, source.stateFieldId],
+  );
+  assert.equal(fields.rows.length, 1);
+  const state = escapeIdentifier(fields.rows[0]!.name);
+  const asState = async (
+    id: string,
+    prior: string,
+    next: string,
+    read: () => Promise<unknown>,
+  ) =>
+    during(
+      `UPDATE ${payment} SET ${state}=$2 WHERE record_id=$1 AND ${state}=$3`,
+      [id, next, prior],
+      [id, prior, next],
+      read,
+    );
+  const { settled, partiallySettled, draft, void: voided } = source.states;
+  await asState(use.payment, settled, draft, () =>
+    missing('a draft payment still counted'),
+  );
+  await asState(use.payment, settled, voided, () =>
+    missing('a voided payment still counted'),
+  );
   const used = await table('custom_payment_uses');
   const away = (name: string) =>
     `UPDATE ${name} SET legal_entity_id=$2 WHERE record_id=$1`;
@@ -171,4 +231,17 @@ export async function checkPaidHistory(
       ),
   );
   await short();
+  const fresh = await w.priced(JOB, 'Railings', [['Paint', '100']]);
+  await w.edit(JOB, fresh.id, { asked: '50' });
+  const receipt = await w.receive('100');
+  await w.hold(receipt, fresh.id, '50');
+  assert.equal(
+    await why(fresh.id),
+    null,
+    'a deposit lost a payment that was partly used',
+  );
+  await asState(receipt, partiallySettled, voided, () =>
+    missing('a deposit counted a voided payment', fresh.id),
+  );
+  assert.equal(await why(fresh.id), null);
 }

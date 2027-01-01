@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "PAYMENT-SOURCE-STATE-1",
+  "entries": [
+    {
+      "name": "payment-state-child",
+      "claim": "A supplied line uses the relation from its own type.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "r.sourceEntityId === lines.entityId &&\n        r.targetEntityId === header.entityId,",
+      "replacement": "r.targetEntityId === header.entityId,",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a link from another line type hid the supplied credit"
+        }
+      ]
+    },
+    {
+      "name": "payment-state-parent",
+      "claim": "A supplied line uses the relation to its own bill type.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "r.sourceEntityId === lines.entityId &&\n        r.targetEntityId === header.entityId,",
+      "replacement": "r.sourceEntityId === lines.entityId,",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a link to another header type hid the supplied credit"
+        }
+      ]
+    },
+    {
+      "name": "payment-state-two",
+      "claim": "Two matching parent relations cannot decide which paper has the line.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "if (!relation || more)",
+      "replacement": "if (!relation)",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "the supply accepted two identical parent links"
+        }
+      ]
+    },
+    {
+      "name": "payment-state-draft",
+      "claim": "A draft source cannot pay a bill.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "[ids, company, [open, partiallySettled, settled]],",
+      "replacement": "[ids, company, [open, partiallySettled, settled, source.states.draft]],",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a draft payment still counted"
+        }
+      ]
+    },
+    {
+      "name": "payment-state-void",
+      "claim": "A voided source cannot pay a bill.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "[ids, company, [open, partiallySettled, settled]],",
+      "replacement": "[ids, company, [open, partiallySettled, settled, source.states.void]],",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a voided payment still counted"
+        }
+      ]
+    },
+    {
+      "name": "payment-state-paid",
+      "claim": "An application that fully used the payment still counts.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "[ids, company, [open, partiallySettled, settled]],",
+      "replacement": "[ids, company, [open, partiallySettled]],",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a payment without lines lost its namesake bill"
+        }
+      ]
+    },
+    {
+      "name": "payment-state-held",
+      "claim": "A deposit can be funded by a payment that was used only in part.",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "[ids, company, [open, partiallySettled, settled]],",
+      "replacement": "[ids, company, [open, settled]],",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "the payment and the bill keep their own lines",
+          "expected": "a deposit lost a payment that was partly used"
+        }
+      ]
+    }
+  ]
+}

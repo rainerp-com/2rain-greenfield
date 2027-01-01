@@ -279,8 +279,13 @@ export async function readPaid(
         source.entityId,
       );
       const note = entityOf(storage, source.entityId);
+      // A settled payment can no longer be spent, but its applications
+      // still count. Read the three issued states of this source's type.
+      const { open, partiallySettled, settled } = source.states;
+      const state = columnOf(storage, note, source.stateFieldId);
       const active = `FROM ${recordTable(note)} note
           WHERE ${HERE} AND note.legal_entity_id=$2 AND note.archived_at IS NULL
+            AND note.${state}::text = ANY($3::text[])
             AND note.record_id = used.${from}`;
       let ofItsLines = 'false';
       if (source.credits?.invoice.entityId === item.entityId) {
@@ -302,7 +307,7 @@ export async function readPaid(
           WHERE ${HERE} AND archived_at IS NULL AND ${to} = ANY($1::uuid[])
             AND used.legal_entity_id=$2 AND EXISTS (SELECT 1 ${active})
           GROUP BY 1, 2`,
-        [ids, company],
+        [ids, company, [open, partiallySettled, settled]],
       );
       for (const { id, own, sum } of uses) {
         const key = `${own ? 'byLine' : kind} ${id}`;

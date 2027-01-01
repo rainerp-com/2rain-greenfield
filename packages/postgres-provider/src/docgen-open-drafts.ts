@@ -99,10 +99,15 @@ export async function suppliedBills(
     const lines = storage.entities.find(
       (e) => e.entityId === item.lines!.entityId,
     )!;
-    const parent = identifier(
-      storage.relations.find((r) => r.relationId === item.lines!.relationId)!
-        .relationColumn.physicalName,
+    const [relation, more] = storage.relations.filter(
+      (r) =>
+        r.relationId === item.lines!.relationId &&
+        r.sourceEntityId === lines.entityId &&
+        r.targetEntityId === header.entityId,
     );
+    if (!relation || more)
+      throw new Error('A supplied line needs one matching parent link.');
+    const parent = identifier(relation.relationColumn.physicalName);
     const { rows } = await client.query<{
       id: string;
       bill: string;

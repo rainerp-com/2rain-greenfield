@@ -182,6 +182,50 @@ export async function probeCreditReview(client: PoolClient, p: Review) {
     ['200', '4000', '6000'],
     'a line with another parent counted towards the bill',
   );
+  const parent = storage.relations.find(
+    (r) =>
+      r.sourceEntityId === note.lines!.entityId &&
+      r.relationId === note.lines!.relationId,
+  )!;
+  const withParent = async (competing: typeof parent) => {
+    const found = await creditsFromButton(
+      onClient,
+      {
+        ...reads,
+        operations: [reads.operations[1]],
+        storage: { ...storage, relations: [competing, parent] },
+      },
+      notes,
+      [{ creditLineId: local, invoiceLineId: line, count: 1, issued: true }],
+    );
+    return [...found].map((n) => n.entityId);
+  };
+  const wrongColumn = {
+    ...parent,
+    relationColumn: { ...parent.relationColumn, physicalName: 'record_id' },
+  };
+  assert.deepEqual(
+    await withParent({
+      ...wrongColumn,
+      sourceEntityId: 'alt_credit_line',
+    }).catch(() => null),
+    ['credit'],
+    'a link from another line type hid the supplied credit',
+  );
+  assert.deepEqual(
+    await withParent({ ...wrongColumn, targetEntityId: 'alt_credit' }).catch(
+      () => null,
+    ),
+    ['credit'],
+    'a link to another header type hid the supplied credit',
+  );
+  await client.query('SAVEPOINT duplicate_parent');
+  await assert.rejects(
+    withParent(parent),
+    /one matching parent link/u,
+    'the supply accepted two identical parent links',
+  );
+  await client.query('ROLLBACK TO SAVEPOINT duplicate_parent');
   const mine = await creditsFromButton(onClient, reads, notes, [
     { creditLineId: local, invoiceLineId: line, count: 1, issued: true },
   ]);
