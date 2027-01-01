@@ -31532,11 +31532,16 @@ async function isOwnRecord(
 export async function areOwnRecords(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
+  company: string,
+  entityId: string,
   recordIds: readonly string[],
   plans: readonly OwnRecordsPlan[],
 ): Promise<ReadonlySet<string>> {
-  const entity = requiredEntity(storage, plans[0]!.entityId);
-  const values: unknown[] = [recordIds];
+  if (!plans.length || plans.some((one) => one.entityId !== entityId))
+    return new Set();
+  const entity = requiredEntity(storage, entityId);
+  if (!entity.legalEntity) return new Set();
+  const values: unknown[] = [recordIds, company];
   const own: string[] = [];
   appendQueryFilterPredicates(
     entity,
@@ -31550,6 +31555,7 @@ export async function areOwnRecords(
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
         AND ${id} = ANY($1::uuid[])
+        AND ${quoted(entity.legalEntity.column)} = $2::uuid
       GROUP BY 1 HAVING bool_and((${own.join(' AND ')}) IS TRUE)`,
     values,
   );

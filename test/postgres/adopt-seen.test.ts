@@ -8,27 +8,52 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import {
+  olderNames,
+  olderPaperKey,
+  stillSeen,
+} from '../../packages/postgres-provider/src/older-papers.js';
+import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
+import type { Json } from '../helpers/monthly-books-designs.js';
 
 import {
   jumping,
   KEEPER,
   NO_TAX,
   withOlderPapersAct,
+  type OlderPapersActWorld,
 } from '../helpers/older-papers-act.js';
 import {
   ACT,
   BILL,
   INVOICE,
+  NS,
   issueRight,
   PAYMENT,
   saidBy,
 } from '../helpers/older-papers-world.js';
 
+const withFees = (run: (w: OlderPapersActWorld) => Promise<void>) =>
+  withOlderPapersAct('adopt-seen', run, [
+    {
+      kind: 'addRecordType',
+      label: 'Signal keeper',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    ...(openDocument(
+      `${NS}:entity.custom_signal_fees`,
+      'Signal fees',
+      `${NS}:entity.custom_signal_keeper`,
+      'SF',
+    ) as unknown as Json[]),
+  ]);
+
 test(
   'older papers a person may not see are a number and no more',
   { timeout: 600_000 },
   async (t) => {
-    await withOlderPapersAct('adopt-seen', async (w) => {
+    await withFees(async (w) => {
       const party = await w.supplier('Party A');
       const issued = async (
         at: string,
@@ -176,6 +201,76 @@ test(
           const said = JSON.stringify(done);
           assert.match(said, /1 more that you may not see/u);
           assert.ok(!said.includes(await numberOf(paper)), 'it was named');
+        },
+      );
+
+      await t.test(
+        'the same record ID in another company gives no ownership here',
+        async () => {
+          const at = await w.company('EAST');
+          const other = await w.company('WEST');
+          const person = await w.warden('buyer', at);
+          const record = await w.paper(at, INVOICE, party, '70', {
+            links: { [KEEPER]: person },
+          });
+          const invoice = { entity: `${NS}:entity.${INVOICE}`, record };
+          const payment = { entity: `${NS}:entity.${PAYMENT}`, record };
+          const own = w.ownInvoices().own.get(`${NS}:query.${INVOICE}_list`)!;
+          const rights = new Map([[invoice.entity, own]]);
+          await w.as('buyer', async (view) => {
+            const read = (company: string) =>
+              stillSeen(
+                w.runtimePool,
+                view,
+                company,
+                [invoice, payment],
+                rights,
+              );
+            const known = await read(at);
+            assert.ok(known.has(olderPaperKey(at, invoice)));
+            assert.ok(!known.has(olderPaperKey(at, payment)));
+            assert.equal(
+              (await read(other)).size,
+              0,
+              'the ownership read matched the wrong company',
+            );
+          });
+        },
+      );
+
+      await t.test(
+        'an equal party ID on a different type carries no label across',
+        async () => {
+          const company = await w.company('LABELS');
+          const invoice = {
+            entity: `${NS}:entity.${INVOICE}`,
+            record: randomUUID(),
+            party,
+          };
+          const other = {
+            entity: `${NS}:entity.custom_signal_fees`,
+            record: randomUUID(),
+            party,
+          };
+          const many = Array.from({ length: 20 }, () => ({
+            ...invoice,
+            record: randomUUID(),
+            party: randomUUID(),
+          }));
+          const names = await w.as('manager', (view) =>
+            olderNames(
+              w.runtimePool,
+              w.app.runtime.queryGateway,
+              view,
+              company,
+              [invoice, ...many, other],
+            ),
+          );
+          assert.ok(
+            names.get(olderPaperKey(company, invoice))?.includes('Party A') &&
+              !names.get(olderPaperKey(company, other))?.includes('Party A'),
+            'the label of a party crossed record types',
+          );
         },
       );
 

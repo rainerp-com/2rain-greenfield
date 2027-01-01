@@ -7,6 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  known,
+  olderPaperKey,
+} from '../../packages/postgres-provider/src/older-papers.js';
 
 import {
   bindOpenItems,
@@ -63,6 +67,69 @@ import {
   openItemCustomized,
   type Authored,
 } from '../helpers/open-item-fixture.js';
+
+test('older papers with the same ID cannot share visibility or the reason a payment waits', () => {
+  const initial = {
+    revision: 1,
+    start: '2026-01-01',
+    eve: '2025-12-31',
+    problem: null,
+    accounts: [],
+    ties: [],
+    beside: [],
+    whys: [],
+    uses: [],
+  };
+  const invoice = {
+    entity: 'fee',
+    record: 'one',
+    revision: 1,
+    number: 'F-1',
+    party: 'first',
+    day: '2025-12-11',
+    currency: 'CAD',
+    total: '35',
+    left: '30',
+    direction: 'receivable',
+    side: 'debit',
+    waits: true,
+    known: true,
+  } as const;
+  const payment = {
+    ...invoice,
+    entity: 'deposit',
+    number: 'Hidden payment',
+    side: 'credit',
+  } as const;
+  const seen = new Set([olderPaperKey('east', invoice)]);
+  const tell = (paper: typeof invoice | typeof payment, company: string) =>
+    known(company, { ...initial, papers: [paper] }, seen);
+  assert.equal(tell(invoice, 'east').groups.length, 1);
+  assert.equal(
+    tell(invoice, 'west').papers.length,
+    0,
+    'a different company shared the number',
+  );
+  assert.equal(
+    tell(payment, 'east').papers.length,
+    0,
+    'a different kind shared the number',
+  );
+  const no = known(
+    'east',
+    {
+      ...initial,
+      papers: [invoice, payment],
+      whys: [{ record: 'one', why: 'openItemAdopt.taxInside' }],
+      uses: [['one', 'one']],
+    },
+    seen,
+  );
+  assert.ok(no.problem, 'ambiguous stored paper IDs were accepted');
+  assert.deepEqual(no.papers, []);
+  assert.deepEqual(no.groups, []);
+  assert.doesNotMatch(JSON.stringify(no), /Hidden payment|Sales tax/u);
+});
 
 const RELEASE_ID = 'a3000000-0000-4000-8000-000000000001';
 const POINTER_ID = 'a2000000-0000-4000-8000-000000000001';
