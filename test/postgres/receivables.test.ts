@@ -27,6 +27,11 @@ import {
   type SemanticRecordDto,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { readFileSync } from 'node:fs';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { fixed, kitePart, without } from '../helpers/parts-away-world.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 
@@ -70,7 +75,8 @@ async function receivablesKit(fixture: Fixture) {
     return result.readBack!;
   };
   const order = async (
-    lines: readonly { quantity: string; price: string }[],
+    lines: readonly { quantity: string; price: string; discount?: string }[],
+    terms = 'net_30',
   ) => {
     const header = await fixture.create('sales_order', {
       customer_party_id: fixture.customer,
@@ -78,7 +84,7 @@ async function receivablesKit(fixture: Fixture) {
       requested_date: null,
       currency: 'CAD',
       notes: null,
-      payment_terms: `${ns}:option.sales_order_payment_terms_net_30`,
+      payment_terms: `${ns}:option.sales_order_payment_terms_${terms}`,
       // Freight taxed at its frozen 5%; an untaxed other fee.
       freight_amount: '25',
       freight_tax_code_id: fixture.taxCode,
@@ -99,7 +105,7 @@ async function receivablesKit(fixture: Fixture) {
             line_number: String(index + 1),
             ordered_quantity: line.quantity,
             unit_price: line.price,
-            discount_percent: '10',
+            discount_percent: line.discount ?? '10',
             tax_code_id: fixture.taxCode,
             tax_rate_percent: '5',
           },
@@ -651,5 +657,115 @@ test(
       });
       assert.equal(await toInvoice(c.header.recordId), '0');
     });
+  },
+);
+
+/**
+ * PARTS-1, slice 2: the engine that makes the lines of an invoice stores them by
+ * itself, and writes the terms of the order on the invoice. With these boxes away
+ * the filler is taken, and what differs from it is refused by name: nobody would
+ * see that an invoice is due on another day, or is lower than it was agreed.
+ */
+test(
+  'PARTS-1: an invoice from an order holds what the company has, and refuses the rest by name',
+  { timeout: 300_000 },
+  async () => {
+    const design = JSON.parse(
+      readFileSync('apps/web/release/app.authored.json', 'utf8'),
+    ) as Record<string, unknown>;
+    const field = (name: string) => `${ns}:field.customer_invoice_${name}`;
+    const away = without(
+      design,
+      kitePart('Terms', {
+        boxes: () => [
+          {
+            fieldId: field('payment_terms'),
+            fill: fixed(`${ns}:option.customer_invoice_payment_terms_net_30`),
+          },
+        ],
+      }),
+      kitePart('Discounts', {
+        boxes: () => [
+          { fieldId: field('line_discount_percent'), fill: fixed('10') },
+          { fieldId: field('line_unit_id'), fill: fixed('EA') },
+        ],
+      }),
+    );
+    await withOrderEntryFixture(
+      async (fixture) => {
+        const kit = await receivablesKit(fixture);
+        const { pool } = fixture;
+        const many = async () =>
+          Promise.all(
+            ['customer_invoice', 'customer_invoice_line'].map(
+              async (type) =>
+                (
+                  await pool.query<{ n: number }>(
+                    `SELECT count(*)::int AS n FROM north_star_module.${physicalNameFor('table', `${ns}:entity.${type}`)} WHERE archived_at IS NULL`,
+                  )
+                ).rows[0]!.n,
+            ),
+          );
+        const shipped = async (...asked: Parameters<typeof kit.order>) => {
+          const { header, lines } = await kit.order(...asked);
+          const id = lines[0]!.recordId;
+          const { recordId } = await kit.reserve(id, '1');
+          await kit.ship(header.recordId, id, recordId, '1');
+          return header.recordId;
+        };
+        const agreed = { quantity: '1', price: '12.5' };
+        const good = await kit.invoice(await shipped([agreed]));
+        assert.equal(kit.figures(good).subtotal, '11.25');
+        const table = (type: string) =>
+          `north_star_module.${physicalNameFor('table', `${ns}:entity.${type}`)}`;
+        const column = (name: string) => physicalNameFor('column', field(name));
+        const { rows } = await pool.query(
+          `SELECT i.${column('payment_terms')} AS terms, l.${column('line_unit_id')} AS unit, l.${column('line_discount_percent')}::float AS discount
+             FROM ${table('customer_invoice')} i, ${table('customer_invoice_line')} l
+            WHERE i.archived_at IS NULL AND l.archived_at IS NULL`,
+        );
+        assert.deepEqual(rows, [
+          {
+            terms: `${ns}:option.customer_invoice_payment_terms_net_30`,
+            unit: 'EA',
+            discount: 10,
+          },
+        ]);
+
+        for (const [order, name, part] of [
+          [await shipped([agreed], 'net_15'), 'Payment terms', 'Terms'],
+          [
+            await shipped([{ ...agreed, discount: '25' }]),
+            'Discount %',
+            'Discounts',
+          ],
+        ] as const) {
+          const draft = await kit.draftInvoice(order);
+          const before = await many();
+          await assert.rejects(
+            kit.operate('customer_invoice_post', draft),
+            (error: Error) => {
+              assert.equal(
+                error.message,
+                `“${name}” belongs to “${part}”, which this company does not have.`,
+              );
+              return true;
+            },
+          );
+          assert.deepEqual(await many(), before);
+          assert.equal(
+            kit.state(
+              await kit.reread('customer_invoice', draft.recordId),
+              'customer_invoice',
+            ),
+            'draft',
+          );
+        }
+      },
+      'demo',
+      0,
+      0,
+      rentalApplication(away as never, customPermissionBindings(design)),
+    );
   },
 );

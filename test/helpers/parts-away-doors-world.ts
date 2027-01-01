@@ -165,14 +165,17 @@ export const awayFromTheStart = (design: Json, parts = [TIPS, GALES]) =>
 
 /** As the program goes live with a new release, on the same database. */
 export const goLiveOn =
-  (pool: {
-    readonly options: {
-      readonly user?: string | undefined;
-      readonly host?: string | undefined;
-      readonly port?: number | undefined;
-      readonly database?: string | undefined;
-    };
-  }) =>
+  (
+    pool: {
+      readonly options: {
+        readonly user?: string | undefined;
+        readonly host?: string | undefined;
+        readonly port?: number | undefined;
+        readonly database?: string | undefined;
+      };
+    },
+    tenantSlug = 'order-entry',
+  ) =>
   async (release: unknown): Promise<void> => {
     const { user, host, port, database } = pool.options;
     // Twice: the second time it only opens what is stored.
@@ -180,8 +183,11 @@ export const goLiveOn =
       const next = await openComposedApplicationRuntime({
         compiledApplication: release,
         databaseUrl: `postgresql://${user!}@${host!}:${String(port)}/${database!}`,
-        tenantSlug: 'order-entry',
+        tenantSlug,
       });
+      const { customizationUpgrade: why } = next;
       await next.close();
+      // A start that cannot go on serves what was there, and says so.
+      assert.equal(why, null, JSON.stringify(why));
     }
   };
