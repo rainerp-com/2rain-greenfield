@@ -19,7 +19,7 @@ const LINK = relation(`${VISIT}_job`);
 const text = (html: string) => html.replace(/<(script|style)[\s\S]*?<\/\1>/gu, ' ').replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ');
 
 test('a link to a record that is not theirs', async (t) => {
-  const w = await roleReadsWorld('act-own', life, later, asking(VISIT, 'Hold', [LINK], [LINK]));
+  const w = await roleReadsWorld('act-own', { kind: 'addField', entity: entity(VISIT), field: { label: 'Note', type: 'text' } }, life, later, asking(VISIT, 'Hold', [LINK, field(`${VISIT}_note`)], [LINK]));
   const theirs = await w.made(JOB, { name: 'Theirs', value: '1' }, { technician: w.ben.worker });
   const others = await w.made(JOB, { name: 'Secret', value: '1' }, { technician: w.ana.worker });
   const far = await w.made(JOB, { name: 'Far', value: '1' }, {}, w.ana, w.companyB);
@@ -40,6 +40,9 @@ test('a link to a record that is not theirs', async (t) => {
   await t.test('without the right to change the link', async () => {
     await w.holdsOnly(w.ben, { key: 'technician', may: (id) => !id.endsWith(`${VISIT}_update`) });
     console.log('# no edit right, link:', await go(w.ben, await visit(), theirs));
+    const noted = await w.made(VISIT, { name: 'N', note: 'by Ana' }, { job: theirs }), n = field(`${VISIT}_note`);
+    console.log('# no edit right, edits:', await w.said(w.act(w.ben, VISIT, 'update', noted, { patch: { [n]: 'by Ben' } })));
+    console.log('# no edit right, by the action:', await w.said(w.act(w.ben, VISIT, 'action_hold', noted, { arguments: { [n]: 'by Ben' } })), (await w.get(w.ana, VISIT, noted))!.values[n]);
     await w.holdsOnly(w.ben, { key: 'technician', may: (id) => !id.endsWith(`${JOB}_read`) });
     const a = await go(w.ben, await visit(), theirs), b = await go(w.ben, await visit(), randomUUID());
     console.log('# no read of the other type:', a, '| unknown:', b);

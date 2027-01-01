@@ -15,7 +15,7 @@ test('signed, and then asked for a link', { timeout: 900_000 }, () => withCustom
   const d = signedDesign(T, 'Moor Form', false);
   await f.live({ kind: 'changeSet', patches: d.patches });
   const link = draftCustomerLink((await f.customize.service.targets()).customerLinkTargets ?? [], { kind: 'declareCustomerLink', revisionId: d.revisionId, label: 'Send for signature', contactRelationId: d.customer, maximumLifetimeHours: 2, signatureFieldId: d.slot });
-  await f.live({ kind: 'changeSet', patches: [link] });
+  await f.live(link as never);
   await f.live({ kind: 'changeSet', patches: [
     { kind: 'addRecordType', label: 'Plot', companyOwnership: 'entityOwned', fields: [{ label: 'Name', type: 'text', required: true }] },
     { kind: 'addLink', entity: ENTITY, label: 'Plot', target: id('entity.custom_plot'), required: false }] });

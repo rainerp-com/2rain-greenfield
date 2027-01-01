@@ -44,3 +44,23 @@ test('who uses it', () => {
   const step: Json = { kind: 'addLinkedStep', entity: entity('collection'), action: 'Leave', step: { kind: 'move' } };
   void step; void act; void button;
 });
+test('bytes, and what else names the action', () => {
+  const live = followsAuthored(followChain());
+  // Asked and asked no more: the compiled release is the same to the byte.
+  const name = id('field', 'collection_name');
+  const release = (chain: readonly Json[]) => {
+    const done = applyCustomizationPatches(live, chain.map((one) => { const p = parseCustomizationPatch(one); if (p.status !== 'parsed') throw new Error(JSON.stringify(p)); return p.patch; }));
+    if (done.status !== 'applied') throw new Error(JSON.stringify(done));
+    return JSON.stringify(rentalApplication({ ...(done.authored as Json), package: base.package } as never, customPermissionBindings(done.authored as never)));
+  };
+  const plain = release([]);
+  console.log('# same bytes after taking it off:', release([asking('collection', 'Leave', [name], [name]), asking('collection', 'Leave', [])]) === plain);
+  // A check that was there on a field the action asked for already.
+  const check: Json = { kind: 'guardMove', entity: entity('zed'), action: 'Shut', requires: { kind: 'textGiven', field: id('field', 'zed_note') } };
+  const zed: Json[] = [
+    { kind: 'addRecordType', label: 'Zed', companyOwnership: 'entityOwned', fields: [{ label: 'Name', type: 'text', required: true }, { label: 'Note', type: 'text' }] },
+    { kind: 'declareLifecycle', entity: entity('zed'), initial: 'Open', states: [{ label: 'Open' }, { label: 'Done' }], transitions: [{ label: 'Close', from: 'Open', to: 'Done' }] },
+    { kind: 'extendLifecycle', entity: entity('zed'), states: [], transitions: [{ label: 'Shut', from: 'Open', to: 'Done', asks: [id('field', 'zed_note')] }] }, check];
+  const with_ = release(zed);
+  console.log('# asked before and checked before, compiled by the code of today: asked', /"asked":true/u.test(with_), '421', /\b421\b/u.test(with_));
+});
