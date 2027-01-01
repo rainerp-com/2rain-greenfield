@@ -203,8 +203,8 @@
     {
       "name": "kinds-no-second-writer",
       "claim": "Nothing changes while off: no migration, starter or release opens a kind.",
-      "file": "db/migrations/0416_stock_holds.sql",
-      "original": "-- The kinds opened for this customer now.\n",
+      "file": "db/migrations/0512_open_from_the_start.sql",
+      "original": "-- CREATE OR REPLACE keeps the grants. No table, role, right or grant; the parts that stay closed in any kind stay closed.\n",
       "replacement": "INSERT INTO north_star_internal.staff_change_admissions(tenant_id,environment_id,change_kind,opened,ruling)\n  SELECT tenant_id,environment_id,'saveListView',true,'opened by a migration' FROM platform.staff_relying_parties;\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"],
@@ -214,7 +214,7 @@
         {
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "only the installer command writes the list: no migration, starter, release or service does",
-          "expected": "\\b\\d{4}_stock_holds\\.sql"
+          "expected": "\\b\\d{4}_open_from_the_start\\.sql"
         }
       ]
     },
