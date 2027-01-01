@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   pricedValues,
   startingValues,
@@ -292,6 +293,11 @@ interface CandidateArtifactRow {
   domain_tag: string;
   media_type: string;
 }
+
+/** Tests cut a check between its two proofs here. */
+export const verificationRowsFault = new AsyncLocalStorage<
+  () => void | Promise<void>
+>();
 
 /**
  * PUBLISH-CLEAN-1: where a version is tried before it goes live: the trial
@@ -828,6 +834,7 @@ export class PostgresReleaseVerificationService {
         beforePersist,
         context,
       ));
+    await verificationRowsFault.getStore()?.();
     return this.#persistEvidence(
       context,
       command,
