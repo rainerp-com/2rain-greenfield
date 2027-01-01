@@ -88,3 +88,7 @@ to 8.2 seconds, and the answer itself took 0.04. Whether it compiled hung on an
 estimate. Every page and every press now ask without compiling
 (`setTrustedIdentity`). `read-snapshot.test.ts` and the control
 `request-never-compiles` hold it. Reports already did so.
+
+Six controls of `program-door.test.ts` were written before later batches grew
+that test. Each broken variant also stops cases that its entry did not name.
+They were run here one by one, and each entry now names every case that falls.
