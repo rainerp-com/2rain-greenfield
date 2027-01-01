@@ -1,0 +1,3 @@
+by DESK, 2027-01-01T00:30Z
+
+DECIDED BY THE DESK, 1 January 2027, by agreement-desk-decides-openings, for OPEN-MORE-1: YES, the list "Changes" (declareChangeHistory) opens in the real sign-in from the first day, for everybody who may change the application; a company turns it on for a type of record. A commit of its own, with its test and its line in the record. The test shows two things beside the use: a field that a person may not read is left out and the page says so, without its name if the name alone would tell something; and a person who may not open the record gets nothing. "What was asked for and not to be had" stays shut. Good work on the money condition: nothing more to build there.
