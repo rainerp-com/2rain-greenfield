@@ -8,6 +8,10 @@ import {
   pageAway,
   pageHere,
 } from './part-pages.js';
+import {
+  absentId,
+  boxAway,
+} from '../../../packages/canonical-model/src/absent-values.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
 import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
@@ -735,6 +739,7 @@ import type { AddressGateway } from '../../../packages/runtime/src/address-gatew
 import {
   addressFromForm,
   addressHasParts,
+  absentValueFromForm,
   addressTyped,
   isAddressTyped,
 } from './address-field.js';
@@ -17195,6 +17200,15 @@ function fieldInput(
       continue;
     }
     entries.push([fieldId, mutation.kind === 'clear' ? null : mutation.value]);
+  }
+  // PARTS-1: a box of a part that was put away while the page was open is never
+  // passed over in silence: the one wall says by name that it is not there.
+  for (const one of (operation.absentInputs ?? []).filter(boxAway)) {
+    const id = absentId(one);
+    const typed = absentValueFromForm(one, `value:${id}`, submission);
+    if (typed !== undefined) entries.push([id, typed]);
+    else if (submission[`${FORM_EMPTY_INTENT_PREFIX}${id}`] === 'clear')
+      entries.push([id, null]);
   }
   return Object.freeze(Object.fromEntries(entries));
 }

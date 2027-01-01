@@ -172,9 +172,22 @@ export const withAbsentInputs = <P extends Plan>(
       operations: (payload.operations as readonly Row[]).map((one) => {
         const effect = one.effect as Row;
         const entity = effect.entity as Row | undefined;
-        if (!one.inputContract || !entity || !WRITES.has(effect.kind))
+        // What a move asks may offer an answer that is not there; a box that is
+        // not there is asked by no move (`stillNamed`).
+        const asked = effect.kind === 'transitionStateEffect';
+        if (
+          !one.inputContract ||
+          !entity ||
+          !(asked || WRITES.has(effect.kind))
+        )
           return one;
-        const absent = absentOf(String(entity.targetId));
+        const { writableFieldIds: asks } = one.inputContract as {
+          readonly writableFieldIds: readonly string[];
+        };
+        const absent = absentOf(String(entity.targetId)).filter(
+          (missing) =>
+            !asked || ('options' in missing && asks.includes(missing.fieldId)),
+        );
         return absent.length
           ? {
               ...one,

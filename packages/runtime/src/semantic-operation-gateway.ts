@@ -3257,6 +3257,32 @@ export class SemanticOperationGateway {
     this.#capabilityExecutors = registrations;
   }
 
+  /** A file, proposed document or old editor checks these inputs before
+   * comparing with a fixed value or saying which part a field belongs to. */
+  async hiddenRecordInputs(
+    view: IssuedRequestRuntimeView,
+    fields: readonly string[],
+    company: string | null,
+  ): Promise<ReadonlySet<string>> {
+    assertRequestRuntimeView(view);
+    if (!fields.length) return new Set<string>();
+    const companies = company ? [company] : [];
+    const hidden = await fieldsHiddenFromRoles(
+      this.currentPolicy,
+      view,
+      fields,
+      companies,
+    );
+    const withheld = await fieldsWithheldFrom(
+      this.currentPolicy,
+      view,
+      fields,
+      undefined,
+      companies,
+    );
+    return new Set([...hidden, ...withheld]);
+  }
+
   /**
    * LINKED-STEP S1 (note §3.1): the review of a move that also does a linked
    * step, new machinery beside `prepareIssueConfirmation` (which serves

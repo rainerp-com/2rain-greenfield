@@ -2803,6 +2803,7 @@ export async function executeBill(
         if (gone.length) {
           const { wordsDropped } = await writeSuppliedDraft(client, {
             storage,
+            catalog: r.view.projections.operation.payload,
             issue: binding,
             ...tenantScope,
             company,
@@ -2819,6 +2820,7 @@ export async function executeBill(
       }
       const written = await writeSuppliedDraft(client, {
         storage,
+        catalog: r.view.projections.operation.payload,
         issue,
         ...tenantScope,
         company,

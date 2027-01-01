@@ -1,0 +1,256 @@
+{
+  "version": 1,
+  "packet": "PARTS-1-SLICE-2",
+  "entries": [
+    {
+      "name": "parts1-no-absent-hold-state",
+      "claim": "A release cannot write a state which is away, even when its reason is available.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "    [cols.state, cols.released],\n  ]);\n  if (problem) throw problem;\n  const updated = await client.query<{ company: string }>(",
+      "replacement": "  ]);\n  if (problem) throw problem;\n  const updated = await client.query<{ company: string }>(",
+      "test": {
+        "files": ["test/postgres/parts-away-stock.test.ts"],
+        "namePattern": "a hold cannot enter an absent state when its order line goes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-stock.test.ts",
+          "name": "a hold cannot enter an absent state when its order line goes",
+          "expected": "a hold entered an absent state"
+        }
+      ]
+    },
+    {
+      "name": "parts1-no-lower-hidden-hold",
+      "claim": "An edit to an order line cannot reduce a stored hold whose quantity is absent, or free the rest of its stock.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "cols.absent.changeProblem([[cols.quantity, kept]])",
+      "replacement": "null",
+      "test": {
+        "files": ["test/postgres/parts-away-stock.test.ts"],
+        "namePattern": "a hold keeps its quantity and release reason when their part is away"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-stock.test.ts",
+          "name": "a hold keeps its quantity and release reason when their part is away",
+          "expected": "an edit lowered the hidden quantity of a hold"
+        }
+      ]
+    },
+    {
+      "name": "parts1-edit-keeps-what-was-typed",
+      "claim": "An edit never writes the filler, or anything else, over a unit that was typed before the part was put away.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    const judged = judgeAbsent(one, patch[absentId(one)], 'edit');\n",
+      "replacement": "    const judged = judgeAbsent(one, patch[absentId(one)], 'new');\n",
+      "test": {
+        "files": ["test/unit/parts-away-wall.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-wall.test.ts",
+          "name": "an edit: every value of a box that is away is refused, the filler and an empty one too",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "parts1-posting-keeps-no-other-unit",
+      "claim": "Goods kept in kg are not posted as pieces: the slip beside a posting never holds a unit that the company does not have.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      absentColumns(target, releaseOperations, entityId),\n",
+      "replacement": "      absentColumns(target, { operations: [] }, entityId),\n",
+      "test": {
+        "files": ["test/postgres/parts-away-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-stock.test.ts",
+          "name": "“kg”: no slip beside a posting, and no goods move",
+          "expected": "not refused"
+        }
+      ]
+    },
+    {
+      "name": "parts1-no-invoice-in-another-currency",
+      "claim": "An invoice in a currency that the company does not have is refused by name; it is never posted with the currency left out.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "    const values = absentColumns(\n      this.#binding.target,\n      request.view.projections.operation.payload,\n",
+      "replacement": "    const values = absentColumns(\n      this.#binding.target,\n      { operations: [] },\n",
+      "test": {
+        "files": ["test/postgres/receivables.test.ts"],
+        "namePattern": "^PARTS-1: with currencies and discounts put away"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/receivables.test.ts",
+          "name": "PARTS-1: with currencies and discounts put away, an invoice in another currency or with a discount is refused by name and nothing is written",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "parts1-app-writes-nothing-of-it",
+      "claim": "In the actual signed program line the only absent fields listed as fillers are those with a value to write.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "      'fill' in box && box.fill && box.entityId === entityId\n",
+      "replacement": "      'fieldId' in box && box.entityId === entityId\n",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "^an app, with the parts away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts away",
+          "expected": "the signed line offered an empty box as a filler"
+        }
+      ]
+    },
+    {
+      "name": "parts1-fixed-text-is-text",
+      "claim": "A numeric-looking word in a hidden text box is accepted only when the exact word matches the fixed text.",
+      "file": "packages/canonical-model/src/absent-values.ts",
+      "original": "  ('numericKind' in one &&\n    one.numericKind !== undefined &&\n    typeof fill === 'string' &&",
+      "replacement": "  (typeof fill === 'string' &&",
+      "test": {
+        "files": ["test/unit/parts-away-wall.test.ts"],
+        "namePattern": "numbers are one number in any spelling, and words are not"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-wall.test.ts",
+          "name": "numbers are one number in any spelling, and words are not",
+          "expected": "text was compared as a number"
+        }
+      ]
+    },
+    {
+      "name": "parts1-no-empty-unit",
+      "claim": "A required text box cannot be hidden behind a fixed value made entirely of spaces.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "box.fill.value.trim() === ''",
+      "replacement": "box.fill.value === ''",
+      "test": {
+        "files": ["test/unit/parts-away-places.test.ts"],
+        "namePattern": "what an engine writes past the wall stays until that engine asks"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-places.test.ts",
+          "name": "what an engine writes past the wall stays until that engine asks",
+          "expected": "accepted blank unit"
+        }
+      ]
+    },
+    {
+      "name": "parts1-address-component",
+      "claim": "An old form or document line with an address component and an empty first line refuses the save by name.",
+      "file": "apps/web/src/address-field.ts",
+      "original": "  if ('fieldId' in one && addressHasParts(name, submission))",
+      "replacement": "  if (false && addressHasParts(name, submission))",
+      "test": {
+        "files": ["test/unit/parts-away-wall.test.ts"],
+        "namePattern": "a form and both rows of an old editor keep every address component for the refusal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-wall.test.ts",
+          "name": "a form and both rows of an old editor keep every address component for the refusal",
+          "expected": "a stale page passed over an address component"
+        }
+      ]
+    },
+    {
+      "name": "parts1-program-fixed-value",
+      "claim": "The database requires the approved filler even when the caller writes the record directly.",
+      "file": "db/migrations/0520_program_parts.sql",
+      "original": "given->(box->>'fieldId') IS DISTINCT FROM box #> '{fill,value}'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "^an app, with the parts away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts away",
+          "expected": "database accepted another filler"
+        }
+      ]
+    },
+    {
+      "name": "parts1-program-keeps-answer-away",
+      "claim": "The database refuses an answer which belongs to an absent part, including on an otherwise writable field.",
+      "file": "db/migrations/0520_program_parts.sql",
+      "original": "answer->>'optionId' = given->>(box->>'fieldId')",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "^an app, with the parts away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts away",
+          "expected": "database accepted an absent answer"
+        }
+      ]
+    },
+    {
+      "name": "parts1-file-hidden-value",
+      "claim": "Trying a value must not disclose the filler of a box hidden from this role.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "absent: absent.filter((one) => !hidden.has(absentId(one))),",
+      "replacement": "absent,",
+      "test": {
+        "files": ["test/postgres/parts-away-doors.test.ts"],
+        "namePattern": "a hidden column gives no hint of its filler in a file or a proposed document"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-doors.test.ts",
+          "name": "a hidden column gives no hint of its filler in a file or a proposed document",
+          "expected": "the file revealed the filler"
+        }
+      ]
+    },
+    {
+      "name": "parts1-document-hidden-value",
+      "claim": "Trying a value must not disclose the filler of a box hidden from this role.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "if (hidden.has(fieldId)) {",
+      "replacement": "if (false && hidden.has(fieldId)) {",
+      "test": {
+        "files": ["test/postgres/parts-away-doors.test.ts"],
+        "namePattern": "a hidden column gives no hint of its filler in a file or a proposed document"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-doors.test.ts",
+          "name": "a hidden column gives no hint of its filler in a file or a proposed document",
+          "expected": "the document revealed the filler"
+        }
+      ]
+    },
+    {
+      "name": "parts1-program-written-company",
+      "claim": "A program checks the state of the record in the very company it wrote.",
+      "file": "db/migrations/0520_program_parts.sql",
+      "original": "($1, $2, $3) AND r.%I = $4',",
+      "replacement": "($1, $2, $3) ORDER BY (r.%I = $4)',",
+      "test": {
+        "files": ["test/postgres/parts-away-program.test.ts"],
+        "namePattern": "^an app, with the parts away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-program.test.ts",
+          "name": "an app, with the parts away",
+          "expected": "the writer used the other company’s state"
+        }
+      ]
+    }
+  ]
+}

@@ -430,6 +430,8 @@ test(
                 releaseContentHash: runtime.releaseRoot,
                 releaseId: runtime.activeReleaseId,
                 storageTarget: target,
+                // PARTS-1: no part of this release is away.
+                releaseOperations: { operations: [] },
                 storageTargetContentHash: storageArtifact.contentHash,
               },
               { currentInstant: () => directRecordedAt },

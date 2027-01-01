@@ -5,6 +5,8 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { absentId, absentIn } from '../../canonical-model/src/absent-values.js';
+import type { AbsentInput } from '../../canonical-model/src/parts-away-schema.js';
 import { canonicalize } from '@north-star/canonical-model';
 import { scalarCreateProvisional } from '../../canonical-model/src/record-import.js';
 import {
@@ -170,6 +172,7 @@ const FIELD_LABELS_SQL = `SELECT field->>'fieldId' AS id, field->>'label' AS lab
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
+type WithAbsent = Parameters<typeof absentIn>[0];
 export interface Target {
   readonly input: FileImportTarget;
   readonly scope: LegalEntityReadScope;
@@ -184,6 +187,8 @@ export interface Target {
     /** Null: a link, resolved by name and given to the create beside it. */
     readonly scalar: ScalarImportField | null;
   })[];
+  /** PARTS-1: what is not there on these records and their lines. */
+  readonly absent: readonly AbsentInput[];
   /** PARTNER-CODES-1: the links a row may name by a partner's code. */
   readonly coded: readonly string[];
   /** A currency field no column names takes what the person said for all. */
@@ -551,7 +556,7 @@ export function recordFileImport(
     assertRequestRuntimeView(view);
     const found = uuid.test(input.company) ? creating(view, input) : null;
     if (!found) throw new FileImportUnavailable();
-    const { create, contract, fields, part, currencies } = found;
+    const { create, contract, fields: offered, part, currencies } = found;
     const lines = 'lines' in found ? found.lines : undefined;
     const owned = Boolean(contract.systemInput);
     const owner = owned ? input.company : null;
@@ -601,6 +606,18 @@ export function recordFileImport(
             { operation: part.step.operationId },
             { filled: false, search: {} },
           );
+    const absent = [create, lines?.create].flatMap((one) =>
+      absentIn(
+        (one as { readonly inputContract?: WithAbsent } | undefined)
+          ?.inputContract,
+      ),
+    );
+    const hidden = await operations.hiddenRecordInputs(
+      view,
+      absent.map(absentId),
+      input.company,
+    );
+    const fields = offered.filter((field) => !hidden.has(field.fieldId));
     const { labels, companyName } = await withTrustedRequestRead(
       pool,
       context,
@@ -628,8 +645,9 @@ export function recordFileImport(
       companyName,
       owned,
       part,
-      currencies,
+      currencies: currencies.filter((field) => !hidden.has(field.fieldId)),
       coded: codedLinks(view, fields),
+      absent: absent.filter((one) => !hidden.has(absentId(one))),
       ...(await editing(view, input, part, owner)),
       ...(lines && { lines }),
       ...(first?.kind === 'ask' && { start: first.starts }),
@@ -705,6 +723,7 @@ export function recordFileImport(
       limits: { ...FILE_IMPORT_LIMITS, records: rowsAtOnce(t.part) },
       fields: t.fields.map((field) => ({ ...field, scalar: undefined })),
       filled: t.currencies.map(({ fieldId }) => fieldId),
+      absent: t.absent,
       ...(file.style ? { style: file.style } : {}),
       ...acrossOf(t),
       ...(file.choices ? { choices: file.choices } : {}),
@@ -1756,7 +1775,10 @@ export function recordFileImport(
     asksStyle?: boolean,
   ): Extract<FileImportState, { stage: 'match' }> {
     const { choices, currencies } = file;
-    const proposals = byPlace(t.part, proposeColumns(csv.columns, t.fields));
+    const proposals = byPlace(
+      t.part,
+      proposeColumns(csv.columns, t.fields, t.absent),
+    );
     const matched = new Set(
       proposals.flatMap((p) => (p.kind === 'field' ? [p.fieldId] : [])),
     );

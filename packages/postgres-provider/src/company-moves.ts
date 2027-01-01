@@ -652,6 +652,7 @@ export function createCompanyMoveGateway(options: {
         dependencySetRoot: INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
         releaseContentHash: view.release.contentHash,
         releaseId: view.release.releaseId,
+        releaseOperations: view.projections.operation.payload,
         storageTarget: target,
         storageTargetContentHash: contentHash,
       },

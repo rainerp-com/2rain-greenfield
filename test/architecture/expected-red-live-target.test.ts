@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3368;
+const CLASSIFIED = 3370;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -905,6 +905,7 @@ const PINNED_UNCLASSIFIED = [
   'p2j-kind-by-old-number',
   'p2j-unit-gone-by-old-number',
   'p2r-carried-switch-is-on', // INSERT (0512 carries the rows of 0306 over; nothing later rewrites them)
+  'parts1-program-written-company', // DO block (0520 binds program_act_write's read of its result to the company; no later restatement)
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
   'pas1-word-lapses-questions', // the same (0508), in program_asks_off

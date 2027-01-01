@@ -9,6 +9,11 @@ import {
 
 import type { Pool } from 'pg';
 
+import {
+  absentId,
+  absentIn,
+  judgeAbsent,
+} from '../../../packages/canonical-model/src/absent-values.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
@@ -119,6 +124,7 @@ class Refused extends Error {
     readonly code: RefusedAs,
     /** One that the app may write. */
     readonly field?: string,
+    readonly says?: string,
   ) {
     super(refusal);
   }
@@ -328,9 +334,9 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
     }));
   const doAct = async (call: Call, digest: Buffer, asked: ActAsked) => {
     const entry = entryOf(call, digest);
-    const { act, key, record, values, links } = asked;
+    const { act, key, record } = asked;
     const result = await calling.run(await entry.enter({}), async () => {
-      const { policy, operationGateway, operationMediation } =
+      const { policy, operationGateway, operationMediation, closedFields } =
         await gatewaysFor(calling.getStore()!);
       return new AuthenticatedRequestRuntimeEntryAdapter(
         entry,
@@ -350,6 +356,11 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
             ).rows[0]?.stand ?? null,
         );
         if (!stand) throw new Refused('notHere', 'notAllowed');
+        const { values, links } = await withoutAway(
+          operationOf(view, act),
+          asked,
+          (entityId) => closedFields(view, entityId),
+        );
         if (
           stand.stand !== 'does' ||
           [...Object.keys(values), ...Object.keys(links)].some(
@@ -438,14 +449,9 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
    * here: whoever opens it reads what the platform makes of it by then. */
   const askFor = (call: Call, digest: Buffer, asked: ActAsked) =>
     asCall<{ said: AskSaid }>(call, digest, async (view, query) => {
-      const { act, key, record, values, links, says } = asked;
+      const { act, key, record, says } = asked;
       const { closedFields } = await gatewaysFor(calling.getStore()!);
-      const operation = parsePinnedOperationCatalog(
-        view.projections.operation.payload,
-      ).find(
-        ({ operationId, lifecycle }) =>
-          operationId === act && lifecycle === 'active',
-      );
+      const operation = operationOf(view, act);
       const stand = (
         await withTrustedRequestRead(
           pool,
@@ -460,8 +466,12 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
         )
       )[0]?.stand;
       if (!stand || !operation) throw new Refused('notHere', 'notAllowed');
-      const wrong = await wrongInAsk(operation, asked, (entityId) =>
-        closedFields(view, entityId),
+      const closedOf = (entityId: string) => closedFields(view, entityId);
+      const { values, links } = await withoutAway(operation, asked, closedOf);
+      const wrong = await wrongInAsk(
+        operation,
+        { ...asked, values, links },
+        closedOf,
       );
       if (wrong !== null)
         throw new Refused('wrongValue', 'malformed', wrong || undefined);
@@ -649,7 +659,13 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
               : null),
       ]);
       if (refused)
-        sendRefusal(response, refused.refusal, undefined, refused.field);
+        sendRefusal(
+          response,
+          refused.refusal,
+          undefined,
+          refused.field,
+          refused.says,
+        );
       else sendJson(response, 200, said);
     } finally {
       done();
@@ -710,6 +726,39 @@ const NOT_ASKED: Readonly<
   nobodyMay: ['nobodyMay', 'notAllowed'],
   tooManyAsks: ['tooManyAsks', 'tooManyAsks'],
 };
+const operationOf = (view: RequestRuntimeView, act: string) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).find(
+    ({ operationId, lifecycle }) =>
+      operationId === act && lifecycle === 'active',
+  );
+/** PARTS-1: what an app sends, without the fillers the program writes anyway. What
+ * belongs to a part that the company put away is refused by name; of a field that
+ * this app is not shown nothing is told, and the general answer follows. */
+async function withoutAway(
+  operation: RegisteredOperationDefinition | undefined,
+  { record, values, links }: ActAsked,
+  closedOf: (entityId: string) => Promise<ReadonlySet<string>>,
+): Promise<Pick<ActAsked, 'values' | 'links'>> {
+  const absent = absentIn(operation?.inputContract);
+  const sent: Record<string, ImmutableJsonValue> = { ...values, ...links };
+  const named = absent.filter((one) => Object.hasOwn(sent, absentId(one)));
+  const { entity } = (operation?.effect ?? {}) as {
+    readonly entity?: { readonly targetId: string };
+  };
+  if (!entity || !named.length) return { values, links };
+  const closed = await closedOf(entity.targetId);
+  const kept = { ...values };
+  for (const one of named) {
+    const id = absentId(one);
+    if (closed.has(id)) continue;
+    const judged = judgeAbsent(one, sent[id], record ? 'edit' : 'new');
+    if (judged === 'asSent') continue;
+    if ('refused' in judged)
+      throw new Refused('partAway', 'malformed', id, judged.refused);
+    Reflect.deleteProperty(kept, id);
+  }
+  return { values: kept, links };
+}
 /** What cannot be meant in an ask, before a person is asked: a field that this
  * act does not write or that this app is not shown, a value of another kind, a link
  * that is none. The field, or '' where naming it would tell something; null:

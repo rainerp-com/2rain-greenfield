@@ -211,6 +211,8 @@ const agreementPatches = (
 ];
 
 export interface BillingDraftsOptions {
+  /** PARTS-1: what the company changed of it last, before it is compiled. */
+  readonly change?: (authored: Authored) => Authored;
   /** The open-item fixture's document tax (fee note and credit note). */
   readonly tax?: 'receivable';
   /** BATCH-272: the note's lines take their code from the company's rules. */
@@ -781,7 +783,9 @@ export function billingDraftsApplication(
     parseCompiledApplication(
       readCompiledRelease('apps/web/release/app.compiled'),
     ).bootstrap;
-  const { authored, bindings } = billingDraftsAuthored(options);
+  const made = billingDraftsAuthored(options);
+  const { bindings } = made;
+  const authored = options.change?.(made.authored) ?? made.authored;
   const compiled = compileOpenItems(
     authored,
     bindings,

@@ -27,6 +27,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
+import { absentColumns, cellsSql } from './absent-row.js';
 import type { PoolClient } from 'pg';
 import {
   PROJECTION_FAMILY_IDS,
@@ -278,6 +279,12 @@ interface DraftInput {
     readonly place?: string;
   };
 }
+
+/** PARTS-1: what the rows of this type are held to. */
+const absentOn = (
+  { target, view }: DraftInput,
+  { entityId }: { readonly entityId: string },
+) => absentColumns(target, view.projections.operation.payload, entityId);
 
 /**
  * GOODS-ODD-1: what is noted as used and not on the list is no longer to be
@@ -947,27 +954,24 @@ async function draftTake(
   const slipId = randomUUID();
   const slipName = `${record.label ?? 'Slip'}/${String(Number(count.rows[0]?.n ?? 0) + 1)}`;
   const scope = [input.tenantId, input.environmentId];
+  // PARTS-1: each row of a slip or a return, held to what the company has.
+  const slipCells = absentOn(input, slip).cells([
+    [storage.column(slip, machines.slip.nameFieldId), slipName],
+    [storage.column(slip, machines.slip.takenAtFieldId), input.now],
+    [storage.relation(slip, binding.slip.host), hostId],
+    [storage.column(slip, machines.slip.stateFieldId), machines.slip.draft],
+  ]);
+  const slipSql = cellsSql(slipCells, 4);
   await client.query(
     `INSERT INTO ${storage.table(slip)}
        (tenant_id, environment_id, ${storage.company(slip)}, ${storage.id(slip)},
-        ${storage.revision(slip)}, ${storage.archived(slip)},
-        ${storage.column(slip, machines.slip.nameFieldId)},
-        ${storage.column(slip, machines.slip.takenAtFieldId)},
-        ${storage.relation(slip, binding.slip.host)},
-        ${storage.column(slip, machines.slip.stateFieldId)})
-     VALUES ($1, $2, $3, $4, 1, NULL, $5, $6::timestamptz, $7, $8)`,
-    [
-      ...scope,
-      company,
-      slipId,
-      slipName,
-      input.now,
-      hostId,
-      machines.slip.draft,
-    ],
+        ${storage.revision(slip)}, ${storage.archived(slip)}${slipSql.columns})
+     VALUES ($1, $2, $3, $4, 1, NULL${slipSql.values})`,
+    [...scope, company, slipId, ...slipCells.map(([, value]) => value)],
   );
   await recordCreations(client, slip, company, [slipId]);
   const slipLineIds: string[] = [];
+  const lineAbsent = absentOn(input, slipLine);
   for (const [index, row] of toTake.entries()) {
     const lineId = randomUUID();
     slipLineIds.push(lineId);
@@ -992,31 +996,29 @@ async function draftTake(
           ]
         : []),
     ];
+    const cells = lineAbsent.cells<string | null>([
+      [storage.relation(slipLine, issue.lines.relation), slipId],
+      [
+        storage.column(slipLine, slipLineField('line_number')),
+        String(index + 1),
+      ],
+      [storage.column(slipLine, issue.roles.quantity!), row.outstanding],
+      [storage.column(slipLine, issue.roles.unit!), row.base_unit],
+      [storage.relation(slipLine, issue.roles.item!), row.item],
+      [
+        storage.relation(slipLine, issue.roles.location!),
+        row.location ?? record.location,
+      ],
+      [storage.relation(slipLine, binding.slip.hostLine), row.id],
+      ...more,
+    ]);
+    const sql = cellsSql(cells, 4);
     await client.query(
       `INSERT INTO ${storage.table(slipLine)}
          (tenant_id, environment_id, ${storage.company(slipLine)}, ${storage.id(slipLine)},
-          ${storage.revision(slipLine)}, ${storage.archived(slipLine)},
-          ${storage.relation(slipLine, issue.lines.relation)},
-          ${storage.column(slipLine, slipLineField('line_number'))},
-          ${storage.column(slipLine, issue.roles.quantity!)},
-          ${storage.column(slipLine, issue.roles.unit!)},
-          ${storage.relation(slipLine, issue.roles.item!)},
-          ${storage.relation(slipLine, issue.roles.location!)},
-          ${storage.relation(slipLine, binding.slip.hostLine)}${more.map(([column]) => `, ${column}`).join('')})
-       VALUES ($1, $2, $3, $4, 1, NULL, $5, $6, $7::numeric, $8, $9, $10, $11${more.map((_, at) => `, $${String(at + 12)}`).join('')})`,
-      [
-        ...scope,
-        company,
-        lineId,
-        slipId,
-        String(index + 1),
-        row.outstanding,
-        row.base_unit,
-        row.item,
-        row.location ?? record.location,
-        row.id,
-        ...more.map(([, value]) => value),
-      ],
+          ${storage.revision(slipLine)}, ${storage.archived(slipLine)}${sql.columns})
+       VALUES ($1, $2, $3, $4, 1, NULL${sql.values})`,
+      [...scope, company, lineId, ...cells.map(([, value]) => value)],
     );
   }
   await recordCreations(client, slipLine, company, slipLineIds);
@@ -1412,25 +1414,26 @@ async function draftPutBack(
       }`
     : slipName;
   const prefix = back.entityId.replace(':entity.', ':field.');
+  const backCells = absentOn(input, back).cells([
+    [storage.column(back, prefix + '_name'), returnName],
+    [storage.column(back, prefix + '_returned_at'), input.now],
+    [storage.relation(back, binding.return.host), hostId],
+    [storage.relation(back, machines.back.slipRelationId), original],
+    [storage.column(back, machines.back.stateFieldId), machines.back.draft],
+    ...answers,
+  ]);
+  const backSql = cellsSql(backCells, 4);
   await client.query(
     `INSERT INTO ${storage.table(back)}
       (tenant_id, environment_id, ${storage.company(back)}, ${storage.id(back)},
-       ${storage.revision(back)}, ${storage.archived(back)},
-       ${storage.column(back, prefix + '_name')}, ${storage.column(back, prefix + '_returned_at')},
-       ${storage.relation(back, binding.return.host)}, ${storage.relation(back, machines.back.slipRelationId)},
-       ${[storage.column(back, machines.back.stateFieldId), ...answers.map(([column]) => column)].join(', ')})
-      VALUES ($1,$2,$3,$4,1,NULL,$5,$6::timestamptz,$7,$8,$9${answers.map((_, at) => `,$${String(at + 10)}`).join('')})`,
+       ${storage.revision(back)}, ${storage.archived(back)}${backSql.columns})
+      VALUES ($1, $2, $3, $4, 1, NULL${backSql.values})`,
     [
       input.tenantId,
       input.environmentId,
       company,
       slipId,
-      returnName,
-      input.now,
-      hostId,
-      original,
-      machines.back.draft,
-      ...answers.map(([, value]) => value),
+      ...backCells.map(([, value]) => value),
     ],
   );
   await recordCreations(client, back, company, [slipId]);
@@ -1442,29 +1445,33 @@ async function draftPutBack(
         `${own.entityId.replace(':entity.', ':field.')}_${suffix}`,
       );
     const made: string[] = [];
+    const ownAbsent = absentOn(input, line);
     // One row per slip line; anything a row must also state goes in here.
     for (const [index, part] of parts.entries()) {
       const lineId = randomUUID();
       made.push(lineId);
+      const cells = ownAbsent.cells<string | null>([
+        [storage.relation(line, own.relationId), slipId],
+        [field('line_number'), String(index + 1)],
+        [storage.column(line, own.quantityFieldId), part.quantity],
+        [field('unit'), part.unit],
+        [storage.relation(line, own.originalLineId), part.id],
+        ...(place !== undefined
+          ? [[storage.relation(line, placeRelationId!), place] as const]
+          : []),
+      ]);
+      const sql = cellsSql(cells, 4);
       await client.query(
         `INSERT INTO ${storage.table(line)}
            (tenant_id, environment_id, ${storage.company(line)}, ${storage.id(line)},
-            ${storage.revision(line)}, ${storage.archived(line)},
-            ${storage.relation(line, own.relationId)}, ${field('line_number')},
-            ${storage.column(line, own.quantityFieldId)}, ${field('unit')},
-            ${storage.relation(line, own.originalLineId)}${place !== undefined ? `, ${storage.relation(line, placeRelationId!)}` : ''})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7::numeric,$8,$9${place !== undefined ? ',$10' : ''})`,
+            ${storage.revision(line)}, ${storage.archived(line)}${sql.columns})
+         VALUES ($1, $2, $3, $4, 1, NULL${sql.values})`,
         [
           input.tenantId,
           input.environmentId,
           company,
           lineId,
-          slipId,
-          String(index + 1),
-          part.quantity,
-          part.unit,
-          part.id,
-          ...(place !== undefined ? [place] : []),
+          ...cells.map(([, value]) => value),
         ],
       );
       if (part.comesAs !== undefined)

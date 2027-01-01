@@ -1282,6 +1282,7 @@ export async function executeBillTime(
         if (gone.length) {
           const { wordsDropped } = await writeSuppliedDraft(client, {
             storage,
+            catalog: r.view.projections.operation.payload,
             issue: binding,
             ...tenantScope,
             company,
@@ -1324,6 +1325,7 @@ export async function executeBillTime(
       };
       const written = await writeSuppliedDraft(client, {
         storage,
+        catalog: r.view.projections.operation.payload,
         issue,
         ...tenantScope,
         company,

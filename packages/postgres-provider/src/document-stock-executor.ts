@@ -1184,6 +1184,7 @@ export class DocumentStockExecutor {
         dependencySetRoot: this.storage.documentStock!.dependencySetRoot,
         releaseContentHash: this.service.releaseContentHash,
         releaseId: this.service.releaseId,
+        releaseOperations: view.projections.operation.payload,
         storageTarget: this.storage,
         storageTargetContentHash: this.storageHash,
       },

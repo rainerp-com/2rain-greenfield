@@ -14,6 +14,13 @@ export const PartFillSchema = z.strictObject({
 export type PartFill = z.infer<typeof PartFillSchema>;
 
 const text = z.string().min(1);
+/** Only these boxes may take different spellings of the same number. */
+export const NumericFillKind = z.enum([
+  'integerFieldType',
+  'exactDecimalFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+]);
 const named = { label: text, part: text };
 const ofField = {
   ...named,
@@ -25,7 +32,11 @@ const ofField = {
  * its way to the one wall. */
 export const AbsentInputSchema = z.union([
   z.strictObject({ ...named, relationId: text }),
-  z.strictObject({ ...ofField, fill: PartFillSchema.optional() }),
+  z.strictObject({
+    ...ofField,
+    fill: PartFillSchema.optional(),
+    numericKind: NumericFillKind.optional(),
+  }),
   /** The box is there; only these answers are not. */
   z.strictObject({
     ...ofField,

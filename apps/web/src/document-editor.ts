@@ -1,3 +1,8 @@
+import {
+  absentId,
+  boxAway,
+  judgeAbsent,
+} from '../../../packages/canonical-model/src/absent-values.js';
 import { loadFieldPicks, withFieldPicks } from './field-picks.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
@@ -38,7 +43,7 @@ import {
   readCivilDate,
   type CompanyCivilDays,
 } from '../../../packages/runtime/src/civil-date.js';
-import { addressFromForm } from './address-field.js';
+import { absentValueFromForm, addressFromForm } from './address-field.js';
 import {
   lineRemovalWords,
   renderLayoutSection,
@@ -2788,6 +2793,12 @@ async function editorResponse(
     return null;
   };
   /** The create operation's declared inputs for one of the editor's surfaces. */
+  /** PARTS-1: what is not there any more on the records of this form. */
+  const absentOf = (surfaceId: string) =>
+    (
+      operationFor(view, surfaceFor(surfaces, surfaceId), 'create')
+        .absentInputs ?? []
+    ).filter(boxAway);
   const inputsOf = (
     surfaceId: string,
   ): Map<string, CompiledSurfaceInputField> =>
@@ -4994,6 +5005,48 @@ async function editorResponse(
             buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused><p>${h(
               [...new Set(refusedLabels)].join(', '),
             )}: choose one of the offered values.</p></div>`;
+            statusCode = 422;
+          }
+          // A new row has no saved list of hidden fields. Ask again for
+          // both kinds of row before comparing any value from an old page.
+          const hidden = await gateways.operationGateway.hiddenRecordInputs(
+            view,
+            [
+              definition.headerFormSurfaceId,
+              definition.lineFormSurfaceId,
+            ].flatMap((id) => absentOf(id).map(absentId)),
+            scope,
+          );
+          const gone = [
+            [buffer.header, definition.headerFormSurfaceId] as const,
+            ...buffer.lines
+              .filter((line) => !line.removed)
+              .map((line) => [line, definition.lineFormSurfaceId] as const),
+          ].flatMap(([row, formId]) =>
+            absentOf(formId).flatMap((one) => {
+              const typed = absentValueFromForm(
+                one,
+                inputName(row, absentId(one)),
+                submission,
+              );
+              if (typed === undefined) return [];
+              if (hidden.has(absentId(one)) || unseenIn(row, absentId(one)))
+                return ['You cannot change one of these fields here.'];
+              const judged = judgeAbsent(
+                one,
+                typed,
+                row.record ? 'edit' : 'new',
+              );
+              return typeof judged === 'object' && 'refused' in judged
+                ? [judged.refused]
+                : [];
+            }),
+          );
+          if (gone.length) {
+            refused = true;
+            buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused><p>${h(
+              [...new Set(gone)].join(' '),
+            )} Nothing was saved. Load this page again.</p></div>`;
             statusCode = 422;
           }
           // A reference changed by the form itself -- not by select or create

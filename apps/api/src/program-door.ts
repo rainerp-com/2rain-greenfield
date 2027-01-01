@@ -172,8 +172,11 @@ export function sendRefusal(
   refusal: ProgramRefusal,
   waitSeconds?: number,
   field?: string,
+  /** The whole sentence, where it names something. */
+  says?: string,
 ): void {
-  const [status, words] = PROGRAM_REFUSALS[refusal];
+  const [status, general] = PROGRAM_REFUSALS[refusal];
+  const words = says ?? general;
   const said = waitSeconds
     ? `${words} Try again in ${waitSeconds} ${waitSeconds === 1 ? 'second' : 'seconds'}.`
     : words;

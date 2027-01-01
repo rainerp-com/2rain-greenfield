@@ -19,6 +19,7 @@ import {
   stillNamed,
 } from '../../packages/canonical-model/src/parts-away.js';
 import {
+  HELD_TO_IT,
   ROW_WRITERS,
   writersOf,
   type RowWriterKey,
@@ -372,6 +373,25 @@ test('a must, a value that stands once and a number of the program are said by n
   );
 });
 
+test('a live map lookup still needs its address', () => {
+  const fieldId = box('address');
+  const withAddress = kiteDesign([
+    {
+      kind: 'addAddressField',
+      schemaVersion: 'v6',
+      entity: STAND,
+      fieldId,
+      label: 'Site address',
+      required: false,
+    },
+  ]);
+  const places = kitePart('Places', { boxes: () => [{ fieldId }] });
+  assert.match(
+    problem(without(withAddress, places))!,
+    /“an address looked up on a map” still needs something of it .*connectorBindings\[\]\.fieldId/u,
+  );
+});
+
 test('answers: one that is away is written nowhere, and a must keeps one', () => {
   const calm = kitePart('Winds', {
     boxes: () => [{ fieldId: box('wind'), fill: fixed(answer('wind_gale')) }],
@@ -420,12 +440,31 @@ test('a box is of one part, and one of this design', () => {
 });
 
 test('what an engine writes past the wall stays until that engine asks', () => {
-  const line = kitePart('Units', {
-    boxes: () => [{ fieldId: `${N}field.stock_count_line_unit_id` }],
+  // The unit of an item and of the lines of slips and counts: their engines hold
+  // what they write to the filler, so it may go.
+  const units = (value: string) =>
+    kitePart('Units', {
+      boxes: () =>
+        [
+          'item_base_unit',
+          'inventory_transaction_line_unit_id',
+          'stock_count_line_unit_id',
+        ].map((name) => ({ fieldId: `${N}field.${name}`, fill: fixed(value) })),
+    });
+  assert.equal(problem(without(design, units('piece'))), null);
+  // Hide the dependent units too so their required source stays out of this check.
+  assert.match(
+    problem(without(design, units('   '))) ?? 'accepted blank unit',
+    /“Base unit”.*is no value it can have/u,
+  );
+  const baseAlone = kitePart('Units', {
+    boxes: () => [
+      { fieldId: `${N}field.item_base_unit`, fill: fixed('piece') },
+    ],
   });
   assert.match(
-    problem(without(design, line))!,
-    /An engine that posts or holds such records also writes such records, and does not leave a box out yet/u,
+    problem(without(design, baseAlone))!,
+    /“Unit” still needs something of it .*presentation\.sourceFieldId/u,
   );
   assert.deepEqual(writersOf(design, STAND), []);
   assert.deepEqual(writersOf(design, MAKER), []);
@@ -455,7 +494,17 @@ test('what an engine writes past the wall stays until that engine asks', () => {
       },
     ],
   });
-  assert.equal(writersOf(acts('made.up:capability.fly'), STAND).length, 1);
+  assert.deepEqual(writersOf(acts('made.up:capability.fly'), STAND), [
+    'An engine that nobody has ruled on',
+  ]);
+  assert.match(
+    problem(without(acts('made.up:capability.fly'), PARTS.care))!,
+    /An engine that nobody has ruled on also writes such records, and does not leave a box out yet/u,
+  );
+  assert.deepEqual(
+    writersOf(acts('northstar.inventory:capability.posting'), STAND),
+    [],
+  );
   assert.equal(
     writersOf(acts('northstar.time:capability.entries'), STAND).length,
     0,
@@ -473,16 +522,10 @@ test('what an engine writes past the wall stays until that engine asks', () => {
       },
     ],
   };
-  assert.deepEqual(writersOf(own, STAND), [
-    'A button that makes a bill or uses a payment',
-  ]);
-  assert.deepEqual(writersOf(own, MAKER), [
-    'A button that makes a bill or uses a payment',
-  ]);
-  assert.match(
-    problem(without(own, PARTS.care))!,
-    /A button that makes a bill or uses a payment also writes such records/u,
-  );
+  const bills = ROW_WRITERS.openAmounts.types(own);
+  assert.ok(bills.has(STAND) && bills.has(MAKER));
+  assert.deepEqual([...writersOf(own, STAND), ...writersOf(own, MAKER)], []);
+  assert.equal(problem(without(own, PARTS.care)), null);
 });
 
 test('no part with a box or an answer is registered, and one with nothing is refused', () => {
@@ -504,8 +547,8 @@ const sources = (folder: string) =>
 /** A row of a record type is stored in a table the release names. */
 const STORES =
   /INSERT INTO (?:\$\{(?!PREPARATION_ROW_TABLES)|north_star_module\.|%s AS balance)|(?<!function )\bwriteRows\(\n?\s*client,/gu;
-/** Every such statement, by who makes it. Slice 2 brings those that a person
- * could be asked for to the wall, one file after the other. */
+/** Every such statement, by who makes it. Those that a person could be asked for
+ * hold each row to what is not there. */
 const STATEMENTS: Readonly<
   Record<RowWriterKey, Readonly<Record<string, number>>>
 > = {
@@ -519,6 +562,7 @@ const STATEMENTS: Readonly<
   // A slip and a return, each with its lines.
   madeFromARecord: { 'line-stock-draft.ts': 4 },
   openAmounts: { 'open-item-capability-executor.ts': 3 },
+  anotherEngine: {},
   // Movements, balances and sums; the first company, and up to when its stock is
   // closed.
   theProgram: {
@@ -543,10 +587,34 @@ test('whoever stores a record by an INSERT of its own stands on the closed list'
   found.delete('module-runtime-interpreter.ts');
   found.delete('posting-rows.ts');
   const listed = new Map<string, number>();
+  // Each of these holds its rows; a new engine is looked at before it stands here.
+  assert.deepEqual([...HELD_TO_IT].sort(), [
+    'northstar.inventory',
+    'northstar.openitem',
+    'northstar.purchasing',
+    'northstar.returns',
+    'northstar.sales',
+    'northstar.settlement',
+  ]);
+  const text = new Map(sources(PROVIDER));
   for (const [key, files] of Object.entries(STATEMENTS)) {
-    assert.equal(ROW_WRITERS[key as RowWriterKey].asks, false, key);
-    for (const [name, count] of Object.entries(files))
+    const { asks } = ROW_WRITERS[key as RowWriterKey];
+    assert.equal(asks, key !== 'theProgram' && key !== 'anotherEngine', key);
+    for (const [name, count] of Object.entries(files)) {
       listed.set(name, (listed.get(name) ?? 0) + count);
+      // A row is held once for each statement that stores one.
+      if (asks)
+        assert.ok(
+          [
+            ...text
+              .get(name)!
+              .matchAll(
+                /(?:[aA]bsent(?:On\(|\()?[^;]*?|\)\s*)\.(?:cells|row)\b/gu,
+              ),
+          ].length >= count,
+          name,
+        );
+    }
   }
   assert.deepEqual([...found].sort(), [...listed].sort());
   // In the database: the outside program's writer, which is asked after the wall,
@@ -568,6 +636,54 @@ test('whoever stores a record by an INSERT of its own stands on the closed list'
       '0117_hosted_card_collection.sql',
       '0469_program_door.sql',
     ],
+  );
+});
+
+/** Whoever writes over a stored record, past the wall, and what it writes. */
+test('whoever writes over a stored record stands on a list of its own', () => {
+  const HELD = 'figures and words of the document: held to what is not there';
+  const CHANGED = 'direct changes checked against every absent field';
+  const STATE = 'its state, its revision or its end';
+  const OWN = 'what the engine alone keeps there, and nobody fills in';
+  const WRITES: Readonly<Record<string, readonly [number, string]>> = {
+    'billed-line-removal.ts': [1, STATE],
+    'document-stock.ts': [1, STATE],
+    'fulfillment-lifecycle.ts': [4, CHANGED],
+    'fulfillment-projections.ts': [1, STATE],
+    'inventory-posting-service.ts': [6, CHANGED],
+    'line-stock-draft.ts': [1, STATE],
+    'line-stock-hold.ts': [5, CHANGED],
+    'line-stock-owed.ts': [1, CHANGED],
+    'module-storage-materializer.ts': [2, OWN],
+    'open-item-capability-executor.ts': [3, HELD],
+    'purchasing-order-lifecycle.ts': [2, CHANGED],
+    'received-quantity-projection.ts': [1, STATE],
+    'set-parts.ts': [1, STATE],
+    'settlement-capability-executor.ts': [1, HELD],
+    'stock-count-route.ts': [3, HELD],
+  };
+  const found = sources(PROVIDER).flatMap(([name, text]) => {
+    const count = [
+      ...text.matchAll(
+        /UPDATE (?:\$\{(?!PREPARATION_ROW_TABLES)|north_star_module\.)/gu,
+      ),
+    ].length;
+    if (WRITES[name]?.[1] === HELD) assert.match(text, /\.edit\(/u, name);
+    if (WRITES[name]?.[1] === CHANGED)
+      assert.equal(
+        [
+          ...text.matchAll(
+            /(?:\.absent\.changeProblem|\brequireAllowedChange)\(/gu,
+          ),
+        ].length,
+        count,
+        name,
+      );
+    return count ? [[name, count] as const] : [];
+  });
+  assert.deepEqual(
+    found.filter(([name]) => name !== 'module-runtime-interpreter.ts'),
+    Object.entries(WRITES).map(([name, [count]]) => [name, count]),
   );
 });
 

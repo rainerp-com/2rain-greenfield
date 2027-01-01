@@ -29,6 +29,7 @@ import {
 import { linkLabels } from './link-labels.js';
 import {
   AbsentInputSchema,
+  NumericFillKind,
   type AbsentInput,
   type PartFill,
 } from './parts-away-schema.js';
@@ -676,6 +677,10 @@ export function partsAwayProblem(
       if (
         !contract ||
         fieldValueProblem(contract, box.fill.value) ||
+        (row.presence === 'required' &&
+          contract.fieldKind === 'textFieldType' &&
+          typeof box.fill.value === 'string' &&
+          box.fill.value.trim() === '') ||
         answers.has(String(box.fill.value))
       )
         return refuse(
@@ -760,7 +765,17 @@ export function absentInputs(
       const mine = partOf(fieldId);
       if (mine) {
         const fill = 'fill' in mine.box ? mine.box.fill : undefined;
-        return [{ ...said, part: mine.label, ...(fill && { fill }) }];
+        const numeric = NumericFillKind.safeParse(
+          (field.fieldType as Row | undefined)?.kind,
+        );
+        return [
+          {
+            ...said,
+            part: mine.label,
+            ...(fill && { fill }),
+            ...(fill && numeric.success && { numericKind: numeric.data }),
+          },
+        ];
       }
       return away.flatMap(({ label: part, choices }) => {
         const gone = new Set(choices.map(({ optionId }) => optionId));

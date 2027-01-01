@@ -3,6 +3,13 @@ import {
   fieldValueProblem,
   isValidIsoDate,
 } from '../../canonical-model/src/field-value.js';
+import {
+  absentId,
+  absentIn,
+  boxAway,
+  judgeAbsent,
+} from '../../canonical-model/src/absent-values.js';
+import type { AbsentInput } from '../../canonical-model/src/parts-away-schema.js';
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
 import { asksTogether, pageSetRead } from './charge-page.js';
 import {
@@ -7293,6 +7300,8 @@ export class PostgresModuleRuntimeInterpreter
                           releaseId: request.view.release.releaseId,
                           releaseContentHash: request.view.release.contentHash,
                           ...stockRelease,
+                          releaseOperations:
+                            request.view.projections.operation.payload,
                           currentInstant: () => new Date().toISOString(),
                         },
                         onWriteClient: hooks.onWriteClient,
@@ -34667,9 +34676,12 @@ export function parseMutationInput(
           ...leftEmptyOf(contract, input),
           ...proposedOf(contract, input),
           expectedRevision: null,
-          patch: immutableRecord(input.values, 'values'),
+          ...withoutAbsent(
+            contract,
+            immutableRecord(input.values, 'values'),
+            uuidRecord(input.relations, 'relations'),
+          ),
           recordId,
-          relations: uuidRecord(input.relations, 'relations'),
           systemInput: requiredSystemInput(contract, input),
         },
         surface,
@@ -34681,7 +34693,10 @@ export function parseMutationInput(
         contract,
         {
           expectedRevision: requiredRevision(input.expectedRevision),
-          patch: immutableRecord(input.patch, 'patch'),
+          patch: keptFromAbsent(
+            contract,
+            immutableRecord(input.patch, 'patch'),
+          ),
           recordId,
           relations: Object.freeze({}),
           systemInput: null,
@@ -34709,7 +34724,10 @@ export function parseMutationInput(
       const args =
         input.arguments === undefined
           ? {}
-          : immutableRecord(input.arguments, 'arguments');
+          : keptFromAbsent(
+              contract,
+              immutableRecord(input.arguments, 'arguments'),
+            );
       assertAllowedKeys(args, contract.writableFieldIds);
       for (const field of contract.fields)
         if (field.required && !Object.hasOwn(args, field.fieldId))
@@ -34808,6 +34826,47 @@ function proposedOf(
 export const enteredDecimal = (value: string): string =>
   withoutTrailing(value, '0').replace(/\.$/u, '').replace(/^-0$/u, '0');
 
+/** PARTS-1, the wall: a new record, as it is without the parts that the company
+ * put away. Filled in before anything is checked, so that every rule, every
+ * calculation and the history read what will stand there. */
+function withoutAbsent(
+  contract: RegisteredOperationInputContract,
+  values: Readonly<Record<string, ImmutableJsonValue>>,
+  links: Readonly<Record<string, string>>,
+): Pick<MutationInput, 'patch' | 'relations'> {
+  const absent = absentIn(contract);
+  if (!absent.length) return { patch: values, relations: links };
+  const patch = { ...values };
+  const relations = { ...links };
+  for (const one of absent) {
+    const id = absentId(one);
+    const into = 'relationId' in one ? relations : patch;
+    const judged = judgeAbsent(one, into[id], 'new');
+    if (judged === 'asSent') continue;
+    if ('refused' in judged) throw notThereFailure(one, judged.refused);
+    Reflect.deleteProperty(into, id);
+    if (judged.write !== undefined) patch[id] = judged.write;
+  }
+  return { patch, relations };
+}
+/** PARTS-1: an edit, and what a move asks. Every value of a box that is away is
+ * refused, the filler too, so that what was typed is never written over. */
+function keptFromAbsent(
+  contract: RegisteredOperationInputContract,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
+): Readonly<Record<string, ImmutableJsonValue>> {
+  for (const one of absentIn(contract)) {
+    const judged = judgeAbsent(one, patch[absentId(one)], 'edit');
+    if (typeof judged === 'object' && 'refused' in judged)
+      throw notThereFailure(one, judged.refused);
+  }
+  return patch;
+}
+const notThereFailure = (one: AbsentInput, sentence: string) =>
+  failure('MODULE_FIELD_VALUE_NOT_ALLOWED', sentence, absentId(one), {
+    part: one.part,
+  });
+
 function validateMutationInput(
   contract: RegisteredOperationInputContract,
   input: MutationInput,
@@ -34857,8 +34916,10 @@ function validateMutationInput(
     contract.fields.map((field) => [field.fieldId, field] as const),
   );
   const writable = new Set(contract.writableFieldIds);
+  // What the program itself filled in just now; nothing else of it comes here.
+  const filled = new Set(absentIn(contract).filter(boxAway).map(absentId));
   for (const [fieldId, value] of Object.entries(input.patch)) {
-    if (evidence.has(fieldId)) continue;
+    if (evidence.has(fieldId) || filled.has(fieldId)) continue;
     const field = fields.get(fieldId);
     if (!field || !writable.has(fieldId) || !field.writable) {
       throw failure(
@@ -35421,7 +35482,14 @@ function fieldClassification(
     contract?.assignedFields?.find(
       (candidate) => candidate.fieldId === fieldId,
     ) ??
-    contract?.derivedFields?.find((candidate) => candidate.fieldId === fieldId);
+    contract?.derivedFields?.find(
+      (candidate) => candidate.fieldId === fieldId,
+    ) ??
+    // PARTS-1: what the program filled in stands in the history too.
+    absentIn(contract).find(
+      (candidate): candidate is Exclude<AbsentInput, { relationId: string }> =>
+        'fieldId' in candidate && candidate.fieldId === fieldId,
+    );
   if (
     !field &&
     (contract?.quantityEntries?.some((b) =>

@@ -46,6 +46,8 @@ const MEANS: Readonly<Record<ProgramRefusal, string>> = {
     'Send a “key” again only with exactly the same content: then you read the first answer, and nothing is done twice.',
   wrongValue:
     'A value is missing, is not of its kind, or a rule of the company refuses it. Where one field is meant, “field” names it.',
+  partAway:
+    'The company put away the part that this field, this link or this answer belongs to. The answer names it, and “field” says which one. Leave it out: the program writes by itself what has to stand there.',
   tooLarge: 'What you sent is larger than a call may be.',
   answerTooLarge: 'Ask again with a smaller “most”.',
   tooMany:
