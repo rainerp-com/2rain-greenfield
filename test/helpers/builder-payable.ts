@@ -125,57 +125,52 @@ export function incomingRequest(progressLabel?: string) {
   );
 }
 
-/** What of a payment settles which bill. */
-export function supplierAllocation() {
-  const allocation = entity('supplier_allocation');
-  return {
-    kind: 'changeSet',
-    patches: [
-      {
-        kind: 'addRecordType',
-        label: 'Supplier allocation',
-        companyOwnership: 'entityOwned',
-        fields: [
-          { label: 'Name', type: 'text' },
-          { label: 'Amount', type: 'decimal', scale: 2 },
-        ],
-      },
-      {
-        kind: 'addLink',
-        entity: allocation,
-        label: 'Payment',
-        target: entity('supplier_payment'),
-        required: true,
-      },
-      {
-        kind: 'addLink',
-        entity: allocation,
-        label: 'Bill',
-        target: entity('supplier_bill'),
-        required: true,
-      },
-      {
-        kind: 'declareOpenItemApplication',
-        entity: allocation,
-        source: relation('supplier_allocation_payment'),
-        target: relation('supplier_allocation_bill'),
-        amountField: field('supplier_allocation_amount'),
-      },
-    ],
-  };
-}
-
 // These are owner declarations. The fixture installs the compiled result
 // with test permissions so the gateway can execute it in an empty company.
 export function payableApplication() {
   const change = (patch: unknown) =>
     preparePatchForRecording(CustomizationPatchSchema.parse(patch));
   const source = change(incomingRequest());
+  const allocation = entity('supplier_allocation');
   const setup = [
     source,
     change({ kind: 'changeSet', patches: supplierDocument(true) }),
     change({ kind: 'changeSet', patches: supplierDocument(false) }),
-    change(supplierAllocation()),
+    change({
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addRecordType',
+          label: 'Supplier allocation',
+          companyOwnership: 'entityOwned',
+          fields: [
+            { label: 'Name', type: 'text' },
+            { label: 'Amount', type: 'decimal', scale: 2 },
+          ],
+        },
+        {
+          kind: 'addLink',
+          entity: allocation,
+          label: 'Payment',
+          target: entity('supplier_payment'),
+          required: true,
+        },
+        {
+          kind: 'addLink',
+          entity: allocation,
+          label: 'Bill',
+          target: entity('supplier_bill'),
+          required: true,
+        },
+        {
+          kind: 'declareOpenItemApplication',
+          entity: allocation,
+          source: relation('supplier_allocation_payment'),
+          target: relation('supplier_allocation_bill'),
+          amountField: field('supplier_allocation_amount'),
+        },
+      ],
+    }),
   ];
   const prepare = (chain: typeof setup) => {
     const result = applyCustomizationPatches(

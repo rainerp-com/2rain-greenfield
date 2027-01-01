@@ -56,10 +56,10 @@
     },
     {
       "name": "parts1-app-writes-nothing-of-it",
-      "claim": "An app that may act alone is not on the list of the database for a box that is away, so the database refuses it even if the program that answers forgets to.",
-      "file": "packages/canonical-model/src/app-alone.ts",
-      "original": "  const design = designInUse(whole);\n",
-      "replacement": "  const design = whole;\n  void designInUse;\n",
+      "claim": "On a new record an app writes nothing into a box that is away: the database has only the boxes with a filler on its list, so it refuses even if the program that answers forgets to.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "      'fill' in box && box.fill && box.entityId === entityId\n",
+      "replacement": "      'fieldId' in box && box.entityId === entityId\n",
       "test": {
         "files": ["test/postgres/parts-away-program.test.ts"],
         "namePattern": "^an app, with the parts away$"

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-654 (estimate 120 s)
+// postgres-suite: postgres-895 (estimate 120 s)
 /**
  * PARTS-1, slice 2: the engines that store rows by themselves, with the units away
  * and the filler "EA": a hold, a slip taken from stock, what comes back, the lines

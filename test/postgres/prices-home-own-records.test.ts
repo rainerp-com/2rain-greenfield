@@ -1,4 +1,4 @@
-// postgres-suite: postgres-653 (estimate 140 s)
+// postgres-suite: postgres-477 (estimate 140 s)
 /**
  * PRICES-HOME-1 with READ-SCOPE-1 on PostgreSQL: the customer's page adds up
  * every job of the customer, so a person who sees only their own jobs reads
