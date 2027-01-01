@@ -128,7 +128,20 @@ test('SALES-TAX-T8: many bills', { timeout: 900_000 }, async (t) => {
             );
             assert.equal(printed.length, 500);
             assert.ok(printed.every(Boolean), 'a bill is missing its number');
-            assert.equal(new Set(printed).size, 500, 'a bill was named twice');
+            const numbers = new Set(printed);
+            assert.equal(numbers.size, 500, 'a bill was named twice');
+            for (let i = 2; i <= 500; i++)
+              assert.ok(
+                numbers.has(`FN-C${String(i)}`),
+                `missing copy ${String(i)}`,
+              );
+            assert.equal(
+              paper.answer.behind!.rows.filter(
+                (row) => row.document?.record === seed,
+              ).length,
+              1,
+              'the original bill must appear once beside its copies',
+            );
             t.diagnostic(`500 documents named in ${String(paper.took)} ms`);
             assert.equal(
               (await timed({ behind, whole: true })).answer.kind,
