@@ -11060,7 +11060,7 @@ async function madePage(
             : []
           : ((await gateways.madeByPress?.(view, operationId, key, result)) ??
             []);
-      for (const one of made) found.set(one.recordId, one);
+      for (const one of made) found.set(`${one.entityId} ${one.recordId}`, one);
     }
     const [one, more] = [...found.values()];
     if (!one || more) return null;
