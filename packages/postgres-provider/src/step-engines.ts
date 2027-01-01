@@ -541,8 +541,44 @@ export interface StepHeldAgainst {
   /** What takes the rest of a list that was typed; null where nobody can say. */
   readonly rest: string | null;
 }
+/** Stored with a set's review. The type IDs are needed to check the
+ * original rights even if a later design drops a type from the list. */
+export interface StepListReview {
+  readonly types: readonly string[];
+  readonly checks: readonly {
+    readonly digest: string;
+    readonly changed: string;
+  }[];
+}
 export interface StepEngine {
   readonly kind: string;
+  /** A list the act itself reads after the earlier steps of a set.
+   * Review has no request key and cannot write. Only the last receipt
+   * counts as completion, even when a list takes several presses. */
+  readonly reviewedList?: {
+    may(
+      view: RequestRuntimeView,
+      company: string,
+      types: readonly string[],
+    ): Promise<boolean>;
+    read(
+      view: RequestRuntimeView,
+      company: string,
+      answers: StepAnswers,
+      requestKey?: string,
+    ): Promise<
+      | StepRefused
+      | StepNothing
+      | {
+          readonly kind: 'review';
+          readonly digest: string;
+          readonly review: StepListReview;
+          readonly parts: readonly StepPart[];
+          readonly coming: readonly StepComing[];
+          readonly run?: () => Promise<'more' | 'done' | StepRefused>;
+        }
+    >;
+  };
   /** STANDING-YES-1A: what this very thing asks beside the asks of the entry: an
    * act that stands behind a row asks of whoever does it what its own button
    * asks. Empty for who may not be told of the thing. Lines with the ID of a
@@ -904,7 +940,12 @@ const companiesOf = (
  * and no button of it is drawn where its part does not let it through. */
 function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
   if (!partsHaveWidth()) return engine;
-  const { kind } = engine;
+  const { kind, reviewedList } = engine;
+  const unavailable = (error: unknown): StepRefused => {
+    const sentence = partAwaySentence(error);
+    if (sentence === null) throw error;
+    return { kind: 'refused', reason: 'unavailable', sentence };
+  };
   const under = async (
     view: RequestRuntimeView,
     thing: Pick<StepThing, 'company'>,
@@ -933,15 +974,7 @@ function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
       ...seen,
       run: (yes: StepYes) =>
         duringAct({ acts: [kind], view, companies }, () => seen.run(yes)).catch(
-          (error: unknown): StepRefused => {
-            const sentence = partAwaySentence(error);
-            if (sentence === null) throw error;
-            return {
-              kind: 'refused',
-              reason: 'unavailable',
-              sentence,
-            };
-          },
+          unavailable,
         ),
     };
   };
@@ -963,6 +996,40 @@ function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
       answers: StepAnswers,
       given: Parameters<StepEngine['read']>[3],
     ) => under(view, thing, answers, engine.read(view, thing, answers, given)),
+    // The set asks for this list directly, without going through the button.
+    // Each batch joins the transaction that checks the part again at commit.
+    ...(reviewedList && {
+      reviewedList: {
+        may: async (view, company, types) =>
+          !!(await stands?.(view, kind, company)) &&
+          reviewedList.may(view, company, types),
+        async read(view, company, answers, requestKey) {
+          if (!(await stands?.(view, kind, company)))
+            return {
+              kind: 'refused',
+              reason: 'unavailable',
+              sentence:
+                'This company does not have what this list belongs to, or is ending it. The list cannot go on. Ask the owner.',
+            };
+          const seen = await reviewedList.read(
+            view,
+            company,
+            answers,
+            requestKey,
+          );
+          if (seen.kind !== 'review' || !seen.run) return seen;
+          const { run } = seen;
+          return {
+            ...seen,
+            run: () =>
+              duringAct(
+                { acts: [kind], view, companies: [company] },
+                run,
+              ).catch(unavailable),
+          };
+        },
+      } satisfies NonNullable<StepEngine['reviewedList']>,
+    }),
     ...(engine.readGroup && {
       readGroup: (
         view: RequestRuntimeView,

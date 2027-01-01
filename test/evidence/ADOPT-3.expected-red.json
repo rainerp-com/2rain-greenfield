@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "packet": "ADOPT-3",
+  "entries": [
+    {
+      "name": "adopt-list-part-before-reading",
+      "claim": "A set cannot read a list from a part the company does not have.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "if (!(await stands?.(view, kind, company)))",
+      "replacement": "if (!stands)",
+      "test": { "files": ["test/unit/step-buttons.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a reviewed list asks for its part in this company before reading and in every batch",
+          "expected": "an absent part let the list be read"
+        }
+      ]
+    },
+    {
+      "name": "adopt-list-part-in-every-batch",
+      "claim": "Every batch of the agreed list must answer for its part before the transaction commits.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "duringAct(\n                { acts: [kind], view, companies: [company] },\n                run,\n              ).catch(unavailable)",
+      "replacement": "run().catch(unavailable)",
+      "test": { "files": ["test/unit/step-buttons.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a reviewed list asks for its part in this company before reading and in every batch",
+          "expected": "a list batch escaped the part check at commit"
+        }
+      ]
+    },
+    {
+      "name": "adopt-balances-before-papers",
+      "claim": "Older papers must be reviewed before the balances that depend on them.",
+      "file": "packages/canonical-model/src/ready-set.ts",
+      "original": "if (prior) return `“${step.label}” has to come before “${prior.label}”.`;",
+      "replacement": "if (prior && !review) return `“${step.label}” has to come before “${prior.label}”.`;",
+      "test": { "files": ["test/unit/declare-ready-set-customize.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/declare-ready-set-customize.test.ts",
+          "name": "a set reads its older papers before balances and asks the person both questions",
+          "expected": "a later balance went ahead of the papers"
+        }
+      ]
+    },
+    {
+      "name": "adopt-list-after-sleeping-yes",
+      "claim": "A changed list cannot get approval from a set held up before the first day.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "seen.digest !== step.digest ||",
+      "replacement": "false ||",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "a later paper cannot use a yes held up before the first day",
+          "expected": "another paper was agreed under a sleeping set yes"
+        }
+      ]
+    },
+    {
+      "name": "adopt-empty-list-changed",
+      "claim": "An empty review must still be empty when the day is put there.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "await stillClear('started');",
+      "replacement": "void stillClear;",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "a later paper cannot use a yes held up before the first day",
+          "expected": "an empty review started books over a new paper"
+        }
+      ]
+    },
+    {
+      "name": "adopt-mismatched-attempt",
+      "claim": "A paper in a set requires the exact writer attempt that obtained its consent.",
+      "file": "db/migrations/0537_older_papers_in_a_set.sql",
+      "original": "approved.grant_mode, approved.attempt_id, approved.attempt_bound",
+      "replacement": "approved.grant_mode, coalesce((SELECT m.attempt_id FROM platform.record_writer_attempts m WHERE m.transaction_id = pg_current_xact_id()), approved.attempt_id), approved.attempt_bound",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "the agreed paper requires the same committed attempt on every press",
+          "expected": "another attempt consumed the paper"
+        }
+      ]
+    },
+    {
+      "name": "adopt-stored-type-removed",
+      "claim": "An older review cannot reopen when a contributing kind has disappeared.",
+      "file": "packages/postgres-provider/src/older-papers-step.ts",
+      "original": "types.every((type) => rights.mayRead.has(type))",
+      "replacement": "types.every(() => true)",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "the saved set never tells a bill to someone who lost that right",
+          "expected": "a vanished type was ignored in an old review"
+        }
+      ]
+    },
+    {
+      "name": "adopt-same-debt-in-the-set",
+      "claim": "The yes must stop when a debt on a paper is included in balances too.",
+      "file": "packages/postgres-provider/src/older-papers-step.ts",
+      "original": "if (answers.same !== 'no') return refused('same');",
+      "replacement": "if (answers.same === undefined) return refused('same');",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "tax in a line and an amount entered twice both stop the set",
+          "expected": "the set accepted a tax line or repeated debt"
+        }
+      ]
+    }
+  ]
+}

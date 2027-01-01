@@ -459,6 +459,16 @@ export interface StepCatalogEntry {
 }
 /** What an act says itself in every set, and how a set takes it back. */
 export interface StepInSet {
+  /** Review the current list after rehearsing earlier steps. The list
+   * makes no writes until the person agrees. Its own final receipt
+   * releases the steps that use what it brought in. */
+  readonly reviewedList?: {
+    readonly asksFor: string;
+    /** A first step that makes the list readable. Even an empty list
+     * must still be empty when this step is committed. */
+    readonly startsWith: StepEngineKind;
+    readonly before: readonly StepKind[];
+  };
   readonly says?: Readonly<Record<string, string>>;
   /** Done once for a company: a set with it is not done a second time. */
   readonly once?: true;
@@ -7754,6 +7764,18 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // ADOPT-1: it names no kind of paper: the list says which there are, and the
   // design of each how it is booked. One yes, and then a part at a time.
   bringOlderPapersIn: engine('bringOlderPapersIn', ['record', 'figures'], {
+    inSet: {
+      reviewedList: {
+        asksFor: 'northstar.ledger:capability.ledger_books_start',
+        startsWith: 'setBooksStart',
+        before: ['carryIn', 'openBooks', 'oldBooks'],
+      },
+      takenBack: {
+        stays:
+          'Papers that came in stay in the books. Void an incorrect paper separately.',
+        keeps: ['setBooksStart', 'putAccount', 'putAccounts'],
+      },
+    },
     notAStep:
       'it goes over all older papers of a company, a part at a time, under one yes',
     onlyByYes: 'posts',
