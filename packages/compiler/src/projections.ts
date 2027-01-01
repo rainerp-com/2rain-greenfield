@@ -2,6 +2,7 @@ import {
   declaresCreatedFiles,
   DOCGEN_FILES_SURFACE_READER,
 } from '../../canonical-model/src/created-files.js';
+import { withoutWishes } from '../../canonical-model/src/standing-wish.js';
 import { declaresCreatedLists } from '../../canonical-model/src/created-lists.js';
 import { createdLists } from '../../canonical-model/src/document-generation-schema.js';
 import {
@@ -2146,8 +2147,10 @@ export function appendWorkflowProjection(
       {
         kind: 'workflowPayload',
         schemaVersion: WORKFLOW_PAYLOAD_VERSION,
+        // What its author would like it to do alone runs nothing: the page of an
+        // owner reads it from the design.
         workflows: workflows.map((workflow) => ({
-          ...workflow,
+          ...withoutWishes(workflow),
           sdkDigest: workflowSdkBindingDigest(
             workflow.grants,
             operations,

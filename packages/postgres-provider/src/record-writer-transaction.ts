@@ -1015,7 +1015,10 @@ export async function triedInRehearsal<T>(
  * RECORD-FOLLOWS-1: a list, or a step that opens a record, may itself be the
  * press whose followers are done with it: it is then a part of that commit.
  */
-function insideWhole(pool: Pool, context: TrustedRequestContext): boolean {
+export function insideWhole(
+  pool: Pool,
+  context: TrustedRequestContext,
+): boolean {
   return recordWriterAttempt(pool, context)?.whole === true;
 }
 

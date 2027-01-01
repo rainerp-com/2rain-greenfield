@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { preparedOffers } from '../../packages/canonical-model/src/prepared-acts.js';
 import { standingActs } from '../../packages/canonical-model/src/standing-acts.js';
+import { customerCreditRefundPatches } from '../../packages/customization/src/customer-credit-refund.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   loadMigrations,
@@ -18,15 +20,27 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import {
+  BILL_TYPE,
+  booksAuthored,
+  freightTypes,
+  PAYMENT_TYPE,
+  supplierTypes,
+} from '../helpers/monthly-books-designs.js';
+import { madeCostDesign } from '../helpers/made-cost-designs.js';
+import { openItemAuthored } from '../helpers/open-item-fixture.js';
+import { booksDesign } from '../helpers/standing-yes-books-world.js';
 import { FINISHED, UNDONE } from '../helpers/finish-designs.js';
 import { ownEquipmentDesign } from '../helpers/own-equipment-world.js';
 import {
   AGAIN,
   ARRIVAL,
+  changed as applied,
   SENT,
   withGoodsBack,
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
+import { changedAccount, partyAccount } from '../helpers/pay-file-designs.js';
 import {
   BILL,
   JOB,
@@ -819,6 +833,346 @@ test(
                 String(await judged(closed, LINES)),
                 /does more than put the lines of one record on one draft/u,
               );
+          },
+        );
+
+        await t.test(
+          'a paper is issued only where it is a plain bill, and an act of an engine only where its engine was read',
+          async () => {
+            const papers = booksDesign().authored as Row;
+            const [NOTE, RECEIPT, CREDIT] = [
+              'fee_note',
+              'receipt',
+              'credit_note',
+            ].map((name) => `northstar.app:entity.custom_${name}`) as [
+              string,
+              string,
+              string,
+            ];
+            const issue = (type: string) =>
+              `${type.replace(':entity.', ':operation.')}_action_issue`;
+            assert.equal(await never(papers, issue(NOTE), NOTE), null);
+            for (const [type, why] of [
+              [RECEIPT, 'money that came in'],
+              [CREDIT, 'a credit'],
+            ] as const)
+              assert.equal(
+                await never(papers, issue(type), type),
+                'it is no plain bill',
+                why,
+              );
+            // A supplier's bill is owed by the company, and a payment to him takes that off.
+            const bought = openItemAuthored({ payable: true, posting: true })
+              .authored as Row;
+            assert.equal(await never(bought, issue(NOTE), NOTE), null);
+            assert.equal(
+              await never(bought, issue(RECEIPT), RECEIPT),
+              'it is no plain bill',
+            );
+            const but = (more: Row) => ({
+              ...papers,
+              openItems: (papers.openItems as Row[]).map((one) =>
+                one.entityId === NOTE ? { ...one, ...more } : one,
+              ),
+            });
+            for (const more of [
+              { heldAs: 'partOfPrice' },
+              { returned: {} },
+              { credits: {} },
+              { somethingNew: true },
+            ])
+              assert.equal(
+                await never(but(more), issue(NOTE), NOTE),
+                'it is no plain bill',
+                J(more),
+              );
+            // A refund that is saved without the choice of its issue is such a paper too, and
+            // what stands behind it is the bank. So is any part that nobody looked at yet.
+            const refunds = customerCreditRefundPatches(papers, 'Refund', {
+              credit: RECEIPT,
+              applicationLabel: 'Refund allocation',
+              prefix: 'RF',
+              targetIssue: false,
+            });
+            assert.ok(refunds && 'patches' in refunds, J(refunds));
+            const back = applied(papers, {
+              kind: 'changeSet',
+              patches: refunds.patches.filter(
+                (one) =>
+                  (one as { kind: string }).kind !== 'declareOpenItemPosting',
+              ),
+            }) as Row;
+            const REFUND = 'northstar.app:entity.custom_refund';
+            const booked = (type: string, ...roles: string[]): Row => {
+              const ids = roles.map((role) => `northstar.ledger:role.${role}`);
+              return {
+                ...back,
+                openItemPostings: [
+                  ...(back.openItemPostings as Row[]).filter(
+                    ({ openItemEntityId }) => openItemEntityId !== type,
+                  ),
+                  {
+                    version: 1,
+                    openItemEntityId: type,
+                    counterRole: {
+                      defaultRoleId: ids[0],
+                      allowedRoleIds: ids,
+                    },
+                  },
+                ],
+              };
+            };
+            for (const roles of [
+              ['cash'],
+              ['undeposited_funds'],
+              ['other_current_liability'],
+              ['revenue', 'cash'],
+              ['something_new'],
+            ])
+              for (const type of [REFUND, NOTE])
+                assert.equal(
+                  await never(booked(type, ...roles), issue(type), type),
+                  'it is no plain bill',
+                  `${type} ${J(roles)}`,
+                );
+            assert.equal(
+              await never(
+                booked(NOTE, 'revenue', 'deferred_revenue'),
+                issue(NOTE),
+                NOTE,
+              ),
+              null,
+            );
+            // A rule that does something at the issue closes it, by either name.
+            assert.notEqual(
+              await never(
+                withPart(papers, 'somethingElse', { at: issue(NOTE) }),
+                issue(NOTE),
+                NOTE,
+              ),
+              null,
+            );
+
+            const JOURNAL = 'northstar.app:entity.bookkeeping_draft';
+            const POST = 'northstar.app:operation.bookkeeping_draft_post';
+            const TURN = 'northstar.steps:act.turn_back';
+            assert.equal(await never(papers, TURN, JOURNAL), null);
+            assert.equal(
+              await never(papers, POST, JOURNAL),
+              'an act of this kind is always a person’s',
+            );
+            // Twice the same button is no answer to which: such a design signs none.
+            const pays = booksAuthored([supplierTypes()]) as Row;
+            for (const design of [
+              madeCostDesign(),
+              pays,
+              booksAuthored([supplierTypes(), freightTypes()]),
+            ] as Row[]) {
+              const shapes = new Map(
+                standingActs(design).map((shape) => [shape.actId, shape]),
+              );
+              // Send each complete design once, with every action it offers.
+              const offersById = [...preparedOffers(design)];
+              const { rows } = await pool.query<{
+                act: string;
+                type: string | null;
+                called: string | null;
+                reason: string | null;
+              }>(
+                `SELECT act,
+                    (SELECT on_type FROM north_star_internal.standing_act_of($1::jsonb,act)) AS type,
+                    north_star_internal.standing_act_called($1::jsonb,act) AS called,
+                    CASE WHEN target IS NOT NULL THEN north_star_internal.standing_act_never($1::jsonb,act,target) END AS reason
+                   FROM unnest($2::text[], $3::text[]) AS asks(act,target)`,
+                [
+                  J(design),
+                  offersById.map(([id]) => id),
+                  offersById.map(([id]) => shapes.get(id)?.typeId ?? null),
+                ],
+              );
+              assert.equal(rows.length, offersById.length);
+              const answers = new Map(rows.map((row) => [row.act, row]));
+              for (const [actId, offers] of offersById) {
+                const shape = shapes.get(actId);
+                const { type, called, reason } = answers.get(actId)!;
+                // The database and the form have the same closed list, by the same names.
+                assert.deepEqual(
+                  [type, called],
+                  shape
+                    ? [shape.typeId, offers[0]!.entry.button.label]
+                    : [null, null],
+                  actId,
+                );
+                if (shape) assert.equal(reason, null, actId);
+              }
+            }
+            assert.equal(
+              await never(
+                pays,
+                'northstar.app:operation.custom_office_allocation_create',
+                BILL_TYPE,
+              ),
+              'the act is not there any more',
+            );
+          },
+        );
+
+        await t.test(
+          'what the company asks of a payment, and what starts when a document is paid, is part of what is signed',
+          async () => {
+            const PAY = 'northstar.steps:act.pay_whole';
+            const plain = [
+              supplierTypes(),
+              partyAccount(),
+              changedAccount(),
+            ] as const;
+            const pays = booksAuthored(plain) as Row;
+            assert.equal(await never(pays, PAY, BILL_TYPE), null);
+            const was = await contract(pays, PAY, []);
+            assert.equal(await changed(pays, PAY, [], was), null);
+
+            // What is asked of the payment is asked of the act: with an approval nobody
+            // signs it, from whatever amount, and one that came or went ends the yes.
+            const approved = (above: string) =>
+              booksAuthored([
+                ...plain,
+                {
+                  kind: 'requireApproval',
+                  entity: PAYMENT_TYPE,
+                  action: 'Issue',
+                  amount: {
+                    fieldId: `${NS}:field.custom_office_payment_amount`,
+                    currencyCode: 'CAD',
+                  },
+                  steps: [{ above, approver: { kind: 'owner' } }],
+                },
+              ] as never) as Row;
+            const asked = approved('1000.00');
+            assert.equal(
+              await never(asked, PAY, BILL_TYPE),
+              'it needs an approval of its own',
+            );
+            assert.notEqual(await changed(asked, PAY, [], was), null);
+            const before = await contract(asked, PAY, []);
+            for (const after of [approved('5000.00'), pays])
+              assert.notEqual(await changed(after, PAY, [], before), null);
+            // So does the warning about the supplier's account, once it is taken off.
+            assert.notEqual(
+              await changed(
+                booksAuthored([supplierTypes(), partyAccount()]) as Row,
+                PAY,
+                [],
+                was,
+              ),
+              null,
+            );
+
+            // The bill ends settled, and so does its payment; both leave where they stood.
+            const at = (type: string, stage: string) =>
+              `${type.replace(':entity.', ':state.')}_${stage}`;
+            const starts = (stage: string, type = BILL_TYPE): Row =>
+              withPart(pays, 'workflows', {
+                workflowId: 'starts',
+                trigger: {
+                  kind: 'recordTransitioned',
+                  recordTypeId: type,
+                  toStateId: stage,
+                },
+              });
+            for (const type of [BILL_TYPE, PAYMENT_TYPE]) {
+              const listens = starts(at(type, 'settled'), type);
+              assert.equal(await never(listens, PAY, BILL_TYPE), null);
+              assert.match(
+                String(await opens(listens, PAY)),
+                /a workflow starts when a record comes there/u,
+              );
+              assert.match(
+                String(await changed(listens, PAY, [], was)),
+                /a workflow starts when a record comes there/u,
+              );
+              assert.match(
+                String(
+                  await opens(
+                    withPart(pays, 'outsideViews', {
+                      stateIds: [at(type, 'settled')],
+                    }),
+                    PAY,
+                  ),
+                ),
+                /what people outside see goes by it/u,
+              );
+            }
+            assert.match(
+              String(
+                await opens(
+                  withPart(pays, 'outsideViews', {
+                    stateIds: [at(BILL_TYPE, 'partially_settled')],
+                  }),
+                  PAY,
+                ),
+              ),
+              /the stage it takes a record out of: what people outside see/u,
+            );
+            // What starts when a bill is called off is no part of it.
+            assert.equal(
+              await changed(starts(at(BILL_TYPE, 'void')), PAY, [], was),
+              null,
+            );
+
+            // A check on the payment itself is asked as it is made, so it is part of it.
+            const check = (most: string, of = 'custom_office_payment'): Row =>
+              withPart(pays, 'formulaRules', {
+                kind: 'validationRule',
+                ruleId: `${NS}:rule.custom_most`,
+                boundOperationIds: [
+                  `${NS}:operation.${of}_create`,
+                  `${NS}:operation.${of}_update`,
+                ],
+                message: most,
+              });
+            const checked = check('1000.00');
+            assert.equal(await never(checked, PAY, BILL_TYPE), null);
+            assert.match(
+              String(await changed(checked, PAY, [], was)),
+              /a rule of yours asks it/u,
+            );
+            const withCheck = await contract(checked, PAY, []);
+            assert.equal(await changed(checked, PAY, [], withCheck), null);
+            for (const after of [check('5000.00'), pays])
+              assert.notEqual(await changed(after, PAY, [], withCheck), null);
+            // One on a type that the act does not make is none of it.
+            assert.equal(
+              await changed(check('1000.00', 'custom_elsewhere'), PAY, [], was),
+              null,
+            );
+
+            // Two ways to pay it: the first by character, as the page and the engine
+            // take it, also where the language of the database sorts otherwise.
+            const [way] = (pays.openItemApplications as Row[]).filter((one) =>
+              String(one.applyOperationId).includes('custom_office_allocation'),
+            );
+            const other = String(way!.applyOperationId).replace(
+              /:operation\..*$/u,
+              ':operation.Zeta_apply',
+            );
+            const two = withPart(pays, 'openItemApplications', {
+              ...way,
+              applyOperationId: other,
+            });
+            assert.equal(
+              await one<boolean>('$1 COLLATE "und-x-icu" > $2', [
+                other,
+                way!.applyOperationId,
+              ]),
+              true,
+            );
+            assert.equal(
+              await one<string>(
+                "north_star_internal.standing_pays($1::jsonb,$2)->>'apply'",
+                [J(two), PAY],
+              ),
+              other,
+            );
           },
         );
 

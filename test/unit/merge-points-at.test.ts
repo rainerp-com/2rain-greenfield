@@ -288,7 +288,7 @@ const NO_RECORD = [
     business_calendars capability_engine_grants
     communication_participant_channels connection_act_days connection_calls
     connection_inbox connection_keys connection_program_rights
-    connection_programs connection_refusals
+    connection_programs connection_refusals program_wishes
     connection_inbox_conflicts connection_mapping_confirmations
     connection_mappings connection_runs connection_secret_slots
     connections connections_history cost_ways consent_text_revisions

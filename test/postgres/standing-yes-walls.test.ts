@@ -510,6 +510,33 @@ test(
             },
           );
 
+          await t.test(
+            'what a program would like is told to the owner, and is no change of the program',
+            async () => {
+              const wish = {
+                act: AGREE,
+                because: 'It is the same fee every time.',
+                aDay: 3,
+              };
+              // The very same program, before and after.
+              const made = program();
+              await w.automate(made);
+              await w.signed(AGREE, LATE_FEES);
+              assert.equal((await done(await agreed()))?.state, 'done');
+              await w.automate({ ...made, wishes: [wish] });
+              assert.equal((await done(await agreed()))?.state, 'done');
+              const askers = await w.asOwner<{
+                asker: string;
+                wishes: unknown;
+              }>('SELECT asker, wishes FROM platform.standing_yes_askers($1)', [
+                COMPANY,
+              ]);
+              assert.deepEqual(askers, [
+                { asker: 'workflow:nudges', wishes: [wish] },
+              ]);
+            },
+          );
+
           await t.test('the program changes: a new yes is needed', async () => {
             await w.automate(program('It is high time.'));
             const at = await agreed();
@@ -726,6 +753,32 @@ test(
                 await w.byPerson(lost);
                 assert.equal((await w.read(zarf))[NOTE], 'after');
               }
+            },
+          );
+
+          await t.test(
+            'an owner takes the role of the workflow away: what it had asked for is done, and it asks for nothing more',
+            async () => {
+              await w.signed(AGREE, LATE_FEES);
+              const asked = await agreed();
+              // As `workflow_role_consume` leaves it: the last choice that was signed is none.
+              const past = (statement: string) =>
+                pool.query(
+                  `BEGIN; SET LOCAL session_replication_role=replica; ${statement}; COMMIT;`,
+                );
+              await past(
+                `INSERT INTO platform.workflow_roles (tenant_id,environment_id,company_id,workflow_id,chosen_by,proof_id,signed_at)
+                   VALUES ('${w.tenantId}','${w.environmentId}','${COMPANY}','nudges','${w.owner.principalId}',gen_random_uuid(),clock_timestamp())`,
+              );
+              const ends = await done(asked);
+              assert.equal(ends?.state, 'done', J(ends));
+              await assert.rejects(agreed(), /nothing was prepared/u);
+              const [told] = await w.asOwner<{ stands: string }>(
+                "SELECT stands FROM north_star_internal.standing_yes_list($1) WHERE act=$2 AND stands NOT IN ('ended','unsigned')",
+                [COMPANY, AGREE],
+              );
+              assert.equal(told?.stands, 'on');
+              await past('DELETE FROM platform.workflow_roles');
             },
           );
 

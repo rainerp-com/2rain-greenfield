@@ -271,7 +271,10 @@ test('an older bill never excuses a different type with the same record ID', () 
 test('an older bill confirmation always specifies its type and ID', () => {
   const id = '00000000-0000-4000-8000-000000000001';
   const typed = billKey('made.here:entity.bill', id);
-  assert.ok(olderBillsRead([typed]));
+  assert.ok(
+    olderBillsRead([typed]),
+    'The confirmation lost the type of the bill',
+  );
   for (const bad of [
     id,
     typed + '/more',

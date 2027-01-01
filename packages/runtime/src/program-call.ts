@@ -76,6 +76,7 @@ export const PROGRAM_WRITES: ReadonlySet<string> = new Set([
   'do',
   'ask',
   'withdraw',
+  'wishes',
 ]);
 export const programPart = (path: string | undefined): string =>
   path?.split('/').at(-1) ?? '';

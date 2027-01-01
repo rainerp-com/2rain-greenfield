@@ -194,6 +194,11 @@
           "file": "test/unit/billed-arrivals.test.ts",
           "name": "an older bill never excuses a different type with the same record ID",
           "expected": "The booked six units were ignored"
+        },
+        {
+          "file": "test/unit/billed-arrivals.test.ts",
+          "name": "an older bill confirmation always specifies its type and ID",
+          "expected": "The confirmation lost the type of the bill"
         }
       ]
     },
@@ -228,6 +233,23 @@
           "file": "test/postgres/bill-twice.test.ts",
           "name": "a delivery never takes the quantity of another type with the same line ID",
           "expected": "BILL-TWICE-1: six units borrowed the other four"
+        }
+      ]
+    },
+    {
+      "name": "btc-other-price-needs-a-person",
+      "claim": "Even with stock outside the books a different price requires a person to read it before issue.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "if (other) return withWarnings(reviewed, [other]);",
+      "replacement": "if (other) return { ...reviewed, summary: reviewed.summary + other };",
+      "test": {
+        "files": ["test/postgres/bill-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice.test.ts",
+          "name": "two halves, the second at another price, which is said before the yes",
+          "expected": "BILL-TWICE-1: the program did not stop for a price difference"
         }
       ]
     }

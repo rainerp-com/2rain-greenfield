@@ -6,7 +6,7 @@ CI tier: pull request
 Example: 10 pieces came in at 5.00 and bill OB-1 of 50.00 was issued. Somebody drafts a second bill of the same 10. Before the yes the program says: “nothing of it is left to bill: 10 EA came in; OB-1 for 10 EA has it already. If that bill is wrong, make it void first. If not, take the line off this bill.” Nothing is booked.
 Another price is no fault: it is told before the yes, with both figures. Bills that stand twice today stay as they are, and the page of the delivery names them.
 One kind of bill does not stop the right one: an older bill that is in no books and cannot be made void. It is named before the yes, and the history of the new bill keeps that the person went on.
-**What people who work today notice:** a second bill, a line twice, or more than came is refused at Issue; a bill cannot be issued before its goods are received; a bill at another price has one more sentence. No new right or table; one migration (0517) with two questions.
+**What people who work today notice:** a second bill, a line twice, or more than came is refused at Issue; a bill cannot be issued before its goods are received; a bill at another price has one more sentence. No new right or table; migration 0517 adds three questions for the existing pages login. The last one counts stock by company, delivery line type and ID.
 
 Branch `packet/BILL-TWICE-1` from b058cad449 (`packet/BATCH-304`). Critical: money. Invented names and amounts only.
 **RULE ZERO.** Which blocks make this, and can a company build the same without us? It is a check of an engine and brings no page or button. The notice on the delivery is a source in the shared catalogue (`engine-sources.ts`), which every block can place, move and take off. No type is named.
@@ -62,6 +62,12 @@ The two above said REVISE. The last one, of the whole cure, at 3d13254fcf: **ACC
 - `proof2-repair-stock` is red in this sandbox, also on BATCH-307 itself at 4d2119149a; the desk has it green on GitHub (run 52992799491, of batch 303).
 - `test/architecture` whole: green but seven cases this sandbox cannot run: five want a real Docker (`repository-hygiene` 1, `dependency-boundaries` 4), two of `ci-checkout` the whole history of git.
 - Four older files were put right by the first lane for the same reason; it also ran 54 files at 2d0b11df67.
+
+## At the join
+
+- An older bill is identified by its type and number in storage. It cannot excuse an issued bill of another type with the same ID. A trial to make it void refuses an ID shared by two companies and always rolls back.
+- `stock_line_out(uuid,text,uuid[])` counts only that delivery line type. The earlier two-argument function remains for existing callers. The history needs permission to see the earlier number and quantity.
+- A different price requires a person to read it even where the stock is outside the books. The confirmation and history use the same warning path as the other checks.
 
 ## Filed
 - A type of bill that a company took off, or whose link to arrivals was replaced, is no longer known to the rule, so its old bills do not count.

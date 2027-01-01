@@ -111,6 +111,9 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   settle: {
     does: ['createRecordEffect', 'openItem.issue/v2', 'openItem.apply/v1'],
   },
+  payWhole: {
+    does: ['createRecordEffect', 'openItem.issue/v2', 'openItem.apply/v1'],
+  },
   moveMoney: { does: ['createRecordEffect', 'transitionStateEffect', 'post'] },
   markSent: { does: ['send sent'] },
   takeBackSent: { does: ['send notSent'] },

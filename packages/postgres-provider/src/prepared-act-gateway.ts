@@ -27,6 +27,7 @@ import {
   type StepReading,
   type StepRefused,
   type StepThing,
+  warnedInside,
 } from './step-engines.js';
 
 /** Kinds whose answer is an ID: a person reads its name. */
@@ -236,7 +237,7 @@ export function preparedActGateway(options: {
                 sentence:
                   'Something has to be ready before this. Do it on the page of its record. Nothing was done.',
               }
-            : { ...seen, ...(await told()), answers };
+            : { ...warnedInside(seen), ...(await told()), answers };
         }
         case 'ask':
           return own.length || !at.filled

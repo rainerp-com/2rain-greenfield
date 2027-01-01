@@ -462,6 +462,7 @@ export function turnBackEngine(options: {
           },
         ],
         agreed: input,
+        revision: found.revision,
         money: { currency: found.currency, total: movedBy(found.rows) },
         // The journal, the books and its accounts, found under the first lock.
         locks: null,

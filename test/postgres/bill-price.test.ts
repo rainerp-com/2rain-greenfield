@@ -29,6 +29,9 @@ test('BILL-PRICE-1: the difference of a bill follows the goods', async (t) => {
         done.review.summary,
         /ALLHERE: 10 EA, received at CAD 12\.00 each, billed at CAD 13\.00\. The difference is CAD 10\.00 more: CAD 10\.00 goes to the goods still in stock\./u,
       );
+      // And nobody passes it unread.
+      assert.equal(done.review.warnings?.length, 1);
+      assert.ok(done.review.summary.includes(done.review.warnings[0]!));
       assert.equal(await w.entriesOf(done.bill), 1, 'not one entry');
       assert.deepEqual(await told(item), ['10', 'CAD 130.00', 'CAD 13']);
       assert.equal(await w.agree('all here'), '0');

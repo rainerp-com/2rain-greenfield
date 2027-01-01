@@ -1285,6 +1285,10 @@ another yes; and a move, a change or a button is held against a list of what is 
 is new closes it. What an act done by a standing yes sets off starts as after a person's press:
 another program does its own act by its own standing yes, within its own numbers of the day.
 
+**What a program would like** is said by whoever makes it: a workflow in its definition
+(`wishes`), an app by a call of its own. It allows nothing, is no part of the program that was
+signed, and is asked by no judge: an owner reads it beside the form, changes it and signs.
+
 **History** names the program, who signed and the limits, and never says that a person
 confirmed it.
 
@@ -1296,6 +1300,16 @@ day of the company or as many days back as was signed; a draft by the lines that
 stock document names the use of the yes and the owner who answers for it; each right is asked
 for the owner of today, for this act alone.
 
-Built for changing a record and making one (`aloneRecords`), and for goods, slips and drafts of
-bills (`aloneStock`); each is closed in a signed-in store. Bookings, sending, the books and
-paying each have a word of their own and are not built.
+**The books and paying.** A plain bill is counted by its total, tax included; an entry by all
+that the act booked, on the debit side; a payment by itself, used whole on the one document that
+was named. Each is dated on a day of the company that was signed. Where one operation carries
+more than one act (a journal's Post also turns one back), what was confirmed for this use has to
+be the signed act. No bank is told by any of it. Money that goes out at once, or is held for
+somebody, is no plain bill, whatever its type is called: the accounts behind a bill are held
+against a list. What a company asks of a payment's own issue is asked of paying, and is part of
+what was signed, with what starts when the document is paid. Who makes a bill and pays it by the
+same program reads that before they sign.
+
+Built for changing a record and making one (`aloneRecords`), for goods, slips and drafts of bills
+(`aloneStock`), for the books (`aloneBooks`) and for paying (`alonePays`); each is closed in a
+signed-in store. Bookings and sending are not built.

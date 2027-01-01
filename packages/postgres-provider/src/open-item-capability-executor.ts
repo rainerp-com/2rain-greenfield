@@ -150,6 +150,7 @@ import {
   recordCreations,
   recordTransitions,
 } from './record-creation-occurrences.js';
+import { whoAnswers } from './who-answers.js';
 import {
   readableRecordTypes,
   sayFor,
@@ -1455,18 +1456,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       request.confirmationGrant ?? null,
     );
     const actor = await this.context.actorIssuer.issue(request.context);
-    const human =
-      actor.actor.approvingHumanId ??
-      (actor.actor.executionPrincipal.kind === 'HUMAN'
-        ? actor.actor.executionPrincipal.principalId
-        : null);
-    if (!this.context.approvalPool || !grant || !human)
+    const answers = whoAnswers(request.context, actor);
+    if (!this.context.approvalPool || !grant || !answers)
       return refused('openItem.approvalRequired');
+    const { ask, human } = answers;
     // CREDIT-PART-1: an approval given for several steps at once is bound to
     // the one transaction they run in (0105), so no step is ever used alone.
     const attempt = recordWriterAttempt(this.context.pool, request.context);
+    // A use of a standing yes is taken in the transaction that posts, or not at all.
+    if (ask && !attempt) return refused('openItem.approvalRequired');
     await this.context.approvalPool.query(
-      `SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''})`,
+      `SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''}${ask ? ',$15' : ''})`,
       [
         grant,
         this.capabilityId,
@@ -1481,6 +1481,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         JSON.stringify(request.input),
         request.channel,
         ...(attempt ? [attempt.mode, attempt.attemptId] : []),
+        ...(ask ? [ask] : []),
       ],
     );
     const binding = prepared.binding;
@@ -3360,6 +3361,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let homeRate: HomeRate | undefined;
     let marked: MarkedReview | undefined;
     let accountsUntold = false;
+    // STANDING-YES-1: what a person reads before it goes on, and no program passes.
+    const differs: string[] = [];
     let counted:
       | {
           currency: string;
@@ -3660,10 +3663,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (plan.disposition === 'zeroTotal')
             detail = 'Zero total. No journal entry.';
           for (const { name, printed, computed } of plan.printedTax ?? [])
-            detail +=
-              printed === computed
-                ? ` ${name} is ${currency} ${printed}, as printed.`
-                : ` ${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`;
+            if (printed === computed)
+              detail += ` ${name} is ${currency} ${printed}, as printed.`;
+            else
+              differs.push(
+                `${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`,
+              );
           if (plan.homeRate)
             detail += homeWords(currency, total, plan.homeRate);
           // TAX-BOXES-1: tax to pay in the entry of a purchase is on no
@@ -3962,11 +3967,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         marked,
       );
       if (!drafted) return drafted;
-      // Read by a person, whoever presses: what runs by itself stops here.
+      // Both the older bill and any tax difference require a person's review.
       const read = older ? withWarnings(drafted, [older.says]) : drafted;
-      const reviewed = accountsUntold
-        ? { ...read, columns: [], rows: [] }
-        : read;
+      const reviewed = withWarnings(
+        accountsUntold ? { ...read, columns: [], rows: [] } : read,
+        differs,
+      );
       if (creditedGoods)
         return {
           ...reviewed,
@@ -3980,9 +3986,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )}`,
         };
       if (otherPrice)
-        return {
-          ...reviewed,
-          summary: `${reviewed.summary} ${await priceDifferenceSummary(
+        return withWarnings(reviewed, [
+          await priceDifferenceSummary(
             this.context.queryGateway,
             view,
             company,
@@ -3990,8 +3995,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             otherPrice.difference,
             otherPrice.currency,
             otherPrice.minorUnit,
-          )}`,
-        };
+          ),
+        ]);
       if (priced.length && reviewed.money) {
         const other = await otherPrices(
           this.context.queryGateway,
@@ -4002,8 +4007,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           { currency: reviewed.money.currency, scale: binding.item.scale },
           priced,
         );
-        if (other)
-          return { ...reviewed, summary: `${reviewed.summary} ${other}` };
+        if (other) return withWarnings(reviewed, [other]);
       }
       if (!credits || !counted) return reviewed;
       const { currency, frees, used, unused } = counted;

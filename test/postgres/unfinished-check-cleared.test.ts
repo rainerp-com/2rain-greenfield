@@ -1,4 +1,4 @@
-// postgres-suite: postgres-912 (estimate 300 s)
+// postgres-suite: postgres-916 (estimate 300 s)
 /**
  * PUBLISH-CLEAN-1 on PostgreSQL: a check before going live that is killed
  * (SIGKILL, in a child process) leaves trial records live, and they are gone

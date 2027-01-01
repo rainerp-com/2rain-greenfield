@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3358;
+const CLASSIFIED = 3362;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -924,8 +924,14 @@ const PINNED_UNCLASSIFIED = [
   'step-back-design-reviewer', // DO block (0509, the same for staff_upgrade_preparation)
   'step-back-worker-names-another', // DO block (0509, the same for staff_insert_review_preparation)
   'supplier-return-grant-row-implied', // INSERT seed (0234 capability_engine_grants; no later migration rewrites the row)
+  'sy1-a-paper-of-another-day', // DO-block text (0519 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
+  'sy1-a-payment-is-for-this-document', // DO-block text (0519 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
+  'sy1-a-refund-is-no-bill', // DO-block text (0519 puts it into standing_act_never; nothing later restates it); read by hand, and run red
+  'sy1-an-issue-names-its-use', // DO-block text (0519 puts it into the guard of the open-item grants; nothing later restates it); read by hand, and run red
   'sy1-finished-goods-stay-a-persons', // DO-block text (0512 puts it into standing_act_never; nothing later restates it); read by hand, and run red
+  'sy1-one-post-carries-two-acts', // DO-block text (0519 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
   'sy1-the-grant-names-its-use', // DO-block text (0512 puts it into the guard of the inventory grants; nothing later restates it); read by hand, and run red
+  'sy1-what-starts-when-it-is-paid', // DO-block text (0519 puts it into standing_act_parts; nothing later restates it); read by hand, and run red
   't1-rights-no-wider', // INSERT seed (0296 capability_engine_grants; no later migration rewrites the rows)
   'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0213 runtime log_parameter_max_length; nothing later resets it)
   'tax-forced-rls', // DO-block dynamic SQL (0072)

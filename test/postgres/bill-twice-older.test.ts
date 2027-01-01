@@ -419,15 +419,29 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
           try {
             await copy.query('BEGIN');
             await copy.query("SET LOCAL session_replication_role='replica'");
+            // The table includes computed columns. Let PostgreSQL compute
+            // those from the same inputs for the second company.
+            const {
+              rows: [columns],
+            } = await copy.query<{ names: string; values: string }>(
+              `SELECT string_agg(quote_ident(attname),', ' ORDER BY attnum) AS names,
+                 string_agg(CASE WHEN attname='legal_entity_id' THEN '$2::uuid'
+                   ELSE quote_ident(attname) END,', ' ORDER BY attnum) AS values
+               FROM pg_catalog.pg_attribute
+               WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped
+                 AND attgenerated='' AND attidentity=''`,
+              [table],
+            );
             const added = await copy.query(
-              `INSERT INTO ${table}
-                 SELECT (jsonb_populate_record(NULL::${table}, to_jsonb(b) ||
-                   jsonb_build_object('legal_entity_id', $2::uuid))).*
-                 FROM ${table} b WHERE b.record_id = $1`,
+              `INSERT INTO ${table} (${columns!.names})
+                 SELECT ${columns!.values} FROM ${table} WHERE record_id = $1`,
               [older.shared, other],
             );
             assert.equal(added.rowCount, 1);
             await copy.query('COMMIT');
+          } catch (error) {
+            await copy.query('ROLLBACK');
+            throw error;
           } finally {
             copy.release();
           }

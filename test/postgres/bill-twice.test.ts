@@ -11,6 +11,7 @@ import test from 'node:test';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { BILLED_BEYOND_SOURCE } from '../../packages/canonical-model/src/stock-facts-source.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { readByAPerson } from '../../packages/runtime/src/review-warnings.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { placedWords } from '../helpers/record-part-pages.js';
 import {
@@ -164,7 +165,13 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
           const lot = await came();
           const first = await issue(await w.draftBill(lot, [of('4')]));
           assert.doesNotMatch(first.summary, /received at/u);
+          assert.equal(readByAPerson(first), null);
           const second = await issue(await w.draftBill(lot, [of('6', '6')]));
+          assert.match(
+            readByAPerson(second)?.join(' ') ?? '',
+            /received at CAD 5\.00 each, billed at CAD 6\.00/u,
+            'BILL-TWICE-1: the program did not stop for a price difference',
+          );
           assert.match(
             second.summary,
             /WARE-\d+: 6 EA, received at CAD 5\.00 each, billed at CAD 6\.00, CAD 36\.00 for the line\. The difference is CAD 6\.00 more\./u,

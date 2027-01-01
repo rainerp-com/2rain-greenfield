@@ -226,6 +226,7 @@ export async function deskOver(
           trigger: made.trigger,
           bodyDigest,
           grants: made.grants,
+          ...(made.wishes && { wishes: made.wishes }),
         },
       } as never,
       'conversationalAi',

@@ -228,10 +228,11 @@ test(
             async () => {
               const one = await bill(fifty, 'Tax A 5.01');
               const review = await one.review();
-              assert.match(
-                review.summary,
-                /Tax A is CAD 5\.01 as printed; our own figure is 5\.00\./u,
-              );
+              // A person reads that first; whoever acts without a reader stops there.
+              const other =
+                'Tax A is CAD 5.01 as printed; our own figure is 5.00. You can still confirm.';
+              assert.ok(review.summary.includes(other), review.summary);
+              assert.deepEqual(review.warnings, [other]);
               assert.equal(await one.issue('57.01'), 'succeeded');
               assert.deepEqual(
                 await taxes.entries(one.id),
@@ -297,6 +298,7 @@ test(
                 [{ amount: '50.05', code: 'ONLY-H' }],
                 printed,
               );
+              assert.equal((await one.review()).warnings, undefined);
               assert.equal(await one.issue('55.06'), 'succeeded');
               assert.deepEqual(
                 await taxes.entries(one.id),

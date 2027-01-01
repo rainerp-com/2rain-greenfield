@@ -104,6 +104,7 @@ import {
   TAX_REGISTRATION_READ_BINDING,
   TAX_REGISTRATION_WRITE_BINDING,
 } from './tax-catalog.js';
+import { whoAnswers } from './who-answers.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -1575,13 +1576,10 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       request.confirmationGrant ?? null,
     );
     const actor = await this.service.actorIssuer.issue(request.context);
-    const human =
-      actor.actor.approvingHumanId ??
-      (actor.actor.executionPrincipal.kind === 'HUMAN'
-        ? actor.actor.executionPrincipal.principalId
-        : null);
-    if (!this.service.approvalPool || !grant || !human)
+    const answers = whoAnswers(request.context, actor);
+    if (!this.service.approvalPool || !grant || !answers)
       return refused('ledger.approvalRequired');
+    const { ask, human } = answers;
     // A bank step's page arguments, made into the apply's; the ledger attests
     // and consumes exactly this input, and checks every value again.
     let ledgerInput = request.input;
@@ -1609,8 +1607,10 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
             : this.action.apply;
     // BOOKS-GAPS-1: as one of several steps it holds for that transaction alone.
     const attempt = recordWriterAttempt(this.service.pool, request.context);
+    // A use of a standing yes is taken in the transaction that posts, or not at all.
+    if (ask && !attempt) return refused('ledger.approvalRequired');
     await this.service.approvalPool.query(
-      `SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''})`,
+      `SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''}${ask ? ',$15' : ''})`,
       [
         grant,
         this.capabilityId,
@@ -1625,6 +1625,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         JSON.stringify(ledgerInput),
         request.channel,
         ...(attempt ? [attempt.mode, attempt.attemptId] : []),
+        ...(ask ? [ask] : []),
       ],
     );
     const trust = await new PostgresTrustService(this.service.pool)

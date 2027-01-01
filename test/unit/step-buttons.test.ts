@@ -109,6 +109,7 @@ import { popupDeclarationProblem } from '../../packages/postgres-provider/src/po
 import {
   createStepButtonGateway,
   stepEngines,
+  warnedInside,
   type StepAnswer,
   type StepEngine,
   type StepThing,
@@ -891,6 +892,7 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
       'turnBack',
       'moveMoney',
       'writeOff',
+      'payWhole',
       'costsWait',
       'costsBack',
       'becomeEquipment',
@@ -2414,6 +2416,18 @@ test('an engine turned on for a page that has three buttons of its own, now and 
     ).length,
     1,
   );
+});
+
+test('what stops a program is read by whoever is asked, also where an engine left it out of its parts', () => {
+  const told = { kind: 'follows', sentences: ['It is the “last” one.'] };
+  const facts = { kind: 'facts', rows: [] };
+  const look = (parts: readonly unknown[], warnings?: readonly string[]) =>
+    warnedInside({ parts, ...(warnings && { warnings }) } as never) as {
+      parts: readonly unknown[];
+    };
+  assert.deepEqual(look([facts]).parts, [facts]);
+  assert.deepEqual(look([facts, told], told.sentences).parts, [facts, told]);
+  assert.deepEqual(look([facts], told.sentences).parts, [told, facts]);
 });
 
 test('an act whose keys are derived says itself what a form did, and one that asks for a company says which there are', () =>
