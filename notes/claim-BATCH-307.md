@@ -1,3 +1,3 @@
-by BATCH-306, 2026-12-31T23:47Z
+by BATCH-306, 2027-01-01T00:06Z
 
-BATCH-307 on packet/BATCH-307 at 3d81a28930, held by BATCH-306, on BATCH-306 at 97e68af1e8. IN IT: ARRANGE-MENU-1, PROGRAMS-SIGNED-1 with PROGRAMS-APPS-SIGNED-1 (0507, 0508), ROAD-SIGNED-1 (0509), PROGRAMS-ROLE-1 (0510): read as a join, ACCEPT at 5737db5ec3. LIST-LOOK-1 (5c094e9643): its merge waits for a read. ROAD-SIGNED-2 (0511): its merge is read, ACCEPT. Next free migration 0512. 44 database files green here on the earlier heads; types, units and the files of the last piece run on the final head next. Then JOINED. Later pieces: CHECK-JOIN-1, BILL-TWICE-1, RULE-ACCOUNT-1 when accepted.
+BATCH-306 and BATCH-307 land together by one pull request: packet/BATCH-307 at 67912e75b1, both records BUILT (desk open-307). THE BRANCH IS CLOSED: cures to packet/BATCH-307-cure. Migrations 0503 to 0511. Everything later goes to BATCH-308.
