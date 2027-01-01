@@ -44,6 +44,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { billingPlansIn } from './billing-quote.js';
 import { storageOf } from './charge-so-far.js';
+import { invoiceTypesOf, suppliedBills } from './docgen-open-drafts.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { inBatches } from './line-stock-position-read.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -60,9 +61,27 @@ interface RecordKey {
   readonly entityId: string;
   readonly recordId: string;
 }
-export interface SuppliedLine {
+interface StoredLine {
   readonly lineId: string;
   readonly itemId: string;
+}
+
+export interface SuppliedLine extends StoredLine {
+  readonly entityId: string;
+}
+
+const lineKey = ({ entityId, itemId, lineId }: SuppliedLine) =>
+  JSON.stringify([entityId, itemId, lineId]);
+
+function byPaper<T extends SuppliedLine>(lines: readonly T[]) {
+  const groups = new Map<string, T[]>();
+  for (const line of lines) {
+    const id = JSON.stringify([line.entityId, line.itemId]);
+    const found = groups.get(id) ?? [];
+    found.push(line);
+    groups.set(id, found);
+  }
+  return groups;
 }
 /** The stored link, read as the ERP's own login. */
 export interface InvoiceLinks {
@@ -87,8 +106,7 @@ export interface InvoiceLinks {
     lines: readonly SuppliedLine[],
   ): Promise<{
     readonly credits: readonly (SuppliedLine & {
-      readonly entityId: string;
-      /** The invoice line it takes back. */
+      /** The typed invoice, item and line it takes back. */
       readonly of: string;
     })[];
     readonly forRecord: ReadonlySet<string>;
@@ -96,7 +114,8 @@ export interface InvoiceLinks {
   /** The records an invoice's live lines were drafted from. */
   sourcesOf(
     view: RequestRuntimeView,
-    itemId: string,
+    company: string,
+    invoice: RecordKey,
   ): Promise<readonly RecordKey[]>;
 }
 
@@ -111,7 +130,8 @@ export const listOf = (entityId: string) =>
 export const keyPrefix = (...parts: readonly string[]) =>
   `${JSON.stringify(parts).slice(0, -1)},`;
 
-/** Live invoice lines drafted from a record or from its lines (see below). */
+/** Candidate links. The older lookup by source has no company argument.
+ * Both the margin and payment reads verify the supply and its typed paper. */
 export const storedInvoiceLinesSql = (company: string, record: RecordKey) => ({
   text: `SELECT s.line_id::text AS "lineId", s.item_id::text AS "itemId"
                  FROM platform.open_item_supplied_by_source($3, $4) s
@@ -132,95 +152,167 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
       trustedContextForRequestRuntimeView(view),
       read,
     );
+  const owners = async (
+    view: RequestRuntimeView,
+    company: string,
+    lines: readonly { readonly lineId: string }[],
+  ) => {
+    const storage = await storageOf(pool, view);
+    const types = invoiceTypesOf(view.projections.operation.payload, '');
+    return moduleRead(pool, view, (client) =>
+      suppliedBills(
+        client,
+        storage,
+        types,
+        company,
+        lines.map(({ lineId }) => lineId),
+      ),
+    );
+  };
   return {
     // A button's bill keeps the record in its key, fourth, and names only the
     // line as its source (`billKey`; `$taken` where it bills what was taken).
     // Clocked time keeps that order too (`timeSupplyKey`) and names the record.
     // A collected record or a price rule names the record as its source.
-    // A record never changes company, so its keys are all in this one.
-    linesOf: (view, company, record) =>
-      reading(
-        view,
-        async (client) =>
-          (
-            await client.query<SuppliedLine>(
-              storedInvoiceLinesSql(company, record),
-            )
-          ).rows,
-      ),
+    linesOf: async (view, company, record) => {
+      const links = storedInvoiceLinesSql(company, record);
+      const { rows } = await reading(view, (client) =>
+        client.query<StoredLine>(
+          `WITH candidates AS (${links.text})
+             SELECT c.* FROM candidates c
+               JOIN platform.open_item_supplied_state(ARRAY(SELECT "lineId"::uuid FROM candidates)) s
+                 ON s.item_id=c."itemId"::uuid AND s.line_id=c."lineId"::uuid
+              WHERE s.legal_entity_id=$2 AND NOT s.released
+              ORDER BY c."itemId", c."lineId"`,
+          links.values,
+        ),
+      );
+      if (!rows.length) return [];
+      const papers = await owners(view, company, rows);
+      return rows.map(({ itemId, lineId }) => {
+        const paper = papers.get(lineId);
+        if (!paper || paper.itemId !== itemId) return unavailable();
+        return { entityId: paper.binding.item.entityId, itemId, lineId };
+      });
+    },
     creditsOf: async (view, company, record, lines) => {
       const storage = await storageOf(pool, view);
       const at = new LineStockStorage(storage);
-      const ids = lines.map(({ lineId }) => lineId);
       const forRecord = new Set<string>();
-      const credits: (SuppliedLine & { entityId: string; of: string })[] = [];
+      const credits: (SuppliedLine & { of: string })[] = [];
       const named = async (item: OpenItemTypeBinding, asked: string[]) => {
+        if (!asked.length) return;
         const link = item.posting?.counterRole.costObjectLink;
-        const relation = storage.relations.find((r) => r.relationId === link);
+        const relation = storage.relations.find(
+          (r) =>
+            r.sourceEntityId === item.lines!.entityId && r.relationId === link,
+        );
         if (!link || relation?.targetEntityId !== record.entityId) return;
         const line = at.entity(item.lines!.entityId);
         const { rows } = await moduleRead(pool, view, (client) =>
-          client.query<{ id: string }>(
-            `SELECT ${at.id(line)}::text AS id FROM ${at.table(line)}
+          client.query<StoredLine>(
+            `SELECT ${at.id(line)}::text AS "lineId",
+                    ${at.relation(line, item.lines!.relationId)}::text AS "itemId"
+               FROM ${at.table(line)}
               WHERE ${at.id(line)} = ANY($1::uuid[]) AND ${at.company(line)} = $2::uuid
                 AND ${at.relation(line, link)} = $3::uuid`,
             [asked, company, record.recordId],
           ),
         );
-        for (const { id } of rows) forRecord.add(id);
+        for (const row of rows)
+          forRecord.add(lineKey({ entityId: item.entityId, ...row }));
       };
       for (const item of itemTypes(view)) {
         if (!item.lines) continue;
         if (item.credits) {
+          const invoice = item.credits.invoice.entityId;
+          const wanted = new Map(
+            lines
+              .filter((one) => one.entityId === invoice)
+              .map((one) => [one.lineId, one]),
+          );
+          const ids = [...wanted.keys()];
+          if (!ids.length) continue;
           const line = at.entity(item.lines.entityId);
           const head = at.entity(item.entityId);
           const of = at.relation(line, item.credits.lineRelationId);
           const parent = at.relation(line, item.lines.relationId);
+          const bill = at.relation(head, item.credits.invoiceRelationId);
           const { rows } = await moduleRead(pool, view, (client) =>
-            client.query<{ line: string; item: string; of: string }>(
-              `SELECT l.${at.id(line)}::text AS line, h.${at.id(head)}::text AS item, l.${of}::text AS of
+            client.query<{
+              line: string;
+              item: string;
+              of: string;
+              invoice: string;
+            }>(
+              `SELECT l.${at.id(line)}::text AS line, h.${at.id(head)}::text AS item,
+                      l.${of}::text AS of, h.${bill}::text AS invoice
                  FROM ${at.table(line)} l
-                 JOIN ${at.table(head)} h ON h.${at.id(head)} = l.${parent} AND h.${at.company(head)} = l.${at.company(line)}
+                 JOIN ${at.table(head)} h
+                   ON (h.tenant_id,h.environment_id,h.${at.company(head)},h.${at.id(head)})
+                    = (l.tenant_id,l.environment_id,l.${at.company(line)},l.${parent})
                 WHERE l.${of} = ANY($1::uuid[]) AND l.${at.company(line)} = $2::uuid
                   AND l.${at.archived(line)} IS NULL AND h.${at.archived(head)} IS NULL
                   AND h.${at.column(head, item.stateFieldId)}::text <> ALL($3::text[])`,
               [ids, company, [item.states.draft, item.states.void]],
             ),
           );
+          const matching = rows.filter(
+            (row) => wanted.get(row.of)?.itemId === row.invoice,
+          );
           credits.push(
-            ...rows.map((row) => ({
+            ...matching.map((row) => ({
               entityId: item.entityId,
               lineId: row.line,
               itemId: row.item,
-              of: row.of,
+              of: lineKey(wanted.get(row.of)!),
             })),
           );
           await named(
             item,
-            rows.map((row) => row.line),
+            matching.map((row) => row.line),
           );
-        } else if (isInvoice(item)) await named(item, ids);
+        } else if (isInvoice(item)) {
+          await named(
+            item,
+            lines
+              .filter((line) => line.entityId === item.entityId)
+              .map(({ lineId }) => lineId),
+          );
+        }
       }
       return { credits, forRecord };
     },
     // A bill keeps its source header beside each line (`header_fence`); a
     // supplier that keeps none names the record itself as its first source.
-    sourcesOf: (view, itemId) =>
-      reading(
-        view,
-        async (client) =>
-          (
-            await client.query<RecordKey>(
-              `SELECT DISTINCT coalesce(f.header_fence->0, s.sources->0)->>'entityId' AS "entityId",
-                      coalesce(f.header_fence->0, s.sources->0)->>'recordId' AS "recordId"
+    sourcesOf: async (view, company, invoice) => {
+      const { rows } = await reading(view, (client) =>
+        client.query<RecordKey & { lineId: string }>(
+          `SELECT coalesce(f.header_fence->0, s.sources->0)->>'entityId' AS "entityId",
+                      coalesce(f.header_fence->0, s.sources->0)->>'recordId' AS "recordId",
+                      s.line_id::text AS "lineId"
                  FROM platform.open_item_supplied_of($1) s
                  JOIN platform.open_item_supplied_fences($1) f USING (line_id)
-                WHERE NOT s.released
+                WHERE s.legal_entity_id=$2 AND NOT s.released
                 ORDER BY 1, 2`,
-              [itemId],
-            )
-          ).rows,
-      ),
+          [invoice.recordId, company],
+        ),
+      );
+      if (!rows.length) return [];
+      const papers = await owners(view, company, rows);
+      const records = new Map<string, RecordKey>();
+      for (const { entityId, recordId, lineId } of rows) {
+        const paper = papers.get(lineId);
+        if (!paper || paper.itemId !== invoice.recordId) return [];
+        if (!paper.live || paper.binding.item.entityId !== invoice.entityId)
+          continue;
+        records.set(JSON.stringify([entityId, recordId]), {
+          entityId,
+          recordId,
+        });
+      }
+      return [...records.values()];
+    },
   };
 }
 
@@ -467,8 +559,8 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
         return billed.size
           ? { status: 'ready', totals: [], invoices: [] }
           : null;
-      const itemIds = [...new Set(supplied.map((line) => line.itemId))];
-      if (itemIds.length > MAXIMUM_INVOICES) return unavailable();
+      const papers = byPaper(supplied);
+      if (papers.size > MAXIMUM_INVOICES) return unavailable();
       const taken = await links.creditsOf(view, company, record, supplied);
       // Every credited line, by its credit note, read whole or not at all; a
       // credit this person may not read leaves the sum unknown, never lower.
@@ -492,12 +584,17 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
         return true;
       })();
       const creditedOf = new Map<string, { units: bigint; booked: bigint }>();
-      const creditIds = new Set(taken.credits.map((c) => c.itemId));
-      if (creditIds.size > MAXIMUM_INVOICES) return unavailable();
+      const creditPapers = byPaper(taken.credits);
+      if (creditPapers.size > MAXIMUM_INVOICES) return unavailable();
       if (mayCredits)
-        for (const itemId of creditIds) {
-          const mine = taken.credits.filter((c) => c.itemId === itemId);
-          const item = every.find((x) => x.entityId === mine[0]!.entityId)!;
+        for (const mine of creditPapers.values()) {
+          const { entityId, itemId } = mine[0]!;
+          const item = every.find((x) => x.entityId === entityId)!;
+          const header = await readRecord(queries, view, company, {
+            entityId,
+            recordId: itemId,
+          });
+          if (!header || header.archived) return unavailable();
           const rows = new Map(
             (
               await readLines(
@@ -519,7 +616,7 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
             creditedOf.set(one.of, {
               units: sum.units + units,
               booked:
-                sum.booked + (taken.forRecord.has(one.lineId) ? units : 0n),
+                sum.booked + (taken.forRecord.has(lineKey(one)) ? units : 0n),
             });
           }
         }
@@ -532,19 +629,15 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
         credited: bigint;
         booked: bigint;
       })[] = [];
-      for (const itemId of itemIds) {
-        let found: [OpenItemTypeBinding, SemanticRecordDto] | null = null;
-        for (const item of types) {
-          const row = await readRecord(queries, view, company, {
-            entityId: item.entityId,
-            recordId: itemId,
-          });
-          if (!row) continue;
-          found = [item, row];
-          break;
-        }
-        if (!found) return unavailable();
-        const [item, row] = found;
+      for (const lines of papers.values()) {
+        const { entityId, itemId } = lines[0]!;
+        const item = types.find((one) => one.entityId === entityId);
+        if (!item) return unavailable();
+        const row = await readRecord(queries, view, company, {
+          entityId,
+          recordId: itemId,
+        });
+        if (!row) return unavailable();
         // A supplier's bill raised from the record is not an invoice.
         if (!isInvoice(item) || !item.lines) continue;
         const state = cell(row, item.stateFieldId);
@@ -553,11 +646,7 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
         const issued = state !== item.states.draft;
         // A draft somebody archived will never be sent.
         if (row.archived && !issued) continue;
-        const wanted = new Set(
-          supplied
-            .filter((line) => line.itemId === itemId)
-            .map((line) => line.lineId),
-        );
+        const wanted = new Set(lines.map((line) => line.lineId));
         const mine = (
           await readLines(
             queries,
@@ -576,12 +665,12 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
           const amount = decimalUnits(
             cell(line, item.lines.amountFieldId) ?? unavailable(),
           );
-          const back = creditedOf.get(line.recordId);
+          const key = lineKey({ entityId, itemId, lineId: line.recordId });
+          const back = creditedOf.get(key);
           units += amount;
           credited += back?.units ?? 0n;
           booked +=
-            (taken.forRecord.has(line.recordId) ? amount : 0n) -
-            (back?.booked ?? 0n);
+            (taken.forRecord.has(key) ? amount : 0n) - (back?.booked ?? 0n);
         }
         invoices.push({
           entityId: item.entityId,
@@ -658,7 +747,7 @@ export function raisedFromRead(queries: Queries, links: InvoiceLinks) {
   }> => {
     if (!itemTypes(view).some((item) => item.entityId === invoice.entityId))
       return { records: [], more: 0 };
-    const sources = await links.sourcesOf(view, invoice.recordId);
+    const sources = await links.sourcesOf(view, company, invoice);
     const listed = sources.slice(0, MAXIMUM_SOURCES);
     return {
       more: sources.length - listed.length,

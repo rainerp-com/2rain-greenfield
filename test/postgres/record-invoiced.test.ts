@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { knownText } from '../helpers/record-part-pages.js';
+import { marginCompany } from '../helpers/margin-papers.js';
 import { escapeIdentifier } from 'pg';
 
 import {
@@ -347,7 +348,11 @@ test(
                     Promise.resolve({ credits: [], forRecord: new Set() }),
                   linesOf: () =>
                     Promise.resolve(
-                      lineIds.map((lineId) => ({ lineId, itemId: invoice })),
+                      lineIds.map((lineId) => ({
+                        entityId: `${NS}entity.${BILL}`,
+                        lineId,
+                        itemId: invoice,
+                      })),
                     ),
                   sourcesOf: () => Promise.resolve([]),
                 })(view, COMPANY, {
@@ -478,7 +483,12 @@ test(
           // is archived here in the table, and takes nothing off the figure.
           const early = await job('Job 4', ['45', '120'], false);
           const earlyJob = { ...firstJob, recordId: early };
-          await issue(await bill(early, 1), '165');
+          const earlyInvoice = await bill(early, 1);
+          await issue(earlyInvoice, '165');
+          await marginCompany(pool, links, asManager, earlyJob, {
+            entityId: `${NS}entity.${BILL}`,
+            recordId: earlyInvoice,
+          });
           const earlySent = await invoiced(early);
           assert.match(
             earlySent,
@@ -559,7 +569,7 @@ test(
               {
                 linesOf: (_, ...asked) => links.linesOf(view, ...asked),
                 creditsOf: (_, ...asked) => links.creditsOf(view, ...asked),
-                sourcesOf: (_, itemId) => links.sourcesOf(view, itemId),
+                sourcesOf: (_, ...asked) => links.sourcesOf(view, ...asked),
               },
             )(without, COMPANY, earlyJob);
           });
