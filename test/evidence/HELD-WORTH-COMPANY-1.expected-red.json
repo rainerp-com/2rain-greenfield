@@ -94,7 +94,7 @@
     },
     {
       "name": "held-worth-void",
-      "claim": "A waived amount needs the decision on this bill in this company.",
+      "claim": "A waived amount needs the decision on this very type of bill. The company is asked here and, since 0548, by the list of waived lines too.",
       "file": "packages/postgres-provider/src/held-worth.ts",
       "original": "          CROSS JOIN LATERAL platform.open_item_voids_of(b.entity,ARRAY[$3::uuid],ARRAY[s.item_id]) v\n          WHERE NOT v.bill_again AND v.undone_on IS NULL",
       "replacement": "          WHERE $3::uuid IS NOT NULL",
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/money-asks-deposit.test.ts",
           "name": "a waived extra keeps its own price when two kinds of line have the same ID",
-          "expected": "a waiver in another company reduced the price"
+          "expected": "a waiver on another type reduced the price"
         }
       ]
     }
