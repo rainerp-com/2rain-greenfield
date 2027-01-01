@@ -247,3 +247,59 @@ test('an ending cannot take a company rule along or bring it back unnoticed', ()
     'undoing an ending restored a company rule',
   );
 });
+
+test('ending a restoration takes the later line table too, and undo restores both', () => {
+  const one = company(DESIGN);
+  one.ship(type('Quint', []));
+  const made = one.ship(type('Zorble', []));
+  assert.equal(one.ends(made), 'live');
+  const first = last(one).id;
+  assert.equal(one.ends(first), 'live');
+  const back = last(one).id;
+  const lines = one.ship({
+    kind: 'addLineTable',
+    entity: ZORBLE,
+    label: 'Steps',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  });
+  const before = one.stored();
+  assert.equal(one.ends(back), 'live');
+  assert.deepEqual(went(one).with, [{ of: lines, member: 0 }]);
+  holds(one);
+  assert.equal(one.ends(last(one).id), 'live');
+  assert.deepEqual(one.stored(), before);
+  holds(one);
+});
+
+test('undoing the first ending leaves later companion changes in force', () => {
+  const one = company(DESIGN);
+  one.ship(type('Quint', []));
+  const made = one.ship(type('Zorble', []));
+  assert.equal(one.ends(made), 'live');
+  const first = last(one).id;
+  assert.equal(one.ends(first), 'live');
+  const back = last(one).id;
+  const code = one.ship({
+    kind: 'declareNumbering',
+    entity: ZORBLE,
+    label: 'Code',
+    prefix: 'Z',
+    start: '0101',
+  });
+  const before = one.stored();
+  assert.equal(one.ends(back), 'live');
+  assert.deepEqual(went(one).with, [{ of: code, member: 0 }]);
+  const later = last(one).id;
+  assert.equal(one.ends(first), 'live');
+  assert.equal(
+    one
+      .rows('fields')
+      .find(({ fieldId }) => fieldId === id('field', 'zorble_code'))?.lifecycle,
+    'retired',
+  );
+  holds(one);
+  one.undo();
+  assert.equal(one.ends(later), 'live');
+  assert.deepEqual(one.stored(), before);
+  holds(one);
+});

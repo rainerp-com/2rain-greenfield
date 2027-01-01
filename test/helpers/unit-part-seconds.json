@@ -1,9 +1,10 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them. SHOP-PLAN-3: three files, measured in a sandbox and taken 1.48 times, with 6 s to start. BATCH-304: fifteen files, measured in a busy sandbox and divided by 1.44, what 117 files with a time took longer there. CHANGE-JOIN-1 reuses timings from BATCH-310 for 10 shared files.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them. SHOP-PLAN-3: three files, measured in a sandbox and taken 1.48 times, with 6 s to start. BATCH-304: fifteen files, measured in a busy sandbox and divided by 1.44, what 117 files with a time took longer there. CHANGE-JOIN-1 reuses timings from BATCH-310 for 10 shared files. CHANGE-JOIN-1: live-read-s1, older-links, action-asks and live-with measured separately on GitHub in run 53121658623, rounded to seconds plus 6 s startup.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
     "test/unit/act-asks.test.ts": 8,
+    "test/unit/action-asks.test.ts": 22,
     "test/unit/address-connector.test.ts": 9,
     "test/unit/agent-run-rights.test.ts": 8,
     "test/unit/agent-run-state.test.ts": 7,
@@ -402,6 +403,8 @@
     "test/unit/list-look.test.ts": 42,
     "test/unit/lists-meet-holds.test.ts": 53,
     "test/unit/live-parts.test.ts": 14,
+    "test/unit/live-read-s1.test.ts": 20,
+    "test/unit/live-with.test.ts": 17,
     "test/unit/location-definition.test.ts": 10,
     "test/unit/lock-order.test.ts": 7,
     "test/unit/locked-stages.test.ts": 10,
@@ -448,6 +451,7 @@
     "test/unit/numbers-many.test.ts": 7,
     "test/unit/observability.test.ts": 7,
     "test/unit/old-books-turn.test.ts": 9,
+    "test/unit/older-links.test.ts": 15,
     "test/unit/older-may-lack.test.ts": 13,
     "test/unit/one-at-a-time.test.ts": 3,
     "test/unit/one-of-several-fields.test.ts": 14,

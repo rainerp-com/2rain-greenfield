@@ -276,6 +276,29 @@ function withIdsOf(next: Json, then: readonly string[], before: Json): Json {
 }
 export type LiveCompany = ReturnType<typeof company>;
 
+/** Slice four ends the dependent parts together. Check their exact identity
+ * and the reverse press before trying the older separate-press route too. */
+export function endsTogether(
+  one: LiveCompany,
+  of: string,
+  expected: readonly string[],
+): void {
+  const before = one.stored();
+  assert.equal(one.ends(of), 'live');
+  const last = one.chain.at(-1)!;
+  assert.ok(last.change.kind === 'declareLiveChange');
+  assert.deepEqual(
+    (last.change.with ?? []).map((part) => part.of).toSorted(),
+    expected.toSorted(),
+  );
+  assert.deepEqual(one.upgraded(), one.stored());
+  assert.equal(one.ends(last.id), 'live');
+  assert.deepEqual(one.stored(), before);
+  assert.deepEqual(one.upgraded(), before);
+  one.undo();
+  one.undo();
+}
+
 /** A record that stands at a stage has its way on from there, whatever ended. */
 function wayOn(one: Struck | null | undefined): Struck | null {
   const change = one?.change;
@@ -315,21 +338,24 @@ interface Struck {
   readonly was: Recorded;
 }
 function struck(chain: readonly Step[]): Struck[] {
-  let left = [...chain];
-  const aboutAnEnding = (one: Step) => {
-    const { change } = one;
-    return change.kind === 'declareLiveChange'
-      ? left.find(
-          ({ id, change: of }) =>
-            id === change.of && of.kind === 'declareLiveChange',
-        )
-      : undefined;
-  };
-  for (;;) {
-    const last = left.findLast((one) => aboutAnEnding(one));
-    if (!last) break;
-    const gone = aboutAnEnding(last);
-    left = left.filter((one) => one !== last && one !== gone);
+  // Crossing out an ending does not cross out the later change that
+  // ended it. That later change can have companions of its own.
+  const endings = new Set(
+    chain
+      .filter(({ change }) => change.kind === 'declareLiveChange')
+      .map(({ id }) => id),
+  );
+  const left = [...chain];
+  for (const step of chain.toReversed()) {
+    const { change } = step;
+    if (
+      !left.includes(step) ||
+      change.kind !== 'declareLiveChange' ||
+      !endings.has(change.of)
+    )
+      continue;
+    const target = left.findIndex(({ id }) => id === change.of);
+    if (target >= 0) left.splice(target, 1);
   }
   const parts = new Map<string, (Struck | null)[]>();
   for (const step of left) {
@@ -356,13 +382,16 @@ function struck(chain: readonly Step[]): Struck[] {
           was: { step: { ...step, change: LEFT }, member: 0 },
         })),
       );
-      if (member !== undefined || leaves.length === 1) continue;
     }
     // And what goes with it: written by the server, and struck off the same.
-    for (const one of [{ of, member, instead }, ...(more ?? [])]) {
+    const own = { of, member, instead };
+    for (const one of [own, ...(more ?? [])]) {
+      if (endings.has(one.of)) continue;
       const all = parts.get(one.of)!;
       const about = chain.find(({ id: named }) => named === one.of)!;
       all.forEach((_, index) => {
+        if (one === own && leaves?.some((leaf) => leaf.member === index))
+          return;
         if (one.member === undefined || one.member === index)
           all[index] = one.instead
             ? {

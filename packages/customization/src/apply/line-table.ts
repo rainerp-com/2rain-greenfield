@@ -113,14 +113,21 @@ export function addLineTable(
     targetId,
   });
   const surfaces = list(authored, 'surfaces');
-  const parentForm = surfaces.find(
-    (surface) =>
-      surface.surfaceId === `${namespace}:surface.${parentLocal}_form`,
-  )!;
-  const parentDetail = surfaces.find(
-    (surface) =>
-      surface.surfaceId === `${namespace}:surface.${parentLocal}_detail`,
-  )!;
+  const parentSurface = (role: string) =>
+    surfaces.find(
+      (surface) =>
+        surface.surfaceId === `${namespace}:surface.${parentLocal}_${role}`,
+    );
+  const parentForm = parentSurface('form');
+  const parentDetail = parentSurface('detail');
+  const parentList = parentSurface('list');
+  // A type kept for older records can outlive its pages during replay.
+  // Refuse before writing any part of the new table.
+  if (!parentForm || !parentDetail || !parentList)
+    return unsupported(
+      'line tables on a record type without its pages',
+      'Bring back the record type with its form, record page and list before adding a line table.',
+    );
   // Preserve the original positions when declaring logical fields beside
   // codes and exact decimals. Neither plain scalar has a logical binding.
   const ordinary = patch.fields.flatMap((field, index) =>
@@ -232,14 +239,7 @@ export function addLineTable(
   for (const [role, suffix, source] of [
     ['form', '_form', parentForm],
     ['record', '_detail', parentDetail],
-    [
-      'list',
-      '_list',
-      surfaces.find(
-        (surface) =>
-          surface.surfaceId === `${namespace}:surface.${parentLocal}_list`,
-      )!,
-    ],
+    ['list', '_list', parentList],
   ] as const) {
     push(authored, 'surfaces', {
       archetype: role === 'list' ? 'list' : 'record',

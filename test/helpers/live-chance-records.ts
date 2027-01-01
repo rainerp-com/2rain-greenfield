@@ -100,6 +100,12 @@ export async function recordsByChance(
       ...change
     } = await real.recorded(patchId);
     void [_difference, _leaves];
+    if (sent.kind === 'declareLiveChange') {
+      // The second design owns different IDs. Let its replay find its
+      // own companions, just as it finds the difference and leaves.
+      delete change.with;
+      delete change.names;
+    }
     assert.equal(
       beside.save({ ...change, ...(sent.of !== undefined && { of: sent.of }) }),
       'live',

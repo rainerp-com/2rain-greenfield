@@ -534,10 +534,16 @@ export const CHAINS: Readonly<Record<string, Chain>> = {
     const one = await t.add({ name: 'One', weight: 'heavy' });
     const withBoth = await t.own();
     assert.equal(await t.ask(one, 'close'), 'asked');
-    assert.match(
-      await t.at().draft({ kind: 'declareLiveChange', of: weight }),
-      /came later and stands on what this takes off/u,
-    );
+    const together = await t
+      .at()
+      .draft({ kind: 'declareLiveChange', of: weight });
+    assert.match(together, /^[0-9a-f-]{36}$/u);
+    assert.deepEqual((await t.at().recorded(together)).with, [
+      { of: asks, member: 0 },
+    ]);
+    // The combined draft itself changes neither the record nor the waiting request.
+    assert.deepEqual(await t.requests(one), ['PENDING open']);
+    assert.equal(await t.value(one, 'weight'), 'heavy');
     const noQuestion = await t.ends(asks, 'the question ends');
     assert.deepEqual(await t.requests(one), ['PENDING back']);
     const noBox = await t.ends(weight, 'the box ends');

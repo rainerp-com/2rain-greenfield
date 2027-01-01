@@ -21,7 +21,12 @@ import {
   type LiveEdit,
 } from '../../packages/customization/src/live-edits.js';
 import { DESIGN, same } from '../helpers/live-chance.js';
-import { asSeen, company, type LiveCompany } from '../helpers/live-company.js';
+import {
+  asSeen,
+  company,
+  endsTogether,
+  type LiveCompany,
+} from '../helpers/live-company.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
   basePatches,
@@ -81,7 +86,7 @@ function zorbles(base: Json = DESIGN) {
   return one;
 }
 
-test('an action does not end while a later check stands on it, and does once that ended', () => {
+test('an action ends with its later check or after the check ends', () => {
   const one = zorbles();
   one.ship(field('Note'));
   const action = one.ship(finish());
@@ -91,19 +96,17 @@ test('an action does not end while a later check stands on it, and does once tha
     action: 'Finish',
     requires: { kind: 'textGiven', field: NOTE },
   });
-  const said = one.ends(action);
-  assert.match(said, /^“Adds a rule on an action”.* came later and stands on/u);
+  endsTogether(one, action, [check]);
   assert.equal(one.ends(check), 'live');
   assert.equal(one.ends(action), 'live');
   assert.ok(!JSON.stringify(one.design()).includes('action_finish'));
 });
 
-test('a field does not end while a later rule names it, and its ending ends', () => {
+test('a field ends with its rule or after it and can come back', () => {
   const one = zorbles();
   const note = one.ship(field('Note'));
   const checks = one.ship(rule(one.design(), '3'));
-  const said = one.ends(note);
-  assert.match(said, /came later and stands on what this takes off/u);
+  endsTogether(one, note, [checks]);
   assert.equal(one.ends(checks), 'live');
   assert.equal(one.ends(note), 'live');
   const is = () =>
@@ -173,10 +176,9 @@ test('another form may name what came later, on our next version too', () => {
   });
   one.ship(field('Later'));
   holds(one);
-  assert.match(
-    one.ends(one.chain.find(({ change }) => change.kind === 'addField')!.id),
-    /came later and stands on what this takes off/u,
-  );
+  const note = one.chain.find(({ change }) => change.kind === 'addField')!.id;
+  const check = one.chain.find(({ change }) => change.kind === 'guardMove')!.id;
+  endsTogether(one, note, [action, check]);
 });
 
 const look = (accent: string): Json => ({
@@ -371,8 +373,8 @@ test('a whole set ends in all its parts, and stays ended', () => {
       field('Note'),
     ],
   });
-  one.ship(field('Later'));
-  assert.match(one.ends(set), /“Later” came later|“Adds the field “Later””/u);
+  const later = one.ship(field('Later'));
+  endsTogether(one, set, [later]);
   assert.equal(one.ends(one.chain.at(-1)!.id), 'live');
   assert.equal(one.ends(set, { member: 2 }), 'live');
   assert.equal(one.ends(set), 'live');

@@ -33,6 +33,9 @@ export function lessOf(
   const gone = goes();
   const said = (value: unknown) =>
     [...gone].some((id) => JSON.stringify(value).includes(JSON.stringify(id)));
+  // A later change can depend on a record type through its generated
+  // design alone. A copy of the unchanged form is not a smaller view.
+  if (!said(form)) return null;
   const without = (value: unknown, key: string): unknown => {
     if (Array.isArray(value))
       return (SHOWN.has(key) ? value.filter((one) => !said(one)) : value).map(

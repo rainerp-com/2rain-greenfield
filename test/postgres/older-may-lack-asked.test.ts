@@ -9,6 +9,18 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import type { MintedUuid } from '@north-star/platform-runtime';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/storage.js';
+import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  refuseUnasked,
+  UnaskedMustError,
+} from '../../packages/postgres-provider/src/musts-asked.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { loadServingRelease } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { linkLaterPages, reasonOf } from '../helpers/link-later-world.js';
 import { entity, id, type Json } from '../helpers/record-follows-fixture.js';
@@ -91,6 +103,47 @@ test('an older record is asked for its link, and is given it', () =>
       'saved',
       'a missing link in another company stopped a new record',
     );
+    // The ordinary create already checked before inserting. Exercise
+    // the separate post-insert check that writers of their own rows use,
+    // on the actual storage of this release. Only one twin has the link.
+    const reader = rolePool(a.at[0], 'north_star_runtime', 2);
+    try {
+      await a.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (view) => {
+          const context = trustedContextForRequestRuntimeView(view);
+          const serving = await loadServingRelease(
+            reader,
+            context,
+            view.release.releaseId as MintedUuid,
+          );
+          const storage = serving.projection(
+            PROJECTION_FAMILY_IDS.storageTarget,
+          ).payload as StorageTargetPayloadV1;
+          const entity = storage.entities.find(
+            (one) => one.entityId === ZORBLE,
+          );
+          assert.ok(entity?.asksNew?.some(({ id }) => id === SHELF));
+          const check = (company: string) =>
+            withTrustedRequestTransaction(reader, context, (client) =>
+              withModuleRuntimeRole(client, () =>
+                refuseUnasked(client, entity, [same], company),
+              ),
+            );
+          await assert.doesNotReject(
+            check(COMPANY),
+            'a missing link in another company stopped a new record',
+          );
+          await assert.rejects(
+            check(other),
+            UnaskedMustError,
+            'a new record borrowed the link of another company',
+          );
+        },
+      );
+    } finally {
+      await reader.end();
+    }
     assert.equal(
       await a.edit(same, { name: 'Still here' }),
       'saved',

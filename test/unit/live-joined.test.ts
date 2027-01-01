@@ -8,7 +8,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { DESIGN, same } from '../helpers/live-chance.js';
-import { asSeen, company, type LiveCompany } from '../helpers/live-company.js';
+import {
+  asSeen,
+  company,
+  endsTogether,
+  type LiveCompany,
+} from '../helpers/live-company.js';
 import {
   entity,
   id,
@@ -133,11 +138,11 @@ test('a later word on what an action asks stands when an earlier one ends', () =
   holds(one);
 });
 
-test('a box that an action has to have does not go while it does', () => {
+test('a box goes together with its question or after the question ends', () => {
   const one = zorbles();
   const slip = one.chain.at(-1)!.id;
   const asks = one.ship(asking([SLIP], [SLIP]));
-  assert.match(one.ends(slip), /came later and stands on what this takes off/u);
+  endsTogether(one, slip, [asks]);
   assert.equal(one.ends(asks), 'live');
   assert.equal(one.ends(slip), 'live');
   holds(one);

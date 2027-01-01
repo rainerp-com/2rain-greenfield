@@ -2525,8 +2525,7 @@
       "says": "It is there: nothing took it off."
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to",
-    "opens": "By this a yes that is asked for today is not asked for, or of others. To give a right back by ending or changing something is not open yet."
+    "stays": "nothing has to"
   },
   "retireDocumentTemplate": {
     "kind": "retireDocumentTemplate",
@@ -2727,6 +2726,32 @@
       "says": "It is there: nothing took it off."
     },
     "general": "refused: It wrote nothing into your design, so there is nothing of it to end here. Take it off where it was made.",
+    "stays": "nothing has to"
+  },
+  "declareMenu": {
+    "kind": "declareMenu",
+    "changed": {
+      "by": "declareMenu with groups: [{\"name\":\"Work\",\"entries\":[\"northstar.app:surface.custom_rep",
+      "sends": {
+        "kind": "declareMenu",
+        "groups": [
+          {
+            "name": "Work",
+            "entries": ["northstar.app:surface.custom_repair_order_list"]
+          }
+        ]
+      }
+    },
+    "takenOff": {
+      "by": "declareMenu with groups: left out",
+      "sends": {
+        "kind": "declareMenu"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
     "stays": "nothing has to"
   }
 }

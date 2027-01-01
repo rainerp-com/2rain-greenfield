@@ -239,11 +239,19 @@ test(
             const form = page.locator('form', {
               has: page.locator('[name="actionAsking"][value="Close"]'),
             });
-            const slip = form.locator('fieldset', {
-              has: page.locator('legend', { hasText: /^Slip$/u }),
-            });
-            for (const box of await slip.locator('[type="checkbox"]').all())
+            // The outer fieldset also contains Slip. Only the two boxes
+            // immediately under its own legend belong to that question.
+            const slip = form
+              .locator('legend', { hasText: /^Slip$/u })
+              .locator('..');
+            const boxes = slip.locator('[type="checkbox"]');
+            assert.equal(await boxes.count(), 2);
+            for (const box of await boxes.all())
               await box.check({ force: true });
+            assert.equal(
+              await form.locator('[type="checkbox"]:checked').count(),
+              2,
+            );
             await form
               .getByRole('button', { name: 'Review what it asks for' })
               .click({ force: true });

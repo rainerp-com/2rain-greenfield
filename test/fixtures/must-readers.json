@@ -8,6 +8,9 @@
   "apps/web/src/control-semantics.ts": {
     "contract": 1
   },
+  "apps/web/src/customize-live-change.ts": {
+    "change": 1
+  },
   "apps/web/src/customize-screen.ts": {
     "contract": 18
   },
@@ -456,6 +459,9 @@
   },
   "packages/customization/src/linked-document-draft.ts": {
     "every": 4
+  },
+  "packages/customization/src/live-change-shown.ts": {
+    "change": 3
   },
   "packages/customization/src/made-totals-draft.ts": {
     "every": 1
