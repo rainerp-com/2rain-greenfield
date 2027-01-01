@@ -5,7 +5,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { absentIn } from '../../canonical-model/src/absent-values.js';
+import { absentId, absentIn } from '../../canonical-model/src/absent-values.js';
 import type { AbsentInput } from '../../canonical-model/src/parts-away-schema.js';
 import { canonicalize } from '@north-star/canonical-model';
 import { scalarCreateProvisional } from '../../canonical-model/src/record-import.js';
@@ -556,7 +556,7 @@ export function recordFileImport(
     assertRequestRuntimeView(view);
     const found = uuid.test(input.company) ? creating(view, input) : null;
     if (!found) throw new FileImportUnavailable();
-    const { create, contract, fields, part, currencies } = found;
+    const { create, contract, fields: offered, part, currencies } = found;
     const lines = 'lines' in found ? found.lines : undefined;
     const owned = Boolean(contract.systemInput);
     const owner = owned ? input.company : null;
@@ -606,6 +606,18 @@ export function recordFileImport(
             { operation: part.step.operationId },
             { filled: false, search: {} },
           );
+    const absent = [create, lines?.create].flatMap((one) =>
+      absentIn(
+        (one as { readonly inputContract?: WithAbsent } | undefined)
+          ?.inputContract,
+      ),
+    );
+    const hidden = await operations.hiddenRecordInputs(
+      view,
+      absent.map(absentId),
+      input.company,
+    );
+    const fields = offered.filter((field) => !hidden.has(field.fieldId));
     const { labels, companyName } = await withTrustedRequestRead(
       pool,
       context,
@@ -633,14 +645,9 @@ export function recordFileImport(
       companyName,
       owned,
       part,
-      currencies,
+      currencies: currencies.filter((field) => !hidden.has(field.fieldId)),
       coded: codedLinks(view, fields),
-      absent: [create, lines?.create].flatMap((one) =>
-        absentIn(
-          (one as { readonly inputContract?: WithAbsent } | undefined)
-            ?.inputContract,
-        ),
-      ),
+      absent: absent.filter((one) => !hidden.has(absentId(one))),
       ...(await editing(view, input, part, owner)),
       ...(lines && { lines }),
       ...(first?.kind === 'ask' && { start: first.starts }),

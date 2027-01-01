@@ -5007,8 +5007,16 @@ async function editorResponse(
             )}: choose one of the offered values.</p></div>`;
             statusCode = 422;
           }
-          // PARTS-1: a page of before still has a box of a part that was put away
-          // since. What was typed there is not passed over: it is said by name.
+          // A new row has no saved list of hidden fields. Ask again for
+          // both kinds of row before comparing any value from an old page.
+          const hidden = await gateways.operationGateway.hiddenRecordInputs(
+            view,
+            [
+              definition.headerFormSurfaceId,
+              definition.lineFormSurfaceId,
+            ].flatMap((id) => absentOf(id).map(absentId)),
+            scope,
+          );
           const gone = [
             [buffer.header, definition.headerFormSurfaceId] as const,
             ...buffer.lines
@@ -5021,10 +5029,14 @@ async function editorResponse(
                 inputName(row, absentId(one)),
                 submission,
               );
-              const judged =
-                typed === undefined
-                  ? 'asSent'
-                  : judgeAbsent(one, typed, row.record ? 'edit' : 'new');
+              if (typed === undefined) return [];
+              if (hidden.has(absentId(one)) || unseenIn(row, absentId(one)))
+                return ['You cannot change one of these fields here.'];
+              const judged = judgeAbsent(
+                one,
+                typed,
+                row.record ? 'edit' : 'new',
+              );
               return typeof judged === 'object' && 'refused' in judged
                 ? [judged.refused]
                 : [];

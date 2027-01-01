@@ -197,6 +197,42 @@
           "expected": "database accepted an absent answer"
         }
       ]
+    },
+    {
+      "name": "parts1-file-hidden-value",
+      "claim": "Trying a value must not disclose the filler of a box hidden from this role.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "absent: absent.filter((one) => !hidden.has(absentId(one))),",
+      "replacement": "absent,",
+      "test": {
+        "files": ["test/postgres/parts-away-doors.test.ts"],
+        "namePattern": "a hidden column gives no hint of its filler in a file or a proposed document"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-doors.test.ts",
+          "name": "a hidden column gives no hint of its filler in a file or a proposed document",
+          "expected": "the file revealed the filler"
+        }
+      ]
+    },
+    {
+      "name": "parts1-document-hidden-value",
+      "claim": "Trying a value must not disclose the filler of a box hidden from this role.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "if (hidden.has(fieldId)) {",
+      "replacement": "if (false && hidden.has(fieldId)) {",
+      "test": {
+        "files": ["test/postgres/parts-away-doors.test.ts"],
+        "namePattern": "a hidden column gives no hint of its filler in a file or a proposed document"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-away-doors.test.ts",
+          "name": "a hidden column gives no hint of its filler in a file or a proposed document",
+          "expected": "the document revealed the filler"
+        }
+      ]
     }
   ]
 }

@@ -12,10 +12,12 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { worldOver } from '../agent/agent-world.js';
 import { ids, onHand } from '../agent/arrange.js';
-import { said, withShop } from '../helpers/file-import-world.js';
+import { said, takesFile, withShop } from '../helpers/file-import-world.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { clicksOn } from '../helpers/happened-world.js';
 import {
   answerOf,
@@ -25,7 +27,19 @@ import {
   ITEM,
   threeReleases,
 } from '../helpers/parts-away-doors-world.js';
-import { answer, box, LINK, N, STAND } from '../helpers/parts-away-world.js';
+import {
+  answer,
+  box,
+  fixed,
+  helpedDesign,
+  HELPER,
+  kiteDesign,
+  kitePart,
+  LINK,
+  N,
+  STAND,
+  without as putAway,
+} from '../helpers/parts-away-world.js';
 import { visibleText } from '../helpers/visible-text.js';
 
 const J = (value: unknown) => JSON.stringify(value).slice(0, 2500);
@@ -685,5 +699,93 @@ test(
         },
       );
     }, whole as never);
+  },
+);
+
+test(
+  'a hidden column gives no hint of its filler in a file or a proposed document',
+  { timeout: 600_000 },
+  async () => {
+    const design = helpedDesign(kiteDesign([takesFile(STAND)]));
+    const care = kitePart('Tips', {
+      boxes: () => [{ fieldId: box('care'), fill: fixed('Keep dry') }],
+    });
+    const release = rentalApplication(
+      putAway(design, care) as never,
+      customPermissionBindings(design),
+    );
+    await withShop(async (w) => {
+      const { app, pool, scope: company } = w.f;
+      const { tenantId, environmentId } = app.runtime.identity;
+      const { rowCount } = await pool.query(
+        `UPDATE platform.current_policy_roles r
+          SET role_key = 'staff-business:' || $4 || ':' || r.role_id::text
+         FROM platform.current_policy_memberships m
+         WHERE (m.tenant_id, m.environment_id, m.role_id) = (r.tenant_id, r.environment_id, r.role_id)
+           AND (r.tenant_id, r.environment_id) = ($1, $2) AND m.principal_id = $3`,
+        [tenantId, environmentId, w.principals.buyer, HELPER],
+      );
+      assert.equal(rowCount, 1);
+      const before = (await w.live(STAND)).length;
+      const check = async (
+        actor: 'manager' | 'buyer',
+        heading: string,
+        value: string,
+      ) =>
+        (
+          await w.press(
+            'custom_kite_stand',
+            'check',
+            `Name,Ground,Dry,${heading}\nOak,Sand,Yes,${value}\n`,
+            {},
+            { actor },
+          )
+        ).html;
+      const ready = (html: string) => /name="confirmToken"/u.test(html);
+      const offered = await check('manager', 'Care', 'Keep dry');
+      assert.ok(ready(offered), said(offered));
+      const denied = await check('manager', 'Care', 'Other');
+      assert.ok(said(denied).includes(without('Care', 'Tips')), said(denied));
+      assert.ok(!ready(denied));
+      const unknown = await check('buyer', 'Unlisted', 'Other');
+      assert.ok(ready(unknown), said(unknown));
+      const look = (actor: 'manager' | 'buyer', value: string) =>
+        app.runtime.entry.run(
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
+          (view) =>
+            app.runtime.recordWithLines.look(view, {
+              key: randomUUID(),
+              company,
+              entityId: STAND,
+              channel: 'UI',
+              values: {
+                [box('name')]: 'Elm',
+                [box('ground')]: answer('ground_sand'),
+                [box('dry')]: true,
+                [box('care')]: value,
+              },
+              lines: [],
+            }),
+        );
+      const wrong = await look('manager', 'Other');
+      assert.ok(J(wrong).includes(without('Care', 'Tips')), J(wrong));
+      for (const guess of ['Keep dry', 'Other']) {
+        const checked = await check('buyer', 'Care', guess);
+        assert.equal(
+          ready(checked),
+          ready(unknown),
+          'the file revealed the filler',
+        );
+        assert.doesNotMatch(said(checked), /“Tips”/u);
+        const over = await look('buyer', guess);
+        assert.match(
+          J(over),
+          /There is no such column that you may fill in here/u,
+          'the document revealed the filler',
+        );
+        assert.doesNotMatch(J(over), /“Tips”|Keep dry/u);
+      }
+      assert.equal((await w.live(STAND)).length, before);
+    }, release);
   },
 );

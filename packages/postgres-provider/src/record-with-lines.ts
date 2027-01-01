@@ -675,6 +675,13 @@ export function recordWithLines(
       }
       return found;
     };
+    const hidden = await operations.hiddenRecordInputs(
+      view,
+      kinds.flatMap((kind) =>
+        absentIn(kind.create.inputContract).map(absentId),
+      ),
+      request.company,
+    );
     const records: Planned[] = [];
     const doubts: PlacedDoubt[] = [];
     let at = 0;
@@ -733,6 +740,13 @@ export function recordWithLines(
           )
         : {};
       for (const [fieldId, raw] of Object.entries(given.values ?? {})) {
+        if (hidden.has(fieldId)) {
+          doubts.push({
+            ...place(shortened(fieldId)),
+            reason: 'There is no such column that you may fill in here.',
+          });
+          continue;
+        }
         const field = contract.fields.find((f) => f.fieldId === fieldId);
         if (
           system.has(fieldId) ||
@@ -790,6 +804,13 @@ export function recordWithLines(
         else values[fieldId] = typed.value;
       }
       for (const [relationId, raw] of Object.entries(given.links ?? {})) {
+        if (hidden.has(relationId)) {
+          doubts.push({
+            ...place(shortened(relationId)),
+            reason: 'There is no such link that you may fill in here.',
+          });
+          continue;
+        }
         const link = contract.relationInputs.find(
           (r) => r.relationId === relationId,
         );
