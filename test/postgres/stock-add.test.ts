@@ -348,7 +348,7 @@ test(
             const kale = await w.product('Kale');
             // One the list has: one that it has not is left out for that alone.
             const unasked = {
-              reason: 'LOST',
+              reason: 'SCRAP',
               happened: 'Somebody took them',
               number: 'K-1',
               cost: '9.00',
@@ -361,7 +361,6 @@ test(
               assert.equal(
                 facts.get('Reason'),
                 way === 'addStock' ? 'Added' : 'Taken off',
-                'STOCK-ADD-CURE a reason nobody was asked for was read',
               );
               for (const value of Object.values(unasked))
                 assert.ok(![...facts.values()].includes(value), value);
@@ -379,7 +378,7 @@ test(
               ),
             );
             const papers = JSON.stringify(await w.written(kale));
-            assert.doesNotMatch(papers, /LOST|Somebody took|K-1/u);
+            assert.doesNotMatch(papers, /SCRAP|Somebody took|K-1/u);
             if (done)
               assert.deepEqual(
                 await notSaidBefore(pool, target, kale, 'addStock', facts),
@@ -688,7 +687,7 @@ test(
             const facts = await said(way, peas, {
               quantity: '1',
               place: annex,
-              reason: 'LOST',
+              reason: 'SCRAP',
               happened: 'Somebody took them',
             });
             assert.equal(facts.get('Place'), 'Back room (BACK-ROOM)');
