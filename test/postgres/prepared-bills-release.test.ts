@@ -60,10 +60,20 @@ async function withOneMoreCharge(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Let the invoice line calculate its generated fields from the copy.
+    const {
+      rows: [columns],
+    } = await client.query<{ names: string }>(
+      `SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS names
+         FROM pg_catalog.pg_attribute WHERE attrelid=$1::regclass AND attnum>0
+          AND NOT attisdropped AND attgenerated='' AND attidentity='' AND attname<>'record_id'`,
+      [table],
+    );
+    assert.ok(columns?.names);
     const copied = await client.query(
-      `INSERT INTO ${table}
-       SELECT (jsonb_populate_record(NULL::${table},to_jsonb(d)||jsonb_build_object('record_id',$5::uuid))).*
-         FROM ${table} d WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
+      `INSERT INTO ${table} (record_id,${columns.names})
+       SELECT $5::uuid,${columns.names}
+         FROM ${table} WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
       [...keys, scope.company, physical, line],
     );
     assert.equal(copied.rowCount, 1);
