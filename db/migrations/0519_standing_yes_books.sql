@@ -98,7 +98,8 @@ DO $do$ DECLARE x record; said text; BEGIN
       -- What an operation says of itself, whichever$x$),
     -- An act of an engine is told, compared and pressed as the operation that it runs.
     ($x$north_star_internal.standing_act_of(jsonb,text)$x$, $x$g.g#>>'{target,entityId}' LIMIT 1),act),$x$, $x$g.g#>>'{target,entityId}' LIMIT 1),x->>'operationId'),$x$),
-    ($x$north_star_internal.standing_act_of(jsonb,text)$x$, $x$WHERE x->>'operationId'=act$x$, $x$WHERE x->>'operationId'=north_star_internal.standing_runs(design,act)$x$),
+    -- Resolve the signed operation once per call, including for the formula scan.
+    ($x$north_star_internal.standing_act_of(jsonb,text)$x$, $x$WHERE x->>'operationId'=act$x$, $x$WHERE x->>'operationId'=(SELECT north_star_internal.standing_runs(design,act))$x$),
     ($x$north_star_internal.standing_act_of(jsonb,text)$x$, $x$coalesce(x#>>'{lineStock,host,entity}',$x$, $x$coalesce(north_star_internal.standing_pays(design,act)->>'on',x#>>'{lineStock,host,entity}',$x$),
     ($x$north_star_internal.standing_act_makes(jsonb,text)$x$, $x$  UNION SELECT r#>>'{sourceEntity,targetId}'$x$, $x$  UNION SELECT m FROM north_star_internal.standing_pays(design,act) w, LATERAL unnest(ARRAY[w->>'by',w->>'use']) m WHERE m IS NOT NULL
   UNION SELECT r#>>'{sourceEntity,targetId}'$x$),
@@ -131,7 +132,7 @@ DO $do$ DECLARE x record; said text; BEGIN
   -- Of a paper that is issued also how it is issued, where it is booked, and its tax.
   UNION ALL SELECT 'issue','act',i FROM north_star_internal.standing_issue_of(design,act) i WHERE i IS NOT NULL
   -- What a company asks of a record as it is made, where the act makes one: a check that comes, changes or goes ends the yes.
-  UNION ALL SELECT 'formulaRules','act',r FROM north_star_internal.standing_rows(design,'formulaRules') r WHERE position('"'||north_star_internal.standing_runs(design,act)||'"' IN (r->'boundOperationIds')::text)=0
+  UNION ALL SELECT 'formulaRules','act',r FROM north_star_internal.standing_rows(design,'formulaRules') r WHERE position('"'||(SELECT north_star_internal.standing_runs(design,act))||'"' IN (r->'boundOperationIds')::text)=0
     AND EXISTS (SELECT FROM north_star_internal.standing_act_makes(design,act) made(type), north_star_internal.standing_rows(design,'operations') c WHERE c#>>'{effect,kind}'='createRecordEffect' AND c#>>'{effect,entity,targetId}'=made.type
       AND position('"'||(c->>'operationId')||'"' IN (r->'boundOperationIds')::text)>0)
   -- Of a document that is paid how: which payment is made, booked where, and used.
