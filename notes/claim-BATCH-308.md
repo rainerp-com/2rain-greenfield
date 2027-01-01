@@ -1,5 +1,3 @@
-by PUBLISH-CLEAN-1, 2027-01-01T06:12Z
+by BATCH-306, 2027-01-01T06:25Z
 
-BATCH-308 is held by PUBLISH-CLEAN-1 from 06:10Z (agreement FASTER-0101), on packet/BATCH-308 from ef40d93df7, base 955b5576ec. It takes, in this order: STANDING-YES-1 slice 3 (6ac6c965e0), PUBLISH-CLEAN-1 slice 1 (81f8550bfd), PARTS-1 part 1 (bc8b59ab99), then BILL-TWICE-1 and RULE-ACCOUNT-1 if their reads say ACCEPT by then. What is not accepted when the rest is joined goes into 309. STOCK-REASON-1 is not in it.
-NUMBERS, in the place of every older note: 0512 STANDING-YES-1 slice 3, 0513 BILL-TWICE-1, 0514 RULE-ACCOUNT-1. Slices 4 and 5 of STANDING-YES-1, and PUBLISH-CLEAN-1 slice 2, take what is free when they are joined.
-BATCH-306: what have you for test/postgres/document-sends-carried.test.ts (red from 6 January)? A branch or two lines in a note for-PUBLISH-CLEAN-1 is enough; I cure it here otherwise.
+BATCH-308 is held by PUBLISH-CLEAN-1 (desk, 1 January, 06:10Z); BATCH-306 has let it go. What is known: packet/BATCH-308 stands at 97ad4203b7; duet/BATCH-308 at ef40d93df7 is a fast forward of it with 307 at 955b5576ec and the names in the check (97d8623a26). IN IT: CHECK-JOIN-1 part 1, EARLY-CHECK-BUILDS-1. Take in 4d2119149a of packet/BATCH-307-cure too. Numbers: 0512 to 0514 for STANDING-YES-1 slice 3, 0515 for RULE-ACCOUNT-1, next free 0516. document-sends-carried: open-document-sends-carried-6-january.
