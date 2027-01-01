@@ -20,7 +20,11 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     ])),
   opened AS (SELECT l.change_kind FROM latest l WHERE l.opened UNION SELECT s.change_kind FROM from_start s
       WHERE NOT EXISTS (SELECT FROM latest l WHERE l.change_kind=s.change_kind)),
-  every AS (SELECT o.change_kind FROM opened o WHERE o.change_kind<>'stockRelease' UNION ALL SELECT 'stockRelease'
+  -- What the three buttons for trips stand on: open while one of their words is, and by no word of its own.
+  with_trips(change_kind) AS (SELECT unnest(ARRAY['declareBookableResource','declareBookingSet','declareBookingSlot','declarePlacePlan'])
+      WHERE EXISTS (SELECT FROM opened o WHERE o.change_kind IN ('fitIn','bookNewTimes','planDay'))),
+  every AS (SELECT o.change_kind FROM opened o WHERE o.change_kind<>'stockRelease'
+      UNION SELECT w.change_kind FROM with_trips w UNION ALL SELECT 'stockRelease'
       WHERE EXISTS (SELECT FROM opened o WHERE o.change_kind='stockHold') OR EXISTS (SELECT FROM platform.stock_holds h
         WHERE (h.tenant_id,h.environment_id)=(t,e) AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=h.hold_id)))
   SELECT coalesce(array_agg(k.change_kind ORDER BY k.change_kind COLLATE "C"),'{}') FROM every k
@@ -47,4 +51,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       AND NOT EXISTS (SELECT FROM jsonb_path_query(member,'$.written.columns[*]') c
         WHERE (c->>'columnId' LIKE 'northstar.under:figure.%' AND c->>'columnId' !~ '(?<![.]of)[.]cost([.]|$)') IS NOT TRUE)
       AND NOT north_star_internal.staff_member_closed_part(member - 'written'), false)
+    -- A set of bookings with its times and its links, where one of the words for trips was given.
+    OR coalesce(member->>'kind'='declareBookingSet' AND member->>'kind'=ANY(opened) AND opened && ARRAY['fitIn','bookNewTimes','planDay']
+      AND NOT north_star_internal.staff_member_closed_part(member #- '{choices,times}' #- '{choices,links}'), false)
 $$;

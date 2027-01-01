@@ -4230,6 +4230,17 @@ export const SIGNED_IN_FORMS: Readonly<
     listedChangeKindForm(changeKindDescriptor('declareRecordTree')!, targets) +
     treesOnPages(targets),
   saveListView: savedViewPicker,
+  // OPEN-MORE-1: the plain things an application is made of, and what the
+  // buttons for trips stand on.
+  addRecordType: recordTypeForm,
+  addLink: laterLinkForm,
+  addDateTimeField: dateTimeFieldForm,
+  addAddressField: addressFieldForm,
+  declarePlacePlan: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declarePlacePlan')!, targets),
+  declareBookingSlot: bookingRoleForm,
+  declareBookingSet: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareBookingSet')!, targets),
   // CALENDAR-SET-1: the acts of engines that open by a name of their own. Which
   // of them are open is asked where the forms are chosen, as for every row here.
   ...Object.fromEntries(

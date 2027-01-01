@@ -171,7 +171,7 @@ test('the database closes inside a set what it closes alone', async (t) => {
 
       // OPEN-MORE-1: closed parts that go with the yes to something else.
       await t.test(
-        'a tree on a page, and a total from below, and no more',
+        'a tree on a page, a total from below and the times of a set, and no more',
         async () => {
           const TREE = 'northstar.tree:source.custom_where';
           const part = (...sources: string[]) => ({
@@ -189,6 +189,10 @@ test('the database closes inside a set what it closes alone', async (t) => {
             written: { columns, ...more },
           });
           const column = (columnId: string) => [{ columnId }];
+          const set = (choices: object) => ({
+            kind: 'declareBookingSet',
+            choices,
+          });
           const own = 'northstar.history:source.changes';
           for (const [kinds, value, open] of [
             [['declareRecordTree'], edits(part(TREE)), true],
@@ -234,6 +238,13 @@ test('the database closes inside a set what it closes alone', async (t) => {
               (value) =>
                 [['declareRecordTree', 'saveListView'], value, false] as const,
             ),
+            [
+              ['fitIn', 'declareBookingSet'],
+              set({ times: true, links: [{}] }),
+              true,
+            ],
+            [['declareBookingSet'], set({ times: true }), false],
+            [['fitIn'], set({ times: true }), false],
           ] as const)
             assert.equal(
               (

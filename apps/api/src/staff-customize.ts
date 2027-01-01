@@ -109,6 +109,13 @@ export interface OpenReviewKinds {
   readonly inSet: readonly string[];
 }
 
+/** What “A new record type” writes into one change. */
+const NEW_TYPE = [
+  'addRecordType',
+  'addLink',
+  'addLineTable',
+  'declareLifecycle',
+] as const;
 /**
  * The one reader of the open kinds: what a staff review admits with nothing
  * opened, and what the installer opened for this customer (`staffOpenedKinds`,
@@ -117,8 +124,10 @@ export interface OpenReviewKinds {
  * kind may be a member of a set here, but for the two presses this page has that
  * make several changes of one kind: every part whose buttons a page has
  * (PART-OPEN-1), and the ticked buttons of acts that were opened by their own
- * names (OPEN-FOUR-1: “Fit in” on two types of work). A staff role stays with its own form, which counts who would lose
- * something.
+ * names (OPEN-FOUR-1: “Fit in” on two types of work), and a type that is made
+ * bookable with its first booking, or a new type with its links, lines and stages
+ * (OPEN-MORE-1), each of them open by itself. A staff role stays with its own
+ * form, which counts who would lose something.
  */
 export function openReviewKinds(
   opened: OpenedKinds = new Set(),
@@ -130,9 +139,13 @@ export function openReviewKinds(
   return {
     byPerson: alone('visualBuilder'),
     byAssistant: alone('conversationalAi'),
-    inSet: ['declareEnginePart', ...STAFF_ACTS_OPENABLE].filter((kind) =>
-      opened.has(kind),
-    ),
+    inSet: [
+      'declareEnginePart',
+      ...STAFF_ACTS_OPENABLE,
+      'declareBookableResource',
+      'declareBookingSlot',
+      ...NEW_TYPE,
+    ].filter((kind) => opened.has(kind)),
   };
 }
 

@@ -27,6 +27,7 @@ import {
   STAFF_KINDS_NEVER_OPENED,
   STAFF_KINDS_OPEN_FROM_START,
   STAFF_KINDS_OPENABLE,
+  STAFF_KINDS_WITH_TRIPS,
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
   holdsClosedPart,
@@ -112,9 +113,28 @@ test('what is open from the first day is one list, the same in SQL, of reviewed 
   );
   for (const kind of STAFF_KINDS_OPEN_FROM_START)
     assert.ok(STAFF_KINDS_OPENABLE.includes(kind), kind);
+  // What the buttons for trips stand on goes by their words, in both.
+  assert.deepEqual(list('with_trips'), [...STAFF_KINDS_WITH_TRIPS.kinds]);
+  assert.deepEqual(
+    [
+      ...body
+        .split('with_trips')[1]!
+        .split(' IN (')[1]!
+        .split(')')[0]!
+        .matchAll(/'(\w+)'/gu),
+    ].map((m) => m[1]),
+    [...STAFF_KINDS_WITH_TRIPS.words],
+  );
+  for (const kind of STAFF_KINDS_WITH_TRIPS.kinds)
+    for (const mode of ['open-kinds', 'close-kinds'] as const)
+      assert.throws(
+        () => staffKindsRequest(mode, ['--ruling', RULING, kind]),
+        /has no word of its own/u,
+        kind,
+      );
 });
 
-test('with a tree of records only that part of a page opens', () => {
+test('with a tree of records only that part of a page opens, and with a word for trips only the times and links of a set', () => {
   const tree = 'northstar.tree:source.custom_where_it_is';
   const part = (...sources: string[]) => ({
     kind: 'placePart',
@@ -174,6 +194,21 @@ test('with a tree of records only that part of a page opens', () => {
     assert.equal(asks(VIEWS, closed), false, JSON.stringify(closed));
   assert.equal(asks(['saveListView'], view([`${sum}.hours`])), false);
   assert.equal(asks(TREE, view([`${sum}.hours`])), false);
+  const set = (choices: object, more: object = {}) => ({
+    kind: 'declareBookingSet',
+    choices,
+    ...more,
+  });
+  const both = set({ times: true, links: [{}] });
+  // As the database hands them out: the kind with its word.
+  for (const word of STAFF_KINDS_WITH_TRIPS.words)
+    assert.equal(asks([word, 'declareBookingSet'], both), true, word);
+  assert.equal(asks(['declareBookingSet'], both), false);
+  assert.equal(asks(['fitIn'], both), false);
+  assert.equal(
+    asks(['fitIn', 'declareBookingSet'], set({ deep: { times: true } })),
+    false,
+  );
   // And what was asked for and not to be had stays shut beside “Changes”.
   const changes = { kind: 'declareChangeHistory', show: true };
   assert.equal(asks(['declareChangeHistory'], changes), true);
@@ -717,7 +752,9 @@ test('the command refuses without a named ruling, an unknown kind and a closed k
   refused(['--ruling', RULING, 'addLink', 'addLink'], /named twice/u);
   for (const kind of STAFF_KINDS_NEVER_OPENED)
     refused(['--ruling', RULING, kind], /stays closed/u);
-  for (const kind of STAFF_KINDS_AFTER_OWN_REVIEW)
+  for (const kind of STAFF_KINDS_AFTER_OWN_REVIEW.filter(
+    (one) => !STAFF_KINDS_WITH_TRIPS.kinds.includes(one),
+  ))
     refused(['--ruling', RULING, kind], /only after its own full review/u);
   // What is open can always be closed.
   assert.deepEqual(

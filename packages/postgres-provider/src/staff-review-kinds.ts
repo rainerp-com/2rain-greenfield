@@ -316,6 +316,27 @@ export function isReviewedPart(partId: string): boolean {
   );
 }
 
+/**
+ * OPEN-MORE-1: what the three buttons for trips stand on. These kinds wait for a
+ * review as the rest of the list they stand on, and have no word of their own:
+ * they are open while the installer gave one of the words, and with them the
+ * times and links of a set of bookings. `staff_open_change_kinds` holds both.
+ */
+export const STAFF_KINDS_WITH_TRIPS: {
+  readonly words: readonly StaffPart[];
+  readonly kinds: readonly string[];
+} = Object.freeze({
+  words: Object.freeze(['fitIn', 'bookNewTimes', 'planDay'] as const),
+  kinds: Object.freeze([
+    'declareBookableResource',
+    'declareBookingSet',
+    'declareBookingSlot',
+    'declarePlacePlan',
+  ]),
+});
+const tripsOpen = (opened: OpenedKinds) =>
+  STAFF_KINDS_WITH_TRIPS.words.some((word) => opened.has(word));
+
 /** What the installer's command may name. A new kind is on none of the three
  * lists, so it stays closed until somebody decides (a unit test asks for it). */
 export const STAFF_KINDS_OPENABLE: readonly string[] = Object.freeze([
@@ -1166,6 +1187,24 @@ export function isOpenedAct(
   );
 }
 
+/**
+ * OPEN-MORE-1: a set of bookings whose times change together, or whose roles book
+ * what a link names, open with the words for trips; alone, for no form puts one
+ * into a set. `staff_member_opened` says the same.
+ */
+export function isSetOfTrips(
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (member.kind !== 'declareBookingSet' || !tripsOpen(opened)) return false;
+  const { times: _times, links: _links, ...choices } = member.choices ?? {};
+  void [_times, _links];
+  return (
+    opened.has(member.kind) &&
+    !holdsClosedPart({ ...member, choices } as SingleCustomizationPatch)
+  );
+}
+
 const STANDS_BY_ITSELF: ReadonlySet<string> = new Set(
   DEFAULT_RECORD_PARTS.flatMap(({ entries }) =>
     entries.map(({ source }) => source),
@@ -1246,7 +1285,8 @@ export function everyKindOpened(
     (member) =>
       !isOpenedAct(member, opened) &&
       !isTreeOnPage(member, opened) &&
-      !isTotalFromBelow(member, opened),
+      !isTotalFromBelow(member, opened) &&
+      !isSetOfTrips(member, opened),
   );
   return (
     all.length > 0 &&
