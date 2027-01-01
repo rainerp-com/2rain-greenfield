@@ -101,6 +101,7 @@ import {
   partWaits,
   reviewableWithoutStorage,
   staffReviewAdmits,
+  treesOnlyAdded,
   type OpenedKinds,
 } from './staff-review-kinds.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
@@ -8041,6 +8042,8 @@ export class PostgresCustomizationService {
           (stored.kind === 'changeSet' ||
             !staffReviewAdmits(record, openedKinds(null))) &&
           (!everyKindOpened(stored, opened) ||
+            // OPEN-MORE-1: a tree comes to a page and takes nothing off it.
+            !treesOnlyAdded(stored, opened, parentDefinition) ||
             newNamedApproverProblem(parentDefinition, candidateDefinition))
         )
           return 'KIND_NOT_ADMITTED';

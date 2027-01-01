@@ -29,6 +29,7 @@ import {
   isReviewedPart,
   STAFF_ACTS_OPENABLE,
   STAFF_REVIEWABLE,
+  treesOnlyAdded,
   type OpenedKinds,
 } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
@@ -109,6 +110,13 @@ export interface OpenReviewKinds {
   readonly inSet: readonly string[];
 }
 
+/** What “A new record type” writes into one change. */
+const NEW_TYPE = [
+  'addRecordType',
+  'addLink',
+  'addLineTable',
+  'declareLifecycle',
+] as const;
 /**
  * The one reader of the open kinds: what a staff review admits with nothing
  * opened, and what the installer opened for this customer (`staffOpenedKinds`,
@@ -118,8 +126,10 @@ export interface OpenReviewKinds {
  * make several changes of one kind: every part whose buttons a page has
  * (PART-OPEN-1), and the ticked buttons of acts that were opened by their own
  * names (OPEN-FOUR-1: “Fit in” on two types of work; STOCK-REASON-1: one
- * button on several pages). A staff role stays with its own form, which counts who would lose
- * something.
+ * button on several pages), and a type that is made bookable with its first
+ * booking, or a new type with its links, lines and stages (OPEN-MORE-1), each of
+ * them open by itself. A staff role stays with its own form, which counts who
+ * would lose something.
  */
 export function openReviewKinds(
   opened: OpenedKinds = new Set(),
@@ -131,9 +141,13 @@ export function openReviewKinds(
   return {
     byPerson: alone('visualBuilder'),
     byAssistant: alone('conversationalAi'),
-    inSet: ['declareEnginePart', ...STAFF_ACTS_OPENABLE].filter((kind) =>
-      opened.has(kind),
-    ),
+    inSet: [
+      'declareEnginePart',
+      ...STAFF_ACTS_OPENABLE,
+      'declareBookableResource',
+      'declareBookingSlot',
+      ...NEW_TYPE,
+    ].filter((kind) => opened.has(kind)),
   };
 }
 
@@ -186,11 +200,14 @@ export function namesUnavailable(
 }
 
 const NOT_OPEN = 'This kind of change is not open here yet.';
-const notOpen = (): DraftOutcome =>
+/** OPEN-MORE-1: what a change that was made by hand reads, or an older page. */
+const PARTS_STAY =
+  'A tree can be added to a page here, and everything else on that page stays as it is. Open Customize again and use “Put a tree on a page”.';
+const notOpen = (message: string = NOT_OPEN): DraftOutcome =>
   Object.freeze({
     status: 'refused',
     code: 'CUSTOMIZE_KIND_NOT_OPEN',
-    message: NOT_OPEN,
+    message,
   });
 
 /** True when every kind the change carries is open to that writer. */
@@ -647,9 +664,13 @@ export function staffCustomize(
       );
     const targets = async () => {
       const seen = withoutHidden(await source.targets(person), read.hidden);
-      // PART-OPEN-1: a part nobody reviewed for the real sign-in is not offered.
+      // PART-OPEN-1: a part nobody reviewed for the real sign-in is not offered,
+      // OPEN-MORE-1: nor to keep what was asked for and was not to be had.
       return {
         ...seen,
+        ...(seen.changeHistoryOffers && {
+          changeHistoryOffers: seen.changeHistoryOffers.filter(({ of }) => !of),
+        }),
         ...(seen.enginePartOffers && {
           enginePartOffers: seen.enginePartOffers.filter(({ part }) =>
             isReviewedPart(part),
@@ -791,6 +812,12 @@ export function staffCustomize(
           return notOpen();
         if (parsed.status === 'parsed' && namesUnavailable(parsed.patch, read))
           return noSuchType();
+        // Asked of the whole design, where the page this person reads shows less.
+        if (
+          parsed.status === 'parsed' &&
+          !treesOnlyAdded(parsed.patch, new Set(open.byPerson), read.definition)
+        )
+          return notOpen(PARTS_STAY);
         return offered(
           await drafting.draftStaffPreview(input, author, generation, signal),
         );

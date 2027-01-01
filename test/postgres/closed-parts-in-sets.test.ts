@@ -169,6 +169,112 @@ test('the database closes inside a set what it closes alone', async (t) => {
         assert.equal(await waits(set({ slots: [] })), false);
       });
 
+      // OPEN-MORE-1: closed parts that go with the yes to something else.
+      await t.test(
+        'a tree on a page, a total from below and the times of a set, and no more',
+        async () => {
+          const TREE = 'northstar.tree:source.custom_where';
+          const part = (...sources: string[]) => ({
+            kind: 'placePart',
+            part: { entries: sources.map((source) => ({ source })) },
+          });
+          const first = { kind: 'arrangeParts' };
+          const at = (id: string, ...sources: string[]) => ({
+            ...part(...sources),
+            id,
+          });
+          const edits = (...all: object[]) => ({
+            kind: 'addLayoutRevision',
+            edits: all,
+          });
+          const sum = 'northstar.under:figure.custom_where.custom_cabin';
+          const view = (columns: unknown, more: object = {}) => ({
+            kind: 'saveListView',
+            written: { columns, ...more },
+          });
+          const column = (columnId: string) => [{ columnId }];
+          const set = (choices: object) => ({
+            kind: 'declareBookingSet',
+            choices,
+          });
+          const own = 'northstar.history:source.changes';
+          for (const [kinds, value, open] of [
+            [['declareRecordTree'], edits(part(TREE)), true],
+            [
+              ['declareRecordTree'],
+              edits(first, part(own), { kind: 'move' }, part(TREE)),
+              true,
+            ],
+            [
+              ['declareRecordTree'],
+              edits(first, at('a', own), at('b', TREE), at('c', TREE)),
+              true,
+            ],
+            // No ID placed twice: the tree would stand where the other part did.
+            [
+              ['declareRecordTree'],
+              edits(first, at('a', own), at('a', TREE)),
+              false,
+            ],
+            [['declareRecordTree'], edits(at('a', TREE), at('a', TREE)), false],
+            [[], edits(part(TREE)), false],
+            [['declareRecordTree'], edits(part(own)), false],
+            [['declareRecordTree'], edits(part(TREE, own)), false],
+            [['declareRecordTree'], edits(part(TREE), part(own)), false],
+            [['declareRecordTree'], edits(first, part(own)), false],
+            [['declareRecordTree'], edits(part(TREE), { kind: 'move' }), false],
+            [
+              ['declareRecordTree'],
+              edits(first, part(TREE), { kind: 'removePart' }),
+              false,
+            ],
+            [
+              ['declareRecordTree', 'saveListView'],
+              view(column(`${sum}.of.custom_room`), { page: 50 }),
+              true,
+            ],
+            [
+              ['declareRecordTree', 'saveListView'],
+              view(column(`${sum}.of.cost`)),
+              true,
+            ],
+            [['saveListView'], view(column(`${sum}.hours`)), false],
+            [['declareRecordTree'], view(column(`${sum}.hours`)), false],
+            ...(
+              [
+                view(column(`${sum}.cost`)),
+                view(column('northstar.time:figure.hours')),
+                view(column(`${sum}.hours`), { query: 'x' }),
+                view([]),
+                view([{}]),
+                view('x'),
+                { ...view(column(`${sum}.hours`)), totals: ['a'] },
+              ] as const
+            ).map(
+              (value) =>
+                [['declareRecordTree', 'saveListView'], value, false] as const,
+            ),
+            [
+              ['fitIn', 'declareBookingSet'],
+              set({ times: true, links: [{}] }),
+              true,
+            ],
+            [['declareBookingSet'], set({ times: true }), false],
+            [['fitIn'], set({ times: true }), false],
+          ] as const)
+            assert.equal(
+              (
+                await client.query<{ open: boolean }>(
+                  'SELECT north_star_internal.staff_member_opened($1::text[],$2::jsonb) AS open',
+                  [kinds, JSON.stringify(value)],
+                )
+              ).rows[0]!.open,
+              open,
+              `OPEN-MORE-1 ${kinds.join()}: ${JSON.stringify(value)}`,
+            );
+        },
+      );
+
       await t.test('files that go along, alone', async () => {
         const said = async (target: object) =>
           (

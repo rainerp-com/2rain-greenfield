@@ -25,18 +25,28 @@ import {
   STAFF_FORM_KINDS,
   STAFF_KINDS_AFTER_OWN_REVIEW,
   STAFF_KINDS_NEVER_OPENED,
+  STAFF_KINDS_OPEN_FROM_START,
   STAFF_KINDS_OPENABLE,
+  STAFF_KINDS_WITH_TRIPS,
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
   holdsClosedPart,
+  treesOnlyAdded,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import {
   enginePart,
   engineParts,
 } from '../../packages/canonical-model/src/engine-parts.js';
 import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
+import { applyChain, authoredWith } from '../helpers/change-history-fixture.js';
 import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
+import {
+  entity,
+  shoreTypes,
+  WHERE_IT_IS,
+} from '../helpers/record-tree-types.js';
+import { pageOfType, treeOn, treesByHand } from '../helpers/tree-by-hand.js';
 
 const RULING = "the owner's yes of 2026-12-23, Q1";
 
@@ -83,6 +93,196 @@ test('every field of every kind that may ever open has an answer, open or closed
       `${kind} no longer has a field that was ruled on`,
     );
   }
+});
+
+// OPEN-MORE-1: what nobody has to type a word for. Its list stands in the
+// database; a kind that waits for its review, or never opens, is not on it.
+test('what is open from the first day is one list, the same in SQL, of reviewed kinds alone', () => {
+  const body = lastFunctionText('north_star_internal.staff_open_change_kinds');
+  const list = (name: string) =>
+    [
+      ...new RegExp(
+        `${name}\\(change_kind\\) AS \\(SELECT unnest\\(ARRAY\\[([^\\]]*)\\]`,
+        'u',
+      )
+        .exec(body)![1]!
+        .matchAll(/'(\w+)'/gu),
+    ].map((m) => m[1]);
+  assert.deepEqual(list('from_start'), [...STAFF_KINDS_OPEN_FROM_START]);
+  assert.deepEqual(
+    [...STAFF_KINDS_OPEN_FROM_START],
+    [
+      'declareOtherNames',
+      'declareLinkLater',
+      'declareChangeHistory',
+      'declareRecordTree',
+    ],
+    'another kind from the first day: who said yes to it, and was it read?',
+  );
+  for (const kind of STAFF_KINDS_OPEN_FROM_START)
+    assert.ok(STAFF_KINDS_OPENABLE.includes(kind), kind);
+  // What the buttons for trips stand on goes by their words, in both.
+  assert.deepEqual(list('with_trips'), [...STAFF_KINDS_WITH_TRIPS.kinds]);
+  assert.deepEqual(
+    [
+      ...body
+        .split('with_trips')[1]!
+        .split(' IN (')[1]!
+        .split(')')[0]!
+        .matchAll(/'(\w+)'/gu),
+    ].map((m) => m[1]),
+    [...STAFF_KINDS_WITH_TRIPS.words],
+  );
+  for (const kind of STAFF_KINDS_WITH_TRIPS.kinds)
+    for (const mode of ['open-kinds', 'close-kinds'] as const)
+      assert.throws(
+        () => staffKindsRequest(mode, ['--ruling', RULING, kind]),
+        /has no word of its own/u,
+        kind,
+      );
+});
+
+test('with a tree of records only that part of a page opens, and with a word for trips only the times and links of a set', () => {
+  const tree = 'northstar.tree:source.custom_where_it_is';
+  const part = (...sources: string[]) => ({
+    kind: 'placePart',
+    part: { entries: sources.map((source) => ({ source })) },
+  });
+  const page = (...edits: object[]) => ({ kind: 'addLayoutRevision', edits });
+  const asks = (names: string[], ...members: object[]) =>
+    everyKindOpened(
+      (members.length === 1
+        ? members[0]
+        : { kind: 'changeSet', patches: members }) as CustomizationPatch,
+      openedKinds(names),
+    );
+  const TREE = ['declareRecordTree'];
+  const first = { kind: 'arrangeParts' };
+  const own = 'northstar.history:source.changes';
+  assert.equal(asks(TREE, page(part(tree))), true);
+  assert.equal(
+    asks(TREE, page(first, part(own), { kind: 'move' }, part(tree))),
+    true,
+    'what stood on the page by itself may not go along',
+  );
+  assert.equal(asks([], page(part(tree))), false);
+  for (const closed of [
+    page(part(own)),
+    page(part(tree, own)),
+    page(part(tree), part(own)),
+    page(first, part(own)),
+    page(first, part(tree), part('northstar.ledger:source.accounts')),
+    page(part(tree), { kind: 'move' }),
+    page(first, part(tree), { kind: 'removePart' }),
+    page(part(tree), { kind: 'rename' }),
+  ])
+    assert.equal(asks(TREE, closed), false, JSON.stringify(closed));
+  // A total from below in a view: no column of another engine, no new list, and
+  // not what the books hold as cost.
+  const sum = 'northstar.under:figure.custom_where.custom_cabin';
+  const view = (columns: string[], more: object = {}) => ({
+    kind: 'saveListView',
+    written: { columns: columns.map((columnId) => ({ columnId })), ...more },
+  });
+  const VIEWS = ['saveListView', ...TREE];
+  for (const open of [
+    `${sum}.of.custom_room`,
+    `${sum}.hours`,
+    `${sum}.of.cost`,
+  ])
+    assert.equal(asks(VIEWS, view([open], { page: 50 })), true, open);
+  for (const closed of [
+    view([`${sum}.cost`]),
+    view([`${sum}.cost.currency`]),
+    view([`${sum}.hours`, 'northstar.time:figure.hours']),
+    view([`${sum}.hours`], { query: 'x' }),
+    view([]),
+    { ...view([`${sum}.hours`]), totals: ['a'] },
+  ])
+    assert.equal(asks(VIEWS, closed), false, JSON.stringify(closed));
+  assert.equal(asks(['saveListView'], view([`${sum}.hours`])), false);
+  assert.equal(asks(TREE, view([`${sum}.hours`])), false);
+  const set = (choices: object, more: object = {}) => ({
+    kind: 'declareBookingSet',
+    choices,
+    ...more,
+  });
+  const both = set({ times: true, links: [{}] });
+  // As the database hands them out: the kind with its word.
+  for (const word of STAFF_KINDS_WITH_TRIPS.words)
+    assert.equal(asks([word, 'declareBookingSet'], both), true, word);
+  assert.equal(asks(['declareBookingSet'], both), false);
+  assert.equal(asks(['fitIn'], both), false);
+  assert.equal(
+    asks(['fitIn', 'declareBookingSet'], set({ deep: { times: true } })),
+    false,
+  );
+  // And what was asked for and not to be had stays shut beside “Changes”.
+  const changes = { kind: 'declareChangeHistory', show: true };
+  assert.equal(asks(['declareChangeHistory'], changes), true);
+  assert.equal(
+    asks(['declareChangeHistory'], { ...changes, of: 'askedShort' }),
+    false,
+  );
+});
+
+// The shape of a change does not tell what else stood on its page: the draft and
+// the staff worker ask the design.
+test('a tree takes no other part off its page, also in a change made by hand', () => {
+  const opened = openedKinds(['declareRecordTree']);
+  // Two parts stand on each page by themselves.
+  const live = authoredWith([
+    ...shoreTypes(),
+    WHERE_IT_IS,
+    ...['cabin', 'nook'].flatMap((type) => [
+      { kind: 'declareChangeHistory', entity: entity(type), show: true },
+      { kind: 'declareOtherNames', entity: entity(type), names: 'on' },
+    ]),
+  ]);
+  const asks = (change: object, design: unknown = live) =>
+    treesOnlyAdded(change as CustomizationPatch, opened, design);
+  const after = (change: object, design = live) => {
+    const applied = applyChain([change as Record<string, unknown>], design);
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    return applied.authored as Record<string, unknown>;
+  };
+  for (const type of ['cabin', 'nook']) {
+    const first = treeOn(pageOfType(live, type));
+    assert.equal(asks(first), true, `what the form writes is shut: ${type}`);
+    const arranged = after(first);
+    const next = treeOn(pageOfType(arranged, type));
+    assert.equal(next.edits.length, 1);
+    assert.equal(asks(next, arranged), true, 'an arranged page takes no tree');
+    for (const design of [live, arranged])
+      for (const [way, change] of Object.entries(
+        treesByHand(pageOfType(design, type)),
+      )) {
+        // Nothing else in the program stops it.
+        after(change, design);
+        assert.equal(everyKindOpened(change, opened), true, way);
+        assert.equal(asks(change, design), false, `it was let through: ${way}`);
+      }
+    // Made on another design than the live one, and behind another change.
+    assert.equal(asks(first, arranged), false);
+    assert.equal(asks({ kind: 'changeSet', patches: [first] }), false);
+  }
+  // A page with a table: its parts are put in their places among its members.
+  const tabled = after({
+    kind: 'addLineTable',
+    entity: entity('cabin'),
+    label: 'Cabin doors',
+    fields: [{ label: 'Door', type: 'text', required: true }],
+  });
+  const page = pageOfType(tabled, 'cabin');
+  assert.ok(page.body.blocks.some(({ kind }) => kind === 'children'));
+  const whole = treeOn(page);
+  assert.ok(whole.edits.some(({ kind }) => kind === 'move'));
+  assert.equal(asks(whole, tabled), true, 'a page with a table takes no tree');
+  const edits = whole.edits.filter(({ kind }) => kind !== 'move');
+  const out = 'parts out of their places';
+  assert.equal(asks({ ...whole, edits }, tabled), false, out);
+  // What is no tree on a page is not asked here.
+  assert.equal(asks({ kind: 'addField' }), true);
 });
 
 // CALENDAR-SET-1: an act of an engine that opens by its own name, and it alone.
@@ -627,7 +827,9 @@ test('the command refuses without a named ruling, an unknown kind and a closed k
   refused(['--ruling', RULING, 'addLink', 'addLink'], /named twice/u);
   for (const kind of STAFF_KINDS_NEVER_OPENED)
     refused(['--ruling', RULING, kind], /stays closed/u);
-  for (const kind of STAFF_KINDS_AFTER_OWN_REVIEW)
+  for (const kind of STAFF_KINDS_AFTER_OWN_REVIEW.filter(
+    (one) => !STAFF_KINDS_WITH_TRIPS.kinds.includes(one),
+  ))
     refused(['--ruling', RULING, kind], /only after its own full review/u);
   // What is open can always be closed.
   assert.deepEqual(

@@ -381,7 +381,10 @@ test('every draft of the page names the person who made it', async () => {
 
 test('each form offered to a signed-in person drafts the kind it stands for', () => {
   const targets = {
-    recordTypes: [{ entityId: 'e', label: 'Location', tenantAuthored: false }],
+    recordTypes: [
+      { entityId: 'e', label: 'Location', tenantAuthored: false },
+      { entityId: 'x:entity.custom_z', label: 'Zorb', tenantAuthored: true },
+    ],
     lists: [
       {
         surfaceId: 's',
@@ -404,6 +407,36 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
       },
     ],
     menuOffers: [{ entries: [] }],
+    linkLaterOffers: [
+      { entityId: 'e', label: 'Walk', links: [], stages: [], roles: [] },
+    ],
+    changeHistoryOffers: [{ entityId: 'e', label: 'Walk', shown: false }],
+    recordTreeOffers: [
+      { tree: null, name: '', stands: 'yes', links: [], now: [] },
+    ],
+    placePlanOffers: [
+      { entityId: 'e', label: 'Zorb', trip: 't', tripLabel: 'Goes', now: null },
+    ],
+    bookingSets: [
+      {
+        entityId: 'e',
+        ownerLabel: 'Flim',
+        roles: [],
+        sets: [
+          {
+            setId: 's',
+            label: 'Whole',
+            slotIds: [],
+            lifecycle: 'active',
+            revision: 'r',
+          },
+        ],
+      },
+    ],
+    bookableResources: [{ entityId: 'e', label: 'Van' }],
+    bookingOwners: [{ entityId: 'o', label: 'Flim', recordPage: true }],
+    linkTargets: [{ entityId: 'e', label: 'Van' }],
+    otherNamesOffers: [{ label: 'Words', names: 'on', from: [] }],
   } as never;
   const editors: Readonly<Record<string, string>> = {
     addMetricCard: 'metric',
@@ -411,6 +444,15 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
     arrangeLayout: 'arrange',
     saveListView: 'saveView',
   };
+  const LISTED = [
+    'declareMenu',
+    'declareOtherNames',
+    'declareLinkLater',
+    'declareChangeHistory',
+    'declareRecordTree',
+    'declarePlacePlan',
+    'declareBookingSet',
+  ];
   for (const [kind, draw] of Object.entries(SIGNED_IN_FORMS)) {
     const html = draw(targets);
     const kinds = [...html.matchAll(/name="kind" value="([^"]+)"/gu)].map(
@@ -439,10 +481,10 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         enginePartOffers: [{ ...enginePartOffers[0], keeps: true }],
       } as never);
       assert.match(kept, /data-keep-buttons.*Keep these buttons/su);
-      // ARRANGE-MENU-1: the way to its form.
-    } else if (kind === 'declareMenu') {
+      // ARRANGE-MENU-1 and OPEN-MORE-1: the way to its form.
+    } else if (LISTED.includes(kind)) {
       assert.deepEqual(kinds, []);
-      assert.match(html, /name="changeKind" value="declareMenu"/u);
+      assert.match(html, new RegExp(`name="changeKind" value="${kind}"`, 'u'));
     } else assert.deepEqual(kinds, [kind]);
   }
 });
