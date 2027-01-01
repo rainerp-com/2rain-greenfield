@@ -83,6 +83,7 @@ import {
 } from '../../packages/canonical-model/src/record-parts.js';
 import { RECORD_TREE_OPERATION_READER } from '../../packages/canonical-model/src/record-tree.js';
 import { MENU_COUNT_SURFACE_READER } from '../../packages/canonical-model/src/menu-count.js';
+import { OWN_MENU_SURFACE_READER } from '../../packages/canonical-model/src/own-menu.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import {
   PRESENTATION_BAR_SURFACE_READER,
@@ -711,6 +712,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     ROLE_TREE_OPERATION_READER,
     // MENU-COUNT-1, in the family of pages.
     MENU_COUNT_SURFACE_READER,
+    // ARRANGE-MENU-1, in the family of pages.
+    OWN_MENU_SURFACE_READER,
     // YEAR-SLIPS-1, in the family of pages.
     ROW_PAPER_SURFACE_READER,
     // ACCRUE-1: what is expected and not here.

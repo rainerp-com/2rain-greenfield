@@ -185,6 +185,7 @@ import {
 import { ERASING_SURFACE_READER } from './erasing.js';
 import { COMPANY_LOOK_SURFACE_READER } from './company-look.js';
 import { MENU_COUNT_SURFACE_READER } from './menu-count.js';
+import { OWN_MENU_SURFACE_READER } from './own-menu.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
 import { PLAN_HOLDS_OPERATION_READER } from './move-condition.js';
 import {
@@ -768,6 +769,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   COMPANY_LOOK_SURFACE_READER,
   NEW_BESIDE_SURFACE_READER,
   MENU_COUNT_SURFACE_READER,
+  OWN_MENU_SURFACE_READER,
   LAYOUT_SHOW_WHEN_SURFACE_READER,
   WORK_PLAN_READER,
   WORK_PLAN_PLACES_READER,

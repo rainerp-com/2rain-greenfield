@@ -49,6 +49,8 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   addRecordType: {
     [WITH_IT]:
       'key fields type required unique options code fieldLabel pricedLines quantityLabel companyOwnership companyAccessIndex kind:fixed kind:stored',
+    // LIST-LOOK-1: the word for one of them, on its button and its form.
+    [SHOWN]: 'one',
   },
   addField: {
     [WITH_IT]:
@@ -162,6 +164,9 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
     [SHOWN]: 'accent brand ground corners rows mode labels',
   },
   declareMenuCount: { [TOLD]: 'entry counts zero' },
+  declareMenu: {
+    [SHOWN]: 'top groups group name icon entries noLink asItComes',
+  },
   declareRecordCopy: {
     [OFFERED]: `copy off name along starts backLink asksLink asksField ${button}`,
   },

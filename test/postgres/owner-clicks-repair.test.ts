@@ -475,7 +475,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         assert.deepEqual(
           [issued.summary, issued.rows],
           [
-            'Total CAD 165.00. Account map 0.',
+            'Total CAD 165.00.',
             [
               ['1100 Accounts receivable', 'receivable', '', '165.00', ''],
               ['4000 Revenue', 'revenue', '', '', '165.00'],

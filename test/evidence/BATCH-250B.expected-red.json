@@ -94,7 +94,7 @@
     },
     {
       "name": "purchase-click-approvals-own",
-      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0503_owner_when_stuck.sql",
       "claim": "The purchase's four approvals are checked in storage as the owner's own (review R3): were the approval stored with another reason than the sole-owner one, the read-only row check fails the purchase.",
       "original": "  NEW.staff_own_approval := jsonb_build_object('reason',granted->>'reason','approvers',(granted->>'approvers')::integer,",
       "replacement": "  NEW.staff_own_approval := jsonb_build_object('reason','second-approver','approvers',(granted->>'approvers')::integer,",

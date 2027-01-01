@@ -35,6 +35,7 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'release-repository.ts': 'release worker',
   'release-reverse-transition-policy.ts': 'release worker',
   'release-verification-service.ts': 'release worker',
+  'reviewed-additions.ts': 'release worker',
   'request-runtime-view-service.ts': 'opening a page, app-server.ts',
   'published-stock-access-read.ts': 'Customize',
   'line-stock.ts': 'compiler of a design, Customize words it',
@@ -56,6 +57,7 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'mail-server-reading.ts': 'mail reader',
   'mail-server-transport.ts': 'mail worker',
   'outside-rows-work.ts': 'rows worker',
+  'standing-yes.ts': 'the loop that answers for a signed program',
   'workflow-consumer.ts': 'workflow worker',
   // No act stands on it yet (SETUP-CHECK-1); the first that does takes this line
   // off and gives its codes a sentence.

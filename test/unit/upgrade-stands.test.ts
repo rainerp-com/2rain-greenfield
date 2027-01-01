@@ -55,7 +55,7 @@ const STATES: {
   },
   waits: {
     from: [{ waiting }],
-    says: /ready\. .*Whoever may approve it finds it under Decisions\. Whoever made one of your changes cannot approve it, except an owner when nobody else can approve\. If nobody finds it there, name another second approver who made none of them\.<\/p>/u,
+    says: /ready\. .*Whoever may approve it finds it under Decisions\. Whoever made one of your changes cannot approve it, except the owner, when everybody who can approve has made one\. If nobody finds it there, name another second approver who made none of them\.<\/p>/u,
   },
   approved: {
     from: [{ waiting: { ...waiting, approved: true } }],

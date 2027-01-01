@@ -37,7 +37,8 @@ const LIMITS = Object.freeze({
 /** What stands for a sign that no table tells. */
 const UNKNOWN = '\ufffd';
 
-export async function readPdfText(bytes) {
+/** Its pages, and what is kept while they are read; it refuses in words. */
+export async function openPdf(bytes) {
   let doc;
   try {
     doc = await PDFDocument.load(bytes, {
@@ -50,15 +51,20 @@ export async function readPdfText(bytes) {
   }
   if (doc.context.trailerInfo.Encrypt)
     throw new FileTextRefusal('encrypted', 'This file has a password.');
-  const file = { doc, fonts: new Map(), unpacked: 0 };
-  const out = new FileTextPieces();
-  const unseenPages = [];
-  let pages;
   try {
-    pages = doc.getPages();
+    return {
+      file: { doc, fonts: new Map(), unpacked: 0 },
+      pages: doc.getPages(),
+    };
   } catch {
     throw new FileTextRefusal('damaged', 'This PDF could not be read.');
   }
+}
+
+export async function readPdfText(bytes) {
+  const { file, pages } = await openPdf(bytes);
+  const out = new FileTextPieces();
+  const unseenPages = [];
   if (pages.length > LIMITS.pages) out.cut = true;
   for (const [index, page] of pages.slice(0, LIMITS.pages).entries()) {
     const seen = new PageReader(file, page.node).read();
@@ -118,24 +124,24 @@ function unpack(file, stream) {
   return out;
 }
 
-const dictOf = (value) =>
+export const dictOf = (value) =>
   value instanceof PDFDict
     ? value
     : value instanceof PDFStream
       ? value.dict
       : null;
-const at = (dict, name) => {
+export const at = (dict, name) => {
   try {
     return dict?.lookup(PDFName.of(name));
   } catch {
     return undefined;
   }
 };
-const numberOf = (value, other) =>
+export const numberOf = (value, other) =>
   value instanceof PDFNumber ? value.asNumber() : other;
-const nameOf = (value) =>
+export const nameOf = (value) =>
   value instanceof PDFName ? value.decodeText() : null;
-const items = (value) =>
+export const items = (value) =>
   value instanceof PDFArray
     ? Array.from({ length: value.size() }, (_, i) => value.lookup(i))
     : [];
@@ -609,7 +615,7 @@ const times = (a, b) => [
 ];
 const SAME = [1, 0, 0, 1, 0, 0];
 
-class PageReader {
+export class PageReader {
   text = '';
   signs = 0;
   /** Signs that no table tells. */
@@ -618,6 +624,8 @@ class PageReader {
   unseen = false;
   /** How much of the page pictures cover, at most 1 each. */
   pictures = 0;
+  /** The first of them: what is drawn, and how much of the page it covers. */
+  drawn = [];
   /** Where the last sign ended, and which way it went. */
   last = null;
 
@@ -773,16 +781,17 @@ class PageReader {
     }
   }
 
-  picture(ctm) {
+  picture(ctm, stream = null) {
     const covers = Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]) / this.area;
     this.pictures += Math.min(1, Math.max(covers, 0.0001));
+    if (this.drawn.length < 256) this.drawn.push({ stream, covers });
   }
 
   draw(resources, name, ctm, depth) {
     const drawn = at(dictOf(at(resources, 'XObject')), name);
     if (!(drawn instanceof PDFStream)) return;
     const kind = nameOf(at(drawn.dict, 'Subtype'));
-    if (kind === 'Image') this.picture(ctm);
+    if (kind === 'Image') this.picture(ctm, drawn);
     if (kind !== 'Form' || depth >= LIMITS.depth) return;
     const matrix = items(at(drawn.dict, 'Matrix')).map((v) => numberOf(v, 0));
     this.run(

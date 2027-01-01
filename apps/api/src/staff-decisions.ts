@@ -8,12 +8,16 @@ import {
 } from '../../../packages/platform-runtime/src/index.js';
 import {
   assertActivationLineageKept,
+  assertStepBackLineageKept,
   CustomizationServiceRefusal,
   type UpgradeStagingMemory,
   type StaffReviewRequestOutcome,
 } from '@north-star/postgres-provider/customization-service';
 import { ModuleStorageMaterializationError } from '../../../packages/postgres-provider/src/module-storage-materializer.js';
-import { PostgresReleaseApprovalService } from '@north-star/postgres-provider/release-approval-service';
+import {
+  PostgresReleaseApprovalService,
+  ReleaseApprovalError,
+} from '@north-star/postgres-provider/release-approval-service';
 import { PostgresReleaseActivationService } from '@north-star/postgres-provider/release-activation-service';
 import { withActivationVerifierTransaction } from '@north-star/postgres-provider/request-context';
 import {
@@ -36,8 +40,15 @@ interface ReleaseDecision {
   preparation: MintedUuid;
   upgrade: MintedUuid | null;
   /** SOLE-OWNER-APPROVAL-1: present only when the terms reader allowed it. */
-  ownApproval?: { reason: 'sole-owner'; approvers: number };
+  ownApproval?: { reason: string; approvers: number };
 }
+/** Why somebody may approve what they made: alone (0209, 0481), or as the owner
+ *  where everybody who can approve made a part of the new version (0503). A word
+ *  that is not here lets nothing through. */
+const OWN_APPROVALS: ReadonlySet<string | undefined> = new Set([
+  'sole-owner',
+  'owner-when-stuck',
+]);
 type ReviewedDecision =
   | { verifierAction: 'complete' }
   | {
@@ -83,6 +94,7 @@ async function assertDecisionKeepsLineage(
   context: TrustedRequestContext,
   pointerId: string,
   targetReleaseId: string,
+  stepBack: boolean,
 ): Promise<void> {
   const { rows } = await client.query<{
     live: Uint8Array | null;
@@ -109,7 +121,7 @@ async function assertDecisionKeepsLineage(
   const { live, target } = rows[0]!;
   check(target);
   if (live)
-    assertActivationLineageKept(
+    (stepBack ? assertStepBackLineageKept : assertActivationLineageKept)(
       { normalizedDefinitionBytes: live },
       { normalizedDefinitionBytes: target },
     );
@@ -174,8 +186,9 @@ export async function applyStaffDecision(
       for (const target of facts.targets) {
         const preparation = await client.query<{
           expected_pointer_id: string;
+          step_back: boolean;
         }>(
-          `SELECT expected_pointer_id
+          `SELECT expected_pointer_id, staff_step_back_by IS NOT NULL AS step_back
              FROM platform.release_activation_preparations
             WHERE tenant_id = $1 AND environment_id = $2
               AND preparation_id = $3 AND target_release_id = $4`,
@@ -192,6 +205,7 @@ export async function applyStaffDecision(
           actor,
           preparation.rows[0].expected_pointer_id,
           target.candidate,
+          preparation.rows[0].step_back,
         );
         const created = await approvals.createApprovalOnClient(client, actor, {
           approvingHumanId: actor.principalId,
@@ -204,7 +218,7 @@ export async function applyStaffDecision(
           approvalId: randomUUID() as MintedUuid,
           activationAttemptId: randomUUID() as MintedUuid,
           ...(target.upgrade ? { customizationUpgradeId: target.upgrade } : {}),
-          ...(target.ownApproval?.reason === 'sole-owner'
+          ...(OWN_APPROVALS.has(target.ownApproval?.reason)
             ? { ownApproval: true as const }
             : {}),
         });
@@ -219,6 +233,41 @@ export async function applyStaffDecision(
     throw new Error('decision authority refused');
   if (outcome === 'not-applied') throw new Error('decision not applied');
   return outcome;
+}
+
+/**
+ * ANSWERS-SIGNED-1: a yes that the verifier refuses for good is not tried again
+ * until it runs out: the person who gave it reads that it was not recorded, and
+ * why. Null where it may be recorded yet (a database that is not reachable).
+ */
+function refusedForGood(error: unknown): string | null {
+  if (error instanceof ReleaseApprovalError)
+    return error.code === 'REVIEWED_DIFF_MISMATCH'
+      ? 'reviewed text differs'
+      : 'approval refused';
+  return error instanceof CustomizationServiceRefusal
+    ? 'approval refused'
+    : null;
+}
+async function recordRefusal(
+  pool: pg.Pool,
+  realm: StaffRealm,
+  proof: MintedUuid,
+  why: string,
+) {
+  const system = await contextFor(
+    realm,
+    SYSTEM_EXECUTION_PRINCIPAL.principalId,
+  );
+  await withActivationVerifierTransaction(pool, system, (client) =>
+    client.query('SELECT platform.staff_refuse_approval($1,$2,$3,$4,$5)', [
+      realm.tenantId,
+      realm.environmentId,
+      proof,
+      system.requestId,
+      why,
+    ]),
+  );
 }
 
 /**
@@ -238,8 +287,13 @@ export async function activateDecisionAttempt(
     const approval = await client.query<{
       expected_pointer_id: string;
       target_release_id: string;
+      step_back: boolean;
     }>(
-      `SELECT approval.expected_pointer_id, approval.target_release_id
+      `SELECT approval.expected_pointer_id, approval.target_release_id,
+              EXISTS (SELECT FROM platform.release_activation_preparations AS prep
+                WHERE prep.tenant_id = approval.tenant_id AND prep.environment_id = approval.environment_id
+                  AND prep.preparation_id = approval.preparation_id
+                  AND prep.staff_step_back_by IS NOT NULL) AS step_back
          FROM platform.release_activation_attempts AS attempt
          JOIN platform.release_approvals AS approval
            ON approval.tenant_id = attempt.tenant_id
@@ -251,11 +305,19 @@ export async function activateDecisionAttempt(
       [realm.tenantId, realm.environmentId, attempt],
     );
     check(approval.rows[0]);
+    // ROAD-SIGNED-1: the staff worker makes it live, for it asks once more, of whoever
+    // asked for it, what the version before gives back.
+    if (approval.rows[0].step_back)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_NOT_APPROVED',
+        'a step back is made live by the staff worker alone; start it, and it goes live in its next pass',
+      );
     await assertDecisionKeepsLineage(
       client,
       system,
       approval.rows[0].expected_pointer_id,
       approval.rows[0].target_release_id,
+      false,
     );
   });
   const kernel = new PostgresReleaseActivationService(pool, {
@@ -404,8 +466,12 @@ export async function runApprovedActivations(
               AND (approval.approving_human_id <> approval.initiating_human_id
                 OR (approval.staff_own_approval IS NOT NULL
                     AND (approval.customization_upgrade_id IS NULL)
-                      = (prep.staff_review_patch_id IS NOT NULL)))
+                      = (prep.staff_review_patch_id IS NOT NULL
+                         OR prep.staff_step_back_by IS NOT NULL)))
+              -- ROAD-SIGNED-1: a step back is the way out: it goes live like a
+              -- design, whatever is set for new versions.
               AND (prep.staff_review_patch_id IS NOT NULL
+                OR prep.staff_step_back_by IS NOT NULL
                 OR (approval.customization_upgrade_id IS NOT NULL
                     -- OWNER-ACTIVATION-3: a committed switch is always
                     -- finished (D6); a new upgrade goes live only when the
@@ -862,7 +928,16 @@ export async function runDecisionVerifier(
         attempts: await applyStaffDecision(pool, realm, decision),
         status: 'recorded',
       });
-    } catch {
+    } catch (error) {
+      const why = refusedForGood(error);
+      // Not written: the next pass asks again, as it always did.
+      if (why)
+        await recordRefusal(pool, realm, decision.proof_id, why).catch(
+          (failed: unknown) =>
+            process.stderr.write(
+              `STAFF_REFUSAL_NOT_RECORDED ${workerLogDetail(failed)}\n`,
+            ),
+        );
       results.push({ proof: decision.proof_id, status: 'refused' });
     }
   }

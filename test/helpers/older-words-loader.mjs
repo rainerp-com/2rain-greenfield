@@ -10,7 +10,7 @@ const older = [
   ],
   [
     '/canonical-model/src/record-expansion.ts',
-    '`${label.trim()} ${suffix}`',
+    "`${suffix === 'form' && one ? one.trim() : label.trim()} ${suffix}`",
     '`${label.trim()} ${suffix} page`',
   ],
 ];

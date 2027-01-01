@@ -1,0 +1,40 @@
+# PROGRAMS-APPS-SIGNED-1: the front that apps of others call from the internet.
+# Copy to /etc/systemd/system/ and put the paths of this server in.
+[Unit]
+Description=The door for apps that companies connected
+After=network.target postgresql.service erp-answer.service
+
+[Service]
+User=erp-door
+# Shared with the process that answers, for the socket alone.
+Group=erp-apps
+WorkingDirectory=/srv/erp
+ExecStart=/srv/erp/node/bin/node --import tsx apps/api/src/door-main.ts
+# PROGRAM_DOOR_DATABASE_URL, and nothing else: mode 0600, of this account.
+EnvironmentFile=/etc/erp/door.env
+Environment=PROGRAM_ANSWER_SOCKET=/run/erp-apps/answer.sock
+Environment=PROGRAM_DOOR_ORIGIN=https://apps.example.test
+# This server alone; for the internet without a server in front: its public address.
+Environment=PROGRAM_DOOR_BIND_ADDRESS=127.0.0.1
+Environment=PROGRAM_DOOR_TLS_KEY_FILE=/etc/erp/door.key
+Environment=PROGRAM_DOOR_TLS_CERT_FILE=/etc/erp/door.crt
+Environment=ICU_TIMEZONE_FILES_DIR=/srv/erp/zone-data/icu
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+UMask=0077
+
+MemoryMax=512M
+TasksMax=50
+Restart=always
+RestartSec=5
+TimeoutStopSec=75
+
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

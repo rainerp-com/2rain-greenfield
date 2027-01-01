@@ -7,9 +7,13 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import test from 'node:test';
 
 import pg from 'pg';
+import type * as PdfLib from '../../packages/postgres-provider/node_modules/pdf-lib/cjs/index.js';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { filesPlace } from '../../packages/postgres-provider/src/file-text-place.js';
@@ -17,9 +21,18 @@ import { parseServerTiming } from '../../packages/postgres-provider/src/request-
 import { registerFindPlace } from '../../packages/postgres-provider/src/search-places.js';
 import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
 import {
+  MISSED_UNKNOWN,
+  NO_FILE_READ,
+} from '../../packages/runtime/src/file-text-missed.js';
+import {
   FILE_READER_LOGIN,
   fileTextWorker,
 } from '../../packages/postgres-provider/src/file-text-work.js';
+import {
+  filePictures,
+  noPictureProgram,
+} from '../../packages/postgres-provider/src/file-picture-work.js';
+import type { PicturesRead } from '../../packages/postgres-provider/src/file-picture-read.js';
 import {
   documentDeadline,
   type DocumentTarget,
@@ -34,6 +47,10 @@ import {
 } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { assistantReads, readyList } from '../helpers/source-lists.js';
+
+const { PDFDocument } = createRequire(
+  resolve('packages/postgres-provider/package.json'),
+)('pdf-lib') as typeof PdfLib;
 
 const LIST = `${NS}:surface.custom_find_anything_list`;
 const PIXEL = Buffer.from(
@@ -78,6 +95,13 @@ test(
   { timeout: 900_000 },
   async (t) => {
     const release = keyedRoleReadsRelease(
+      // FILE-SEARCH-3: a type whose records every company shares.
+      {
+        kind: 'addRecordType',
+        label: 'Handbooks',
+        companyOwnership: 'tenantShared',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
       ownJobs,
       readyList(FIND_SOURCE) as never,
     );
@@ -106,7 +130,13 @@ test(
         actor: string = w.ana.actor,
         company: string = COMPANY,
         again = 3,
-      ): Promise<{ body: string; rows: string[][]; more: boolean }> => {
+      ): Promise<{
+        body: string;
+        rows: string[][];
+        more: boolean;
+        /** FILE-SEARCH-3: what the page says it did not look into. */
+        missed: string;
+      }> => {
         const response = await fetch(
           `${app.baseUrl}/?${new URLSearchParams({ surface: LIST, [scope]: company, q }).toString()}`,
           {
@@ -126,6 +156,8 @@ test(
         return {
           body: plain(body).replaceAll(q, 'X'),
           more: /<p[^>]*data-list-more/u.test(body),
+          missed:
+            /<p[^>]*data-list-untold[^>]*>([^<]*)<\/p>/u.exec(body)?.[1] ?? '',
           rows: [
             ...body.matchAll(/<tr data-compact-card[^>]*>([\s\S]*?)<\/tr>/gu),
           ]
@@ -194,6 +226,38 @@ test(
           ),
         );
       };
+      /** The list of a record's files, as its page asks for it. */
+      const beside = async (
+        actor: string,
+        local: string,
+        recordId: string,
+        companyId: string | null = COMPANY,
+      ) => {
+        const response = await fetch(
+          `${app.baseUrl}/documents?${new URLSearchParams({
+            surface: `${NS}:surface.${local}_detail`,
+            record: recordId,
+            ...(companyId && { company: companyId }),
+            mode: 'list',
+          }).toString()}`,
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
+        );
+        const files = (await response.json()) as {
+          fileName: string;
+          notSearched?: string;
+        }[];
+        return {
+          status: response.status,
+          off: response.headers.get('x-files-unread'),
+          notes: response.ok
+            ? Object.fromEntries(
+                files.flatMap(({ fileName, notSearched }) =>
+                  notSearched === undefined ? [] : [[fileName, notSearched]],
+                ),
+              )
+            : null,
+        };
+      };
       const readAll = async () => {
         while (await reader.next());
       };
@@ -219,7 +283,15 @@ test(
             [],
             'saving a file read it',
           );
+          // Nothing reads files yet: said once, and beside no file.
+          assert.equal((await find('E47')).missed, NO_FILE_READ);
+          assert.deepEqual(await beside(w.ana.actor, MACHINE, kiln), {
+            status: 200,
+            ...{ off: '1', notes: {} },
+          });
           await readAll();
+          assert.equal((await find('E47')).missed, '');
+          assert.equal((await beside(w.ana.actor, MACHINE, kiln)).off, null);
           const hit = [
             'Harrow kiln',
             'Machines',
@@ -540,6 +612,432 @@ test(
         },
       );
 
+      // The program itself is tried in test/integration/file-pictures.test.ts.
+      await t.test(
+        'the words on a photo and a scan: found, marked less sure, and only by who may open the file',
+        async () => {
+          const line = async () =>
+            (
+              await admin.query<{
+                name: string;
+                left: number[];
+                unseen: number[];
+                why: string | null;
+              }>(
+                `SELECT DISTINCT v.file_name AS name, r.pictures_left AS left, r.unseen_pages AS unseen, r.pictures_why AS why
+                   FROM platform.file_text_reads r JOIN platform.document_versions v USING (tenant_id, environment_id, owner_scope, digest)
+                  WHERE r.pictures_why IS NOT NULL ORDER BY 1`,
+              )
+            ).rows;
+          // Four pages that show a picture and say nothing.
+          const scan = await PDFDocument.create();
+          const picture = await scan.embedPng(PIXEL);
+          for (let i = 0; i < 4; i += 1)
+            scan
+              .addPage([600, 800])
+              .drawImage(picture, { width: 600, height: 800 });
+          await add(
+            target(MACHINE, kiln),
+            'scan.pdf',
+            Buffer.from(await scan.save({ useObjectStreams: false })),
+          );
+          await readAll();
+          const waits = (name: string, pages: number[], why: string) => ({
+            ...{ name, left: pages, unseen: pages, why },
+          });
+          assert.deepEqual(await line(), [
+            waits('plate.png', [1], 'waiting'),
+            waits('scan.pdf', [1, 2, 3, 4], 'waiting'),
+          ]);
+          await noPictureProgram(readerPool);
+          assert.deepEqual(
+            await line(),
+            [
+              waits('plate.png', [1], 'noProgram'),
+              waits('scan.pdf', [1, 2, 3, 4], 'noProgram'),
+            ],
+            'a server without the program does not say so',
+          );
+          // When the reader asks for it a photo goes before every scan.
+          const { rows: first } = await readerPool.query<{ pages: number[] }>(
+            'SELECT pages FROM platform.file_pictures_take(true)',
+          );
+          await admin.query(
+            'UPDATE platform.file_text_reads SET ticket = NULL, taken_until = NULL, pictures_tries = 0 WHERE ticket IS NOT NULL',
+          );
+          const seen: number[][] = [];
+          const said = (
+            page: number,
+            text: string,
+            answer: Partial<PicturesRead> = {},
+          ) => ({
+            ...{ looked: [page], read: [page], why: null },
+            pieces: [
+              {
+                place: { page, sheet: null, heading: null, line: null },
+                // Whatever a reader claims, a picture is never sure.
+                ...{ text, sure: true },
+              },
+            ],
+            ...answer,
+          });
+          const turn = filePictures(readerPool, (bytes, pages) => {
+            seen.push([...pages]);
+            if (bytes.subarray(0, 4).toString() !== '%PDF')
+              return Promise.resolve(said(1, 'Type HK-2200 Serial 48-10736'));
+            return Promise.resolve(
+              pages[0] === 1
+                ? said(1, 'Fault F-118 fan motor', {
+                    looked: [1, 2],
+                    why: 'noWords',
+                  })
+                : { looked: [3, 4], read: [], pieces: [], why: 'unsupported' },
+            );
+          });
+          while (await turn());
+          // The first turn of the scan came before the photo, which was older.
+          assert.deepEqual(
+            seen,
+            [[1, 2, 3, 4], [3, 4], [1]],
+            'a photo was read before a scan',
+          );
+          assert.deepEqual(first, [{ pages: [1] }]);
+          assert.deepEqual(
+            (await find('F-118')).rows,
+            [
+              [
+                'Harrow kiln',
+                'Machines',
+                'scan.pdf, page 1 (read from a picture, less sure): Fault F-118 fan motor',
+                'Has it in it',
+              ],
+            ],
+            'a picture is told as sure',
+          );
+          assert.deepEqual(await line(), [
+            {
+              ...{ name: 'scan.pdf', left: [], unseen: [2, 3, 4] },
+              why: 'unsupported',
+            },
+          ]);
+          assert.deepEqual((await find('48-10736')).rows, [
+            [
+              'Tamber press',
+              'Machines',
+              'plate.png, page 1 (read from a picture, less sure): Type HK-2200 Serial 48-10736',
+              'Has it in it',
+            ],
+          ]);
+          assert.match(
+            JSON.stringify(
+              (
+                await assistantReads(
+                  app.runtime,
+                  w.ana.actor,
+                  COMPANY,
+                  FIND_SOURCE,
+                  { text: 'HK-2200' },
+                )
+              ).content,
+            ),
+            /plate\.png, page 1 \(read from a picture, less sure\)/u,
+            'the assistant does not say that it is less sure',
+          );
+          await w.holdsOnly(w.ben, {
+            key: 'clerk',
+            may: (id) => id !== 'northstar.documents:permission.download',
+          });
+          const [there, never] = [
+            await find('HK-2200', w.ben.actor),
+            await find('QZ-98', w.ben.actor),
+          ];
+          assert.deepEqual(there.rows, [], 'a closed photo is told');
+          assert.equal(there.body, never.body);
+          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+          assert.deepEqual(
+            (await find('HK-2200', w.ana.actor, w.companyB)).rows,
+            [],
+            'a photo of another company is told',
+          );
+        },
+      );
+
+      await t.test(
+        'pictures: a fault of the server is not held against the file, a reader that dies three times is, and nobody hands in what was not asked',
+        async () => {
+          const over = () =>
+            admin.query(
+              `UPDATE platform.file_text_reads SET taken_until = now() - interval '1 second' WHERE ticket IS NOT NULL`,
+            );
+          await add(
+            target(MACHINE, press),
+            'second.jpg',
+            readFileSync('test/fixtures/file-pictures/type-plate.jpg'),
+            'image/jpeg',
+          );
+          await readAll();
+          const ill = filePictures(readerPool, () =>
+            Promise.reject(new Error('no room')),
+          );
+          for (let i = 0; i < 4; i += 1) {
+            await assert.rejects(
+              ill(),
+              /no room/u,
+              'a good picture was given up',
+            );
+            await over();
+          }
+          const take = () =>
+            readerPool.query<{ ticket: string }>(
+              'SELECT * FROM platform.file_pictures_take(false)',
+            );
+          const [one, two] = await Promise.all([take(), take()]);
+          assert.equal(
+            one.rows.length + two.rows.length,
+            1,
+            'a good picture was given up',
+          );
+          const { ticket } = [...one.rows, ...two.rows][0]!;
+          const keep = (looked: number[]) =>
+            readerPool.query<{ ok: boolean }>(
+              'SELECT platform.file_pictures_keep($1,$2) AS ok',
+              [ticket, JSON.stringify({ looked, read: looked, pieces: [] })],
+            );
+          for (const odd of [[2], [1, 2], []])
+            await assert.rejects(keep(odd), /not asked for/u);
+          await over();
+          assert.equal((await keep([1])).rows[0]!.ok, false);
+          for (const left of [1, 1, 0]) {
+            assert.equal((await take()).rows.length, left);
+            await over();
+          }
+          const { rows } = await admin.query(
+            `SELECT pictures_left AS left, unseen_pages AS unseen FROM platform.file_text_reads WHERE pictures_why = 'failed'`,
+          );
+          assert.deepEqual(rows, [{ left: [], unseen: [1] }]);
+        },
+      );
+
+      await t.test(
+        'FILE-SEARCH-3: which files were not searched, and why: beside the file, under the answer and from the assistant',
+        async () => {
+          const none = 'QZXJ-91';
+          const missed = async (actor = w.ana.actor, company?: string) =>
+            (await find(none, actor, company)).missed;
+          const two =
+            '2 files on records you may open could not be read, or not all of them.';
+          assert.equal(await missed(), two);
+          // Also where something was found.
+          assert.equal((await find('E47')).missed, two);
+          assert.match((await find(none)).body, /Nothing found in what was/u);
+          const told = await assistantReads(
+            app.runtime,
+            w.ana.actor,
+            COMPANY,
+            FIND_SOURCE,
+            { text: none },
+          );
+          assert.ok(JSON.stringify(told.content).includes(two), 'assistant');
+          assert.equal(await missed(w.ana.actor, w.companyB), '');
+          const notes = async () => ({
+            ...(await beside(w.ana.actor, MACHINE, kiln)).notes,
+            ...(await beside(w.ana.actor, MACHINE, press)).notes,
+          });
+          const scan =
+            'Not all of it is searched: no words could be read on pages 2 to 4.';
+          const photo = 'Not searched: the picture could not be read.';
+          assert.deepEqual(await notes(), {
+            'scan.pdf': scan,
+            'second.jpg': photo,
+          });
+          const become = (name: string, change: string) =>
+            admin.query(
+              `UPDATE platform.file_text_reads r SET ${change} FROM platform.document_versions v
+                WHERE (v.tenant_id, v.environment_id, v.owner_scope, v.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest)
+                  AND v.file_name = '${name}'`,
+            );
+          await become('second.jpg', `pictures_why = 'noWords'`);
+          assert.deepEqual(
+            [await missed(), await notes()],
+            [
+              '1 file on a record you may open could not be read, or not all of it.',
+              { 'scan.pdf': scan },
+            ],
+            'a photo without words is told as a fault',
+          );
+          await become('second.jpg', `pictures_why = 'noProgram'`);
+          await become('scan.pdf', `pictures_why = 'waiting'`);
+          assert.equal(
+            await missed(),
+            '1 file on a record you may open is not read yet: search again later. ' +
+              '1 file on a record you may open has pictures whose words cannot be read here. Whoever runs this system can add that.',
+          );
+          assert.deepEqual(await notes(), {
+            'scan.pdf':
+              'Not all of it is searched yet: the words in the pictures on pages 2 to 4 are still to be read.',
+            'second.jpg':
+              'Not searched: words in pictures cannot be read here. Whoever runs this system can add that.',
+          });
+          await become('second.jpg', `pictures_why = 'failed'`);
+          await become(
+            'scan.pdf',
+            `pictures_why = 'unsupported', why = 'encrypted'`,
+          );
+          assert.equal(await missed(), two);
+          assert.equal(
+            (await notes())['scan.pdf'],
+            'Not searched: it is locked with a password.',
+          );
+          await become('scan.pdf', 'why = NULL');
+          // The count fails: the words that were found are told all the same.
+          await admin.query(
+            'ALTER FUNCTION platform.file_missed(uuid,text[],text[]) RENAME TO file_missed_away',
+          );
+          try {
+            const found = await find('E47');
+            assert.equal(found.rows.length, 1, 'a failed count lost the words');
+            assert.equal(found.missed, MISSED_UNKNOWN);
+          } finally {
+            await admin.query(
+              'ALTER FUNCTION platform.file_missed_away(uuid,text[],text[]) RENAME TO file_missed',
+            );
+          }
+          assert.equal(await missed(), two);
+        },
+      );
+
+      await t.test(
+        'FILE-SEARCH-3: who may not open the files learns nothing of them, not even a number',
+        async () => {
+          for (const right of ['permission.download', 'permission.view']) {
+            await w.holdsOnly(w.ben, {
+              key: 'clerk',
+              may: (id) => id !== `northstar.documents:${right}`,
+            });
+            assert.equal(
+              (await find('QZXJ-91', w.ben.actor)).missed,
+              '',
+              `without ${right} a number is told`,
+            );
+            assert.deepEqual(
+              (await beside(w.ben.actor, MACHINE, kiln)).notes ?? {},
+              {},
+              `without ${right} it is said beside the file`,
+            );
+          }
+          // Of a type they may not see, and of a type of which only theirs.
+          await w.holdsOnly(w.ben, {
+            key: 'clerk',
+            may: (id) => !id.includes(`permission.${MACHINE}`),
+          });
+          assert.equal((await find('QZXJ-91', w.ben.actor)).missed, '');
+          await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
+          const before = (await find('QZXJ-91', w.ben.actor)).missed;
+          const job = (name: string, technician?: string) =>
+            w.made(
+              JOB,
+              { name, value: '10' },
+              { machine: kiln, ...(technician && { technician }) },
+            );
+          const theirs = await job('Unread of others');
+          await add(target(JOB, theirs), 'theirs.pdf', manual('Never told'));
+          assert.equal(
+            (await find('QZXJ-91', w.ben.actor)).missed,
+            before,
+            'a file on somebody else’s record is counted',
+          );
+          const mine = await job('Unread of Ben', w.ben.worker);
+          await add(target(JOB, mine), 'mine.pdf', manual('Told to Ben'));
+          const one =
+            '1 file on a record you may open is not read yet: search again later.';
+          assert.equal(
+            (await find('QZXJ-91', w.ben.actor)).missed,
+            `${before} ${one}`,
+          );
+          assert.deepEqual((await beside(w.ben.actor, JOB, mine)).notes, {
+            'mine.pdf': 'Not searched yet: its words are still to be read.',
+          });
+          assert.match(
+            (await find('QZXJ-91')).missed,
+            /2 files on records you may open are not read yet/u,
+          );
+          // An archived record is not searched, so its files are not missed.
+          const gone = await w.act(w.ana, JOB, 'archive', theirs);
+          assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+          assert.ok(
+            (await find('QZXJ-91')).missed.endsWith(one),
+            'a file on an archived record is counted',
+          );
+          await admin.query(
+            `INSERT INTO platform.document_link_events
+               (tenant_id, environment_id, link_id, event_no, taken_off, reason, actor_id, record_revision, release_id)
+             SELECT tenant_id, environment_id, link_id, 1, true, 'wrong job', actor_id, record_revision, release_id
+               FROM platform.document_versions WHERE file_name = 'mine.pdf'`,
+          );
+          assert.equal(
+            (await find('QZXJ-91', w.ben.actor)).missed,
+            before,
+            'a file that was taken off is counted',
+          );
+          await readAll();
+        },
+      );
+
+      await t.test(
+        'FILE-SEARCH-3: on a shared record the right to open in one company alone is none',
+        async () => {
+          const handbook = randomUUID();
+          const made = await w.invokeAs(w.ana, 'custom_handbooks_create', {
+            recordId: handbook,
+            values: { [`${NS}:field.custom_handbooks_name`]: 'Yard rules' },
+            relations: {},
+          });
+          assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+          const shared = {
+            surfaceId: `${NS}:surface.custom_handbooks_detail`,
+            recordId: handbook,
+            companyId: null,
+          } as DocumentTarget;
+          await add(shared, 'shared.pdf', manual('Badge SHXJ-71'));
+          await add(shared, 'shared.png', PIXEL, 'image/png');
+          await readAll();
+          const three =
+            '2 files on records you may open could not be read, or not all of them. 1 file on a record you may open is not read yet: search again later.';
+          const seen = await find('SHXJ-71');
+          assert.equal(seen.rows.length, 1);
+          assert.equal(seen.missed, three);
+          await w.holdsOnly(
+            w.ben,
+            {
+              key: 'clerk',
+              may: (id) => id !== 'northstar.documents:permission.download',
+            },
+            { key: 'helper', may: () => true, in: COMPANY },
+          );
+          const [there, never] = [
+            await find('SHXJ-71', w.ben.actor),
+            await find('SHXJ-72', w.ben.actor),
+          ];
+          assert.deepEqual(there.rows, [], 'a file on a shared record is told');
+          assert.equal(there.body, never.body);
+          assert.equal(
+            there.missed,
+            '2 files on records you may open could not be read, or not all of them.',
+            'a file on a shared record is counted',
+          );
+          assert.deepEqual(
+            (await beside(w.ben.actor, 'custom_handbooks', handbook, null))
+              .notes,
+            {},
+          );
+          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+          assert.equal((await find('SHXJ-71', w.ben.actor)).missed, three);
+          await admin.query(
+            `UPDATE platform.file_text_reads SET pictures_left = '{}', pictures_why = 'noWords' WHERE owner_scope = 'shared' AND pictures_why = 'waiting'`,
+          );
+        },
+      );
+
       await t.test(
         'the reader can take, read and hand in, and nothing else',
         async () => {
@@ -569,16 +1067,22 @@ test(
             `SELECT p.proname AS routine_name, r.rolname AS grantee FROM pg_proc p
            JOIN pg_namespace n ON n.oid = p.pronamespace CROSS JOIN pg_roles r
           WHERE p.proname LIKE 'file\\_%' AND n.nspname IN ('platform','north_star_internal') AND NOT r.rolsuper
-            AND p.proname IN ('file_text_take','file_text_back','file_text_fields','file_text_opens','file_text_bytes','file_text_keep','file_text_find','file_text_wanted')
+            AND (p.proname LIKE 'file\\_pictures\\_%' OR p.proname LIKE 'file\\_missed%' OR p.proname IN ('file_text_take','file_text_back','file_text_fields','file_text_opens','file_text_askers','file_text_open_to','file_text_bytes','file_text_keep','file_text_find','file_text_wanted'))
             AND r.rolname LIKE 'north%' AND has_function_privilege(r.oid, p.oid, 'EXECUTE') ORDER BY 2, 1`,
           );
           assert.deepEqual(
             rows.map((row) => `${row.grantee} ${row.routine_name}`),
             [
+              'north_star_file_reader file_pictures_back',
+              'north_star_file_reader file_pictures_keep',
+              'north_star_file_reader file_pictures_no_program',
+              'north_star_file_reader file_pictures_take',
               'north_star_file_reader file_text_back',
               'north_star_file_reader file_text_bytes',
               'north_star_file_reader file_text_keep',
               'north_star_file_reader file_text_take',
+              'north_star_runtime file_missed',
+              'north_star_runtime file_missed_on',
               'north_star_runtime file_text_find',
             ],
           );
@@ -625,9 +1129,34 @@ test(
               'an AI employee tells of a file its person may not open',
             );
             assert.doesNotMatch(said, /manual\.pdf|burner|Harrow/u);
+            assert.doesNotMatch(
+              said,
+              /could not be read/u,
+              'an AI employee counts files its person may not open',
+            );
           }
           await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
-          assert.match(await told(), /kiln manual\.pdf, page 2/u);
+          const open = await told();
+          assert.match(open, /kiln manual\.pdf, page 2/u);
+          assert.match(open, /2 files on records you may open could not be/u);
+          // Of a type of which its person sees only their own records.
+          await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
+          const job = await w.made(
+            JOB,
+            { name: 'Asked for Ben', value: '10' },
+            { machine: kiln },
+          );
+          await add(target(JOB, job), 'asked.pdf', manual('Not of Ben'));
+          assert.match((await find('E47')).missed, /is not read yet/u);
+          const own = await told();
+          assert.match(own, /2 files on records you may open could not be/u);
+          assert.doesNotMatch(
+            own,
+            /not read yet/u,
+            'an AI employee counts a file on a record its person may not see',
+          );
+          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+          await readAll();
         },
       );
 
@@ -669,6 +1198,7 @@ test(
           );
           const client = await admin.connect();
           let each: number;
+          let missed: number;
           let bytes: number;
           try {
             await client.query('BEGIN');
@@ -686,6 +1216,17 @@ test(
             const start = performance.now();
             for (let i = 0; i < 20; i += 1) await ask();
             each = (performance.now() - start) / 20;
+            const from = performance.now();
+            for (let i = 0; i < 5; i += 1)
+              await client.query(
+                'SELECT * FROM platform.file_missed($1,$2,$3)',
+                [
+                  COMPANY,
+                  [`${NS}:entity.${MACHINE}`, `${NS}:entity.${VISIT}`],
+                  [],
+                ],
+              );
+            missed = (performance.now() - from) / 5;
             bytes = (
               await client.query<{ n: number }>(
                 'SELECT length(platform.document_app($1,$2)::text) AS n',
@@ -697,7 +1238,7 @@ test(
             client.release();
           }
           t.diagnostic(
-            `types ${String(rows[0]!.n)}, design ${String(bytes)} letters; transactions: no file ${String(without)} and ${String(nothing)}, one file ${String(named)} and ${String(hit)}; rights of one type ${each.toFixed(1)} ms`,
+            `types ${String(rows[0]!.n)}, design ${String(bytes)} letters; transactions: no file ${String(without)} and ${String(nothing)}, one file ${String(named)} and ${String(hit)}; rights of one type ${each.toFixed(1)} ms; what was not read ${missed.toFixed(1)} ms`,
           );
           assert.ok(
             nothing - without <= 2,

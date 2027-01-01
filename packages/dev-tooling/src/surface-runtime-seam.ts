@@ -720,6 +720,10 @@ function scanForBypass(
     // served by the app server at /?customize. Not an alternate surface
     // authority; the §8.5 builder replaces it.
     'apps/web/src/customize-screen.ts',
+    // ARRANGE-MENU-1's control of a declarative form (things in named groups)
+    // and its script, imported only by customize-screen.ts; same exception.
+    'apps/web/src/places-form.ts',
+    'apps/web/src/places-client.ts',
     // The Customize screen's formula editor (UNIVERSAL-CALCULATIONS-1) and
     // collect form (BILLABLE-SOURCES-1), split out of customize-screen.ts and
     // imported only by it; same local-demo exception (batch 245).
