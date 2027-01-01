@@ -161,8 +161,13 @@ export function assertLeftOut(kind: string, example: ReplayCase): void {
     origins,
     live: [],
   });
-  assert.ok(asks?.length, `${kind}: nobody is asked`);
-  const about = asks.flatMap(({ place, change, leaveOut }) => [
+  // What a kind names may be gone there, and it is made without that: such a
+  // change never stops a version, so there is nobody to ask.
+  if (example.goesOn)
+    assert.equal(asks?.length ?? 0, 0, `${kind}: somebody is asked`);
+  else assert.ok(asks?.length, `${kind}: nobody is asked`);
+  const answered = asks ?? [];
+  const about = answered.flatMap(({ place, change, leaveOut }) => [
     change.kind,
     ...('cannot' in leaveOut
       ? []
@@ -175,12 +180,13 @@ export function assertLeftOut(kind: string, example: ReplayCase): void {
   ]);
   assert.ok(
     kind === 'changeSet' ||
+      example.goesOn ||
       about.includes(kind as SingleCustomizationPatch['kind']),
     `${kind}: it is not asked about, but ${about.join(', ')}`,
   );
-  const cannot = asks.some(({ leaveOut }) => 'cannot' in leaveOut);
+  const cannot = answered.some(({ leaveOut }) => 'cannot' in leaveOut);
   if (!cannot) {
-    const answers = asks.map(asAnswer);
+    const answers = answered.map(asAnswer);
     const made = stands(example.conflict as Json, answers);
     assert.equal(
       made.status,
