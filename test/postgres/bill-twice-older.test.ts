@@ -512,17 +512,16 @@ test('BILL-TWICE-CURE: older bills outside the books', async (t) => {
         },
       );
 
-      const readBefore = await w.review(
-        await w.draftBill(lots.voidable, [of('10')]),
-        op.issueBill,
-      );
-      // A paper that only waited for the books can be made void (0521).
-      await disposed([older.voidable], 'undeclared', 'booksNotStarted');
-
       await t.test(
         'once the older bill can be made void, the new one is refused and the advice works',
         async () => {
           // Read while it could not: the yes of then does not pass it now.
+          const readBefore = await w.review(
+            await w.draftBill(lots.voidable, [of('10')]),
+            op.issueBill,
+          );
+          // A paper that only waited for the books can be made void (0521).
+          await disposed([older.voidable], 'undeclared', 'booksNotStarted');
           const late = await w.post(readBefore, op.issueBill).then(
             ({ outcome }) => String(outcome),
             (error: unknown) => String((error as Error).message),

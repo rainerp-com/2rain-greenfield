@@ -11,6 +11,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { beforeTrialPlaces } from '../helpers/before-trial-places.js';
 import { stockCostBase } from '../helpers/finish-world.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import { ARRIVAL, entity, JOB } from '../helpers/part-for-record-designs.js';
@@ -34,15 +35,19 @@ test(
           });
           // With a link to another type kept per company, which goes live as
           // before.
-          const w = await partForRecordService(
-            stockCostBase(),
-            {
-              kind: 'changeSet',
-              patches: [link('Came with', ARRIVAL), link('Makes', 'item')],
-            },
-            'link-later-item',
-            connection,
-            pool,
+          // The check of a program before the trial places (0523) stored its
+          // records in the company, so its link stands there to be mistaken.
+          const w = await beforeTrialPlaces(() =>
+            partForRecordService(
+              stockCostBase(),
+              {
+                kind: 'changeSet',
+                patches: [link('Came with', ARRIVAL), link('Makes', 'item')],
+              },
+              'link-later-item',
+              connection,
+              pool,
+            ),
           );
           try {
             const { rows } = await pool.query<{ valid: boolean; on: string }>(
@@ -56,18 +61,18 @@ test(
           } finally {
             await w.close();
           }
-          // No link of this app is probed: the check before going live stores its
-          // own in a place of its own (0523), so none stands here to be mistaken.
+          // The probe was asked for the item link, which the check before going
+          // live stored once, and for no other of this app: neither at its
+          // installation nor for the other link.
           const asked = async () =>
             (
               await pool.query<{ n: number }>(
                 "SELECT coalesce(sum(calls),0)::int AS n FROM pg_stat_user_functions WHERE funcname='module_links_unmatched'",
               )
             ).rows[0]!.n;
-          // What a closed session counted is there within a moment.
-          for (let n = 0; n < 10 && (await asked()) === 0; n += 1)
+          for (let n = 0; n < 50 && (await asked()) === 0; n += 1)
             await new Promise((resolve) => setTimeout(resolve, 200));
-          assert.equal(await asked(), 0, 'a link is probed without need');
+          assert.equal(await asked(), 1, 'another link is probed too');
         });
         await t.test('a stored link to nothing is still found', async () => {
           const db = await pool.connect();

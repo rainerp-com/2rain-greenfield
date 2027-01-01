@@ -206,13 +206,13 @@ export async function openProofWorld(
          FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
         WHERE (n.nspname='platform' AND p.proname = ANY($1))
            OR (n.nspname IN ('platform','north_star_internal') AND p.prokind='f'
-               AND p.prosrc ~ 'ledger_business_day\\(\\s*company\\s*,\\s*(statement|clock)_timestamp')`,
+               AND p.prosrc ~ 'ledger_business_day\\(\\s*(company|[$]1)\\s*,\\s*(statement|clock)_timestamp')`,
       [CLOCKED],
     );
     for (const { sql } of timed) {
       const reads = CLOCKED.some((name) => sql.includes(`platform.${name}(`))
         ? /statement_timestamp\(\)/gu
-        : /(?<=ledger_business_day\(\s*company\s*,\s*)(?:statement|clock)_timestamp\(\)/gu;
+        : /(?<=ledger_business_day\(\s*(?:company|\$1)\s*,\s*)(?:statement|clock)_timestamp\(\)/gu;
       const own = sql.replace(reads, NOW);
       assert.notEqual(own, sql, sql.slice(0, 120));
       await pool.query(own);
