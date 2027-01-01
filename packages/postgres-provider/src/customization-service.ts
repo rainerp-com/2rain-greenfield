@@ -54,12 +54,12 @@ import { issuedBeforeSentence } from './issued-before.js';
 import { partClockSentence } from './part-clock-due.js';
 import {
   leadWithVerificationSentence,
-  type LeftoverFindings,
   ownLeftoverRecordIds,
   recordName,
   unfinishedChecks,
   VERIFICATION_REFUSAL_SENTENCES,
 } from './verification-leftovers.js';
+import { existingTrialContext } from './trial-environment.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
 import { customizeChangeTitleFromPayload } from './change-title.js';
@@ -2229,12 +2229,15 @@ export class PostgresCustomizationService {
   /** UPGRADE-REPAIR-1: the last try to prepare a waiting upgrade once more. */
   #again: { at: string; tries: number; retryAt: number } | undefined;
   readonly #touchedTold = new Set<string>();
-  /** From where unfinished checks are looked for, and when again after a failure. */
-  #unfinished: { since: string | null; tries: number; retryAt: number } = {
-    since: null,
-    tries: 0,
-    retryAt: 0,
-  };
+  /**
+   * From where unfinished checks are looked for, in each environment, and when
+   * again after a failure.
+   */
+  #unfinished: {
+    since: Readonly<Record<string, string>>;
+    tries: number;
+    retryAt: number;
+  } = { since: {}, tries: 0, retryAt: 0 };
 
   /** STAFF-DRAFTS-1: the installer-level pools; a drafting-only service has none. */
   #full(): CustomizationConnection {
@@ -2287,7 +2290,9 @@ export class PostgresCustomizationService {
    * archived here with no next check to wait for: when the program starts, and
    * at each pass of the worker. Under the release scope lock, so never those of a
    * check that runs; by the same proof as the next check's, so never a record
-   * that a person made or changed. Null when there was nothing to do. What could
+   * that a person made or changed. Both in the trial place, where checks run, and
+   * in the company's own environment, where they ran before there was one. Null
+   * when there was nothing to do. What could
    * not be archived is told, stays for a later look, and refuses nothing.
    */
   async clearUnfinishedChecks(
@@ -2300,28 +2305,51 @@ export class PostgresCustomizationService {
     const now = options.now ?? performance.now();
     if (now < this.#unfinished.retryAt) return null;
     const context = await this.#context();
+    const trial = await existingTrialContext(this.#full().adminPool, context);
+    const places = trial ? [context, trial] : [context];
     const look = () =>
-      withTrustedRequestTransaction(
-        this.connection.runtimePool,
-        context,
-        (client) => unfinishedChecks(client, context, this.#unfinished.since),
+      Promise.all(
+        places.map(async (place) => ({
+          place,
+          ...(await withTrustedRequestTransaction(
+            this.connection.runtimePool,
+            place,
+            (client) =>
+              unfinishedChecks(
+                client,
+                place,
+                this.#unfinished.since[place.environmentId] ?? null,
+                context,
+              ),
+          )),
+        })),
       );
-    const clean = (next: string) => {
-      this.#unfinished = { since: next, tries: 0, retryAt: 0 };
+    type Looked = Awaited<ReturnType<typeof look>>;
+    const leftIn = (looked: Looked) =>
+      looked.flatMap(({ findings }) => findings.leftovers);
+    const clean = (looked: Looked) => {
+      this.#unfinished = {
+        since: Object.fromEntries(
+          looked.map(({ place, next }) => [place.environmentId, next]),
+        ),
+        tries: 0,
+        retryAt: 0,
+      };
     };
     // Each one is told once: it is a person's now and stays as it is.
-    const told = (findings: LeftoverFindings) => {
-      const fresh = findings.touched.filter(
-        (record) => !this.#touchedTold.has(recordName(record)),
-      );
+    const told = (looked: Looked) => {
+      const fresh = looked
+        .flatMap(({ findings }) => findings.touched)
+        .filter((record) => !this.#touchedTold.has(recordName(record)));
       for (const record of fresh) this.#touchedTold.add(recordName(record));
       return fresh.map((record) => `${recordName(record)} (${record.reason})`);
     };
     const seen = await look();
-    if (seen.held && !options.waits) return null;
-    if (!seen.held && !seen.findings.leftovers.length) {
-      clean(seen.next);
-      const touched = told(seen.findings);
+    const held = seen.some((place) => place.held);
+    if (held && !options.waits) return null;
+    if (!held && !leftIn(seen).length) {
+      clean(seen);
+      const touched = told(seen);
       return touched.length
         ? { archived: 0, left: [], touched, reasons: {} }
         : null;
@@ -2330,22 +2358,28 @@ export class PostgresCustomizationService {
       this.#full().adminPool,
       this.connection.identities.runtime,
       async () => {
-        const before = (await look()).findings.leftovers;
+        const found = await look();
+        const before = leftIn(found);
         const reasons: Record<string, string> = {};
-        for (const releaseId of new Set(
-          before.map((record) => record.releaseId as MintedUuid),
+        for (const { place, releaseId } of found.flatMap(
+          ({ place, findings }) =>
+            [
+              ...new Set(findings.leftovers.map((record) => record.releaseId)),
+            ].map((id) => ({ place, releaseId: id as MintedUuid })),
         ))
           // Twice, where somebody changed one of them in the middle: that one
           // is theirs from then on, and the others still go.
           for (const last of [false, true]) {
-            const { findings } = await look();
+            const { findings } = (await look()).find(
+              (looked) => looked.place === place,
+            )!;
             const records = findings.leftovers.filter(
               (record) => record.releaseId === releaseId,
             );
             if (!records.length) break;
             try {
               // The version they were written with knows all their types.
-              const release = await this.#loadRelease(context, releaseId);
+              const release = await this.#loadRelease(place, releaseId);
               await new PostgresReleaseVerificationService(
                 this.connection.runtimePool,
                 this.options.providerErrorMappings ?? [],
@@ -2353,7 +2387,7 @@ export class PostgresCustomizationService {
                 undefined,
                 this.options.writeInvariants,
               ).archiveUnfinishedCheck(
-                context,
+                place,
                 { compiledRelease: release.compiled, releaseId },
                 findings,
                 records,
@@ -2371,8 +2405,8 @@ export class PostgresCustomizationService {
             }
           }
         const after = await look();
-        const left = after.findings.leftovers;
-        const touched = told(after.findings);
+        const left = leftIn(after);
+        const touched = told(after);
         if (left.length) {
           const tries = this.#unfinished.tries + 1;
           this.#unfinished = {
@@ -2380,9 +2414,11 @@ export class PostgresCustomizationService {
             tries,
             retryAt: now + upgradeStagingRetryDelay(tries, false),
           };
-        } else clean(after.next);
+        } else clean(after);
         const still = new Set(
-          [...left, ...after.findings.touched].map(recordName),
+          [...left, ...after.flatMap(({ findings }) => findings.touched)].map(
+            recordName,
+          ),
         );
         return before.length || touched.length
           ? {
@@ -8230,6 +8266,7 @@ export class PostgresCustomizationService {
         await (
           request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere
         )(
+          admin,
           pool,
           context,
           identity,
@@ -9252,6 +9289,7 @@ export class PostgresCustomizationService {
       // 32 calculations, each example through two fresh workers in turn.
       const admit = () =>
         ensureReleaseAdmitted(
+          admin,
           this.connection.runtimePool,
           context,
           identity,
@@ -9408,6 +9446,7 @@ export class PostgresCustomizationService {
           });
         const admitHere = () =>
           admitReleaseVerifiedHere(
+            admin,
             this.connection.runtimePool,
             context,
             identity,

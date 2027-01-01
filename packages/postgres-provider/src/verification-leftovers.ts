@@ -429,11 +429,13 @@ export async function unfinishedChecks(
     readonly principalId: string;
   },
   since: string | null,
+  /** The environment whose lock stands for this one, when this is its trial place. */
+  lockOf: { readonly tenantId: string; readonly environmentId: string } = scope,
 ): Promise<UnfinishedChecks> {
   const { rows } = await client.query<{ next: string }>(
     `SELECT (clock_timestamp() - interval '5 minutes')::text AS next`,
   );
-  const held = await releaseScopeLockHeld(client, scope);
+  const held = await releaseScopeLockHeld(client, lockOf);
   // With `others` every release is looked at; the one named here is none.
   const releases = await leftoverCandidateReleases(
     client,

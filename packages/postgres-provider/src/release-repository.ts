@@ -560,6 +560,8 @@ export class PostgresImmutableReleaseRepository implements ImmutableReleaseRepos
   async stageTenantReleaseCandidate(
     context: TrustedRequestContext,
     command: StageTenantReleaseCandidateCommand,
+    /** The same version is stored already, in another environment. */
+    storedBefore = false,
   ): Promise<StagedTenantReleaseCandidate> {
     assertStagedReleaseIdentity(context, command);
     const revision = await this.getAppPackageRevision(
@@ -576,7 +578,7 @@ export class PostgresImmutableReleaseRepository implements ImmutableReleaseRepos
     const verified = verifyCompiledRelease(
       command.compiledRelease,
       revision,
-      true,
+      !storedBefore,
     );
     const verificationEvidenceId = verificationEvidenceIdForCandidate(
       context,

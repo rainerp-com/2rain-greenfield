@@ -30,9 +30,11 @@ import {
   leftByUnfinishedCheck,
   recordName,
   unfinishedChecks,
+  type LeftoverRecord,
   leftoverCandidateReleases,
   releaseScopeLockKey,
 } from './verification-leftovers.js';
+import { existingTrialContext, trialPlaceFor } from './trial-environment.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
@@ -773,6 +775,7 @@ export async function createComposedApplicationRuntime(
     // PUBLISH-CLEAN-1: before anybody is served, and before a newer version is
     // prepared. A start never fails on it.
     await clearUnfinishedChecksAtStart(
+      adminPool,
       runtimePool,
       runtimeContext,
       options.customization &&
@@ -1245,6 +1248,7 @@ export async function createComposedApplicationRuntime(
  * service that archives is made only where something is found.
  */
 async function clearUnfinishedChecksAtStart(
+  adminPool: pg.Pool,
   runtimePool: pg.Pool,
   context: TrustedRequestContext,
   service:
@@ -1254,15 +1258,23 @@ async function clearUnfinishedChecksAtStart(
     | undefined,
 ): Promise<void> {
   try {
-    const { findings } = await withTrustedRequestTransaction(
-      runtimePool,
+    const leftovers: LeftoverRecord[] = [];
+    for (const place of [
       context,
-      (client) => unfinishedChecks(client, context, null),
-    );
-    if (!findings.leftovers.length) return;
+      await existingTrialContext(adminPool, context),
+    ])
+      if (place)
+        leftovers.push(
+          ...(
+            await withTrustedRequestTransaction(runtimePool, place, (client) =>
+              unfinishedChecks(client, place, null, context),
+            )
+          ).findings.leftovers,
+        );
+    if (!leftovers.length) return;
     const cleared = service
       ? await (await service()).clearUnfinishedChecks({ waits: true })
-      : { left: findings.leftovers.map(recordName) };
+      : { left: leftovers.map(recordName) };
     if (cleared)
       console.warn('UNFINISHED_CHECK_CLEARED', JSON.stringify(cleared));
   } catch (error) {
@@ -1437,6 +1449,7 @@ async function selectBootRelease(
       (!freshInstall || activeLineageIndex === lineage.length - 1)
     ) {
       await ensureReleaseAdmitted(
+        admin,
         runtimePool,
         runtimeContext,
         lineage[activeLineageIndex]!,
@@ -1467,6 +1480,7 @@ async function selectBootRelease(
       const target = releaseLineage[targetIndex]!;
       const targetIdentity = lineage[targetIndex]!;
       await ensureReleaseAdmitted(
+        admin,
         runtimePool,
         runtimeContext,
         targetIdentity,
@@ -1578,6 +1592,7 @@ async function selectBootRelease(
         if (transition.elements.length === 0) {
           if (!freshInstall || servingTarget) {
             await ensureReleaseAdmitted(
+              admin,
               runtimePool,
               runtimeContext,
               targetIdentity,
@@ -1622,6 +1637,7 @@ async function selectBootRelease(
           });
           if (!freshInstall || servingTarget) {
             await ensureReleaseAdmitted(
+              admin,
               runtimePool,
               runtimeContext,
               targetIdentity,
@@ -2220,17 +2236,20 @@ export async function ensureScope(
     [randomUUID(), tenantSlug],
   );
   const tenantId = required(tenant.rows[0]?.id, 'tenant identity');
-  const environment = await pool.query<{ id: string }>(
+  const environment = await pool.query<{ id: string; trial: boolean }>(
     `INSERT INTO platform.environments (tenant_id, id, slug)
      VALUES ($1, $2, $3)
      ON CONFLICT (tenant_id, slug) DO UPDATE SET slug = EXCLUDED.slug
-     RETURNING id`,
+     RETURNING id, trial_of IS NOT NULL AS trial`,
     [tenantId, randomUUID(), environmentSlug],
   );
   const environmentId = required(
     environment.rows[0]?.id,
     'environment identity',
   );
+  // PUBLISH-CLEAN-1: versions are tried there; nothing is served from it.
+  if (environment.rows[0]!.trial)
+    throw new Error(`${environmentSlug} is a trial environment`);
   return scopeIdentitiesFor(tenantId, environmentId);
 }
 
@@ -2945,6 +2964,8 @@ async function refuseReleaseFailingItsExamples(
 }
 
 export async function ensureReleaseAdmitted(
+  /** The installer's login, holding the release scope lock. */
+  admin: AdminQueryable,
   pool: pg.Pool,
   context: TrustedRequestContext,
   identity: PersistedReleaseIdentity,
@@ -2963,11 +2984,22 @@ export async function ensureReleaseAdmitted(
     capabilityOperationExecutorFactories,
     workflowVerifierPool,
     writeInvariants,
-  ).executeSemanticCandidateAndPersist(context, {
-    compiledRelease: release.compiled,
-    evidenceId: identity.evidenceId,
-    releaseId: identity.releaseId,
-  });
+  ).executeSemanticCandidateAndPersist(
+    context,
+    {
+      compiledRelease: release.compiled,
+      evidenceId: identity.evidenceId,
+      releaseId: identity.releaseId,
+    },
+    undefined,
+    await trialPlaceFor(
+      admin,
+      pool,
+      context,
+      release.compiled,
+      identity.revisionId,
+    ),
+  );
   await repository.registerTenantRelease(context, {
     appPackageRevisionId: identity.revisionId,
     compiledRelease: release.compiled,
@@ -2990,9 +3022,13 @@ export async function ensureReleaseAdmitted(
  * evidence the worker finds is accepted only when the worker recorded its
  * digest earlier (its own pass, cut before it finished); otherwise the
  * candidate is refused (`VERIFICATION_EVIDENCE_NOT_REPRODUCED`). The plan is
- * not executed twice: a second run is not idempotent.
+ * not executed twice: a second run is not idempotent. The same is asked of a
+ * proof found in the trial place (PUBLISH-CLEAN-1): a pass that was cut after
+ * it and before the company's own.
  */
 export async function admitReleaseVerifiedHere(
+  /** The installer's login, holding the release scope lock. */
+  admin: AdminQueryable,
   pool: pg.Pool,
   context: TrustedRequestContext,
   identity: PersistedReleaseIdentity,
@@ -3039,6 +3075,19 @@ export async function admitReleaseVerifiedHere(
       async (executed) => {
         produced = executed.resultSetDigest;
         await witness.record(produced);
+      },
+      {
+        ...(await trialPlaceFor(
+          admin,
+          pool,
+          context,
+          release.compiled,
+          identity.revisionId,
+        )),
+        beforeTaken: async (resultSetDigest) => {
+          if (resultSetDigest !== (await witness.read())) throw notReproduced();
+          produced = resultSetDigest;
+        },
       },
     );
     // Evidence written by someone else between the read above and the
