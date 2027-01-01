@@ -1407,28 +1407,38 @@ export async function laterSharesStand(
   only: readonly string[] | null = null,
 ): Promise<string | null> {
   const { client, storage, view, company } = scope;
-  const { rows: mine } = await asRuntime(client, () =>
-    client.query<{ id: string; line: string; entity: string }>(
-      `SELECT s.line_id::text AS id, s.sources#>>'{0,recordId}' AS line, s.sources#>>'{0,entityId}' AS entity
-         FROM platform.open_item_supplied_of($1) s
-        WHERE NOT s.released AND s.legal_entity_id=$3 AND ($2::uuid[] IS NULL OR s.line_id = ANY($2))`,
-      [itemId, only, company],
-    ),
-  );
-  if (!mine.length) return null;
   const types = invoiceTypesOf(view.projections.operation.payload, '');
-  const bills = await suppliedBills(
-    client,
-    storage,
-    types,
-    company,
-    mine.map(({ id }) => id),
-  );
-  if (mine.some(({ id }) => bills.get(id)?.binding.item.entityId !== itemType))
-    return 'The lines on this bill could not be matched. Check the bill before trying again.';
-  const own = new Set(mine.map(({ id }) => id));
-  const shares = async () =>
-    (
+  const unmatched =
+    'The lines on this bill could not be matched. Check the bill before trying again.';
+  const read = async () => {
+    // A credit may take back one line. Check every line on the header
+    // before assuming that another share on that ID is on this same bill.
+    const { rows: supplied } = await asRuntime(client, () =>
+      client.query<{ id: string; line: string; entity: string }>(
+        `SELECT s.line_id::text AS id, s.sources#>>'{0,recordId}' AS line, s.sources#>>'{0,entityId}' AS entity
+           FROM platform.open_item_supplied_of($1) s
+          WHERE NOT s.released AND s.legal_entity_id=$2`,
+        [itemId, company],
+      ),
+    );
+    const bills = await suppliedBills(
+      client,
+      storage,
+      types,
+      company,
+      supplied.map(({ id }) => id),
+    );
+    const mine = only
+      ? supplied.filter(({ id }) => only.includes(id))
+      : supplied;
+    if (
+      supplied.some(
+        ({ id }) => bills.get(id)?.binding.item.entityId !== itemType,
+      )
+    )
+      return null;
+    if (!mine.length) return { mine, all: [] };
+    const all = (
       await asRuntime(client, () =>
         // In the order they were supplied.
         client.query<{
@@ -1447,9 +1457,17 @@ export async function laterSharesStand(
         ),
       )
     ).rows;
-  if (!(await shares()).length) return null;
+
+    return { mine, all };
+  };
+  const before = await read();
+  if (!before) return unmatched;
+  if (!before.all.length) return null;
   await inTurn();
-  const all = await shares();
+  const held = await read();
+  if (!held || !held.mine.length) return unmatched;
+  const { mine, all } = held;
+  const own = new Set(mine.map(({ id }) => id));
   const later = new Map(
     all
       .filter(

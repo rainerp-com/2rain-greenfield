@@ -88,6 +88,23 @@
       ]
     },
     {
+      "name": "bst-type-credit-subset",
+      "claim": "Crediting one line cannot silently exclude a second type under the same header.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "supplied.some(\n        ({ id }) => bills.get(id)?.binding.item.entityId !== itemType,",
+      "replacement": "mine.some(\n        ({ id }) => bills.get(id)?.binding.item.entityId !== itemType,",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "two draft types with the same bill and line stop Undo",
+          "expected": "a partial credit ignored a second type on the same header"
+        }
+      ]
+    },
+    {
       "name": "bst-type-agreed-source",
       "claim": "A covered part and an extra can have the same ID without one taking the other’s mark.",
       "file": "packages/postgres-provider/src/bill-rules-read.ts",

@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import {
   billedLines,
+  laterSharesStand,
   whatStandsOf,
 } from '../../packages/postgres-provider/src/billed-stands.js';
 import { invoiceNamed } from '../../packages/postgres-provider/src/docgen-invoiced-guard.js';
@@ -512,7 +513,7 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
     await t.test(
       'two draft types with the same bill and line stop Undo',
       async () => {
-        const invoice = await o.repair('First', ['45']);
+        const invoice = await o.repair('First', ['45', '15']);
         await o.move(REPAIR, invoice.id, 'open');
         const issued = await o.issue(
           (await o.billCosts(invoice.id)).documentId,
@@ -572,6 +573,43 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
         assert.equal(
           (await w.linesOf(`${CREDIT}_lines`, note))[0]?.recordId,
           back!.recordId,
+        );
+
+        // The same problem on a line outside the credit's selection still
+        // makes the header unsafe to treat as a single invoice.
+        const [selected, other] = await w.linesOf(`${BILL}_lines`, issued);
+        await withBillingTwins(
+          w,
+          [
+            { type: CREDIT, from: note, to: issued },
+            {
+              type: `${CREDIT}_lines`,
+              from: back!.recordId,
+              to: other!.recordId,
+              parent: issued,
+            },
+          ],
+          async (read) => {
+            const says = await read.under(() =>
+              laterSharesStand(
+                read,
+                issued,
+                entity(BILL),
+                () => Promise.resolve(),
+                {
+                  company: () => Promise.resolve(read.company),
+                  mayOpen: () => Promise.resolve(true),
+                },
+                'this is billed again',
+                [selected!.recordId],
+              ),
+            );
+            assert.match(
+              says ?? '',
+              /could not be matched/u,
+              'a partial credit ignored a second type on the same header',
+            );
+          },
         );
       },
     );
