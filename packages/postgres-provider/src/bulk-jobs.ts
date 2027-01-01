@@ -95,7 +95,11 @@ import {
   withRecordWriterChildRequest,
 } from './record-writer-transaction.js';
 import { storageOf } from './release-payload.js';
-import { countOlderFill, type OlderFill } from './older-fill.js';
+import {
+  countOlderFill,
+  type OlderFill,
+  type OlderFillPreview,
+} from './older-fill.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -534,7 +538,10 @@ export class BulkJobs {
 
   /** Closed proof for CHANGE-FILL-1. This only counts. A write must be
    * reviewed afresh, even when these numbers have not changed. */
-  previewOlderFill(view: RequestRuntimeView, ask: OlderFill) {
+  previewOlderFill(
+    view: RequestRuntimeView,
+    ask: OlderFill,
+  ): Promise<OlderFillPreview> {
     return this.snapshot(() =>
       countOlderFill(
         this.pool,

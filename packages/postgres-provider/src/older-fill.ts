@@ -51,7 +51,8 @@ interface Counts {
   /** Also detects equal counts over different records. Never a grant. */
   readonly review: string;
 }
-type Result = Counts | { readonly status: 'unavailable' | 'invalid' };
+export type OlderFillPreview =
+  Counts | { readonly status: 'unavailable' | 'invalid' };
 const unavailable = { status: 'unavailable' } as const;
 
 function plainUpdate(
@@ -79,7 +80,7 @@ export async function countOlderFill(
   >,
   operations: Pick<SemanticOperationGateway, 'previewEligibility'>,
   mayGoTogether: (operation: RegisteredOperationDefinition) => boolean,
-): Promise<Result> {
+): Promise<OlderFillPreview> {
   const catalog = pinnedCatalog(view);
   const operation = catalog.operation(operationId);
   const list = registeredSemanticQueryFromPinnedView(view, queryId);
