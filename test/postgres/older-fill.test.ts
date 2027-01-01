@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import type { PoolClient } from 'pg';
+import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   commitRecordWrites,
@@ -14,7 +15,10 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  digestOperationInput,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { readersOfOlderFill } from '../../packages/postgres-provider/src/older-fill-readers.js';
@@ -153,6 +157,11 @@ test(
         { recordCompanyId: second },
       );
       assert.equal(twin.outcome, 'succeeded', JSON.stringify(twin));
+      assert.match(
+        await a.edit(blank, { seal: 'Not reviewed' }, 'crates'),
+        /MODULE_RECORD_NOT_FOUND/u,
+        'a plain edit guessed an owner for a record in two companies',
+      );
 
       // Before trial isolation the live archive includes verification rows.
       // Count the visible blanks in each company independently. They remain
@@ -590,6 +599,34 @@ test(
         [{ answer: 'Other' }],
         'the job crossed companies',
       );
+      const pin = await admin.query<{ input_digest: string }>(
+        `SELECT r.input_digest FROM platform.semantic_operation_receipts r
+         JOIN platform.trust_business_change_documents d USING (tenant_id,environment_id,invocation_id,change_document_id)
+         WHERE (r.tenant_id,r.environment_id,r.principal_id,r.action_id,d.record_id,d.revision)=($1,$2,$3,$4,$5,2)`,
+        [
+          actor.tenant,
+          actor.environment,
+          actor.person,
+          question.operationId,
+          blank,
+        ],
+      );
+      assert.deepEqual(
+        pin.rows,
+        [
+          {
+            input_digest: digestOperationInput({
+              input: {
+                recordId: blank,
+                expectedRevision: 1,
+                patch: { [question.fieldId]: question.value },
+              },
+              recordCompanyId: COMPANY,
+            }),
+          },
+        ],
+        'the ordinary receipt lost the selected company',
+      );
       const last = await review();
       assert.ok(last.status === 'reviewed');
       assert.equal(last.counts.eligible, 1);
@@ -734,16 +771,20 @@ test(
         ).outcome,
         'succeeded',
       );
+      const originals: string[] = [];
       for (const name of ['Apple', 'Pear', 'Fan', 'Desk']) {
-        const recordId = await a.add({ name }, 'crates');
+        originals.push(await a.add({ name }, 'crates'));
+      }
+      const first = originals.toSorted()[0]!;
+      {
         assert.equal(
           (
             await a.world.invoke(
               'custom_crates_create',
               {
-                recordId,
+                recordId: first,
                 legalEntityId: second,
-                values: { [id('field', 'crates_name')]: 'East ' + name },
+                values: { [id('field', 'crates_name')]: 'East' },
                 relations: {},
               },
               { recordCompanyId: second },
@@ -782,6 +823,7 @@ test(
       const { rows } = await read();
       assert.equal(rows.length, 4);
       const row = rows[0]!;
+      assert.equal(row.record_id, first);
       const args = [run.secret, run.id, row.terms];
       const { rows: tables } = await admin.query<{ name: string }>(
         "SELECT table_name AS name FROM information_schema.columns WHERE table_schema='north_star_module' AND column_name=$1",
@@ -882,31 +924,53 @@ test(
       // record, revision and answer but the other company must fail.
       const other = async (
         company: string,
-        finish: 'wrong company' | 'wrong receipt' | 'interrupt',
+        finish: 'wrong company' | 'wrong receipt' | 'wrong value' | 'interrupt',
       ) =>
         writer(async (client, view) => {
           await client.query(take, [...args, 1]);
-          const result = await withRecordWriterChildRequest(view, (child) =>
-            runs['operations'].invoke(
-              child as never,
-              {
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                operationId: question.operationId,
-                idempotencyKey: row.child_key,
-                input: {
-                  recordId: row.record_id,
-                  expectedRevision: Number(row.revision),
-                  patch: { [question.fieldId]: question.value },
+          const result = await withRecordWriterChildRequest(
+            view,
+            (child) =>
+              runs['operations'].invoke(
+                child as never,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId: question.operationId,
+                  idempotencyKey: row.child_key,
+                  input: {
+                    recordId: row.record_id,
+                    expectedRevision: Number(row.revision),
+                    patch: { [question.fieldId]: question.value },
+                  },
+                  confirmationGrant: null,
                 },
-                confirmationGrant: null,
-              },
-              runs['mediation'].issueInvocation(child as never, 'UI', company),
-            ),
+                runs['mediation'].issueInvocation(
+                  child as never,
+                  'UI',
+                  company,
+                ),
+              ),
+            'each',
+            {
+              company,
+              operationId: question.operationId,
+              recordId: row.record_id,
+            },
           );
           assert.ok(
             result.outcome === 'succeeded' && result.trust,
             'an ordinary edit failed before the receipt check',
           );
+          // The receipt is genuine but the stored answer no longer agrees.
+          // This isolated, deliberately inconsistent turn must roll back.
+          if (finish === 'wrong value')
+            await withModuleRuntimeRole(client, async () => {
+              const changed = await client.query(
+                `UPDATE north_star_module."${table}" SET "${column}"='Other' WHERE (legal_entity_id,record_id)=($1,$2)`,
+                [company, row.record_id],
+              );
+              assert.equal(changed.rowCount, 1);
+            });
           await client.query(mark, [
             ...args,
             1,
@@ -920,6 +984,11 @@ test(
         other(second, 'wrong company'),
         refusal,
         'the twin company supplied an ordinary receipt',
+      );
+      await assert.rejects(
+        other(COMPANY, 'wrong value'),
+        refusal,
+        'an ordinary receipt stood in for the actual answer',
       );
       await assert.rejects(
         other(COMPANY, 'wrong receipt'),

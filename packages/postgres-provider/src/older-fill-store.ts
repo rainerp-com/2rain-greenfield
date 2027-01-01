@@ -179,7 +179,10 @@ export async function approveFill(
     row.recordId,
     String(row.revision),
     recordWriterRequestKey('commit', store.id, 1, i + 1, 1),
-    digestOperationInput(fillInput(row, q)),
+    digestOperationInput({
+      input: fillInput(row, q),
+      recordCompanyId: q.company,
+    }),
   ]);
   await issuer.issue(view as never, digest(store.secret), {
     releaseId: view.release.releaseId,

@@ -535,24 +535,28 @@ export class OlderFillRuns {
             if (stored) throw new StopFill();
             return false;
           }
-          const result = await withRecordWriterChildRequest(view, (child) =>
-            this.operations.invoke(
-              child as never,
-              {
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                operationId,
-                input: fillInput(row, seen.question),
-                idempotencyKey: recordWriterRequestKey(
-                  'commit',
-                  run.id,
-                  1,
-                  at + 1,
-                  1,
-                ),
-                confirmationGrant: null,
-              },
-              this.mediation.issueInvocation(child as never, 'UI', company),
-            ),
+          const result = await withRecordWriterChildRequest(
+            view,
+            (child) =>
+              this.operations.invoke(
+                child as never,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId,
+                  input: fillInput(row, seen.question),
+                  idempotencyKey: recordWriterRequestKey(
+                    'commit',
+                    run.id,
+                    1,
+                    at + 1,
+                    1,
+                  ),
+                  confirmationGrant: null,
+                },
+                this.mediation.issueInvocation(child as never, 'UI', company),
+              ),
+            'each',
+            { company, operationId, recordId },
           );
           if (
             result.outcome !== 'succeeded' ||

@@ -163,6 +163,24 @@
           "expected": "a choice with no machine passed as a stage"
         }
       ]
+    },
+    {
+      "name": "fill-run-company",
+      "claim": "An approved child edit binds the reviewed company in the ordinary input digest.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "recordCompanyId\n            ? { input: request.input, recordCompanyId }",
+      "replacement": "recordCompanyId && !edit\n            ? { input: request.input, recordCompanyId }",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "the ordinary receipt lost the selected company"
+        }
+      ]
     }
   ]
 }

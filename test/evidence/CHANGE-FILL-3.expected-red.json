@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/older-fill.test.ts",
           "name": "a confirmed answer can resume only the approved edits in the same company",
-          "expected": "the twin company supplied an ordinary receipt"
+          "expected": "an ordinary receipt stood in for the actual answer"
         }
       ]
     },
