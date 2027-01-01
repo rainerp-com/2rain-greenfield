@@ -1,6 +1,6 @@
 # NEXT-STEP-1: a page says what comes next, and leads on to what a button made
 
-Status: CODE FINAL
+Status: STOPPED, not ready to join
 CI tier: pull request
 Branch `packet/NEXT-STEP-1` from `packet/BATCH-307` 67912e75b1. No migration, table, login, right, package or new kind of change.
 
@@ -15,6 +15,12 @@ In Customize, "Looks and rules", each page of a record has a form "What comes ne
 
 **RULE ZERO.** One general choice for every record type with stages; no code names a type, button or trade. Proven on rounds and their papers, types made up in the tests. The starters use the same choice, as data.
 
+## Stopped on 1 January 2027, handed over
+- **Done after the read (4c4437b44a), not read yet:** its shoulds; the starter's step finds the button that takes lines from stock by what it does (`starter-parts.ts`); a slip made and set ready in one press counts as made (`insertsWhatItReadsBack`).
+- **RED, a fault of the program:** "Take payment" on an open invoice ends in "could not be completed safely" on Confirm, in both trades. Cause not found. It is the generation `custom_customer_invoices_customer_payments_generate` of `trade-steps.ts`; the text of the database error is withheld (`FAKE_PG_KEEP_LOG=<file>` keeps the log).
+- **Tests:** `starter-complete-trading` and `starter-complete-trades` are red at that press (`invoiceAndCollect`); what follows it is not shown. Green: `next-step-clicks` 5, `staff-next-step` 1, the unit files touched, build and both type checks. Run a PostgreSQL file with `--import ./test/helpers/use-books-design.ts`.
+- **Not done:** the controls were not run again, the difference is not read, no line on open-next-batch.
+
 ## How it works
 - Widened, not new: `addPresentationRevision` holds `nextSteps` (stage, up to four buttons, none at all is "nothing comes next") and `goesTo` on a button. Same form, assistant, approver's words, upgrade and taking back. Surface reader 426 (provisional), only where one of the two is said; else the design and release keep their bytes (the shipped release compiles unchanged).
 - `pageParts` names the stages, the buttons of its lists and which buttons can make a record; `madeTypeOf` says what a button that makes documents makes.
@@ -24,7 +30,7 @@ In Customize, "Looks and rules", each page of a record has a form "What comes ne
 - In a set a page may say only its next steps, and only without a look of its own (`NextStepMember`).
 
 ## Tests
-- Read: ACCEPT at 4c4437b44a, no musts. Shoulds 2 to 5 are cured after it, 6 for "Take payment" (both trades collect with it), 7 in part (the choice has a control; a person without the right to a list's button has none); 1 and 6 stay.
+- Read: ACCEPT at 4c4437b44a, no musts. Shoulds 2 to 5 are cured after it, 7 in part (the choice has a control; a person without the right to a list's button has none); 1 and 6 stay.
 - Unit: `next-step` 7; the guess in `surface-runtime-contract`; `page-look`, `starter-install`, `starter-complete`, `starter-complete-orders`.
 - PostgreSQL, clicked in Chromium: `next-step-clicks` 5 (said, pressed from the list's button, stays, leads on, taken back), `staff-next-step` 1 (the real sign-in).
 - Controls: `next-step-ending-marked`, `next-step-none-guessed`, `next-step-older-reader`, `next-step-choice-ignored`; `bs1-lock-page-only` points at its line again.
