@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { bankedLinksOf } from '../../packages/canonical-model/src/bank-matched.js';
+import { RECORD_FACT_ANSWERS } from '../../packages/postgres-provider/src/record-facts.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   ORDER_OF,
@@ -44,23 +46,61 @@ const before = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 const DAY = before(20);
 
+// A record that links the other way, to the takings it waits for.
+const CHECKS = 'custom_deposit_checks';
+const checkType = `${NS}:entity.${CHECKS}`;
+const takingOf = `${NS}:relation.${CHECKS}_taking`;
+const depositChecks: Json = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Deposit checks',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: checkType,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Closed' }],
+      transitions: [{ label: 'Close', from: 'Open', to: 'Closed' }],
+    },
+    {
+      kind: 'addLink',
+      entity: checkType,
+      label: 'Taking',
+      target: `${NS}:entity.${TAKINGS}`,
+    },
+  ],
+};
+
 test(
   'an action waits until the bank showed what its record booked, and that it did is an event',
   { timeout: 400_000 },
   async (t) => {
     const invoices = mooringInvoice();
     const payments = mooringPayment([invoices]);
+    const chain = [
+      takingsType,
+      takingsRule(booksAuthored([takingsType]) as Json),
+      waitsForTheBank,
+      invoices,
+      payments,
+      ordersType,
+      orderWaitsForTheBank,
+      depositChecks,
+      {
+        kind: 'guardMove',
+        entity: checkType,
+        action: 'Close',
+        requires: { kind: 'bankMatched', link: takingOf },
+      },
+    ];
+    const authored = booksAuthored(chain);
     await withMonthlyBooks(
       'bank-match-known',
-      [
-        takingsType,
-        takingsRule(booksAuthored([takingsType]) as Json),
-        waitsForTheBank,
-        invoices,
-        payments,
-        ordersType,
-        orderWaitsForTheBank,
-      ],
+      chain,
       async (w) => {
         const g = booksGaps(w);
         for (const [kind, code] of [
@@ -387,6 +427,166 @@ test(
         );
 
         await t.test(
+          'the bank answers both directions in the selected company with equal record IDs',
+          async () => {
+            const { id, of } = await bankedTrip();
+            await matchTo((await entriesOf(id))[0]!, 31_250);
+            const other = randomUUID();
+            await g.done('legal_entity_create', {
+              recordId: other,
+              relations: {},
+              values: {
+                [`${NS}:field.legal_entity_code`]: 'TIDE-B',
+                [`${NS}:field.legal_entity_name`]: 'Second company',
+                [`${NS}:field.legal_entity_is_default`]: false,
+                [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+              },
+            });
+            const add = async (
+              type: string,
+              recordId: string,
+              company: string,
+              links: Record<string, string>,
+            ) => {
+              const result = await w.world.invoke(
+                type + '_create',
+                {
+                  recordId,
+                  legalEntityId: company,
+                  relations: links,
+                  values: {
+                    [`${NS}:field.${type}_name`]: 'Twin',
+                    ...(type === TAKINGS && {
+                      [takingsField('currency')]: 'CAD',
+                      [takingsField('taken_on')]: DAY,
+                      [takingsField('amount')]: '1',
+                    }),
+                  },
+                },
+                { recordCompanyId: company },
+              );
+              assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            };
+            const check = randomUUID();
+            await add(CHECKS, check, COMPANY, { [takingOf]: id });
+            await add(TRIPS, of, other, {});
+            await add(CHECKS, check, other, {});
+
+            // Read the same compiled fact with both sides of the link visible to
+            // the database. Choose what the acting person may be told separately.
+            const { runtime } = w.world;
+            const client = await w.pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                [w.tenantId, w.environmentId],
+              );
+              const ask = (
+                local: string,
+                company: string | null,
+                access: 'all' | 'own' | 'none' = 'all',
+              ) =>
+                runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  async (view) => {
+                    const entityId = `${NS}:entity.${local}`;
+                    const link = bankedLinksOf(authored, entityId).find(
+                      (one) =>
+                        one.relationId ===
+                        (local === TRIPS ? TRIP_OF : takingOf),
+                    );
+                    assert.ok(link);
+                    return RECORD_FACT_ANSWERS.bankMatched({
+                      given: {
+                        view,
+                        company,
+                        entityId,
+                        recordId: local === TRIPS ? of : check,
+                        subject: 'This record',
+                        principalId: view.principalId,
+                        releaseId: view.release.releaseId,
+                      },
+                      client,
+                      storage: w.storage,
+                      condition: {
+                        kind: 'bankMatched',
+                        ...link,
+                        otherwise: 'refuse',
+                      },
+                      names: {
+                        mayRead: () => access !== 'none',
+                        onlyTheirs: () => access === 'own',
+                        type: () => assert.fail(),
+                        title: () => assert.fail(),
+                        state: () => assert.fail(),
+                        told: () => assert.fail(),
+                        isTheirs: () => assert.fail(),
+                      },
+                    });
+                  },
+                );
+              const hidden = {
+                sentence: 'This record waits for something you cannot see.',
+                value: null,
+              };
+              assert.equal(
+                (await ask(TRIPS, other))?.value?.count,
+                0,
+                'a reverse link borrowed another company’s match',
+              );
+              assert.equal(
+                (await ask(CHECKS, other))?.value?.count,
+                0,
+                'a forward link read another company’s source',
+              );
+              for (const local of [TRIPS, CHECKS]) {
+                assert.deepEqual(
+                  await ask(local, null),
+                  hidden,
+                  'an absent company disclosed a bank answer',
+                );
+                assert.deepEqual(
+                  await ask(local, other, 'none'),
+                  hidden,
+                  'a hidden link disclosed its count',
+                );
+                assert.deepEqual(
+                  await ask(local, other, 'own'),
+                  hidden,
+                  'a restricted reader learnt the complete count',
+                );
+              }
+              await add(TAKINGS, id, other, { [TRIP_OF]: of });
+              assert.equal(
+                await ask(CHECKS, COMPANY),
+                null,
+                'a forward link also read the other company’s takings',
+              );
+              assert.equal(
+                await ask(TRIPS, COMPANY),
+                null,
+                'a reverse link also read the other company’s takings',
+              );
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+            for (const [type, record] of [
+              [TRIPS, of],
+              [CHECKS, check],
+            ] as const) {
+              const closed = await w.world.invoke(
+                type + '_action_close',
+                { recordId: record, expectedRevision: 1 },
+                { recordCompanyId: COMPANY },
+              );
+              assert.equal(closed.outcome, 'succeeded', JSON.stringify(closed));
+            }
+          },
+        );
+
+        await t.test(
           'on a finished statement and made void afterwards: one half was shown, so it waits',
           async () => {
             const of = await order();
@@ -426,6 +626,7 @@ test(
           },
         );
       },
+      { authored },
     );
   },
 );
