@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "CHANGE-RIGHTS-DB-1",
+  "entries": [
+    {
+      "name": "change-db-members",
+      "claim": "An ending of a change with a dependency asks the admission of both effective members.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "SELECT jsonb_build_array(one,false) FROM jsonb_array_elements(entry->'with') one",
+      "replacement": "SELECT jsonb_build_array(one,false) FROM jsonb_array_elements(entry->'with') one WHERE false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "the earlier form or a dependency escaped admission"
+        }
+      ]
+    },
+    {
+      "name": "change-db-company",
+      "claim": "A returning selection must fit one company together with global rights.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "(h.company IS NULL OR h.company=scope.company) AND h.permission_id=need->>0",
+      "replacement": "h.permission_id=need->>0",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "rights from different companies were put together"
+        }
+      ]
+    },
+    {
+      "name": "change-db-tick",
+      "claim": "A role choice requires the exact grant, even when the author is the owner.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "AND (need->>1 IS NULL OR h.resource_id=need->>1)",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "the right name on another resource supplied a tick"
+        }
+      ]
+    },
+    {
+      "name": "change-db-read",
+      "claim": "Only an owner holding the read may remove a role mask.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "OR EXISTS (SELECT FROM masks)",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "a hidden box was returned without the owner"
+        }
+      ]
+    },
+    {
+      "name": "change-db-approver",
+      "claim": "A surviving action cannot lose the approval attached to its effect without an owner.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "coalesce(op->'changeApproval',op#>'{effect,approval}',",
+      "replacement": "coalesce(op->'changeApproval',",
+      "test": {
+        "files": ["test/postgres/change-rights-designs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-designs.test.ts",
+          "name": "a live change follows the standing members and asks what the author holds together",
+          "expected": "an approval held by the effect was missed"
+        }
+      ]
+    },
+    {
+      "name": "change-db-review",
+      "claim": "The database recomputes the required rights on the actual candidate before preparing it.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "RETURN north_star_internal.staff_live_needs(t,e,k.authored_by,prior,later);",
+      "replacement": "RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/change-rights-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-staff.test.ts",
+          "name": "a live change asks the author again at review, at signing and under the activation lock",
+          "expected": "the database prepared an unheld selection"
+        }
+      ]
+    },
+    {
+      "name": "change-db-activation",
+      "claim": "An author who lost the grant after the decision cannot activate the change.",
+      "file": "db/migrations/0514_change_rights.sql",
+      "original": "RETURN north_star_internal.staff_live_refusal(p.tenant_id,p.environment_id,p.expected_release_id,k) IS NULL;",
+      "replacement": "RETURN true;",
+      "test": {
+        "files": ["test/postgres/change-rights-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-rights-staff.test.ts",
+          "name": "a live change asks the author again at review, at signing and under the activation lock",
+          "expected": "a right lost after signing still passed"
+        }
+      ]
+    }
+  ]
+}
