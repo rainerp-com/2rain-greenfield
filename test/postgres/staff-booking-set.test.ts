@@ -68,7 +68,9 @@ const KIND = 'declareBookingSet';
 // appears in the ordinary "Whole number" option, even before any set exists.
 const SET_NAME = 'Plivox';
 const SET = bookingSetIds(FLIM, SET_NAME.toLowerCase(), true);
-const HIDDEN_BOOKING = new RegExp(`norp|${SET_NAME}`, 'iu');
+// Keep each match short enough to identify it even on a large page.
+const told = (html: string) =>
+  html.match(new RegExp(`.{0,60}(?:norp|${SET_NAME}).{0,40}`, 'giu')) ?? [];
 
 /** What goes out and who goes along, with a work plan; nothing is booked yet. */
 const initial = () => {
@@ -190,10 +192,10 @@ test(
         });
         const { html: seen } = await blind(CUSTOMIZE);
         assert.match(seen, /data-customize-screen/u);
-        assert.doesNotMatch(seen, HIDDEN_BOOKING);
+        assert.deepEqual(told(seen), []);
         const own = await blind(`${CUSTOMIZE}=&changeKind=${KIND}&offer=0`);
         assert.match(own.html, /name="say"/u, pageSays(own.html));
-        assert.doesNotMatch(own.html, HIDDEN_BOOKING);
+        assert.deepEqual(told(own.html), []);
         const asks = async (say: unknown, more = {}) => {
           const { html } = await draft(
             {
@@ -223,7 +225,7 @@ test(
             'roles:2': NORP,
           }),
         ];
-        for (const told of answers) assert.doesNotMatch(told, HIDDEN_BOOKING);
+        for (const said of answers) assert.deepEqual(told(said), []);
         assert.equal(answers[0], answers[1], 'it tells which types there are');
         // And the same change, whole and by hand, with no form at all.
         const byHand = await draft(
@@ -242,7 +244,7 @@ test(
           pageSays(byHand.html),
           /There is no such record type here/u,
         );
-        assert.doesNotMatch(pageSays(byHand.html), HIDDEN_BOOKING);
+        assert.deepEqual(told(pageSays(byHand.html)), []);
 
         // 4. The button, from its box on the same page.
         const box =
