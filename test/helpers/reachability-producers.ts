@@ -194,6 +194,7 @@ export const reachabilityProducers = [
     'test/unit/asked-short.test.ts',
     'test/unit/config-check.test.ts',
     'test/unit/config-papers.test.ts',
+    'test/unit/parts-away.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -498,6 +499,7 @@ export const reachabilityProducers = [
     'test/unit/fixed-once-examples.test.ts',
     'test/unit/standing-acts.test.ts',
     'test/unit/file-text-missed.test.ts',
+    'test/unit/parts-away-places.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -739,6 +741,7 @@ export const reachabilityProducers = [
     'test/unit/closed-words-301.test.ts',
     'test/unit/record-tree-stays.test.ts',
     'test/unit/config-ordinary.test.ts',
+    'test/unit/parts-away-read.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
