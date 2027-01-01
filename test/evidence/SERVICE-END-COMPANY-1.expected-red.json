@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "SERVICE-END-COMPANY-1",
+  "entries": [
+    {
+      "name": "service-end-company",
+      "claim": "A return in another company cannot end a charge for the same record number.",
+      "file": "db/migrations/0513_service_end_company.sql",
+      "original": "          AND o.company_id IS NOT DISTINCT FROM a.company\n        JOIN platform.booking_commitments f",
+      "replacement": "        JOIN platform.booking_commitments f",
+      "test": {
+        "files": ["test/postgres/stage-bills-rent.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-rent.test.ts",
+          "name": "several units: billed when none is planned or out any more",
+          "expected": "a return ended a charge in another company"
+        }
+      ]
+    },
+    {
+      "name": "service-end-type",
+      "claim": "A returned record cannot stand in for a line with the same number.",
+      "file": "db/migrations/0513_service_end_company.sql",
+      "original": "JOIN platform.booking_owner_cursors o ON (o.tenant_id, o.environment_id, o.entity_id, o.record_id) = (t, e, a.kind, a.id)",
+      "replacement": "JOIN platform.booking_owner_cursors o ON (o.tenant_id, o.environment_id, o.record_id) = (t, e, a.id)",
+      "test": {
+        "files": ["test/postgres/stage-bills-rent.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-rent.test.ts",
+          "name": "several units: billed when none is planned or out any more",
+          "expected": "a return ended a charge on another type"
+        }
+      ]
+    }
+  ]
+}

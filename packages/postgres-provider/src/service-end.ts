@@ -25,6 +25,11 @@ type ServiceEnds = NonNullable<
   NonNullable<AuthoredBillingPlan['bindings']>['serviceEnds']
 >;
 type EndedBy = NonNullable<BillingQuoteEvidence['endedBy']>;
+type BillingScope = readonly [
+  tenantId: string,
+  environmentId: string,
+  company: string,
+];
 type BackKind = Exclude<ServiceEnds['kind'], 'onDay'>;
 
 /** What was handed over for one record, and how much of it is back. */
@@ -51,12 +56,20 @@ const NOTHING: ThingsBack = {
 export async function thingsBack(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
-  scope: readonly [tenantId: string, environmentId: string],
+  scope: BillingScope,
   entityId: string,
   records: readonly string[],
   hold = false,
 ): Promise<ReadonlyMap<string, ThingsBack>> {
-  const owners = records.map((id) => ({ id, of: id }));
+  const [tenant, environment, company] = scope;
+  const type = storage.entities.find((e) => e.entityId === entityId);
+  if (!type) throw new Error('The release has no such record type');
+  const owners = records.map((id) => ({
+    id,
+    of: id,
+    entityId,
+    company: type.legalEntity ? company : null,
+  }));
   for (const relation of storage.relations) {
     if (
       relation.targetEntityId !== entityId ||
@@ -66,17 +79,29 @@ export async function thingsBack(
     const lines = storage.entities.find(
       (e) => e.entityId === relation.sourceEntityId,
     );
-    if (!lines) continue;
+    if (!lines) throw new Error('The release has no such line type');
     const parent = identifier(relation.relationColumn.physicalName);
     // A removed line counts too: what was handed over for it is still out.
     const { rows } = await withModuleRuntimeRole(client, () =>
       client.query<{ id: string; of: string }>(
         `SELECT record_id::text AS id, ${parent}::text AS of FROM ${recordTable(lines)}
-          WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])`,
-        [...scope, [...records]],
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])
+          ${lines.legalEntity ? `AND ${identifier(lines.legalEntity.column)}=$4` : ''}`,
+        [
+          tenant,
+          environment,
+          [...records],
+          ...(lines.legalEntity ? [company] : []),
+        ],
       ),
     );
-    owners.push(...rows);
+    owners.push(
+      ...rows.map((row) => ({
+        ...row,
+        entityId: lines.entityId,
+        company: lines.legalEntity ? company : null,
+      })),
+    );
   }
   const { rows } = await client.query<{
     record: string;
@@ -86,8 +111,10 @@ export async function thingsBack(
     last_back: Date | null;
     first_lost: boolean;
     last_lost: boolean;
-  }>('SELECT * FROM platform.billing_things_back($1,$2,$3)', [
+  }>('SELECT * FROM platform.billing_things_back($1,$2,$3,$4,$5)', [
     owners.map(({ id }) => id),
+    owners.map(({ entityId }) => entityId),
+    owners.map(({ company }) => company),
     owners.map(({ of }) => of),
     hold,
   ]);
@@ -121,6 +148,7 @@ export async function serviceEndOf(
     readonly values: Readonly<Record<string, unknown>>;
   },
   zone: string,
+  company: string,
 ): Promise<EndedBy> {
   if (ends.kind === 'onDay') {
     const day = row.values[ends.fieldId];
@@ -139,7 +167,7 @@ export async function serviceEndOf(
   }
   const storage = await storageOf(pool, view);
   const found = await pageSetRead(
-    `things-back:${row.entityId}`,
+    `things-back:${company}:${row.entityId}`,
     [row.recordId],
     (records) =>
       withTrustedRequestRead(
@@ -149,7 +177,7 @@ export async function serviceEndOf(
           thingsBack(
             client,
             storage,
-            [view.tenantId, view.environmentId],
+            [view.tenantId, view.environmentId, company],
             row.entityId,
             records,
           ),
@@ -200,7 +228,7 @@ type EndCell = {
 export async function endCellNow(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
-  scope: readonly [tenantId: string, environmentId: string],
+  scope: BillingScope,
   cell: EndCell,
 ): Promise<{ readonly value: string | null } | undefined> {
   if (!isEndCell(cell.key)) return undefined;
@@ -212,7 +240,7 @@ export async function endCellNow(
 export async function endCellsNow(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
-  scope: readonly [tenantId: string, environmentId: string],
+  scope: BillingScope,
   cells: readonly EndCell[],
   hold = false,
 ): Promise<(cell: EndCell) => string | null> {
@@ -223,17 +251,15 @@ export async function endCellsNow(
         entityId,
         (records.get(entityId) ?? new Set<string>()).add(recordId),
       );
-  const found = new Map<string, ThingsBack>();
+  const found = new Map<string, ReadonlyMap<string, ThingsBack>>();
   for (const [entityId, ids] of records)
-    for (const [id, things] of await thingsBack(
-      client,
-      storage,
-      scope,
+    found.set(
       entityId,
-      [...ids],
-      hold,
-    ))
-      found.set(id, things);
-  return ({ recordId, key }) =>
-    endOf(CELL.exec(key)![1] as BackKind, found.get(recordId) ?? NOTHING);
+      await thingsBack(client, storage, scope, entityId, [...ids], hold),
+    );
+  return ({ entityId, recordId, key }) =>
+    endOf(
+      CELL.exec(key)![1] as BackKind,
+      found.get(entityId)?.get(recordId) ?? NOTHING,
+    );
 }

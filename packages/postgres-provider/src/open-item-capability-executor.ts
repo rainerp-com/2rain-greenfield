@@ -5477,7 +5477,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const ended = await endCellNow(
       client,
       this.#storage.target,
-      [request.context.tenantId, request.context.environmentId],
+      [request.context.tenantId, request.context.environmentId, company],
       cell,
     );
     if (ended) return ended.value;

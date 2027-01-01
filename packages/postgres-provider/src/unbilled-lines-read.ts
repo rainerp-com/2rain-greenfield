@@ -132,6 +132,7 @@ async function storedNow(
   client: PoolClient,
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
+  company: string,
   entityId: string,
   recordIds: readonly string[],
   keys: readonly string[],
@@ -162,8 +163,14 @@ async function storedNow(
               ARRAY[${keys.map(column).join(',')}]::text[] AS cells
          FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+          ${entity.legalEntity ? `AND ${identifier(entity.legalEntity.column)}=$4` : ''}
           AND archived_at IS NULL`,
-      [view.tenantId, view.environmentId, [...new Set(recordIds)]],
+      [
+        view.tenantId,
+        view.environmentId,
+        [...new Set(recordIds)],
+        ...(entity.legalEntity ? [company] : []),
+      ],
     ),
   );
   return new Map(
@@ -320,6 +327,7 @@ async function asDrafted(
       suppliedClaims(view, drafted),
     ))
       if (
+        now.company === company &&
         now.documentDraft &&
         !now.documentArchived &&
         !now.archived &&
@@ -343,20 +351,23 @@ async function asDrafted(
   for (const [entityId, { ids, keys }] of asked)
     now.set(
       entityId,
-      await storedNow(client, view, storage, entityId, ids, [...keys]),
+      await storedNow(client, view, storage, company, entityId, ids, [...keys]),
     );
   // TIME-PRICE-1: what ended an amount that repeats is no field of a record.
   const endedNow = await endCellsNow(
     client,
     storage,
-    [view.tenantId, view.environmentId],
+    [view.tenantId, view.environmentId, company],
     drafted.flatMap((row) => row.header_fence ?? []),
   );
   // Goods that came back since: Issue refuses the line, and a press drafts it
   // again for what is still out.
   const moved = new Set<string>();
   for (const record of new Map(
-    drafted.map((row) => [billedFrom(row).recordId, billedFrom(row)]),
+    drafted.map((row) => {
+      const record = billedFrom(row);
+      return [`${record.entityId} ${record.recordId}`, record] as const;
+    }),
   ).values())
     for (const [lineId, { same }] of await takenClaims(
       client,

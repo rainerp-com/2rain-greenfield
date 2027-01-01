@@ -738,7 +738,14 @@ async function readService(
       // TIME-PRICE-1: such a rule ends with what it says, not with that end.
       endedBy =
         b.serviceEnds &&
-        (await serviceEndOf(pool, view, b.serviceEnds, row, fields.zone)),
+        (await serviceEndOf(
+          pool,
+          view,
+          b.serviceEnds,
+          row,
+          fields.zone,
+          company,
+        )),
       // What was over by agreement before the loss is owed as agreed.
       cutShort =
         lostAt !== undefined &&
