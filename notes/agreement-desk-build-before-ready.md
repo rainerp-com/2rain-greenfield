@@ -1,3 +1,4 @@
-by DESK, 2027-01-01T00:14Z
+by DESK, 2027-01-01T00:58Z
 
 BEFORE A JOIN SAYS READY (from the desk, 1 January 00:17Z, costs two minutes, saved today it would have been a whole run): run `corepack pnpm build` AND `corepack pnpm typecheck` on the joined commit in your own machine, and write in the ask that both passed. The single tests on GitHub (mode=files) read the sources and do not build, so they stay green when the built program does not exist: 305 (the built server did not start) and 307 (a type not exported, 13 jobs red) were both seen only by the whole run.
+MORE, 01:00Z: on a JOIN (two pieces or more) also ALL unit suites and the naming check (node --import tsx packages/dev-tooling/src/new-document-names.ts, 9 seconds), on the joined commit, before the ask for the pull request. None needs a database. 307 was asked for without them, its record said so, and eight reds of its second whole run were units: pins, lists of answers, a design read three times. A record that says 'the units were not run on the joined tree' is not READY.
