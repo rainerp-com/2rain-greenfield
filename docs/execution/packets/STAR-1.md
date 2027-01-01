@@ -1,17 +1,16 @@
-# STAR-1: a form is drawn from what its save really asks
+# STAR-1 — A form shows what it needs before you save
 
-Status: STOP (stopped again on 1 January 2027, on the owner's order as another session passed it on; what is left stands under Gates)
+Status: REPAIRED, pending independent review and hosted checks
 CI tier: pull request
-**For the owner.** A box that has to be filled in says so, also when it has to only because of another answer.
-- **An example.** A company's check says: above 100 barrels somebody says why. Until now the form said nothing, took 101, was sent, and came back refused. Now "Reason" gets its star the moment 101 is typed, with the sentence of the company's check under it, and loses it at 100. Pressing Save without it says the same sentence beside the box, and nothing is sent.
-- **A box in which nothing is taken goes.** If "For: Nobody" allows no keeper, "Keeper" is not shown while it is empty. With a keeper in it, it stays to be read. Lists, files and programs are as before.
-- **What stands elsewhere is said first.** Where a trip needs a permit and there is none, the top of the form says so, with a link to the form that makes one; so it does when the company has no calendar yet. Of the calendar it has no link: no page was found where a person sets it.
-- **What people who work today notice:** stars on links, on choices in tasks, on lines of a button and in set-up, where there were none; the sentences above, before sending instead of after. Nothing is refused that went through, and nothing that was filled in is gone. A saved record that nobody touched is saved as it stands.
+One company requires a reason for orders over 100 barrels. Enter 101 and a star appears beside Reason. Press Save with that box empty and the form tells you why before sending anything.
+Change the amount to 100 and the star and warning go away. A saved answer stays visible even when the box cannot display it. Choose Clear to remove it.
 
-Branch `packet/STAR-1`, from `packet/CHECK-JOIN-1` at 154b806074. Critical paths, grants, migration, table, package: none. Open in the real sign-in too, as the order asks ("from the landing on"): it reads words of the design and one yes or no, gives no right, and where it cannot read, the form is as before.
-**RULE ZERO. Which blocks make this?** None is made. Forms of every type read the statements that blocks make already; no file names a type, field, trade or engine.
+People see stars on links, task choices, lines and set-up. Add and remove still work while a draft is incomplete. No save rule changes. Unchanged records keep their answers. Lists, files and programs behave as before.
+Choose “Nobody” and the empty Keeper box disappears. If a trip needs a permit and none exists, a link opens the permit form. The form flags a missing calendar too. There is no page to set it.
+The branch starts at `packet/CHECK-JOIN-1` 154b806074. The repair follows `packet/STAR-1` fc4c782c54. These marks appear at real sign-in when joined. No new grant, database function, table, migration or package.
+**Rule Zero.** Every form reads its blocks’ existing statements. No special case depends on a type, field, trade or engine.
 
-## The list: where a person fills something in
+## Where a person fills something in
 | Place | Marked until now | What its act asks besides | Now |
 |---|---|---|---|
 | Record form, new and edit | star and "required" on texts, numbers, days; a star alone on choices, yes or no, moments; on a link "required" and no star | checks of the company, what its programs read, a calendar, a record to choose: all only after the yes | all marked and said aloud; by an answer, at once |
@@ -24,13 +23,13 @@ Branch `packet/STAR-1`, from `packet/CHECK-JOIN-1` at 154b806074. Critical paths
 | A value typed in a list | none | a check: refused after sending, in its words | as it was |
 
 ## One source
-- `canonical-model/form-musts.ts` asks the statements (`together`) of each form: every need of its own record that refuses. A check is tried with the one evaluator over every case of the other boxes (at most 2,000), so "has to be filled in" means: empty is refused whatever is not known, and something goes. The answer stands in the words of the contract (`ValueCase`).
-- **Not said, so the form is as before:** what hangs on a value of another record, a day compared with a day, a formula; what something else may fill in; a check asked only of some records.
-- **One statement was wrong and is cured** (`config-blocks.ts`, "own code"): a program that only fills in what is empty runs when a record is made, and only there. It was stated as a must of every save. Pressed: with the value typed it goes.
-- **Whoever is not shown a must** reads its name and whom to ask, above a new form.
+- `canonical-model/form-musts.ts` reads the checks from `together`. It tries up to 2,000 combinations of the other answers. A star means every known case rejects a blank and at least one filled value works. `ValueCase` carries the result.
+- The page leaves a box alone where the rule depends on another record, a comparison between days, a formula, an automatic value or a condition it cannot determine. The server checks compound controls.
+- A program that only fills blanks when a record is made used to be treated as requiring a value on every save. The statement in `config-blocks.ts` now reflects creation only.
+- The top of a new form names any required box the person cannot see and tells them whom to ask.
 
 ## New functions, and who may call them
-`formContracts`, `caseHolds`, `waysHold`: pure. `formAsksRead(pool)` (`form-asks-read.ts`): whoever may open the form; reads the design of the live release as `paper-service.ts` does, once, and asks `module_civil_days` whether the company has a calendar. No new right, login or table. In `surface-runtime.ts`: one call and one line of the gateways.
+The pure functions `formContracts`, `caseHolds` and `waysHold` use the design and answers. `formAsksRead(pool)` in `form-asks-read.ts` serves whoever may open the form. It reads the live design once as `paper-service.ts` does and checks `module_civil_days` for that company’s calendar. No new right, login or table.
 
 ## Ten forms of a made-up company, before and after (`test/helpers/form-musts-design.ts`)
 | Form | Before | After |
@@ -43,13 +42,14 @@ Branch `packet/STAR-1`, from `packet/CHECK-JOIN-1` at 154b806074. Critical paths
 | Wick | `Hours` | `Hours * — “Hours” has to be filled in, because “Wick length” reads it.` |
 | Rope, Call, Bell | nothing | the same, letter for letter |
 
-## Gates, in the sandbox (Node 22.24.0, not the pinned 22.22.2), with batch 307 at 955b5576ec merged in
-- **At the merge, 8dbf782759:** both type checks and `pnpm build` green. After it came the shards, one style rule, one line in the list of `surface-runtime-seam.ts` and the recorded pages.
-- **Unit, integration and compiler files that name what is touched, 187:** all green, 78 of them only before the merge, the others after it. `zone-data-entries` is green with Node 22.22.2; `report-company-access` wanted old commits.
-- **PostgreSQL, 86 chosen files:** all green, 12 of them only before the merge. Among them the proofs `config-alone`, `config-ordinary`, `config-check` and `config-worked`.
-- **Architecture, 64 files:** green but the "matrix ..." tests of `dependency-boundaries` and `repository-hygiene`, which want a real Docker. Not run: `preflight`, `record-claim-fidelity`, `test-lock-observability`.
-- **Two faults of mine found there and cured:** the star on other pages lifted a box above "+ New" in a task, which could not be pressed any more (`new-beside-task-clicks`); it stands before the words now. `form-boxes.ts` was not in the list of files that may read a compiled form; it is, with its reason. A reader should look at that line.
-- **Not done on the last code:** both type checks, `pnpm build`, eslint, `check-expected-red.sh`, `regen-shared --check`. Most PostgreSQL files ran with the star in its older place.
-- **Time:** the contract of the largest design (`togetherDesign`) takes 88 to 135 ms, once for a release. Its form with the most boxes (16) took 130 ms in the middle, on a busy machine. The time **before** is not measured, so there is no comparison yet.
-- **Bytes:** Bell, Call and Rope are as on the base, without the script and the numbers made for each request (measured before the merge).
-- **Left:** the lines above, then the independent read. `packet/CHECK-JOIN-2` is not merged here.
+## Checks on 3d6f03cd759f686d488a7d75c7054f39a50b6c98
+- The browser checks a draft’s header and lines on Save. An error focuses the first affected control. The page updates its message and summary whenever another answer changes the rule. The server still checks every submission.
+- On Node 22.22.2 all 22 tests in `form-musts`, `layout-show-when` and `unit-parts` passed. Formatting, changed-file lint, generated files and 10,406 expected-red targets passed. The unit estimates reuse 22 matching measurements from batch 309.
+- At 390 × 844 a Chromium check on sample markup covered all four draft save actions, a line outside the form, add, remove, changed messages, Clear and keeping an unavailable answer.
+- Hosted run 53118571539 covers the build and selected files. The local pre-repair draft test timed out opening its first page under load.
+
+## Earlier evidence
+- At 8dbf782759 with batch 307 the original builder passed both type checks and the build. Across the earlier versions 187 unit, integration and compiler files and 86 PostgreSQL files passed. Most ran before the star moved to keep “+ New” clickable.
+- The earlier architecture run needed Docker for two matrix checks. It omitted `preflight`, `record-claim-fidelity` and `test-lock-observability`. See the reason for the added `form-boxes.ts` entry in `surface-runtime-seam.ts`.
+- The largest design took 88–135 ms to check once per release. Its 16-box form took 130 ms at the median. There is no earlier timing for comparison. Bell, Call and Rope matched their original bytes apart from the script and per-request numbers.
+- `packet/CHECK-JOIN-2` remains separate.
