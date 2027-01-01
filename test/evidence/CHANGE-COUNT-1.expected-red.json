@@ -108,7 +108,7 @@
     },
     {
       "name": "change-count-field",
-      "claim": "A field that belongs to another type cannot establish a proven zero.",
+      "claim": "Asking about another type while keeping the agreement’s field cannot establish a proven zero.",
       "file": "db/migrations/0553_change_under_way.sql",
       "original": "AND f->>'fieldId'=part",
       "replacement": "AND f->>'fieldId' IS NOT NULL",
@@ -119,7 +119,7 @@
         {
           "file": "test/postgres/contract-signatures.test.ts",
           "name": "a named contact signs and the receipt binds the exact version",
-          "expected": "the wrong field returned a signature count"
+          "expected": "the wrong type returned a signature count"
         }
       ]
     },
