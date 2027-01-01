@@ -47,7 +47,7 @@ const block = LogicBlockDefinitionSchema.parse({
 /** It sleeps a day, or four where the outing was long: its example is short. */
 const naps = () => {
   const { trigger, fixtures } = levyOver250();
-  const [{ event }] = fixtures;
+  const { event } = fixtures[0]!;
   const read = {
     recordId: event.recordId,
     [companyOf('outing_get')]: event.legalEntityId,
