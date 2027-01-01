@@ -263,6 +263,7 @@ export const reachabilityProducers = [
     'test/unit/code-ring.test.ts',
     'test/unit/config-machine.test.ts',
     'test/unit/setup-check.test.ts',
+    'test/unit/stage-and-button.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -343,6 +344,7 @@ export const reachabilityProducers = [
     'test/unit/act-behavior.test.ts',
     'test/unit/config-closed.test.ts',
     'test/unit/config-roads.test.ts',
+    'test/unit/copy-left.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

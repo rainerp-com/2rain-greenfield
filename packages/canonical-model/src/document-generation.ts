@@ -18,6 +18,10 @@ import { lineMoveProblem, type LineMoveDeclaration } from './line-move.js';
 import { createdLists } from './document-generation-schema.js';
 import { createdFilesProblem } from './created-files.js';
 import { answersProblem, listsProblem, sharesList } from './created-lists.js';
+import {
+  shortfallCountsProblem,
+  shortfallTotalProblem,
+} from './shortfall-total.js';
 import type {
   DocumentGenerationCreateLines,
   DocumentGenerationCreateMapping,
@@ -1277,26 +1281,53 @@ export function documentGenerationProblem(
         );
       const needed = fieldOf(short.neededFieldId);
       const have = fieldOf(short.haveFieldId);
-      const numeric = (f: Field | undefined): f is Field =>
-        f?.fieldType.kind === 'exactDecimalFieldType' ||
-        f?.fieldType.kind === 'quantityFieldType';
-      if (
-        !numeric(needed) ||
-        !numeric(have) ||
-        needed.fieldId === have.fieldId ||
-        needed.fieldType.kind !== have.fieldType.kind ||
-        readOnlyComputed(v6).has(have.fieldId)
-      )
-        return `Choose two different stored numbers of ${fromLines.label}, counted alike, for what a line needs and what it has.`;
-      // Both operands copy into the target field (the needed one through the
-      // line copies below), so the difference fits its decimals and unit.
       const into = v6.fields.find(
         (f) =>
           f.fieldId === short.toFieldId &&
           f.entity.targetId === toLines.entityId &&
           isActive(f),
       );
-      const haveProblem = into && copyProblem(have, into);
+      const numeric = (f: Field | undefined): f is Field =>
+        f?.fieldType.kind === 'exactDecimalFieldType' ||
+        f?.fieldType.kind === 'quantityFieldType';
+      // COPY-LEFT-1: what it has may be worked out from the records that link
+      // to it; then it is a number of the same kind as the one it goes into.
+      if (readOnlyComputed(v6).has(short.haveFieldId)) {
+        if (!numeric(needed) || amountCurrency(v6, needed))
+          return `Choose a stored quantity of ${fromLines.label} for what a line needs.`;
+        const unfit =
+          into &&
+          shortfallTotalProblem(
+            v6,
+            fromLines.entityId,
+            short.haveFieldId,
+            into,
+          );
+        if (unfit) return unfit;
+        const uncounted =
+          into &&
+          shortfallCountsProblem(
+            v6,
+            {
+              fieldId: short.haveFieldId,
+              toLineEntityId: toLines.entityId,
+              intoFieldId: short.toFieldId,
+              link: lines.backLinkRelationId,
+              again: create.repeat === 'eachPress',
+            },
+            into,
+          );
+        if (uncounted) return uncounted;
+      } else if (
+        !numeric(needed) ||
+        !numeric(have) ||
+        needed.fieldId === have.fieldId ||
+        needed.fieldType.kind !== have.fieldType.kind
+      )
+        return `Choose two different stored numbers of ${fromLines.label}, counted alike, for what a line needs and what it has.`;
+      // Both operands copy into the target field (the needed one through the
+      // line copies below), so the difference fits its decimals and unit.
+      const haveProblem = have && into && copyProblem(have, into);
       if (haveProblem) return haveProblem;
     }
     if (

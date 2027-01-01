@@ -323,6 +323,7 @@ import {
 } from './composed-application-runtime.js';
 import {
   assertStoredComputationsOnEmptyTables,
+  recordsUnderChangedRules,
   StoredComputationOnRowsRefusal,
 } from './derived-value-admission.js';
 import {
@@ -6043,6 +6044,28 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_FILL_INVALID',
         message: fillLeavesOut,
+      };
+    // COPY-LEFT-1: a value that is worked out when a record is saved cannot be
+    // put on records that are there; said now, not when somebody approves it.
+    const onRecords = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => recordsUnderChangedRules(client, live, candidate),
+    );
+    if (onRecords.length)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+        message: onRecordsSentence(
+          onRecords.map(
+            (id) =>
+              normalized.entities.find((one) => one.entityId === id)?.label ??
+              parseNormalizedApplicationPackageJson(
+                live.normalizedDefinitionBytes,
+              ).entities.find((one) => one.entityId === id)?.label ??
+              id,
+          ),
+        ),
       };
     const queryIssues = companyQueryIssues(
       normalized,
@@ -12594,6 +12617,10 @@ export function stockUnitsOut(
     ? stockUnitsOutRefusal(detail, then)
     : null;
 }
+
+/** COPY-LEFT-1: what a person reads who drafts such a change. */
+const onRecordsSentence = (types: readonly string[]): string =>
+  `${types.map((one) => `“${one}”`).join(' and ')} ${types.length === 1 ? 'has' : 'have'} records already. This change brings, changes or takes off a value that is worked out and written when a record is saved, and what is saved already would stay as it was worked out before. So nothing is drafted. Take a total or a formula that is worked out when it is looked at: it counts for the records that are there too. Or, for a field that people typed until now, choose that saved records keep what they have.`;
 
 /** ADR-0094 gaps b and c: the named refusal, from any of its three sites; and
  * UNIT-STOCK-2's, raised by the database inside the pointer write. */
