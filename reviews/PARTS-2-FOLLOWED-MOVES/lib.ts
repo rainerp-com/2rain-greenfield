@@ -94,7 +94,7 @@ export async function misfits(pool: pg.Pool, company: string, item: string) {
   const { rows } = await pool.query(
     `SELECT m."${c.number}" AS number,m."${c.recorded}" AS at FROM ${c.table} m JOIN LATERAL (SELECT r.state,r.changed_at FROM platform.part_rows r
         WHERE r.company_id=$1 AND r.thing_id=$2::uuid AND r.question='stock.followed' ORDER BY r.change_no DESC LIMIT 1) n ON true
-      WHERE m."${c.company}"=$1 AND m."${c.item}"::text=$2 AND m."${c.recorded}">n.changed_at AND (n.state='begun')<>(m."${c.number}" IS NOT NULL)`,
+      WHERE m."${c.company}"=$1 AND m."${c.item}"::text=$2::text AND m."${c.recorded}">n.changed_at AND (n.state='begun')<>(m."${c.number}" IS NOT NULL)`,
     [company, item],
   );
   return rows;

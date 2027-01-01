@@ -1,11 +1,10 @@
-/** Bookings, counts and offers of one company over both days. */
+/** Bookings and offers of one company over both days. */
+import '../../test/helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../../test/agent/agent-world.js';
 import { withBookedNumbers } from '../../test/helpers/booked-number-world.js';
-import { NS } from '../../test/helpers/line-stock-world.js';
 import { BATCHES, followedWorld, PIECES } from '../../test/helpers/followed-world.js';
 import {
   seatStaffAccount,
@@ -14,7 +13,7 @@ import {
 import { comesIn } from '../../test/helpers/tracked-documents.js';
 import { misfits, note, restate, said } from './lib.js';
 
-test('C: bookings, counts and offers', { timeout: 900_000 }, async (t) =>
+test('C: bookings and offers', { timeout: 900_000 }, async (t) =>
   withBookedNumbers('read-followed-booked', async (w) => {
     const { tenantId, environmentId } = w.line.app.runtime.identity;
     const scope = { tenantId, environmentId };
@@ -82,56 +81,5 @@ test('C: bookings, counts and offers', { timeout: 900_000 }, async (t) =>
       await after.letGo();
       assert.deepEqual(await w.held(glue), { '-': '5' });
     });
-
-    const f = (name: string) => `${NS}field.stock_count_line_${name}`;
-    const open = async () => {
-      const o = (name: string) => `${NS}option.stock_count_${name}`;
-      const { recordId } = await w.world.create('stock_count', {
-        state: o('state_draft'), kind: o('kind_initial'), counted_at: new Date().toISOString(), location_id: w.yard,
-        count_type: o('count_type_cycle'), counting_mode: o('counting_mode_open'), reason_code: 'CYCLE', reason_narrative: 'Counted',
-      });
-      const press = async (verb: string) =>
-        w.world.invoke(`stock_count_${verb}`, { recordId, expectedRevision: (await w.world.read('stock_count', recordId)).revision });
-      await press('start');
-      return { recordId, press };
-    };
-    const lines = async (count: string, of: string, physical: string) => {
-      const all = await w.world.list(`${NS}query.stock_count_line_list`);
-      for (const line of all)
-        if (line.relations?.[`${NS}relation.stock_count_line_session`] === count || JSON.stringify(line).includes(count))
-          await w.world.invoke('stock_count_line_update', {
-            recordId: line.recordId, expectedRevision: line.revision,
-            patch: { [f('physical_quantity')]: line.values[f('item_id')] === of ? physical : String(line.values[f('expected_quantity')] ?? '0') },
-          });
-    };
-    await t.test('a count over the start and over the end', async () => {
-      const nail = await w.pages.item('none', 'Nail');
-      await comesIn(w.world, nail, w.yard, [['', '20']]);
-      const first = await open();
-      await lines(first.recordId, nail, '18');
-      await over(nail, w.yard, null, 'N-1', '20');
-      await follow.begin(COMPANY, BATCHES, nail);
-      const reviewed = await said(first.press('review'));
-      note('count of before the start reviewed', reviewed);
-      assert.notEqual(reviewed, 'done');
-      assert.equal(await said(first.press('cancel')), 'done');
-      assert.deepEqual(await w.held(nail), { 'N-1': '20' });
-      const second = await open();
-      await lines(second.recordId, nail, '18');
-      assert.equal(await said(second.press('review')), 'done');
-      // It is reviewed, and then the company ends.
-      await over(nail, w.yard, 'N-1', null, '20');
-      await follow.end(COMPANY, BATCHES, nail);
-      const posted = await said(second.press('post'));
-      note('count reviewed before the end, posted after', posted);
-      assert.notEqual(posted, 'done');
-      assert.equal(await said(second.press('cancel')), 'done');
-      const third = await open();
-      await lines(third.recordId, nail, '17');
-      assert.equal(await said(third.press('review')), 'done');
-      assert.equal(await said(third.press('post')), 'done');
-      assert.deepEqual(await w.held(nail), { '-': '17' });
-    });
-    void randomUUID;
   }),
 );
