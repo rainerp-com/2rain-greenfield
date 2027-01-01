@@ -170,7 +170,8 @@ test(
           }>(
             `SELECT record_id, revision
                FROM north_star_module.${escapeIdentifier(units.physicalTableName)}
-              WHERE ${escapeIdentifier(code)} = $1`,
+              WHERE ${escapeIdentifier(code)} = $1
+                AND environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL)`,
             [ORDER_UNIT],
           );
           assert.equal(archived.rowCount, 1);

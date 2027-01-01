@@ -222,7 +222,7 @@ test(
             `SELECT l.content_hash AS hash FROM platform.tenant_release_artifact_links l
               WHERE l.${release} AND l.artifact_kind = 'projectionChunk'
                 AND l.content_hash NOT IN (SELECT content_hash FROM platform.tenant_release_artifact_links o
-                  WHERE o.release_id <> l.release_id) ORDER BY 1 LIMIT 1`,
+                  WHERE o.environment_id = l.environment_id AND o.release_id <> l.release_id) ORDER BY 1 LIMIT 1`,
           );
           await altered(
             pool,

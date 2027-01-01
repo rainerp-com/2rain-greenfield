@@ -647,8 +647,9 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
                      'execution_principal_kind', 'AGENT', 'execution_principal_id', gen_random_uuid(),
                      'initiating_human_id', $1::uuid))).*
                    FROM platform.trust_action_invocations i
-                  WHERE execution_principal_kind = 'HUMAN' AND outcome = 'SUCCEEDED' LIMIT 1`,
-                [rae],
+                  WHERE (i.tenant_id, i.environment_id) = ($2, $3)
+                    AND execution_principal_kind = 'HUMAN' AND outcome = 'SUCCEEDED' LIMIT 1`,
+                [rae, scope.tenantId, scope.environmentId],
               ),
             ),
             /ai_employee\.attribution/u,
@@ -661,8 +662,9 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
                  SELECT (jsonb_populate_record(NULL::platform.trust_business_change_documents,
                    to_jsonb(d) || jsonb_build_object('change_document_id', gen_random_uuid(),
                      'execution_principal_kind', 'HUMAN', 'execution_principal_id', $1::uuid))).*
-                   FROM platform.trust_business_change_documents d LIMIT 1`,
-                [rae],
+                   FROM platform.trust_business_change_documents d
+                  WHERE (d.tenant_id, d.environment_id) = ($2, $3) LIMIT 1`,
+                [rae, scope.tenantId, scope.environmentId],
               ),
             ),
             /ai_employee\.attribution/u,
@@ -764,8 +766,9 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
                    to_jsonb(i) || jsonb_build_object('invocation_id', $1::uuid))).*
                    FROM platform.trust_action_invocations i
                   WHERE i.invocation_id = (SELECT d.invocation_id FROM platform.trust_business_change_documents d
-                    WHERE d.execution_principal_kind = 'HUMAN' LIMIT 1)`,
-                [invocation],
+                    WHERE (d.tenant_id, d.environment_id) = ($2, $3)
+                      AND d.execution_principal_kind = 'HUMAN' LIMIT 1)`,
+                [invocation, scope.tenantId, scope.environmentId],
               );
               await client.query(
                 `INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
@@ -774,8 +777,9 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
                      'invocation_id', $2::uuid,
                      'execution_principal_kind', 'HUMAN', 'execution_principal_id', $1::uuid))).*
                    FROM platform.trust_business_change_documents d
-                  WHERE d.execution_principal_kind = 'HUMAN' LIMIT 1`,
-                [executor, invocation],
+                  WHERE (d.tenant_id, d.environment_id) = ($3, $4)
+                    AND d.execution_principal_kind = 'HUMAN' LIMIT 1`,
+                [executor, invocation, scope.tenantId, scope.environmentId],
               );
             });
           await changeDocument(buyer);
