@@ -25,4 +25,6 @@ After the set is agreed, the list is recomputed. Only the same list can obtain t
 
 - The ready-set unit covers the starter, a renamed set, mandatory order and separate answers.
 - The PostgreSQL proof covers the local form, rehearsal, repeated yes, changed list, paid invoice, tax and repeated debt.
-- The two ADOPT-3 controls move balances first or accept the same debt twice. Results and independent read are pending.
+- A stopped set must still have the same papers when the first day is put there. If there were none in the review, the first day is rolled back when a new paper is found. One more example takes 51 papers through two batches.
+- The controls move balances first, accept the same debt twice, accept changed amounts or miss an arrival after an empty review. ADOPT-2's control of the ordinary button now includes that button's own refusal sentence in its target.
+- The eight ready-set units and focused lint passed locally on 76748f9189. The first hosted control run stopped on that older ambiguous target. Fresh results and independent read are pending.

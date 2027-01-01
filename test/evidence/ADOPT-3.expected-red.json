@@ -18,6 +18,36 @@
       ]
     },
     {
+      "name": "adopt-list-after-sleeping-yes",
+      "claim": "A changed list cannot get approval from a set held up before the first day.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "seen.digest !== step.digest ||",
+      "replacement": "false ||",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "a later paper cannot use a yes held up before the first day",
+          "expected": "another paper was agreed under a sleeping set yes"
+        }
+      ]
+    },
+    {
+      "name": "adopt-empty-list-changed",
+      "claim": "An empty review must still be empty when the day is put there.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "await stillClear('started');",
+      "replacement": "void stillClear;",
+      "test": { "files": ["test/postgres/adopt-set.proof.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-set.proof.ts",
+          "name": "a later paper cannot use a yes held up before the first day",
+          "expected": "an empty review started books over a new paper"
+        }
+      ]
+    },
+    {
       "name": "adopt-same-debt-in-the-set",
       "claim": "The yes must stop when a debt on a paper is included in balances too.",
       "file": "packages/postgres-provider/src/older-papers-step.ts",

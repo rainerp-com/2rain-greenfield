@@ -173,6 +173,10 @@ export function readySetProblem(set: ReadySet, design: unknown): string | null {
         .slice(0, set.steps.indexOf(step))
         .find((one) => review.before.some((kind) => kind === one.act));
       if (prior) return `“${step.label}” has to come before “${prior.label}”.`;
+      const start = set.steps
+        .slice(set.steps.indexOf(step) + 1)
+        .find((one) => one.act === review.startsWith);
+      if (start) return `“${start.label}” has to come before “${step.label}”.`;
     }
     const problem = actOnList(step.act)
       ? listStepProblem(step, questions)

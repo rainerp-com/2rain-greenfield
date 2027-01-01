@@ -5,7 +5,11 @@ import test from 'node:test';
 import { START_WITH_OLDER_PAPERS } from '../../packages/domain/src/starters/start-the-books.js';
 import { withOlderPapersAct } from '../helpers/older-papers-act.js';
 import { INVOICE, PAYMENT, START } from '../helpers/older-papers-world.js';
-import { readySetPages, type SetPage } from '../helpers/ready-set-world.js';
+import {
+  readySetPages,
+  readySetWorld,
+  type SetPage,
+} from '../helpers/ready-set-world.js';
 
 const own = {
   ...START_WITH_OLDER_PAPERS,
@@ -54,7 +58,7 @@ test(
         const finish = async (at: string, seen: SetPage) => {
           const set = setFor(at);
           let page = await set.yes(seen);
-          for (let i = 0; i < 8 && page.html.includes('value="goOn"'); i++)
+          for (let i = 0; i < 8 && /data-step-go-on/u.test(page.html); i++)
             page = await set.press(page.form('goOn'));
           assert.match(
             page.text,
@@ -106,6 +110,57 @@ test(
             assert.equal(await w.entriesOf(at), 0);
             await finish(at, await review(at));
             await w.stands(at, 7800, 'the new yes is held to both papers');
+          },
+        );
+        await t.test(
+          'a later paper cannot use a yes held up before the first day',
+          async () => {
+            const yard = await readySetWorld(w);
+            for (const some of [true, false]) {
+              const at = await w.company(some ? 'MOOR' : 'COVE');
+              const set = setFor(at);
+              if (some) await w.paper(at, INVOICE, party, '16');
+              const seen = await review(at);
+              assert.equal(seen.status, 200, seen.text.slice(0, 1400));
+              const restore = await yard.cutAt('first day');
+              try {
+                assert.match((await set.yes(seen)).text, /not known yet/u);
+              } finally {
+                await restore();
+              }
+              await w.paper(at, INVOICE, party, '7');
+              const again = await set.press((await set.open()).form('goOn'));
+              assert.equal(
+                await yeses(at),
+                0,
+                'another paper was agreed under a sleeping set yes',
+              );
+              assert.equal(await w.entriesOf(at), 0);
+              if (!some)
+                assert.equal(
+                  await yard.firstDay(at),
+                  null,
+                  'an empty review started books over a new paper',
+                );
+              assert.match(
+                again.text,
+                /Review the set again/u,
+                again.text.slice(0, 1500),
+              );
+            }
+          },
+        );
+        await t.test(
+          'only the final batch completes the set step',
+          async () => {
+            const at = await w.company('FLEET');
+            const id = await w.paper(at, INVOICE, party, '2');
+            await w.copies([[INVOICE, id]], 50);
+            const seen = await review(at);
+            assert.equal(seen.status, 200, seen.text.slice(0, 1500));
+            await finish(at, seen);
+            assert.equal(await yeses(at), 1);
+            await w.stands(at, 10200, 'the set finished before the last batch');
           },
         );
         await t.test(

@@ -464,6 +464,9 @@ export interface StepInSet {
    * releases the steps that use what it brought in. */
   readonly reviewedList?: {
     readonly asksFor: string;
+    /** A first step that makes the list readable. Even an empty list
+     * must still be empty when this step is committed. */
+    readonly startsWith: StepEngineKind;
     readonly before: readonly StepKind[];
   };
   readonly says?: Readonly<Record<string, string>>;
@@ -7752,6 +7755,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     inSet: {
       reviewedList: {
         asksFor: 'northstar.ledger:capability.ledger_books_start',
+        startsWith: 'setBooksStart',
         before: ['carryIn', 'openBooks', 'oldBooks'],
       },
       takenBack: {

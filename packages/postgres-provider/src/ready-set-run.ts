@@ -2004,12 +2004,21 @@ export function createReadySetGateway(options: {
           const enter = () =>
             go(view, at, found.needs, 'step', { key: step.key });
           let left: readonly string[] = [];
-          // Even where nothing was waiting at the yes, a record could
-          // have arrived before the step that depends on the list.
-          if (run.state === 'agreed') {
+          const stillClear = async (when: 'started' | 'before') => {
+            if (run.state !== 'agreed') return;
             for (const one of found.set.steps) {
               const list = buttonEntry(one.act)?.inSet?.reviewedList;
-              if (!list?.before.some((kind) => kind === step.act)) continue;
+              if (!list) continue;
+              if (when === 'started') {
+                if (
+                  list.startsWith !== step.act ||
+                  run.plan.some(
+                    (planned) => 'act' in planned && planned.act === one.act,
+                  )
+                )
+                  continue;
+              } else if (!list.before.some((kind) => kind === step.act))
+                continue;
               const pending = await reviewList(view, at.company, {
                 key: step.key,
                 act: one.act as SetActKind,
@@ -2021,7 +2030,8 @@ export function createReadySetGateway(options: {
                   `“${one.label}” changed. Review the set again.`,
                 );
             }
-          }
+          };
+          await stillClear('before');
           if (step.list) {
             const came = await listDone(
               view,
@@ -2082,6 +2092,9 @@ export function createReadySetGateway(options: {
               async () => {
                 await enter();
                 await act(view, at.company, step, step.request, step);
+                // A list with nothing waiting leaves no receipt. If a record
+                // arrived since review, roll back the step that revealed it.
+                await stillClear('started');
               },
             );
           // What was the last to go ends the run, and then nothing of it is

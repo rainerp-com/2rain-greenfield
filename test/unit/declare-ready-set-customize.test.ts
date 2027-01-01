@@ -285,6 +285,8 @@ test('a set reads its older papers before balances and asks the person both ques
     );
   }
   const [tax, same] = older.answers;
+  const day = rest.find((one) => one.act === 'setBooksStart')!;
+  assert.match(before([older, day]) ?? '', /has to come before/u);
   for (const step of [
     { ...older, when: 'olderTax' },
     { ...older, answers: [{ ask: 'tax', says: 'no' }, same!] },

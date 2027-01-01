@@ -611,6 +611,11 @@ export function olderPapersEngine(options: {
             nothingWords(plan.nothing) ||
             'No older paper is waiting to come into the books.',
         };
+      if (!Object.keys(answers).length)
+        return refused(
+          'changed',
+          'Another older paper is waiting. Review the set again.',
+        );
       const stays = plan.papers.find((one) => one.stays !== null);
       if (stays)
         return refused('refused', `${stays.number} ${stays.stays!}`.trim());
