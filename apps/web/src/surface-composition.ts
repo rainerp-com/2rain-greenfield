@@ -11054,7 +11054,10 @@ async function madePage(
     for (const { operationId, key, result, readBack } of presses) {
       const made =
         readBack.entityId !== record.entityId
-          ? [readBack]
+          ? // One that was there before was only moved on.
+            readBack.revision === 1
+            ? [readBack]
+            : []
           : ((await gateways.madeByPress?.(view, operationId, key, result)) ??
             []);
       for (const one of made) found.set(one.recordId, one);

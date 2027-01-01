@@ -52,6 +52,23 @@
           "expected": "an older reader would offer another button"
         }
       ]
+    },
+    {
+      "name": "next-step-choice-ignored",
+      "claim": "The button a company named for a stage is marked, and never one that the page guesses.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "  const chosen = chosenNextButtons(context.surface, data.record);\n  if (chosen) {",
+      "replacement": "  const chosen = chosenNextButtons(context.surface, data.record);\n  if (chosen && chosen.length > 99) {",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "progressive record commands share the permitted next move, bounded header and More menu",
+          "expected": "block"
+        }
+      ]
     }
   ]
 }

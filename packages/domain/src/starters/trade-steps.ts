@@ -511,7 +511,7 @@ export function tradeSteps({
       id: 'what-comes-next',
       kind: 'parts',
       name: 'What comes next on each page',
-      about: `The page of a record marks its next step. On ${sell.name} goods are taken and then billed. “${PAY}” stands over the ticked rows of ${bill.name}, and on the page of one it begins with that one. “${TAKE}” on one of ${sell.invoices} drafts the customer’s payment of what is still open; you change the amount where less came, issue it and use it on the invoice. Nothing is marked where only closing or making void is left. After a button that makes one record you stand on that record. It gives nobody a right, and every press is read and confirmed as before.`,
+      about: `The page of a record marks its next step. On ${sell.name} goods are taken and then billed. “${PAY}” stands over the ticked rows of ${bill.name}, and on the page of one it begins with that one. “${TAKE}” on one of ${sell.invoices} drafts the customer’s payment of what is still open; you change the amount where less came, issue it and use it on the invoice. Pressed twice it leaves two drafts. Nothing is marked where only closing or making void is left. After a button that makes one record you stand on that record. It gives nobody a right, and every press is read and confirmed as before.`,
       needs: [buy.step, sell.step, bill.step, pay.step, take.step],
       parts: [
         {

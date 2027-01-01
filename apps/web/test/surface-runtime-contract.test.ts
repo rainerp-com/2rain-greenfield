@@ -2944,6 +2944,29 @@ test('progressive record commands share the permitted next move, bounded header 
       (await render('Available', [...others, 'Retire', 'Block'])).title,
       /data-next-operation="northstar\.fixture:operation\.rent_out"/u,
     );
+    // What the company named goes before every guess, in its order, and where it
+    // named nothing, nothing is marked.
+    const named = (...next: string[]) =>
+      ({
+        ...surface,
+        presentation: {
+          revision: {
+            status: 'active',
+            toneRules: [],
+            sizing: [],
+            nextSteps: [
+              { stateId: 'Available', buttons: next.map(operationId) },
+            ],
+          },
+        },
+      }) as never as typeof surface;
+    const marked = async (next: string[], not: string[] = []) =>
+      /data-next-operation="northstar\.fixture:operation\.([a-z_]+)"/u.exec(
+        (await render('Available', not, named(...next))).title,
+      )?.[1];
+    assert.equal(await marked(['Block', 'Service']), 'block');
+    assert.equal(await marked(['Block', 'Service'], ['Block']), 'service');
+    assert.equal(await marked([]), undefined);
     const declared = detail('Service');
     assert.match(
       (await render('Available', [], declared)).title,

@@ -2298,6 +2298,7 @@ async function openedRecords(
           return typeof value === 'string' && value.trim() ? value : undefined;
         };
         named.set(recordId, {
+          revision: row?.revision ?? null,
           href:
             row && page
               ? surfaceHref(page, recordId, false, {
@@ -2312,7 +2313,8 @@ async function openedRecords(
       }),
     );
   return records.map(
-    ({ recordId }) => named.get(recordId) ?? { href: null, title: null },
+    ({ recordId }) =>
+      named.get(recordId) ?? { href: null, title: null, revision: null },
   );
 }
 
@@ -15091,6 +15093,7 @@ async function madePageOf(
     binding,
     new URL(requestUrl, 'http://surface-runtime.local'),
   )[0] ?? null,
+  onlyNew = false,
 ): Promise<MadePage | null> {
   const [page] = await openedRecords(
     view,
@@ -15100,7 +15103,7 @@ async function madePageOf(
     company,
     [made],
   );
-  return page?.href && page.title !== null
+  return page?.href && page.title !== null && (!onlyNew || page.revision === 1)
     ? {
         href: page.href,
         // What it was made from is often called the same.
@@ -15233,9 +15236,11 @@ async function submitStepButton(
       statusCode: 200,
     });
   }
-  // NEXT-STEP-1: one record was made and nothing else has to be read here.
+  // NEXT-STEP-1: one record was made and nothing else has to be read here: one
+  // sentence says what was made, and a second one is stayed for.
   if (
     answer.kind === 'done' &&
+    answer.says.length < 2 &&
     answer.made?.length === 1 &&
     !answer.once &&
     !answer.away &&
@@ -15257,6 +15262,8 @@ async function submitStepButton(
         url.href,
         made,
         made.company ?? company,
+        // An engine names what it changed as well.
+        true,
       ));
     if (page) return { html: '', statusCode: 303, location: page.href };
   }

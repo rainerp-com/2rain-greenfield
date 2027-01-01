@@ -14,6 +14,7 @@ import {
   type ImmutableJsonValue,
 } from '../../runtime/src/request-runtime-view.js';
 import type { MadeByPressGateway } from '../../runtime/src/made-by-press.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { withTrustedRequestRead } from './request-context.js';
 
 /** The IDs a press named itself: one for each record it made. */
@@ -56,13 +57,26 @@ export const madeByPressRead =
                     WHEN mutation_result->>'drafted'='0' THEN NULL
                     ELSE mutation_result->>'documentId' END AS made
              FROM platform.semantic_operation_receipts
-            WHERE (tenant_id,environment_id,principal_id,idempotency_key)=($1,$2,$3,$4)`,
+            WHERE (tenant_id,environment_id,principal_id,idempotency_key)=($1,$2,$3,$4)
+              AND action_id=ANY($6::text[])`,
           [
             view.tenantId,
             view.environmentId,
             view.principalId,
             requestKey,
             target.kind === 'create',
+            // The button itself, or the ordinary create that it goes through.
+            [
+              operationId,
+              ...parsePinnedOperationCatalog(
+                view.projections.operation.payload,
+              ).flatMap((one) =>
+                one.effect.kind === 'createRecordEffect' &&
+                one.effect.entity.targetId === entityId
+                  ? [one.operationId]
+                  : [],
+              ),
+            ],
           ],
         );
         return rows.flatMap(({ made }) =>

@@ -1459,7 +1459,11 @@ const NextStepMember = PresentationRevisionPatchSchema.refine(
     look.density === null &&
     look.labels === undefined &&
     look.menus === undefined &&
-    look.states === undefined,
+    look.states === undefined &&
+    look.nextSteps !== undefined &&
+    (look.buttons ?? []).every(
+      (one) => !one.purpose && !one.icon && !one.place && !one.onForm,
+    ),
   'In a set a page says only what comes next, and only one without a look of its own.',
 );
 const ChangeSetMemberSchema = z.discriminatedUnion('kind', [
