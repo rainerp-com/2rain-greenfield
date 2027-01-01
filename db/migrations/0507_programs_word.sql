@@ -226,7 +226,7 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT CASE r
     WHEN 'kept-failing' THEN 'A step was tried ten times and did not get through, for a reason that is not the workflow’s own.'
     WHEN 'WAITS_FOR_DAY_NO_CALENDAR' THEN 'It waited for a day while this company had no calendar, so nobody could say which day it was there. Whoever runs this system sets the company’s time zone and the start of its day.'
     WHEN 'host-watchdog-expired' THEN 'Its program did not answer in time.'
-    WHEN 'current-policy-refused' THEN 'The workflow, or who approved it, no longer has a right it needs.'
+    WHEN 'current-policy-refused' THEN 'The role of the workflow does not let it do this, or it has none, or who approved it may not. The list of clocks says which.'
     WHEN 'clock-person-no-right' THEN 'Whose clock or start began it does not have a right it needs, may not read the mailbox or open the file it began at, or is no longer in this company.'
     WHEN 'company-query-gave-no-rows' THEN 'A query of your own that it reads gave no rows. Open it under “Your calculations and queries” to see why.'
     WHEN 'no-reader-of-papers' THEN 'Papers are not read here yet: nobody has set up a reader of files.'
