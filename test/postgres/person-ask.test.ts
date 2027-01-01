@@ -1322,6 +1322,9 @@ test(
                   as(actor, (view) =>
                     workflowSourceRows(
                       {
+                        // A company's programs may run on this server.
+                        here: () =>
+                          Promise.resolve({ open: true, signs: false }),
                         open: () => Promise.resolve(open),
                         title: () => Promise.resolve('A wobble'),
                       } as never,
