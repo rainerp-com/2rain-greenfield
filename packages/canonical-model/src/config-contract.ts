@@ -501,6 +501,8 @@ export interface Stages {
   readonly states: readonly {
     readonly stateId: string;
     readonly label: string;
+    /** A generated record here frees the press that made it (raised_over). */
+    readonly calledOff?: true;
     /** The owner said that the work ends here, well or not. */
     readonly end?: true;
     /** Of a row beside: what a condition of a button finds there, by the name it

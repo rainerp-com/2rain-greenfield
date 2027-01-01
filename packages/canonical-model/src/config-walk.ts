@@ -676,8 +676,11 @@ export class World {
         this.short ||= on === undefined;
         if (on?.entityId !== act.entityId) continue;
         if (of) of.staged = true;
-        if (once || slot.vals.has(markOf(act)))
-          for (const one of [on, slot]) this.#marked(one, act);
+        if (once || slot.vals.has(markOf(act))) {
+          // Undo asks who made this one. A line button may still make the next one.
+          this.#marked(slot, act);
+          if (made.once && !each) this.#marked(on, act);
+        }
         this.#buttons.set(slot, [...known, { act, made, on, of }]);
         this.#reads(on, act);
         if (act.from || this.#movedOn(act)) on.staged = true;
@@ -1416,8 +1419,7 @@ export class World {
         if (val) next[val.at] = OPEN;
         if (val && must) this.#musts.add(val.at);
       }
-      if (act.to !== undefined) next[slot.at] = slot.stages.indexOf(act.to) + 1;
-      if (act.cancels && act.to !== undefined) this.#letsGo(slot);
+      if (act.to !== undefined) this.#changeStage(slot, act.to);
       this.#moves(slot, act);
     } else if (act.unasked) {
       this.#clear(slot);
@@ -1455,12 +1457,14 @@ export class World {
           act,
           act.needs.find(({ want }) => want.kind === 'limit'),
         );
-      next[mark.at] = EMPTY + 1;
     }
     let made = false;
+    let perLine = false;
     for (const [at, all] of this.#buttons)
       for (const one of all.filter((one) => one.act === act))
-        if (one.on === slot && this.#forOne(one) && this.#room(at, one)) {
+        if (one.on === slot && this.#forOne(one)) {
+          perLine ||= one.made.each !== undefined;
+          if (!this.#room(at, one)) continue;
           if (next[at.at]) {
             this.#again = at.n;
             this.#clear(at);
@@ -1483,7 +1487,11 @@ export class World {
               this.#ruled(at, bare));
           if (no) return { ...no, act };
         }
-    if (mark && !made) {
+    // Replacing a cancelled record cleared its old claim. Only a button limited
+    // to one per source can now occupy that source. No room for another line
+    // is a limit of this walk, not evidence that the source is exhausted.
+    if (mark) next[mark.at] = EMPTY + 1;
+    if ((mark || perLine) && !made) {
       this.hangs = true;
       this.#why ??= `The one that “${act.label}” makes is not followed here.`;
     }
@@ -1496,7 +1504,10 @@ export class World {
     return (
       !this.#now[slot.at] ||
       (slot.n !== 0 &&
-        (mark ? this.#now[mark.at] === EMPTY : this.#movedOn(act)) &&
+        (mark
+          ? this.#now[mark.at] === EMPTY ||
+            this.ground.calledOff(slot.entityId, this.#stage(slot))
+          : this.#movedOn(act)) &&
         // What asks for one that stands so is not asking for one that does not.
         this.#askedHere(made.back).every(
           (want) =>
@@ -1630,21 +1641,24 @@ export class World {
       ? ` Archive does not help once ${[...new Set(all)].join(' or ')}.`
       : '';
   }
-  /** The button that made it can be pressed again: it is put away, or called off
-   * (`docgen-capability-executor.ts`, “cancelled for good”). */
-  #letsGo(slot: Slot) {
+  /** Entering a cancelled stage frees a press. Leaving it occupies the source
+   * again. Neither change erases who made the record. */
+  #changeStage(slot: Slot, stage: string) {
+    this.#now[slot.at] = slot.stages.indexOf(stage) + 1;
+    this.#holdSource(slot, !this.ground.calledOff(slot.entityId, stage));
+  }
+  #holdSource(slot: Slot, held: boolean) {
     for (const { at, pressed } of slot.vals.values())
       if (pressed && pressed.entityId !== slot.entityId && this.#now[at]! > 1) {
         for (const { back } of pressed.alsoMakes!) {
           const on = back === undefined ? 'none' : this.#to(slot, back);
           const theirs = isSlot(on) && on.vals.get(markOf(pressed));
-          if (theirs) this.#now[theirs.at] = EMPTY;
+          if (theirs) this.#now[theirs.at] = held ? EMPTY + 1 : EMPTY;
         }
-        this.#now[at] = EMPTY;
       }
   }
   #clear(slot: Slot) {
-    this.#letsGo(slot);
+    this.#holdSource(slot, false);
     this.#now[slot.at] = 0;
     for (const { at } of [...slot.links.values(), ...slot.vals.values()])
       this.#now[at] = 0;
@@ -1814,8 +1828,7 @@ export class World {
     const twice = moves ? undefined : this.#presses(to, other);
     if (twice) return no('.', twice);
     if (moves) {
-      if (other.to !== undefined)
-        this.#now[to.at] = to.stages.indexOf(other.to) + 1;
+      if (other.to !== undefined) this.#changeStage(to, other.to);
       this.#moves(to, other);
       moved.add(to);
     }

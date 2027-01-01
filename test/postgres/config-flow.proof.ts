@@ -388,6 +388,21 @@ const backAndAway = async (desk: Desk) => {
   };
   const nothing = `${SAID}|still stands|stands where it began`;
   await press('before the press', (await lease(false)).id, nothing);
+  // Writing for part one does not exhaust the whole lease.
+  const later = await make('lamp_lease');
+  const before = new Set(await papers.all('lamp_paper'));
+  for (const n of ['1', '2']) {
+    await make(
+      'lamp_lease_lines',
+      { line_number: n, part: `Part ${n}` },
+      { parent: later },
+    );
+    await step('lamp_lease', 'lamp_lease_lamp_paper_generate', later);
+    assert.equal(
+      (await papers.all('lamp_paper')).filter((one) => !before.has(one)).length,
+      Number(n),
+    );
+  }
   const one = await lease();
   assert.equal(one.made.length, 2);
   await press('no reason', one.id, `${SAID}|Say why|asks why`, {

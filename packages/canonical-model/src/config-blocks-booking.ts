@@ -1434,7 +1434,10 @@ function keptTaken(design: unknown): readonly OnAct[] {
             here.has(target(one.move.fromState)) &&
             ending.has(target(one.move.toState)) &&
             one.over.some(
-              (step) => step.relationId === relationId && gives(step),
+              (step) =>
+                step.relationId === relationId &&
+                step.does === 'lets' &&
+                !step.byRule,
             ),
         );
         if (!back) continue;

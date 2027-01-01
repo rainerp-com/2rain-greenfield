@@ -547,6 +547,26 @@ test('what a step of a record took is given back before the record ends, where a
   const said = (name: Parameters<typeof readerDesign>[0]) =>
     told(readerDesign(name), OFF).map(([answer]) => answer);
   assert.deepEqual(said('took'), ['notKnown']);
+  // A step proposed by a company's rule might never run. It is no guaranteed
+  // Return on the alternative route to an end.
+  const proposed = structuredClone(readerDesign('took')) as Row;
+  const move = (proposed.stateMachines as Row[])
+    .flatMap((machine) => machine.transitions as Row[])
+    .find(
+      (one) => one.label === 'Return' && JSON.stringify(one).includes('tour'),
+    )!;
+  assert.ok(move);
+  const [fetch] = move.linkedSteps as Row[];
+  assert.equal(fetch!.operationId, operation('sledge_action_fetch'));
+  move.linkedSteps = [
+    { ...fetch, rule: { logicBlockId: 'choice', port: 'when' } },
+  ];
+  assert.deepEqual(
+    together(proposed)
+      .acts.get(OFF)!
+      .needs.filter(({ refusal }) => refusal === 'MODULE_RECORD_STILL_HAS'),
+    [],
+  );
   // A lock-out is worse than a miss: with no way back it ends with the sledge out.
   assert.deepEqual(asks('tookForGood'), []);
   for (const twin of ['tookForGood', 'tookAndHome'] as const)

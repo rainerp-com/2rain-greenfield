@@ -1,10 +1,18 @@
 # CHECK-JOIN-2: booking, workflows and lines that take stock come into the check
 
-Status: STOP (the owner's order of 1 January 2027; part 2 is written and its gates are green but for one proof; part 2 is not read)
+Status: BUILT. Part 2 is closed to users. Its second read and PostgreSQL proofs are in progress.
 CI tier: pull request
 **For the owner.** A check tells before anybody works with a company's set-up what in it will not fit. Three groups of things it could only call "not known" are in it now: what is booked and clocked, buttons that make papers and workflows, and orders whose lines take goods from stock.
 
 Branch `packet/CHECK-JOIN-2`, from `packet/CHECK-JOIN-1` at 154b806074. Grants, migration, table, page: none.
+
+## Part 2 repairs
+A button that writes one record per line can take a new line later. A cancelled
+record keeps its origin for undo. Its current stage decides whether the first
+press still counts. Returning to the start counts again. A booking step that a
+rule might propose cannot guarantee a return. The three focused cases passed.
+The two slow proofs now run all their cases in smaller groups. The results
+below describe the earlier version. A changed role still needs a separate proof.
 **RULE ZERO. Which blocks make this?** None is made. The check reads what blocks declare, and names no trade, record type or field.
 
 ## Part 1, the join (JOINED: the code of b2299f53fa)

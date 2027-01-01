@@ -52,6 +52,7 @@ import {
   own,
   relation,
   role,
+  stages,
   type,
   whole,
 } from '../helpers/config-made-up.js';
@@ -333,6 +334,63 @@ test('a workflow that a value starts, and that makes such a record itself, may s
     toldOf([again]).words,
     /whether what “c” makes starts it again/u,
   );
+});
+
+test('a generated record occupies its place according to its current stage', () => {
+  const owner = 'lamp_plan';
+  const moves = stages(
+    owner,
+    ['New', 'Planned', 'Plan'],
+    ['Planned', 'New', 'Restart'],
+    ['Planned', 'Stopped', 'Cancel'],
+    ['Stopped', 'Planned', 'Bring back'],
+    ['Planned', 'Over', 'Finish'],
+    ['New', 'Over', 'Abandon'],
+    ['New', 'Refused', 'Refuse'],
+    ['Planned', 'Withdrawn', 'Withdraw'],
+  );
+  const design = designOf([
+    type('Lamp plan'),
+    {
+      ...moves,
+      transitions: moves.transitions.map((move) => ({
+        ...move,
+        ...(['Restart', 'Cancel', 'Abandon', 'Withdraw'].includes(move.label)
+          ? { cancels: true }
+          : {}),
+      })),
+    },
+  ]);
+  const stage = (input: Row, label: string) => {
+    const states = together(input).stages.get(entity(owner))!.states;
+    return states.find((one) => one.label === label)!;
+  };
+  // A return to New and a stage with both kinds of entry still count.
+  for (const name of ['New', 'Planned', 'Over', 'Refused'])
+    assert.equal(stage(design, name).calledOff, undefined, name);
+  // A cancelled stage frees it even with a way out. Bringing it back holds it again.
+  for (const name of ['Stopped', 'Withdrawn'])
+    assert.equal(stage(design, name).calledOff, true, name);
+  const blocked = { value: stage(design, 'Refused').stateId, role: 'blocked' };
+  const shown = { list: { columns: [{ statusRoles: [blocked] }] } };
+  const mark = (extra: Row) => ({
+    ...design,
+    surfaces: [...(design.surfaces as Row[]), extra],
+  });
+  assert.equal(stage(mark(shown), 'Refused').calledOff, true);
+  assert.equal(
+    stage(mark({ ...shown, lifecycle: 'retired' }), 'Refused').calledOff,
+    undefined,
+  );
+  const retired = {
+    ...design,
+    operations: (design.operations as Row[]).map((op) =>
+      op.operationId === operation('lamp_plan_action_finish')
+        ? { ...op, lifecycle: 'retired' }
+        : op,
+    ),
+  };
+  assert.equal(stage(retired, 'Over').calledOff, true);
 });
 
 test('a button that undoes a press: what it calls off, and by whom; only what that press made counts', () => {

@@ -2753,6 +2753,12 @@ export class Walk {
           ONLY,
         ],
       first: (entityId: string) => this.first(entityId),
+      calledOff: (entityId: string, stage: string) =>
+        whole.stages
+          .get(entityId)
+          ?.states.some(
+            ({ stateId, calledOff }) => stateId === stage && calledOff,
+          ) === true,
       rows: (entityId: string): readonly Stages[] =>
         whole.rows.get(entityId) ?? [],
       ends: (entityId: string, stage: string) =>

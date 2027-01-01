@@ -69,6 +69,7 @@ import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { operandsOf } from './config-condition.js';
 import { linksKeptAfterArchive } from './kept-records.js';
 import { blockedStatesOf } from './record-hold.js';
+import { hasStageMeaning, isCalledOff } from './bill-stages.js';
 import { codeRingProblem, type CodeRing } from './code-ring.js';
 import type { LogicBlockDefinition } from './logic-block.js';
 import { guardRefusesState } from './document-posting.js';
@@ -942,6 +943,8 @@ registerConfigBlock({
     },
   },
   reads: {
+    surfaces:
+      'lifecycle=active|retired list(columns(statusRoles(role=blocked value)))',
     stateMachines: `machineId entity@ref initialState@ref lifecycle=active|retired
       stateField(fieldId) states(stateId label terminal)
       transitions(transitionId label fromState@ref toState@ref meaning=cancels
@@ -1090,15 +1093,44 @@ registerConfigBlock({
     return {
       acts,
       open,
-      stages: live(design, 'stateMachines').map((machine) => ({
-        entityId: target(machine.entity),
-        initial: target(machine.initialState),
-        states: rows(machine, 'states').map((s) => ({
-          stateId: String(s.stateId),
-          label: String(s.label),
-          ...(s.terminal === true ? { end: true as const } : {}),
-        })),
-      })),
+      stages: live(design, 'stateMachines').map((machine) => {
+        // As in raised_over, only live changes of stage can free a press.
+        const moves = rows(machine, 'transitions')
+          .filter((move) =>
+            by
+              .get(String(move.transitionId))
+              ?.some((op) => effectOf(op).kind === 'transitionStateEffect'),
+          )
+          .map((move) => ({
+            from: target(move.fromState),
+            to: target(move.toState),
+            cancels: move.meaning === 'cancels',
+          }))
+          .filter(({ from, to }) => from !== to);
+        const initial = target(machine.initialState);
+        const surfaces = live(design, 'surfaces');
+        return {
+          entityId: target(machine.entity),
+          initial,
+          states: rows(machine, 'states').map((s) => {
+            const stateId = String(s.stateId);
+            const calledOff =
+              moves.some(({ to }) => to === stateId) &&
+              isCalledOff(
+                stateId,
+                moves,
+                hasStageMeaning(surfaces, stateId, 'blocked'),
+                initial,
+              );
+            return {
+              stateId,
+              label: String(s.label),
+              ...(s.terminal === true ? { end: true as const } : {}),
+              ...(calledOff ? { calledOff: true as const } : {}),
+            };
+          }),
+        };
+      }),
     };
   },
 });
