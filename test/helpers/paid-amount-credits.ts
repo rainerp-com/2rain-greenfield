@@ -187,6 +187,7 @@ export async function takesOff(w: GoingWorld) {
       { invoiceLine: line },
     );
     if (comesTo) await use(LINE_CREDIT, id, on, comesTo);
+    return id;
   };
   /** Visits of that price each on one issued bill, with the line of each. */
   const together = async (
