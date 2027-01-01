@@ -27,7 +27,7 @@ const WORK: Readonly<
   Record<Work, { readonly label: string; readonly icon: string }>
 > = {
   sells: { label: 'Sales', icon: 'invoice' },
-  buys: { label: 'Purchasing', icon: 'cart' },
+  buys: { label: 'Buying', icon: 'cart' },
   pays: { label: 'Payments', icon: 'calculator' },
 };
 const SETS_UP = 'Setup';
