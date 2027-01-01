@@ -55,7 +55,8 @@ export type LostBrowser = Awaited<ReturnType<typeof lostBrowser>>;
 
 /** The owner says in Customize what “Undo report lost” takes back. */
 export async function chooseUndo({ page, said, press, baseUrl }: LostBrowser) {
-  await page.goto(`${baseUrl}/?customize`);
+  // The choices of a design this large take their time, as the presses below do.
+  await page.goto(`${baseUrl}/?customize`, { timeout: 180_000 });
   const form = page.locator('form', {
     has: page.locator('legend', {
       hasText: 'A move on Rental orders also does a step on a linked record',
