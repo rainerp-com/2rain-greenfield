@@ -11,17 +11,23 @@ import test from 'node:test';
 
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { engineForm, engineHttp } from '../helpers/engine-press.js';
-import { SECTION_STEPS, sectionWorld } from '../helpers/parts-by-section.js';
+import {
+  engineForm,
+  engineGateway,
+  engineHttp,
+  placedButton,
+} from '../helpers/engine-press.js';
+import { sectionWorld } from '../helpers/parts-by-section.js';
+import { RECIPE, RECIPE_STEPS } from '../helpers/parts-by-section-steps.js';
 import { JOB, PART, SECTION } from '../helpers/proof2-make-build.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { refused, workshop } from '../helpers/proof2-make-world.js';
-import { N, entity, words } from '../helpers/proof-world.js';
+import { N, entity, field, relation, words } from '../helpers/proof-world.js';
 
 const MANAGER = { cookie: 'northstar-demo-actor=manager' };
 
 test('a saved line goes to another section by one button and one yes', (t) =>
-  withMakeWorld('parts-by-section-button', SECTION_STEPS, async (company) => {
+  withMakeWorld('parts-by-section-button', RECIPE_STEPS, async (company) => {
     const w = await workshop(company);
     await w.enableAll();
     const s = sectionWorld(w);
@@ -270,6 +276,76 @@ test('a saved line goes to another section by one button and one yes', (t) =>
         assert.deepEqual(await s.parts(SECTION, one), [], 'nothing is left');
         assert.deepEqual(await s.parts(SECTION, two), ['58.80']);
         assert.deepEqual(await s.parts(JOB, order.id), together);
+      },
+    );
+    await t.test(
+      'KIND-1-CURE-2: filled lines go to the only section, and the page refuses none of them',
+      async () => {
+        const recipe = await w.create(RECIPE, { name: 'Step' });
+        await w.create(
+          `${RECIPE}_lines`,
+          { line_number: '1', note: 'Tread', needed: '2' },
+          { parent: recipe, product: bracket },
+        );
+        const gateway = engineGateway(runtime);
+        /** The page of the button on a new work order of this project. */
+        const page = async (name: string, project: string) => {
+          const { id } = await w.job(
+            name,
+            [],
+            { how_many: '1' },
+            { project, recipe },
+            false,
+          );
+          const at = {
+            surfaceId: `${N}surface.${JOB}_detail`,
+            actionId: placedButton('fillLines', JOB, 'detail'),
+            ...{ company: COMPANY, recordId: id, rowId: null },
+          };
+          const answers = { from: `${N}operation.${JOB}_fill_recipe` };
+          const as = <T>(run: Parameters<typeof runtime.entry.run<T>>[1]) =>
+            runtime.entry.run({ headers: MANAGER }, run);
+          const seen = await as((view) => gateway.read(view, at, answers));
+          assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+          assert.match(
+            JSON.stringify(seen),
+            /“Charge” is looked up when the lines are added\./u,
+          );
+          return {
+            yes: () => as((view) => gateway.agree(view, at, answers, seen)),
+            lines: async () =>
+              (
+                await w.world.list(`${N}query.${PART}_list`, {
+                  parentScope: {
+                    recordId: id,
+                    relationId: relation(`${PART}_parent`),
+                  },
+                })
+              ).map(({ values }) => values[field(`${PART}_charge`)]),
+          };
+        };
+        const loft = await s.project('Loft');
+        await w.create(
+          SECTION,
+          { name: 'Only', charge: '7' },
+          { project: loft },
+        );
+        const one = await page('W-70', loft);
+        const done = await one.yes();
+        assert.equal(done?.kind, 'done', JSON.stringify(done));
+        assert.deepEqual(await one.lines(), ['7.00']);
+        // Two sections: nobody says which, and the write refuses it.
+        await w.create(
+          SECTION,
+          { name: 'Other', charge: '8' },
+          { project: loft },
+        );
+        const two = await page('W-71', loft);
+        assert.match(
+          await refused(two.yes()),
+          /MODULE_STARTING_VALUE_REFUSED/u,
+        );
+        assert.deepEqual(await two.lines(), []);
       },
     );
     await t.test('without the right to edit the line: no button', async () => {
