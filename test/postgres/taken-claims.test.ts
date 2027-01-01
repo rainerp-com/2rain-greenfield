@@ -500,7 +500,7 @@ test('BILL-TAKEN-1: the database bills a taken quantity once, never more than is
              JOIN pg_namespace n ON n.oid = p.pronamespace
              CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) a
             WHERE p.proname IN ('stock_line_out','open_item_lock_origins',
-              'open_item_paper_at','open_item_paper_lines','open_item_credit_claims','open_item_credit_named',
+              'open_item_paper_at','open_item_paper_lines','open_item_other_lines','open_item_credited_before','open_item_credit_claims','open_item_credit_named',
               'open_item_credit_whole','open_item_freed_for','open_item_freed_billed') AND a.grantee <> p.proowner
             ORDER BY p.pronargs, name, role`,
         );
@@ -535,7 +535,14 @@ test('BILL-TAKEN-1: the database bills a taken quantity once, never more than is
           const done = new Error('completed the company check');
           await w
             .transaction(async (client) => {
-              await probeCreditCompany(client, w.scope, held, twin, slipLine);
+              await probeCreditCompany(
+                client,
+                w.scope,
+                held,
+                twin,
+                slipLine,
+                () => w.move(slipLine, '0.5', held),
+              );
               throw done;
             })
             .catch((err: unknown) => {
