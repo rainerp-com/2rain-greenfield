@@ -12674,7 +12674,11 @@ async function submitSurfaceRuntimeIntentInContext(
       if (plainSentence)
         return {
           statusCode: 422,
-          html: plainRefusalPage(`${operation.label}: not done`, plainSentence),
+          html: plainRefusalPage(
+            `${operation.label}: not done`,
+            plainSentence,
+            backHere(requestUrl),
+          ),
         };
       // LEDGER-ENTRIES-1: this person had the review and said yes; in between
       // somebody else issued it (an action that bills and issues, say).

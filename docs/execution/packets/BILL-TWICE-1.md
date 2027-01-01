@@ -1,6 +1,6 @@
 # BILL-TWICE-1: one delivery is billed once, also where the stock is outside the books
 
-Status: BUILDING (the cure is written; its gates have not run on the last commit)
+Status: BUILDING (the last gates run)
 CI tier: pull request
 **For the owner.** A supplier's bill can no longer be issued for goods that another bill has already. This now holds in every company; until now only a company with its stock in the books was protected.
 Example: 10 pieces came in at 5.00 and bill OB-1 of 50.00 was issued. Somebody drafts a second bill of the same 10. Before the yes the program says: “nothing of it is left to bill: 10 EA came in; OB-1 for 10 EA has it already. If that bill is wrong, make it void first. If not, take the line off this bill.” Nothing is booked.
@@ -43,21 +43,25 @@ By hand; a button of the arrival; one press that makes order, arrival and bill a
 - Two unit tests changed: a quantity of 0 was expected to pass, and the price case gave no amount.
 - The places of the lines are counted once and the turns are taken in one statement: Issue of 500 lines 0.71 to 0.19 s, the page before the yes 1.84 to 1.38 s (measured by the lane before this one).
 
-## The second read, by a reader who wrote none of it: REVISE, one must, put right here
+## A read of the cure at 1ab2d77332, by git and the two functions of 0512: REVISE, one must, put right here
 - **Must.** A bill kept as `undeclared` (issued while its type had no rule to book it) was not known as one in no books, so the right bill had no way on. 0512 knows it now.
 - It found no ordinary road on which goods are still billed twice. It ran the two functions of 0512 and read the rest; it ran no TypeScript.
 
-## Controls
-`BILL-TWICE-1.expected-red.json`, both run red by the first lane: `bt-other-bills-count`: other bills no longer count; the same delivery is billed again. `bt-one-turn-each`: no turn for an arrival line; two people with two types of bill each issue one for the same goods at one moment.
-`BILL-TWICE-CURE.expected-red.json`, nine. NOT RUN on this commit.
+## Controls, all eleven run red for the reason they name and restored
+`BILL-TWICE-1.expected-red.json`: `bt-other-bills-count`, `bt-one-turn-each`. `BILL-TWICE-CURE.expected-red.json`: `btc-no-quantity`, `btc-below-nothing`, `btc-price-from-amount`, `btc-credit-counts`, `btc-old-bill-asked`, `btc-older-outside-alone`, `btc-older-told`, `btc-older-undeclared`, `btc-older-asked-again`.
+Both `bt-` ones, `btc-credit-counts`, `-old-bill-asked` and `-older-outside-alone` ran at 8d24eac977, the others at 3d13254fcf, `btc-older-told` once more with the case of a paid bill. Between the two the program changed only in the words of a refusal.
 
-## Checked by the first lane at 2d0b11df67, before the cure (4 cores, PostgreSQL 16, Node 22.22.2)
-- Both type checks, eslint and prettier on every changed file, `regen-shared --check`, `check-expected-red.sh` (10,294 entries): clean.
-- PostgreSQL, each file whole on a fresh database: the three new ones (`bill-twice` 12 cases, `-books` 4, `-made-up` 3) and 54 that issue bills of goods, credits, returns or old bills. All green but `bill-first-clicks`, which stops on the company page before any bill ("Set the first day of the books") **and does the same on b058cad449**.
-- Four older files (`bill-price`, `-races`, `bill-first-arrival-alone`, `refused-goods`) expected `stockLineExpense` where a second or too large bill is now refused by name; only that text changed. The eight that had run before the last change of the program ran again on it. The first and the last two were red with the old words and are green.
-- 170 unit, compiler, integration, agent and architecture files that name a changed file, the web contracts (94), and `test/architecture` whole (588). `compile-perf-combined` was red on the busy machine and is green alone. Red, and red on b058cad449 too: `link-set-later` 7 (`workflow-answers.ts` is on no list), `ci-checkout` 2 and 3 (shallow clone), `test-lock-observability` 8, 16, 17, 20, and `test-reachability` (shard 976 stands at 510 s of 480). Red here for want of a real Docker or another user, not run on the base: the three container guards and one lock deadline.
-- Nothing in a browser; the notice on the delivery was drawn by the page's own renderer. A person who may not read the other bills was tested on the words only, not on PostgreSQL. No run on GitHub.
-- Eleven small test files moved to other shards to make room; no shard was added.
+## The reads
+The two above said REVISE. The last one, of the whole cure, at 3d13254fcf: **ACCEPT, no must** (`reviews/BILL-TWICE-1-2.md` on `claude/review-BILL-TWICE-1-2`).
+**After it, and read by nobody yet:** two sentences in `refusal-words.ts` for the two answers of 0512, and the way back on the page of a refusal after the yes (`surface-runtime.ts`, one argument). The rest is tests, this record and BATCH-307.
+
+## Checked on the cure (4 cores, PostgreSQL 16, Node 22.22.2; on BATCH-307)
+- `pnpm build`, both type checks, `check-expected-red.sh`, `regen-shared --check`, the naming check: green; eslint and prettier on every changed file. The commit they passed on is named at the end.
+- The gates found a refusal of 673 characters, of which nothing would be shown (600 is the most). It is shorter now, and tried at every length. They also found five lists in `test/architecture` that did not know 0512, and that the page of this refusal had no way back.
+- PostgreSQL here: the four of `bill-twice` and 36 more files on supplier bills, credits, returns, old bills and tax: green. On GitHub, run 53099520457 at 3d13254fcf: 20 jobs green, one red: `owner-clicks-part-purchase` expected the old words for a second bill; that text and the name of the link back changed, and it is green here.
+- `proof2-repair-stock` is red in this sandbox, also on BATCH-307 itself at 4d2119149a; the desk has it green on GitHub (run 52992799491, of batch 303).
+- `test/architecture` whole: green but seven cases this sandbox cannot run: five want a real Docker (`repository-hygiene` 1, `dependency-boundaries` 4), two of `ci-checkout` the whole history of git.
+- Four older files were put right by the first lane for the same reason; it also ran 54 files at 2d0b11df67.
 
 ## Filed
 - A type of bill that a company took off, or whose link to arrivals was replaced, is no longer known to the rule, so its old bills do not count.
@@ -65,3 +69,4 @@ By hand; a button of the arrival; one press that makes order, arrival and bill a
 - `goods taken in again` is refused for a company without stock in its books (known, READ-SAY-1); those goods come in on one more arrival.
 - The unit of a bill's line is found by its field name (`_unit`), as the kernel finds it (0181, 0407). A type that names it otherwise is compared by number alone.
 - Inside a list an input that names older bills is not asked again whether they can be made void. No such bill can be today; to close with ADOPT-2 or ADOPT-4. 0506 does not ask this rule when an older bill enters the books.
+- From the last read, none holds the join. (1) The history shows an older bill's number also to somebody who may read only names of bills. (2) Before ADOPT-2 or ADOPT-4: who may not void goes past an older bill that a colleague then could. (3) More than 200 older bills in the way: refused without words.

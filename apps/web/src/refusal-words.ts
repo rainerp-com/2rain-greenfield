@@ -631,6 +631,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The document to pay is not in the books, or was made void. Issue it first, or choose another one.',
   'openItemPost.unearnedSuppliedLine':
     'A line bills time that is not over on the document date. Date it later, or bill less time.',
+  // BILL-TWICE-CURE: two answers to a question of the program, before a bill is
+  // refused because of an older one. No press of a person ends in them.
+  'openItem.voidGoes':
+    'The older document can be made void. Make it void first, then try again. Nothing was changed.',
+  'openItem.voidNotAsked':
+    'It cannot be told whether the older document can be made void. Open it to see how it stands, then try again. Nothing was changed.',
   'openItemPost.voidBeforeBooks':
     'This was issued before the books started, so its void cannot be booked. Ask your bookkeeper how to correct it.',
   'openItemCarryIn.amountMismatch':
