@@ -1,5 +1,5 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them. SHOP-PLAN-3: three files, measured in a sandbox and taken 1.48 times, with 6 s to start. BATCH-304: fifteen files, measured in a busy sandbox and divided by 1.44, what 117 files with a time took longer there.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them. SHOP-PLAN-3: three files, measured in a sandbox and taken 1.48 times, with 6 s to start. BATCH-304: fifteen files, measured in a busy sandbox and divided by 1.44, what 117 files with a time took longer there. PARTS-2-JOIN-1 measured item-followed and part-reads in run 53111576761, each alone, rounded to seconds plus the same 6 s to start.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
@@ -345,6 +345,7 @@
     "test/unit/invoice-words.test.ts": 122,
     "test/unit/item-costs.test.ts": 7,
     "test/unit/item-flow-customize.test.ts": 32,
+    "test/unit/item-followed.test.ts": 18,
     "test/unit/job-gaps-276.test.ts": 14,
     "test/unit/kept-records.test.ts": 15,
     "test/unit/kind-count.test.ts": 16,
@@ -485,6 +486,7 @@
     "test/unit/part-pairs-8.test.ts": 507,
     "test/unit/part-pairs-9.test.ts": 450,
     "test/unit/part-pairs.test.ts": 105,
+    "test/unit/part-reads.test.ts": 8,
     "test/unit/parts-by-section.test.ts": 56,
     "test/unit/party-definition.test.ts": 8,
     "test/unit/passing-cause.test.ts": 7,
