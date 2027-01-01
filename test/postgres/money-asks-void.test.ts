@@ -10,8 +10,10 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 
 import { chromium } from '@playwright/test';
+import type { PoolClient } from 'pg';
 
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { letGoLines } from '../../packages/postgres-provider/src/let-go.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { BILL, HELD, JOB, PAYMENT } from '../helpers/money-asks-design.js';
 import {
@@ -262,6 +264,116 @@ test('a void asks', { timeout: 900_000 }, (t) =>
           COMPLETE,
         );
         assert.match(await w.page(PAYMENT, money), /Voided by .+: Bounced/u);
+      },
+    );
+
+    await t.test(
+      '“Bill it again” gives back only what stands on this very bill',
+      async () => {
+        const job = await w.priced(JOB, 'Same number', REPAIR);
+        const bill = await w.billAndIssue(JOB, job.id);
+        assert.equal(
+          await voiding(w, bill, { reason: 'x', again: 'notBilled' }),
+          'succeeded',
+        );
+        const other = randomUUID();
+        // A bill of another company, and a bill of another type in this one,
+        // that have the very same ID. Both are live and were never let go.
+        const theirs = randomUUID();
+        const otherType = randomUUID();
+        const asSetup = async (
+          run: (client: PoolClient) => Promise<unknown>,
+        ) => {
+          const client = await w.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query('SET LOCAL session_replication_role=replica');
+            await run(client);
+            await client.query('COMMIT');
+          } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+          } finally {
+            client.release();
+          }
+        };
+        const forget = (lines: string[]) =>
+          asSetup((client) =>
+            client.query(
+              'DELETE FROM platform.open_item_supplied_lines WHERE line_id=ANY($1::uuid[])',
+              [lines],
+            ),
+          );
+        const standing = async () =>
+          (
+            await w.pool.query<{ line: string }>(
+              `SELECT line_id::text AS line FROM platform.open_item_supplied_lines
+                WHERE item_id=$1 AND released_at IS NULL ORDER BY 1`,
+              [bill],
+            )
+          ).rows.map(({ line }) => line);
+        const own = await standing();
+        assert.equal(own.length, 1);
+        const copy = (client: PoolClient, line: string, company: string) =>
+          client.query(
+            `INSERT INTO platform.open_item_supplied_lines
+               SELECT (jsonb_populate_record(s, jsonb_build_object(
+                 'line_id',$2::uuid,'legal_entity_id',$3::uuid,'supply_key',$2::text))).*
+                 FROM platform.open_item_supplied_lines s WHERE s.line_id=$1`,
+            [own[0], line, company],
+          );
+        await asSetup(async (client) => {
+          await copy(client, theirs, other);
+          await copy(client, otherType, COMPANY);
+        });
+        try {
+          // What a person let go in one company is not let go in the other.
+          const reader = await w.pool.connect();
+          let letGo: string[];
+          try {
+            await reader.query('BEGIN');
+            await reader.query(
+              `SELECT set_config('north_star.tenant_id',tenant_id::text,true),
+                      set_config('north_star.environment_id',environment_id::text,true)
+                 FROM platform.open_item_supplied_lines WHERE line_id=$1`,
+              [own[0]],
+            );
+            letGo = [...(await letGoLines(reader, [own[0]!, theirs])).keys()];
+          } finally {
+            await reader.query('ROLLBACK');
+            reader.release();
+          }
+          assert.deepEqual(
+            letGo,
+            own,
+            'a void here let go of the line of another company',
+          );
+          const again = async () =>
+            w.tried(
+              AGAIN,
+              await w.onRecord(BILL, bill, { reason: 'They pay after all' }),
+            );
+          // While a line of another type stands on the same number nobody can
+          // say whose it is, so nothing is given back.
+          assert.match(await again(), /notOpen/u);
+          assert.deepEqual(
+            await standing(),
+            [own[0]!, theirs, otherType].sort(),
+            'a bill of another type can be billed twice',
+          );
+          await forget([otherType]);
+          assert.equal(await again(), 'succeeded');
+          assert.deepEqual(
+            await standing(),
+            [theirs],
+            'the bill of another company can be billed twice',
+          );
+        } finally {
+          await forget([theirs, otherType]);
+        }
+        assert.deepEqual(await w.amounts((await w.bill(JOB, job.id))!), [
+          '182.00',
+        ]);
       },
     );
 
