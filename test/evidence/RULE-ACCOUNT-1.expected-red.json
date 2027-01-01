@@ -80,6 +80,124 @@
           "expected": "a name of another company was used"
         }
       ]
+    },
+    {
+      "name": "rule-account-still-books",
+      "claim": "A rule that stood in a design before this books nothing until somebody who may change it switches it on.",
+      "file": "db/migrations/0512_rule_account.sql",
+      "original": "  IF since IS NULL THEN RAISE EXCEPTION 'postingRule.still'; END IF;",
+      "replacement": "  IF since IS NULL THEN RETURN; END IF;",
+      "test": {
+        "files": ["test/postgres/rule-account-still.test.ts"],
+        "namePattern": "a rule of before stays still until somebody switches it on"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rule-account-still.test.ts",
+          "name": "it is refused in words that say who can switch it on, and nothing wakes it",
+          "expected": "a rule of before booked, and nobody had switched it on"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-backwards",
+      "claim": "A rule that was switched on later never books a record of an earlier day.",
+      "file": "db/migrations/0512_rule_account.sql",
+      "original": "  IF day < since THEN RAISE",
+      "replacement": "  IF day < since AND false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/rule-account-still.test.ts"],
+        "namePattern": "a rule of before stays still until somebody switches it on"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rule-account-still.test.ts",
+          "name": "switched on from its page: it books from that day on and never backwards",
+          "expected": "a record from before the yes was booked"
+        },
+        {
+          "file": "test/postgres/rule-account-still.test.ts",
+          "name": "a step back: still again, what it booked can be taken back, and the next yes starts anew",
+          "expected": "a record from before the yes was booked"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-stored-change-switches",
+      "claim": "A change that was stored before makes the same rule again in an upgrade or a copy, and never switches it on.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "    ...(patch.switchedOn && {",
+      "replacement": "    ...(patch.legs.length > 0 && {",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "RULE-ACCOUNT-1: a change of before"
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "RULE-ACCOUNT-1: a change of before makes the rule it always made, and only a new yes switches it on",
+          "expected": "a change of before switched its rule on"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-splits-a-debt",
+      "claim": "No account is named that takes over the payments of papers whose amount stands on another one.",
+      "file": "db/migrations/0512_rule_account.sql",
+      "original": "    IF FOUND THEN RETURN format('ledger.nameSplits:",
+      "replacement": "    IF FOUND AND false THEN RETURN format('ledger.nameSplits:",
+      "test": {
+        "files": ["test/postgres/rule-account-takes.test.ts"],
+        "namePattern": "which account is used: the page says what is then so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rule-account-takes.test.ts",
+          "name": "what is owed is not split: the account used until now is said, and the bill is paid on it",
+          "expected": "an account was said that splits what is owed"
+        },
+        {
+          "file": "test/postgres/rule-account-takes.test.ts",
+          "name": "another currency than the one that is owed splits nothing",
+          "expected": "an account was said that splits what is owed"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-takes-a-currency-away",
+      "claim": "No account is named for a currency it does not take, which then found none.",
+      "file": "db/migrations/0512_rule_account.sql",
+      "original": "    IF NOT north_star_internal.currency_fits(a, home, c) THEN",
+      "replacement": "    IF NOT north_star_internal.currency_fits(a, home, c) AND false THEN",
+      "test": {
+        "files": ["test/postgres/rule-account-takes.test.ts"],
+        "namePattern": "which account is used: the page says what is then so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rule-account-takes.test.ts",
+          "name": "a bank that takes one currency is never said for the others",
+          "expected": "a US bank was said for all currencies, and home money found none"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-other-than-read",
+      "claim": "A yes to what a step books holds for the accounts, the day and the amounts that were read, and for no others.",
+      "file": "packages/postgres-provider/src/posting-rule-step.ts",
+      "original": "  if (!booked || booked.said.includes(seen)) return;",
+      "replacement": "  if (!booked || seen !== undefined) return;",
+      "test": {
+        "files": ["test/postgres/rule-account.test.ts"],
+        "namePattern": "a rule of a company finds its account as a paper does"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rule-account.test.ts",
+          "name": "switched off between the reading and the press: nothing is booked, and nothing is lost",
+          "expected": "it was booked on an account that nobody read"
+        }
+      ]
     }
   ]
 }
