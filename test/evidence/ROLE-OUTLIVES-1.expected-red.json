@@ -11,7 +11,18 @@
       "test": {
         "files": ["test/postgres/role-outlives.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "the same program is back by a step back, and needs a new yes",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "another program under the same ID works with nothing of it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     },
     {
       "name": "role-outlives-is-listed",
@@ -22,7 +33,28 @@
       "test": {
         "files": ["test/postgres/role-outlives.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "one that rests keeps its role, and one changed in place",
+          "expected": "This workflow rests, and keeps its role"
+        },
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "taken off, the list shows its role",
+          "expected": "falsy value"
+        },
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "the same program is back by a step back, and needs a new yes",
+          "expected": "was given to another workflow"
+        },
+        {
+          "file": "test/postgres/role-outlives.test.ts",
+          "name": "taken off, and its role taken away by clicking",
+          "expected": "its role is: “Narrow robot”"
+        }
+      ]
     },
     {
       "name": "programs-role-nothing-beyond-the-approver",
@@ -36,7 +68,18 @@
           "test/postgres/programs-role-shared.test.ts"
         ]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/programs-role.test.ts",
+          "name": "it adds nothing to who approved the live version",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "nor what whoever approved it may not read",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     },
     {
       "name": "programs-role-shared-only-by-the-mark",
@@ -47,7 +90,18 @@
       "test": {
         "files": ["test/postgres/programs-role-shared.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "without the mark it finds nothing",
+          "expected": "Back at Harbour"
+        },
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "the mark in one role and the read in another do not add up",
+          "expected": "Back at Harbour"
+        }
+      ]
     },
     {
       "name": "programs-role-shared-no-act",
@@ -58,7 +112,13 @@
       "test": {
         "files": ["test/postgres/programs-role-shared.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "the mark opens no act",
+          "expected": "'ALLOW' !== 'DENY'"
+        }
+      ]
     }
   ]
 }
