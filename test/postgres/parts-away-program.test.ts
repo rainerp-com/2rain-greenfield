@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { registerEnginePart } from '../../packages/canonical-model/src/engine-parts.js';
+import { partAwayOf } from '../../packages/canonical-model/src/parts-away.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
@@ -22,6 +23,7 @@ import { fixed, kitePart, without } from '../helpers/parts-away-world.js';
 import { NS, ZIBBETS } from '../helpers/program-door-world.js';
 import {
   field,
+  hides,
   TYPES,
   withSignedApp,
   ZIBBET,
@@ -82,26 +84,37 @@ for (const scope of ['there', 'away', 'by company'])
             choices: ['app', 'appAlone'],
           },
         },
+        // The app's signed terms do not offer either company box.
+        ...(byCompany ? [hides(field('rate'), field('weight'))] : []),
       ],
       async (app) => {
         if (byCompany) {
-          // A first change from the whole design needs an explicit owner
-          // choice. Give only the owner the company list used at approval.
-          const { partId: part } = registerEnginePart({
-            ...PARTS[0]!,
-            partId: 'made.up:part.local_weight',
-            width: 'company',
-          });
-          const readers = await app.role([
-            [`${NS}permission.legal_entity_read`, `${NS}entity.legal_entity`],
-          ]);
-          await app.member(app.owner, readers, null);
-          await app.goLive({
-            kind: 'declareEnginePart',
-            part,
-            show: true,
-            companies: [{ company: app.company, state: 'chosen' }],
-          });
+          // The compiler runs in another process and cannot see the test
+          // engine. Supply its declaration as in part-press-world. The owner
+          // still has to choose the company, through the ordinary database door.
+          const {
+            partId: part,
+            label,
+            boxes,
+          } = partAwayOf(
+            design,
+            registerEnginePart({
+              ...PARTS[0]!,
+              partId: 'made.up:part.local_weight',
+              width: 'company',
+            }),
+          );
+          await app.pool.query(
+            `INSERT INTO platform.part_things
+               (tenant_id,environment_id,part,width,label,acts,finishes,reads,pages,stops,boxes,release_id)
+             SELECT tenant_id,environment_id,$3,'company',$4,'{}','{}','{}','{}','{}',$5,release_id
+               FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)`,
+            [app.tenant, app.environment, part, label, JSON.stringify(boxes)],
+          );
+          await app.byOwner(
+            "SELECT platform.part_row_add($1,$2,NULL,NULL,'chosen',NULL,NULL)",
+            [app.company, part],
+          );
           const { rows } = await app.pool.query<{ state: string }>(
             `SELECT state FROM platform.part_rows
               WHERE (tenant_id, environment_id, company_id, part) = ($1,$2,$3,$4)
