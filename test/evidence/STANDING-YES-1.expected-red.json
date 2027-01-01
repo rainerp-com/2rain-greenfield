@@ -50,7 +50,7 @@
         {
           "file": "test/postgres/standing-yes.test.ts",
           "name": "without a signature a person is asked",
-          "expected": "1 !== 0"
+          "expected": "an unsigned preparation took a proposal"
         }
       ]
     },
@@ -67,12 +67,12 @@
         {
           "file": "test/postgres/standing-yes.test.ts",
           "name": "no amount, one below nothing and another currency are a person’s",
-          "expected": "done"
+          "expected": "a CAD signature took a EUR amount"
         },
         {
           "file": "test/postgres/standing-yes.test.ts",
-          "name": "the sum of the day, and its number",
-          "expected": "strictly deep-equal"
+          "name": "refused amounts leave the daily count and sums alone",
+          "expected": "a refused amount changed the daily counters"
         }
       ]
     },
