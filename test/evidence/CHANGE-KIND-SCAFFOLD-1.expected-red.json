@@ -41,6 +41,11 @@
           "file": "test/unit/change-kind-descriptors.test.ts",
           "name": "declareLabourCost: apply dispatches to the descriptor's own apply",
           "expected": "\\{\"kind\":\"declareLabourCost\""
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addMeterReading: apply dispatches to the descriptor's own apply",
+          "expected": "\\{\"kind\":\"addMeterReading\""
         }
       ]
     },
