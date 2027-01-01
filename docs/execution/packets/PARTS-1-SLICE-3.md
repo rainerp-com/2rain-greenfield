@@ -7,7 +7,7 @@ In May she adds "Units" again with one yes: every unit stands where it stood, al
 
 # PARTS-1, slice 3: put away, and add again
 
-Status: BUILDING
+Status: STOPPED (handed over on 1 January 2027; the code is in, the gates are not finished)
 CI tier: pull request
 Branch `packet/PARTS-1-AWAY` from 356b7c9a7f. Design: `PARTS-1-design.md`, sections 2 to 5. RUN = I ran it; NOT RUN is said.
 **RULE ZERO.** Which blocks make this? None is added: the change kind `declareEnginePart` does both ways. Nothing names a part, a box, a type or a trade. The proof stands on a made-up "Kite stand", with parts that only the tests register.
@@ -36,10 +36,20 @@ Branch `packet/PARTS-1-AWAY` from 356b7c9a7f. Design: `PARTS-1-design.md`, secti
 - RUN on PostgreSQL: with an arranged form and one answer away, the release could not be read back. An arrangement now says of its page what that is now, both ways.
 
 ## Controls
-CONTROLS
+Three are written in `test/evidence/PARTS-1-SLICE-3.expected-red.json`: `parts1-switch-counts-again`, `parts1-archived-records-count`, `parts1-count-for-two-logins`. Their texts are found in the code (`check-expected-red.sh`). **No run that turned them red is known: NOT RUN by the session that stopped.**
 
 ## Gates
-GATES
+- **RUN at 1616cf1d12, before the merge:** `test/unit/part-put-away.test.ts` 12 green; `test/postgres/part-put-away.test.ts` 9 green (8 steps and the whole, 5.5 minutes).
+- **RUN at f031e590f8, with BATCH-307 b8caa12979 merged in** (the migration is 0512 there): both type checks, the build, eslint and prettier on the changed files, `regen-shared --check`, `check-expected-red.sh`: green.
+- **Architecture at f031e590f8** (without `preflight`, `test-lock-observability`, `tenant-completeness`): 519 green, 7 red. `ci-checkout` 2 and `repository-hygiene` 1 (the wait for a lock) were red for slice 1 here too. **Open, read from their output, none cured:** `expected-red-live-target`: `parts1-count-for-two-logins` has to be reviewed by hand and pinned. `record-names`: `part-away-count.ts` reads the name of a record by itself, beside the shared place; use `names.told`, or admit it with a reason. `test-reachability`: this slice's shard 978 leaves a gap after 909; and `postgres-638`, which holds no file of this slice, is over its time (535 s of 480).
+- Red and open: `new-document-names.ts` names `step-back-text.ts` and `menu-suggestion.ts`, which this slice does not change. `check-records.sh` ended for want of an older commit in this copy.
+- **NOT RUN after the merge:** every unit and PostgreSQL test. NOT RUN at all: the check of the schema snapshot (it was started without the stand-in for Docker), the files of others that name what changed here.
+
+## What meets (tried in a throw-away tree on f031e590f8)
+- `packet/PARTS-1-WALL` c95e6d99db: one conflict, `test/unit/parts-away-places.test.ts`.
+- `packet/CHANGE-1` 23f2d0a75b: twelve conflicts; none in `customization-service.ts`. In the program: `apply/shared.ts`, `change-kinds/index.ts`, `patch.ts`, `targets.ts` of `packages/customization`.
+- `packet/CHANGE-JOIN-1` deaaf63882: six; in the program `customization-service.ts` and `release-activation-service.ts`.
+- Only the conflicts were listed; no merged tree was built or tested.
 
 ## Limits
 - Until slice 2 (the wall) is joined, a new record gets no filler, and a must that is away stops it. The tests use values that stand there already.
