@@ -1,6 +1,6 @@
 # BILL-TWICE-1: one delivery is billed once, also where the stock is outside the books
 
-Status: BUILDING (the last gates run)
+Status: STOPPED on the word of the owner, passed on by the desk; what is open stands in the last commit
 CI tier: pull request
 **For the owner.** A supplier's bill can no longer be issued for goods that another bill has already. This now holds in every company; until now only a company with its stock in the books was protected.
 Example: 10 pieces came in at 5.00 and bill OB-1 of 50.00 was issued. Somebody drafts a second bill of the same 10. Before the yes the program says: “nothing of it is left to bill: 10 EA came in; OB-1 for 10 EA has it already. If that bill is wrong, make it void first. If not, take the line off this bill.” Nothing is booked.
