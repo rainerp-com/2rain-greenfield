@@ -1035,7 +1035,7 @@
         "id": "what-comes-next",
         "kind": "parts",
         "name": "What comes next on each page",
-        "about": "The page of a record marks its next step: goods are taken and then billed on Sales orders, and what is open of Supplier bills and Customer invoices is paid: “Pay” and “Take payment” stand over the ticked rows of their lists, and on the page of one they begin with that one. Nothing is marked where only closing or making void is left. After “Bill lines” you stand on the invoice. It gives nobody a right, and every press is read and confirmed as before.",
+        "about": "The page of a record marks its next step. On Sales orders goods are taken and then billed. “Pay” stands over the ticked rows of Supplier bills, and on the page of one it begins with that one. “Take payment” on one of Customer invoices drafts the customer’s payment of what is still open; you change the amount where less came, issue it and use it on the invoice. Nothing is marked where only closing or making void is left. After a button that makes one record you stand on that record. It gives nobody a right, and every press is read and confirmed as before.",
         "needs": [
           "purchase-orders",
           "sales-orders",
@@ -1051,20 +1051,121 @@
             },
             "label": "Pay",
             "does": "settle",
-            "with": {
+            "by": {
               "step": "supplier-payments"
             }
           },
           {
-            "form": "tickedButton",
-            "on": {
-              "step": "sales-orders",
-              "second": true
-            },
-            "label": "Take payment",
-            "does": "settle",
-            "with": {
-              "step": "customer-payments"
+            "form": "change",
+            "change": {
+              "kind": "addLink",
+              "entity": {
+                "ref": "type",
+                "step": "customer-payments"
+              },
+              "label": "For invoice",
+              "target": {
+                "ref": "type",
+                "step": "sales-orders",
+                "second": true
+              },
+              "required": false
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "declareDocumentGeneration",
+              "schemaVersion": "v6",
+              "label": "Take payment",
+              "source": {
+                "ref": "type",
+                "step": "sales-orders",
+                "second": true
+              },
+              "gate": {
+                "states": [
+                  {
+                    "ref": "stage",
+                    "name": "Open",
+                    "step": "sales-orders",
+                    "second": true
+                  },
+                  {
+                    "ref": "stage",
+                    "name": "Partially settled",
+                    "step": "sales-orders",
+                    "second": true
+                  }
+                ]
+              },
+              "target": {
+                "kind": "create",
+                "entity": {
+                  "ref": "type",
+                  "step": "customer-payments"
+                },
+                "backLink": {
+                  "ref": "link",
+                  "name": "For invoice",
+                  "step": "customer-payments"
+                },
+                "header": [
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Name",
+                      "step": "sales-orders",
+                      "second": true
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Name",
+                      "step": "customer-payments"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "step": "sales-orders",
+                      "second": true
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "step": "customer-payments"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Balance",
+                      "step": "sales-orders",
+                      "second": true
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Amount",
+                      "step": "customer-payments"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "link",
+                      "name": "Customer",
+                      "step": "sales-orders",
+                      "second": true
+                    },
+                    "to": {
+                      "ref": "link",
+                      "name": "Customer",
+                      "step": "customer-payments"
+                    }
+                  }
+                ],
+                "repeat": "eachPress"
+              }
             }
           },
           {
@@ -1097,7 +1198,8 @@
               "Draft": ["Issue"],
               "Open": ["Pay"],
               "Partially settled": ["Pay"]
-            }
+            },
+            "goesTo": []
           },
           {
             "form": "nextSteps",
@@ -1109,7 +1211,8 @@
               "Draft": ["Issue"],
               "Open": ["Take payment"],
               "Partially settled": ["Take payment"]
-            }
+            },
+            "goesTo": ["Take payment"]
           }
         ]
       },

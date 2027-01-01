@@ -231,7 +231,7 @@ type StarterForm =
       readonly on: StarterTypeRef;
       readonly label: string;
       readonly does: StepKind;
-      readonly with: StarterTypeRef;
+      readonly by: StarterTypeRef;
     }
   /** A paper of a record type. */
   | {
@@ -809,7 +809,7 @@ function tickedOffer(
   part: Extract<StarterForm, { form: 'tickedButton' }>,
 ) {
   const surface = nameOf(place, { ...part.on, ref: 'list' });
-  const by = typeOf(place, part.with);
+  const by = typeOf(place, part.by);
   const offer = tickedButtonOffers(design).find(
     (one) => one.surface === surface,
   );

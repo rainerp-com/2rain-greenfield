@@ -52,6 +52,7 @@ const OWED = ['Name', 'Number', 'Document date', 'Total', 'Balance', 'Status'];
 const PAY = 'Pay';
 const TAKE = 'Take payment';
 const BILL_LINES = 'Bill lines';
+const PAID_INVOICE = 'For invoice';
 const CREDIT_OF_ITS_LINES = 'northstar.openitem:credit.invoice_lines';
 const PRICE_DIFFERENCE = 'northstar.ledger:role.purchase_price_variance';
 
@@ -69,6 +70,7 @@ export function tradeSteps({
   const purchases = { step: buy.step } as const;
   const purchaseLines = { step: buy.step, lines: true } as const;
   const bills = { step: bill.step } as const;
+  const receipts = { step: take.step } as const;
   const type = <const T extends object>(of: T) =>
     ({ ref: 'type', ...of }) as const;
   const field = <const T extends object>(of: T, name: string) =>
@@ -509,7 +511,7 @@ export function tradeSteps({
       id: 'what-comes-next',
       kind: 'parts',
       name: 'What comes next on each page',
-      about: `The page of a record marks its next step: goods are taken and then billed on ${sell.name}, and what is open of ${bill.name} and ${sell.invoices} is paid: “${PAY}” and “${TAKE}” stand over the ticked rows of their lists, and on the page of one they begin with that one. Nothing is marked where only closing or making void is left. After “${BILL_LINES}” you stand on the invoice. It gives nobody a right, and every press is read and confirmed as before.`,
+      about: `The page of a record marks its next step. On ${sell.name} goods are taken and then billed. “${PAY}” stands over the ticked rows of ${bill.name}, and on the page of one it begins with that one. “${TAKE}” on one of ${sell.invoices} drafts the customer’s payment of what is still open; you change the amount where less came, issue it and use it on the invoice. Nothing is marked where only closing or making void is left. After a button that makes one record you stand on that record. It gives nobody a right, and every press is read and confirmed as before.`,
       needs: [buy.step, sell.step, bill.step, pay.step, take.step],
       parts: [
         {
@@ -517,14 +519,53 @@ export function tradeSteps({
           on: bills,
           label: PAY,
           does: 'settle',
-          with: { step: pay.step },
+          by: { step: pay.step },
         },
         {
-          form: 'tickedButton',
-          on: invoices,
-          label: TAKE,
-          does: 'settle',
-          with: { step: take.step },
+          form: 'change',
+          change: {
+            kind: 'addLink',
+            entity: type(receipts),
+            label: PAID_INVOICE,
+            target: type(invoices),
+            required: false,
+          },
+        },
+        {
+          form: 'change',
+          change: {
+            kind: 'declareDocumentGeneration',
+            schemaVersion: 'v6',
+            label: TAKE,
+            source: type(invoices),
+            gate: {
+              states: ['Open', 'Partially settled'].map((name) => ({
+                ref: 'stage',
+                name,
+                ...invoices,
+              })),
+            },
+            target: {
+              kind: 'create',
+              entity: type(receipts),
+              backLink: link(receipts, PAID_INVOICE),
+              header: [
+                ...[
+                  ['Name', 'Name'],
+                  ['Currency', 'Currency'],
+                  ['Balance', 'Amount'],
+                ].map(([from, to]) => ({
+                  from: field(invoices, from!),
+                  to: field(receipts, to!),
+                })),
+                {
+                  from: link(invoices, 'Customer'),
+                  to: link(receipts, 'Customer'),
+                },
+              ],
+              repeat: 'eachPress',
+            },
+          },
         },
         {
           form: 'nextSteps',
@@ -542,10 +583,10 @@ export function tradeSteps({
           goesTo: ['Take order lines from stock', BILL_LINES],
         },
         ...[
-          { on: bills, label: PAY },
-          { on: invoices, label: TAKE },
+          { on: bills, label: PAY, goesTo: [] },
+          { on: invoices, label: TAKE, goesTo: [TAKE] },
         ].map(
-          ({ on, label }) =>
+          ({ on, label, goesTo }) =>
             ({
               form: 'nextSteps',
               on,
@@ -554,6 +595,7 @@ export function tradeSteps({
                 [OPEN]: [label],
                 'Partially settled': [label],
               },
+              goesTo,
             }) as const,
         ),
       ],
