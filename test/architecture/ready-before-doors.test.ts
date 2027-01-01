@@ -125,6 +125,8 @@ const WRITES_RECORDS: Readonly<Record<string, Moving>> = {
   // BILL-TWICE-CURE: asks whether a bill can be made void. It always raises, so
   // nothing it writes ever stands; the void of a person asks as before.
   '0517_void_asked.sql': [1, 'not offered'],
+  // PARTS-2: the row of a thing is locked and keeps every value it has.
+  '0527_part_rows.sql': [1, 'no stage'],
 };
 const WRITES_A_RECORD =
   /\bUPDATE\s+(?:ONLY\s+)?(?:north_star_module\.|\$\{|%I|%s|%\d\$I)/giu;

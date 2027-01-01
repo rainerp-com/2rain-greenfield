@@ -1,5 +1,7 @@
 import type { PoolClient } from 'pg';
 
+import { askMadeOfParts } from './part-ask.js';
+
 /**
  * ADR-0073 A1, owner ruling 2026-11-21. A governed writer names every
  * company-owned record it inserts, so a `recordCreated` subscription on that
@@ -24,6 +26,8 @@ export async function recordCreations(
   recordIds: readonly string[],
 ): Promise<void> {
   if (!entity.legalEntity || recordIds.length === 0) return;
+  // PARTS-2: made by whichever press, line fill, step or rule.
+  await askMadeOfParts(client, entity.entityId, company);
   // The function refuses outside a governed write or after the seal, and
   // when a named record is not stored in this company: never a silent 0.
   await client.query(

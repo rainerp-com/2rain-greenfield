@@ -1,4 +1,4 @@
-// postgres-suite: postgres-652 (estimate 100 s)
+// postgres-suite: postgres-930 (estimate 100 s)
 /**
  * LAST-RULES-1 on PostgreSQL: an agreed extra joins open work, by set-up alone.
  * Its two steps, 3.00 hours, are typed once; one press takes them to the bench

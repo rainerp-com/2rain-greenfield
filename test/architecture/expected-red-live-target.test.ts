@@ -811,12 +811,12 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3387;
+const CLASSIFIED = 3414;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
  * round 1; recounted by HARDEN-1): 15 GRANT, 17 DO blocks (15 dynamic SQL,
- * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
+ * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 4 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298), 4 clauses that the DO block of 0436 puts
  * into functions that stand (WEAR-1).
@@ -902,6 +902,15 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
+  // PARTS-2-JOIN-1: each read by hand, and run red. 0533 puts a clause into three functions
+  // that stand; nothing later restates them.
+  'p2j-equipment-old-number',
+  'p2j-kind-by-old-number',
+  'p2j-unit-gone-by-old-number',
+  'p2r-carried-switch-is-on', // INSERT (0527 carries the rows of 0306 and 0514 over; nothing later rewrites them)
+  'parts1-closed-in-the-database', // DO block (0536, a line it puts into staff_member_closed_part; nothing later restates it)
+  'parts1-count-for-two-logins', // GRANT (part_boxes_held to the two logins of the switch, 0536; no later migration grants it more)
+  'parts1-program-written-company', // DO block (0535 binds program_act_write's read of its result to the company; no later restatement)
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
   'pas1-word-lapses-questions', // the same (0508), in program_asks_off

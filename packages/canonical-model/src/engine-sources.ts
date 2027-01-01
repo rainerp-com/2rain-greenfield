@@ -1261,10 +1261,24 @@ export class EngineSourceIndex {
   readonly #worked = new Map<string, ProvidedSource | undefined>();
   #read: EngineCatalogue | undefined;
   #names: readonly EngineSourceName[] | undefined;
+  /** PARTS-2: how one company has a source; `undefined`: it has not got it. */
+  #here: (source: ProvidedSource) => ProvidedSource | undefined = (one) => one;
 
   constructor(revision: unknown, catalogue: () => EngineCatalogue) {
     this.#revision = revision;
     this.#catalogue = catalogue;
+  }
+  /** PARTS-2: the same sources, each as `here` gives it back. */
+  asIn(
+    here: (source: ProvidedSource) => ProvidedSource | undefined,
+  ): EngineSourceIndex {
+    const one = new EngineSourceIndex(
+      this.#revision,
+      () => (this.#read ??= this.#catalogue()),
+    );
+    one.#here = here;
+    one.#names = this.names.filter(({ sourceId }) => one.of(sourceId));
+    return one;
   }
   #all() {
     return (this.#read ??= this.#catalogue()).sources;
@@ -1285,7 +1299,7 @@ export class EngineSourceIndex {
   of(sourceId: string): ProvidedSource | undefined {
     if (!this.ofCompany(sourceId)) {
       const own = this.#all().get(sourceId);
-      if (own && reports(own)) return own;
+      if (own && reports(own)) return this.#here(own);
     }
     if (!this.#worked.has(sourceId))
       this.#worked.set(sourceId, this.#named(sourceId));
@@ -1294,7 +1308,7 @@ export class EngineSourceIndex {
   /** FILE-SEARCH-1: one that is asked with typed words. No report is over it. */
   answering(sourceId: string): ProvidedSource | undefined {
     const own = this.#all().get(sourceId);
-    return own?.answersText && !own.ofOneRecord ? own : undefined;
+    return own?.answersText && !own.ofOneRecord ? this.#here(own) : undefined;
   }
   ofCompany(sourceId: string): boolean {
     return [...providers.values()].some((one) => one.ofCompany?.(sourceId));
@@ -1304,7 +1318,7 @@ export class EngineSourceIndex {
       const one = provider.named?.(this.#revision, sourceId);
       // One that is not well formed is not there, as in the catalogue.
       if (one && sourceProblem(one) === null)
-        return { ...one, provider: provider.provider };
+        return this.#here({ ...one, provider: provider.provider });
     }
     return undefined;
   }

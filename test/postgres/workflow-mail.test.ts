@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 320 s)
+// postgres-suite: postgres-923 (estimate 320 s)
 /**
  * MAIL-2, slice B, on PostgreSQL: an email that comes to a mailbox of the company
  * starts its own workflow, once, with the rights of whose start it is and as long

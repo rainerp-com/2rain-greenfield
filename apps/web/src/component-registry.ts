@@ -1,4 +1,5 @@
 import { STOCK_SETTINGS_LINKS } from './stock-tracking-settings.js';
+import { linksAway } from './part-pages.js';
 import {
   EVERY_FILE,
   filesTakenHere,
@@ -8604,13 +8605,23 @@ function renderRelationFreeze(
     ),
   );
   const label = (id: string) => escapeHtml(fieldLabel(id, entityId));
-  const fixed = relations.filter(({ relationId }) => !changes.has(relationId));
+  const away = linksAway(
+    context.view,
+    relations,
+    context.legalEntitySelection ?? [],
+  );
+  const fixed = relations.filter(
+    ({ relationId }) => !changes.has(relationId) && !away.has(relationId),
+  );
   const page = relatedSurface(context, 'record');
   const record = recordFrom(context.data);
   const later =
     page && record
       ? relations
-          .filter(({ relationId }) => changes.has(relationId))
+          .filter(
+            ({ relationId }) =>
+              changes.has(relationId) && !away.has(relationId),
+          )
           .map(
             ({ relationId }) =>
               `<p data-link-change-note><strong>${label(relationId)}</strong> is not changed here: that is a button of the record’s own page, with a yes of its own. <a class="secondary-action" href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">Open the record</a></p>`,

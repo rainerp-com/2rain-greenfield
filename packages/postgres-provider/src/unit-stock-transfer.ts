@@ -37,6 +37,8 @@ export interface UnitStockRelease {
   readonly releaseId: string;
   readonly releaseContentHash: string;
   readonly storage: StorageTargetPayloadV1;
+  /** PARTS-1: the operations of the same release. */
+  readonly releaseOperations: unknown;
   readonly storageTargetContentHash: string;
   readonly currentInstant: () => string;
 }
@@ -54,6 +56,7 @@ export function unitStockKernel(
       dependencySetRoot: release.storage.documentStock!.dependencySetRoot,
       releaseContentHash: release.releaseContentHash,
       releaseId: release.releaseId,
+      releaseOperations: release.releaseOperations,
       storageTarget: release.storage,
       storageTargetContentHash: release.storageTargetContentHash,
     },
@@ -231,6 +234,8 @@ export function unitStockRefusal(
     return 'booking.effectiveTimeOutsideBound';
   if (error.code === 'INVENTORY_STOCK_NEGATIVE')
     return 'booking.stockShortThen';
+  if (error.code === 'INVENTORY_FOLLOWED_LATER')
+    return 'booking.stockFollowedLater';
   return error.details.reason === 'beforeBooks'
     ? 'booking.beforeBooksStart'
     : null;

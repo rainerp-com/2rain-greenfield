@@ -1,3 +1,17 @@
+import {
+  boxesAway,
+  hasParts,
+} from '../../../packages/runtime/src/part-reads.js';
+import {
+  companiesInAddress,
+  linksAway,
+  pageAway,
+  pageHere,
+} from './part-pages.js';
+import {
+  absentId,
+  boxAway,
+} from '../../../packages/canonical-model/src/absent-values.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
 import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
@@ -726,6 +740,7 @@ import type { AddressGateway } from '../../../packages/runtime/src/address-gatew
 import {
   addressFromForm,
   addressHasParts,
+  absentValueFromForm,
   addressTyped,
   isAddressTyped,
 } from './address-field.js';
@@ -15883,6 +15898,22 @@ async function withoutWithheldFields(
   stored: boolean,
   requestUrl: string,
 ): Promise<SelectedSurface> {
+  // PARTS-2: no page has a box of a part that its company does not have, a form
+  // for a new record neither, and none says that something is left out.
+  if (hasParts(view)) {
+    const here = companiesOfPage(view, selection.selected, requestUrl);
+    const notThere = boxesAway(view, here);
+    const there = (surface: CompiledSurfaceDefinition) =>
+      shownInsteadOf(
+        surface,
+        surfaceWithoutFields(pageHere(view, surface, here), notThere, notThere),
+      );
+    selection = {
+      ...selection,
+      selected: there(selection.selected),
+      surfaces: selection.surfaces.map(there),
+    };
+  }
   const { selected } = selection;
   // READ-SCOPE-1: a field hidden from the person's role is on no form at all,
   // because nobody may fill in what they are not shown.
@@ -16211,7 +16242,11 @@ function selectSurface(
   const selected = requestedSurfaceId
     ? surfaces.find((surface) => surface.surfaceId === requestedSurfaceId)
     : landingSurface(navigation, surfaces);
-  if (!selected) {
+  // PARTS-2: nor is there such a page in a company that does not have its part.
+  const companies = companiesInAddress(
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  if (!selected || pageAway(view, selected, companies)) {
     return Object.freeze({
       html: shellDocument(
         view,
@@ -16965,7 +17000,9 @@ async function loadRelationPickers(
   const pickers: SurfaceRelationPicker[] = [];
   const { tickPress, beside } = selection.selected;
   if (tickPress?.stop) return Object.freeze({ pickers, status: 'ready' });
+  const away = linksAway(view, authority.relationInputs, legalEntitySelection);
   for (const relation of authority.relationInputs) {
+    if (away.has(relation.relationId)) continue;
     // ROLE-SHARED-2: an absent link is left out before its list is read.
     if (tickPress && relation.relationId !== tickPress.relationId) continue;
     // NEW-BESIDE-1: nor a link the small form does not ask.
@@ -17378,6 +17415,15 @@ function fieldInput(
       continue;
     }
     entries.push([fieldId, mutation.kind === 'clear' ? null : mutation.value]);
+  }
+  // PARTS-1: a box of a part that was put away while the page was open is never
+  // passed over in silence: the one wall says by name that it is not there.
+  for (const one of (operation.absentInputs ?? []).filter(boxAway)) {
+    const id = absentId(one);
+    const typed = absentValueFromForm(one, `value:${id}`, submission);
+    if (typed !== undefined) entries.push([id, typed]);
+    else if (submission[`${FORM_EMPTY_INTENT_PREFIX}${id}`] === 'clear')
+      entries.push([id, null]);
   }
   return Object.freeze(Object.fromEntries(entries));
 }
@@ -23834,7 +23880,14 @@ async function listAsSeen(
     companiesOfList(view, surface, company),
   );
   const own = withheld.size
-    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
+    ? shownInsteadOf(
+        surface,
+        surfaceWithoutFields(
+          surface,
+          withheld,
+          boxesAway(view, companiesOfList(view, surface, company)),
+        ),
+      )
     : surface;
   const { list } = own;
   const shown = list?.views.find((one) => one.viewId === part.view);

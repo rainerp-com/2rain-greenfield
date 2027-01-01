@@ -3,6 +3,13 @@ import {
   fieldValueProblem,
   isValidIsoDate,
 } from '../../canonical-model/src/field-value.js';
+import {
+  absentId,
+  absentIn,
+  boxAway,
+  judgeAbsent,
+} from '../../canonical-model/src/absent-values.js';
+import type { AbsentInput } from '../../canonical-model/src/parts-away-schema.js';
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
 import { asksTogether, pageSetRead } from './charge-page.js';
 import {
@@ -144,6 +151,7 @@ import {
   type WorkWaitRow,
 } from './work-plan-read.js';
 import { whoActs } from '@north-star/runtime';
+import { itemReadTable, withItemReads } from './item-followed.js';
 import { uncheckedWords } from '../../canonical-model/src/program-source-ids.js';
 import {
   appActAsks,
@@ -595,6 +603,7 @@ import {
   bindHistoryWriteInvariants,
   bindWriteInvariants,
   historyWriteInvariantRefusal,
+  recordWritten,
   MODULE_WRITE_INVARIANT_REFUSAL_CODE,
   stateWriteInvariantRefusal,
   validatedWriteInvariantProviders,
@@ -729,6 +738,13 @@ import {
 } from './kept-records.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { readyBeforeMove } from './ready-before.js';
+import { askPressOfParts, partsStand } from './part-ask.js';
+import {
+  PartAwayError,
+  PartBusyError,
+  pressIsOf,
+  pressWasAnswered,
+} from '../../runtime/src/part-press.js';
 import { stockBesideNote } from './stock-beside-move.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
@@ -1340,6 +1356,28 @@ interface RawRecord {
 }
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
+
+function forRecordRead(
+  storage: StorageTargetPayloadV1,
+  request:
+    SemanticQueryExecutionRequest | SemanticAggregateQueryExecutionRequest,
+) {
+  const actor = whoActs(request.context);
+  const scoped = request.legalEntityReadScope?.legalEntityIds;
+  return withItemReads(
+    storage,
+    actor.kind === 'person' ? null : actor.claim.companyId,
+    scoped?.length === 1
+      ? scoped[0]
+      : 'sharedCompany' in request
+        ? request.sharedCompany
+        : undefined,
+  );
+}
+
+const tableForRead = (entity: StorageEntity) =>
+  itemReadTable(entity) ??
+  `north_star_module.${quoted(entity.physicalTableName)}`;
 type StorageRelation = StorageTargetPayloadV1['relations'][number];
 
 export interface StorageLegalEntityReadScopeRequirement {
@@ -2547,6 +2585,18 @@ export class PostgresModuleRuntimeInterpreter
         },
         (run) => withModuleRuntimeRole(client, run),
       ),
+    );
+  }
+
+  /** PARTS-2: which of these acts are of no part, or of one that lets them
+   * through here. Read once a request and company; the press asks again. */
+  partsStand(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+    acts: readonly string[],
+    company: string | null,
+  ): Promise<ReadonlySet<string>> {
+    return withTrustedRequestRead(this.pool, request.context, (client) =>
+      partsStand(client, acts, company),
     );
   }
 
@@ -6119,6 +6169,8 @@ export class PostgresModuleRuntimeInterpreter
               this.#workflowEffect,
             );
           await askRolePress(client, request, parsedInput);
+          // PARTS-2: a try-out of a version that is not live is asked nothing.
+          if (verifier) pressWasAnswered();
           if (
             authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&
@@ -6137,6 +6189,10 @@ export class PostgresModuleRuntimeInterpreter
             currentStorage,
             request.definition.effect.entity.targetId,
           );
+          if (!currentEntity.legalEntity) {
+            pressIsOf(null);
+            await askPressOfParts(client);
+          }
           assertOperationSystemInputStorageContract(
             request.definition,
             currentEntity,
@@ -7304,6 +7360,8 @@ export class PostgresModuleRuntimeInterpreter
                           releaseId: request.view.release.releaseId,
                           releaseContentHash: request.view.release.contentHash,
                           ...stockRelease,
+                          releaseOperations:
+                            request.view.projections.operation.payload,
                           currentInstant: () => new Date().toISOString(),
                         },
                         onWriteClient: hooks.onWriteClient,
@@ -7657,6 +7715,9 @@ export class PostgresModuleRuntimeInterpreter
             : null;
           if (recordCompany)
             parsedInput = { ...parsedInput, editCompany: recordCompany };
+          // PARTS-2: whose record it is, is known from here on.
+          pressIsOf(recordCompany);
+          await askPressOfParts(client);
           policyVersion = await withRecordCompanyPolicyClient(
             this.pool,
             client,
@@ -20886,6 +20947,7 @@ async function insertRecord(
      VALUES (${parameters.join(', ')})`,
     values,
   );
+  await recordWritten(client, input.recordId);
   await withinTaken();
   await amountKept();
   if (linksJudged(mode))
@@ -21437,6 +21499,7 @@ async function updateRecord(
     await requireTreePlace(client, scope, entity, input, {
       written: started,
     });
+  await recordWritten(client, input.recordId);
 }
 
 /**
@@ -23512,6 +23575,7 @@ export function identicalReadKey(
       request.filterPlans,
       request.list,
       request.legalEntityReadScope?.legalEntityIds ?? null,
+      'sharedCompany' in request ? request.sharedCompany : null,
       'companyListScope' in request ? (request.companyListScope ?? null) : null,
       // TOTALS-LINE-1: which totals were asked, of which records, and which of
       // them is opened: a read that asks for less never answers one for more.
@@ -23541,6 +23605,7 @@ async function executeQueryOnClient(
   /** `rowOnPage`: the row of this get, when a page read it with others. */
   pageRow?: QueryResultRow | null,
 ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
+  storage = forRecordRead(storage, request);
   // READ-SCOPE-1: an own-records condition is put to this release's columns
   // once, before any statement is made of it.
   if (request.filterPlans.some(({ kind }) => kind === 'ownRecordsPlan'))
@@ -24101,7 +24166,7 @@ async function executeAggregateLedgerQuery(
   try {
     result = await client.query<{ aggregate_value: string }>(
       `SELECT COALESCE(SUM(${quoted(column.physicalName)}), 0)::numeric(38,${String(scale)})::text AS aggregate_value
-         FROM north_star_module.${quoted(entity.physicalTableName)}
+         FROM ${tableForRead(entity)}
         WHERE ${predicates.join(' AND ')}`,
       values,
     );
@@ -28915,7 +28980,7 @@ function listFiguresFromSql(
     `${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${holdsRecordSql(rows.entity, alias, rows.matchColumn, qualified(sourceAlias, entity.recordIdentity.column))}
-          AND ${qualified(alias, rows.entity.archive.archivedAtColumn)} IS NULL${legalEntityReadScopeJoinConjunction(rows.entity, readScope, values, alias)}`;
+          AND ${qualified(alias, rows.entity.archive.archivedAtColumn)} IS NULL${sameCompanySql(alias, rows.entity, sourceAlias, entity)}${legalEntityReadScopeJoinConjunction(rows.entity, readScope, values, alias)}`;
   const parentJoin = (
     within: FigureWithinPlan,
     rows: FigureRowsPlan,
@@ -29041,10 +29106,10 @@ function listFiguresFromSql(
     const alias = `table_latest_${String(index)}_label`;
     figureColumns.push(
       `(SELECT ${visibleFieldExpression(figure.label.column, alias)}
-          FROM north_star_module.${quoted(figure.label.entity.physicalTableName)} AS ${quoted(alias)}
+          FROM ${tableForRead(figure.label.entity)} AS ${quoted(alias)}
          WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
            AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-           AND ${qualified(alias, figure.label.entity.recordIdentity.column)} = ${beforehand(recordIdOf(qualified(FIGURE_SUMS_ALIAS, `latest_${String(index)}`)))}${legalEntityReadScopeJoinConjunction(figure.label.entity, readScope, values, alias)}) AS ${quoted(`label_${String(index)}`)}`,
+           AND ${qualified(alias, figure.label.entity.recordIdentity.column)} = ${beforehand(recordIdOf(qualified(FIGURE_SUMS_ALIAS, `latest_${String(index)}`)))}${sameCompanySql(alias, figure.label.entity, sourceAlias, entity)}${legalEntityReadScopeJoinConjunction(figure.label.entity, readScope, values, alias)}) AS ${quoted(`label_${String(index)}`)}`,
     );
   });
   // Each sum is worked out once for a row, however many figures it goes into:
@@ -29264,7 +29329,7 @@ async function searchedAlso(
     );
     const { rows } = await client.query<{ words: string }>(
       `SELECT ${text} AS words
-         FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}
+         FROM ${tableForRead(entity)} AS ${quoted(alias)}
         WHERE ${qualified(alias, entity.archive.archivedAtColumn)} IS NULL${scope}${stored ? `\n          AND ${stored}` : ''}
           AND EXISTS (SELECT 1 FROM regexp_split_to_table(${text}, '[=;,\n]+') AS entry(word)
                 WHERE ${fold('entry.word')} = ANY(${wanted}::text[]))
@@ -29456,7 +29521,7 @@ export async function recordsInTree(
         id: string;
         company: string | null;
       }>(
-        `SELECT ${id}::text AS id, ${company} AS company FROM north_star_module.${quoted(target.physicalTableName)} c
+        `SELECT ${id}::text AS id, ${company} AS company FROM ${tableForRead(target)} c
           WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
             AND c.environment_id = north_star_internal.trusted_environment_id()
             AND ${id} = ANY($1::uuid[])
@@ -29748,11 +29813,11 @@ function searchPredicate(
         ]),
       );
     }
-    terms.push(`EXISTS (SELECT 1 FROM north_star_module.${quoted(plan.child.physicalTableName)} AS ${quoted(alias)}
+    terms.push(`EXISTS (SELECT 1 FROM ${tableForRead(plan.child)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${qualified(alias, plan.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
-          AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${company}
+          AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${sameCompanySql(alias, plan.child, sourceAlias, entity)}${company}
           AND (${childTerms.join(' OR ')}))`);
   });
   // OTHER-NAMES-1: and what each part of the product adds of its own.
@@ -29790,8 +29855,8 @@ function mergedSearchPredicate(
   );
   return `${qualified(sourceAlias, entity.recordIdentity.column)} IN (
         SELECT merge_pair.target FROM unnest(${sources}::uuid[], ${targets}::uuid[]) AS merge_pair(source, target)
-          JOIN north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}
-            ON ${qualified(alias, entity.recordIdentity.column)} = merge_pair.source
+          JOIN ${tableForRead(entity)} AS ${quoted(alias)}
+            ON ${qualified(alias, entity.recordIdentity.column)} = merge_pair.source${sameCompanySql(alias, entity, sourceAlias, entity)}
          WHERE ${searchPredicate(
            entity,
            selectedColumns,
@@ -29845,7 +29910,7 @@ async function fewHold(
   const held = `${qualified('held', scope.column)} = ${parameter(values, scope.recordId)}::uuid`;
   const { rows } = await client.query<{ few: boolean }>(
     `SELECT count(*) <= ${String(FEW_RECORDS)} AS few FROM (
-       SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)} AS "held"
+       SELECT 1 FROM ${tableForRead(entity)} AS "held"
         WHERE ${held}${legalEntityReadScopeJoinConjunction(entity, readScope, values, 'held')}
         LIMIT ${String(FEW_RECORDS + 1)}) AS "some"`,
     values,
@@ -30040,7 +30105,7 @@ async function listSharedRecords(
     // customers is a page of the eligible set, never a filtered broader page.
     const alias = 'table_related_filter';
     predicates.push(
-      `EXISTS (SELECT 1 FROM north_star_module.${quoted(relatedFilter.related.physicalTableName)} AS ${quoted(alias)}
+      `EXISTS (SELECT 1 FROM ${tableForRead(relatedFilter.related)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${qualified(alias, relatedFilter.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
@@ -30620,13 +30685,13 @@ function listFromSql(
   values: unknown[],
 ): string {
   return [
-    `FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(sourceAlias)}`,
+    `FROM ${tableForRead(entity)} AS ${quoted(sourceAlias)}`,
     ...relations.map(
       (plan) =>
-        `LEFT JOIN north_star_module.${quoted(plan.target.physicalTableName)} AS ${quoted(plan.tableAlias)}
+        `LEFT JOIN ${tableForRead(plan.target)} AS ${quoted(plan.tableAlias)}
            ON ${qualified(plan.tableAlias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(plan.tableAlias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-          AND ${qualified(plan.tableAlias, plan.target.recordIdentity.column)}${plan.sourceIsText ? '::text' : ''} = ${qualified(sourceAlias, plan.sourceColumn)}${legalEntityReadScopeJoinConjunction(
+          AND ${qualified(plan.tableAlias, plan.target.recordIdentity.column)}${plan.sourceIsText ? '::text' : ''} = ${qualified(sourceAlias, plan.sourceColumn)}${sameCompanySql(plan.tableAlias, plan.target, sourceAlias, entity)}${legalEntityReadScopeJoinConjunction(
             plan.target,
             readScope,
             values,
@@ -30709,10 +30774,10 @@ function linkedRecordSql(
     alias,
     target,
     column,
-    from: `FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
+    from: `FROM ${tableForRead(target)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}`,
+          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${sameCompanySql(alias, target, sourceAlias, source)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}`,
   };
 }
 
@@ -30878,7 +30943,7 @@ function listPageByRowSql(
       alias: plan.tableAlias,
     })),
   ].map(({ entity, alias }, at) => ({
-    table: `north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}`,
+    table: `${tableForRead(entity)} AS ${quoted(alias)}`,
     alias,
     recordId: entity.recordIdentity.column,
     company: legalEntityReadScopeRequirement(entity)?.column,
@@ -32361,6 +32426,7 @@ async function rowOnPage(
     parameterValues: {},
   });
   if (scope === null) return undefined;
+  storage = forRecordRead(storage, request);
   const entity = requiredEntity(storage, definition.sourceEntityId);
   const targets = relationTargetPlans(storage, entity, relationTargets);
   const id = recordId.toLowerCase();
@@ -32495,7 +32561,7 @@ function selectSql(
   // record through ROLLUP_RECORD_ALIAS; without them the statement is
   // unchanged.
   extraExpressions: readonly string[] = [],
-  from = `north_star_module.${quoted(entity.physicalTableName)}`,
+  from = tableForRead(entity),
 ): string {
   const names = new Set([
     entity.recordIdentity.column,
@@ -34812,9 +34878,12 @@ export function parseMutationInput(
           ...leftEmptyOf(contract, input),
           ...proposedOf(contract, input),
           expectedRevision: null,
-          patch: immutableRecord(input.values, 'values'),
+          ...withoutAbsent(
+            contract,
+            immutableRecord(input.values, 'values'),
+            uuidRecord(input.relations, 'relations'),
+          ),
           recordId,
-          relations: uuidRecord(input.relations, 'relations'),
           systemInput: requiredSystemInput(contract, input),
         },
         surface,
@@ -34826,7 +34895,10 @@ export function parseMutationInput(
         contract,
         {
           expectedRevision: requiredRevision(input.expectedRevision),
-          patch: immutableRecord(input.patch, 'patch'),
+          patch: keptFromAbsent(
+            contract,
+            immutableRecord(input.patch, 'patch'),
+          ),
           recordId,
           relations: Object.freeze({}),
           systemInput: null,
@@ -34854,7 +34926,10 @@ export function parseMutationInput(
       const args =
         input.arguments === undefined
           ? {}
-          : immutableRecord(input.arguments, 'arguments');
+          : keptFromAbsent(
+              contract,
+              immutableRecord(input.arguments, 'arguments'),
+            );
       assertAllowedKeys(args, contract.writableFieldIds);
       for (const field of contract.fields)
         if (field.required && !Object.hasOwn(args, field.fieldId))
@@ -34953,6 +35028,47 @@ function proposedOf(
 export const enteredDecimal = (value: string): string =>
   withoutTrailing(value, '0').replace(/\.$/u, '').replace(/^-0$/u, '0');
 
+/** PARTS-1, the wall: a new record, as it is without the parts that the company
+ * put away. Filled in before anything is checked, so that every rule, every
+ * calculation and the history read what will stand there. */
+function withoutAbsent(
+  contract: RegisteredOperationInputContract,
+  values: Readonly<Record<string, ImmutableJsonValue>>,
+  links: Readonly<Record<string, string>>,
+): Pick<MutationInput, 'patch' | 'relations'> {
+  const absent = absentIn(contract);
+  if (!absent.length) return { patch: values, relations: links };
+  const patch = { ...values };
+  const relations = { ...links };
+  for (const one of absent) {
+    const id = absentId(one);
+    const into = 'relationId' in one ? relations : patch;
+    const judged = judgeAbsent(one, into[id], 'new');
+    if (judged === 'asSent') continue;
+    if ('refused' in judged) throw notThereFailure(one, judged.refused);
+    Reflect.deleteProperty(into, id);
+    if (judged.write !== undefined) patch[id] = judged.write;
+  }
+  return { patch, relations };
+}
+/** PARTS-1: an edit, and what a move asks. Every value of a box that is away is
+ * refused, the filler too, so that what was typed is never written over. */
+function keptFromAbsent(
+  contract: RegisteredOperationInputContract,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
+): Readonly<Record<string, ImmutableJsonValue>> {
+  for (const one of absentIn(contract)) {
+    const judged = judgeAbsent(one, patch[absentId(one)], 'edit');
+    if (typeof judged === 'object' && 'refused' in judged)
+      throw notThereFailure(one, judged.refused);
+  }
+  return patch;
+}
+const notThereFailure = (one: AbsentInput, sentence: string) =>
+  failure('MODULE_FIELD_VALUE_NOT_ALLOWED', sentence, absentId(one), {
+    part: one.part,
+  });
+
 function validateMutationInput(
   contract: RegisteredOperationInputContract,
   input: MutationInput,
@@ -35002,8 +35118,10 @@ function validateMutationInput(
     contract.fields.map((field) => [field.fieldId, field] as const),
   );
   const writable = new Set(contract.writableFieldIds);
+  // What the program itself filled in just now; nothing else of it comes here.
+  const filled = new Set(absentIn(contract).filter(boxAway).map(absentId));
   for (const [fieldId, value] of Object.entries(input.patch)) {
-    if (evidence.has(fieldId)) continue;
+    if (evidence.has(fieldId) || filled.has(fieldId)) continue;
     const field = fields.get(fieldId);
     if (!field || !writable.has(fieldId) || !field.writable) {
       throw failure(
@@ -35570,7 +35688,14 @@ function fieldClassification(
     contract?.assignedFields?.find(
       (candidate) => candidate.fieldId === fieldId,
     ) ??
-    contract?.derivedFields?.find((candidate) => candidate.fieldId === fieldId);
+    contract?.derivedFields?.find(
+      (candidate) => candidate.fieldId === fieldId,
+    ) ??
+    // PARTS-1: what the program filled in stands in the history too.
+    absentIn(contract).find(
+      (candidate): candidate is Exclude<AbsentInput, { relationId: string }> =>
+        'fieldId' in candidate && candidate.fieldId === fieldId,
+    );
   if (
     !field &&
     (contract?.quantityEntries?.some((b) =>
@@ -35847,6 +35972,9 @@ export function translateModuleProviderError(
   if (error instanceof ModuleRuntimeInterpreterError) return error;
   if (error instanceof AppActAsksError)
     return failure(error.code, 'this act needs the yes of a person');
+  // PARTS-2: its own sentence, also where a step of another record was refused.
+  if (error instanceof PartAwayError || error instanceof PartBusyError)
+    return failure(error.code, error.message);
   const code = providerErrorProperty(error, 'code');
   const constraint = providerErrorProperty(error, 'constraint');
   const message = providerErrorProperty(error, 'message');

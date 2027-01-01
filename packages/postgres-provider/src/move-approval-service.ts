@@ -3,6 +3,7 @@ import {
   ownRecordsFor,
   roleHiddenFieldIds,
 } from '../../runtime/src/role-reads.js';
+import { askBeforeAsking } from './part-ask.js';
 import { amountsChangedSince } from './approved-amount.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 /**
@@ -2371,6 +2372,7 @@ export class PostgresMoveApprovalService {
     row: ApprovalRow,
   ): Promise<string | null> {
     const narrowing = requesterNarrowing(view, target.definition);
+    await askBeforeAsking(client, target.definition.operationId, row.company);
     const created = await client
       .query<{ id: string | null }>(
         `SELECT north_star_internal.move_approval_request(

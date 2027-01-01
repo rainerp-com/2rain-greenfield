@@ -324,6 +324,7 @@ import { budgetSentences } from './change-kinds/declare-budget.js';
 import { tickedButtonSentences } from './ticked-button.js';
 import { noBillYetSentences } from './change-kinds/declare-no-bill-yet.js';
 import { enginePartSentences } from './change-kinds/declare-engine-part.js';
+import { goesWithPart } from './part-away-words.js';
 import { readySetSentences } from './change-kinds/declare-ready-set.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
@@ -851,7 +852,12 @@ export function renderReleaseDiff(input: {
   };
 }): RenderedReleaseDiff {
   // COMPANY-RULES-1: the approver reads each action's whole list.
-  const { diff } = input;
+  const diff = {
+    ...input.diff,
+    changes: input.diff.changes.filter(
+      (change) => !goesWithPart(change, input.from, input.to),
+    ),
+  };
   const from = mergedSteps(input.from);
   const to = mergedSteps(input.to);
   const reverse = input.direction === 'reverse';

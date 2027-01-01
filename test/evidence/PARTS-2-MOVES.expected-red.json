@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "packet": "PARTS-2-MOVES",
+  "entries": [
+    {
+      "name": "mv-empty-number-skipped",
+      "claim": "At commit each side is compared with its own number, also where the row says none. The mutant skips an empty one, as 0384 did.",
+      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "original": "ELSE l->>'number' END IS NOT DISTINCT FROM r.number))",
+      "replacement": "ELSE l->>'number' END IS NOT DISTINCT FROM CASE WHEN l->>'number' IS NOT NULL OR l ? 'arrives' THEN r.number END))",
+      "test": {
+        "files": ["test/postgres/company-moves-two-numbers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "a number in the stock that the row of the move does not say is half a move",
+          "expected": "\"kind\":\"moved\""
+        }
+      ]
+    },
+    {
+      "name": "mv-date-of-the-leaving-number",
+      "claim": "The last good day is compared under the number the goods arrive under. The mutant looks for the number they leave under.",
+      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "original": "y ON (y.item_id,y.lot)=(x.item_id,north_star_internal.stock_company_move_arrives(l))",
+      "replacement": "y ON (y.item_id,y.lot)=(x.item_id,l->>'number')",
+      "test": {
+        "files": ["test/postgres/company-moves-two-numbers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "pieces into a batch: the date goes by the number of each side",
+          "expected": "has one expiry date in VAN and another in HUT"
+        }
+      ]
+    },
+    {
+      "name": "mv-two-days-one-number",
+      "claim": "Goods with two last good days never become one number.",
+      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "original": "HAVING count(DISTINCT coalesce(x.expires_on::text,''))>1",
+      "replacement": "HAVING false",
+      "test": {
+        "files": ["test/postgres/company-moves-two-numbers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "pieces into a batch: the date goes by the number of each side",
+          "expected": "preview"
+        }
+      ]
+    },
+    {
+      "name": "mv-date-under-the-old-number",
+      "claim": "The last good day is written for the number the goods arrive under.",
+      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "original": "SELECT DISTINCT t,e,b,x.item_id,north_star_internal.stock_company_move_arrives(l),x.expires_on",
+      "replacement": "SELECT DISTINCT t,e,b,x.item_id,l->>'number',x.expires_on",
+      "test": {
+        "files": ["test/postgres/company-moves-two-numbers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "pieces into a batch: the date goes by the number of each side",
+          "expected": "B-1 2031-05-31"
+        }
+      ]
+    },
+    {
+      "name": "mv-told-of-the-other-company",
+      "claim": "Whether another company follows an item is told only to who holds both.",
+      "file": "packages/postgres-provider/src/company-moves.ts",
+      "original": "const both = from !== to && ids.includes(from) && ids.includes(to);",
+      "replacement": "const both = from !== to;",
+      "test": {
+        "files": ["test/postgres/company-moves-two-numbers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "who holds one company learns no number of it",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "mv-back-under-the-old-number",
+      "claim": "What is taken back leaves under the number it arrived under.",
+      "file": "packages/postgres-provider/src/company-moves.ts",
+      "original": "number: arrivesUnder(l),\n          ...(l.arrives",
+      "replacement": "number: l.number,\n          ...(l.arrives",
+      "test": {
+        "files": ["test/postgres/company-moves-two-numbers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "both taken back: each side its own number, to the cent",
+          "expected": "preview"
+        },
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "the other company began since: send it back as a new move",
+          "expected": "the immediate return lost the number it arrived under"
+        },
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "a tracking restart invalidates the old move even with the same number",
+          "expected": "the original take-back was unavailable"
+        }
+      ]
+    }
+  ]
+}

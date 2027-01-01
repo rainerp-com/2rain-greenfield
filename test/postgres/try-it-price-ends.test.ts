@@ -1,4 +1,4 @@
-// postgres-suite: postgres-206 (estimate 120 s)
+// postgres-suite: postgres-896 (estimate 120 s)
 /**
  * BATCH-304: "Try it" where the rule says what ends an amount that repeats
  * (TIME-PRICE-1). Nobody saved it, so nothing is back and no day is written:

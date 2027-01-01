@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { followedWorld, PIECES } from '../helpers/followed-world.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { engineHttp, N, placedButton } from '../helpers/engine-press.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
@@ -43,6 +44,7 @@ test(
           environmentId: app.runtime.identity.environmentId,
         };
         const w = await correctedStock(fixture);
+        const owner = await seatStaffAccount(pool, at, 'staff-owner');
         const c = correcting(app.runtime, company);
         await w.onlyPlace(room);
         const pages = correctingPages(app.baseUrl, company);
@@ -270,7 +272,6 @@ test(
         await t.test(
           'lots and serial numbers, where they are followed',
           async () => {
-            const owner = await seatStaffAccount(pool, at, 'staff-owner');
             await switchStockTracking(pool, at, owner, company);
             const lots = await w.product('Marigold', 'batch');
             assert.deepEqual(boxes(await c.read('addStock', lots)), [
@@ -876,6 +877,40 @@ test(
               sentence(await c.read('addStock', lots, { company: second })),
               /this company does not follow them/u,
             );
+
+            // The same item is counted here and there. Only the first company
+            // subsequently starts following each piece. The earlier review
+            // must not add an unnumbered piece after that change.
+            const tool = await w.product('Dibber');
+            const follow = followedWorld(pool, at, owner);
+            await follow.declare();
+            await follow.carry();
+            const review = await c.look('addStock', tool, {
+              company,
+              place: room,
+              quantity: '2',
+            });
+            await follow.begin(company, PIECES, tool);
+            const ours = boxes(await c.read('addStock', tool, { company }));
+            assert.ok(
+              ours.includes('number') && !ours.includes('quantity'),
+              'the correction ignored this company’s tracking',
+            );
+            const theirs = boxes(
+              await c.read('addStock', tool, { company: second }),
+            );
+            assert.ok(
+              !theirs.includes('number') && theirs.includes('quantity'),
+              'the other company borrowed the tracking',
+            );
+            assert.equal((await review.yes())?.kind, 'refused');
+            assert.equal(await w.onHand(tool), 0);
+            await c.done('addStock', tool, {
+              company,
+              place: room,
+              number: 'D-2',
+            });
+            assert.equal(await w.onHand(tool), 1);
           },
         );
 

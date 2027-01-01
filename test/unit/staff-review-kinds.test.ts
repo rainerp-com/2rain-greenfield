@@ -714,8 +714,15 @@ test('the worker and SQL close the same parts, at any depth and for every one of
   for (const kind of CUSTOMIZATION_PATCH_KINDS)
     for (const part of partsClosed(kind)) {
       const [field, value] = part.split('=');
-      const deep = { kind, a: [{ b: { [field!]: value ?? ['x'] } }] };
-      const other = { kind, a: [{ b: { [field! + '_']: value ?? ['x'] } }] };
+      // A part of an engine opens only once it was reviewed: one that was.
+      const it = {
+        kind,
+        ...(kind === 'declareEnginePart' && {
+          part: 'northstar.ledger:part.bank',
+        }),
+      };
+      const deep = { ...it, a: [{ b: { [field!]: value ?? ['x'] } }] };
+      const other = { ...it, a: [{ b: { [field! + '_']: value ?? ['x'] } }] };
       const opened = openedKinds([kind]);
       const admits = (change: unknown) =>
         everyKindOpened(change as CustomizationPatch, opened);

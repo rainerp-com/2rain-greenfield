@@ -1,3 +1,5 @@
+import { pagesThere } from './part-pages.js';
+import type { AbsentInput } from '../../../packages/canonical-model/src/parts-away-schema.js';
 import { followsRole } from '../../../packages/canonical-model/src/booking-kind.js';
 import type { BesideForm } from './new-beside.js';
 import type { OwnStart } from './own-record-words.js';
@@ -563,6 +565,8 @@ export interface CompiledSurfaceOperationBinding {
    * saved row, never sent). Present only when the contract names them.
    */
   readonly derivedFields?: readonly CompiledSurfaceInputField[];
+  /** PARTS-1: what a page of before may still post, and is not there any more. */
+  readonly absentInputs?: readonly AbsentInput[];
   readonly createOnlyFieldIds?: readonly string[];
   readonly intent: SurfaceOperationIntent;
   readonly label: string;
@@ -1003,6 +1007,9 @@ function bindSurfaceData(
         ...(operation.derivedFields
           ? { derivedFields: operation.derivedFields }
           : {}),
+        ...(operation.absentInputs
+          ? { absentInputs: operation.absentInputs }
+          : {}),
         ...(operation.createOnlyFieldIds
           ? { createOnlyFieldIds: operation.createOnlyFieldIds }
           : {}),
@@ -1330,6 +1337,12 @@ function surfaceAcceptsQuery(
  * view. It never accepts a release, tenant, or surface manifest separately.
  */
 export function readCompiledSurfaceManifest(
+  view: RuntimeViewContract.RequestRuntimeView,
+): CompiledSurfaceManifest {
+  // PARTS-2: without the pages of a part that none of this person's companies has.
+  return pagesThere(view, readWholeManifest(view));
+}
+function readWholeManifest(
   view: RuntimeViewContract.RequestRuntimeView,
 ): CompiledSurfaceManifest {
   assertRequestRuntimeView(view);
@@ -2052,6 +2065,7 @@ function parseOperationBinding(value: RegisteredOperationDefinition): {
   readonly entityId: string | null;
   readonly inputFields: readonly CompiledSurfaceInputField[] | null;
   readonly derivedFields?: readonly CompiledSurfaceInputField[];
+  readonly absentInputs?: readonly AbsentInput[];
   readonly createOnlyFieldIds?: readonly string[];
   readonly intent: SurfaceOperationIntent;
   readonly label: string | null;
@@ -2126,6 +2140,9 @@ function parseOperationBinding(value: RegisteredOperationDefinition): {
             ),
           ),
         }
+      : {}),
+    ...(value.inputContract?.absentInputs?.length
+      ? { absentInputs: value.inputContract.absentInputs }
       : {}),
     ...(value.inputContract?.createOnlyFieldIds?.length
       ? { createOnlyFieldIds: value.inputContract.createOnlyFieldIds }

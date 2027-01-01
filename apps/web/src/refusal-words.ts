@@ -294,6 +294,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItem:
       'alreadyNumbered appliedDiverged creditedImmutable emailImmutable freedImmutable grantImmutable isolationUnsupported numberImmutable numberUnbound policyUnverifiable receiptUnverified sendImmutable suppliedImmutable supplyDuplicate supplyUnbound taxUnbound voidImmutable',
     openItemAdopt: 'accountDiffers entryMissing figuresDiffer notWhole',
+    part: 'changeAltered invalid notByCompany notInTheSwitch notInTheWrite requiresReadCommitted thingUnknown thingsUnreadable',
     openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
     openItemPost:
       'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
@@ -1214,6 +1215,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'stockLot.notOpen':
     'Last days of lots are not switched on here. Ask whoever looks after the application.',
   'stockLot.ownerOnly': 'Only an owner can do this.',
+  'stockLot.partInvalid':
+    'Say which item the last days are for. The pick list is for the whole company.',
   'stockLot.quantityInvalid': 'The quantity has to be more than 0.',
   'stockLot.reasonRequired': 'Say why this lot still goes out.',
   'stockLot.refused':
@@ -1573,6 +1576,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The currency of the cost is not known. Use its three capital letters, for example CAD.',
   INVENTORY_DOCUMENT_REVIEW_CHANGED:
     'The document changed after you looked at it. Look at it again, then confirm.',
+  INVENTORY_FOLLOWED_LATER:
+    'This company follows the item in another way since a later day. Date it that day or later.',
   INVENTORY_FORWARD_DATE_REFUSED:
     'That day has not come yet. Choose today or an earlier day.',
   INVENTORY_ITEM_INACTIVE:
@@ -1646,12 +1651,44 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   COST_UNIT_COST_NEGATIVE: 'What one unit costs cannot be below 0. Correct it.',
   DOCUMENT_TOLERANCE_INVALID:
     'The limits cannot be read. Type each one as a number of 0 or more.',
+  STOCK_TRACKING_BUSY:
+    'Somebody is saving right now, so nothing was turned on. Press it again.',
   STOCK_TRACKING_CONFIRMATION_REQUIRED:
     'Lot and serial numbers cannot be switched off again. Confirm that you know that first.',
   STOCK_TRACKING_SWITCH_ONE_WAY:
     'Lot and serial numbers cannot be switched off once they are on.',
 
   // ---- Paying online ---------------------------------------------------------
+  // Where the name of the part is known, the press says it (`part-press.ts`).
+  'part.away':
+    'This belongs to a part of the program that this company does not have.',
+  'part.ending':
+    'This part is ending here: nothing new begins. What is open can still be finished.',
+  'part.busy':
+    'Somebody is saving something right now, so nothing was changed. Press again in a moment.',
+  'part.companiesNotSaid':
+    'All your companies have this part now. Say which of them keep it, and make the change again.',
+  'part.companyHasNot':
+    'This company does not have the part. Begin the part for the company first.',
+  'part.companyUnknown': 'Choose a company you may work in.',
+  'part.dayNotToday':
+    'A part begins or ends on the day itself. Leave the day out, and do it on that day.',
+  'part.denied': 'Only an owner can do this.',
+  'part.followedOtherwise':
+    'An item is followed in a way that this version would lose, by batch or by its serial number. Nothing went live. Add the part for that way as well, then turn it on again.',
+  'part.kept':
+    'What was written down about a part stays. Begin or end the part instead.',
+  'part.momentAhead':
+    'The last movement of this item is dated in the future. Check the date and time of it first.',
+  'part.notLive':
+    'The application is not running here yet. Try again when it is.',
+  'part.notThere': 'This part has ended here already, or it was never begun.',
+  'part.oneAnswer':
+    'This item is followed in another way here. End that first, then begin the new way.',
+  'part.thereAlready': 'This part is there already.',
+  'part.thingHasMoved':
+    'How this item is followed began on a day, so it cannot be changed by an edit. An owner ends it on the page of the parts.',
+  'part.unknown': 'There is no such part that one company can have by itself.',
   'pay.answer':
     'The payment service answered something that does not belong to what was asked. Nothing was changed; it is asked again.',
   'pay.bookFirst':
@@ -2363,10 +2400,19 @@ export function refusalWords(error: unknown): RefusalWords | null {
     // LOGIC-MUST-1: what a company's calculation gave and its field cannot
     // take. The sentence holds labels and limits of the design, never a value.
     // RING-1: nor does what a program in its ring is refused for, or says.
+    // PARTS-2: which part, by the name the design gives it.
     if (
       (carried === 'MODULE_LOGIC_VALUE_INVALID' ||
-        carried === 'MODULE_LOGIC_RING_REFUSED') &&
+        carried === 'MODULE_LOGIC_RING_REFUSED' ||
+        carried === 'MODULE_PART_AWAY' ||
+        carried === 'MODULE_PART_BUSY') &&
       at.message
+    )
+      return { code: carried, sentence: at.message, certain: true };
+    // PARTS-1: it names a box and its part, wherever the act met it.
+    if (
+      carried === 'MODULE_FIELD_VALUE_NOT_ALLOWED' &&
+      (at as { readonly details?: { readonly part?: string } }).details?.part
     )
       return { code: carried, sentence: at.message, certain: true };
     const codes = [

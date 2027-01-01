@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "packet": "PARTS-1-SLICE-3",
+  "entries": [
+    {
+      "name": "parts1-switch-counts-again",
+      "claim": "An item saved in another unit between the reading and the yes stops the switch by which its box goes, for a go-live and for a rollback: 8 kg never read as 8 pieces.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "          await assertPartsAwayHold(\n",
+      "replacement": "          if (locked.release_id === null) await assertPartsAwayHold(\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "one value everywhere is the filler; another one before the switch stops it",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "a rollback by which a box goes counts as well",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "parts1-archived-records-count",
+      "claim": "An archived record with another value keeps its box there: a restore writes no value, and it would read wrong.",
+      "file": "db/migrations/0536_part_boxes_held.sql",
+      "original": "        real AS (SELECT h.id, h.gone FROM held h WHERE NOT (h.gone\n",
+      "replacement": "        real AS (SELECT h.id, h.gone FROM held h WHERE NOT h.gone AND NOT (h.gone\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "several values: refused by name, an archived one as well",
+          "expected": "“Sizes” is put away"
+        },
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "one value everywhere is the filler; another one before the switch stops it",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "parts1-count-for-two-logins",
+      "claim": "Only the two logins of the switch may ask what records hold in a box: no other login learns it.",
+      "file": "db/migrations/0536_part_boxes_held.sql",
+      "original": "  TO north_star_runtime, north_star_activation_verifier;\n",
+      "replacement": "  TO north_star_runtime, north_star_activation_verifier, north_star_identity;\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "nobody but the two logins of the switch may ask the count",
+          "expected": "north_star_identity"
+        }
+      ]
+    },
+    {
+      "name": "parts1-records-named-to-who-reads-all",
+      "claim": "Who may read records of one company only is told of no record by name when a part cannot go.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "          AND m.legal_entity_id IS NULL AND g.permission_id = $4\n",
+      "replacement": "          AND g.permission_id = $4\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "records are named only to who reads every one, in every company",
+          "expected": "of one"
+        }
+      ]
+    },
+    {
+      "name": "parts1-closed-in-the-database",
+      "claim": "Nobody who signs in puts boxes of a part away while that waits for its review: the database refuses it by itself.",
+      "file": "db/migrations/0536_part_boxes_held.sql",
+      "original": "      ('declareEnginePart','$.**.away'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "the database keeps it closed in the real sign-in as well",
+          "expected": "boxes go"
+        }
+      ]
+    },
+    {
+      "name": "parts1-private-filler",
+      "claim": "A person without the whole read cannot discover the common value through a proposal.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "  if (unread) return { refused: unread };",
+      "replacement": "  if (false && unread) return { refused: unread };",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "a shared value is not a proposed filler for someone without the read",
+          "expected": "an unread value went into the draft"
+        }
+      ]
+    },
+    {
+      "name": "parts1-name-one-company",
+      "claim": "An ID shared across companies is counted but does not name the other record.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "GROUP BY r.record_id HAVING count(*) = 1",
+      "replacement": "GROUP BY r.record_id, r.legal_entity_id",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "a second company can reuse an ID without its record being named",
+          "expected": "a shared ID named the wrong record"
+        }
+      ]
+    },
+    {
+      "name": "parts1-matching-read",
+      "claim": "A grant for another resource does not expose record names or fillers.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "          AND g.resource_id = $6\n",
+      "replacement": "          AND $6::text IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "records are named only to who reads every one, in every company",
+          "expected": "wrong resource"
+        }
+      ]
+    },
+    {
+      "name": "parts1-current-review-read",
+      "claim": "A previously drafted value stays out of a review after the read is revoked.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (patch) await this.#requirePartReads(context, active, patch);\n    const before = patch &&",
+      "replacement": "    const before = patch &&",
+      "test": {
+        "files": ["test/postgres/part-put-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-put-away.test.ts",
+          "name": "a shared value is not a proposed filler for someone without the read",
+          "expected": "an old draft showed the inferred filler"
+        }
+      ]
+    },
+    {
+      "name": "parts1-empty-default",
+      "claim": "An empty-only part cannot let a database default change the value on the next record.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "box.oneValue && row.defaultSemantics === 'declaredDefault'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/part-put-away.test.ts"],
+        "namePattern": "an empty counted box and an absent answer cannot acquire a default on the next record"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-put-away.test.ts",
+          "name": "an empty counted box and an absent answer cannot acquire a default on the next record",
+          "expected": "an empty counted box kept a default"
+        }
+      ]
+    },
+    {
+      "name": "parts1-empty-draft",
+      "claim": "An empty-only part cannot let a database default change the value on the next record.",
+      "file": "packages/postgres-provider/src/part-away-count.ts",
+      "original": "fill === undefined && row?.defaultSemantics === 'declaredDefault'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/part-put-away.test.ts"],
+        "namePattern": "an empty counted box and an absent answer cannot acquire a default on the next record"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-put-away.test.ts",
+          "name": "an empty counted box and an absent answer cannot acquire a default on the next record",
+          "expected": "an empty counted box passed the draft"
+        }
+      ]
+    }
+  ]
+}

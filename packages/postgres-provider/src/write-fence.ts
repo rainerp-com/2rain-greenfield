@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PoolClient } from 'pg';
 
+import { askPressOfParts, olderPictureOfParts } from './part-ask.js';
 import { deadlockRetryNotice } from './request-context.js';
 
 /**
@@ -82,18 +83,24 @@ export function whileItStillRests<T>(
 export async function holdBusinessWriteFence(
   client: PoolClient,
   generation: AdmittingGeneration,
+  /** PARTS-2: the answer was kept from before: nothing begins by it. */
+  kept?: 'answered',
 ): Promise<boolean> {
   if (!Number.isSafeInteger(generation.fence) || generation.fence < 0)
     throw new TypeError('write fence must be a non-negative safe integer');
-  const result = await client.query<{ held: boolean }>(
-    'SELECT platform.hold_business_write_fence($1, $2, $3) AS held',
-    [generation.pointerId, generation.releaseId, generation.fence],
-  );
+  const result = await client
+    .query<{ held: boolean }>(
+      'SELECT platform.hold_business_write_fence($1, $2, $3) AS held',
+      [generation.pointerId, generation.releaseId, generation.fence],
+    )
+    .catch(olderPictureOfParts);
   if (result.rows[0]?.held !== true) return false;
   const resting = rests.getStore();
   if (resting && !resting.asked) {
     resting.asked = true;
     await resting.still(client);
   }
+  // PARTS-2: the row is shared, so nobody ends a part before this commits.
+  if (!kept) await askPressOfParts(client);
   return true;
 }

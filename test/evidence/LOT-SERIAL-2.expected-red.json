@@ -5,7 +5,7 @@
     {
       "name": "tracking-switch-by-a-colleague",
       "claim": "The switch is permanent and is the owner seat's alone. Without the seat check a colleague whose role holds every permission turns it on.",
-      "file": "db/migrations/0244_stock_tracking_switch.sql",
+      "file": "db/migrations/0530_item_followed.sql",
       "original": "     OR NOT platform.stock_tracking_owner() THEN",
       "replacement": "     OR scope_company IS NULL THEN",
       "test": {
@@ -28,7 +28,7 @@
     {
       "name": "tracking-switch-for-a-stranger-company",
       "claim": "The switch names an active company of this environment. Without the check it is opened for an unknown company, and every shared item can then take a tracking mode.",
-      "file": "db/migrations/0244_stock_tracking_switch.sql",
+      "file": "db/migrations/0530_item_followed.sql",
       "original": "  IF NOT north_star_internal.tax_company_live(scope_company, false) THEN",
       "replacement": "  IF scope_company IS NULL THEN",
       "test": {
@@ -47,8 +47,8 @@
       "name": "tracking-batch-to-unit-after-stock",
       "claim": "Only the item write path can refuse By batch to By unit: every movement already has a number, so the kernel sees nothing. If the two modes read as one, a lot of ten becomes one serial on hand ten times.",
       "file": "packages/postgres-provider/src/inventory-write-invariants.ts",
-      "original": "            meaning: modeOf,",
-      "replacement": "            meaning: (value) => modeOf(value) !== 'none',",
+      "original": "            meaning: means,",
+      "replacement": "            meaning: (value) => means(value) !== 'none',",
       "test": {
         "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"
@@ -65,7 +65,7 @@
       "name": "tracking-empty-is-a-change",
       "claim": "Empty and Not tracked are one mode. Compared as raw values, every edit of a stocked older item whose form sends the default choice is refused.",
       "file": "packages/postgres-provider/src/inventory-write-invariants.ts",
-      "original": "            meaning: modeOf,",
+      "original": "            meaning: means,",
       "replacement": "",
       "test": {
         "files": ["test/postgres/stock-tracking.test.ts"],

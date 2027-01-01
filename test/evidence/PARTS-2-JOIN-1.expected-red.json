@@ -1,0 +1,307 @@
+{
+  "version": 1,
+  "packet": "PARTS-2-JOIN-1",
+  "entries": [
+    {
+      "name": "p2j-return-stale-draft",
+      "claim": "A draft number accepted for an earlier tracking period cannot be used after a restart. A fresh review and an old approval both refuse.",
+      "file": "packages/postgres-provider/src/document-stock.ts",
+      "original": "one.since !== now.since",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/item-followed-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-back.test.ts",
+          "name": "PARTS-2-FOLLOWED: a return across a start names a number, across an end it has none",
+          "expected": "a stale draft kept the old batch as a serial"
+        }
+      ]
+    },
+    {
+      "name": "p2j-missing-item",
+      "claim": "An optional link with no item cannot count as a real item that this company follows by quantity.",
+      "file": "packages/postgres-provider/src/item-followed.ts",
+      "original": "CASE WHEN ${item} IS NULL THEN NULL ELSE",
+      "replacement": "CASE WHEN false THEN NULL ELSE",
+      "test": {
+        "files": ["test/postgres/item-followed-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "a shared item gives the tracking mode of the company that reads it",
+          "expected": "a missing item was counted as a real one"
+        }
+      ]
+    },
+    {
+      "name": "p2j-filter-company",
+      "claim": "The state of a link used to count or select rows belongs to the company of that row.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "sameCompanySql(alias, target, sourceAlias, source)",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/module-runtime.test.ts"],
+        "namePattern": "v3 inventory reads require issued legal-entity scope and preserve generic operations"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-runtime.test.ts",
+          "name": "two selected companies keep their own labels, filters, searches and counts",
+          "expected": "the count matched a link in another company"
+        }
+      ]
+    },
+    {
+      "name": "p2j-label-company",
+      "claim": "An archived record in another selected company cannot become a label or a search hit.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "sameCompanySql(plan.tableAlias, plan.target, sourceAlias, entity)",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/module-runtime.test.ts"],
+        "namePattern": "v3 inventory reads require issued legal-entity scope and preserve generic operations"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-runtime.test.ts",
+          "name": "two selected companies keep their own labels, filters, searches and counts",
+          "expected": "the label joined the other company by record id"
+        }
+      ]
+    },
+    {
+      "name": "p2j-away-label-search",
+      "claim": "A search and its count cannot use a link that one of the selected companies lacks. The mutant still joins that name.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "!notThere.has(relation.relationId) && here(relation)",
+      "replacement": "here(relation)",
+      "test": {
+        "files": ["test/integration/semantic-query-legal-entity-scope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/semantic-query-legal-entity-scope.test.ts",
+          "name": "a mixed list cannot select or sort by a field of just one company",
+          "expected": "the search kept a link absent in one company"
+        }
+      ]
+    },
+    {
+      "name": "p2j-item-company",
+      "claim": "A company-scoped reader gets a shared item only as their own company follows it. The mutant also asks the companies of other readers.",
+      "file": "packages/postgres-provider/src/item-followed.ts",
+      "original": "ARRAY(SELECT north_star_internal.stock_companies_mine(${asked}))",
+      "replacement": "${asked}",
+      "test": {
+        "files": ["test/postgres/item-followed-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "a shared item gives the tracking mode of the company that reads it",
+          "expected": "the list told the mode of a different company"
+        }
+      ]
+    },
+    {
+      "name": "p2j-return-unknown-serial",
+      "claim": "A return that needs a serial needs the actual number of the piece. The answer for an unknown batch cannot identify it.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "canonicalStockTrackingNumber(BATCH_NOT_KNOWN)",
+      "replacement": "canonicalStockTrackingNumber('a different answer')",
+      "test": {
+        "files": ["test/postgres/item-followed-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-back.test.ts",
+          "name": "PARTS-2-FOLLOWED: a return across a start names a number, across an end it has none",
+          "expected": "the batch placeholder became a serial"
+        }
+      ]
+    },
+    {
+      "name": "p2j-return-slip-type",
+      "claim": "The same line ID on a different slip type cannot supply a different item or time for a return.",
+      "file": "db/migrations/0530_item_followed.sql",
+      "original": "AND m.source_entity_id=slip_type AND m.source_record_id=slip",
+      "replacement": "AND m.source_record_id=slip",
+      "test": {
+        "files": ["test/postgres/item-followed-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-back.test.ts",
+          "name": "PARTS-2-FOLLOWED: a return across a start names a number, across an end it has none",
+          "expected": "a line from another slip type was returned"
+        }
+      ]
+    },
+    {
+      "name": "p2j-word-in-one-company",
+      "claim": "A query selecting several companies discloses and compares only fields available in all of them.",
+      "file": "packages/runtime/src/part-reads.ts",
+      "original": "present.length < Math.max(1, companies.length)",
+      "replacement": "present.length === 0",
+      "test": {
+        "files": ["test/integration/semantic-query-legal-entity-scope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/semantic-query-legal-entity-scope.test.ts",
+          "name": "a mixed list cannot select or sort by a field of just one company",
+          "expected": "the selection exposed a field of the other company"
+        }
+      ]
+    },
+    {
+      "name": "p2j-return-tracking-restart",
+      "claim": "The locked move plan refuses to reuse a number after a company has stopped and restarted tracking, even if both modes take numbers.",
+      "file": "db/migrations/0531_two_numbers_a_move.sql",
+      "original": "WHERE isfinite(f.since) AND f.since>=was.effective_at",
+      "replacement": "WHERE false",
+      "test": {
+        "files": ["test/postgres/company-moves-two-numbers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "a tracking restart invalidates the old move even with the same number",
+          "expected": "the database missed a tracking restart on the other side"
+        }
+      ]
+    },
+    {
+      "name": "p2j-return-other-company",
+      "claim": "A return on either half of a move checks both companies even when the form asks for none.",
+      "file": "packages/postgres-provider/src/company-move-step.ts",
+      "original": "      affectedCompanies: [shown.from.id, shown.to.id],",
+      "replacement": "      affectedCompanies: [],",
+      "test": {
+        "files": ["test/postgres/part-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-together.test.ts",
+          "name": "a return must still be allowed by the other company",
+          "expected": "the return ignored the other company"
+        }
+      ]
+    },
+    {
+      "name": "p2j-answer-by-link",
+      "claim": "A customer’s yes by a link begins nothing of a part that the company has not got (stock, rights). The mutant never finds a part in the way.",
+      "file": "db/migrations/0532_part_press_outside.sql",
+      "original": "  IF operation IS NULL THEN RETURN false; END IF;",
+      "replacement": "  RETURN false;",
+      "test": {
+        "files": ["test/postgres/part-press-customer.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-press-customer.test.ts",
+          "name": "a customer’s yes begins nothing of a part that the company has not got, or that is ending",
+          "expected": "lent"
+        }
+      ]
+    },
+    {
+      "name": "p2j-follower-by-itself",
+      "claim": "What follows a finishing act by itself may be made, so what is out can come back (stock). The mutant forgets what it follows from.",
+      "file": "packages/runtime/src/part-press.ts",
+      "original": "    because: following.getStore() ?? [],",
+      "replacement": "    because: [],",
+      "test": {
+        "files": ["test/postgres/part-press-goes-on.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-press-goes-on.test.ts",
+          "name": "what ends goes on, and nobody else is shut",
+          "expected": "take back, UI"
+        }
+      ]
+    },
+    {
+      "name": "p2j-equipment-old-number",
+      "claim": "Own equipment comes back into stock over the day on which its company began to follow it (stock). The mutant takes the number it left with.",
+      "file": "db/migrations/0533_pieces_followed.sql",
+      "original": "f.since>=was.effective_at) THEN",
+      "replacement": "f.since>=was.effective_at AND false) THEN",
+      "test": {
+        "files": ["test/postgres/item-followed-equipment.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-equipment.test.ts",
+          "name": "over a start",
+          "expected": "done"
+        },
+        {
+          "file": "test/postgres/item-followed-equipment.test.ts",
+          "name": "over an end",
+          "expected": "done"
+        }
+      ]
+    },
+    {
+      "name": "p2j-kind-by-old-number",
+      "claim": "Machines in stock are free of their kind after an end (stock). The mutant goes by the number that lies nowhere any more.",
+      "file": "db/migrations/0533_pieces_followed.sql",
+      "original": "ARRAY[a.i::uuid],''''infinity'''') f WHERE f.answer=''''none'''')",
+      "replacement": "ARRAY[a.i::uuid],''''infinity'''') f WHERE f.answer=''''never'''')",
+      "test": {
+        "files": ["test/postgres/item-followed-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-kinds.test.ts",
+          "name": "free of a kind before and after an end",
+          "expected": "what stands there is free of its kind"
+        }
+      ]
+    },
+    {
+      "name": "p2j-unit-gone-by-old-number",
+      "claim": "A unit in stock can be booked after an end (stock). The mutant goes by the number that lies nowhere any more.",
+      "file": "db/migrations/0533_pieces_followed.sql",
+      "original": "::uuid],''''infinity'''') f WHERE f.answer=''''none'''') AND NOT')",
+      "replacement": "::uuid],''''infinity'''') f WHERE f.answer=''''never'''') AND NOT')",
+      "test": {
+        "files": ["test/postgres/item-followed-gone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-followed-gone.test.ts",
+          "name": "a unit in stock after its company stopped to follow its item can be booked",
+          "expected": "posted"
+        }
+      ]
+    },
+    {
+      "name": "p2j-assistant-names-the-box",
+      "claim": "In a company without a part the assistant is not told its boxes, nor that they are kept from it, and no report over them is there (rights, companies apart). The mutant gives out the source as the other company has it.",
+      "file": "packages/runtime/src/part-reads.ts",
+      "original": "  if (!known.has(view)) return source;\n  if (missingFromSelection(view, 'reads', source.sourceId, companies))\n    return undefined;",
+      "replacement": "  if (known.has(view)) return source;\n  if (missingFromSelection(view, 'reads', source.sourceId, companies))\n    return undefined;",
+      "test": {
+        "files": ["test/postgres/part-reads-away-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-reads-away-words.test.ts",
+          "name": "2. what the assistant is told",
+          "expected": "Pump word"
+        },
+        {
+          "file": "test/postgres/part-reads-away-words.test.ts",
+          "name": "3. a report over the rows of that list",
+          "expected": "404"
+        }
+      ]
+    }
+  ]
+}

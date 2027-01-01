@@ -50,7 +50,7 @@ test(
         const history = async () =>
           (
             await pool.query<{ company: string; on: boolean; who: string }>(
-              "SELECT company_id::text AS company,turned_on AS on,principal_id::text AS who FROM platform.stock_part_switches WHERE part='correctionReason' ORDER BY change_no",
+              "SELECT company_id::text AS company,state='begun' AS on,principal_id::text AS who FROM platform.part_rows WHERE part='northstar.stock:part.correction_reason' ORDER BY change_no",
             )
           ).rows;
         /** The page as it is served. Its forms are of the real sign-in alone:

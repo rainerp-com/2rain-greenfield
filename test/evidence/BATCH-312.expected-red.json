@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-312",
+  "entries": [
+    {
+      "name": "b312-company-of-correction",
+      "claim": "When a company starts tracking each piece, a stock correction in that company must ask for the number.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "itemFollowed(\n        client,\n        storage,\n        company,\n        [item],",
+      "replacement": "itemFollowed(\n        client,\n        storage,\n        '00000000-0000-4000-8000-000000000000',\n        [item],",
+      "test": {
+        "files": ["test/postgres/stock-add.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "two companies: it is asked, starting with the page’s",
+          "expected": "the correction ignored this company’s tracking"
+        }
+      ]
+    }
+  ]
+}

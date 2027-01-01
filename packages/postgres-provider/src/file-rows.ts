@@ -5,6 +5,7 @@
  * bounded process (`readSpreadsheet`). What comes out is handed on a few
  * hundred rows at a time, so that nobody waits for a whole file.
  */
+import type { AbsentInput } from '../../canonical-model/src/parts-away-schema.js';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -193,6 +194,8 @@ export interface PlanRequest {
   readonly currencies?: readonly (string | null)[];
   readonly reads?: readonly (ColumnReads | null)[];
   readonly filled?: readonly string[];
+  /** PARTS-1: what is not there on these records and their lines. */
+  readonly absent?: readonly AbsentInput[];
   readonly across?: Across;
   /** An amount that stands in one of two columns. */
   readonly sides?: Sides;
@@ -432,6 +435,7 @@ export function plannedFile(
     chosen,
     currencies,
     new Set(request.filled),
+    request.absent,
   );
   const out = new Set(good.leftOut.map(({ row }) => row));
   const why = new Map<number, string[]>();

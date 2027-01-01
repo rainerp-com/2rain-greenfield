@@ -1865,6 +1865,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       releaseId: this.service.releaseId,
       releaseContentHash: this.service.releaseContentHash,
       storage: projection.payload as StorageTargetPayloadV1,
+      releaseOperations: view.projections.operation.payload,
       storageTargetContentHash: projection.contentHash,
       currentInstant: this.service.currentInstant,
     };

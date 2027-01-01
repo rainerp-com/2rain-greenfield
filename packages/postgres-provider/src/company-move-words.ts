@@ -20,6 +20,7 @@ export const COMPANY_MOVE_UNAVAILABLE =
 export const COMPANY_MOVE_NO_ACTION =
   'Goods cannot be moved between your companies yet: no record type of your design takes stock or brings it in. In Customize, let the lines of a record type take or bring in stock first.';
 
+const listed = (names: readonly string[]) => [...new Set(names)].join(', ');
 /** What follows from the yes, for whatever shows it before the yes. */
 export function companyMoveTold(shown: {
   readonly from: string;
@@ -29,8 +30,12 @@ export function companyMoveTold(shown: {
   /** Null where nothing is booked, or the person sees no costs. */
   readonly total: string | null;
   readonly lately: boolean;
+  /** Goods with a number that arrive without one; and those of them whose last
+   * good day is over. */
+  readonly without: readonly string[];
+  readonly past: readonly string[];
 }): readonly string[] {
-  const { from, to, books, undo, total, lately } = shown;
+  const { from, to, books, undo, total, lately, without, past } = shown;
   return [
     undo
       ? `This takes a move back: the goods leave ${from} and are in ${to} again.`
@@ -38,6 +43,16 @@ export function companyMoveTold(shown: {
     ...(lately
       ? [
           'Some of the same goods went the same way a few minutes ago. This moves more of them.',
+        ]
+      : []),
+    ...(without.length
+      ? [
+          `${to} only counts these goods, so there they stand without a number: ${listed(without)}.`,
+        ]
+      : []),
+    ...(past.length
+      ? [
+          `Past the last good day in ${from}: ${listed(past)}. In ${to} nothing will say so.`,
         ]
       : []),
     !books
@@ -76,6 +91,10 @@ const day = (date: string) =>
         dateStyle: 'long',
         timeZone: 'UTC',
       }).format(new Date(`${date}T00:00:00Z`));
+
+/** One of the two follows it in another way now than when it was moved. */
+const followedSince = (company: string, thing: string) =>
+  `${company} has begun to follow ${thing} by lot or serial number, or has stopped, since these goods were moved, so the move cannot be taken back. Send it back as a new move.`;
 
 /** The sentence for a refusal of the database (`companyMove.*`), or null. */
 export function companyMoveSentence(
@@ -126,6 +145,20 @@ export function companyMoveSentence(
         return `${names.to} keeps these goods, or its books, in another currency than ${names.from}. Nothing is converted.`;
       case 'lotDate':
         return `${names.line(rest)} has one expiry date in ${names.from} and another in ${names.to}. Correct one of them first.`;
+      case 'lotDates':
+        return `${names.line(rest)} would become one number in ${names.to} with goods that have another expiry date. Give them two numbers there.`;
+      case 'number':
+        return first === 'needed'
+          ? side === 'to'
+            ? `${names.to} follows ${names.line(second)} by lot or serial number. Enter the number it arrives under there.`
+            : `${names.from} follows ${names.line(second)} by lot or serial number. Enter the number it leaves under.`
+          : first === 'none'
+            ? side === 'to'
+              ? `${names.to} only counts ${names.line(second)}. Leave the number it arrives under empty.`
+              : `${names.from} only counts ${names.line(second)}. Leave the number it leaves under empty.`
+            : `${names.line(second)} keeps its number, because ${both} follow it in the same way. Leave the number it arrives under empty.`;
+      case 'followedSince':
+        return followedSince(at, names.line(first));
       case 'undone':
         return 'This move was taken back already.';
       case 'leftSince':
@@ -160,6 +193,14 @@ export function companyMoveStockSentence(
 ): string {
   const { company, thing, place } = at;
   const said = (() => {
+    if (
+      undo &&
+      [
+        'INVENTORY_TRACKING_NUMBER_REQUIRED',
+        'INVENTORY_TRACKING_NUMBER_NOT_TRACKED',
+      ].includes(code)
+    )
+      return followedSince(company, thing);
     switch (code) {
       case 'INVENTORY_STOCK_NEGATIVE':
         return undo
@@ -180,6 +221,8 @@ export function companyMoveStockSentence(
         return `${thing} is followed by serial number: one piece on each line, with its own number.`;
       case 'INVENTORY_TRACKING_UNIT_DUPLICATE':
         return `${names.to} has a piece of ${thing} with this serial number already.`;
+      case 'INVENTORY_FOLLOWED_LATER':
+        return `${company} follows ${thing} in another way since a day after this one. Move it with a later day.`;
       case 'INVENTORY_TRACKING_SWITCH_OFF':
         return `${company} does not follow lots and serial numbers yet. The owner turns that on in the settings first.`;
       case 'INVENTORY_ITEM_INACTIVE':

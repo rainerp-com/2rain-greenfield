@@ -71,8 +71,8 @@ const keptBy = ({ books }: Desk) => {
     /** The lots of this ware have a day, and this one of it is over. */
     pastItsDay: async (ware: string, lot: string) => {
       await anyhow(
-        `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,item_id,turned_on,principal_id)
-         VALUES (:scope,$1,'lotExpiry',$2,true,gen_random_uuid())`,
+        `INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,thing_id,state,from_day,door,principal_id,changed_at)
+         VALUES (:scope,$1,'northstar.stock:part.expiry',$2,'begun','-infinity','owner',gen_random_uuid(),clock_timestamp())`,
         [COMPANY, ware],
       );
       await anyhow(

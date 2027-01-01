@@ -1,0 +1,77 @@
+// postgres-suite: postgres-925 (estimate 200 s)
+/**
+ * PARTS-2-FOLLOWED: a piece is out on a booking while its company begins to
+ * follow its item by number, and another while it ends. Each comes back under
+ * the answer of the day it comes back.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { COMPANY } from '../agent/agent-world.js';
+import { withBookedNumbers } from '../helpers/booked-number-world.js';
+import {
+  followedWorld,
+  PIECES,
+  restatedByHand,
+  said,
+} from '../helpers/followed-world.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
+import { comesIn } from '../helpers/tracked-documents.js';
+
+test(
+  'PARTS-2-FOLLOWED: a booked piece comes back with a number after a start, without one after an end',
+  { timeout: 900_000 },
+  () =>
+    withBookedNumbers('item-followed-booked', async (w) => {
+      const { tenantId, environmentId } = w.line.app.runtime.identity;
+      const scope = { tenantId, environmentId };
+      const seat = await seatStaffAccount(w.pool, scope, 'staff-owner');
+      await switchStockTracking(w.pool, scope, seat, COMPANY);
+      const follow = followedWorld(w.pool, scope, seat);
+      const stand = await w.pages.item('none', 'Stand');
+      await comesIn(w.world, stand, w.yard, [['', '1']]);
+      const unit = await w.tool('k-1', stand);
+      const first = await w.book(unit, 'Friday');
+      await first.handOver();
+      assert.deepEqual(await w.held(stand), { '-@out': '1' });
+
+      await follow.declare();
+      await follow.carry();
+      await restatedByHand(w.pool, stand, w.out, null, 'K-1');
+      await follow.begin(COMPANY, PIECES, stand);
+      assert.deepEqual(await w.held(stand), { 'K-1@out': '1' });
+      await first.giveBack();
+      assert.deepEqual(await w.held(stand), { 'K-1': '1' });
+
+      // Out under its number, and back after the company stopped to follow it.
+      const second = await w.book(unit, 'Monday');
+      await second.handOver();
+      assert.deepEqual(await w.held(stand), { 'K-1@out': '1' });
+      await restatedByHand(w.pool, stand, w.out, 'K-1', null);
+      await follow.end(COMPANY, PIECES, stand);
+      await second.giveBack();
+      assert.deepEqual(await w.held(stand), { '-': '1' });
+
+      // A unit whose own record has no number is told so, and stays out.
+      const third = await w.book(unit, 'Tuesday');
+      await third.handOver();
+      await restatedByHand(w.pool, stand, w.out, null, 'K-1');
+      await follow.begin(COMPANY, PIECES, stand);
+      const { rows } = await w.pool.query<{ tab: string; col: string }>(
+        `SELECT v->>'physicalTableName' AS tab,c->>'physicalName' AS col
+           FROM platform.active_release_pointers p,
+                jsonb_array_elements(north_star_internal.inventory_stock_plan(p.tenant_id,p.environment_id,p.release_id)->'entities') v,
+                jsonb_array_elements(v->'columns') c
+          WHERE c->>'canonicalFieldId'='northstar.app:field.custom_tool_name'`,
+      );
+      await w.pool.query(
+        `UPDATE north_star_module."${rows[0]!.tab}" SET "${rows[0]!.col}"=' ' WHERE record_id=$1`,
+        [unit],
+      );
+      assert.match(await said(third.giveBack()), /booking\.stockNumberEmpty/u);
+      assert.deepEqual(await w.held(stand), { 'K-1@out': '1' });
+    }),
+);

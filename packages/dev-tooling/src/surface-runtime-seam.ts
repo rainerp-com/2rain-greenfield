@@ -822,6 +822,9 @@ function scanForBypass(
     // STAR-1: what each box of a compiled form is called and holds, for the
     // registry alone, which draws the form and its controls; no surface.
     'apps/web/src/form-boxes.ts',
+    // PARTS-2: a compiled manifest or page without what a company does not have
+    // (fewer parts, never more), for its reader and SurfaceRuntime alone.
+    'apps/web/src/part-pages.ts',
     // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
     // the composition and the entry form that draw them; no surface of its own.
     'apps/web/src/page-look.ts',

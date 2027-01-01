@@ -328,6 +328,11 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'BILL-TWICE-CURE: the question whether a bill can be made void. The function always raises, so its transaction never commits: no move of it ever stands and no other transaction sees one.',
     },
+    'db/migrations/0527_part_rows.sql': {
+      updates: 1,
+      reason:
+        'PARTS-2: whoever begins or ends how one company follows a thing locks the row of the thing and writes it as it stands (`SET revision=revision`), so that a posting with an older picture fails. It moves no state and no value.',
+    },
   });
 
 function sources(directory: string): string[] {
@@ -786,6 +791,8 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'A draft in its first stage, new or changed by an app: it moves no state, and the guard of an edit runs after it as after a person’s.',
     'db/migrations/0517_void_asked.sql':
       'A question that always raises: nothing it writes is ever committed, so no posting rule is met.',
+    'db/migrations/0527_part_rows.sql':
+      'Locks the row of a thing and leaves every value as it was: it moves no state, so no posting rule is met.',
   });
 
 test('every state writer says how a posting rule cannot be skipped or doubled (POSTING-RULES-2)', () => {

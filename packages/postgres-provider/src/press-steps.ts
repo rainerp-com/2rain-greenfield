@@ -49,7 +49,7 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { fieldLabel } from './supplied-line-words.js';
-import { followedMode } from './inventory-write-invariants.js';
+import { itemFollowed } from './item-followed.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { uuidV5 } from './linked-step-runner.js';
@@ -744,25 +744,17 @@ async function inStock(
   return rows[0]!.on;
 }
 
-/** LOST-UNIT-2: how an item is followed, in the words of a page; null when it
- * is not, or not yet. */
+/** LOST-UNIT-2: how the company follows an item, in the words of a page; null
+ * when it does not. */
 async function followedBy(
-  { client, storage, scope, under }: PressStepRead,
+  { client, storage, under }: PressStepRead,
+  company: string,
   item: string,
 ): Promise<'serial' | 'lot' | null> {
-  const tracking = followedMode(storage);
-  const items = storage.entities.find(({ entityId }) =>
-    entityId.endsWith(':entity.item'),
+  const followed = await under(() =>
+    itemFollowed(client, storage, company, [item]),
   );
-  if (!tracking || !items) return null;
-  const { rows } = await under(() =>
-    client.query<{ mode: string | null }>(
-      `SELECT ${tracking.column}::text AS mode FROM ${fulfillmentTable(items)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(items.recordIdentity.column)}=$3`,
-      [scope.tenantId, scope.environmentId, item],
-    ),
-  );
-  const mode = tracking.modeOf(rows[0]?.mode);
+  const { mode } = followed(item);
   return mode === 'none' ? null : mode === 'unit' ? 'serial' : 'lot';
 }
 /** The field that is the booked one's own number, where the role's stock names
@@ -813,7 +805,7 @@ async function whereItStands(
     value && 'relationId' in value ? cells[value.relationId] : null;
   const item = stands?.itemId ?? at(itemLink);
   const place = stands?.locationId ?? at(placeLink);
-  const followed = item ? await followedBy(read, item) : null;
+  const followed = item ? await followedBy(read, company, item) : null;
   // The number that left; else the one its own record has now.
   const numberField = followed && numberFieldOf(read.view, line.slotId);
   const number = !followed
@@ -1644,7 +1636,10 @@ export async function takeBackPlan(
       return stop('What was taken out of stock cannot be put back here.');
     const numbers: string[] = [];
     for (const { item: of, number } of taken) {
-      const words = number && numberWords(await followedBy(read, of), number);
+      // Counted only since, the number it left with is named all the same.
+      const words =
+        number &&
+        numberWords((await followedBy(read, company, of)) ?? 'lot', number);
       if (words) numbers.push(words);
     }
     slips.push({

@@ -14,16 +14,26 @@
  * there still needs it: the part is not put away, and that place is named.
  */
 import type { EnginePart } from './engine-parts.js';
+import {
+  statementOf,
+  statementProblem,
+  type PartStatement,
+} from './part-statement.js';
 import { fieldValueProblem, type FieldValueContract } from './field-value.js';
 import {
   layoutDigest,
+  pageLayout,
+  reboundLayout,
   showWhenAnswers,
   showWhenCondition,
+  type LayoutDefinition,
   type LayoutShowWhen,
+  type SurfaceLayout,
 } from './layout.js';
 import { linkLabels } from './link-labels.js';
 import {
   AbsentInputSchema,
+  NumericFillKind,
   type AbsentInput,
   type PartFill,
 } from './parts-away-schema.js';
@@ -37,15 +47,25 @@ type Row = Readonly<Record<string, unknown>>;
 
 /** An older runtime would not know that a write is told what is not there. */
 export const PARTS_AWAY_OPERATION_READER = 423;
+/** A previous reader would remove a company-specific field everywhere. */
+export const PART_STATEMENT_OPERATION_READER = 426;
 
-type BoxAway =
-  | {
-      readonly fieldId: string;
-      readonly entityId: string;
-      readonly fill?: PartFill | undefined;
-    }
-  | { readonly relationId: string; readonly entityId: string };
-export interface PartAway {
+/** A binary rule names the other part, in both declarations. */
+type Shared = {
+  readonly oneValue?: true | undefined;
+  readonly and?: string | undefined;
+  readonly or?: string | undefined;
+};
+export type BoxAway = Shared &
+  (
+    | {
+        readonly fieldId: string;
+        readonly entityId: string;
+        readonly fill?: PartFill | undefined;
+      }
+    | { readonly relationId: string; readonly entityId: string }
+  );
+export interface PartAway extends PartStatement {
   readonly partId: string;
   readonly label: string;
   readonly boxes: readonly BoxAway[];
@@ -60,8 +80,51 @@ export const partsAwayOf = (design: unknown): readonly PartAway[] =>
 /** Whether a design has anything to be told of: an empty key asks nothing. */
 export const hasPartsAway = (design: unknown): boolean =>
   partsAwayOf(design).length > 0;
-const boxId = (box: BoxAway): string =>
+export const boxId = (box: BoxAway): string =>
   'fieldId' in box ? box.fieldId : box.relationId;
+
+export const ofOneCompany = ({ width }: PartAway) =>
+  width === 'company' || width === 'item';
+export const hasPartStatement = (design: unknown): boolean =>
+  partsAwayOf(design).some(
+    (part) =>
+      part.width !== undefined || part.boxes.some((box) => box.and || box.or),
+  );
+
+/** The ordinary release must retain every field whose presence depends on
+ * the company or item. Only a design-wide absence removes one for everyone.
+ * For A or B, removing one leaves the other. For A and B, either removal
+ * suffices. The writer gets just one filler in both cases. */
+function awayForAll(design: unknown): readonly PartAway[] {
+  const all = partsAwayOf(design);
+  if (!hasPartStatement(design)) return all;
+  const whole = all.filter((part) => !ofOneCompany(part));
+  const absent = new Set(whole.map(({ partId }) => partId));
+  const taken = new Set<string>();
+  return whole.map((part) => ({
+    ...part,
+    boxes: part.boxes.filter((box) => {
+      if (box.or && !absent.has(box.or)) return false;
+      const id = boxId(box);
+      if (taken.has(id)) return false;
+      taken.add(id);
+      return true;
+    }),
+  }));
+}
+
+/** Until an outside writer checks the company in the write, its own
+ * independent field list cannot offer these fields or links. */
+export function companyBoxIds(design: unknown): Set<string> {
+  return new Set(
+    partsAwayOf(design)
+      .filter(ofOneCompany)
+      .flatMap(({ boxes, choices }) => [
+        ...boxes.map(boxId),
+        ...choices.map(({ fieldId }) => fieldId),
+      ]),
+  );
+}
 
 /** Where a box, a choice or a column of one may be named, and what goes with it:
  * the row the path stops at. */
@@ -156,8 +219,8 @@ const isObject = (value: unknown): value is Row =>
  * The ID of these that a text says: itself, or one inside a longer ID. A column of
  * a linked record is called by the links it goes by and its box
  * (`x:linked.relation.a.to.field.b`, `record-sources.ts`), and so may be whatever
- * else is called by what it shows. No form of such a name is known here: every ID
- * that stands whole between the dots is asked.
+ * else is called by what it shows. How an ID looks is not asked: one of these
+ * stands in the text, whole, between two dots or at its end.
  */
 const namedIn = (
   text: string,
@@ -165,12 +228,11 @@ const namedIn = (
 ): string | undefined => {
   if (among.has(text)) return text;
   const at = text.indexOf(':');
-  if (at < 0 || !/^[a-z0-9_.:]+$/u.test(text)) return undefined;
-  const parts = text.slice(at + 1).split('.');
-  for (let k = 1; k < parts.length - 1; k += 1) {
-    const id = `${text.slice(0, at)}:${parts[k]!}.${parts[k + 1]!}`;
-    if (among.has(id)) return id;
-  }
+  if (at < 0 || !text.includes('.', at) || /\s/u.test(text)) return undefined;
+  const [space, rest] = [text.slice(0, at + 1), `${text.slice(at + 1)}.`];
+  for (const id of among)
+    if (id.startsWith(space) && rest.includes(`.${id.slice(space.length)}.`))
+      return id;
   return undefined;
 };
 
@@ -234,7 +296,7 @@ function walked(design: Row, ids: ReadonlySet<string>) {
   /** The columns of the page that is walked which show what went. */
   let columns: ReadonlySet<string> = new Set();
   const fills = new Map(
-    partsAwayOf(design).flatMap(({ boxes }) =>
+    awayForAll(design).flatMap(({ boxes }) =>
       boxes.flatMap((box): [string, PartFill][] =>
         'fieldId' in box && box.fill ? [[box.fieldId, box.fill]] : [],
       ),
@@ -420,17 +482,26 @@ const namedThings = (design: Row): string[] => [
       rows(list, 'views').map(({ viewId }) => String(viewId)),
     ),
 ];
-/** Each arrangement that lost a box carries its own digest again. */
-const digested = (surface: Row, before: Row): Row =>
-  surface === before || !Array.isArray(surface.layouts)
-    ? surface
-    : {
-        ...surface,
-        layouts: (surface.layouts as readonly Row[]).map((one) => ({
-          ...one,
-          resultLayoutDigest: layoutDigest(one.body),
-        })),
-      };
+/** Each arrangement says of its page what that is now, and carries its own digest
+ * again: a field that lost an answer is another field to it, and a shorter page has
+ * other boxes under "More details". */
+const arranged = (surface: Row, design: Row): Row => {
+  if (!Array.isArray(surface.layouts) || surface.lifecycle === 'retired')
+    return surface;
+  let same = true;
+  const layouts = (surface.layouts as readonly SurfaceLayout[]).map((one) => {
+    const body = reboundLayout(
+      one.body,
+      pageLayout(design as unknown as LayoutDefinition, surface, one.body.mode)
+        ?.body ?? null,
+    );
+    const resultLayoutDigest = layoutDigest(body);
+    if (resultLayoutDigest === one.resultLayoutDigest) return one;
+    same = false;
+    return { ...one, body, resultLayoutDigest };
+  });
+  return same ? surface : { ...surface, layouts };
+};
 
 export interface UsedDesign<T> {
   /** The very same object where nothing was put away, so that no byte of such a
@@ -442,7 +513,7 @@ export interface UsedDesign<T> {
 const known = new WeakMap<object, UsedDesign<unknown>>();
 export function usedOf<T>(design: T): UsedDesign<T> {
   const ids = new Set(
-    partsAwayOf(design).flatMap(({ boxes, choices }) => [
+    awayForAll(design).flatMap(({ boxes, choices }) => [
       ...boxes.map(boxId),
       ...choices.map(({ optionId }) => optionId),
     ]),
@@ -457,12 +528,11 @@ export function usedOf<T>(design: T): UsedDesign<T> {
     const left = new Set(namedThings(looked.design));
     for (const id of namedThings(whole)) if (!left.has(id)) ids.add(id);
   }
-  const surfaces = rows(whole, 'surfaces');
   const found = {
     design: {
       ...looked.design,
-      surfaces: rows(looked.design, 'surfaces').map((one, index) =>
-        digested(one, surfaces[index]!),
+      surfaces: rows(looked.design, 'surfaces').map((one) =>
+        arranged(one, looked.design),
       ),
     },
     still: looked.still,
@@ -477,10 +547,8 @@ export const stillNamed = (design: unknown): readonly StillNamed[] =>
   usedOf(design).still;
 
 /** What a part has in this design, as it is stored when the part is put away. */
-export const partAwayOf = (
-  design: unknown,
-  { partId, label, boxes, choices }: EnginePart,
-): PartAway => {
+export const partAwayOf = (design: unknown, part: EnginePart): PartAway => {
+  const { partId, label, boxes, choices } = part;
   const typeOf = new Map([
     ...rows(design, 'fields').map(
       (one) => [String(one.fieldId), target(one.entity)] as const,
@@ -492,6 +560,7 @@ export const partAwayOf = (
   return {
     partId,
     label,
+    ...statementOf(design, part),
     boxes: (boxes?.(design) ?? []).map((box): BoxAway => {
       const id = 'fieldId' in box ? box.fieldId : box.relationId;
       const entityId = typeOf.get(id);
@@ -499,7 +568,8 @@ export const partAwayOf = (
         throw new Error(
           `Engine part ${partId} names no box of this design: ${id}`,
         );
-      return { ...box, entityId };
+      const { readByEngine, ...rest } = box;
+      return { ...rest, entityId, ...(readByEngine && { oneValue: true }) };
     }),
     choices: [...(choices?.(design) ?? [])],
   };
@@ -524,6 +594,13 @@ export function partsAwayProblem(
 ): PartAwayProblem | null {
   const all = partsAwayOf(design);
   if (!all.length) return null;
+  const invalid = statementProblem(
+    design,
+    all,
+    partAwayOf,
+    (id) => walked(design as Row, new Set([id])).still.length > 0,
+  );
+  if (invalid) return invalid;
   const fields = new Map(
     rows(design, 'fields').map((one) => [String(one.fieldId), one] as const),
   );
@@ -534,10 +611,11 @@ export function partsAwayProblem(
   );
   const linkLabel = linkLabels(design);
   const away = new Map<string, string>();
+  const firstBoxes = new Map<string, string>();
   const answers = new Set(
     all.flatMap(({ choices }) => choices.map(({ optionId }) => optionId)),
   );
-  for (const { label: part, boxes, choices } of all) {
+  for (const { partId, label: part, boxes, choices } of all) {
     const refuse = (subject: string, name: string, why: string) => ({
       subject,
       rule: `“${name}” cannot be put away with “${part}”: ${why}`,
@@ -561,8 +639,13 @@ export function partsAwayProblem(
       const name =
         'fieldId' in box ? String(row.label) : linkLabel(row as never);
       const other = away.get(id);
-      if (other !== undefined)
+      if (other !== undefined) {
+        // statementProblem checked both declarations, including the filler.
+        if ((box.and ?? box.or) === firstBoxes.get(id) && firstBoxes.has(id))
+          continue;
         return refuse(id, name, `it is of “${other}” already.`);
+      }
+      firstBoxes.set(id, partId);
       away.set(id, part);
       if (!active(row)) continue;
       const past = written(id, name, type);
@@ -579,6 +662,12 @@ export function partsAwayProblem(
         continue;
       }
       if (!box.fill) {
+        if (box.oneValue && row.defaultSemantics === 'declaredDefault')
+          return refuse(
+            id,
+            name,
+            'the records are empty here, but a new record would get the default value.',
+          );
         if (
           row.presence === 'required' &&
           row.defaultSemantics !== 'declaredDefault'
@@ -604,6 +693,10 @@ export function partsAwayProblem(
       if (
         !contract ||
         fieldValueProblem(contract, box.fill.value) ||
+        (row.presence === 'required' &&
+          contract.fieldKind === 'textFieldType' &&
+          typeof box.fill.value === 'string' &&
+          box.fill.value.trim() === '') ||
         answers.has(String(box.fill.value))
       )
         return refuse(
@@ -624,6 +717,17 @@ export function partsAwayProblem(
         return refuse(optionId, name, `it is of “${other}” already.`);
       away.set(optionId, part);
       if (!active(row)) continue;
+      const declared = row.defaultValue;
+      if (
+        row.defaultSemantics === 'declaredDefault' &&
+        (declared === optionId ||
+          (declared as Row | undefined)?.value === optionId)
+      )
+        return refuse(
+          optionId,
+          name,
+          `it is the default answer in “${String(row.label)}”. Change the default first.`,
+        );
       const past = written(optionId, name, target(row.entity));
       if (past) return past;
       if (
@@ -666,7 +770,7 @@ export function absentInputs(
   design: unknown,
   entityId: string,
 ): readonly AbsentInput[] {
-  const away = partsAwayOf(design);
+  const away = awayForAll(design);
   if (!away.length) return [];
   const linkLabel = linkLabels(design);
   const partOf = (id: string) =>
@@ -688,7 +792,17 @@ export function absentInputs(
       const mine = partOf(fieldId);
       if (mine) {
         const fill = 'fill' in mine.box ? mine.box.fill : undefined;
-        return [{ ...said, part: mine.label, ...(fill && { fill }) }];
+        const numeric = NumericFillKind.safeParse(
+          (field.fieldType as Row | undefined)?.kind,
+        );
+        return [
+          {
+            ...said,
+            part: mine.label,
+            ...(fill && { fill }),
+            ...(fill && numeric.success && { numericKind: numeric.data }),
+          },
+        ];
       }
       return away.flatMap(({ label: part, choices }) => {
         const gone = new Set(choices.map(({ optionId }) => optionId));
@@ -721,7 +835,7 @@ export function absentInputs(
 
 /** The boxes of a type that the program itself fills in on a new record. */
 export const absentFills = (design: unknown, entityId: string): string[] =>
-  partsAwayOf(design).flatMap(({ boxes }) =>
+  awayForAll(design).flatMap(({ boxes }) =>
     boxes.flatMap((box) =>
       'fill' in box && box.fill && box.entityId === entityId
         ? [box.fieldId]

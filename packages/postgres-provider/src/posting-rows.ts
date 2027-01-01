@@ -10,7 +10,7 @@
 import type { PoolClient } from 'pg';
 import { quotedIdentifier as quoted } from './record-table.js';
 
-type Values = Readonly<Record<string, string | number | null>>;
+type Values = Readonly<Record<string, string | number | boolean | null>>;
 
 /**
  * Rows of `table`, by its stored column names, in the order given: `shared` is

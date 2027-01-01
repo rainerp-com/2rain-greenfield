@@ -27,7 +27,12 @@ import {
 import { withBillPrice } from '../helpers/bill-price-world.js';
 import { companyMoves, RENTAL } from '../helpers/company-move-world.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
+import { followedApart } from '../helpers/followed-apart.js';
 import { changed, type Json } from '../helpers/part-for-record-designs.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
 
 const N = 'northstar.app:';
 const LOANS = 'custom_clay_loans';
@@ -477,6 +482,84 @@ test(
                 plain((await http.review(loans, send, one)).html),
                 /Some of the same goods went the same way a few minutes ago/u,
               );
+            },
+          );
+
+          await t.test(
+            'one box while both follow it alike, two where only one does',
+            async () => {
+              const alike = (
+                await http.review(loans, send, {
+                  ...typed,
+                  'goods.0.quantity': '',
+                })
+              ).html;
+              assert.match(plain(alike), /Lot or serial number/u);
+              assert.doesNotMatch(plain(alike), /Number it arrives under/u);
+              const at = { tenantId: tenant!, environmentId: environment! };
+              await switchStockTracking(
+                w.pool,
+                at,
+                await seatStaffAccount(w.pool, at, 'staff-owner'),
+                RENTAL,
+              );
+              const apart = await followedApart(w.pool, at, [RENTAL]);
+              await apart.follows(RENTAL, clay, 'batch');
+              {
+                // Nothing is chosen yet: one box.
+                const fresh = await http.open(loans, send);
+                assert.doesNotMatch(
+                  plain(fresh.html),
+                  /Number it arrives under/u,
+                );
+                const one = { ...typed, 'goods.0.quantity': '1' };
+                const missing = await http.review(loans, send, one);
+                assert.match(
+                  plain(missing.html),
+                  /RENTAL follows .* by lot or serial number\. Enter the number it arrives under there/u,
+                );
+                assert.match(missing.html, /name="ask:goods\.0\.arrives"/u);
+                assert.match(missing.html, /name="ask:goods\.0\.number"/u);
+                const both = { ...one, 'goods.0.arrives': 'c-7' };
+                const { status, html } = await http.review(loans, send, both);
+                assert.equal(status, 200, plain(html).slice(0, 900));
+                assert.match(
+                  plain(html),
+                  /Number in DEFAULT Number in RENTAL/u,
+                );
+                assert.match(plain(html), /C-7/u);
+                const form = engineForm(html, 'review');
+                // The number belongs to the yes.
+                const other = await http.post(loans, {
+                  ...form,
+                  'ask:goods.0.arrives': 'C-8',
+                });
+                assert.equal(other.status, 409);
+                const done = await http.post(loans, form);
+                assert.match(plain(done.html), /The goods left DEFAULT/u);
+                const { rows } = await w.pool.query<{ l: object }>(
+                  "SELECT lines->0->'number' AS n,lines->0->>'arrives' AS a FROM platform.stock_company_moves ORDER BY effective_at DESC LIMIT 1",
+                );
+                assert.deepEqual(rows, [{ n: null, a: 'C-7' }]);
+                // And back from the button of the stock document.
+                const half = pageOf(
+                  'inventory_transaction',
+                  (
+                    await w.pool.query<{ d: string }>(
+                      'SELECT from_transaction_id AS d FROM platform.stock_company_moves ORDER BY effective_at DESC LIMIT 1',
+                    )
+                  ).rows[0]!.d,
+                  SHOP,
+                );
+                const seen = await http.open(half, back);
+                assert.match(
+                  plain(seen.html),
+                  /Number in RENTAL Number in DEFAULT .*C-7/u,
+                );
+                await http.post(half, engineForm(seen.html, 'review'));
+                assert.deepEqual(await m.book(SHOP, clay), [9, 4410]);
+              }
+              await apart.ends(RENTAL, clay, 'batch');
             },
           );
 

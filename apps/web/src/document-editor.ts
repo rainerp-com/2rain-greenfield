@@ -1,3 +1,8 @@
+import {
+  absentId,
+  boxAway,
+  judgeAbsent,
+} from '../../../packages/canonical-model/src/absent-values.js';
 import { loadFieldPicks, withFieldPicks } from './field-picks.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
@@ -39,7 +44,7 @@ import {
   readCivilDate,
   type CompanyCivilDays,
 } from '../../../packages/runtime/src/civil-date.js';
-import { addressFromForm } from './address-field.js';
+import { absentValueFromForm, addressFromForm } from './address-field.js';
 import {
   lineRemovalWords,
   renderLayoutSection,
@@ -1188,7 +1193,7 @@ async function editorResponse(
     const item = linkedTo(line, numbered!.item);
     if (!item) return { problem: 'Choose the item of this line first.' };
     const mode: StockNumberMode =
-      (await gateways.stockNumbers?.modes(view as never, [item]))?.get(
+      (await gateways.stockNumbers?.modes(view as never, scope, [item]))?.get(
         item.toLowerCase(),
       ) ?? 'none';
     const quantity = line.values[numbered!.quantity];
@@ -2789,6 +2794,12 @@ async function editorResponse(
     return null;
   };
   /** The create operation's declared inputs for one of the editor's surfaces. */
+  /** PARTS-1: what is not there any more on the records of this form. */
+  const absentOf = (surfaceId: string) =>
+    (
+      operationFor(view, surfaceFor(surfaces, surfaceId), 'create')
+        .absentInputs ?? []
+    ).filter(boxAway);
   const inputsOf = (
     surfaceId: string,
   ): Map<string, CompiledSurfaceInputField> =>
@@ -3514,9 +3525,9 @@ async function editorResponse(
     // Only a batch is more than one thing.
     const one =
       scannedNumber !== null &&
-      (await gateways.stockNumbers?.modes(view as never, [recordId]))?.get(
-        recordId,
-      ) !== 'batch';
+      (
+        await gateways.stockNumbers?.modes(view as never, scope, [recordId])
+      )?.get(recordId) !== 'batch';
     // A line that keeps back what it is of could be the very one.
     if (open.some((line) => unseenIn(line, field.fieldId))) {
       buffer.notice = scanNote(
@@ -4997,6 +5008,48 @@ async function editorResponse(
             )}: choose one of the offered values.</p></div>`;
             statusCode = 422;
           }
+          // A new row has no saved list of hidden fields. Ask again for
+          // both kinds of row before comparing any value from an old page.
+          const hidden = await gateways.operationGateway.hiddenRecordInputs(
+            view,
+            [
+              definition.headerFormSurfaceId,
+              definition.lineFormSurfaceId,
+            ].flatMap((id) => absentOf(id).map(absentId)),
+            scope,
+          );
+          const gone = [
+            [buffer.header, definition.headerFormSurfaceId] as const,
+            ...buffer.lines
+              .filter((line) => !line.removed)
+              .map((line) => [line, definition.lineFormSurfaceId] as const),
+          ].flatMap(([row, formId]) =>
+            absentOf(formId).flatMap((one) => {
+              const typed = absentValueFromForm(
+                one,
+                inputName(row, absentId(one)),
+                submission,
+              );
+              if (typed === undefined) return [];
+              if (hidden.has(absentId(one)) || unseenIn(row, absentId(one)))
+                return ['You cannot change one of these fields here.'];
+              const judged = judgeAbsent(
+                one,
+                typed,
+                row.record ? 'edit' : 'new',
+              );
+              return typeof judged === 'object' && 'refused' in judged
+                ? [judged.refused]
+                : [];
+            }),
+          );
+          if (gone.length) {
+            refused = true;
+            buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused><p>${h(
+              [...new Set(gone)].join(' '),
+            )} Nothing was saved. Load this page again.</p></div>`;
+            statusCode = 422;
+          }
           // A reference changed by the form itself -- not by select or create
           // -- is accepted only if the principal can read that exact record
           // now. The hidden input is a carrier, never an authority.
@@ -5903,7 +5956,7 @@ async function editorResponse(
       : [];
     const shownModes =
       numbered && !frozen && gateways.stockNumbers && itemsShown.length
-        ? await gateways.stockNumbers.modes(view as never, itemsShown)
+        ? await gateways.stockNumbers.modes(view as never, scope, itemsShown)
         : null;
     const severalNumbers = (line: DraftRow, number: number): string => {
       if (!numbered || !gateways.stockNumbers || frozen) return '';

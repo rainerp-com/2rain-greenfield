@@ -1,5 +1,6 @@
 import {
   LayoutConditionSchema,
+  reboundLayout,
   showWhenAnswers,
   type LayoutShowWhen,
 } from '../../canonical-model/src/layout.js';
@@ -45,6 +46,10 @@ import {
 } from '../../canonical-model/src/condition.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { relationLabels } from './relation-labels.js';
+import {
+  designInUse,
+  hasPartsAway,
+} from '../../canonical-model/src/parts-away.js';
 import { pageEntries } from '../../canonical-model/src/page-entries.js';
 import {
   rows,
@@ -770,9 +775,11 @@ function structuralConflict(
 }
 
 export function historicalLayout(
-  parent: LayoutDefinition | undefined,
+  whole: LayoutDefinition | undefined,
   patch: LayoutRevision,
 ): LayoutReplay | undefined {
+  // PARTS-1: whoever arranged it saw no box that was away.
+  const parent = designInUse(whole);
   const surface = parent?.surfaces.find((s) => s.surfaceId === patch.surface);
   if (!parent || !surface) return;
   const sourceContracts: LayoutReplay['sourceContracts'] = new Map();
@@ -814,7 +821,84 @@ export function draftLayoutRevision(
     resultLayoutDigest: layoutDigest(b),
   });
 }
+/**
+ * PARTS-1: while a part is away a company arranges the form it sees, and each box
+ * that is not there keeps its place: after the box it stood after, or before the
+ * one it stood before, among those still in its section. So does what it waited for.
+ */
+function withHiddenPlaces(
+  whole: LayoutBody,
+  seen: LayoutBody,
+  edits: readonly Edit[],
+): LayoutBody {
+  const body = structuredClone(seen);
+  const there = new Set(
+    seen.sections.flatMap((s) => s.fields.map((f) => f.id)),
+  );
+  for (const old of whole.sections) {
+    const section = body.sections.find(({ id }) => id === old.id);
+    if (!section) continue;
+    for (const [index, field] of old.fields.entries()) {
+      if (there.has(field.id)) continue;
+      const at = (one: { readonly id: string }) =>
+        section.fields.findIndex(({ id }) => id === one.id);
+      const before = old.fields.slice(0, index).findLast((f) => at(f) >= 0);
+      const after = old.fields.slice(index + 1).find((f) => at(f) >= 0);
+      section.fields.splice(
+        before ? at(before) + 1 : after ? at(after) : section.fields.length,
+        0,
+        structuredClone(field),
+      );
+    }
+  }
+  const asked = new Set(
+    edits.flatMap((edit) => (edit.kind === 'showWhen' ? [edit.id] : [])),
+  );
+  const rules = [
+    ...(whole.showWhen ?? []).filter(({ field }) => !asked.has(field)),
+    ...(seen.showWhen ?? []).filter(({ field }) => asked.has(field)),
+  ].sort((x, y) => x.field.localeCompare(y.field, 'en'));
+  if (rules.length) body.showWhen = rules;
+  else delete body.showWhen;
+  return body;
+}
+
 export function applyLayoutRevision(
+  def: LayoutDefinition,
+  patch: LayoutRevision,
+  replay?: LayoutReplay,
+): string | null {
+  if (!hasPartsAway(def)) return applyToSeen(def, patch, replay);
+  const used = designInUse(def);
+  const seen = {
+    ...used,
+    surfaces: used.surfaces.map((one) => ({ ...one })),
+  } as LayoutDefinition;
+  const at = (one: Record<string, unknown>) => one.surfaceId === patch.surface;
+  const surface = def.surfaces.find(at);
+  const whole = surface && currentLayout(def, surface, patch.mode);
+  const problem = applyToSeen(seen, patch, replay);
+  if (problem || !surface || !whole) return problem;
+  const made = (seen.surfaces.find(at)!.layouts as SurfaceLayout[]).find(
+    ({ body }) => body.mode === patch.mode,
+  )!;
+  const page = pageLayout(def, surface, patch.mode);
+  const body = reboundLayout(
+    withHiddenPlaces(whole.body, made.body, patch.edits),
+    page?.body ?? null,
+  );
+  const layout = { ...made, body, resultLayoutDigest: layoutDigest(body) };
+  const wrong = layoutProblem(layout, page?.body ?? null, page?.closed);
+  if (wrong) return wrong;
+  surface.layouts = [
+    ...((surface.layouts as SurfaceLayout[] | undefined) ?? []).filter(
+      (one) => one.body.mode !== patch.mode,
+    ),
+    layout,
+  ].sort((a, b) => a.body.mode.localeCompare(b.body.mode, 'en'));
+  return null;
+}
+function applyToSeen(
   def: LayoutDefinition,
   patch: LayoutRevision,
   replay?: LayoutReplay,

@@ -788,6 +788,7 @@ export function fileImportJobs(parts: FileJobParts): {
     ...(file.currencies && { currencies: file.currencies }),
     ...(file.reads && { reads: file.reads }),
     filled: t.currencies.map(({ fieldId }) => fieldId),
+    ...(t.absent.length && { absent: t.absent }),
     ...rows.acrossOf(t),
     ...(t.part.sides && {
       sides: {

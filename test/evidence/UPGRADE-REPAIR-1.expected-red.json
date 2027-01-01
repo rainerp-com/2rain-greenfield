@@ -39,7 +39,7 @@
     {
       "name": "under-way-of-a-set",
       "claim": "A booking made as a set is called off by the set: it is not taken for one that its role could still call off (stock, bookings).",
-      "file": "db/migrations/0480_under_way_kept.sql",
+      "file": "db/migrations/0527_part_rows.sql",
       "original": "ELSE coalesce(f.binding#>>'{exactSet,id}','kit') END,",
       "replacement": "ELSE f.slot_id END,",
       "test": {

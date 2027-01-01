@@ -37,6 +37,7 @@ import {
   GIVEN,
   givenFrom,
   holdColumns,
+  holdWriteColumns,
   insertHold,
   LET_GO,
   lineStockHoldIdentityKey,
@@ -414,7 +415,7 @@ export async function holdForWaiting(
   by?: LetGoStock['by'],
 ): Promise<GivenHold[]> {
   const { client, target, scope, company } = at;
-  const cols = holdColumns(target);
+  const cols = holdWriteColumns(target, at.view.projections.operation.payload);
   const shelves = shelvesOf(freed);
   if (!cols || !locked.size || !shelves.size) return [];
   const left = new Map([...shelves].map(([key, s]) => [key, s.quantity]));
@@ -696,7 +697,7 @@ export async function planGivingWay(
   locked: ReadonlySet<string>,
 ): Promise<GivingWay> {
   const { client, target, scope, company } = at;
-  const cols = holdColumns(target);
+  const cols = holdWriteColumns(target, at.catalog);
   const shelves = shelvesOf(leaving);
   if (!cols || !shelves.size) return { reliefs: named, giving: [] };
   const missing = new Map<string, bigint>();

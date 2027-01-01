@@ -117,11 +117,18 @@ export const NOBODY = 'Nobody looks after this workflow; name somebody';
 export const begunForGone = (name: string) =>
   `It has the rights of ${name || 'somebody'}, who is not in this company any more, so it cannot go on, whoever lets it. Put it away, and somebody else can set the clock, or let it begin. A new start begins at the first step: what this one made already may then be made twice.`;
 
+/** PARTS-1: and behind it the sentence that names what it sent, and its part. */
+export const PART_NOT_THERE = 'part-not-there: ';
+
 export const runEnd = (reason: string): RunEnd =>
   Object.hasOwn(RUN_ENDS, reason)
     ? RUN_ENDS[reason]!
-    : ACT_REFUSED.test(reason)
-      ? REFUSED
-      : /^(?:changed-|unconsumed-)/u.test(reason)
-        ? PROGRAM_MOVED
-        : UNKNOWN;
+    : reason.startsWith(PART_NOT_THERE)
+      ? inner(
+          `${reason.slice(PART_NOT_THERE.length)} Nothing was saved. Add that part again, or take this out of the workflow.`,
+        )
+      : ACT_REFUSED.test(reason)
+        ? REFUSED
+        : /^(?:changed-|unconsumed-)/u.test(reason)
+          ? PROGRAM_MOVED
+          : UNKNOWN;

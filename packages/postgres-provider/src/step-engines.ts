@@ -80,7 +80,10 @@ import {
 import type {
   TickedHalf,
   TickedPapers,
+  TickRun,
 } from '../../runtime/src/tick-engine.js';
+import { partsHaveWidth } from '../../canonical-model/src/engine-parts.js';
+import { duringAct, partAwaySentence } from '../../runtime/src/part-press.js';
 import type { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -299,7 +302,8 @@ export interface StepAsking {
     readonly says: string;
   };
   /** An ask that this person is not asked, each with what stands in its place
-   * (empty: nothing does, and it is not shown):
+   * (empty: nothing does, and it is not shown); a box of the lines by its group
+   * (`goods.number`):
    * whatever is sent for it is the engine's to refuse. */
   readonly closed?: StepAnswers;
   /** Asks whose turn has not come: a column before there is a file. They are not
@@ -414,6 +418,9 @@ export type StepLock =
 export interface StepReading {
   readonly kind: 'review';
   readonly parts: readonly StepPart[];
+  /** Companies the engine found in the records it reviewed, even where
+   * the form asks for none. All must admit the act through the write. */
+  readonly affectedCompanies?: readonly string[];
   /** The act answers with a file: the person says which kind with the yes. */
   readonly givesFile?: true;
   /** Everything the yes is given to, in canonical values. */
@@ -538,11 +545,12 @@ export interface StepEngine {
   readonly kind: string;
   /** STANDING-YES-1A: what this very thing asks beside the asks of the entry: an
    * act that stands behind a row asks of whoever does it what its own button
-   * asks. Empty for who may not be told of the thing. */
+   * asks. Empty for who may not be told of the thing. Lines with the ID of a
+   * group of the entry bring that group more boxes. */
   asks?(
     view: RequestRuntimeView,
     thing: StepThing,
-  ): Promise<readonly StepAsk[]>;
+  ): Promise<readonly (StepAsk | StepAskLines)[]>;
   /** The whole right, beyond that of the operations it rests on: in the other
    * company too, on this very record. It names no reason to who may not. Where
    * its offer says `any`, nothing else asks: with an answer it asks the exact
@@ -846,7 +854,10 @@ export const warnedInside = <T extends Pick<StepReading, 'parts' | 'warnings'>>(
       }
     : seen;
 };
-export function stepEngines(engines: readonly StepEngine[]): StepEngines {
+export function stepEngines(
+  engines: readonly StepEngine[],
+  stands?: ActStands,
+): StepEngines {
   const byKind = new Map(engines.map((one) => [one.kind, one]));
   if (byKind.size !== engines.length) throw new Error('A step has two engines');
   for (const { kind, did, companies } of engines) {
@@ -857,7 +868,131 @@ export function stepEngines(engines: readonly StepEngine[]): StepEngines {
     if (button?.company && !companies)
       throw new Error(`${kind} does not say which companies a person has`);
   }
-  return Object.freeze({ of: (kind: string) => byKind.get(kind) ?? null });
+  // PARTS-2: whoever finds an engine here, does its act under its part.
+  return Object.freeze({
+    of: (kind: string) => {
+      const engine = byKind.get(kind);
+      return engine ? underItsPart(engine, stands) : null;
+    },
+  });
+}
+
+/** PARTS-2: whether no part keeps this act from being done in this company. */
+export type ActStands = (
+  view: RequestRuntimeView,
+  kind: string,
+  company: string | null,
+) => Promise<boolean>;
+
+/** The companies of the thing, the form and the records read by the engine. */
+const companiesOf = (
+  kind: string,
+  thing: Pick<StepThing, 'company'>,
+  answers: StepAnswers,
+  affected: readonly string[] = [],
+): readonly string[] => [
+  ...new Set([
+    ...(thing.company ? [thing.company] : []),
+    ...affected,
+    ...(buttonEntry(kind)?.button.asks ?? []).flatMap(({ id, type }) =>
+      type === 'company' && answers[id] ? [answers[id]] : [],
+    ),
+  ]),
+];
+
+/** The same engine: all it writes is written by its act, for these companies,
+ * and no button of it is drawn where its part does not let it through. */
+function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
+  if (!partsHaveWidth()) return engine;
+  const { kind } = engine;
+  const under = async (
+    view: RequestRuntimeView,
+    thing: Pick<StepThing, 'company'>,
+    answers: StepAnswers,
+    reading: ReturnType<StepEngine['read']>,
+  ) => {
+    const seen = await reading;
+    if (seen.kind !== 'review') return seen;
+    const companies = companiesOf(kind, thing, answers, seen.affectedCompanies);
+    // A company that was chosen on the form: that it lacks a right would be a
+    // wrong word for it, and the yes would be refused anyway.
+    for (const company of companies)
+      if (
+        company !== thing.company &&
+        stands &&
+        !(await stands(view, kind, company))
+      )
+        return {
+          kind: 'refused',
+          reason: 'unavailable',
+          sentence: companiesOf(kind, thing, answers).includes(company)
+            ? 'A company you chose does not have what this belongs to, or is ending it. Nothing was done. Choose another company, or ask the owner.'
+            : 'Another company involved in this step does not have what this belongs to, or is ending it. Nothing was done. Ask the owner.',
+        } satisfies StepRefused;
+    return {
+      ...seen,
+      run: (yes: StepYes) =>
+        duringAct({ acts: [kind], view, companies }, () => seen.run(yes)).catch(
+          (error: unknown): StepRefused => {
+            const sentence = partAwaySentence(error);
+            if (sentence === null) throw error;
+            return {
+              kind: 'refused',
+              reason: 'unavailable',
+              sentence,
+            };
+          },
+        ),
+    };
+  };
+  return {
+    ...engine,
+    may: async (
+      view: RequestRuntimeView,
+      thing: StepThing,
+      answers: StepAnswers,
+    ) =>
+      (await engine.may(view, thing, answers)) &&
+      (!stands ||
+        // Of the company it stands in alone: one that an answer names is told in
+        // its own words where it is read.
+        (await stands(view, kind, thing.company ?? null))),
+    read: (
+      view: RequestRuntimeView,
+      thing: StepThing,
+      answers: StepAnswers,
+      given: Parameters<StepEngine['read']>[3],
+    ) => under(view, thing, answers, engine.read(view, thing, answers, given)),
+    ...(engine.readGroup && {
+      readGroup: (
+        view: RequestRuntimeView,
+        things: Parameters<NonNullable<StepEngine['readGroup']>>[1],
+        given: Parameters<StepEngine['read']>[3],
+      ) => {
+        const [first] = things;
+        return under(
+          view,
+          first?.thing ?? { company: null },
+          first?.answers ?? {},
+          engine.readGroup!(view, things, given),
+        );
+      },
+    }),
+    ...(engine.ticked && {
+      ticked: {
+        ...engine.ticked,
+        run: (run: TickRun, prepared: unknown) =>
+          duringAct(
+            {
+              acts: [kind],
+              view: run.view,
+              companies: run.company ? [run.company] : null,
+            },
+            () => engine.ticked!.run(run, prepared),
+          ),
+      } satisfies TickedHalf,
+    }),
+  };
 }
 
 /** What a button was pressed on. */
@@ -1529,20 +1664,41 @@ export function createStepButtonGateway(options: {
     if (!found || !own.length) return found;
     const { entry, revision } = found.button;
     const button: StepButton = entry.button;
+    const more = own.filter(
+      (one): one is StepAskLines =>
+        one.type === 'lines' && button.asks.some(({ id }) => id === one.id),
+    );
+    const asks = [
+      ...button.asks.map((ask) => {
+        const boxes = more.find(({ id }) => id === ask.id);
+        return ask.type === 'lines' && boxes
+          ? { ...ask, asks: [...ask.asks, ...boxes.asks] }
+          : ask;
+      }),
+      ...own.filter((one) => !more.some(({ id }) => id === one.id)),
+    ];
+    const paths = [
+      ...own
+        .filter((one) => !more.some(({ id }) => id === one.id))
+        .map(({ id }) => [id]),
+      ...more.flatMap(({ id, asks: boxes }) =>
+        boxes.map((box) => [id, box.id]),
+      ),
+    ];
     return {
       ...found,
       button: {
         ...found.button,
         entry: {
           ...entry,
-          button: { ...button, asks: [...button.asks, ...own] },
+          button: { ...button, asks },
         },
         revision: {
           ...revision,
           inputs: [
             ...revision.inputs,
-            ...own.map(({ id }) => ({
-              binding: stepAskId(revision.surface, id),
+            ...paths.map((path) => ({
+              binding: stepAskId(revision.surface, ...path),
               source: { kind: 'userEntry' as const },
             })),
           ],
@@ -2043,6 +2199,13 @@ export function createStepButtonGateway(options: {
             lines: Array.from({ length: count }, (_, at) =>
               worded
                 .of(ask)
+                .filter(
+                  (inner) =>
+                    !Object.hasOwn(
+                      asking.closed ?? {},
+                      `${ask.id}.${inner.ask.id}`,
+                    ),
+                )
                 .map((inner) =>
                   one(
                     inner.ask as StepAsk,

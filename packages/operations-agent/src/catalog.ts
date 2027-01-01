@@ -8,6 +8,7 @@
  * these functions return compact summaries and, for selected ids only, one
  * compact contract.
  */
+import { boxesAway } from '../../runtime/src/part-reads.js';
 import {
   isOpenItemIssue,
   isOpenItemTargetIssue,
@@ -187,18 +188,64 @@ const catalogs = new WeakMap<object, PinnedCatalog>();
 
 /** One parsed catalog per pinned release content, cached by payload identity. */
 export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
-  const key = view.projections;
+  const away = boxesNotHere(view);
+  // What one company does not have is left out for its own requests alone.
+  const key = away.size ? view : view.projections;
   const cached = catalogs.get(key);
   if (cached) return cached;
-  const agent = view.projections.agent
-    .payload as unknown as AgentDiscoveryPayload;
+  const catalog = catalogOf(view, away);
+  catalogs.set(key, catalog);
+  return catalog;
+}
+
+const talks = new WeakMap<object, string>();
+/** PARTS-2: the one company an assistant works in for this request. */
+export const talksIn = (view: RequestRuntimeView, company: string): void =>
+  void talks.set(view, company);
+const NONE: ReadonlySet<string> = new Set();
+/** The boxes that company does not have: the assistant is not told of them. */
+export function boxesNotHere(view: RequestRuntimeView): ReadonlySet<string> {
+  const company = talks.get(view);
+  return company === undefined ? NONE : boxesAway(view, [company]);
+}
+/** A declaration without what it says of these boxes, however deep. */
+export function withoutBoxes<T>(value: T, away: ReadonlySet<string>): T {
+  if (!away.size) return value;
+  const gone = (one: unknown): boolean =>
+    typeof one === 'string'
+      ? away.has(one)
+      : isRecord(one) &&
+        [one.fieldId, one.relationId, one.field].some(
+          (id) => typeof id === 'string' && away.has(id),
+        );
+  const left = (one: unknown): unknown =>
+    Array.isArray(one)
+      ? one.filter((each) => !gone(each)).map(left)
+      : isRecord(one)
+        ? Object.fromEntries(
+            Object.entries(one).flatMap(([key, each]) =>
+              away.has(key) ? [] : [[key, left(each)]],
+            ),
+          )
+        : one;
+  return left(value) as T;
+}
+
+function catalogOf(
+  view: RequestRuntimeView,
+  away: ReadonlySet<string>,
+): PinnedCatalog {
+  const agent = withoutBoxes(
+    view.projections.agent.payload as unknown as AgentDiscoveryPayload,
+    away,
+  );
   const discovered = new Set(
     agent.operations.map((entry) => entry.operationId),
   );
   const discoveredQueries = new Set(
     agent.queries.map((entry) => entry.queryId),
   );
-  const operations = parsePinnedOperationCatalog(
+  const allOperations = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).filter(
     (operation) =>
@@ -217,7 +264,8 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
             : operation.operationId,
       ),
   );
-  const queries = (
+  const operations = withoutBoxes(allOperations, away);
+  const allQueries = (
     (
       view.projections.query.payload as unknown as {
         queries: readonly QueryCatalogEntry[];
@@ -227,6 +275,7 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
     (query) =>
       query.lifecycle === 'active' && discoveredQueries.has(query.queryId),
   );
+  const queries = withoutBoxes(allQueries, away);
   const operationById = new Map(operations.map((op) => [op.operationId, op]));
   const queryById = new Map(queries.map((query) => [query.queryId, query]));
   const presetById = new Map(
@@ -235,7 +284,7 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
     ),
   );
   // Older releases have no field declarations. Require confirmation for their setup records.
-  const surfaces =
+  const surfaces = withoutBoxes(
     (
       view.projections.surface.payload as unknown as {
         surfaces?: readonly {
@@ -251,7 +300,9 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
           };
         }[];
       }
-    ).surfaces ?? [];
+    ).surfaces ?? [],
+    away,
+  );
   const confirmationRequiredFor = new Set(
     agent.confirmationRequiredFor ??
       surfaces.flatMap((s) => {
@@ -362,7 +413,6 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
         ? operation.effect.entity.targetId
         : (queryById.get(operation.readBackQueryId)?.sourceEntityId ?? ''),
   };
-  catalogs.set(key, catalog);
   return catalog;
 }
 

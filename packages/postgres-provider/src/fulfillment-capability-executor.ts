@@ -167,6 +167,9 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
             dependencySetRoot: INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
             releaseContentHash: context.releaseContentHash,
             releaseId: context.releaseId,
+            releaseOperations: context.projection(
+              PROJECTION_FAMILY_IDS.operationCatalog,
+            ).payload,
             storageTarget: storage,
             storageTargetContentHash: storageContentHash,
           },
