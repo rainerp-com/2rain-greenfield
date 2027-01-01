@@ -72,8 +72,8 @@ export async function office(
     type: string,
     values: Json,
     links: Record<string, string> = {},
+    recordId: string = randomUUID(),
   ) => {
-    const recordId = randomUUID();
     await press(`${type}_create`, {
       recordId,
       ...(type !== 'party' && { legalEntityId: COMPANY }),
@@ -206,7 +206,11 @@ export async function office(
   const billAndIssue = async (type: string, id: string) =>
     issue((await bill(type, id))!);
 
-  const receive = async (amount: string, from = customer) => {
+  const receive = async (
+    amount: string,
+    from = customer,
+    recordId?: string,
+  ) => {
     const id = await create(
       PAYMENT,
       {
@@ -216,6 +220,7 @@ export async function office(
         amount: plain(amount),
       },
       { customer: from },
+      recordId,
     );
     await posted(`${PAYMENT}_action_issue`, id);
     return id;

@@ -853,6 +853,13 @@ interface ItemMove {
   readonly to: string;
 }
 
+interface LockedEnd {
+  readonly item: ItemStorage;
+  readonly id: string;
+  readonly isSource: boolean;
+  readonly row: Row;
+}
+
 class Storage {
   constructor(readonly target: StorageTargetPayloadV1) {}
 
@@ -1169,7 +1176,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         !UUID.test(application.applicationId) ||
         typeof application.source !== 'string' ||
         !UUID.test(application.source) ||
-        application.source === recordId ||
+        (binding.apply.source.entityId === issue.item.entityId &&
+          application.source === recordId) ||
         typeof application.sourceRevision !== 'number' ||
         !Number.isSafeInteger(application.sourceRevision) ||
         application.sourceRevision < 1
@@ -1985,6 +1993,41 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     if (String(row[unquote(item.company)]) !== company)
       return refused('openItem.companyMismatch');
     return row;
+  }
+
+  /** All payment paths lock in record order. On a tie the debit target
+   * comes before the credit source, as in #lockCreditedInvoice. An ID is
+   * unique only within its own company and type. */
+  async #lockApplicationEnds(
+    client: PoolClient,
+    request: Execution,
+    company: string,
+    source: { item: ItemStorage; id: string },
+    target: { item: ItemStorage; ids: readonly string[] },
+  ) {
+    if (
+      source.item.binding.entityId === target.item.binding.entityId &&
+      target.ids.includes(source.id)
+    )
+      return refused('openItem.applicationMismatch');
+    const ends = [
+      { ...source, isSource: true },
+      ...target.ids.map((id) => ({ item: target.item, id, isSource: false })),
+    ].sort((a, b) => {
+      if (a.id !== b.id) return a.id < b.id ? -1 : 1;
+      return Number(a.isSource) - Number(b.isSource);
+    });
+    const touched: LockedEnd[] = [];
+    const targetEnds = new Map<string, LockedEnd>();
+    let sourceEnd: LockedEnd | undefined;
+    for (const end of ends) {
+      const row = await this.#lock(client, request, end.item, company, end.id);
+      const locked = { ...end, row };
+      touched.push(locked);
+      if (end.isSource) sourceEnd = locked;
+      else targetEnds.set(end.id, locked);
+    }
+    return { sourceEnd: sourceEnd!, targetEnds, touched };
   }
 
   async #update(
@@ -3388,7 +3431,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         !application ||
         typeof application.source !== 'string' ||
         !UUID.test(application.source) ||
-        application.source === recordId ||
+        (target.apply.source.entityId === binding.item.entityId &&
+          application.source === recordId) ||
         typeof application.applicationId !== 'string' ||
         !UUID.test(application.applicationId) ||
         Object.keys(application).some(
@@ -4466,19 +4510,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     ))
       await lockUnusedTimeRecord(one);
     const source = this.#storage.item(binding.issue.item);
-    const ends = [
-      { id: prepared.recordId, item: source },
-      ...prepared.applications.map((line) => ({
-        id: line.target,
-        item: this.#storage.item(binding.apply.target),
-      })),
-    ].sort((left, right) =>
-      left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
-    );
     await withModuleRuntimeRole(client, async () => {
       await this.#counterparty(client, request, source, prepared);
-      for (const end of ends)
-        await this.#lock(client, request, end.item, prepared.company, end.id);
+      await this.#lockApplicationEnds(
+        client,
+        request,
+        prepared.company,
+        { item: source, id: prepared.recordId },
+        {
+          item: this.#storage.item(binding.apply.target),
+          ids: prepared.applications.map((line) => line.target),
+        },
+      );
     });
     const issued = await this.#issue(
       client,
@@ -4620,20 +4663,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         prepared,
       );
       await this.#holdHeldFor(client, request, target, prepared);
-      const ends = [
-        { id: prepared.recordId, item: target },
-        { id: end.recordId, item: source },
-      ].sort((left, right) =>
-        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      const { sourceEnd, targetEnds } = await this.#lockApplicationEnds(
+        client,
+        request,
+        prepared.company,
+        { item: source, id: end.recordId },
+        { item: target, ids: [prepared.recordId] },
       );
-      const rows = new Map<string, Row>();
-      for (const { id, item } of ends)
-        rows.set(
-          id,
-          await this.#lock(client, request, item, prepared.company, id),
-        );
-      const targetRow = rows.get(prepared.recordId)!;
-      const sourceRow = rows.get(end.recordId)!;
+      const targetRow = targetEnds.get(prepared.recordId)!.row;
+      const sourceRow = sourceEnd.row;
       const stateOf = (item: ItemStorage, row: Row) =>
         row[unquote(item.column(item.binding.stateFieldId))];
       const currencyOf = (item: ItemStorage, row: Row) =>
@@ -5285,6 +5323,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     company: string,
   ): Promise<string[]> {
     const { item: binding } = issue;
+    // A type without a line table cannot own supplies. A bill in the
+    // same company can have this header ID and supplies of its own.
+    if (!binding.lines) return [];
     const rows = await client.query<{
       line_id: string;
       line_revision: string;
@@ -5312,7 +5353,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       [String(header.record_id), company],
     );
     if (!rows.rows.length) return [];
-    const lineEntity = this.#storage.entity(binding.lines!.entityId);
+    const lineEntity = this.#storage.entity(binding.lines.entityId);
     const names = await namesOfLines(
       client,
       request,
@@ -5848,25 +5889,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         source,
         prepared,
       );
-      // Every touched item, sorted by record ID, so one source across many
-      // targets and two sources on one target never wait on each other in a
-      // cycle. The second writer re-reads the balance the first committed.
-      const touched = [
-        { id: prepared.recordId, item: source },
-        ...prepared.applications.map((line) => ({
-          id: line.target,
-          item: target,
-        })),
-      ].sort((left, right) =>
-        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      const { sourceEnd, targetEnds } = await this.#lockApplicationEnds(
+        client,
+        request,
+        prepared.company,
+        { item: source, id: prepared.recordId },
+        { item: target, ids: prepared.applications.map((line) => line.target) },
       );
-      const rows = new Map<string, Row>();
-      for (const { id, item } of touched)
-        rows.set(
-          id,
-          await this.#lock(client, request, item, prepared.company, id),
-        );
-      const sourceRow = rows.get(prepared.recordId)!;
+      const sourceRow = sourceEnd.row;
       if (Number(sourceRow.revision) !== prepared.expectedRevision)
         return refused('openItem.recordChanged');
       const live = (item: ItemStorage, row: Row) => {
@@ -5902,14 +5932,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return value;
       };
       let given = 0n;
-      const updates: {
-        id: string;
-        item: ItemStorage;
-        row: Row;
-        moved: bigint;
-      }[] = [];
+      const updates: (LockedEnd & { moved: bigint })[] = [];
       for (const line of prepared.applications) {
-        const row = rows.get(line.target)!;
+        const end = targetEnds.get(line.target)!;
+        const { row } = end;
         if (!live(target, row)) return refused('openItem.targetNotOpen');
         if (partyOf(target, row) !== counterparty)
           return refused('openItem.counterpartyMismatch');
@@ -5921,16 +5947,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (amount > figure(target, row, binding.target.balanceFieldId))
           return refused('openItem.exceedsBalance');
         given += amount;
-        updates.push({ id: line.target, item: target, row, moved: amount });
+        updates.push({ ...end, moved: amount });
       }
       if (given > figure(source, sourceRow, binding.source.balanceFieldId))
         return refused('openItem.exceedsBalance');
-      updates.push({
-        id: prepared.recordId,
-        item: source,
-        row: sourceRow,
-        moved: given,
-      });
+      updates.push({ ...sourceEnd, moved: given });
       // The application lines: append-only, one per target.
       const absent = absentColumns(
         this.#storage.target,
@@ -5988,7 +6009,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             [update.item.column(b.stateFieldId), state],
           ],
         );
-        if (update.id === prepared.recordId) {
+        if (update.isSource) {
           sourceRevision = revision;
           sourceChanges = [
             {
@@ -6013,9 +6034,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           client,
           request,
           update.item,
-          update.id === prepared.recordId
-            ? binding.sourceLedger
-            : binding.targetLedger,
+          update.isSource ? binding.sourceLedger : binding.targetLedger,
           update.id,
           prepared.company,
         );
@@ -6471,19 +6490,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       if (seen.length !== prepared.unapplied.length)
         return refused('openItem.recordMissing');
       const targets = [...new Set(seen.map((line) => line.target))];
-      const touched = [
-        { id: prepared.recordId, item: source },
-        ...targets.map((id) => ({ id, item: target })),
-      ].sort((left, right) =>
-        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
-      );
-      const rows = new Map<string, Row>();
-      for (const { id, item } of touched)
-        rows.set(
-          id,
-          await this.#lock(client, request, item, prepared.company, id),
+      const { sourceEnd, targetEnds, touched } =
+        await this.#lockApplicationEnds(
+          client,
+          request,
+          prepared.company,
+          { item: source, id: prepared.recordId },
+          { item: target, ids: targets },
         );
-      const sourceRow = rows.get(prepared.recordId)!;
+      const sourceRow = sourceEnd.row;
       if (
         Number(sourceRow.revision) !== prepared.expectedRevision ||
         String(sourceRow[unquote(source.counterparty)]) !== counterparty
@@ -6501,7 +6516,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           return refused('openItem.applicationMismatch');
         if (line.company !== prepared.company)
           return refused('openItem.companyMismatch');
-        if (!rows.has(line.target) || line.target === prepared.recordId)
+        if (!targetEnds.has(line.target))
           return refused('openItem.recordChanged');
         const amount = units(line.amount, scale);
         if (amount === null || amount <= 0n)
@@ -6524,8 +6539,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       };
       let sourceRevision = 0;
       let sourceChanges: Change[] = [];
-      for (const { id, item } of touched) {
-        const row = rows.get(id)!;
+      for (const { id, item, row, isSource } of touched) {
         const b = item.binding;
         const stateBefore = String(row[unquote(item.column(b.stateFieldId))]);
         if (
@@ -6534,7 +6548,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           stateBefore !== b.states.settled
         )
           return refused('openItem.notApplied');
-        const amount = id === prepared.recordId ? given : moved.get(id)!;
+        const amount = isSource ? given : moved.get(id)!;
         const appliedBefore = figure(item, row, b.appliedFieldId);
         const balanceBefore = figure(item, row, b.balanceFieldId);
         const applied = appliedBefore - amount;
@@ -6559,7 +6573,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             [item.column(b.stateFieldId), state],
           ],
         );
-        if (id === prepared.recordId) {
+        if (isSource) {
           sourceRevision = revision;
           sourceChanges = [
             {
@@ -6576,14 +6590,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ];
         }
       }
-      for (const { id, item } of touched)
+      for (const { id, item, isSource } of touched)
         await this.#gate(
           client,
           request,
           item,
-          id === prepared.recordId
-            ? binding.sourceLedger
-            : binding.targetLedger,
+          isSource ? binding.sourceLedger : binding.targetLedger,
           id,
           prepared.company,
         );
