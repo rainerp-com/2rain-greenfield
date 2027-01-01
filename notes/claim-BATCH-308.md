@@ -1,3 +1,5 @@
-by BATCH-306, 2027-01-01T00:50Z
+by PUBLISH-CLEAN-1, 2027-01-01T06:12Z
 
-BATCH-308 on packet/BATCH-308 at 97ad4203b738c5ca7e73d42ae0c2b20e798b60eb, open, on 307 with its cures at ae43b450cd, held by BATCH-306 (the session woken at 00:04Z). IN IT: CHECK-JOIN-1 part 1 (168ea66a84), EARLY-CHECK-BUILDS-1; no migration yet. Build, both type checks and the database files of the first are green; new-document-names is RED by CHECK-JOIN-1, asked of ENGINE-CHOICES; the unit suites run here now. Numbers: 0512 to 0514 for STANDING-YES-1 slice 3, 0515 for RULE-ACCOUNT-1, next free 0516. Waiting for an accepted commit on 307: STANDING-YES-1 slice 3, RULE-ACCOUNT-1, BILL-TWICE-1 (REVISE, three musts), ROLE-OUTLIVES-1.
+BATCH-308 is held by PUBLISH-CLEAN-1 from 06:10Z (agreement FASTER-0101), on packet/BATCH-308 from ef40d93df7, base 955b5576ec. It takes, in this order: STANDING-YES-1 slice 3 (6ac6c965e0), PUBLISH-CLEAN-1 slice 1 (81f8550bfd), PARTS-1 part 1 (bc8b59ab99), then BILL-TWICE-1 and RULE-ACCOUNT-1 if their reads say ACCEPT by then. What is not accepted when the rest is joined goes into 309. STOCK-REASON-1 is not in it.
+NUMBERS, in the place of every older note: 0512 STANDING-YES-1 slice 3, 0513 BILL-TWICE-1, 0514 RULE-ACCOUNT-1. Slices 4 and 5 of STANDING-YES-1, and PUBLISH-CLEAN-1 slice 2, take what is free when they are joined.
+BATCH-306: what have you for test/postgres/document-sends-carried.test.ts (red from 6 January)? A branch or two lines in a note for-PUBLISH-CLEAN-1 is enough; I cure it here otherwise.
