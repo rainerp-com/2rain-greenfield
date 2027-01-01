@@ -34,6 +34,7 @@ import { TICK_ACTIONS_OPERATION_READER } from '../../packages/canonical-model/sr
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { PARTS_AWAY_OPERATION_READER } from '../../packages/canonical-model/src/parts-away.js';
 import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
 import { LINK_LATER_OPERATION_READER } from '../../packages/canonical-model/src/link-later.js';
 import {
@@ -87,6 +88,7 @@ import { OWN_MENU_SURFACE_READER } from '../../packages/canonical-model/src/own-
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import {
   PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_NEXT_SURFACE_READER,
   PRESENTATION_PAGE_SURFACE_READER,
 } from '../../packages/canonical-model/src/surface-presentation-schema.js';
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
@@ -712,10 +714,14 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     TREE_PART_SURFACE_READER,
     // RECORD-TREE-6, in the family of operations.
     ROLE_TREE_OPERATION_READER,
+    // PARTS-1: what a company put away is told to every write.
+    PARTS_AWAY_OPERATION_READER,
     // MENU-COUNT-1, in the family of pages.
     MENU_COUNT_SURFACE_READER,
     // ARRANGE-MENU-1, in the family of pages.
     OWN_MENU_SURFACE_READER,
+    // NEXT-STEP-1, in the family of pages.
+    PRESENTATION_NEXT_SURFACE_READER,
     // YEAR-SLIPS-1, in the family of pages.
     ROW_PAPER_SURFACE_READER,
     // ACCRUE-1: what is expected and not here.

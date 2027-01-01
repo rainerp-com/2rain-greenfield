@@ -3,6 +3,8 @@
  * more way to an act that states itself; what it adds is when it is there, whom
  * it lets choose, and what it fills in.
  */
+import { z } from 'zod';
+
 import {
   effectOf,
   entityOfOp,
@@ -24,6 +26,7 @@ import {
   type Statement,
 } from './config-contract.js';
 import { rows, stateFieldIdOf, target, type Json } from './record-fact.js';
+import { compositionStockImpact } from './schemas.js';
 import { STEP_CATALOG } from './step-catalog.js';
 
 const PLAIN = { money: false, stock: false, givesRight: false } as const;
@@ -203,6 +206,11 @@ const rowOfCondition = ({ value, operator, compare }: Json): string | null => {
 const joined = (kind: 'all' | 'any', terms: readonly unknown[]) =>
   terms.length === 1 ? terms[0] : { ...NODE, kind, terms };
 
+/** The part of a stock figure that says whether its place can be used, by the
+ * name that the schema gives it. */
+const PLACE_STANDS = Object.entries(compositionStockImpact.shape).find(
+  ([, part]) => part instanceof z.ZodObject && 'usable' in part.shape,
+)![0];
 const ACTIONS = 'surfaces.composition.actions';
 registerConfigBlock({
   block: 'task of a page',
@@ -242,7 +250,7 @@ registerConfigBlock({
       surfaces: `composition(actions(stockImpacts(datasetId query@ref item@given
         location@given quantity@given
         fields(available item location onHand reserved)
-        locationStatus(field label query@ref usable)
+        ${PLACE_STANDS}(field label query@ref usable)
         onHand=decrease|increase|unchanged
         reserved=decrease|increase|unchanged)))`,
     },

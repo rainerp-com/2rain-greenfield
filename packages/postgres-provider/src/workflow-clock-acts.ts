@@ -46,7 +46,11 @@ import type {
 } from './workflow-clocks.js';
 import type { Pool } from 'pg';
 import { PROGRAMS_CLOSED_LIST, programsHereOf } from './programs-here.js';
-import { roleWords, workflowRoleEngine } from './workflow-roles.js';
+import {
+  roleWords,
+  workflowRoleEngine,
+  type WorkflowRoleStanding,
+} from './workflow-roles.js';
 
 const byPool = new WeakMap<Pool, WorkflowClocks>();
 /** The reading half of a source is registered once for a process, which may hold
@@ -264,6 +268,35 @@ const movedWords = (
     : ` The next one comes at ${comes} (${today.zone}): the time zone changed since, or the clocks change that day. Set it again if that is not what you want.`;
 };
 
+/** ROLE-OUTLIVES-1: a role whose workflow has no row of its own any more. */
+const leftRoles = (
+  roles: ReadonlyMap<string, WorkflowRoleStanding>,
+  standing: readonly ClockStanding[],
+) =>
+  [...roles.values()]
+    .filter((one) =>
+      standing.every(({ workflowId }) => workflowId !== one.workflowId),
+    )
+    .map((one) => ({
+      rowId: one.workflowId,
+      version: 'without a clock',
+      values: {
+        [CLOCK_COLUMN.workflow]: one.workflowId,
+        [CLOCK_COLUMN.when]: 'Nothing starts it.',
+        [CLOCK_COLUMN.next]: null,
+        [CLOCK_COLUMN.last]: null,
+        [CLOCK_COLUMN.went]: CLOCK_WENT.well,
+        [CLOCK_COLUMN.lastAt]: null,
+        [CLOCK_COLUMN.state]: CLOCK_STATE.none,
+        [CLOCK_COLUMN.clockOf]: null,
+        [CLOCK_COLUMN.owner]: NOBODY,
+        // Nobody's, so everybody's who is told of it here.
+        [CLOCK_COLUMN.yours]: CLOCK_YOURS.yours,
+        [CLOCK_COLUMN.role]: roleWords(one),
+        [CLOCK_COLUMN.hasRole]: CLOCK_ROLE[one.stands],
+      } satisfies EngineRow,
+    }));
+
 registerEngineSourceReader({
   provider: CLOCK_PROVIDER,
   async prepare({ pool, view, company, only }) {
@@ -314,6 +347,7 @@ registerEngineSourceReader({
             CLOCK_ROLE[roles.get(one.workflowId)?.stands ?? 'none'],
         } satisfies EngineRow,
       }))
+      .concat(leftRoles(roles, standing))
       .filter(({ rowId }) => !only?.rowIds || only.rowIds.includes(rowId));
     return { kind: 'rows', rows };
   },

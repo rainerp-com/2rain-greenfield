@@ -27,7 +27,7 @@ import {
   type Does,
   type Map_,
   type Pressed,
-} from './config-machine-walk.js';
+} from './config-machine-map.js';
 
 export type Checker = (design: Row, more?: CheckInput) => ConfigReport;
 export interface Find {

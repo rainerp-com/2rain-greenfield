@@ -314,8 +314,9 @@ export async function programsWalk(f: BrowserStaffFixture) {
     });
     assert.match(answer.html, /data-customize-result="sent"/u);
     const outcomes = await review.prepareRequested();
+    // The same change sent again after a step back has one of each time.
     const preparation = await latest(
-      'SELECT preparation_id AS id FROM platform.release_activation_preparations WHERE staff_review_patch_id=$1',
+      'SELECT preparation_id AS id FROM platform.release_activation_preparations WHERE staff_review_patch_id=$1 ORDER BY expected_fence DESC LIMIT 1',
       [patchId],
     );
     assert.ok(preparation, JSON.stringify(outcomes));

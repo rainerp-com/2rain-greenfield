@@ -10,6 +10,13 @@ import {
   YES_STANDS,
   type YesStands,
 } from '../../canonical-model/src/program-source.js';
+import {
+  StandingWishSchema,
+  standingWishWords,
+  WISH_CURRENCIES,
+  wishUpTo,
+  type StandingWish,
+} from '../../canonical-model/src/standing-wish.js';
 import { isEngineAct } from '../../canonical-model/src/prepared-acts.js';
 import { entryOfActId } from '../../canonical-model/src/step-catalog.js';
 import type { StandingAct } from '../../canonical-model/src/standing-acts.js';
@@ -29,7 +36,7 @@ import {
   type SignableActs,
   type StandingYesTerms,
 } from './standing-yes-terms.js';
-import { hundredths } from './standing-yes-words.js';
+import { QUANTITY_SCALE, saidOfTerms } from './standing-yes-words.js';
 import type {
   StepAnswers,
   StepDone,
@@ -42,10 +49,17 @@ import type {
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const SIGN =
   'Then open Decisions, choose “Let a program do something by itself” and sign it with your passkey. Until then a person is asked, every time.';
-const CURRENCIES = ['CAD', 'USD', 'EUR'] as const;
+/** What writes into the books: it has a day of its own. */
+const BOOKED: ReadonlySet<StandingAct['kind']> = new Set([
+  'entry',
+  'issue',
+  'pay',
+]);
 
 interface Yes {
   readonly authority_id: string;
+  readonly asker: string;
+  readonly act: string;
   readonly program: string;
   readonly may_do: string;
   readonly counts: string;
@@ -69,14 +83,23 @@ interface Offer {
         readonly id: string;
         readonly label: string;
         readonly amount: boolean;
+        /** The one currency that the field has, where it has one. */
+        readonly currency: string | null;
         readonly worksWith: string | null;
       }[]
     | null;
+  /** What an owner has to know of it before they sign. */
+  readonly beside: string | null;
+  /** Of an act that moves goods: the units there are goods in. */
+  readonly units: readonly string[] | null;
 }
 interface Asker {
   readonly asker: string;
   readonly name: string;
   readonly acts: readonly string[];
+  /** What whoever made it would like: words and numbers of theirs, never ours, and
+   * as they were written down. Only what is a wish is used. */
+  readonly wishes: readonly unknown[];
 }
 
 /** What the database refuses, as a reason of the catalogue and in words. */
@@ -184,7 +207,7 @@ export function standingYesEngines({
   const yeses = (view: RequestRuntimeView, company: string) =>
     reading<Yes>(
       view,
-      'SELECT authority_id::text, program, may_do, counts, holder, stands, used, used_sum, waiting, changed FROM north_star_internal.standing_yes_list($1)',
+      'SELECT authority_id::text, asker, act, program, may_do, counts, holder, stands, used, used_sum, waiting, changed FROM north_star_internal.standing_yes_list($1)',
       [company],
     );
   const facts = (
@@ -239,9 +262,7 @@ export function standingYesEngines({
     // Of every act that one of them prepares the database is asked, whatever this
     // form could draw: what stays a person's is told, never left out.
     const shapes = new Map(design.acts.map((one) => [one.actId, one] as const));
-    const asked = [...new Set(askers.flatMap(({ acts }) => acts))].filter(
-      (actId) => !isEngineAct(actId),
-    );
+    const asked = [...new Set(askers.flatMap(({ acts }) => acts))];
     const judged = new Map(
       asked.length
         ? (await judge(view, company, asked, false)).map(
@@ -255,10 +276,19 @@ export function standingYesEngines({
       name: string;
       act: StandingAct;
       offer: Offer;
+      wish: StandingWish | undefined;
       label: string;
     }[] = [];
     const never: string[] = [];
-    for (const { acts, asker, name } of askers)
+    const unread: string[] = [];
+    for (const { acts, asker, name, wishes: stored } of askers) {
+      const wishes = (Array.isArray(stored) ? stored : [stored]).flatMap(
+        (one) => StandingWishSchema.safeParse(one).data ?? [],
+      );
+      if (wishes.length < stored.length)
+        unread.push(
+          `Something that “${name}” says it would like is no wish that can be read, so it is left out.`,
+        );
       for (const actId of acts) {
         const offer = judged.get(actId);
         const act = shapes.get(actId);
@@ -267,14 +297,16 @@ export function standingYesEngines({
           entry?.button.label ??
           (offer?.called ? `${offer.called}, on ${offer.on_type ?? ''}` : actId)
         }`;
-        const why = isEngineAct(actId)
-          ? (entry?.neverAlone ??
-            'an act of the books, of stock or of sending is a person’s')
-          : (offer?.never ??
-            // Allowed by the design, and still no form can be drawn for it.
-            (offer && act
-              ? null
-              : 'no page shows its record, so nobody could look at what was done'));
+        // Of an engine the database knows those that it has let in, and no other.
+        const why =
+          isEngineAct(actId) && !offer?.called
+            ? (entry?.neverAlone ??
+              'an act of the books, of stock or of sending is a person’s')
+            : (offer?.never ??
+              // Allowed by the design, and still no form can be drawn for it.
+              (offer && act
+                ? null
+                : 'no page shows its record, so nobody could look at what was done'));
         if (why === null)
           all.push({
             id: `${asker} ${actId}`,
@@ -282,18 +314,21 @@ export function standingYesEngines({
             name,
             act: act!,
             offer: offer!,
+            wish: wishes.find((one) => one.act === actId),
             label,
           });
         else never.push(`${label}: ${why}.`);
       }
-    return { all, never, design };
+    }
+    return { all, never, unread, design };
   };
-  /** Whole hundredths of what somebody typed, or null: it is no such amount. */
-  const cents = (typed: string | undefined): number | null => {
-    const found = /^(\d{1,13})(?:\.(\d{1,2}))?$/u.exec(typed?.trim() ?? '');
-    return found
-      ? Number(found[1]) * 100 + Number((found[2] ?? '').padEnd(2, '0'))
-      : null;
+  /** What somebody typed in whole smallest parts, or null: it is no such figure. */
+  const parts = (typed: string | undefined, scale: number): number | null => {
+    const [, whole, part = ''] =
+      /^(\d{1,13})(?:\.(\d{1,6}))?$/u.exec(typed?.trim() ?? '') ?? [];
+    if (whole === undefined || part.length > scale) return null;
+    const value = Number(`${whole}${part.padEnd(scale, '0')}`);
+    return Number.isSafeInteger(value) ? value : null;
   };
 
   const withUse = ({
@@ -301,10 +336,78 @@ export function standingYesEngines({
     worksWith,
   }: NonNullable<Offer['fields']>[number]) =>
     worksWith ? `${label} (${worksWith})` : label;
+  /** The form as whoever made the program would fill it in, as far as it fits: an
+   * owner changes what they like, and reads all of it again before the yes. */
+  const wishedFor = (
+    act: StandingAct,
+    wish: StandingWish,
+    units: readonly string[],
+    mayFill: NonNullable<Offer['fields']>,
+  ): { readonly boxes: StepAnswers; readonly left: readonly string[] } => {
+    const amount = act.amounts.find(
+      ({ fieldId }) => fieldId === wish.amountFieldId,
+    );
+    const goods = act.counts === 'quantity';
+    const figures = [
+      ...(wish.mostOne ? [`${wish.mostOne} each`] : []),
+      ...(wish.mostDay ? [`${wish.mostDay} a day in all`] : []),
+    ].join(' and ');
+    // Why its amounts are in no box; null: they are, or it says none.
+    const not = !figures
+      ? null
+      : !amount && !goods && act.counts !== 'total'
+        ? 'this act is not counted by that amount'
+        : goods && !units.includes(wish.unit ?? '')
+          ? 'no goods here are counted in the unit that it says'
+          : !goods &&
+              wish.currency &&
+              amount?.currencyCode &&
+              amount.currencyCode !== wish.currency
+            ? `that is ${wish.currency}, and this amount is kept in ${amount.currencyCode}`
+            : !goods &&
+                !wish.currency &&
+                (amount ? amount.currencyCode || amount.currencyFieldId : true)
+              ? 'it does not say in which currency'
+              : null;
+    const fits = figures && !not;
+    const fields = (wish.fills ?? []).filter((id) =>
+      mayFill.some((one) => one.id === id),
+    );
+    const less = (wish.fills?.length ?? 0) - fields.length;
+    return {
+      boxes: {
+        howMany: String(wish.aDay),
+        ...(fits && {
+          ...(wish.mostOne && { mostOne: wish.mostOne }),
+          ...(wish.mostDay && { mostDay: wish.mostDay }),
+          ...(goods && { unit: wish.unit! }),
+          ...(wish.currency &&
+            (amount ? amount.currencyFieldId : act.counts === 'total') && {
+              currency: wish.currency,
+            }),
+        }),
+        ...(amount && !not && { amount: amount.fieldId }),
+        ...(fields.length && { fields: fields.join(',') }),
+      },
+      left: [
+        ...(not
+          ? [
+              `Its maker would also like ${figures}; ${not}, so no amount is filled in.`,
+            ]
+          : []),
+        ...(less
+          ? [
+              `It names ${String(less)} ${less === 1 ? 'field' : 'fields'} to fill in that nobody can let it fill in. That is left out.`,
+            ]
+          : []),
+      ],
+    };
+  };
   /** What was filled in, as terms; or what is wrong with it, and where. */
   const termsOf = (
     act: StandingAct,
     mayFill: NonNullable<Offer['fields']>,
+    units: readonly string[],
     given: StepAnswers,
   ):
     | {
@@ -322,19 +425,54 @@ export function standingYesEngines({
     );
     if (said('amount') && !amount)
       return wrong('amount', 'Choose an amount from the list.');
-    const [one, day] = [cents(said('mostOne')), cents(said('mostDay'))];
-    if (amount && one === null)
-      return wrong('mostOne', 'Say the most for one, such as 200.00.');
-    if (amount && (day === null || day < one!))
+    const goods = act.counts === 'quantity';
+    const dated = BOOKED.has(act.kind);
+    const measure = goods
+      ? 'quantity'
+      : act.counts === 'total'
+        ? 'total'
+        : amount
+          ? 'field'
+          : 'none';
+    const scale = goods ? QUANTITY_SCALE : 2;
+    const [one, day] = [
+      parts(said('mostOne'), scale),
+      parts(said('mostDay'), scale),
+    ];
+    if (measure !== 'none' && one === null)
+      return wrong(
+        'mostOne',
+        goods
+          ? 'Say the most for one: how many it may move, such as 5.'
+          : 'Say the most for one, such as 200.00.',
+      );
+    if (measure !== 'none' && (day === null || day < one!))
       return wrong(
         'mostDay',
         'Say the most for a day in all. It is no less than the most for one.',
       );
-    if (!amount && (said('mostOne') || said('mostDay')))
-      return wrong('amount', 'Say by which amount it is counted.');
+    if (measure === 'none' && (said('mostOne') || said('mostDay')))
+      return act.amounts.length
+        ? wrong('amount', 'Say by which amount it is counted.')
+        : wrong(
+            said('mostOne') ? 'mostOne' : 'mostDay',
+            'Nothing of this act is an amount. Only how many a day counts.',
+          );
+    const unit = said('unit');
+    if (goods && !units.length)
+      return wrong('unit', 'There are no goods yet; add an item first.');
+    if (goods && !unit)
+      return wrong(
+        'unit',
+        'Choose the unit the goods are counted in. Goods in another unit wait for a person.',
+      );
+    if (goods && !units.includes(unit))
+      return wrong('unit', 'Choose a unit from the list.');
+    if (!goods && unit)
+      return wrong('unit', 'Only goods are counted in a unit.');
     const currency =
       amount?.currencyCode ??
-      CURRENCIES.find((code) => code === said('currency'));
+      WISH_CURRENCIES.find((code) => code === said('currency'));
     if (
       amount &&
       !amount.currencyCode &&
@@ -345,8 +483,16 @@ export function standingYesEngines({
         'currency',
         'Nothing says in which currency this amount is, so it is counted as a number. Leave this empty.',
       );
-    if (amount?.currencyFieldId && !currency)
+    if (!currency && (amount?.currencyFieldId || measure === 'total'))
       return wrong('currency', 'Each record says its currency. Choose one.');
+    const daysBack = said('daysBack') || '0';
+    if (!/^\d{1,3}$/u.test(daysBack) || Number(daysBack) > 366)
+      return wrong('daysBack', 'Days back are a whole number up to 366.');
+    if (Number(daysBack) && !goods && !dated)
+      return wrong(
+        'daysBack',
+        'Only what moves goods or writes into the books has a day of its own. Leave this empty.',
+      );
     const fields = said('fields').split(',').filter(Boolean);
     const known = mayFill.filter(({ id }) => fields.includes(id));
     if (known.length !== fields.length)
@@ -370,16 +516,17 @@ export function standingYesEngines({
     return {
       terms: {
         most_count: Number(howMany),
-        measure: amount ? 'field' : 'none',
+        measure,
+        ...(measure !== 'none' && { most_one: one!, most_day: day! }),
+        ...(measure !== 'none' && !goods && currency && { currency }),
         ...(amount && {
           measure_field: amount.fieldId,
-          most_one: one!,
-          most_day: day!,
-          ...(currency && { currency }),
           ...(amount.currencyFieldId && {
             currency_field: amount.currencyFieldId,
           }),
         }),
+        ...(goods && { unit, unit_scale: QUANTITY_SCALE }),
+        ...(Number(daysBack) && { days_back: Number(daysBack) }),
         ...(said('lastDay') && { last_day: said('lastDay') }),
         ...(leaves && { untouched_field: leaves.fieldId }),
         fields,
@@ -398,9 +545,9 @@ export function standingYesEngines({
   return [
     engine('letProgramAct', {
       may: (view, { company }: StepThing) => owns(view, company),
-      read: async (view, { company }, given, { filled }) => {
+      read: async (view, { company }, given, { filled, seenBefore }) => {
         if (!company) return { kind: 'refused', reason: 'unavailable' };
-        const { all, design, never } = await offered(view, company);
+        const { all, design, never, unread } = await offered(view, company);
         // What a person is asked for whatever is signed, each with why.
         const stays: StepPart[] = never.length
           ? [
@@ -430,25 +577,57 @@ export function standingYesEngines({
             (await judge(view, company, [picked.act.actId], true))[0]
               ?.fields) ||
           [];
-        // A price or a rate that is billed by is an amount as well, and no currency
-        // stands beside it: a program fills it in only where it is what is counted.
+        // A price or a rate that is billed by is an amount as well, in the currency of
+        // the field or in none: a program fills it in only where it is what is counted.
         const chosen = picked && {
           ...picked,
           act: {
             ...picked.act,
             amounts: [
               ...picked.act.amounts,
-              ...mayFill.flatMap(({ amount, id, label }) =>
+              ...mayFill.flatMap(({ amount, currency, id, label }) =>
                 amount &&
                 !picked.act.amounts.some(({ fieldId }) => fieldId === id)
-                  ? [{ fieldId: id, label }]
+                  ? [
+                      {
+                        fieldId: id,
+                        label,
+                        ...(currency && { currencyCode: currency }),
+                      },
+                    ]
                   : [],
               ),
             ],
           },
         };
+        const { wish } = chosen ?? {};
+        const wishes = all.filter((one) => one.wish);
+        const units = chosen?.offer.units ?? [];
+        const wished =
+          chosen && wish && wishedFor(chosen.act, wish, units, mayFill);
+        // A form that nobody had before them yet starts with what its maker says. After
+        // that a box holds what the owner left in it, and nothing is filled in again.
+        const first = seenBefore?.includes('howMany')
+          ? undefined
+          : wished?.boxes;
+        const asLiked =
+          wished &&
+          // What is typed already stays, so it is looked at on a new form as well.
+          Object.entries(wished.boxes).every(([id, value]) => {
+            const typed = (given[id] ?? '').trim();
+            return typed === value || (first !== undefined && !typed);
+          });
+        const amountNow = given.amount || first?.amount;
+        // What is signed now of the same, beside what its maker would like.
+        const stands = wishes.length
+          ? new Map(
+              (await yeses(view, company))
+                .filter(({ stands: now }) => now === 'on')
+                .map((one) => [`${one.asker} ${one.act}`, one.counts]),
+            )
+          : new Map<string, string>();
         const filledIn = chosen
-          ? termsOf(chosen.act, mayFill, given)
+          ? termsOf(chosen.act, mayFill, units, given)
           : { at: 'what', says: 'Choose the program and what it may do.' };
         if (!filled || !chosen || 'says' in filledIn)
           return {
@@ -457,8 +636,30 @@ export function standingYesEngines({
               follows(
                 'What stands on no yes here is asked of a person, every time. So is what is above your numbers.',
               ),
+              ...(wishes.length
+                ? [
+                    {
+                      kind: 'table' as const,
+                      title: 'What your programs say they would like',
+                      columns: [
+                        'Program, and what',
+                        'How much',
+                        'Signed now',
+                        'Why, in the words of its maker',
+                      ].map((label) => ({ label })),
+                      rows: wishes.map(({ id, label, offer, wish }) => [
+                        label,
+                        wishUpTo(wish!, offer.units ?? []),
+                        stands.get(id) ?? 'Nothing',
+                        `“${wish!.because}”`,
+                      ]),
+                    },
+                  ]
+                : []),
+              ...(unread.length ? [follows(...unread)] : []),
               ...stays,
             ],
+            ...(first && { first }),
             starts: { what },
             choices: {
               what: all.map(({ id, label }) => ({ id, label })),
@@ -466,26 +667,50 @@ export function standingYesEngines({
                 id: fieldId,
                 label,
               })),
-              currency: CURRENCIES.map((id) => ({ id, label: id })),
+              currency: WISH_CURRENCIES.map((id) => ({ id, label: id })),
+              unit: (chosen?.offer.units ?? []).map((id) => ({
+                id,
+                label: id,
+              })),
               fields: mayFill
-                .filter(({ amount, id }) => !amount || id === given.amount)
+                .filter(({ amount, id }) => !amount || id === amountNow)
                 .map((one) => ({ id: one.id, label: withUse(one) })),
               leaves: (chosen?.act.keepsAway ?? []).map(
                 ({ fieldId, label }) => ({ id: fieldId, label }),
               ),
             },
-            hints: ['You choose the numbers. We set none, and we advise none.'],
-            problem: filled && 'says' in filledIn ? filledIn.says : null,
-            ...(filled && 'says' in filledIn && { problemAt: filledIn.at }),
+            hints: [
+              'You choose the numbers. We set none, and we advise none.',
+              ...(wish && wished
+                ? [
+                    ...wished.left,
+                    `${asLiked && !wished.left.length ? 'This is filled in as the maker of the program would like it, not as we advise. Change what you like.' : 'Not all in the boxes is what the maker of the program would like: look at each. This is what its maker says.'} ${standingWishWords(
+                      wish,
+                      (id) =>
+                        chosen!.act.amounts.find(
+                          ({ fieldId }) => fieldId === id,
+                        )?.label ??
+                        mayFill.find((one) => one.id === id)?.label ??
+                        'a field that this act is not counted by, or that it may not fill in',
+                      units,
+                    )}`,
+                  ]
+                : []),
+            ],
+            // What was filled in only now is looked at first; nothing is wrong with it yet.
+            problem:
+              filled && !first && 'says' in filledIn ? filledIn.says : null,
+            ...(filled &&
+              !first &&
+              'says' in filledIn && { problemAt: filledIn.at }),
           };
         const { reads, terms } = filledIn;
         const { act, asker, offer } = chosen;
-        const money = (value: number) =>
-          `${terms.currency ? `${terms.currency} ` : ''}${hundredths(value)}`;
+        const some = (value: number) => saidOfTerms(value, terms);
         const upTo =
           terms.most_one === undefined
             ? `${String(terms.most_count)} a day`
-            : `${money(terms.most_one)} each, ${money(terms.most_day!)} and ${String(terms.most_count)} a day`;
+            : `${some(terms.most_one)} each, ${some(terms.most_day!)} and ${String(terms.most_count)} a day`;
         return {
           kind: 'review',
           parts: [
@@ -495,7 +720,15 @@ export function standingYesEngines({
                 'What it does by itself',
                 `${offer.called}, on ${offer.on_type}`,
               ],
-              ['Up to', upTo.trim()],
+              ['Up to', upTo],
+              [
+                'It may be dated',
+                terms.measure !== 'quantity' && !BOOKED.has(act.kind)
+                  ? undefined
+                  : terms.days_back
+                    ? `Today, or up to ${String(terms.days_back)} days back`
+                    : 'Today only',
+              ],
               ['It fills in only', reads.fields],
               ['What that sets off', offer.opens],
               ['It gives as a reason', reads.reason],
@@ -516,6 +749,17 @@ export function standingYesEngines({
               ...(terms.measure === 'none' && act.amounts.length
                 ? ['No amount is counted here.']
                 : []),
+              ...(terms.measure === 'quantity'
+                ? [
+                    'Every piece of stock it moves is counted, in or out. What the goods cost is booked with them as today, and only the quantity is counted.',
+                  ]
+                : []),
+              ...(act.kind === 'bill'
+                ? [
+                    'What the lines come to that it makes is counted. It is a draft: a person issues it.',
+                  ]
+                : []),
+              ...(offer.beside ? [offer.beside] : []),
               'A limit for one does not stop many small ones; only the sum of the day does.',
               ...(terms.measure === 'field' && act.kind !== 'make'
                 ? [
@@ -539,7 +783,7 @@ export function standingYesEngines({
                 act.typeId,
                 JSON.stringify(standingYesRights(view, act, design)),
                 JSON.stringify(terms),
-                lineOfAct(view, act.actId),
+                lineOfAct(view, act),
               ],
               ['It is written down.', SIGN],
             ),

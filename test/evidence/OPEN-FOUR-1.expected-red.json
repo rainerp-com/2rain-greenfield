@@ -5,9 +5,9 @@
     {
       "name": "of1-each-act-by-its-own-name",
       "claim": "In the real sign-in the name of one act on trips opens that act alone, in the database.",
-      "file": "db/migrations/0500_trip_acts_openable.sql",
+      "file": "db/migrations/0515_stock_acts_openable.sql",
       "original": " AND member#>>'{target,action}'=ANY(opened)",
-      "replacement": " AND opened && ARRAY['setCalendar','fitIn','bookNewTimes','planDay']",
+      "replacement": " AND opened && ARRAY['setCalendar','fitIn','bookNewTimes','planDay','addStock','takeOffStock']",
       "test": {
         "files": ["test/postgres/staff-trip-buttons.test.ts"]
       },

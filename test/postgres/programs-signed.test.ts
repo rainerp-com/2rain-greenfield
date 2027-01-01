@@ -648,6 +648,8 @@ test(
                     runs: await count(
                       'workflow_run_rows(NULL,NULL,NULL,9,false)',
                     ),
+                    // What an owner could sign for, and what its maker would like.
+                    wishes: await count('standing_yes_askers($1)', f.company),
                     mayStop: await says(
                       'SELECT platform.workflow_may_stop() AS said',
                     ),
@@ -669,6 +671,7 @@ test(
                   answer: 'taken',
                   asks: true,
                   runs: true,
+                  wishes: true,
                   mayStop: true,
                   stops: true,
                   ends: true,
@@ -680,6 +683,7 @@ test(
                     answer: 'closed',
                     asks: false,
                     runs: false,
+                    wishes: false,
                     mayStop: false,
                     stops: false,
                     ends: false,

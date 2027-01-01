@@ -171,7 +171,7 @@ Retry writes the operator decision and journal entry and restores the run to its
 
 ### Which changes a signed-in person may send for review
 
-A new installation sends for review only what the ready forms make: a field, a staff role, the approval of a move, and the sets those forms write. Every other kind of change is closed, by the staff worker and by the database, until the installer opens it for this customer. Nothing else can open one: no setting, migration, starter or release.
+A new installation sends for review only what the ready forms make: a field, a staff role, the approval of a move, and the sets those forms write. Four kinds more are open from the first day, until the installer closes them: see “Open from the first day” below. Every other kind of change is closed, by the staff worker and by the database, until the installer opens it for this customer. Nothing else can open one, no setting, starter or release; a migration opened those four, and none writes a row of the installer's list.
 
 ```bash
 corepack pnpm --filter @north-star/api staff open-kinds --ruling "<whose yes, where it is written, and when>" saveListView addMetricCard
@@ -187,6 +187,7 @@ It prints what it opened, the database login that did it, and everything that is
 | Word | What it opens | Whose yes, and when |
 |---|---|---|
 | `setCalendar` | The button "Set the time zone and the start of the day", for an owner of the business alone | the owner, 31 December 2026 |
+| `addStock`, `takeOffStock` | The buttons "Add" and "Take off" on a page the company chooses: whoever may post stock already corrects it with a number | the desk, for the owner, 31 December 2026 |
 | `moreFiles` | Files of Word, Excel, text and CSV; up to 100 MB a file and 2 GiB a company. Only where the server has that room: see `staff file-room` | the owner, 31 December 2026 |
 | `declareEnginePart` | An owner adds our ready parts to a page and takes them off: Books, Bank, Stock in the books, Fixed assets, Income and costs over time, Between own companies, with the buttons they had on that day. A seventh part, and a part that got a new button since, stay closed by themselves | the owner, 31 December 2026 |
 | `declareMenu` | An owner arranges the menu: groups, their names and order, and which lists and pages have no link. No right changes: whoever may open a list still opens and finds it, and nobody can take the way back to Customize off | the desk, 31 December 2026, by the owner's word of that day |
@@ -199,7 +200,18 @@ It prints what it opened, the database login that did it, and everything that is
 corepack pnpm --filter @north-star/api staff open-kinds --ruling "owner, 31 December 2026" setCalendar moreFiles openPapersHome
 ```
 
-**The three buttons for trips** appear on Customize only in a company whose application already has a work plan at a place and, for the first two, a set of bookings whose times can be changed together. Making those two is not open in the real sign-in yet, so opening the words for any other company shows nothing. Each button shows the old and the new plan first and writes after a person's yes; nobody is told by itself. The right "Change times of (the set)" is in the owner's seat and in no role until the company ticks it in one.
+**Open from the first day, with no word of yours** (the desk, 31 December 2026, by the owner's word of that day). Whoever may change the application has these at once, each change approved as every other. `staff close-kinds` shuts one for a customer, and `staff open-kinds` opens it again:
+
+| Word | What it is |
+|---|---|
+| `declareOtherNames` | Other names for the records of any type, and one list of words that mean the same. Nobody gets a right by it: who may not open the names, or the record, finds nothing by them |
+| `declareLinkLater` | "May be changed later": a link of a saved record, such as what it stands in, is changed by whoever may edit that record. They read old and new first, and the history keeps both, who and when. It is refused once the record is billed, paid, booked, signed or in the books by that link, for as long as that stands. A bill, in draft, issued or paid, stands on every use of a link to somebody the company deals with. A link that only starts a value, such as a price group or a place with a rate, asks for no bill by itself: there an issued invoice refuses any change of the values it was made from, also of one that would follow the link, and where no billed value follows it the link can still be changed after the bill |
+| `declareChangeHistory` | "Changes" on the page of a record: who changed what, when, from which value to which, also what was changed before. It shows only what the reader may open, and says when something is left out |
+| `declareRecordTree` | Trees of records: what stands in what, the tree on a page, a branch moved with all that is in it. Nothing can stand inside itself. Other parts of a page stay closed: a change that leaves one out, or puts the tree in its place, is refused at the draft and by the staff worker. Nobody can take a tree off a page again by a change, under any word: there is one step back while it was the last change, or the whole tree is taken off and its part shows nothing. And a page with a tree is arranged by the company from then on: a standard part that a later version of ours brings does not come to it by itself. Nor does a list that is ticked for that type later, such as “Changes on the page” or its other names, and here nobody can add it or change the tree that stands there, such as its columns: tick those lists first, then put the tree on the page |
+
+**The three buttons for trips** stand on a work plan at a place, and "Book the new times" also on a set of bookings whose times can be changed together. With any of the three words an owner makes these in Customize: a work plan at a place with the hours each place is open, what may be booked and by what, and the times and links of a set of bookings. They have no word of their own, and close with the last of the three. From nothing a company also needs the everyday words `addRecordType`, `addLink`, `addDateTimeField` and `addAddressField`. A new set of bookings has no form yet; it is there only where the application came with one. Each button shows the old and the new plan first and writes after a person's yes; nobody is told by itself. The right "Change times of (the set)" is in the owner's seat and in no role until the company ticks it in one.
+
+**Closing a kind takes nothing back that is live.** `close-kinds` stops new changes. A link that was ticked under “May be changed later” stays changeable by whoever may edit the record, a list of changes or a tree stays on its page, and other names go on finding their records. To take one of them off, open the kind again, let an owner take it off in Customize, and close it after that.
 
 Closing a kind also stops changes of that kind that are waiting for a decision, or approved and not live yet. A go-live that has already passed its check still completes. Storage that was prepared for a waiting change stays reserved, and blocks other storage reviews, until its author withdraws it or it runs out after 23 hours. Opening the kind again lets an approval that has not run out go live without a new signature.
 

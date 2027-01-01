@@ -4,6 +4,7 @@
  * names are found as this person, and its figures are compared by a rehearsal
  * of the one writer, which is always undone. Nothing here writes.
  */
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
@@ -96,7 +97,9 @@ export function paperService(
         ),
     );
     if (!rows[0]) throw new Error('the design of this release is not here');
-    const design = JSON.parse(rows[0].design.toString('utf8')) as PaperDesign;
+    const design = designInUse(
+      JSON.parse(rows[0].design.toString('utf8')),
+    ) as PaperDesign;
     last = { root, design };
     return design;
   };

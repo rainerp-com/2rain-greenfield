@@ -168,17 +168,50 @@ export async function didRelation(
   };
 }
 
-/** STANDING-YES-1: an owner may have signed for a button of the design. Its own
- * opposite, if there is one, stands on the page of the record. */
-const actedByButton = (view: RequestRuntimeView, did: Did): string | null => {
-  const kind = parsePinnedOperationCatalog(
+/** STANDING-YES-1: an owner may have signed for a button of the design. What it did
+ * is no field that could be put back: how that is undone is told for each kind, by
+ * the shape of the act. `on`: the record it stands on, as this person reads it. */
+export const actedByButton = (
+  view: RequestRuntimeView,
+  did: Pick<Did, 'operation'>,
+): ((on: string) => string) | null => {
+  const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).find(({ operationId }) => operationId === did.operation)?.effect.kind;
+  ).find(({ operationId }) => operationId === did.operation) as
+    | {
+        readonly effect: { readonly kind: string };
+        readonly documentPosting?: unknown;
+        readonly lineStock?: unknown;
+        readonly openItem?: { readonly bindingVersion: string };
+      }
+    | undefined;
+  const kind = operation?.effect.kind;
   if (kind === 'transitionStateEffect')
-    return 'It moved the record to another stage. Look at the page of the record for a button that moves it back.';
-  return kind === 'registeredCapabilityEffect'
-    ? 'A button of your design made this record. Put it away on its own page.'
-    : null;
+    return () =>
+      'It moved the record to another stage. Look at the page of the record for a button that moves it back.';
+  if (kind !== 'registeredCapabilityEffect') return null;
+  if (operation!.documentPosting)
+    return (on) =>
+      `It moved the goods of ${on}. Undo does not reverse this. Where your design has a return for it, that does, on the page of ${on}; otherwise correct the stock.`;
+  if (operation!.lineStock)
+    return (on) =>
+      `It made a slip for ${on}. Nothing has left the stock by that. Throw the slip away on its own page; ${on} stays as it is.`;
+  if (operation!.openItem)
+    return (on) =>
+      `It issued ${on}: it stands in the books and is owed. Undo does not take that back. On its own page somebody voids it or gives a credit for it.`;
+  const { documentGenerations = [] } = view.projections.surface.payload as {
+    readonly documentGenerations?: readonly {
+      readonly operationId: string;
+      readonly target: { readonly kind: string };
+    }[];
+  };
+  return documentGenerations.find(
+    ({ operationId }) => operationId === did.operation,
+  )?.target.kind === 'bill'
+    ? (on) =>
+        `It put lines of ${on} on the draft of a bill. Undo does not take them off: remove them on the page of that draft. ${on} stays as it is.`
+    : () =>
+        'A button of your design made this record. Put it away on its own page.';
 };
 const SINCE =
   'Somebody worked on this record since. It is left as it is: change it or put it away on its own page.';
@@ -235,7 +268,10 @@ export function appUndoEngine({
             (did.makes ? 'archiveRecordEffect' : 'updateRecordEffect') &&
           effect.entity.targetId === did.record_type,
       );
-    return did && operation ? { did, operation } : null;
+    const byButton = did && actedByButton(view, did);
+    return did && (operation || byButton)
+      ? { byButton: byButton ?? null, did, operation }
+      : null;
   };
   const DONE = 'It is undone.';
 
@@ -255,17 +291,19 @@ export function appUndoEngine({
       const found = await undoing(view, thing);
       return (
         !!found &&
-        (await operationGateway.previewTaskEligibility(
-          view,
-          [found.operation.operationId],
-          thing.company,
-        )) === 'eligible'
+        // Of what a button did the owner is told how it is undone.
+        (!!found.byButton ||
+          (await operationGateway.previewTaskEligibility(
+            view,
+            [found.operation!.operationId],
+            thing.company,
+          )) === 'eligible')
       );
     },
     read: async (view: RequestRuntimeView, thing: StepThing) => {
       const found = await undoing(view, thing);
       if (!found) return { kind: 'refused' as const, reason: 'notFound' };
-      const { did, operation } = found;
+      const { byButton, did } = found;
       const company = thing.company!;
       const { record_type: entityId, record_id: recordId } = did;
       const record = await stepRecord(queryGateway, view, {
@@ -305,8 +343,8 @@ export function appUndoEngine({
         reason: 'changed',
         sentence,
       });
-      const byButton = actedByButton(view, did);
-      if (byButton) return refused(byButton);
+      if (byButton) return refused(byButton(`“${label}”`));
+      const operation = found.operation!;
       let input: Record<string, ImmutableJsonValue>;
       let becomes: StepPart;
       if (did.makes) {
@@ -412,7 +450,7 @@ export function appUndoEngine({
       requestKey: string,
     ): Promise<StepDone | null> => {
       const found = await undoing(view, thing);
-      return found &&
+      return found?.operation &&
         (await receipts(view, [found.operation.operationId], requestKey))
         ? { kind: 'done', says: [DONE] }
         : null;

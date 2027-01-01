@@ -1,6 +1,6 @@
 # RING-1: a company's own code says what it needs, what it may answer and why it may say no
 
-Status: CODE FINAL (waits for its independent reader; closed in the real sign-in)
+Status: CODE FINAL (the five repairs passed independent review, joined checks pending, closed in the real sign-in)
 CI tier: pull request
 **For the owner.** Nobody can tell by reading what a program will do. So the program now says it beside its code, and the system holds it to that every time it runs.
 - **What a program says:** which boxes it reads, which it cannot do without, every answer it may give, every reason for a no with what helps then, and whether it asks somebody for a yes.
@@ -9,7 +9,7 @@ CI tier: pull request
 - **A program of today goes on as it is.** One press writes a proposal out of its type and what it gave in its runs. A person reads it, makes it narrower and saves it. The same for a workflow: what it fills in, and how long it waits. One that does something else stops.
 - **Records from before** keep an empty box. Their next change has to fill it in, and says which one and where. That is so today too; only the words are new.
 
-Branch `packet/RING-1`, from `packet/CHECK-JOIN-1` at 154b806074, with `packet/BATCH-307` at bec1ce1b0. **Closed in the real sign-in** by both walls, as before: `saveLogicBlock`, `removeCompanyRule` and `saveWorkflow` stand in `STAFF_KINDS_NEVER_OPENED` and in the function of the database. Migration, table, grant, right, package: none. Two reader rungs, 425 and 426, provisional.
+Branch `packet/RING-1`, from `packet/CHECK-JOIN-1` at 154b806074, with `packet/BATCH-307` at bec1ce1b0. **Closed in the real sign-in** by both walls, as before: `saveLogicBlock`, `removeCompanyRule` and `saveWorkflow` stand in `STAFF_KINDS_NEVER_OPENED` and in the function of the database. Migration, table, grant, right, package: none. Reader numbers after joining BATCH-309 are 425 for operations and 427 for surfaces.
 **RULE ZERO. Which blocks make this?** The blocks a company has: its own calculations, rules and workflows. No type, trade or page is named; the tests stand on made-up types.
 
 ## What is there, by the order
@@ -42,6 +42,21 @@ Branch `packet/RING-1`, from `packet/CHECK-JOIN-1` at 154b806074, with `packet/B
 - Spaces alone leave a required text field empty on an action as on a save.
 
 No database change, new right or opening. The tests use invented records. The two controls in `RING-1.expected-red.json` directly exercise the save and the comparison of fixed amounts.
+
+## Joining BATCH-309
+
+The join at 598391b6af keeps the installer’s list of closed changes and
+the database unchanged. The workflow statement in `grants.states` is checked
+when the workflow runs. A wish in `wishes` remains for the owner to read
+and grants nothing. The assistant describes both separately. The workflow
+surface reader is 427. The calculation operation reader remains 425.
+
+The generated lists have 844 distinct core unit files, including seven
+without individual timings. The two database tests share group 918.
+At 95ec0a8cf8 all seven new unit cases and the four authority checks
+passed. One older action test hit its five-second busy response locally.
+The three controls in run 53113398252 each failed for the expected reason
+and passed again after restoration. Lint and formatting passed.
 
 ## Earlier checks through 957a025265
 - **On the commit `CODE FINAL RING-1` itself:** `pnpm build` and both type checks: green. It was pushed after they were.

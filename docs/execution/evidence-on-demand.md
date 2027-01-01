@@ -286,6 +286,9 @@ push first.
 
 `gh workflow run evidence.yml --ref <branch> -f mode=files -f ref=<full sha> -f files="test/postgres/a.test.ts ..."` runs up to
 20 named Node tests or browser specs, one job each, and uploads each full output as `files-output-<full sha>-<path>`.
+One job beside them builds the program and checks all types at that commit (EARLY-CHECK-BUILDS-1); with several dispatches for
+one commit, give all but the first `-f program=false`.
+GitHub takes the workflow from `--ref`: from a branch older than this there is no such job, and nothing says so. Use `--ref main`.
 With `-f day=2027-01-02T12:00Z` the runner's clock, and the database with it, stands at that moment when each file starts (NEW-YEAR-1).
 
 ## PostgreSQL shard time budget (CI-9)

@@ -1,6 +1,7 @@
 import { asksOfPress } from '../ready-before.js';
 import {
   assertTrustedRequestContext,
+  leasedAsk,
   whoActs,
   type TrustedRequestContext,
 } from '@north-star/runtime';
@@ -531,6 +532,21 @@ async function closeActOfApp<TMutationResult>(
   });
 }
 
+/** STANDING-YES-1: the guard of a run reads its company under one name (0245); an
+ * act that names it otherwise says it there as well, and of nobody else. */
+function companySaid(
+  context: TrustedRequestContext,
+  prepared: PreparedInvocation,
+): PreparedInvocation {
+  const { companyId, legalEntityId } = prepared.policyInputs;
+  return leasedAsk(context) && companyId && !legalEntityId
+    ? {
+        ...prepared,
+        policyInputs: { ...prepared.policyInputs, legalEntityId: companyId },
+      }
+    : prepared;
+}
+
 async function persistAcceptedEvidence<TMutationResult>(
   client: PoolClient,
   context: TrustedRequestContext,
@@ -546,7 +562,7 @@ async function persistAcceptedEvidence<TMutationResult>(
     client,
     context,
     actor,
-    prepared,
+    companySaid(context, prepared),
     'SUCCEEDED',
     null,
     {

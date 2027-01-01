@@ -968,7 +968,9 @@ export function checkEngineButton(
       throw new Error('This button starts no engine action.');
     if (
       revision.target.kind !== 'engineAction' ||
-      revision.target.operationIds.join() !== target.operationIds.join() ||
+      // A button from before they stood in one order is the same button.
+      [...revision.target.operationIds].sort().join() !==
+        [...target.operationIds].sort().join() ||
       revision.target.needs !== target.needs
     )
       throw new Error('The operation contract changed.');

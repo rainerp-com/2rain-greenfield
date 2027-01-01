@@ -1,5 +1,6 @@
 import type { BulkCompanyJob } from '../../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { ReadyBeforeGateway } from '../../../../packages/runtime/src/ready-before-press.js';
+import type { BilledBeyondPage } from '../../../../packages/canonical-model/src/billed-beyond.js';
 import type { CreditsWaiting } from '../../../../packages/canonical-model/src/credits-waiting.js';
 import type { ChargeSourceValues } from '../../../../packages/canonical-model/src/record-members.js';
 import type { ChargesSoFar } from '../../../../packages/canonical-model/src/billing-running-charge.js';
@@ -134,6 +135,11 @@ interface EngineReads {
     record: SemanticRecordDto,
     told: boolean,
   ) => Promise<CreditsWaiting | 'withheld' | null>;
+  readonly billedBeyond: (
+    view: RequestRuntimeView,
+    company: string,
+    record: OneRecord,
+  ) => Promise<BilledBeyondPage | 'withheld' | null>;
   /** The limits of one company's AI, for who is in that company. */
   readonly aiLimits: (
     view: RequestRuntimeView,

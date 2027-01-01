@@ -117,6 +117,8 @@ const READERS: Readonly<
   // BATCH-296: many rows by their rules, and a run of the AI, stop; at the row
   // itself a person reads the words.
   'packages/postgres-provider/row-make.ts': 'stops',
+  // STOCK-REASON-1: its form shows no warning, so it stops at one.
+  'packages/postgres-provider/stock-correct-step.ts': 'stops',
   // A person's yes on what these show; the text or the field is in it.
   'apps/web/surface-runtime.ts': 'shows',
   'packages/postgres-provider/tick-run.ts': 'shows',
@@ -126,6 +128,8 @@ const READERS: Readonly<
   'packages/runtime/semantic-operation-gateway.ts': 'shows',
   'packages/postgres-provider/serving-gateways.ts': 'shows',
   'packages/postgres-provider/company-act-step.ts': 'shows',
+  // STANDING-YES-1: nobody is there to read it, so the act waits for a person.
+  'packages/postgres-provider/standing-yes.ts': 'stops',
   // STANDING-YES-1: what a program prepared, on the review of whoever says yes.
   'packages/postgres-provider/workflow-answers.ts': 'shows',
   // Posts a journal, on which no condition can stand (the test below).

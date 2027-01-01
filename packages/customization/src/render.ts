@@ -23,6 +23,7 @@ import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type {
   ButtonLook,
   ButtonMenu,
+  NextStepChoice,
 } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   pageParts,
@@ -246,6 +247,10 @@ import {
 } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
 import { companyQueryLabels } from '../../canonical-model/src/company-query.js';
+import {
+  standingWishWords,
+  WISH_ALLOWS_NOTHING,
+} from '../../canonical-model/src/standing-wish.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
@@ -2308,7 +2313,8 @@ export function renderReleaseDiff(input: {
     if (
       previous?.bodyDigest === workflow.bodyDigest &&
       JSON.stringify(previous.grants) === JSON.stringify(workflow.grants) &&
-      JSON.stringify(previous.trigger) === JSON.stringify(workflow.trigger)
+      JSON.stringify(previous.trigger) === JSON.stringify(workflow.trigger) &&
+      JSON.stringify(previous.wishes) === JSON.stringify(workflow.wishes)
     )
       continue;
     const operations = workflow.grants.operations.map((operationId) =>
@@ -2346,7 +2352,7 @@ export function renderReleaseDiff(input: {
               .map((act) => actWords(act, to))
               .join(
                 '; ',
-              )}. It does none of these itself: each waits until a person who may do it reads it and says yes.`,
+              )}. It does none of these itself: each waits until a person who may do it reads it and says yes, unless an owner signed beforehand that it may.`,
           ]
         : []),
       ...(workflow.grants.states
@@ -2373,6 +2379,27 @@ export function renderReleaseDiff(input: {
       }),
     ];
     lines.push(summary.join(' '));
+    // Each on a line of its own: nothing that its author wrote stands beside ours.
+    for (const wish of workflow.wishes ?? [])
+      lines.push(
+        `The author of workflow “${workflow.workflowId}” would like it to do this by itself: ${actWords(wish.act, to)}. ${standingWishWords(
+          wish,
+          (id) => {
+            const label = to.fields.find(
+              ({ fieldId }) => fieldId === id,
+            )?.label;
+            if (label !== undefined) return String(label);
+            const link = to.relations?.find(
+              ({ relationId }) => relationId === id,
+            );
+            return (
+              link &&
+              `the link to ${entityLabel(to, String((link.targetEntity as { readonly targetId: string }).targetId))}`
+            );
+          },
+        )}`,
+        WISH_ALLOWS_NOTHING,
+      );
   }
   for (const workflow of from.workflows ?? []) {
     if (
@@ -3506,6 +3533,7 @@ export function renderReleaseDiff(input: {
       }[];
       buttons?: ButtonLook[];
       menus?: ButtonMenu[];
+      nextSteps?: NextStepChoice[];
       states?: {
         ruleId: string;
         effect: string;
@@ -7300,12 +7328,26 @@ function pageLookLines(
           one.purpose ? `looks ${one.purpose}` : '',
           one.icon ? `has the picture ${one.icon}` : '',
           one.onForm ? 'is also in the "…" menu of the form' : '',
+          one.goesTo
+            ? 'leads to the record it made, where it made exactly one'
+            : '',
         ]
           .filter(Boolean)
           .join(', '),
       ]),
     ]);
-  return [sizes, buttons].flatMap((of) => {
+  const steps = (look: PageLookLike | undefined) =>
+    new Map(
+      (look?.nextSteps ?? []).map((one): [string, string] => [
+        `the next step at ${named(parts.stages, one.stateId)}`,
+        one.buttons.length
+          ? `is ${one.buttons
+              .map((id) => named([...parts.buttons, ...parts.listButtons], id))
+              .join(', else ')}, whichever a person may press first`
+          : 'is none: the page offers nothing there',
+      ]),
+    );
+  return [sizes, buttons, steps].flatMap((of) => {
     const before = of(was);
     const after = of(now);
     return [
@@ -7330,6 +7372,7 @@ interface PageLookLike {
   }[];
   readonly buttons?: readonly ButtonLook[];
   readonly menus?: readonly ButtonMenu[];
+  readonly nextSteps?: readonly NextStepChoice[];
 }
 /** What one saved view shows, in what order, and which rows it keeps. */
 function savedViewLines(

@@ -7,6 +7,12 @@
  * design has already, and puts what is left into one change. It drafts nothing
  * a person could not draft on the page, and records nothing.
  */
+import {
+  presentationMember,
+  presentationTargets,
+} from './presentation-revision.js';
+import { tickedButtonMember, tickedButtonOffers } from './ticked-button.js';
+import type { SurfacePresentationRevision } from '../../canonical-model/src/surface-presentation-schema.js';
 import { enginePart } from '../../canonical-model/src/engine-parts.js';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import { enginePartPlan } from './engine-part-plan.js';
@@ -110,6 +116,9 @@ interface OnlyWhen {
   readonly without?: string;
 }
 export type StarterPart = OnlyWhen & StarterForm;
+/** A button of a record's page, by its name or by what it does. */
+type StarterButton = string | { readonly does: 'takesLinesFromStock' };
+
 type StarterForm =
   /** One listed form that is one change; its names are looked up. */
   | { readonly form: 'change'; readonly change: Data }
@@ -207,6 +216,27 @@ type StarterForm =
       readonly form: 'filePage';
       readonly on: StarterTypeRef;
       readonly does: StepKind;
+    }
+  /** NEXT-STEP-1: what the page of a record marks as its next step, by the
+   * names of its stages and buttons. The button that takes its lines from stock
+   * carries the company's own word for them, so it is named by what it does. A
+   * button that is not there is left out; a stage without any says that nothing
+   * comes next. */
+  | {
+      readonly form: 'nextSteps';
+      readonly on: StarterTypeRef;
+      readonly stages: Readonly<Record<string, readonly StarterButton[]>>;
+      /** After these a person stands on the one record they made. */
+      readonly goesTo?: readonly StarterButton[];
+    }
+  /** TICK-ACT-1: a button over the ticked rows of a list: the act of this kind
+   * that is done with a record of this type. */
+  | {
+      readonly form: 'tickedButton';
+      readonly on: StarterTypeRef;
+      readonly label: string;
+      readonly does: StepKind;
+      readonly by: StarterTypeRef;
     }
   /** A paper of a record type. */
   | {
@@ -697,6 +727,27 @@ export function starterPartThere(
             isStep(step, String(one.step?.operationId), one.step?.kind),
         );
       }
+      case 'nextSteps': {
+        const look = pageOf(design, typeOf(place, part.on))?.presentation as
+          SurfacePresentationRevision | undefined;
+        return look?.nextSteps !== undefined;
+      }
+      case 'tickedButton': {
+        const offer = tickedOffer(design, place, part);
+        // One that was taken off was there.
+        return (
+          !!offer &&
+          rows(
+            rows(design, 'surfaces').find(
+              (one) => one.surfaceId === offer.surface,
+            ),
+            'popupActions',
+          ).some(
+            (one) =>
+              (one.target as Row).operationId === offer.entry.operationId,
+          )
+        );
+      }
       case 'paper': {
         const entity = typeOf(place, part.on);
         const current = new Set(
@@ -755,6 +806,32 @@ function readyPatches(
   ).find(({ surfaceId }) => surfaceId === source)?.ofSource?.ready?.[0]
     ?.patches;
 }
+
+/** The list a button over ticked rows stands under, and what it does there. */
+function tickedOffer(
+  design: Design,
+  place: StarterPlace,
+  part: Extract<StarterForm, { form: 'tickedButton' }>,
+) {
+  const surface = nameOf(place, { ...part.on, ref: 'list' });
+  const by = typeOf(place, part.by);
+  const offer = tickedButtonOffers(design).find(
+    (one) => one.surface === surface,
+  );
+  const entry = offer?.type.entries.find(
+    (one) => one.kind === part.does && one.same.split(' ').includes(by),
+  );
+  return offer && entry ? { ...offer, entry } : null;
+}
+
+/** A form gives a revision a random number; the same step sent twice must be the
+ * same change, so here the number comes from the content. */
+const numberOf = (content: unknown): string => {
+  const digest = createHash('sha256')
+    .update(canonicalize(content as never))
+    .digest('hex');
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+};
 
 /** What the form behind a part drafts on this design; null when it offers nothing. */
 function drafted(
@@ -964,6 +1041,82 @@ function drafted(
           isStep(step, String(one.step?.operationId), one.step?.kind),
       )?.starts;
       return page ? pageChange(entity, page) : null;
+    }
+    case 'nextSteps': {
+      const page = pageOf(design, typeOf(place, part.on));
+      const target = presentationTargets(
+        catalogDefinition(design as never) as never,
+      ).find((one) => one.surfaceId === page?.surfaceId);
+      if (!target?.page) return null;
+      if (target.current)
+        throw new Error(
+          `${target.label.replace(/ detail$/iu, '')} has a look of its own here. Say under “Looks and rules” what comes next, and leave this step out.`,
+        );
+      const { stages, buttons, listButtons } = target.page;
+      const takes = new Set(
+        rows(design, 'operations')
+          .filter(
+            (one) =>
+              active(one) &&
+              ((one.lineStock as Row | undefined)?.host as Row | undefined)
+                ?.entity === typeOf(place, part.on),
+          )
+          // As the change that adds the button names it.
+          .map((one) =>
+            String(one.operationId).replace(':operation.', ':action.'),
+          ),
+      );
+      const named = (asked: readonly StarterButton[]) =>
+        asked.flatMap((button) =>
+          [...listButtons, ...buttons]
+            .filter((one) =>
+              typeof button === 'string'
+                ? same(one.label, button)
+                : takes.has(one.id),
+            )
+            .slice(0, 1)
+            .map(({ id }) => id),
+        );
+      const made = presentationMember([target], {
+        kind: 'addPresentationRevision',
+        surface: target.surfaceId,
+        nextSteps: Object.entries(part.stages).flatMap(([label, said]) => {
+          const stage = stages.find((one) => same(one.label, label));
+          return stage ? [{ stage: stage.id, buttons: named(said) }] : [];
+        }),
+        buttons: named(part.goesTo ?? []).map((button) => ({
+          button,
+          goesTo: 'made',
+        })),
+      });
+      return {
+        ...made,
+        revisionId: numberOf({ ...made, revisionId: null }),
+      };
+    }
+    case 'tickedButton': {
+      const offer = tickedOffer(design, place, part);
+      let at = 0;
+      return (
+        offer &&
+        tickedButtonMember(
+          offer,
+          {
+            label: part.label,
+            ticked: {
+              action: offer.entry.operationId,
+              together: offer.entry.ticked.together[0]!,
+            },
+          },
+          () =>
+            numberOf([
+              offer.surface,
+              offer.entry.operationId,
+              part.label,
+              at++,
+            ]),
+        )
+      );
     }
     case 'paper': {
       const made = draftDocumentTemplate(

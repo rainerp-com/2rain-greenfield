@@ -32,6 +32,7 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   LINE_STOCK_DELIVERED_WITH,
@@ -64,6 +65,10 @@ import {
   SemanticQueryPolicyDeniedError,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  storedPressNotes,
+  type PressSentence,
+} from '../../runtime/src/press-notes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type {
   PostgresCapabilityOperationExecutorContext,
@@ -89,7 +94,7 @@ import {
 } from './record-creation-occurrences.js';
 import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import { followedMode } from './inventory-write-invariants.js';
 import {
   freeOnShelves,
   heldForLines,
@@ -238,6 +243,9 @@ async function moveState(
   return true;
 }
 
+/** What is on a shelf is told to who reads the items and what is there of them. */
+const STOCK_READS = [STOCK_PART.thing, STOCK_PART.lies];
+
 interface Drafted {
   readonly slipId: string;
   readonly slipName: string;
@@ -249,8 +257,9 @@ interface Drafted {
    * back is held for it again.
    */
   readonly holdNotice?: string;
-  /** SETS-1: what the page says beside the slip, of the sets on the record. */
-  readonly notes?: readonly string[];
+  /** SETS-1: what the page says beside the slip, of the sets on the record. Kept
+   * with what it takes to read each: history shows them to others as well. */
+  readonly notes?: readonly PressSentence[];
 }
 
 interface DraftInput {
@@ -407,7 +416,7 @@ export async function readTakePosition(
     if (!found) return malformed();
     return quote(found.physicalName);
   };
-  const tracking = itemTrackingMode(input.target);
+  const tracking = followedMode(input.target);
   const lineLocation =
     binding.host.location.on === 'line'
       ? `l.${storage.relation(line, binding.host.location.relation)}::text`
@@ -723,7 +732,8 @@ async function draftTake(
 
   // SETS-1: a line that stands for a set leaves with all its parts or is named.
   // What a supplier delivers names its own lines, one by one.
-  const notes: string[] = [];
+  const ofLines = [binding.host.lineEntity];
+  const notes: PressSentence[] = [];
   if (!input.delivered) {
     const asked = await setWithoutParts(
       client,
@@ -734,7 +744,13 @@ async function draftTake(
       company,
     );
     if (asked.refused) refuse(asked.refused);
-    notes.push(...asked.notes);
+    notes.push(
+      ...asked.notes.map((text) => ({
+        text,
+        plain: 'A line of this record that stands for a set was left out.',
+        about: ofLines,
+      })),
+    );
   }
 
   // 4. The lines and what Taken slips hold (§4.3).
@@ -743,9 +759,12 @@ async function draftTake(
   for (const { lineId, out } of position.lines) {
     const row = lines.rows.find(({ id }) => id === lineId)!;
     if (row.in_parts && decimalUnits(out) > 0n)
-      notes.push(
-        `Line ${row.number}: ${out} of it left the stock from the line itself, and its parts stand for it too. Put them back; no more of them is taken.`,
-      );
+      notes.push({
+        text: `Line ${row.number}: ${out} of it left the stock from the line itself, and its parts stand for it too. Put them back; no more of them is taken.`,
+        plain:
+          'Goods left the stock from a line whose parts stand for it too. No more of them is taken.',
+        about: ofLines,
+      });
   }
   const chosen = input.quantities;
   const scale = slipLine.columns.find(
@@ -774,8 +793,15 @@ async function draftTake(
       (settling.getStore()?.get(lineId) ?? 0n);
     return free > 0n ? unitsDecimal(free) : '0';
   };
-  const usedAlready = (row: { readonly id: string; readonly number: string }) =>
-    `Line ${row.number}: ${unitsDecimal(noted.get(row.id)!)} of it were used already and were not on the list of stock. Settle them where goods used on a record are listed; no slip takes them before that.`;
+  const usedAlready = (row: {
+    readonly id: string;
+    readonly number: string;
+  }): PressSentence => ({
+    plain:
+      'Something of this record was used already and was not on the list of stock, so no slip takes it.',
+    about: ofLines,
+    text: `Line ${row.number}: ${unitsDecimal(noted.get(row.id)!)} of it were used already and were not on the list of stock. Settle them where goods used on a record are listed; no slip takes them before that.`,
+  });
   type TakenRow = (typeof lines.rows)[number] & {
     readonly outstanding: string;
     readonly trackingNumber: string | null;
@@ -812,7 +838,7 @@ async function draftTake(
         if ('problem' in quantity)
           return refuse(
             noted.has(row.id)
-              ? usedAlready(row)
+              ? usedAlready(row).text
               : `Line ${row.number}: ${quantity.problem}`,
           );
         const wrong = numberProblem(row, mode, part, quantity.quantity);
@@ -872,7 +898,7 @@ async function draftTake(
               'What is still open is delivered by the supplier: receive it on its order.',
             ]
           : []),
-        ...notes,
+        ...notes.map(({ text }) => text),
       ].join(' '),
     );
   // SHOP-STOCK-1: what the lines before took of each number at a place.
@@ -930,7 +956,15 @@ async function draftTake(
         quantity: row.outstanding,
       })),
     );
-    if (short) notes.push(short);
+    if (short)
+      notes.push({
+        text: short,
+        plain:
+          'Something is short here. Nothing of it leaves until all of it is there, or less is taken.',
+        about: STOCK_READS.map((part) =>
+          part.in(binding.host.entity.split(':')[0]!),
+        ),
+      });
   }
 
   // 5. The slip, in Draft, then Ready.
@@ -1149,7 +1183,7 @@ async function returnedLines(
   const slip = storage.entity(machines.slip.entityId);
   const line = storage.entity(slipLineEntityId);
   const own = storage.entity(machines.back.lines!.entityId);
-  const tracking = itemTrackingMode(input.target);
+  const tracking = followedMode(input.target);
   const item = input.target.entities.find(
     (e) => e.entityId === `${binding.host.entity.split(':')[0]}:entity.item`,
   );
@@ -1814,7 +1848,7 @@ function draftExecutor(
               ...(drafted.holdNotice !== undefined && {
                 holdNotice: drafted.holdNotice,
               }),
-              ...(drafted.notes && { notes: [...drafted.notes] }),
+              ...(drafted.notes && storedPressNotes(drafted.notes)),
             },
             command: {
               actionId: r.definition.operationId,
@@ -1904,10 +1938,18 @@ function draftExecutor(
         // record holds stock; the person is told the hold stays (a replay
         // says it again from its receipt).
         ...(() => {
-          const said =
-            drafted ??
-            (trust.mutationResult as
-              Pick<Drafted, 'holdNotice' | 'notes'> | undefined);
+          // The person who pressed reads the sentences themselves.
+          const said = drafted
+            ? {
+                holdNotice: drafted.holdNotice,
+                notes: drafted.notes?.map(({ text }) => text),
+              }
+            : (trust.mutationResult as
+                | {
+                    readonly holdNotice?: string;
+                    readonly notes?: readonly string[];
+                  }
+                | undefined);
           const { holdNotice, notes } = said ?? {};
           return holdNotice === undefined && !notes?.length
             ? {}

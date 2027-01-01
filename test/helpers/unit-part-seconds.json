@@ -1,5 +1,5 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them. SHOP-PLAN-3: three files, measured in a sandbox and taken 1.48 times, with 6 s to start. BATCH-304: fifteen files, measured in a busy sandbox and divided by 1.44, what 117 files with a time took longer there.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them. SHOP-PLAN-3: three files, measured in a sandbox and taken 1.48 times, with 6 s to start. BATCH-304: fifteen files, measured in a busy sandbox and divided by 1.44, what 117 files with a time took longer there. BATCH-309: 26 files had none; 23 from run 53103331598, the times of their tests added up and taken 1.62 times, as the median of 278 files with a time is there, three measured alone in a sandbox and taken 1.48 times, with 6 s to start.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
@@ -814,6 +814,32 @@
     "test/unit/x30-capability-moves.test.ts": 9,
     "test/unit/xlsx-writer.test.ts": 7,
     "test/unit/zone-data-entries.test.ts": 39,
-    "test/unit/zone-data-guard.test.ts": 7
+    "test/unit/zone-data-guard.test.ts": 7,
+    "test/unit/act-behavior.test.ts": 16,
+    "test/unit/code-ring.test.ts": 28,
+    "test/unit/config-closed.test.ts": 48,
+    "test/unit/config-keys.test.ts": 50,
+    "test/unit/config-machine.test.ts": 12,
+    "test/unit/config-ordinary.test.ts": 50,
+    "test/unit/config-papers.test.ts": 57,
+    "test/unit/config-reader.test.ts": 50,
+    "test/unit/config-roads.test.ts": 10,
+    "test/unit/config-walk.test.ts": 27,
+    "test/unit/declare-menu-customize.test.ts": 87,
+    "test/unit/file-text-missed.test.ts": 6,
+    "test/unit/fixed-once-examples.test.ts": 7,
+    "test/unit/list-look.test.ts": 42,
+    "test/unit/lost-right-refused.test.ts": 10,
+    "test/unit/parts-away-places.test.ts": 9,
+    "test/unit/parts-away-read.test.ts": 25,
+    "test/unit/parts-away.test.ts": 12,
+    "test/unit/program-process.test.ts": 14,
+    "test/unit/reviewed-text.test.ts": 6,
+    "test/unit/setup-check.test.ts": 18,
+    "test/unit/standing-acts.test.ts": 7,
+    "test/unit/standing-yes-reads.test.ts": 6,
+    "test/unit/config-check.test.ts": 22,
+    "test/unit/menu-suggestion.test.ts": 90,
+    "test/unit/next-step.test.ts": 125
   }
 }

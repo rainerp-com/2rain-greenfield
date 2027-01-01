@@ -1,3 +1,4 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import {
   DATE_TIME_FIELD_READER,
   DateTimeBindingSchema,
@@ -7,7 +8,10 @@ import {
 
 /** Inspect only the dateTime declaration and its field in the pinned revision. */
 export function declaredDateTimeFields(bytes: Uint8Array) {
-  const definition = JSON.parse(Buffer.from(bytes).toString('utf8')) as {
+  // PARTS-1: a release is compared with the design as it is used.
+  const definition = designInUse(
+    JSON.parse(Buffer.from(bytes).toString('utf8')),
+  ) as {
     dateTimeFields?: DateTimeBinding[];
     fields: {
       fieldId: string;

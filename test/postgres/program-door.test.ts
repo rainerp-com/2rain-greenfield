@@ -594,6 +594,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'runs program_scope',
               'runs program_signed_now',
               'runs program_type',
+              'runs program_wishes_say',
               'runs programs_here',
               'runs read_tenant_release_artifacts',
               'runs trust_json_contains_exposed_classified_value',
@@ -829,6 +830,10 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           program_signed_now: {
             asks: /program_scope\(\)/u,
             run: 'north_star_internal.program_signed_now()',
+          },
+          program_wishes_say: {
+            asks: /program_asking\(\)/u,
+            run: "platform.program_wishes_say('[]')",
           },
           program_type: {
             asks: /program_scope\(\)/u,
@@ -1105,7 +1110,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'platform.connection_act_days':
               'how many it did on a day, the same way',
             // And platform.workflow_proposals, which keeps its guard: open only in
-            // the call that asks (program-app-ask.test.ts).
+            // the call that asks (program-app-ask.test.ts); and so is platform.program_wishes.
           };
           const { rows: bare } = await pool.query<{ name: string }>(
             `SELECT c.oid::regclass::text AS name FROM pg_class c

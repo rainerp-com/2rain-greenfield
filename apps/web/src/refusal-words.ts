@@ -310,7 +310,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
     standing: 'afterTheCount attribution onlyLists otherField otherRecord',
     standingYes:
-      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherFigure otherWords',
+      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherDay otherFigure otherUnit otherWords',
     stockAccounting: 'incomplete',
     readyBefore: 'boundaryUnnamed kept noPress noSuchCheck notPassable unasked',
     supplierCredit: 'postingRequired',
@@ -631,6 +631,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The document to pay is not in the books, or was made void. Issue it first, or choose another one.',
   'openItemPost.unearnedSuppliedLine':
     'A line bills time that is not over on the document date. Date it later, or bill less time.',
+  // BILL-TWICE-CURE: two answers to a question of the program, before a bill is
+  // refused because of an older one. No press of a person ends in them.
+  'openItem.voidGoes':
+    'The older document can be made void. Make it void first, then try again. Nothing was changed.',
+  'openItem.voidNotAsked':
+    'It cannot be told whether the older document can be made void. Open it to see how it stands, then try again. Nothing was changed.',
   'openItemPost.voidBeforeBooks':
     'This was issued before the books started, so its void cannot be booked. Ask your bookkeeper how to correct it.',
   'openItemCarryIn.amountMismatch':
@@ -1215,6 +1221,11 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Opening stock can only add. Leave out what is not there.',
   'stockOpening.previewed': 'This was only a look ahead. Nothing was booked.',
   'stockOpening.sealed': 'The start of the books is closed for opening stock.',
+  'stockReason.companyUnknown': 'Choose one of your own active companies.',
+  'stockReason.noStock':
+    'This company cannot keep stock yet. Its stock has to be set up first.',
+  'stockReason.ownerOnly':
+    'Only the owner says whether a company asks why stock is corrected.',
   'stockSetup.accountChanged':
     'An account you confirmed was renamed or changed since. Look at the accounts again, then confirm.',
   'stockSetup.accountKind':
@@ -1527,6 +1538,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'There is not enough free stock at this place. Take less, or choose another place.',
   FULFILLMENT_RESERVATION_STATE_CONFLICT:
     'What was kept for this order changed meanwhile. Open the order again.',
+  INVENTORY_ADJUSTMENT_REASON_REQUIRED:
+    'Say why the stock is corrected: press Edit and choose a Reason. If this company asks for it, write in Narrative what happened as well. Then post it again.',
   INVENTORY_BACKDATE_LIMIT_EXCEEDED:
     'That is longer ago than stock may still be entered. Choose a later day.',
   INVENTORY_BASE_UNIT_IMMUTABLE:
@@ -1535,7 +1548,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A correction belongs to one posted count at the same place. Choose that count.',
   INVENTORY_COUNT_EXPECTED_STALE:
     'Stock moved here since it was counted. Count again.',
-  INVENTORY_COUNT_REASON_REQUIRED: 'Say why the count differs.',
+  INVENTORY_COUNT_REASON_REQUIRED:
+    'Say why the count differs: choose a Reason, and write in Narrative what happened.',
   INVENTORY_COUNTED_LATER:
     'A later count of the same stock is posted already. Put this one away; if something is still wrong, count again.',
   INVENTORY_DOCUMENT_APPROVAL_REQUIRED:
@@ -1881,6 +1895,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Somebody else can approve too, so that person has to confirm this rule.',
   'erasing.unavailable':
     'This is not there any more, or you may not read it. Look again.',
+  'standingYes.otherCompany':
+    'This approval covers one company. Check that each record belongs to that company.',
   'standingYes.closed':
     'Letting a program act by itself is not open yet. Nothing was written down.',
   'standingYes.crosses':
@@ -2006,6 +2022,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company does not do this step with stock that is kept in the books. Ask whoever looks after the application.',
   INVENTORY_STOCK_BOOKED:
     'This stock is booked, or is out on a booking. Return it or cancel its booking first.',
+  INVENTORY_TRANSFER_REASON_REQUIRED:
+    'Say why the goods are moved: press Edit and choose a Reason. Then post it again.',
   INVENTORY_UNIT_RESERVED:
     'It is kept for an order. Let that order go first, or choose another one.',
   LINE_COST_OTHER_RECORD:

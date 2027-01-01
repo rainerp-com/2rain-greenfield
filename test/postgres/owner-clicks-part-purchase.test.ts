@@ -253,7 +253,7 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
         const refusal = await o.pressRefused('Issue');
         assert.match(
           refusal,
-          /Bill remains a draft .*Nothing was posted\. A bill can be issued only for all of an arrival that is not billed yet, at the quantity and price received, with the same supplier, order line, unit and currency\./u,
+          /Line 1 of this bill bills 4 EA of line 1 of Truck 1, but nothing of it is left to bill: 4 EA came in; SB-000001 \(Bill 1\) for 4 EA has it already\. If that bill is wrong, make it void first\. .*Nothing was issued\./u,
           'the second bill for the same arrival is refused without the reason',
         );
         assert.deepEqual(
@@ -261,7 +261,7 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
           owed,
           'the refused second bill changed the books',
         );
-        await o.press('Back to the bill');
+        await o.press('Back');
         assert.equal(await o.heading(), 'Bill 1 again');
         // Another type of bill for the same arrival counts it too.
         const other = await draftBill(

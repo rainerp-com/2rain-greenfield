@@ -216,6 +216,395 @@
           "expected": "a hold is placed at it"
         }
       ]
+    },
+    {
+      "name": "sy1-a-use-is-of-its-own-transaction",
+      "claim": "Kernel 1: the owner answers for an act only in the transaction that took the proposal. Without it one use of a yes answers for every later posting.",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
+      "original": "AND p.taken_xid=pg_current_xact_id() AND q.used_lease IS NOT NULL",
+      "replacement": "AND q.used_lease IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "a right counts for its own act and with its owner, a use for its own transaction, and nowhere else does a robot stand for a person",
+          "expected": "person"
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-grant-needs-its-lease",
+      "claim": "Kernel 3: a grant names a robot only under the lease that its own yes has now. Without it a page server writes one for any robot at any time.",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
+      "original": "AND a.allowed @> jsonb_build_array(jsonb_build_object('operation',NEW.operation_id)))\n    THEN RAISE",
+      "replacement": "AND a.allowed @> jsonb_build_array(jsonb_build_object('operation',NEW.operation_id)))\n    AND false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "the robot reads the review that the owner reads, and has no right beside the act",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "sy1-the-grant-names-its-use",
+      "claim": "Kernel 4: at the commit the grant has to name the very use that this transaction took. Without it a grant of one proposal posts another one.",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
+      "original": "WHERE (w.person,w.ask) IS NOT DISTINCT FROM (NEW.human_id,NEW.standing_ask))'",
+      "replacement": "WHERE w.person IS NOT DISTINCT FROM NEW.human_id)'",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "a right counts for its own act and with its owner, a use for its own transaction, and nowhere else does a robot stand for a person",
+          "expected": "\"kind\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-right-is-for-its-own-act",
+      "claim": "Kernel 5: a right signed for one act answers for no other. Without it the right to one posting is the right to all.",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
+      "original": "AND (x->>'operation' IS NULL OR x->>'operation'=a.act OR q.pairs @> jsonb_build_array(jsonb_build_object('operation',x->>'operation')))",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "a right counts for its own act and with its owner, a use for its own transaction, and nowhere else does a robot stand for a person",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "sy1-the-companies-of-the-owner",
+      "claim": "Kernel 6: what things cost is asked in every company where the owner works. Without it the robot, who works in none, sees costs that its owner may not.",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
+      "original": "=(a.tenant_id,a.environment_id,a.holder_principal_id)\n   WHERE coalesce(",
+      "replacement": "=(a.tenant_id,a.environment_id,a.robot_principal_id)\n   WHERE coalesce(",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "a right counts for its own act and with its owner, a use for its own transaction, and nowhere else does a robot stand for a person",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-warning-about-goods-is-read",
+      "claim": "What gives way, what was counted later and a place that is not usable stand in the review of goods as warnings, so whoever acts with nobody at it stops. Said in its text alone they stop no program.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": ".flatMap((words) => words.trim() || []),",
+      "replacement": ".flatMap(() => []),",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock-back.test.ts",
+          "name": "what is held for another record gives way only to a person",
+          "expected": "\"state\":\"done\""
+        },
+        {
+          "file": "test/postgres/standing-yes-stock-back.test.ts",
+          "name": "a job over many leaves the one with a warning to a person, on its own page",
+          "expected": "\"state\":\"done\""
+        },
+        {
+          "file": "test/postgres/standing-yes-stock-back.test.ts",
+          "name": "a place that is not marked as usable is read by a person",
+          "expected": "\"state\":\"done\""
+        },
+        {
+          "file": "test/postgres/standing-yes-stock-back.test.ts",
+          "name": "goods of a moment before a later count are read by a person",
+          "expected": "\"state\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-what-a-draft-sets-off",
+      "claim": "Everything of which an act makes records is part of what is signed: a workflow that starts by a draft or by a line of it stands on the page of the signature.",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
+      "original": "->>'type']) m WHERE m IS NOT NULL",
+      "replacement": "->>'type']) m WHERE false",
+      "test": {
+        "files": ["test/postgres/standing-yes-judge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-judge.test.ts",
+          "name": "goods, slips and drafts of bills: which of them, what they set off, and what closes one",
+          "expected": "custom_customer_bill"
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-draft-is-told-to-who-reads-bills",
+      "claim": "History tells what a draft came to only to who reads the lines of bills. Without it whoever reads the job reads the amount.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "const all = await readsCounted(queryGateway, view, company, one);",
+      "replacement": "const all = true;",
+      "test": {
+        "files": ["test/postgres/standing-yes-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-bills.test.ts",
+          "name": "hours and lines go on a draft by themselves, each counted by what it adds",
+          "expected": "an amount that you may not read"
+        }
+      ]
+    },
+    {
+      "name": "sy1-finished-goods-stay-a-persons",
+      "claim": "What takes finished goods out again carries the cost of a job as the finish does: the database follows it back to the finish.",
+      "file": "db/migrations/0512_standing_yes_stock.sql",
+      "original": "WHERE u.posting ? 'gathers')",
+      "replacement": "WHERE u.posting ? 'gathered')",
+      "test": {
+        "files": ["test/postgres/standing-yes-judge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-judge.test.ts",
+          "name": "goods, slips and drafts of bills: which of them, what they set off, and what closes one",
+          "expected": "custom_finish_undone_action_move_goods"
+        }
+      ]
+    },
+    {
+      "name": "sy1-what-an-act-said-is-told-to-who-reads-it",
+      "claim": "What an act of a program said of its work was said with the rights of its owner: history tells a sentence whole only to who reads all of every type it is about, with no field of it withheld. Asked by the right to the type alone, whoever may not read a charge reads it there.",
+      "file": "packages/postgres-provider/src/standing-yes-told.ts",
+      "original": "?.size === 0)\n      whole.add(type);",
+      "replacement": "?.size !== undefined)\n      whole.add(type);",
+      "test": {
+        "files": ["test/postgres/standing-yes-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-bills.test.ts",
+          "name": "hours and lines go on a draft by themselves, each counted by what it adds",
+          "expected": "A line of this record was not billed"
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-wish-is-for-an-act-it-may-ask",
+      "claim": "Slice 5: an app says what it would like only of an act that its role lets it ask for. Without it the form of the owner tells of acts that the app was never given.",
+      "file": "db/migrations/0518_standing_wishes.sql",
+      "original": "IS NULL) THEN RETURN false; END IF;",
+      "replacement": "IS NULL AND false) THEN RETURN false; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-wishes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-wishes.test.ts",
+          "name": "what an app would like: read, changed and signed by the owner on one page",
+          "expected": "signedBy|custom_zibbet_archive"
+        }
+      ]
+    },
+    {
+      "name": "sy1-at-once-is-only-under-a-yes",
+      "claim": "Slice 5: an app is told that an ask was done at once only where a standing yes did it. Without it a person’s yes reads as nobody’s.",
+      "file": "db/migrations/0518_standing_wishes.sql",
+      "original": "q.status = 'done' AND EXISTS (SELECT FROM platform.standing_yes_asks k",
+      "replacement": "q.status = 'done' OR EXISTS (SELECT FROM platform.standing_yes_asks k",
+      "test": {
+        "files": ["test/postgres/standing-yes-wishes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-wishes.test.ts",
+          "name": "what an app would like: read, changed and signed by the owner on one page",
+          "expected": "atOnce"
+        }
+      ]
+    },
+    {
+      "name": "sy1-an-issue-names-its-use",
+      "claim": "Kernel 9.4 for papers: at the commit the grant of an issue names the very use that this transaction took. Without it a grant of one proposal issues another one.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "      $x$AND EXISTS (SELECT FROM north_star_internal.invocation_answers(i) w WHERE (w.person,w.ask) IS NOT DISTINCT FROM (NEW.human_id,NEW.standing_ask))$x$),\n    -- What a tax",
+      "replacement": "      $x$AND EXISTS (SELECT FROM north_star_internal.invocation_answers(i) w WHERE w.person=NEW.human_id)$x$),\n    -- What a tax",
+      "test": {
+        "files": ["test/postgres/standing-yes-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-books.test.ts",
+          "name": "a bill is issued by itself up to what was signed, and a person has the rest",
+          "expected": "\"state\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-one-post-carries-two-acts",
+      "claim": "The Post of a journal also turns one back. Without the look at what was confirmed, a yes to turning back posts journals.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "ELSE g.input#>>'{arguments,act}'='back' END) THEN RAISE EXCEPTION 'standing.otherStep'; END IF;",
+      "replacement": "ELSE g.input#>>'{arguments,act}'='back' END) AND false THEN RAISE EXCEPTION 'standing.otherStep'; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-books.test.ts",
+          "name": "a journal is turned back by itself, by the operation that also posts one, and by nothing else",
+          "expected": "\"state\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-paper-of-another-day",
+      "claim": "A paper is dated on a day that was signed. Without it a program issues into any month that is open.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "IF paper ? 'documentDateFieldId' AND coalesce(",
+      "replacement": "IF false AND coalesce(",
+      "test": {
+        "files": ["test/postgres/standing-yes-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-books.test.ts",
+          "name": "its tax is worked out for the program as for its owner, also where nothing is booked",
+          "expected": "\"state\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-payment-is-for-this-document",
+      "claim": "What was paid is the document that the program named. Without it a page server that somebody took over pays any bill under a yes for another one.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "IS DISTINCT FROM p.record_id THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
+      "replacement": "IS NULL AND false THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-pays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-pays.test.ts",
+          "name": "a supplier’s bill is booked as paid by itself, whole and once, up to what was signed",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "sy1-use-the-signed-payment",
+      "claim": "The money used on the bill must be the payment this proposal made. Matching totals alone do not identify it.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "IS DISTINCT FROM p.made_id THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
+      "replacement": "IS NULL THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-pays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-pays.test.ts",
+          "name": "a supplier’s bill is booked as paid by itself, whole and once, up to what was signed",
+          "expected": "the application used another payment"
+        }
+      ]
+    },
+    {
+      "name": "sy1-only-the-signing-company",
+      "claim": "The signed company owns each row read for a payment. The record ID can be the same in another company.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "AND %I=$4 AND %I IS NULL FOR NO KEY UPDATE",
+      "replacement": "AND (%I=$4 OR $4 IS NOT NULL) AND %I IS NULL FOR NO KEY UPDATE",
+      "test": {
+        "files": ["test/postgres/standing-yes-pays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-pays.test.ts",
+          "name": "a supplier’s bill is booked as paid by itself, whole and once, up to what was signed",
+          "expected": "the application belonged to another company"
+        }
+      ]
+    },
+    {
+      "name": "sy1-payment-settles-the-bill",
+      "claim": "A payment under the signed limit must clear the bill. Using the whole payment on the named bill can still leave part of the bill unpaid.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "paper->>'balance')) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;",
+      "replacement": "paper->>'balance')) IS NULL THEN RAISE EXCEPTION 'standingYes.otherFigure'; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-pays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-pays.test.ts",
+          "name": "a supplier’s bill is booked as paid by itself, whole and once, up to what was signed",
+          "expected": "the payment left a balance"
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-refund-is-no-bill",
+      "claim": "A bill is plain only where the accounts behind it are on a list. Without it a refund in cash goes out under the word for the books, with the one for paying shut.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "        WHERE g->>'openItemEntityId'=type AND coalesce(r.id,'')<>ALL (",
+      "replacement": "        WHERE false AND coalesce(r.id,'')<>ALL (",
+      "test": {
+        "files": ["test/postgres/standing-yes-judge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-judge.test.ts",
+          "name": "a paper is issued only where it is a plain bill, and an act of an engine only where its engine was read",
+          "expected": "custom_refund"
+        }
+      ]
+    },
+    {
+      "name": "sy1-what-starts-when-it-is-paid",
+      "claim": "What starts when a document is settled is told and signed. Without it a payment writes to a supplier and nobody was told.",
+      "file": "db/migrations/0519_standing_yes_books.sql",
+      "original": "LATERAL (VALUES (i#>>'{states,settled}','into'),",
+      "replacement": "LATERAL (VALUES (NULL,'into'),",
+      "test": {
+        "files": ["test/postgres/standing-yes-judge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-judge.test.ts",
+          "name": "what the company asks of a payment, and what starts when a document is paid, is part of what is signed",
+          "expected": "a workflow starts when a record comes there"
+        }
+      ]
+    },
+    {
+      "name": "sy1-what-was-taken-is-what-is-done",
+      "claim": "The program tells the person when a paper changes after it was taken. Without this check the database still refuses it, but the person loses the reason.",
+      "file": "packages/postgres-provider/src/standing-yes.ts",
+      "original": "      .expectedRevision !== revision\n",
+      "replacement": "      .expectedRevision === null\n",
+      "test": {
+        "files": ["test/postgres/standing-yes-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-books.test.ts",
+          "name": "a bill is issued by itself up to what was signed, and a person has the rest",
+          "expected": "Somebody changed its record"
+        }
+      ]
     }
   ]
 }

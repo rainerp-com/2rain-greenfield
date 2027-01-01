@@ -1,3 +1,4 @@
+import { STOCK_SETTINGS_LINKS } from './stock-tracking-settings.js';
 import {
   EVERY_FILE,
   filesTakenHere,
@@ -333,6 +334,7 @@ import { STORED_CURRENCY_CODES } from '@north-star/canonical-model';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import {
   compositionNextStep,
+  offeredRecordTasks,
   renderCompositionAlerts,
   renderCompositionFields,
   renderCompositionActions,
@@ -385,8 +387,10 @@ import {
   DAY_MISSING,
   dayRefusal,
 } from '../../../packages/runtime/src/report-period.js';
+import { stageOfStep } from '../../../packages/canonical-model/src/surface-page-look.js';
 import { changeableLinks } from '../../../packages/canonical-model/src/link-set.js';
 import {
+  chosenNextButtons,
   pageLook,
   foldedButtons,
   rowButtonsHtml,
@@ -2625,6 +2629,15 @@ function recordNextStep(
   const slot = progressionSlot(context);
   if (!slot || !hasSurfaceSlot(context, slot)) return;
   const commands = available ?? recordCommands(context, data.record);
+  if (data.fieldsFailed) return;
+  const chosen = chosenNextButtons(context.surface, data.record);
+  if (chosen) {
+    for (const id of chosen) {
+      const step = offeredStep(context, data, commands, id);
+      if (step) return step;
+    }
+    return;
+  }
   const operationControl = (id: string) => {
     const operation = commands.find((command) => command.operationId === id);
     return operation
@@ -2639,12 +2652,96 @@ function recordNextStep(
     data,
     operationControl,
     // The pinned binding orders its operations by ID. An authored next list supplies its own order.
-    progression.next.length
-      ? []
-      : commands
-          .filter((command) => visibleTransition(context, command))
-          .map((command) => command.operationId),
+    progression.next.length ? [] : likelyNext(context, data, commands),
   );
+}
+
+/** The same button once more, as the next step: named apart from the other. */
+const asNextStep = (html: string): string =>
+  html
+    .replace('class="secondary-action"', 'class="button"')
+    .replace(
+      /(<(?:button|a)\b(?![^>]*\saria-label=)[^>]*>)([^<]*)/u,
+      (_, tag: string, label: string) =>
+        `${tag.slice(0, -1)} aria-label="Next action: ${label}">${label}`,
+    );
+
+/**
+ * NEXT-STEP-1: one button a company named as the next step, whatever kind of
+ * button it is; undefined where this person cannot press it on this record now.
+ */
+function offeredStep(
+  context: SurfaceComponentContext,
+  data: CompositionData,
+  commands: readonly CompiledSurfaceOperationBinding[],
+  id: string,
+): ReturnType<typeof compositionNextStep> {
+  const { record } = data;
+  if (pageLook(context.surface, record)?.stops(id)) return undefined;
+  const step = (html: string) =>
+    html ? { operationId: id, control: () => asNextStep(html) } : undefined;
+  const command = commands.find((one) => one.operationId === id);
+  if (command) return step(renderCapabilityCommand(context, record, command));
+  const action = offeredRecordTasks(context.surface, data).find(
+    (one) => one.actionId === id,
+  );
+  if (action) return { action };
+  const button =
+    context.data?.status === 'READY'
+      ? context.data.popupButtons?.find((one) => one.actionId === id)
+      : undefined;
+  if (button) return step(button.html);
+  switch (id) {
+    case 'edit':
+      return step(renderEditLink(context, record));
+    case 'create':
+      return step(renderNewLink(context));
+    case 'archive':
+      return step(renderLifecycleForm(context, record));
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * What most likely comes next where the company said nothing: the record's own
+ * engine does the work of this stage, or a move brings it on to another stage
+ * that it can leave again, the nearest first. A move that only ends or cancels
+ * it is never marked while anything else can be done there: whether an order is
+ * finished, a stage does not say.
+ */
+function likelyNext(
+  context: SurfaceComponentContext,
+  data: CompositionData,
+  commands: readonly CompiledSurfaceOperationBinding[],
+): readonly string[] {
+  const look = pageLook(context.surface, data.record);
+  const open = commands.filter((one) => !look?.stops(one.operationId));
+  const stages = (
+    context.surface.composition?.presentation?.progression?.steps ?? []
+  ).map((step) => stageOfStep(step)?.stateId);
+  const FAR = stages.length;
+  const on = open.flatMap((command) => {
+    if (command.stateGuard) return [{ id: command.operationId, far: 0 }];
+    const { transition } = command;
+    if (!transition || !visibleTransition(context, command) || transition.ends)
+      return [];
+    const by =
+      stages.indexOf(transition.toStateId) -
+      stages.indexOf(transition.fromStateId);
+    return [{ id: command.operationId, far: by > 0 ? by : FAR }];
+  });
+  if (on.length) return on.sort((a, b) => a.far - b.far).map((one) => one.id);
+  const others =
+    (context.data?.status === 'READY'
+      ? (context.data.popupButtons?.length ?? 0)
+      : 0) +
+    offeredRecordTasks(context.surface, data).filter((one) => !one.navigate)
+      .length;
+  const [only, more] = open;
+  return only && !more && !others && visibleTransition(context, only)
+    ? [only.operationId]
+    : [];
 }
 
 function composedProgression(
@@ -5496,7 +5593,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (data.fieldPreview.page
           ? '<a href="/?customize">All your changes</a> · '
           : '') +
-        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
+        '<a href="/?customize=activation">Go-live settings</a> · ' +
+        STOCK_SETTINGS_LINKS +
+        '</p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped
@@ -6296,6 +6395,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
 export interface PopupButton {
   readonly actionId: string;
   readonly html: string;
+  /** NEXT-STEP-1: it stands in a part of the page or over a list of these
+   * records, so the bar does not draw it; the next step may be it. */
+  readonly elsewhere?: true;
 }
 
 /**
@@ -6329,6 +6431,34 @@ function formLook(
   return page ? pageLook(page, record) : null;
 }
 
+/** The way to the form of this record; '' where it cannot be edited now. */
+function renderEditLink(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto,
+): string {
+  const form = relatedSurface(context, 'form');
+  const update = operationForIntent(context, 'update');
+  const editor = context.surface.documentEditor;
+  const documentEditable =
+    !editor?.stateFieldId ||
+    editor.editableStateIds?.some(
+      (state) => record.values[editor.stateFieldId!] === state,
+    );
+  return form &&
+    update &&
+    documentEditable &&
+    operationAvailableForRecord(update, record)
+    ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, record.recordId, false, context))}">Edit</a>`
+    : '';
+}
+
+function renderNewLink(context: SurfaceComponentContext): string {
+  const form = relatedSurface(context, 'form');
+  return form
+    ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
+    : '';
+}
+
 function renderCommandBar(context: SurfaceComponentContext): string {
   if (context.data?.status === 'READY' && context.data.compositionTask)
     return slotPanel(context, '', 'command-bar-slot');
@@ -6344,8 +6474,6 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     );
   }
 
-  const form = relatedSurface(context, 'form');
-  const update = operationForIntent(context, 'update');
   const commands = record ? recordCommands(context, record) : [];
   const composition =
     context.data?.status === 'READY' ? context.data.composition : undefined;
@@ -6378,30 +6506,8 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     record && technicalInMenu(context)
       ? recordTechnicalDetails(context, record)
       : '';
-  const editor = context.surface.documentEditor;
-  const documentEditable =
-    !editor?.stateFieldId ||
-    (record &&
-      editor.editableStateIds?.some(
-        (state) => record.values[editor.stateFieldId!] === state,
-      ));
-  const edit =
-    record &&
-    form &&
-    update &&
-    documentEditable &&
-    operationAvailableForRecord(update, record)
-      ? offer(
-          'edit',
-          `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, record.recordId, false, context))}">Edit</a>`,
-        )
-      : '';
-  const create = form
-    ? offer(
-        'create',
-        `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`,
-      )
-    : '';
+  const edit = record ? offer('edit', renderEditLink(context, record)) : '';
+  const create = offer('create', renderNewLink(context));
   const customize =
     context.data?.status === 'READY' && context.data.customizeHref
       ? '<a class="secondary-action" href="' +
@@ -6411,6 +6517,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
   const added =
     context.data?.status === 'READY'
       ? (context.data.popupButtons ?? [])
+          .filter((one) => !one.elsewhere)
           .map(({ actionId, html }) => offer(actionId, html))
           .join('')
       : '';

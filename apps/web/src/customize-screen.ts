@@ -85,7 +85,11 @@ import {
   type HousekeepingShown,
 } from './journal-reversal.js';
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
-import type { StockTrackingSettings } from './stock-tracking-settings.js';
+import {
+  STOCK_SETTINGS_LINKS,
+  type StockReasonSettings,
+  type StockTrackingSettings,
+} from './stock-tracking-settings.js';
 import {
   clockedLineSentences,
   draftLineHours,
@@ -4008,7 +4012,8 @@ function overviewGroups(
         lineStockForms(targets.lineStock ?? []) +
         lineStockEditForms(targets.lineStockEdits ?? []) +
         fieldForm(targets) +
-        addressFieldForms(targets) +
+        dateTimeFieldForm(targets) +
+        addressFieldForm(targets) +
         choiceForm(targets),
     },
     {
@@ -4258,7 +4263,32 @@ export const SIGNED_IN_FORMS: Readonly<
   // ARRANGE-MENU-1: one form for the whole menu.
   declareMenu: (targets) =>
     listedChangeKindForm(changeKindDescriptor('declareMenu')!, targets),
+  // OPEN-MORE-1: other names, and words that mean the same.
+  declareOtherNames: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareOtherNames')!, targets),
+  declareLinkLater: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareLinkLater')!, targets),
+  declareChangeHistory: (targets) =>
+    listedChangeKindForm(
+      changeKindDescriptor('declareChangeHistory')!,
+      targets,
+    ),
+  // And a tree, with the one press that puts it on a page.
+  declareRecordTree: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareRecordTree')!, targets) +
+    treesOnPages(targets),
   saveListView: savedViewPicker,
+  // OPEN-MORE-1: the plain things an application is made of, and what the
+  // buttons for trips stand on.
+  addRecordType: recordTypeForm,
+  addLink: laterLinkForm,
+  addDateTimeField: dateTimeFieldForm,
+  addAddressField: addressFieldForm,
+  declarePlacePlan: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declarePlacePlan')!, targets),
+  declareBookingSlot: bookingRoleForm,
+  declareBookingSet: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareBookingSet')!, targets),
   // CALENDAR-SET-1: the acts of engines that open by a name of their own. Which
   // of them are open is asked where the forms are chosen, as for every row here.
   ...Object.fromEntries(
@@ -4272,6 +4302,11 @@ export const SIGNED_IN_FORMS: Readonly<
         ),
     ]),
   ),
+  // STOCK-REASON-1: two more acts, which may stand on any page, so each names them.
+  addStock: ({ popupActions = [] }) =>
+    missingButtons(onAnyPage(popupActions, 'addStock')),
+  takeOffStock: ({ popupActions = [] }) =>
+    missingButtons(onAnyPage(popupActions, 'takeOffStock')),
 });
 
 /** What may follow a saved change: send it, or why it cannot be sent. */
@@ -4374,6 +4409,7 @@ async function signedInOverview(
           ? `${String(count)} change${count === 1 ? '' : 's'} on top of the standard application.`
           : 'The standard application, with no customizations.'
     }</p></section>`,
+    `<p class="panel" data-stock-settings>${STOCK_SETTINGS_LINKS}</p>`,
     await signedUpgradePanel(
       service.upgradeAnswers,
       status.upgradeStands,
@@ -4767,14 +4803,8 @@ function mapPlacementForms(layouts: readonly LayoutTarget[]) {
     .join('');
 }
 
-function addressFieldForms(targets: CustomizationTargets) {
-  const entities = targets.recordTypes
-    .map(
-      (e) =>
-        `<option value="${escapeHtml(e.entityId)}">${escapeHtml(e.label)}</option>`,
-    )
-    .join('');
-  // ADR-0087: a date-time field on a tenant record type, with its zone source.
+/** ADR-0087: a date-time field on a tenant record type, with its zone source. */
+function dateTimeFieldForm(targets: CustomizationTargets): string {
   const tenantTypes = targets.recordTypes
     .filter((e) => e.entityId.includes(':entity.custom_'))
     .map(
@@ -4782,13 +4812,18 @@ function addressFieldForms(targets: CustomizationTargets) {
         `<option value="${escapeHtml(e.entityId)}">${escapeHtml(e.label)}</option>`,
     )
     .join('');
-  const dateTimeForm = tenantTypes
+  return tenantTypes
     ? `<form method="post" data-customize-form="addDateTimeField"><fieldset class="panel"><legend>New date and time field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDateTimeField"><label>Record type<select required name="entity">${tenantTypes}</select></label><label>Field name<input name="label" required maxlength="80"></label><label>Time zone<select name="zoneSource"><option value="perRecordIana">Chosen on each record</option><option value="companyBusinessCalendar">Company business calendar</option></select></label><label><input type="checkbox" name="required"> Required</label><button class="primary-action">Draft date and time field</button></fieldset></form>`
     : '';
-  return (
-    dateTimeForm +
-    `<form method="post"><fieldset class="panel"><legend>New address field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addAddressField"><label>Record type<select required name="entity">${entities}</select></label><label>Field name<input name="label" required maxlength="80"></label><label><input type="checkbox" name="required"> Required</label><button class="primary-action">Draft address field</button></fieldset></form>`
-  );
+}
+function addressFieldForm(targets: CustomizationTargets): string {
+  const entities = targets.recordTypes
+    .map(
+      (e) =>
+        `<option value="${escapeHtml(e.entityId)}">${escapeHtml(e.label)}</option>`,
+    )
+    .join('');
+  return `<form method="post"><fieldset class="panel"><legend>New address field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addAddressField"><label>Record type<select required name="entity">${entities}</select></label><label>Field name<input name="label" required maxlength="80"></label><label><input type="checkbox" name="required"> Required</label><button class="primary-action">Draft address field</button></fieldset></form>`;
 }
 
 /**
@@ -7485,16 +7520,25 @@ function partAsked(
         : (conditionFromForm(form) as { conditions?: Condition }).conditions,
   };
 }
+/** What every form of a page's layout says: which page, as it was shown. */
+const layoutSource = ({ body, predecessor }: LayoutTarget): string =>
+  Object.entries({
+    action: 'draft',
+    kind: 'addLayoutRevision',
+    layout: `${body.surfaceId}/${body.mode}`,
+    source: layoutDigest(body),
+    predecessor: predecessor ?? '',
+  })
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
 function layoutEditor(target: LayoutTarget) {
   const { body, known } = target;
   const input = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  const source =
-    input('action', 'draft') +
-    input('kind', 'addLayoutRevision') +
-    input('layout', body.surfaceId + '/' + body.mode) +
-    input('source', layoutDigest(target.body)) +
-    input('predecessor', target.predecessor ?? '');
+  const source = layoutSource(target);
   const moveControls = (
     id: string,
     label: string,
@@ -7652,6 +7696,30 @@ function layoutEditor(target: LayoutTarget) {
       .join('') +
     addForms
   );
+}
+/** OPEN-MORE-1: each tree of records on each page it can stand on and does not
+ * yet, as the whole form of parts adds it: the same boxes, the same press. */
+function treesOnPages({ layouts = [] }: CustomizationTargets): string {
+  const h = escapeHtml;
+  const forms = layouts.flatMap((target) =>
+    target.body.mode !== 'detail'
+      ? []
+      : (target.known?.sources ?? [])
+          .filter(
+            ({ sourceId, form }) =>
+              form === 'tree' &&
+              !target.body.parts?.some(({ entries }) =>
+                entries.some(({ source }) => source === sourceId),
+              ),
+          )
+          .map(
+            (one) =>
+              `<details><summary>${h(`“${one.label}” on ${target.label}`)}</summary><form method="post" data-tree-part="${h(target.body.surfaceId)}">${layoutSource(target)}${partFields(target, one.label, [partOfSource(one)])}<button class="primary-action" name="edit" value="addPart">Add to this page</button></form></details>`,
+          ),
+  );
+  return forms.length
+    ? `<section class="panel"><h3>Put a tree on a page</h3><p>People open and close it there, and move a record with all that stands under it.</p>${forms.join('')}</section>`
+    : '';
 }
 function layoutSubmission(
   targets: readonly LayoutTarget[],
@@ -8032,14 +8100,26 @@ function scanFromForm(form: CustomizeScreenSubmission) {
   };
 }
 
+/** The pages that can take the button of an act which fits everywhere. */
+const onAnyPage = (
+  options: readonly PopupOption[],
+  act: 'addStock' | 'takeOffStock',
+): PopupOption[] =>
+  options.filter(
+    ({ engine, idle, existing, full }) =>
+      engine?.kind === act && !idle && !full && !existing.length,
+  );
+
 function plainButtonsSubmission(
   options: readonly PopupOption[],
   form: CustomizeScreenSubmission,
 ) {
   const change = addPlainButtons(
-    actsWithoutButton(options).filter(
-      (o) => form[`add:${popupOptionId(o)}`] === 'yes',
-    ),
+    [
+      ...actsWithoutButton(options),
+      ...onAnyPage(options, 'addStock'),
+      ...onAnyPage(options, 'takeOffStock'),
+    ].filter((o) => form[`add:${popupOptionId(o)}`] === 'yes'),
   );
   if (!change) throw new Error('Tick at least one action.');
   return change;
@@ -8706,6 +8786,7 @@ export function renderStockTrackingSettings(
   stylesheetHref: string,
   chosen: string | null,
   turnedOn: boolean,
+  reasons = '',
 ) {
   const h = escapeHtml;
   const { words } = settings;
@@ -8746,7 +8827,53 @@ export function renderStockTrackingSettings(
       (turnedOn && company
         ? `<p class="panel" role="status" data-stock-tracking-on>${h(words.label)} is on for ${h(company.name)}. Choose Tracking on an item before its first stock movement.</p>`
         : '') +
-      `<section class="panel"><p>${h(words.screenText)}</p><ul>${rows}</ul>${companies.more ? '<p>Only the first companies are listed.</p><form method="get"><input type="hidden" name="customize" value="stock-tracking"><label>Company <input name="search"></label><button type="submit">Search</button></form>' : ''}${settings.owner ? '' : '<p>Only the owner can turn this on.</p>'}</section>`,
+      `<section class="panel"><p>${h(words.screenText)}</p><ul>${rows}</ul>${companies.more ? '<p>Only the first companies are listed.</p><form method="get"><input type="hidden" name="customize" value="stock-tracking"><label>Company <input name="search"></label><button type="submit">Search</button></form>' : ''}${settings.owner ? '' : '<p>Only the owner can turn this on.</p>'}</section>` +
+      reasons,
+  );
+}
+
+/**
+ * STOCK-REASON-1: on the same page, whether each company asks why its stock is
+ * corrected, and its history. The first press changes nothing: it leads to
+ * `renderStockReasonYes`, which says in words what changes and for whom.
+ */
+export function stockReasonSection(
+  { owner, companies: known, refusal, words }: StockReasonSettings,
+  companies: StaffNameList,
+  changed: string | null,
+): string {
+  const h = escapeHtml;
+  const rows = companies.rows.flatMap((row) => {
+    const now = known.get(row.id);
+    if (!now) return [];
+    const press = owner
+      ? ` <form method="post"><input type="hidden" name="stockReasonCompany" value="${h(row.id)}"><input type="hidden" name="stockReasonAsks" value="${now.asks ? 'no' : 'yes'}"><button type="submit" class="secondary-action">${now.asks ? 'Stop asking' : 'Ask'} in ${h(row.name)}</button></form>`
+      : '';
+    const history = now.changes?.length
+      ? `<ul data-stock-reason-history>${now.changes.map((one) => `<li>${h(one.at.slice(0, 16).replace('T', ' '))} UTC, ${h(one.by ?? 'somebody whose name is gone')}: ${one.asks ? 'asks why' : 'does not ask'}</li>`).join('')}</ul>`
+      : '';
+    return [
+      `<li data-stock-reason-company="${h(row.id)}" data-asks="${now.asks ? 'yes' : 'no'}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${now.asks ? 'Asks why' : 'Does not ask'}${press}${history}</li>`,
+    ];
+  });
+  if (!rows.length && !refusal) return '';
+  const done = companies.rows.find((row) => row.id === changed);
+  return `<section class="panel" id="stock-reason" data-stock-reason><h2>${h(words.label)}</h2>${refusal ? `<p role="alert" data-stock-reason-refused>${h(refusal)}</p>` : done && known.has(done.id) ? `<p role="status" data-stock-reason-changed>${h(words.yes[known.get(done.id)!.asks ? 'on' : 'off'](done.name))}</p>` : ''}<p>${h(words.screenText)}</p><p>${h(words.screenLimits)}</p><ul>${rows.join('')}</ul>${owner ? '' : '<p>Only the owner can change this.</p>'}</section>`;
+}
+
+/** The one yes: what changes, and for which company. */
+export function renderStockReasonYes(
+  { words }: StockReasonSettings,
+  company: { readonly id: string; readonly name: string },
+  asks: boolean,
+  stylesheetHref: string,
+) {
+  const h = escapeHtml;
+  return renderPage(
+    stylesheetHref,
+    words.label,
+    pageHeading(words.label) +
+      `<form class="panel" method="post" action="/?customize=stock-tracking#stock-reason" data-stock-reason-confirm><p>${h(words.yes[asks ? 'on' : 'off'](company.name))}</p><input type="hidden" name="stockReasonCompany" value="${h(company.id)}"><input type="hidden" name="stockReasonAsks" value="${asks ? 'yes' : 'no'}"><input type="hidden" name="stockReasonYes" value="yes"><button class="primary-action" type="submit">Yes, ${asks ? 'ask' : 'stop asking'} in ${h(company.name)}</button></form><p class="panel"><a href="/?customize=stock-tracking#stock-reason">Back without changing it</a></p>`,
   );
 }
 

@@ -323,6 +323,11 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'DOOR-2: the one record of an act that an app does alone, at the revision it read. It writes only fields that the owner signed, refuses a record that is not in its first stage before and after, and so moves no state.',
     },
+    'db/migrations/0517_void_asked.sql': {
+      updates: 1,
+      reason:
+        'BILL-TWICE-CURE: the question whether a bill can be made void. The function always raises, so its transaction never commits: no move of it ever stands and no other transaction sees one.',
+    },
   });
 
 function sources(directory: string): string[] {
@@ -779,6 +784,8 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
     'db/migrations/0469_program_door.sql':
       'A draft in its first stage, new or changed by an app: it moves no state, and the guard of an edit runs after it as after a person’s.',
+    'db/migrations/0517_void_asked.sql':
+      'A question that always raises: nothing it writes is ever committed, so no posting rule is met.',
   });
 
 test('every state writer says how a posting rule cannot be skipped or doubled (POSTING-RULES-2)', () => {

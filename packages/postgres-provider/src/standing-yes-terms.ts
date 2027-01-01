@@ -25,11 +25,15 @@ export interface SignableActs {
 
 export interface StandingYesTerms {
   readonly most_count: number;
-  readonly measure: 'none' | 'field';
+  readonly measure: 'none' | 'field' | 'quantity' | 'total';
   readonly measure_field?: string;
   readonly currency?: string;
   readonly currency_field?: string;
-  /** In whole hundredths. */
+  readonly unit?: string;
+  readonly unit_scale?: number;
+  /** How many days back what it writes may be dated; absent: none. */
+  readonly days_back?: number;
+  /** In whole hundredths, or in the smallest part of the unit. */
   readonly most_one?: number;
   readonly most_day?: number;
   readonly last_day?: string;
@@ -44,12 +48,15 @@ export interface StandingYesTerms {
 
 export function standingYesRights(
   view: RequestRuntimeView,
-  act: Pick<StandingAct, 'actId' | 'typeId' | 'reads' | 'writes'>,
+  act: Pick<
+    StandingAct,
+    'actId' | 'kind' | 'reads' | 'runs' | 'typeId' | 'writes'
+  >,
   { resources }: SignableActs,
 ): readonly StandingAuthorityEntry[] {
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).find(({ operationId }) => operationId === act.actId);
+  ).find(({ operationId }) => operationId === (act.runs ?? act.actId));
   if (!operation) throw new Error('standing.unavailable');
   const reads = [act.typeId, ...act.reads].flatMap((entityId) => {
     const query = pinnedRecordReadQuery(view, entityId);
@@ -65,6 +72,32 @@ export function standingYesRights(
         ]
       : [];
   });
+  // A draft, a slip and goods are worked out from more of these types than their
+  // record: the hours on it, for one. Every read that they have belongs to it.
+  const types = new Set([act.typeId, ...act.reads]);
+  const more = ['bill', 'entry', 'goods', 'issue', 'pay', 'slip'].includes(
+    act.kind,
+  )
+    ? (
+        view.projections.query.payload as unknown as {
+          readonly queries: readonly {
+            readonly lifecycle: string;
+            readonly permissionId: string | null;
+            readonly sourceEntityId: string;
+          }[];
+        }
+      ).queries.flatMap(({ lifecycle, permissionId, sourceEntityId }) =>
+        lifecycle === 'active' && permissionId && types.has(sourceEntityId)
+          ? [
+              {
+                operation: null,
+                permission: permissionId,
+                resource: sourceEntityId,
+              },
+            ]
+          : [],
+      )
+    : [];
   const entries: StandingAuthorityEntry[] = [
     ...CURRENT_POLICY_RUNTIME_BINDINGS.map(({ permissionId, resourceId }) => ({
       operation: null,
@@ -72,7 +105,8 @@ export function standingYesRights(
       resource: resourceId,
     })),
     ...reads,
-    ...[operation.operationId, act.writes].map((one) => ({
+    ...more,
+    ...[act.actId, act.writes].map((one) => ({
       operation: one,
       // The right to press the button, and no other one.
       permission: operation.permissionId,
@@ -85,10 +119,13 @@ export function standingYesRights(
 }
 
 /** The line of the catalogue that is signed with it. */
-export const lineOfAct = (view: RequestRuntimeView, actId: string): string => {
+export const lineOfAct = (
+  view: RequestRuntimeView,
+  { actId, runs = actId }: Pick<StandingAct, 'actId' | 'runs'>,
+): string => {
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).find(({ operationId }) => operationId === actId);
+  ).find(({ operationId }) => operationId === runs);
   if (!operation) throw new Error('standing.unavailable');
   return standingActLine(operation.effect);
 };

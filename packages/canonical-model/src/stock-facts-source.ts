@@ -11,6 +11,14 @@ export const TAKEN_SOURCE = `${N}:source.taken_and_owed`;
 export const SLIP_SOURCE = `${N}:source.slip_still_out`;
 export const BOOKED_SOURCE = `${N}:source.held_by_bookings`;
 export const CREDIT_EXPECTED_SOURCE = `${N}:source.credit_expected`;
+/** BILL-TWICE-1: an arrival of which more is billed than is there. */
+export const BILLED_BEYOND_SOURCE = `${N}:source.billed_beyond`;
+export const BILLED_BEYOND_COLUMNS = toldColumns(N, [
+  ['line', 'Line'],
+  ['came', 'What came'],
+  ['billed', 'Billed'],
+  ['bills', 'On'],
+]);
 export const TAKEN_COLUMNS = toldColumns(N, [
   ['line', 'Line'],
   ['unit', 'Unit'],
@@ -100,6 +108,24 @@ registerEngineSourceProvider({
           ),
         ]
       : [];
+    // The record a line belongs to, for each line type that goods bills name.
+    const relations = rows(revision, 'relations').filter(active);
+    const billed = rows(revision, 'openItemPostings').flatMap((rule) => {
+      const stock = (rule.counterRole as Json | undefined)?.stockLines as
+        Json | undefined;
+      const line = target(
+        relations.find((one) => one.relationId === stock?.receiptLink)
+          ?.targetEntity,
+      );
+      return stock && line
+        ? relations.flatMap((one) =>
+            one.ownership === 'parentScopedChild' &&
+            target(one.sourceEntity) === line
+              ? [target(one.targetEntity)]
+              : [],
+          )
+        : [];
+    });
     const buttons = rows(revision, 'documentGenerations').map((one) => ({
       on: String(one.sourceEntityId),
       kind: String((one.target as Json | undefined)?.kind),
@@ -161,6 +187,13 @@ registerEngineSourceProvider({
         row: 'One return of billed goods the supplier has not credited yet.',
         columns: CREDIT_EXPECTED_COLUMNS,
         typeIds: sentBack,
+      }),
+      ...sourceOfOneRecord(revision, {
+        sourceId: BILLED_BEYOND_SOURCE,
+        label: 'More is billed than is here',
+        row: 'One line of this delivery of which more is billed than came in and stayed.',
+        columns: BILLED_BEYOND_COLUMNS,
+        typeIds: billed,
       }),
     ];
   },

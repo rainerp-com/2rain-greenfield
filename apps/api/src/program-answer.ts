@@ -8,9 +8,14 @@ import {
 } from 'node:http';
 
 import type { Pool } from 'pg';
+import { z } from 'zod';
 
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
+import {
+  StandingWishListSchema,
+  type StandingWish,
+} from '../../../packages/canonical-model/src/standing-wish.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import {
   ReadSnapshotPolicyChangedError,
@@ -261,6 +266,25 @@ export function readOwnAsk(
     : null;
 }
 
+/** STANDING-YES-1: what it would like to do by itself. All of it each time; none takes
+ * back what it said before. */
+interface WishesSaid {
+  readonly wishes: readonly StandingWish[];
+}
+export function readWishes(body: Uint8Array): WishesSaid | null {
+  try {
+    return (
+      z
+        .strictObject({ wishes: StandingWishListSchema })
+        .safeParse(
+          JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)),
+        ).data ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
 /** An ID that is the same for the same words, and says nothing of them. */
 function idOf(...words: readonly string[]): string {
   const hex = createHash('sha256').update(JSON.stringify(words)).digest('hex');
@@ -490,6 +514,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
       record: string | null;
       asked_at: Date;
       until_at: Date;
+      at_once: boolean;
     }>(call, digest, async (_view, query) => {
       const rows = await query('SELECT * FROM platform.program_asks($1)', [
         ask,
@@ -501,11 +526,22 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
           ask: one.ask,
           act: one.act,
           stands: ASK_STANDS[one.stands],
+          ...(one.at_once && { atOnce: true }),
           ...(one.record && { record: one.record }),
           asked: one.asked_at.toISOString(),
           until: one.until_at.toISOString(),
         })),
       });
+    });
+  const sayWishes = (call: Call, digest: Buffer, { wishes }: WishesSaid) =>
+    asCall<{ said: boolean }>(call, digest, async (_view, query) => {
+      const { said } = (
+        await query('SELECT platform.program_wishes_say($1) AS said', [
+          JSON.stringify(wishes),
+        ])
+      )[0]!;
+      if (!said) throw new Refused('notHere', 'notAllowed');
+      return JSON.stringify({ wishes: wishes.map(({ act }) => act) });
     });
   const takeBack = (call: Call, digest: Buffer, { ask, key }: OwnAsk) =>
     asCall<{ said: AskStatus | 'sameKey' | null }>(
@@ -627,6 +663,8 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
                 return ownAsks(call, digest, what.asked);
               case 'withdraw':
                 return takeBack(call, digest, what.asked);
+              case 'wishes':
+                return sayWishes(call, digest, what.asked);
               case 'list':
                 return readList(call, digest, what.asked);
             }
@@ -671,6 +709,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
 type WhatIsAsked =
   | { readonly part: 'do' | 'ask'; readonly asked: ActAsked }
   | { readonly part: 'asks' | 'withdraw'; readonly asked: OwnAsk }
+  | { readonly part: 'wishes'; readonly asked: WishesSaid }
   | { readonly part: 'list'; readonly asked: ListAsked };
 /** What a call wants, by the end of its address; null: nothing that is here. */
 function readCall(part: string, body: Uint8Array): WhatIsAsked | null {
@@ -680,6 +719,10 @@ function readCall(part: string, body: Uint8Array): WhatIsAsked | null {
   }
   if (part === 'asks' || part === 'withdraw') {
     const asked = readOwnAsk(body, part === 'withdraw');
+    return asked && { part, asked };
+  }
+  if (part === 'wishes') {
+    const asked = readWishes(body);
     return asked && { part, asked };
   }
   const asked = part === 'list' ? readListAsked(body) : null;

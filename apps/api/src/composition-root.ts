@@ -101,6 +101,9 @@ export interface ComposedApplicationServerOptions {
   /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
   readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documentDemoScanner?: true;
+  /** STANDING-YES-1: the migrations of an older version, for a test of what an
+   * update finds. `main.ts` never passes it. */
+  readonly migrationsDirectory?: string;
   /** MAIL-1: a test's own app at Microsoft. `main.ts` never passes one, so the
    * way to Outlook and back is closed. */
   readonly outlookApp?: {
@@ -175,7 +178,9 @@ export interface ComposedApplicationSeedReceipt {
  */
 export const COMPOSED_APPLICATION_INVENTORY_SCOPE = Object.freeze({
   adjustmentApprovalThreshold: null,
-  adjustmentReasonRequirement: 'codeAndNarrative',
+  // STOCK-REASON-1: how a customer’s first company begins. Its owner may choose otherwise, so
+  // this one is not compared with what is stored.
+  adjustmentReasonRequirement: 'codeOnly',
   businessDayBoundary: '00:00:00',
   configurationVersion: 1,
   correctionApprovalThreshold: null,
@@ -436,6 +441,7 @@ export async function startComposedApplication(
         recordOrdered: runtime.recordOrdered,
         appUnchecked: runtime.appUnchecked,
         raisedFrom: runtime.raisedFrom,
+        madeByPress: runtime.madeByPress,
         unbilledLines: runtime.unbilledLines,
         journalReversals: runtime.journalReversals,
         linkedFigures: runtime.linkedFigures,
@@ -476,6 +482,7 @@ export async function startComposedApplication(
         }),
         stockNumbers: runtime.stockNumbers,
         creditsWaiting: runtime.creditsWaiting,
+        billedBeyond: runtime.billedBeyond,
         taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
@@ -658,6 +665,7 @@ export async function openComposedApplicationRuntime(
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
+    | 'migrationsDirectory'
     | 'outlookApp'
     | 'stagedScanner'
     | 'workflowScheduler'
@@ -722,8 +730,9 @@ export async function openComposedApplicationRuntime(
     ...(options.workflowScheduler
       ? { localDemoWorkflowApprovals: true as const }
       : {}),
-    migrationsDirectory: new URL('../../../db/migrations/', import.meta.url)
-      .pathname,
+    migrationsDirectory:
+      options.migrationsDirectory ??
+      new URL('../../../db/migrations/', import.meta.url).pathname,
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
     ...(options.rollbackReleaseRoot !== undefined
@@ -772,6 +781,7 @@ export async function openCustomizeService(
     | 'databaseUrl'
     | 'tenantSlug'
     | 'draftingProvider'
+    | 'migrationsDirectory'
     | 'starters'
   > & {
     /** CHAT-BLOCK-1: which sources this server's pages show by their form. */
@@ -851,8 +861,9 @@ export async function openCustomizeService(
           'utf8',
         ),
       ) as readonly StarterDefinition[]),
-    migrationsDirectory: new URL('../../../db/migrations/', import.meta.url)
-      .pathname,
+    migrationsDirectory:
+      options.migrationsDirectory ??
+      new URL('../../../db/migrations/', import.meta.url).pathname,
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
     tenantSlug: options.tenantSlug ?? 'local-composed-application',

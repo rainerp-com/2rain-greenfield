@@ -44,6 +44,7 @@ import {
   TickRefusal,
   TickRowsLeft,
   TickStopped,
+  type TickedHalf,
   type TickedRow,
   type TickResult,
   type TickRun,
@@ -69,7 +70,7 @@ import {
 
 const CASH_ACCOUNT_OPEN = `ledger.ambiguousRole: ${LEDGER_CASH_ROLE}`;
 
-interface Shape {
+export interface Shape {
   /** The new document. */
   readonly pays: OpenItemTypeBinding;
   /** What it is used on: the types of the ticked rows, each with the operation
@@ -316,7 +317,7 @@ const isDay = (value: unknown): value is string =>
   !Number.isNaN(Date.parse(value)) &&
   new Date(value).toISOString().slice(0, 10) === value;
 
-export function settleRows(
+export function settling(
   pool: Pool,
   policy: CurrentPolicyGateway,
   queries: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>,
@@ -328,7 +329,7 @@ export function settleRows(
     SemanticOperationMediationAuthority,
     'issueInvocation' | 'issueConfirmationGrant'
   >,
-): StepEngine {
+) {
   type OperationView = Parameters<typeof operations.invoke>[0];
   /** Whole documents only: who sees only their own, or not one of these
    * fields, settles none rather than a part of what is owed. */
@@ -371,14 +372,11 @@ export function settleRows(
     readonly currency: string;
   }) => `settled ${one.partyId} ${one.currency}`;
 
-  const run = async ({
-    view,
-    company,
-    action,
-    key,
-    rows: wanted,
-    answers,
-  }: TickRun): Promise<readonly TickResult[]> => {
+  const run = async (
+    { view, company, action, key, rows: wanted, answers }: TickRun,
+    /** Of one document alone the keys need no name of its party. */
+    called: typeof partOf = partOf,
+  ): Promise<readonly TickResult[]> => {
     const target = await storageOf(pool, view);
     const shape = shapeOf(view, target, ofRows(action, wanted));
     if (!shape || !company || !(await mayReadAll(view, company, shape)))
@@ -444,9 +442,9 @@ export function settleRows(
     };
     const { scale } = shape.pays;
     const documentsMade = groups.map((own) => ({
-      part: partOf(own[0]!),
+      part: called(own[0]!),
       own,
-      recordId: openedRecordKey(key, `${partOf(own[0]!)} record`),
+      recordId: openedRecordKey(key, `${called(own[0]!)} record`),
       partyId: own[0]!.partyId,
       currency: own[0]!.currency,
       amount: decimal(
@@ -601,6 +599,7 @@ export function settleRows(
         columns: review.columns,
         rows: review.rows,
         said,
+        ...(review.warnings?.length && { warned: review.warnings }),
         // The yes covers them: read again at the press, and compared.
         ...(said.length && {
           read: createHash('sha256').update(JSON.stringify(said)).digest('hex'),
@@ -618,7 +617,7 @@ export function settleRows(
     return results;
   };
 
-  return tickedOnly('settle', {
+  const half: TickedHalf = {
     async operationIds(view, { on }, entityId) {
       const shape = shapeOf(view, await storageOf(pool, view), {
         on: on.filter((one) => one.entityId === entityId),
@@ -679,6 +678,17 @@ export function settleRows(
             }))
         : null;
     },
+    run: (all) => run(all),
+  };
+  return {
+    half,
     run,
-  });
+    shapeOf: async (
+      view: RequestRuntimeView,
+      action: Pick<CompiledTickAction, 'on'>,
+    ) => shapeOf(view, await storageOf(pool, view), action),
+    mayReadAll,
+  };
 }
+export const settleRows = (...of: Parameters<typeof settling>): StepEngine =>
+  tickedOnly('settle', settling(...of).half);

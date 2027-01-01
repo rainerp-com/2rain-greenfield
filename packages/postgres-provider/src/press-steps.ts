@@ -49,7 +49,7 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { fieldLabel } from './supplied-line-words.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import { followedMode } from './inventory-write-invariants.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { uuidV5 } from './linked-step-runner.js';
@@ -750,7 +750,7 @@ async function followedBy(
   { client, storage, scope, under }: PressStepRead,
   item: string,
 ): Promise<'serial' | 'lot' | null> {
-  const tracking = itemTrackingMode(storage);
+  const tracking = followedMode(storage);
   const items = storage.entities.find(({ entityId }) =>
     entityId.endsWith(':entity.item'),
   );

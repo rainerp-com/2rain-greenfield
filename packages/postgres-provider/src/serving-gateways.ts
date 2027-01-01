@@ -186,13 +186,15 @@ import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
 import { ownEquipmentEngines } from './own-equipment-step.js';
+import { stockCorrectEngines } from './stock-correct-step.js';
 import { ownCompanyBillEngines } from './own-company-bill-step.js';
 import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
 import { mergeDuplicateEngine } from './record-merge-action.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { prepareDueEngine } from './prepare-due-action.js';
 import { emailEngine } from './send-paper.js';
-import { settleRows } from './settle-rows.js';
+import { payWholeEngine } from './pay-whole-step.js';
+import { settleRows, settling } from './settle-rows.js';
 import {
   createStepButtonGateway,
   formReceipts,
@@ -1653,6 +1655,7 @@ export function composeServingGateways(
     }),
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownEquipmentEngines(stockActs),
+    ...stockCorrectEngines({ ...stockActs, operationGateway, receipts }),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
     ...noBillYetEngines({
       ...acting,
@@ -1719,6 +1722,17 @@ export function composeServingGateways(
       operationGateway,
       operationMediation,
     ),
+    payWholeEngine({
+      ...acting,
+      pool: runtimePool,
+      settles: settling(
+        runtimePool,
+        policy,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+    }),
     // IMPORT-BOOKS-1: what may follow on a record a row made.
     carryInEngine({
       ...acting,
@@ -1843,6 +1857,7 @@ export function composeServingGateways(
       operationGateway,
       operationMediation,
       policy: new PostgresCurrentPolicyGateway(runtimePool, []),
+      prepared: preparedActs,
       signable: async (releaseId: string) =>
         (await servingFor(releaseId)).standingActs(),
     } satisfies StandingYesHost,

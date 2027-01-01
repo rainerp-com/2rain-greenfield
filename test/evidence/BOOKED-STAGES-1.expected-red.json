@@ -236,8 +236,8 @@
       "name": "bs1-lock-page-only",
       "claim": "The record page offers no Edit in a stage where records cannot be edited (silent harm: a person types a change that is then lost).",
       "file": "apps/web/src/component-registry.ts",
-      "original": "    documentEditable &&\n    operationAvailableForRecord(update, record)\n      ? offer(",
-      "replacement": "    documentEditable\n      ? offer(",
+      "original": "    documentEditable &&\n    operationAvailableForRecord(update, record)\n    ? `<a",
+      "replacement": "    documentEditable\n    ? `<a",
       "test": {
         "files": ["test/postgres/booked-stages-lock.test.ts"]
       },

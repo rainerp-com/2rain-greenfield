@@ -81,6 +81,7 @@ import {
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
 import { TAX_RETURNS_SOURCE, taxedDesign } from './tax-sources.js';
+import { payWholeOffers } from './settling-document.js';
 import { writeOffOffers } from './write-off.js';
 import { CLOCK_SOURCE } from './clock-source.js';
 import { PROGRAM_SOURCES } from './program-source-ids.js';
@@ -197,6 +198,7 @@ export type StepEngineKind =
   | 'bookByRules'
   | 'undoMake'
   | 'writeOff'
+  | 'payWhole'
   | 'fileTaxReturn'
   | 'undoTaxReturn'
   | 'sayYes'
@@ -266,6 +268,8 @@ export type StepEngineKind =
   | 'costsBack'
   | 'becomeEquipment'
   | 'backToStock'
+  | 'addStock'
+  | 'takeOffStock'
   | 'draftNoBillYet'
   | 'answerNoBillYet'
   | 'sayNoBillYet'
@@ -975,7 +979,9 @@ const linksThatChange = ({
     of.set(entityId, [...(of.get(entityId) ?? []), operationId]);
   return [...of].map(([entityId, operationIds]) => ({
     entityId,
-    operationIds,
+    // In one order, however the design holds them: a signed-in person's change
+    // is worked out once more from its stored form, and has to come out the same.
+    operationIds: [...operationIds].sort(),
     needs: 'any',
   }));
 };
@@ -1041,7 +1047,9 @@ const tripsThatBook = ({
   // Which of them it takes, its bookings say; the engine asks that one.
   return [...of].map(([entityId, operationIds]) => ({
     entityId,
-    operationIds,
+    // In one order, however the design holds them: a signed-in person's change
+    // is worked out once more from its stored form, and has to come out the same.
+    operationIds: [...operationIds].sort(),
     needs: 'any',
   }));
 };
@@ -1803,6 +1811,124 @@ const unitsInStock = (index: DesignIndex): readonly StepOffer[] => {
     operationIds: [operationId, ...moves.operationIds],
   }));
 };
+/**
+ * STOCK-ADD-1: goods are put in or taken off by hand. Every ask is a must, and
+ * is drawn only while it has more than one possible answer: its engine closes
+ * the others and fills them in (`stock-correct-step.ts`). The button says which
+ * way, so no sign, and no "from" or "to", is asked.
+ */
+const correctsStock = (
+  kind: 'addStock' | 'takeOffStock',
+  label: string,
+  does: string,
+  undo: StepKind,
+): StepCatalogEntry =>
+  engine(kind, ['record', 'figures'], {
+    notAStep: 'a person says how many',
+    onlyByYes: 'posts',
+    also: ['movesStock'],
+    button: {
+      version: 1,
+      on: 'record',
+      label,
+      does: `${does} It asks for the number, and for nothing that has one possible answer: the one place, the unit of the product and today are filled in. The rights, the closed days and the rules of the company are those of an ordinary stock document, which it makes and posts.`,
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'item',
+          label: 'Product',
+          type: 'record',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'number',
+          label: 'Lot or serial number',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 80,
+          after: 'item',
+        },
+        {
+          id: 'quantity',
+          label: 'How many',
+          type: 'quantity',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'place',
+          label: 'Place',
+          type: 'record',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'reason',
+          label: 'Reason',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          written: true,
+        },
+        {
+          id: 'happened',
+          label: 'What happened',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 500,
+        },
+        {
+          id: 'cost',
+          label: 'What one costs',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 40,
+        },
+      ],
+      anywhere: true,
+      offered: {
+        byDesign: (index) => {
+          const { operationIds } = makesMoves(index) ?? {};
+          return operationIds
+            ? index
+                .part('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds,
+                }))
+            : [];
+        },
+      },
+      company: { ask: 'company' },
+      reads: [
+        'which product, where, and how many are there now and then',
+        'what it books, where the company keeps its stock in the books',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You do not have the right to correct the stock of this company.',
+        changed:
+          'Something changed since you looked. Look again, then confirm. Nothing was changed.',
+        refused: 'This cannot be done as it stands. Nothing was changed.',
+      },
+      again: 'A second press of the same form changes nothing.',
+      undo: { entry: undo },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  });
 const EQUIPMENT_REFUSALS = {
   ...BUTTON_REFUSALS,
   notAllowed:
@@ -4889,6 +5015,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         type: 'choice',
         required: true,
         starts: 'now',
+        startsAnew: true,
       },
       {
         id: 'howMany',
@@ -4908,6 +5035,14 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       {
         id: 'currency',
         label: 'In which currency',
+        type: 'choice',
+        required: false,
+        starts: 'empty',
+        after: 'what',
+      },
+      {
+        id: 'unit',
+        label: 'Counted in which unit',
         type: 'choice',
         required: false,
         starts: 'empty',
@@ -4955,6 +5090,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         id: 'lastDay',
         label: 'Its last day',
         type: 'day',
+        required: false,
+        starts: 'empty',
+      },
+      {
+        id: 'daysBack',
+        label: 'Up to how many days back it may be dated',
+        type: 'quantity',
         required: false,
         starts: 'empty',
       },
@@ -6473,6 +6615,60 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     workflowMayPrepare: true,
     nature: nature('review', { money: true }),
   },
+  // STANDING-YES-1: `settle` for one document, on its own page.
+  payWhole: engine('payWhole', ['record', 'figures'], {
+    notAStep: 'it pays: a person reads what is left and says yes to it',
+    onlyByYes: 'pays',
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true }),
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Book its payment',
+      does: 'It makes one payment for all that is left to pay of this document, issues it into the books and uses it on the document. No bank is told, and nothing is sent: make the payment at your bank yourself.',
+      asks: [
+        {
+          id: 'day',
+          said: 'states',
+          label: 'On which day',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'account',
+          said: 'states',
+          label: 'Cash account it leaves',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: payWholeOffers },
+      reads: [
+        'the document and what is left to pay of it',
+        'the cash accounts of the company',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You cannot book this payment. You need the rights to make, issue and use a payment here. Nothing was booked.',
+        refused: 'The books refused it. Nothing was booked.',
+        needsApproval:
+          'Your company asks for an approval before a payment like this is issued, so one press cannot do it. Nothing was booked. Make the payment on its own page, ask for its approval there, issue it once it is approved, and use it on this document.',
+        notOpen: 'Nothing is left to pay of this document.',
+        account:
+          'This company has more than one cash account. Choose the one that this payment leaves.',
+        day: 'Name a day up to today.',
+        changed:
+          'The document changed since you read this. Read it again. Nothing was booked.',
+      },
+      again: 'A second press finds nothing left to pay and does nothing.',
+      undo: 'Take the payment off the document and void it: then the document is open again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
   // AI-BASE-1: what the AI of a company asks first, or never does.
   addAiLimit: engine('addAiLimit', ['record', 'value'], {
     notAStep: BY_AN_OWNER,
@@ -7449,6 +7645,18 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  addStock: correctsStock(
+    'addStock',
+    'Add',
+    'It puts goods into stock.',
+    'takeOffStock',
+  ),
+  takeOffStock: correctsStock(
+    'takeOffStock',
+    'Take off',
+    'It takes goods off the stock.',
+    'addStock',
+  ),
   // WEAR-1: another way of wear, for one asset or for what is new on an account.
   chooseWear: engine('chooseWear', ['record', 'figures'], {
     notAStep: 'a person reads what each month becomes',

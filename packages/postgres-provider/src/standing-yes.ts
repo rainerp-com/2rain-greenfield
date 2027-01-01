@@ -24,7 +24,9 @@ import {
 } from '@north-star/runtime/request-runtime-view';
 import type { Pool } from 'pg';
 
+import { canonicalize } from '../../canonical-model/src/index.js';
 import { endsOrderedFor } from '../../canonical-model/src/line-stock.js';
+import { isEngineAct } from '../../canonical-model/src/prepared-acts.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { standingActLine } from '../../canonical-model/src/standing-act-line.js';
 import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
@@ -34,11 +36,14 @@ import { readByAPerson } from '../../runtime/src/review-warnings.js';
 import type { ScheduleScope } from '../../runtime/src/schedule-work.js';
 import {
   parsePinnedOperationCatalog,
+  requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   takesUpCharged,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import type { PreparedActGateway } from './prepared-act-gateway.js';
+import type { StepAnswers } from './step-engines.js';
 import { dailyRefusalWords } from './daily-items.js';
 import {
   askWholeAct,
@@ -66,13 +71,15 @@ export interface StandingYesHost {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewMoveWarnings'
+    'invoke' | 'prepareIssueConfirmation' | 'previewMoveWarnings'
   >;
   readonly operationMediation: Pick<
     SemanticOperationMediationAuthority,
-    'issueInvocation'
+    'issueConfirmationGrant' | 'issueInvocation'
   >;
   readonly policy: CurrentPolicyGateway;
+  /** What an engine does behind its button, read and pressed as it is there. */
+  readonly prepared: Pick<PreparedActGateway, 'read'>;
   /** What an owner may sign for in this release. */
   readonly signable: (releaseId: string) => Promise<SignableActs>;
   /** A fault that says nothing of the act; it is leased again. */
@@ -115,10 +122,15 @@ interface AskedRow {
   readonly proposal_id: string;
   readonly company_id: string;
   readonly act: string;
+  /** The operation that it runs, where the database says one: itself, or that of an
+   * engine's act. */
+  readonly runs?: string | null;
   readonly record_type: string;
   readonly record_id: string;
   readonly digest: string;
-  readonly plan: { readonly input: Values } | null;
+  readonly plan: {
+    readonly input: Values & { readonly answers?: StepAnswers };
+  } | null;
   readonly app_input: { readonly values?: Values } | null;
   readonly fixed: Values;
 }
@@ -176,7 +188,9 @@ async function doneAlone(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const definition = catalog.find(({ operationId }) => operationId === row.act);
+  const definition = catalog.find(
+    ({ operationId }) => operationId === (row.runs ?? row.act),
+  );
   if (!definition) throw new Waits('The act is not there any more.');
   await commitConfirmedSteps(host.pool, context, randomUUID(), async () => {
     const taken = await withRecordWrite(
@@ -196,50 +210,10 @@ async function doneAlone(
     );
     if (taken.answer !== 'taken')
       throw new Waits(taken.why ?? 'It cannot be answered any more.');
-    if (aPersonReadsFirst(own, catalog, definition)) {
-      const words = readByAPerson({
-        warnings: await host.operationGateway.previewMoveWarnings(
-          own,
-          row.act,
-          row.record_id,
-          row.company_id,
-          [],
-          undefined,
-          true,
-        ),
-      });
-      if (words)
-        throw new Waits('There is a warning that somebody has to read first.');
-    }
-    const result = await host.operationGateway.invoke(
-      own,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: row.act,
-        input: inputOfProposal(
-          definition,
-          {
-            plan: row.plan ?? {
-              input: {
-                recordId: row.record_id,
-                ...(row.app_input?.values &&
-                  Object.keys(row.app_input.values).length && {
-                    patch: row.app_input.values,
-                  }),
-              },
-            },
-          },
-          taken.revision ?? 0,
-          row.fixed,
-        ),
-        idempotencyKey: row.proposal_id,
-        // Nobody confirmed it: there is no token, and none is made.
-        confirmationGrant: null,
-      },
-      host.operationMediation.issueInvocation(own, 'SYSTEM', row.company_id),
-    );
-    if (result.outcome !== 'succeeded')
-      throw new Waits('The act was refused. Nothing was done.');
+    if (isEngineAct(row.act))
+      await pressedAlone(host, view, row, taken.revision);
+    else
+      await invokedAlone(host, own, catalog, definition, row, taken.revision);
     // Last, after the rules over all of the act and every other check of the commit,
     // which lock records of their own: what it came to is read there, and the day
     // takes it or all goes back.
@@ -264,10 +238,139 @@ async function doneAlone(
   });
 }
 
+const READ_FIRST = 'There is a warning that somebody has to read first.';
+/** What was taken is what is done: not what somebody saved in between. */
+const SAVED_MEANWHILE =
+  'Somebody changed its record at the moment the program did it.';
+/** Its own words may quote the record, so whoever is asked now reads them there. */
+const ACT_REFUSED =
+  'The act itself refused when the program tried it. Say yes here to read why.';
+/** An act of an engine: read once, as it stands now, and pressed as its button
+ * presses it. What it would ask a person nobody answers here. */
+async function pressedAlone(
+  host: StandingYesHost,
+  view: RequestRuntimeView,
+  row: AskedRow,
+  revision: number | null,
+): Promise<void> {
+  const seen = await host.prepared.read(
+    view,
+    row.act,
+    {
+      entityId: row.record_type,
+      recordId: row.record_id,
+      company: row.company_id,
+      rowId: null,
+    },
+    row.plan?.input.answers ?? {},
+    {},
+    { filled: true, search: {}, requestKey: row.proposal_id },
+  );
+  if (seen.kind === 'ask')
+    throw new Waits('It asks something that only a person answers.');
+  if (seen.kind !== 'review') throw new Waits(ACT_REFUSED);
+  if (seen.revision !== revision) throw new Waits(SAVED_MEANWHILE);
+  if (readByAPerson(seen) || seen.dropped.length) throw new Waits(READ_FIRST);
+  const agreed = canonicalize({ agreed: seen.agreed } as never);
+  const done = await seen.run({
+    requestKey: row.proposal_id,
+    proof: seen.proof?.() ?? null,
+    carry: null,
+    stillAgreed: (again) => canonicalize({ agreed: again } as never) === agreed,
+  });
+  if (done.kind === 'refused') throw new Waits(ACT_REFUSED);
+}
+/** An act of the design, through the ordinary gateway. */
+async function invokedAlone(
+  host: StandingYesHost,
+  own: OwnView,
+  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+  definition: (typeof catalog)[number],
+  row: AskedRow,
+  revision: number | null,
+): Promise<void> {
+  if (aPersonReadsFirst(own, catalog, definition)) {
+    const words = readByAPerson({
+      warnings: await host.operationGateway.previewMoveWarnings(
+        own,
+        row.act,
+        row.record_id,
+        row.company_id,
+        [],
+        undefined,
+        true,
+      ),
+    });
+    if (words) throw new Waits(READ_FIRST);
+  }
+  // What books or moves goods is done as its own review says it now.
+  const reviewed = requiresIssueReview(own, row.act)
+    ? await host.operationGateway.prepareIssueConfirmation(
+        own,
+        row.act,
+        row.record_id,
+        row.company_id,
+        undefined,
+        undefined,
+        'within',
+      )
+    : null;
+  // What a review asks somebody to look at a second time nobody looks at here.
+  if (reviewed && (readByAPerson(reviewed.review) || reviewed.review.lookAgain))
+    throw new Waits(READ_FIRST);
+  if (
+    reviewed &&
+    (reviewed.review.input as { readonly expectedRevision?: unknown })
+      .expectedRevision !== revision
+  )
+    throw new Waits(SAVED_MEANWHILE);
+  const input =
+    reviewed?.review.input ??
+    inputOfProposal(
+      definition,
+      {
+        plan: row.plan ?? {
+          input: {
+            recordId: row.record_id,
+            ...(row.app_input?.values &&
+              Object.keys(row.app_input.values).length && {
+                patch: row.app_input.values,
+              }),
+          },
+        },
+      },
+      revision ?? 0,
+      row.fixed,
+    );
+  const result = await host.operationGateway.invoke(
+    own,
+    {
+      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+      operationId: row.act,
+      input,
+      idempotencyKey: row.proposal_id,
+      // Nobody confirmed it: where a person would, it is the proof of this one use.
+      confirmationGrant:
+        definition.confirmation === 'humanRequired'
+          ? (reviewed?.grant ??
+            host.operationMediation.issueConfirmationGrant(own, row.act, input))
+          : null,
+    },
+    host.operationMediation.issueInvocation(own, 'SYSTEM', row.company_id),
+  );
+  if (result.outcome !== 'succeeded')
+    throw new Waits('The act was refused. Nothing was done.');
+}
+
 /** What the database says of a figure or a record, for whoever is asked now. */
 const SAID: Readonly<Record<string, string>> = {
   'standingYes.noFigure': 'It has no amount that can be counted.',
   'standingYes.belowZero': 'Its amount is below nothing.',
+  'standingYes.otherUnit': 'It moves goods that are counted in another unit.',
+  'standingYes.otherDay':
+    'It is dated on another day than the standing yes allows.',
+  'standingYes.otherCompany':
+    'This approval covers one company. Check that each record belongs to that company.',
   'standingYes.otherCurrency': 'Its amount is in another currency.',
   'standingYes.otherFigure': 'Its amount changed while it was done.',
   'standingYes.notCounted': 'It was not counted, so nothing of it was kept.',
@@ -296,6 +399,7 @@ export async function answerAlone(
         holder_principal_id: string;
         company_id: string;
         work: string;
+        operations: readonly string[];
       }>(
         workerPool,
         ask.scope,
@@ -313,6 +417,7 @@ export async function answerAlone(
           work: row.work,
           leaseToken: ask.leaseToken,
           executor: row.executor,
+          operations: row.operations,
         },
       };
     }),
@@ -348,15 +453,19 @@ export async function answerAlone(
       host.reportFault?.(error);
       return { kind: 'again' };
     }
-    const known = error instanceof Error ? SAID[error.message] : undefined;
+    const { detail, message } = error as Error & { readonly detail?: string };
+    const known =
+      message === 'standingYes.otherUnit' && detail
+        ? `It moves goods that are counted ${detail}.`
+        : error instanceof Error
+          ? SAID[message]
+          : undefined;
     // The act's own words may quote the record. Whoever says yes reads them there,
     // as far as they may; an owner's list of today is no place for them.
     if (!known) host.reportFault?.(new Error(dailyRefusalWords(error)));
     return {
       kind: 'waits',
-      why:
-        known ??
-        'The act itself refused when the program tried it. Say yes here to read why.',
+      why: known ?? ACT_REFUSED,
       plainly: null,
       dayFull: false,
     };
