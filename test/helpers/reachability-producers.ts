@@ -48,15 +48,12 @@ export const reachabilityProducers = [
   nodeProducer('unit-1', 'unit', 'test:unit:core:1', [
     'test/unit/part-pairs-6.test.ts',
     'test/unit/language-conformance-ledger.test.ts',
-    'test/unit/engine-buttons-stored.test.ts',
     'test/unit/part-pairs.test.ts',
     'test/unit/stored-release-reads.test.ts',
     'test/unit/universal-calculations-2.test.ts',
-    'test/unit/lists-meet-holds.test.ts',
     'test/unit/early-out-cap.test.ts',
     'test/unit/pairs-fix.test.ts',
     'test/unit/g16-linked-reads-s2.test.ts',
-    'test/unit/reworded-kinds-3.test.ts',
     'test/unit/declare-result-mark-customize.test.ts',
     'test/unit/builtin-links-2.test.ts',
     'test/unit/booking-slot-ui.test.ts',
@@ -267,7 +264,6 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
-    'test/unit/publish-set.test.ts',
     'test/unit/billing-dates-orders.test.ts',
     'test/unit/customization-board.test.ts',
     'test/unit/ai-builder-parity.test.ts',
@@ -432,7 +428,6 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
-    'test/unit/starter-complete.test.ts',
     'test/unit/priced-supply.test.ts',
     'test/unit/bills-paid-customize.test.ts',
     'test/unit/bill-at-cap-late.test.ts',
@@ -507,7 +502,6 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
-    'test/unit/starter-complete-own.test.ts',
     'test/unit/linked-document-options.test.ts',
     'test/unit/early-out-moved.test.ts',
     'test/unit/linked-paper.test.ts',
@@ -823,7 +817,6 @@ export const reachabilityProducers = [
     'test/unit/asked-when.test.ts',
     'test/unit/route-turns.test.ts',
     'test/unit/day-spans.test.ts',
-    'test/unit/row-paper-share.test.ts',
     'test/unit/first-guess.test.ts',
     'test/unit/work-plan-waits.test.ts',
     'test/unit/upgrade-answer-holds.test.ts',
@@ -840,7 +833,6 @@ export const reachabilityProducers = [
     'test/unit/booking-edges-order.test.ts',
     'test/unit/invoice-words.test.ts',
     'test/unit/reworded-kinds-1.test.ts',
-    'test/unit/reworded-kinds-4.test.ts',
     'test/unit/declare-own-company-bills-customize.test.ts',
     'test/unit/customization-work-plan.test.ts',
     'test/unit/line-rows.test.ts',
@@ -907,6 +899,19 @@ export const reachabilityProducers = [
     'test/unit/staff-draft-steps.test.ts',
     'test/unit/mail-parts.test.ts',
     'test/unit/work-plan-made-up-shops.test.ts',
+  ]),
+  nodeProducer('unit-12', 'unit', 'test:unit:core:12', [
+    'test/unit/engine-buttons-stored.test.ts',
+    'test/unit/lists-meet-holds.test.ts',
+    'test/unit/reworded-kinds-3.test.ts',
+    'test/unit/reworded-kinds-4.test.ts',
+    'test/unit/publish-set.test.ts',
+    'test/unit/starter-complete-own.test.ts',
+    'test/unit/starter-complete.test.ts',
+  ]),
+  // The guest has the same four-second deadline as a live render.
+  nodeProducer('unit-13', 'unit', 'test:unit:core:13', [
+    'test/unit/row-paper-share.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

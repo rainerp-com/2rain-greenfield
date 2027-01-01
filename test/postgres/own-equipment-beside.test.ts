@@ -1,4 +1,4 @@
-// postgres-suite: postgres-741 (estimate 190 s)
+// postgres-suite: postgres-784 (estimate 190 s)
 /**
  * MADE-COST-1, part 4, what happens beside own equipment: its place changes,
  * its item is merged, two people press at once, a step is called alone. Each
