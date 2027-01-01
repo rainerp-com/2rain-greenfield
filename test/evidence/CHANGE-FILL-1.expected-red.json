@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "CHANGE-FILL-1",
+  "entries": [
+    {
+      "name": "older-fill-right",
+      "claim": "The right to edit is checked before counting or judging the submitted value.",
+      "file": "packages/postgres-provider/src/older-fill.ts",
+      "original": "(await operations.previewEligibility(view, [operationId], company)) !==\n      'eligible' ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a count was shown without the update right"
+        }
+      ]
+    },
+    {
+      "name": "older-fill-locked",
+      "claim": "A record the operation cannot edit is counted separately.",
+      "file": "packages/postgres-provider/src/older-fill.ts",
+      "original": "if (check.outcome === 'refused') {",
+      "replacement": "if (false) {",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a missing value in a locked or archived record was offered"
+        }
+      ]
+    },
+    {
+      "name": "older-fill-changed",
+      "claim": "A changed revision with an unchanged count invalidates the proposed selection.",
+      "file": "packages/postgres-provider/src/older-fill.ts",
+      "original": "review.update(JSON.stringify([record.recordId, record.revision]));",
+      "replacement": "review.update(JSON.stringify([record.recordId]));",
+      "test": {
+        "files": ["test/postgres/older-fill.test.ts"],
+        "namePattern": "one answer counts only old records the person may edit in this company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-fill.test.ts",
+          "name": "one answer counts only old records the person may edit in this company",
+          "expected": "a newer revision reused this review"
+        }
+      ]
+    }
+  ]
+}
