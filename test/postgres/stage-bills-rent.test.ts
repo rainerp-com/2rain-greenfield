@@ -160,12 +160,15 @@ test('the linked job is done after the order was closed: then it is billed', asy
 
 test('several units: billed when none is planned or out any more', async () => {
   const w = await world();
-  const now = async (...hires: string[]) =>
+  const state = async (kind: string, company: string | null, hires: string[]) =>
     (
-      await w.scoped('SELECT platform.bookings_of_records($1::uuid[]) AS now', [
+      await w.scoped('SELECT platform.bookings_of_records($1,$2,$3) AS now', [
         hires,
+        hires.map(() => kind),
+        hires.map(() => company),
       ])
     ).rows[0]!.now as string;
+  const now = (...hires: string[]) => state(entity(HIRE), w.company, hires);
   const out = await hired(w, 'Still out');
   const home = await hired(w, 'Home');
   const planned = await unbooked(w, 'Planned');
@@ -202,6 +205,21 @@ test('several units: billed when none is planned or out any more', async () => {
     await returns(entity(HIRE), null, false),
     [],
     'a shared record borrowed a company return',
+  );
+  assert.equal(
+    await state(entity(HIRE), otherCompany, [out.hire]),
+    'none',
+    'another company held a bill open',
+  );
+  assert.equal(
+    await state(entity(EXTRAS), w.company, [out.hire]),
+    'none',
+    'another type held a bill open',
+  );
+  assert.equal(
+    await state(entity(HIRE), null, [out.hire]),
+    'none',
+    'a shared record borrowed a booking',
   );
   assert.equal(await now(none), 'none');
   assert.equal(await now(home.hire), 'over');

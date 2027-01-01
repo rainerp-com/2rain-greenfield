@@ -496,8 +496,14 @@ async function stillWaits(
       }
     const { rows } = await asRuntime(client, () =>
       client.query<{ now: 'none' | 'open' | 'over' }>(
-        'SELECT platform.bookings_of_records($1::uuid[]) AS now',
-        [owners.map(({ recordId }) => recordId)],
+        'SELECT platform.bookings_of_records($1,$2,$3) AS now',
+        [
+          owners.map(({ recordId }) => recordId),
+          owners.map(({ entityId }) => entityId),
+          owners.map(({ entityId }) =>
+            entityOf(storage, entityId).legalEntity ? company : null,
+          ),
+        ],
       ),
     );
     return rows[0]!.now === 'over'

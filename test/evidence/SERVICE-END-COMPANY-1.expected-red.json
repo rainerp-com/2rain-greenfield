@@ -35,6 +35,40 @@
           "expected": "a return ended a charge on another type"
         }
       ]
+    },
+    {
+      "name": "service-stage-company",
+      "claim": "A booking for another company cannot postpone a bill.",
+      "file": "db/migrations/0513_service_end_company.sql",
+      "original": "ON o.record_id=a.id AND o.entity_id=a.kind AND o.company_id IS NOT DISTINCT FROM a.company",
+      "replacement": "ON o.record_id=a.id AND o.entity_id=a.kind",
+      "test": {
+        "files": ["test/postgres/stage-bills-rent.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-rent.test.ts",
+          "name": "several units: billed when none is planned or out any more",
+          "expected": "another company held a bill open"
+        }
+      ]
+    },
+    {
+      "name": "service-stage-type",
+      "claim": "A booking for another type cannot postpone a bill.",
+      "file": "db/migrations/0513_service_end_company.sql",
+      "original": "ON o.record_id=a.id AND o.entity_id=a.kind AND o.company_id IS NOT DISTINCT FROM a.company",
+      "replacement": "ON o.record_id=a.id AND o.company_id IS NOT DISTINCT FROM a.company",
+      "test": {
+        "files": ["test/postgres/stage-bills-rent.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-rent.test.ts",
+          "name": "several units: billed when none is planned or out any more",
+          "expected": "another type held a bill open"
+        }
+      ]
     }
   ]
 }
