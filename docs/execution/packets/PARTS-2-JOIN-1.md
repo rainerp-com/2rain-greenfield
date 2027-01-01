@@ -9,7 +9,7 @@ You have to decide nothing.
 
 Status: CODE FINAL (independent read owed: rights, stock, companies apart, migrations)
 CI tier: pull request
-Branch `packet/PARTS-2-JOIN-1` on `packet/BATCH-307` 955b5576ec. **RULE ZERO:** no block, page or type is added; no part, type or trade is named; the proof stands on made-up types.
+Branch `packet/PARTS-2-JOIN-1` on `packet/BATCH-307` bec1ce1b09 (everything below ran on 955b5576ec or before; only tests moved since). **RULE ZERO:** no block, page or type is added; no part, type or trade is named; the proof stands on made-up types.
 
 ## The join
 - Merged: ROWS c85fa79445 (0512), READS 2e2eb1f2cf (0513), PRESS 389dfa85d0 (0514), FOLLOWED c896684505 (0515), MOVES 21e4a1536d (0516). The join's own: 0517, 0518, 0519.
@@ -39,7 +39,7 @@ Three tables more, and one gone: see ROWS; `stock_back_numbers`: see FOLLOWED. N
 - **Controls:** six new, `PARTS-2-JOIN-1.expected-red.json`, each red for its own reason and restored. Those of the slices: text checked (10,451 entries), not run again here; the readers ran them or part of them.
 - `test/architecture`, 68 files: red for want of a real Docker, a user who is not root or older commits: two of `ci-checkout`, the matrix and its locks in `repository-hygiene` and `test-lock-observability`; one of `preflight`, red on 307 here too. Two real reds were cured: two tests stood on the frozen design, and three controls were not pinned.
 - Unit and integration, the 269 files that name what is touched: 2,973 green; six red, of which one was real and is cured (a word rule of the query gateway), and five are green with the older commits fetched and a clean tree.
-- eslint, prettier, `regen-shared --check`, the shards: green. `pnpm build` and `pnpm typecheck`: on the last commit, see its note on the board.
+- eslint, prettier, `regen-shared --check`, the shards: green. `pnpm build` and `pnpm typecheck`: on the last commit, before it was pushed.
 
 ## Left
 - The other shoulds of the readers are for whoever builds the change that gives a part a width (slice 6), and RESTATE-1.
