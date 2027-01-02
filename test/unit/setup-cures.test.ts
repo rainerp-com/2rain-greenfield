@@ -20,6 +20,7 @@ import {
   type ToldCures,
 } from '../../packages/customization/src/config-cure-told.js';
 import type { Change } from '../../packages/customization/src/config-cure.js';
+import { authoredOfStored } from '../../packages/customization/src/stored-design.js';
 import {
   setUpCures,
   type CureAsked,
@@ -173,14 +174,11 @@ test('a fix that brings something new once it is drafted is not told', async () 
 });
 
 test('a draft that makes another type uncheckable is not offered', async () => {
-  const common = [
-    ...CALM,
-    type('Lens', [
-      { label: 'Hours', type: 'number', required: true },
-      { label: 'Length', type: 'number' },
-    ]),
-  ];
-  const before = bytes(designOf([...common, TRIM_LIGHTS]));
+  const lens = type('Lens', [
+    { label: 'Hours', type: 'number', required: true },
+    { label: 'Length', type: 'number' },
+  ]);
+  const before = bytes(designOf([...CALM, lens, TRIM_LIGHTS]));
   const calculation = code(
     wickPrice(
       { logicBlockId: 'lens-length', label: 'Lens length' },
@@ -193,17 +191,19 @@ test('a draft that makes another type uncheckable is not offered', async () => {
       },
     ),
   );
-  // The simulated server draft has put the original fault right, but added a
-  // calculation of its own to an unrelated record. The check cannot know it.
-  const after = bytes(designOf([...common, calculation]));
-  const compared = toldChange(read(before), read(after));
+  // The simulated server draft has put the original fault right, but made a
+  // calculation of its own on another type. The authored check cannot know it.
+  const after = bytes(designOf([...CALM, lens, calculation]));
+  const authoredCheck = (design: Uint8Array) =>
+    checkedSetUp(authoredOfStored(design));
+  const compared = toldChange(authoredCheck(before), authoredCheck(after));
   assert.deepEqual(compared.brings, [], 'no new proven fault');
   assert.ok(
     compared.cannotFollow.some(({ typeId }) => typeId === entity('lens')),
     'the server draft really makes a previously checked type unknown',
   );
   assert.ok(
-    !read(after).findings.some(
+    !authoredCheck(after).findings.some(
       (one) => isFault(one) && faultKey(one) === fault,
     ),
     'the original fault was put right',
@@ -225,7 +225,9 @@ test('a draft that makes another type uncheckable is not offered', async () => {
   assert.ok(said.state === 'found');
   assert.deepEqual(said.cures, [], 'a newly uncheckable cure was offered');
   // A type which the check did not follow already is not a new problem.
-  const knownBefore = bytes(designOf([...common, calculation, TRIM_LIGHTS]));
+  const knownBefore = bytes(
+    designOf([...CALM, lens, calculation, TRIM_LIGHTS]),
+  );
   const same = await offeredFrom(knownBefore);
   assert.ok(same.state === 'found');
   assert.deepEqual(namesOf(same), ['one.']);

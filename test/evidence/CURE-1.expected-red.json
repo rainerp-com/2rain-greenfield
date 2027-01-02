@@ -303,6 +303,23 @@
       ]
     },
     {
+      "name": "cure-draft-is-still-checkable",
+      "claim": "What becomes unknown in an actual server draft is not offered as a cure; a type not followed before is not a new fault.",
+      "file": "packages/customization/src/config-cure-told.ts",
+      "original": "if (compared.cannotFollow.length) return null;",
+      "replacement": "if (false) return null;",
+      "test": {
+        "files": ["test/unit/setup-cures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-cures.test.ts",
+          "name": "a draft that makes another type uncheckable is not offered",
+          "expected": "a newly uncheckable cure was offered"
+        }
+      ]
+    },
+    {
       "name": "cure-says-every-way-round",
       "claim": "C3: where no old way led on, a new one is held against all that lead there.",
       "file": "packages/customization/src/config-cure-changes.ts",

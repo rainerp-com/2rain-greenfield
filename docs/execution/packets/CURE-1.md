@@ -27,6 +27,7 @@ CI tier: pull request
 | | Kept by |
 |---|---|
 | Removes the fault and brings no new one | check on the copy, compiler, check on the drafted design |
+| Never offers a draft that newly becomes uncheckable | the draft reader compares the authored definitions, independently of the stored-form checker; already unknown types remain unknown, not new faults |
 | Asked by name; nothing goes in alone | there is no way to apply one without a press and an approval |
 | C1: a reason an action asks for | carried along; one that is lost is told, and so is each person who is asked for a yes no more |
 | C2: whatever differs | six harmless parts of the design are listed; all else is told, also parts of next month |
@@ -38,7 +39,8 @@ CI tier: pull request
 - **The repository's own set-ups:** the helper `config-cure-designs.ts` walks them by live and open changes. Its measured table was not left in the branch; it must be reconstructed, not inferred from the 63 cases.
 - **On PostgreSQL** (`config-cure.proof.ts`): four still-offered kinds of fix, a must from now on, an earlier action asks, the same before an open rule, and a rule comes off. The former `cure-way` stage-changing case is out. The four proofs compare the stored rows of the same records, continue their work, and take the fix back; previous local results are not proof of the newest tree.
 - `setup-findings` and `staff-setup-findings` on PostgreSQL press it on the pages, with the switch on and off; repeat on the recovered tree.
-- 17 deliberate breaks are declared. At production commit `6302e07856`, [eleven ran green](https://github.com/rainerp-com/2rain-greenfield/actions/runs/53249435803), with six control declarations incomplete. At `7fdf4492c0` (manifest-only change), [three more ran green](https://github.com/rainerp-com/2rain-greenfield/actions/runs/53250377065); the other three restored 32 tests green but also killed undeclared tests. The revised exact kill sets need a run.
+- 18 deliberate breaks are now declared. Of the earlier 17, at production commit `6302e07856`, [eleven ran green](https://github.com/rainerp-com/2rain-greenfield/actions/runs/53249435803), with six declarations incomplete. At `7fdf4492c0` (manifest-only change), [three more ran green](https://github.com/rainerp-com/2rain-greenfield/actions/runs/53250377065); three restored 32 tests green but also killed undeclared tests. The revised exact kill sets need a run.
+- Local red-first on a real authored Lens design: an otherwise curing server draft added code on a previously checked type; the original fault was gone and no new proven fault existed, but Lens was now unknown. Old code offered it. The draft reader now refuses newly unknown types; `setup-cures.test.ts` passed all 11 tests including that regression and an already-unknown case (31.875 s). The new control is `cure-draft-is-still-checkable`.
 - [Declaration build at `175ee0ab5e` failed TS2742](https://github.com/rainerp-com/2rain-greenfield/actions/runs/53242934837); `344df9cb95` made `inThread` / `curesInThread` named functions. Actual local declaration-emitting `pnpm build` passed on Node 22.22.2 at `240fed2e94` (production code unchanged from `7fdf4492c0`). The inherited record-claim findings are separate from CURE-1; the local historical record scan was stopped after its inherited warnings.
 
 ## Decided
@@ -54,6 +56,7 @@ CI tier: pull request
 - "No fix known" is the answer where only a person can give a right, a type or a mended program, and where two rules contradict each other and both are live.
 
 - The check itself never ends on a ring of links that are all musts (`config-walk.ts`, older than this). A fix that would close such a ring is left out; where a set-up has one already, GATE-1 says that it was not checked. To be mended there.
+- In the stored-form checker, compiler-derived detail can already make otherwise followable types unknown; directly rejecting its new unknown reports also rejected valid cures in this packet's tests. The new draft-reader comparison of authored definitions closes the specific offer hazard without changing GATE-1 or STOP-1. The inherited stored-form checker issue remains open.
 
 ## For whoever lands it
 - `customization-service.ts` and `customize-screen.ts` are open in other batches: lines were added, two were changed in neither's own part.

@@ -7,7 +7,13 @@
  */
 import { createHash } from 'node:crypto';
 
-import { faultKey, isFault } from '../../canonical-model/src/config-told.js';
+import {
+  checkedSetUp,
+  faultKey,
+  isFault,
+  toldChange,
+  type CheckedSetUp,
+} from '../../canonical-model/src/config-told.js';
 import {
   readChanges,
   rightProblem,
@@ -129,16 +135,31 @@ export function curesFor(job: CureJob): CuresFound {
  * is told is what the draft changes. A fix that goes live by itself, before the
  * open change, is held against what is live, and tells what both of them do. */
 export function draftsRead({ live, told, drafted }: DraftedJob): DraftsRead {
-  const read = (stored: Uint8Array) => inUse(authoredOfStored(stored));
-  const [isLive, asked] = [read(live), read(told)];
+  const [liveAuthored, askedAuthored] = [
+    authoredOfStored(live),
+    authoredOfStored(told),
+  ];
+  const [isLive, asked] = [inUse(liveAuthored), inUse(askedAuthored)];
+  let checkedLive: CheckedSetUp | undefined;
+  let checkedAsked: CheckedSetUp | undefined;
   return {
     is: 'read',
     cures: drafted.map(({ cure, design }) => {
       const first = cure.goes === 'first';
       const from = first ? isLive : asked;
-      const made = read(design);
+      const madeAuthored = authoredOfStored(design);
+      const made = inUse(madeAuthored);
       if (storedProblem(isLive, from, made) ?? rightProblem(from, made))
         return null;
+      // What the actual draft makes unknown is no proven cure. Compare the
+      // authored designs here: the stored form includes compiler-derived
+      // details that the setup checker does not always follow. An old unknown
+      // remains an unknown, not a new fault or a reason to hide another fix.
+      const before = first
+        ? (checkedLive ??= checkedSetUp(liveAuthored))
+        : (checkedAsked ??= checkedSetUp(askedAuthored));
+      const compared = toldChange(before, checkedSetUp(madeAuthored));
+      if (compared.cannotFollow.length) return null;
       const now = readChanges(from, made);
       const changes = first
         ? (Object.fromEntries(
