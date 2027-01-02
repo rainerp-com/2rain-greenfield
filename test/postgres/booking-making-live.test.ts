@@ -11,7 +11,7 @@ import test from 'node:test';
 import type pg from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import { choose } from '../helpers/booking-making-designs.js';
 import {
   at,
@@ -59,6 +59,59 @@ test(
         ];
         const first = await desk(w.world, 'watch');
         assert.deepEqual(boxesIn(await first.open(false)).sort(), asked);
+        // The directly granted SQL entry must enforce the same released choice.
+        const rawHold = async (
+          recordId: string,
+          interval: Record<string, unknown>,
+        ) =>
+          w.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            async (view) =>
+              trusted(
+                w.pool,
+                ['SET LOCAL ROLE north_star_runtime', []],
+                [
+                  "SELECT set_config('north_star.principal_id',$1,true),set_config('north_star.request_id',$2,true)",
+                  [view.principalId, view.requestId],
+                ],
+                [
+                  'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6)',
+                  [
+                    view.release.releaseId,
+                    view.pointer.fence,
+                    `${NS}:operation.${SAME}`,
+                    randomUUID(),
+                    {
+                      recordId,
+                      resourceId: lamp,
+                      expectedOwnerRevision: 1,
+                      expectedRevision: 0,
+                      quantity: '1',
+                      interval,
+                    },
+                    {
+                      executionPrincipal: {
+                        kind: 'HUMAN',
+                        principalId: view.principalId,
+                      },
+                      requestId: view.requestId,
+                      channel: 'UI',
+                      policyVersion: view.entryPolicyVersion,
+                    },
+                  ],
+                ],
+              ),
+          );
+        await assert.rejects(
+          rawHold(first.recordId, {
+            kind: 'time',
+            start: at('09:00'),
+            length: { count: 2, unit: 'hours' },
+          }),
+          /booking\.notAskedHere/u,
+          'PICK-1 legacy SQL Hold took an unchosen length',
+        );
+        assert.deepEqual(await bookedOf(w.pool, first.recordId), []);
         const before = await first.press(false, {
           resourceId: lamp,
           quantity: '1',
@@ -151,6 +204,21 @@ test(
             ] as const) {
               await w.publish(choose('watch', { length })(design));
               const d = await desk(w.world, 'watch');
+              for (const interval of [
+                { kind: 'time', start: at('10:00'), end: at('12:00') },
+                {
+                  kind: 'time',
+                  start: at('10:00'),
+                  length: { count: length.count + 1, unit: length.unit },
+                },
+              ]) {
+                await assert.rejects(
+                  rawHold(d.recordId, interval),
+                  /booking\.notAskedHere/u,
+                  'PICK-1 SQL Hold ignored its selected length',
+                );
+                assert.deepEqual(await bookedOf(w.pool, d.recordId), []);
+              }
               // An actual caller cannot name the engine's internal markers.
               // The valid kind-now and chosen length object are distinct.
               for (const interval of [

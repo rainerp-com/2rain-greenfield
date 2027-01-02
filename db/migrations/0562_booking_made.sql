@@ -16,6 +16,23 @@ DO $$ DECLARE one record; said text; BEGIN FOR one IN SELECT * FROM (VALUES
     end_at := CASE WHEN entered#>>'{length,unit}'='hours' THEN start_at+make_interval(hours=>(entered#>>'{length,count}')::integer)
       ELSE (start_at AT TIME ZONE zone_name+make_interval(days=>(entered#>>'{length,count}')::integer)) AT TIME ZONE zone_name END;
   ELSE end_at := north_star_internal.booking_boundary(end_local,zone_name,(entered->>'endOffsetSeconds')::integer); END IF;$a$),
+    -- The shared resolver does not own the company choice: direct runtime calls
+    -- and all set members must still be constrained by the released binding.
+    ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',1,
+      $a$  released_binding := op->'booking'; command := released_binding->>'operation';$a$,
+      $a$  released_binding := op->'booking'; command := released_binding->>'operation';
+  IF coalesce((input->'interval') ? 'length',false) OR released_binding#>'{makes,length}' IS NOT NULL THEN
+    IF released_binding->>'bindingVersion' IS DISTINCT FROM 'booking.commitment/v1'
+      OR command IS DISTINCT FROM 'hold' OR released_binding#>'{makes,length}' IS NULL
+      OR input#>'{interval,length}' IS DISTINCT FROM released_binding#>'{makes,length}'
+      OR (input#>>'{interval,kind}'='date' AND released_binding#>>'{makes,length,unit}'='hours')
+      OR (input#>>'{interval,kind}'='now' AND (input->'interval') ?| ARRAY['start','startOffsetSeconds'])
+      THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;
+  END IF;$a$),
+    ('north_star_internal.booking_apply_kit(uuid,uuid,uuid,bigint,jsonb,uuid,jsonb,jsonb)',1,
+      $a$    IF NOT coalesce((binding->'memberOperations') ? (m->>'operationId'),false) THEN RAISE EXCEPTION 'booking.invalidGroup'; END IF;$a$,
+      $a$    IF (m->'interval') ? 'length' THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;
+    IF NOT coalesce((binding->'memberOperations') ? (m->>'operationId'),false) THEN RAISE EXCEPTION 'booking.invalidGroup'; END IF;$a$),
     ('north_star_internal.booking_move_open(uuid,text,uuid,text,text,boolean,uuid,uuid,jsonb)',1,
       $a$(SELECT CASE WHEN f.entered_interval->>'kind' = 'date'$a$,
       $a$(SELECT CASE WHEN NOT f.entered_interval ?& ARRAY['start','end']

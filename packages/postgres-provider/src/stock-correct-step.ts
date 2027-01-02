@@ -338,6 +338,8 @@ export function stockCorrectEngines(options: {
           legalEntityId: company,
         },
       );
+      const alone = await aReasonAlone(client, company);
+      if (alone === null) return null;
       return {
         unit: read.found?.unit ?? null,
         followed: read.followed,
@@ -347,7 +349,7 @@ export function stockCorrectEngines(options: {
         asks:
           reasonRequirements.adjustment === 'codeAndNarrative'
             ? 'told'
-            : (await aReasonAlone(client, company))
+            : alone
               ? 'reason'
               : 'nothing',
         day: read.day,
@@ -365,13 +367,15 @@ export function stockCorrectEngines(options: {
     }
   };
 
-  const aReasonAlone = async (client: PoolClient, company: string) =>
-    (
+  const aReasonAlone = async (client: PoolClient, company: string) => {
+    const answer = (
       await client.query<{ answer: string | null }>(
         'SELECT platform.stock_reason_answer($1::uuid) AS answer',
         [company],
       )
-    ).rows[0]?.answer === 'reason';
+    ).rows[0]?.answer;
+    return answer == null ? null : answer === 'reason';
+  };
 
   /**
    * What is asked, as `CORRECT_STOCK` says it. An ask that is away is not drawn,
@@ -711,7 +715,7 @@ export function stockCorrectEngines(options: {
       });
       // The owner's own change may have been written while this waited for it. The
       // posting asks again for the words, and here for the reason alone.
-      if (!one.reason && (await aReasonAlone(client, one.company)))
+      if (!one.reason && (await aReasonAlone(client, one.company)) !== false)
         throw new Refuses(no('changed', `${ASKS_NOW} Nothing was changed.`));
       await withRecordWriterChildRequest(view, (child) =>
         post(child, docs, one, document, lineOf(requestKey), sameFigures),

@@ -958,6 +958,55 @@ test(
               ...timeOf(-9),
               end: (civil(-8, true) as { civil: string }).civil,
             };
+            const countKit = async () =>
+              (
+                await w.pool.query<{ n: number }>(
+                  'SELECT count(*)::int AS n FROM platform.booking_commitments',
+                )
+              ).rows[0]!.n;
+            const beforeKit = await countKit();
+            const badKit = await outcome(
+              w.world.invoke(
+                KIT_HOLD.slice('northstar.app:operation.'.length),
+                {
+                  recordId: job,
+                  expectedRevision: await revisionOf(JOB, job),
+                  arguments: {
+                    members: [
+                      {
+                        operationId:
+                          'northstar.app:operation.custom_job_equipment_hold',
+                        recordId: job,
+                        expectedOwnerRevision: await revisionOf(JOB, job),
+                        resourceId: jobUnit,
+                        quantity: '1',
+                        interval: {
+                          ...timeOf(-9),
+                          length: { count: 1, unit: 'days' },
+                        },
+                      },
+                      {
+                        operationId: possessionOperation('hold'),
+                        recordId: s.hire.recordId,
+                        expectedOwnerRevision: await revisionOf(
+                          AGREEMENT,
+                          s.hire.recordId,
+                        ),
+                        resourceId: await s.equipment(),
+                        quantity: '1',
+                        interval,
+                      },
+                    ],
+                  },
+                },
+              ),
+            );
+            assert.match(
+              badKit,
+              /booking\.notAskedHere/u,
+              'PICK-1 gateway kit accepted an unchosen length',
+            );
+            assert.equal(await countKit(), beforeKit);
             const kit = await outcome(
               w.world.invoke(
                 KIT_HOLD.slice('northstar.app:operation.'.length),

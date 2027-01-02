@@ -22,6 +22,11 @@ $$;
 CREATE FUNCTION platform.stock_reason_answer(c uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT north_star_internal.stock_reason_answer_of(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
+    WHERE platform.stock_tracking_owner() OR EXISTS (
+      SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_roles ro USING (tenant_id,environment_id,role_id)
+      WHERE (m.tenant_id,m.environment_id,m.principal_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
+        nullif(current_setting('north_star.principal_id',true),'')::uuid)
+        AND m.revoked_at IS NULL AND ro.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=c))
 $$;
 
 -- What the settings page shows, as 0514 told it with two answers. One change may have written two rows at one moment: what

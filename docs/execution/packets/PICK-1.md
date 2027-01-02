@@ -48,28 +48,25 @@ uses the general correction buttons from an item or another record type.
 
 ## Controls and evidence
 
-- `test/evidence/PICK-1.expected-red.json`: 14 inherited and 3 new controls:
-  `pick-booking-hours-need-an-hour`, `pick-booking-wire-now-not-marker`,
-  `pick-booking-wire-end-not-marker`. Stock under-lock and other-company
-  controls require a real database.
-- Handoff reads: stock 44fa9a4a00, booking 489d66b40d; follow-up 3403cf43d0.
-  Not acceptance of the final joined SHA; another read found the marker alias.
-- 53244871417 at 8714dbf331: reader 429 and pre-repack reachability red; schema
-  snapshot 53244873439 green. Migrations remain 0562/0563 (0564 is billing).
-- Full CI 53245430038 on 933348c46: own shards 193/506/641/772 and unit 5/6
-  passed, including both stock cases in 164890672877; reader plus four other
-  PostgreSQL cases failed. No full acceptance yet.
-- Recovery locally on `dot/recovery-batch315`: reader 429 added to the
-  independent test list; the named regression passed on Node 22.22.2. Recovered
-  just the booking correction from 1cb1675bf6, not its billing migration/snapshot.
-  Locally on bd0747d47a, the three focused unit files passed 38/38, the manifest
-  validated 15/15 and the other-shape/hourly-start breaks each killed one test
-  and restored it. Added the real-gateway regression and stock race cleanup;
-  these and both stock controls need PostgreSQL. At 6a77922c8f, marker aliases:
-  red-first 11 malformed inputs accepted; fixed, focused unit 5/5 passed,
-  manifest 17/17 valid, two new wire-marker controls killed one test each and
-  restored. Four other DB reds passed 53233116897; unchanged except shard
-  headers, local repeat was interrupted by VM reset. Hosted CI still required.
+- `test/evidence/PICK-1.expected-red.json`: 14 inherited and 7 new controls,
+  including raw wire markers, SQL single/kit length and company-scoped read.
+- Handoff reads stock 44fa9a4a00, booking 489d66b40d; follow-up 3403cf43d0.
+  Independent REVISE marker aliases, then source delta ACCEPT 6a77922c8f.
+  A later whole-source read REVISE: the length resolver and stock answer need
+  independent SQL boundary checks. Corrective changes await fresh read/PG proof.
+- 53244871417 on 8714dbf331 reader and pre-repack reachability red; snapshot
+  53244873439 green before boundary corrections. 0562/0563 unmerged corrections
+  require rebuilt snapshots; 0564 remains billing.
+- Full run 53245430038 on 933348c46: unit 5/6 and own PG shards 193/506/641/772
+  green; reader and four unrelated PG jobs red. Hosted attempt 2: 3/4 DB jobs
+  green; staff setup shard 719 and unchanged reader still red. No full acceptance.
+- Recovery: independent reader list 429, unit regression green. Recovered only
+  booking from 1cb1675bf6. At bd0747d47a three unit files 38/38, manifest 15/15,
+  other-shape/hourly-start controls killed/restored. At 6a77922c8f marker alias
+  red-first 11 malformed accepted, unit 5/5, 17 controls valid, 2 killed/restored.
+  At 850388c2af real PG16 live gateway 5/5; stock under-lock 1 killed, 11 restored;
+  refusal/packing 23/23. New boundaries invalidate these as final proof; each
+  must be read/tested at new head. Gateway kit unit passed; PG controls pending.
 
 ## Test it yourself
 

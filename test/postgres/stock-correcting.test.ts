@@ -6,6 +6,7 @@
  * a company that is added, and shut again. Made-up companies and products.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -30,7 +31,10 @@ import {
   whileItWaits,
   type Way,
 } from '../helpers/stock-correct-world.js';
-import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
 
 const ANSWERS = ['nothing', 'reason', 'told'] as const;
 const FOLLOWED = ['none', 'batch', 'unit'] as const;
@@ -304,6 +308,62 @@ test(
             assert.equal((await answers(harbour)).answer, 'nothing');
           }
         });
+
+        await t.test(
+          'singular stock answer follows company scope at the runtime role',
+          async () => {
+            await choose('reason', tidewater);
+            await choose('nothing', harbour);
+            const person = await seatStaffAccount(
+              pool,
+              at,
+              'stock-reason-scoped',
+            );
+            const robot = randomUUID();
+            await pool.query(
+              "INSERT INTO platform.ai_employee_accounts(tenant_id,environment_id,principal_id,display_name,created_by) VALUES ($1,$2,$3,'Stock assistant',$4)",
+              [tenantId, environmentId, robot, kim],
+            );
+            await pool.query(
+              'UPDATE platform.current_policy_memberships SET legal_entity_id=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)',
+              [tenantId, environmentId, person, tidewater],
+            );
+            await pool.query(
+              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) SELECT tenant_id,environment_id,gen_random_uuid(),$4,role_id,legal_entity_id FROM platform.current_policy_memberships WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)',
+              [tenantId, environmentId, person, robot],
+            );
+            const read = async (principal: string, company: string) => {
+              const client = await pool.connect();
+              try {
+                await client.query('BEGIN');
+                await client.query('SET LOCAL ROLE north_star_runtime');
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                  [tenantId, environmentId, principal],
+                );
+                return (
+                  await client.query<{ answer: string | null }>(
+                    'SELECT platform.stock_reason_answer($1) AS answer',
+                    [company],
+                  )
+                ).rows[0]!.answer;
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+            };
+            for (const who of [person, robot]) {
+              assert.equal(await read(who, tidewater), 'reason');
+              assert.equal(
+                await read(who, harbour),
+                null,
+                'PICK-1 singular answer disclosed another company',
+              );
+            }
+            assert.equal(await read(randomUUID(), tidewater), null);
+            assert.equal(await read(kim, tidewater), 'reason');
+          },
+        );
 
         await t.test(
           'changed, and taken off: what was written stays',

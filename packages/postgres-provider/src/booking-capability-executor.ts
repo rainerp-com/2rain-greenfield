@@ -543,7 +543,7 @@ async function refuseSecondPossession(
 /** PICK-1: what the company chose that nobody is asked for is filled in here, on
  * every way in, and refused where it is given another way. The command of a role
  * that chose nothing is the one that was given. */
-async function asMade(
+export async function asMade(
   booking: Booking | undefined,
   args: Readonly<Record<string, ImmutableJsonValue>>,
 ): Promise<Readonly<Record<string, unknown>>> {
@@ -552,10 +552,16 @@ async function asMade(
     booking.bindingVersion !== 'booking.commitment/v1'
   )
     // A length is a choice of a Hold of one role; nothing else has it.
-    return (args.interval as { readonly length?: unknown } | null | undefined)
-      ?.length === undefined
-      ? args
-      : refused(BOOKING_NOT_ASKED);
+    return (object(args.interval) && 'length' in args.interval) ||
+      (Array.isArray(args.members) &&
+        args.members.some(
+          (member: unknown) =>
+            object(member) &&
+            object(member.interval) &&
+            'length' in member.interval,
+        ))
+      ? refused(BOOKING_NOT_ASKED)
+      : args;
   try {
     return await completeMaking(booking, args);
   } catch (error) {

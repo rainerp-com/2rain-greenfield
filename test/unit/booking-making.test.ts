@@ -23,6 +23,7 @@ import {
   bookingDeclarationProblem,
   hasBookingMakes,
 } from '../../packages/canonical-model/src/booking.js';
+import { asMade } from '../../packages/postgres-provider/src/booking-capability-executor.js';
 import { BOOKING_REFUSALS } from '../../packages/runtime/src/refusal-sentences.js';
 import {
   popupCommand,
@@ -76,6 +77,42 @@ const all = [false, true].flatMap((one) =>
         })),
   ),
 );
+
+test('a kit cannot carry a chosen length in any member', async () => {
+  const key = 'example.booking:operation.hold';
+  const booking = {
+    bindingVersion: 'booking.kit/v1' as const,
+    operation: 'hold' as const,
+    declarationRevision: key,
+    slotRevision: key,
+    slotId: key,
+    resourceEntity: key,
+    ownerEntity: key,
+    ownerReadPermission: key,
+    resourceReadPermission: key,
+    kind: 'unit' as const,
+    fulfilmentMode: 'scheduled' as const,
+    maxBackdateDays: 0,
+    holdSeconds: 60,
+    unit: 'each',
+    scale: 0,
+    memberOperations: [key],
+  };
+  const valid = { members: [{ interval: { kind: 'time', ...AT } }] };
+  assert.equal(await asMade(booking, valid), valid);
+  for (const length of [{ count: 2, unit: 'hours' }, null]) {
+    await assert.rejects(
+      asMade(booking, {
+        members: [
+          ...valid.members,
+          { interval: { kind: 'time', start: AT.start, length } },
+        ],
+      }),
+      /booking\.notAskedHere/u,
+      'PICK-1 gateway member length passed',
+    );
+  }
+});
 
 test('the list of choices answers itself: nothing is asked twice or left open', () => {
   const { faults, combinations } = checkAct(MAKE_BOOKING);
