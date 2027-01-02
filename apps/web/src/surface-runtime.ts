@@ -14998,6 +14998,14 @@ async function submitSurfaceRuntimeIntentInContext(
         binding,
         new URL(requestUrl, 'http://surface-runtime.local'),
       )[0] ??
+      (
+        await landingCompanyContext(
+          view,
+          selection,
+          gateways.queryGateway,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )
+      )?.selectedRecordId ??
       null;
     const page = await renderSurfaceRuntimeWithData(
       view,
