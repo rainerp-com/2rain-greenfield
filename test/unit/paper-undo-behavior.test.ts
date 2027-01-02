@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -113,7 +114,11 @@ const numberOf = (local: string) => (n: string) =>
 /** A paper of this type with these lines, or this amount. */
 const read = (
   local: string,
-  says: readonly (readonly [amount: string, kind?: string, account?: string])[],
+  says: readonly (readonly [
+    amount: string,
+    kind?: string | undefined,
+    account?: string,
+  ])[],
   more: Partial<ReadForIssue> = {},
   values: Readonly<Record<string, string>> = {},
 ): ReadForIssue => {
@@ -505,7 +510,9 @@ test('a credit is drafted for each bill, the newest first', async () => {
   assert.deepEqual(await next('100'), [
     ['1', '2026-06-20', '6 | 2 | 2 ea of A ware came back (number S2, S3)'],
   ]);
-  assert.deepEqual((await next('9.5'))[0]![2]!.split(' | ')[0], '5.5');
+  const description = (await next('9.5'))[0]![2];
+  assert.ok(typeof description === 'string');
+  assert.equal(description.split(' | ')[0], '5.5');
   // One more of six: its own share, which is not that of the first one.
   const [second] = await draftCredit(terms, {
     ...base,
@@ -592,10 +599,7 @@ test('a credit is drafted for each bill, the newest first', async () => {
 
 test('the blocks of the setup ask by codes that these know too', () => {
   const source = (name: string) =>
-    readFileSync(
-      new URL(`../../packages/canonical-model/src/${name}`, import.meta.url),
-      'utf8',
-    );
+    readFileSync(resolve('packages/canonical-model/src', name), 'utf8');
   const issue = source('paper-issue-behavior.ts');
   const undo = source('paper-undo-behavior.ts');
   const { acts } = together(design);
