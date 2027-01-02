@@ -1,4 +1,4 @@
-// postgres-suite: postgres-348 (estimate 60 s)
+// postgres-suite: postgres-916 (estimate 260 s)
 /**
  * STOP-1 on PostgreSQL: a change that brings a proven fault is refused at the yes and
  * at the switch, with nothing prepared or moved; what was faulty before keeps nobody
@@ -306,10 +306,11 @@ test(
               try {
                 const save = async (change: unknown, of = fixes.service) => {
                   const patchId = await draft(change, of);
-                  const { outcome, went } = await withSmallFixes(
-                    of,
-                    { status: 'drafted', patchId },
-                    (next) => of.draft(next, 'visualBuilder'),
+                  const { outcome, went } = await withSmallFixes<{
+                    readonly status: string;
+                    readonly patchId?: string;
+                  }>(of, { status: 'drafted', patchId }, (next) =>
+                    of.draft(next, 'visualBuilder'),
                   );
                   return { patchId, now: String(outcome.patchId), went };
                 };

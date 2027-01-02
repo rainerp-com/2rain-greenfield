@@ -944,6 +944,8 @@ export const reachabilityProducers = [
     'test/unit/config-cure.test.ts',
     'test/unit/config-cure-rules.test.ts',
     'test/unit/setup-cures.test.ts',
+    'test/unit/fix-alone.test.ts',
+    'test/unit/setup-stop.test.ts',
   ]),
   // The guest has the same four-second deadline as a live render.
   nodeProducer('unit-13', 'unit', 'test:unit:core:13', [
