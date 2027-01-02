@@ -620,6 +620,17 @@ export function saveListView(
     : undefined;
   if (charge && 'refusal' in charge) return charge.refusal;
   const viewId = `${namespace}:list_view.custom_${local}_${slug(patch.label)}`;
+  // A new list can explicitly choose its unfiltered first view and columns.
+  // Before, the implicit All had no editable layout. Older valid patches
+  // (the first named filtered view) still produce the very same implicit All.
+  const firstAll =
+    !overSource &&
+    views.length === 0 &&
+    patch.label.toLowerCase() === 'all' &&
+    patch.filters.length === 0 &&
+    !patch.conditions &&
+    !patch.fileDates &&
+    !patch.tells;
   if (
     views.some(
       (view) =>
@@ -627,7 +638,10 @@ export function saveListView(
         (view.viewId === viewId ||
           String(view.label).toLowerCase() === patch.label.toLowerCase()),
     ) ||
-    (!overSource && views.length === 0 && patch.label.toLowerCase() === 'all')
+    (!overSource &&
+      views.length === 0 &&
+      patch.label.toLowerCase() === 'all' &&
+      !firstAll)
   )
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
@@ -755,12 +769,13 @@ export function saveListView(
 
   // Without a condition there is nothing a list over a source starts with.
   if (views.length === 0 && !overSource) {
-    views.push({
-      viewId: `${namespace}:list_view.${local}_all`,
-      label: 'All',
-      orderKey: 10,
-      filters: [],
-    });
+    if (!firstAll)
+      views.push({
+        viewId: `${namespace}:list_view.${local}_all`,
+        label: 'All',
+        orderKey: 10,
+        filters: [],
+      });
     (surface.slots as Json[]).push({
       kind: 'surfaceSlot',
       schemaVersion: version,

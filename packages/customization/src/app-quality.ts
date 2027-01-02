@@ -34,5 +34,6 @@ export function appQualityOfChange(
 export const APP_QUALITY_RULES: readonly string[] = [
   `Make screens a person can read at a glance. A new record asks at most ${String(APP_QUALITY_LIMITS.boxes)} things that must be filled in; the rest is optional, starts by itself or comes from a linked record. Never ask one amount once for each currency: the record has one currency.`,
   `Names are short and plain, as the person says them: at most ${String(APP_QUALITY_LIMITS.labelLetters)} letters for a box, ${String(APP_QUALITY_LIMITS.chipLetters)} for a stage or a view, ${String(APP_QUALITY_LIMITS.buttonLetters)} for a button. No computer words, no IDs, no underscores. At most ${String(APP_QUALITY_LIMITS.stages)} stages.`,
+  'At the end of a new setup, for a wide list choose a first unfiltered All saved view with at most seven useful columns, and an All columns view with them all. Preserve any views the company already chose.',
   'Give every new record type the word for one of them in one (“Rental order” for “Rental orders”), so that its button says what it makes.',
 ];

@@ -6,6 +6,7 @@
  * Each is an ordinary change a person could make, and is offered once.
  */
 import { active, rows, target } from '../../canonical-model/src/record-fact.js';
+import { APP_QUALITY_LIMITS } from '../../canonical-model/src/app-quality.js';
 
 import { bookingStatesTargets } from './booking-states.js';
 import { applyOne } from './apply.js';
@@ -243,6 +244,58 @@ export function suggestedWorklists(
     const columns = surface && paperColumns(surface.list, item);
     if (columns)
       make({ kind: 'arrangeLayout', surface: surface.surfaceId, ...columns });
+  }
+  // In a new setup, offer ordinary saved views for wide custom lists.
+  // This is an explicit authoring choice, not a renderer trimming an existing
+  // list. The first unfiltered view is compact; all columns are one tab away.
+  // An existing view of any kind is never replaced.
+  for (const entity of rows(authored, 'entities').filter(active)) {
+    const id = String(entity.entityId);
+    if (!/:entity\.custom_/u.test(id)) continue;
+    const surface = surfaceOf(id);
+    if (
+      !surface ||
+      (surface.list as Row).source ||
+      rows(surface.list, 'views').length
+    )
+      continue;
+    const columns = [...rows(surface.list, 'columns')].sort(
+      (a, b) => Number(a.orderKey) - Number(b.orderKey),
+    );
+    if (columns.length <= APP_QUALITY_LIMITS.columns) continue;
+    const rank = (column: Row) =>
+      column.role === 'title'
+        ? 0
+        : column.role === 'status'
+          ? 1
+          : column.format === 'money' || column.total
+            ? 2
+            : 3;
+    const keep = new Set(
+      [...columns]
+        .sort((a, b) => rank(a) - rank(b))
+        .slice(0, APP_QUALITY_LIMITS.columns),
+    );
+    const ids = (all: readonly Row[]) =>
+      all.map(({ columnId }) => String(columnId));
+    if (
+      make({
+        kind: 'saveListView',
+        surface: surface.surfaceId,
+        label: 'All',
+        columns: ids(columns.filter((column) => keep.has(column))),
+        sort: [],
+        filters: [],
+      })
+    )
+      make({
+        kind: 'saveListView',
+        surface: surface.surfaceId,
+        label: 'All columns',
+        columns: ids(columns),
+        sort: [],
+        filters: [],
+      });
   }
   for (const { entityId, label, where, card } of worklists(authored)) {
     const surface = surfaceOf(entityId);

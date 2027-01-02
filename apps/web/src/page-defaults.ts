@@ -191,7 +191,19 @@ export function withPageDefaults(
         filters.length === 1 && !conditions ? [filters[0]!.value] : [],
       ),
     );
-    const layout = {
+    // A generated stage uses the company's chosen ordinary unfiltered view
+    // if it has one. Otherwise every declared column remains available.
+    const layout = [...list.views]
+      .sort((a, b) => a.orderKey - b.orderKey)
+      .find(
+        (view) =>
+          view.layout &&
+          !view.filters.length &&
+          !view.conditions &&
+          !view.linked?.length &&
+          !view.before &&
+          !view.file,
+      )?.layout ?? {
       columns: orderedColumns(list).map(({ columnId }) => columnId),
       sort: [],
     };

@@ -12,6 +12,11 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import { suggestedMenu } from '../../packages/customization/src/menu-suggestion.js';
 import { renderFormControl } from '../../apps/web/src/component-registry.js';
+import {
+  orderedColumns,
+  readDeclaredListState,
+} from '../../apps/web/src/list-declaration.js';
+import type { SurfaceList } from '../../packages/canonical-model/src/index.js';
 import { withPageDefaults } from '../../apps/web/src/page-defaults.js';
 import type {
   CompiledSurfaceDefinition,
@@ -198,4 +203,43 @@ test('APP-QUALITY-1: only an unset currency in an initial form is offered a comp
     /<option value="CAD" selected>CAD<\/option>/u,
   );
   assert.equal(render('EUR', true).storedValueUnavailable, true);
+});
+
+test('APP-QUALITY-1: a fresh wide list gets an ordinary compact All view and keeps all columns available', () => {
+  const design = designOf([
+    type(
+      'Lanterns',
+      Array.from({ length: 9 }, (_, i) => ({
+        label: `Property ${i}`,
+        type: 'text',
+      })),
+    ),
+  ]);
+  const offers = suggestedWorklists(design).filter(
+    (one) => one.kind === 'saveListView',
+  );
+  const compact = offers.find((one) => one.label === 'All');
+  const full = offers.find((one) => one.label === 'All columns');
+  assert.ok(compact);
+  assert.ok(full);
+  assert.equal(compact.columns.length, 7);
+  assert.equal(full.columns.length, 10);
+  const applied = applyCustomizationPatches(design, offers);
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied).slice(0, 500),
+  );
+  const surface = (
+    applied.authored.surfaces as { surfaceId: string; list?: SurfaceList }[]
+  ).find((one) => one.surfaceId === compact.surface);
+  assert.ok(surface?.list);
+  const list = surface.list;
+  const state = readDeclaredListState(list, new URL('http://x/'));
+  assert.equal(orderedColumns(list, state.viewId).length, 7);
+  const fullView = list.views.find((view) => view.label === 'All columns');
+  assert.equal(orderedColumns(list, fullView?.viewId).length, 10);
+  assert.deepEqual(suggestedWorklists(applied.authored), []);
+  // Existing explicit layouts are not trimmed or overwritten by a later offer.
+  assert.equal(list.views[0]!.label, 'All');
+  assert.deepEqual(list.views[0]!.layout?.columns, compact.columns);
 });
