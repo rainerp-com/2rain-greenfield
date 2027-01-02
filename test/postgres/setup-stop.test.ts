@@ -457,7 +457,11 @@ test(
               const interrupted = one.mock.method(
                 PostgresModuleStorageMaterializer.prototype,
                 'executeApprovedAttempt',
-                async (command) => {
+                async (
+                  command: Parameters<
+                    PostgresModuleStorageMaterializer['executeApprovedAttempt']
+                  >[0],
+                ) => {
                   assert.equal(
                     command.activationAttemptId,
                     attempt.activationAttemptId,
