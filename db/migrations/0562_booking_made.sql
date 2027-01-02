@@ -19,6 +19,13 @@ DO $$ DECLARE one record; said text; BEGIN FOR one IN SELECT * FROM (VALUES
     -- The shared resolver does not own the company choice: direct runtime calls
     -- and all set members must still be constrained by the released binding.
     ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',1,
+      $a$  released_binding := op->'booking'; command := released_binding->>'operation';$a$,
+      $a$  released_binding := op->'booking'; command := released_binding->>'operation';
+  -- Only a single commitment Hold ever has a chosen length. This is true
+  -- of the operation kind, without reading or disclosing the company's choice.
+  IF released_binding->>'bindingVersion' IS DISTINCT FROM 'booking.commitment/v1' AND (input->'interval') ? 'length'
+    THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;$a$),
+    ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',1,
       $a$  PERFORM north_star_internal.booking_require_permission(t,e,principal,target_company,released_binding->>'resourceReadPermission',diary.entity_id);$a$,
       $a$  PERFORM north_star_internal.booking_require_permission(t,e,principal,target_company,released_binding->>'resourceReadPermission',diary.entity_id);
   IF released_binding->>'bindingVersion'='booking.commitment/v1' AND command='hold' THEN

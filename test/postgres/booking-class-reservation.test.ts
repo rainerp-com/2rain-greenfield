@@ -984,6 +984,26 @@ const run = async (only: string): Promise<void> => {
       ) {
         await enroll(70, 71, 72);
         await confirmed(2, 71, '09:00-10:00', 'unit');
+        const facts = async () =>
+          (
+            await admin.query<{ n: number }>(
+              'SELECT count(*)::int AS n FROM platform.booking_commitments',
+            )
+          ).rows[0]!.n;
+        const before = await facts();
+        await assert.rejects(
+          apply('recordOutage', {
+            ...outage(2, 71, '09:00-12:00'),
+            interval: {
+              kind: 'time',
+              start: local('09:00-12:00').start,
+              length: { count: 3, unit: 'hours' },
+            },
+          }),
+          /booking\.notAskedHere/u,
+          'PICK-1 SQL outage took an unchosen length',
+        );
+        assert.equal(await facts(), before);
         const result = await apply(
           'recordOutage',
           outage(2, 71, '09:00-12:00'),

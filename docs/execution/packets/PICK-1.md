@@ -48,8 +48,8 @@ uses the general correction buttons from an item or another record type.
 
 ## Controls and evidence
 
-- `test/evidence/PICK-1.expected-red.json`: 14 inherited and 9 new controls,
-  including raw wire markers, SQL single/kit length, start/amount and scoped read.
+- `test/evidence/PICK-1.expected-red.json`: 14 inherited and 10 new controls,
+  including raw wire markers, SQL single/kit/outage length, start/amount and scoped read.
 - Handoff reads stock 44fa9a4a00, booking 489d66b40d; follow-up 3403cf43d0.
   Independent REVISE marker aliases, then source delta ACCEPT 6a77922c8f.
   A later whole-source read REVISE: the length resolver and stock answer need
