@@ -1300,7 +1300,7 @@ export async function renderCustomizeScreen(
       return page(
         'Look for a fix',
         pageHeading('Look for a fix') +
-          (pressed
+          (pressed && ['found', 'gone'].includes(said.state)
             ? '<p role="status">What you pressed is not offered any more, and nothing was saved. Read what is offered now.</p>'
             : '') +
           curesPanel(said, fixOf, (fields) =>

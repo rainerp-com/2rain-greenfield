@@ -8,10 +8,16 @@
 import { createHash } from 'node:crypto';
 
 import { faultKey, isFault } from '../../canonical-model/src/config-told.js';
-import type { CureChanges } from './config-cure-changes.js';
+import {
+  readChanges,
+  rightProblem,
+  storedProblem,
+  type CureChanges,
+} from './config-cure-changes.js';
 import {
   askedOf,
   cureOf,
+  inUse,
   type Change,
   type CureGoes,
   type StandingPart,
@@ -55,6 +61,26 @@ export type CuresFound =
   /** The fault is not there. */
   | { readonly is: 'gone' };
 
+/** What the drafts of some fixes really make, read before anybody is told. */
+export interface DraftedJob {
+  readonly live: Uint8Array;
+  /** The design that the fault was told of: with the open change in it. */
+  readonly told: Uint8Array;
+  readonly drafted: readonly {
+    readonly cure: FoundCure;
+    readonly design: Uint8Array;
+  }[];
+}
+/** Each fix as it may be told; null: its draft is not what was found. */
+export interface DraftsRead {
+  readonly is: 'read';
+  readonly cures: readonly (FoundCure | null)[];
+}
+const cureId = ({ goes, change, changes }: Omit<FoundCure, 'id' | 'says'>) =>
+  createHash('sha256')
+    .update(JSON.stringify([goes, change, changes]))
+    .digest('hex');
+
 /** A change that was recorded or worked out, as it is sent for a new draft: what the
  * server makes of it is made again there, and is refused when it is sent. */
 export function asSentAgain(change: Change): Change {
@@ -91,19 +117,80 @@ export function curesFor(job: CureJob): CuresFound {
     is: 'found',
     cut,
     cures: cures.map(({ says, goes, change, changes }) => ({
-      id: createHash('sha256')
-        .update(JSON.stringify([goes, change, changes]))
-        .digest('hex'),
+      id: cureId({ goes, change, changes }),
       ...{ says, goes, changes },
       change: asSentAgain(change),
     })),
   };
 }
 
+/** What a draft writes into a change is in its design, and not in the copy on
+ * which the fix was found. So every rule is asked of the draft once more, and what
+ * is told is what the draft changes. A fix that goes live by itself, before the
+ * open change, is held against what is live, and tells what both of them do. */
+export function draftsRead({ live, told, drafted }: DraftedJob): DraftsRead {
+  const read = (stored: Uint8Array) => inUse(authoredOfStored(stored));
+  const [isLive, asked] = [read(live), read(told)];
+  return {
+    is: 'read',
+    cures: drafted.map(({ cure, design }) => {
+      const first = cure.goes === 'first';
+      const from = first ? isLive : asked;
+      const made = read(design);
+      if (storedProblem(isLive, from, made) ?? rightProblem(from, made))
+        return null;
+      const now = readChanges(from, made);
+      if (cure.goes === 'instead' && now.drops.length + now.reaches.length)
+        return null;
+      const changes = first
+        ? (Object.fromEntries(
+            Object.entries(now).map(([kind, all]: [string, string[]]) => [
+              kind,
+              [
+                ...new Set([
+                  ...all,
+                  ...cure.changes[kind as keyof CureChanges],
+                ]),
+              ],
+            ]),
+          ) as unknown as CureChanges)
+        : now;
+      return { ...cure, changes, id: cureId({ ...cure, changes }) };
+    }),
+  };
+}
+/** What the thread is asked: to look for fixes, or to read their drafts. */
+export const cureWork = (job: CureJob | DraftedJob): CuresFound | DraftsRead =>
+  'drafted' in job ? draftsRead(job) : curesFor(job);
+
 const texts = (value: unknown): boolean =>
   Array.isArray(value) && value.every((one) => typeof one === 'string');
 const isChange = (value: unknown): boolean =>
   typeof (value as { kind?: unknown } | null)?.kind === 'string';
+const isCure = (one: Partial<FoundCure> | null): boolean => {
+  const { drops, reaches, opens, money, returns, closes, touches } =
+    one?.changes ?? {};
+  return (
+    /^[0-9a-f]{64}$/u.test(String(one?.id)) &&
+    typeof one?.says === 'string' &&
+    ['with', 'instead', 'first'].includes(String(one.goes)) &&
+    isChange(one.change) &&
+    [drops, reaches, opens, money, returns, closes, touches].every(texts)
+  );
+};
+/** So many drafts were sent, and each came back read. */
+export const isDraftsRead = (
+  value: unknown,
+  sent: number,
+): value is DraftsRead => {
+  const said = value as Partial<DraftsRead> | null;
+  return (
+    said?.is === 'read' &&
+    Array.isArray(said.cures) &&
+    said.cures.length === sent &&
+    said.cures.every((one: FoundCure | null) => one === null || isCure(one))
+  );
+};
 /** Whether what came back from a thread is an answer this code knows. */
 export function isCuresFound(value: unknown): value is CuresFound {
   const said = value as Partial<Record<string, unknown>> | null;
@@ -114,17 +201,7 @@ export function isCuresFound(value: unknown): value is CuresFound {
     said?.is === 'found' &&
     typeof said.cut === 'boolean' &&
     Array.isArray(said.cures) &&
-    said.cures.every((one: Partial<FoundCure> | null) => {
-      const { drops, reaches, opens, money, returns, closes, touches } =
-        one?.changes ?? {};
-      return (
-        /^[0-9a-f]{64}$/u.test(String(one?.id)) &&
-        typeof one?.says === 'string' &&
-        ['with', 'instead', 'first'].includes(String(one.goes)) &&
-        isChange(one.change) &&
-        [drops, reaches, opens, money, returns, closes, touches].every(texts)
-      );
-    })
+    said.cures.every(isCure)
   );
 }
 

@@ -43,6 +43,8 @@ import {
   storedBytes,
 } from '../helpers/config-cure-run.js';
 import {
+  check,
+  compare,
   designOf as made,
   entity,
   field,
@@ -50,11 +52,13 @@ import {
   lines,
   link,
   operation,
+  own,
   relation,
   role,
   stages,
   type,
   waits,
+  whole,
   withHistory,
 } from '../helpers/config-made-up.js';
 
@@ -311,8 +315,6 @@ test('C3: the question says which stage is reached without a check that stood be
     round.changes.reaches.join(' '),
     /“Make it Given” brings Permit to “Given” without this, which “Check” asks for: “Seen by”/u,
   );
-  const ask = ({ says, goes, change, changes }: Cure) =>
-    cureQuestion({ id: '', says, goes, change, changes });
   assert.match(
     ask(round),
     /brings Permit to “Given” without this.*Write it as a draft all the same\?$/u,
@@ -322,6 +324,177 @@ test('C3: the question says which stage is reached without a check that stood be
   assert.deepEqual(behind.changes.reaches, []);
   assert.match(ask(behind), /Write it as a draft\?$/u);
   assert.ok(cures.indexOf(behind) < cures.indexOf(round));
+});
+
+const ask = ({ says, goes, change, changes }: Cure) =>
+  cureQuestion({ id: '', says, goes, change, changes });
+test('C3: where two ways lead to a stage, each with its own check, a new one says both', () => {
+  const given = (action: string, box: string) =>
+    waits('permit', action, { kind: 'textGiven', field: field(box) });
+  const trial = liveTrial(
+    withHistory(() =>
+      made([
+        type('Permit', [
+          { label: 'Seen by', type: 'text' },
+          { label: 'Haste', type: 'text' },
+        ]),
+        stages(
+          'permit',
+          ['Asked', 'Given', 'Give'],
+          ['Asked', 'Given', 'Give in haste'],
+          ['Asked', 'Refused', 'Refuse'],
+        ),
+        given('Give', 'permit_seen_by'),
+        given('Give in haste', 'permit_haste'),
+        type('Voyage'),
+        link('voyage', 'Permit', 'permit', true),
+        stages(
+          'voyage',
+          ['Planned', 'Loaded', 'Load'],
+          ['Loaded', 'Out', 'Sail'],
+        ),
+        waits('voyage', 'Sail', {
+          kind: 'linkedIn',
+          link: relation('voyage_permit'),
+          states: ['Given'],
+          whenEmpty: 'allow',
+        }),
+        lines('voyage', 'Stops', [
+          { label: 'Stop', type: 'text', required: true },
+        ]),
+      ]),
+    ),
+  );
+  const { cures } = curesOf(trial, 'when', 'voyage_action_sail');
+  const round = ask(offered({ cures }, /“Make it Given”, from Refused/u));
+  for (const [by, what] of [
+    ['Give', 'Seen by'],
+    ['Give in haste', 'Haste'],
+  ])
+    assert.ok(
+      round.includes(
+        `“Make it Given” brings Permit to “Given” without this, which “${by!}” asks for: “${what!}” has to be filled in.`,
+      ),
+      round,
+    );
+  // The lines of it are one sentence, and not one for each thing done to them.
+  assert.match(
+    ask(offered({ cures }, /can also be edited while it is Loaded/u)),
+    /“New Stops”.* on Stops can then also be done while Voyage is “Loaded”/u,
+  );
+});
+
+test('C3: a stage in which a record can be changed again says what was asked before it', () => {
+  const trial = liveTrial(
+    withHistory(() =>
+      made([
+        type('Trial', [
+          { label: 'Cost', type: 'number' },
+          { label: 'Score', type: 'number' },
+        ]),
+        lines('trial', 'Notes', [
+          { label: 'Note', type: 'text', required: true },
+        ]),
+        stages('trial', ['Begun', 'Done', 'Finish'], ['Done', 'Filed', 'File']),
+        check(
+          'trial',
+          'cost',
+          compare(own('trial_cost'), 'lessThan', whole(1000)),
+          ['action_finish'],
+        ),
+        check(
+          'trial',
+          'score',
+          compare(own('trial_score'), 'greaterThan', whole(9)),
+          ['action_file'],
+        ),
+      ]),
+    ),
+  );
+  const again = ask(
+    offered(
+      curesOf(trial, 'when', 'trial_action_file'),
+      /can also be edited while it is Done/u,
+    ),
+  );
+  assert.match(
+    again,
+    /Trial can be changed again while it is “Done”, and nobody asks again there for this, which “Finish” asks for: the check “The check cost/u,
+  );
+});
+
+test('an approval in steps is not made anew without its steps, and who is asked no more is named', () => {
+  const steps = [
+    role('keeper', 'Keeper', ['oil_order_read']),
+    role('master', 'Master', ['oil_order_read']),
+  ];
+  const live = (approval: Row) =>
+    made([
+      type('Oil order'),
+      stages('oil_order', ['Written', 'Sent', 'Send']),
+      ...steps,
+      {
+        kind: 'requireApproval',
+        entity: entity('oil_order'),
+        action: 'Send',
+        ...approval,
+      },
+      role('keeper', 'Keeper', ['oil_order_read', 'oil_order_approve_send']),
+    ]);
+  const both = {
+    inOrder: {
+      steps: ['keeper', 'master'].map((roleKey) => ({
+        approver: { kind: 'role', roleKey },
+      })),
+    },
+  };
+  const trial = liveTrial(withHistory(() => live(both)));
+  const { cures } = curesOf(trial, 'who', 'oil_order_action_send');
+  assert.deepEqual(
+    cures.map(({ says }) => says),
+    [],
+    'both steps would be gone',
+  );
+  const { drops } = readChanges(
+    inUse(live(both)),
+    inUse(live({ requesterMayDecide: true })),
+  );
+  for (const who of ['the role “Keeper”', 'the role “Master”'])
+    assert.ok(
+      drops.includes(
+        `${who} is not asked for a yes to “Send” on Oil order any more`,
+      ),
+      JSON.stringify(drops),
+    );
+});
+
+test('a way that the check itself breaks on takes no other way with it', () => {
+  // The link as a must closes a ring, on which the check never ends.
+  const trial = liveTrial(
+    withHistory(() =>
+      made([
+        type('Boat'),
+        type('Permit'),
+        link('permit', 'Boat', 'boat', true),
+        type('Voyage'),
+        link('voyage', 'Permit', 'permit', true),
+        link('boat', 'Voyage', 'voyage'),
+        stages('voyage', ['Planned', 'Out', 'Sail']),
+        stages('boat', ['Moored', 'Ready', 'Make ready']),
+        waits('boat', 'Make ready', {
+          kind: 'linkedIn',
+          link: relation('boat_voyage'),
+          states: ['Out'],
+        }),
+      ]),
+    ),
+  );
+  const { cures, refused } = curesOf(trial, 'marked', 'boat_action_make_ready');
+  assert.ok(cures.length > 0);
+  assert.ok(
+    refused.some(({ why }) => why.includes('the check breaks on it')),
+    JSON.stringify(refused),
+  );
 });
 
 test('what is stored or guarded and would change closes a fix', () => {

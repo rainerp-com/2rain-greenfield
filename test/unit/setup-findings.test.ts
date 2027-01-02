@@ -341,14 +341,14 @@ test('the built thread finds its packages, as the server is started', async (t) 
     `import { readFile } from 'node:fs/promises';
      import { register } from 'node:module';
      register('./scripts/production-resolve.mjs', import.meta.url);
-     const { inThread, setUpChecker } = await import('./dist/${from}setup-check.js');
+     const { curesInThread, setUpChecker } = await import('./dist/${from}setup-check.js');
      const check = setUpChecker({ broke: (error) => console.error(error) });
      const design = await readFile(new URL('./design.json', import.meta.url));
      const live = new Uint8Array(await readFile(new URL('./stored.json', import.meta.url)));
      const nothing = { chain: [], origins: [], standing: [], pending: [], worked: [] };
      console.log(JSON.stringify([
        await check('a', async () => design, 60_000),
-       await inThread({ live, ...nothing, fault: 'none' }, 60_000, 'setup-cure-worker'),
+       await curesInThread({ live, ...nothing, fault: 'none' }, 60_000),
      ]));`,
   );
   await writeFile(

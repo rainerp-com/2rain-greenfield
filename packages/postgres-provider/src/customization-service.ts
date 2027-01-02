@@ -707,6 +707,16 @@ function shownWorkflowBody(bundle: Buffer): string {
   return 'The stored code of this workflow cannot be read.';
 }
 
+/** CURE-1: refused because what is live is being changed, or is another by now. */
+const MOVED: ReadonlySet<string> = new Set<CustomizationRefusalCode>([
+  ...(['CUSTOMIZE_DRAFT_STALE', 'CUSTOMIZE_BASE_STALE'] as const),
+  ...(['CUSTOMIZE_BASE_MOVED', 'CUSTOMIZE_UNDER_WAY'] as const),
+]);
+const curesRefused = (code: unknown): Tried => ({
+  refused: String(code),
+  ...(MOVED.has(String(code)) && { moved: true }),
+});
+
 /** STARTER-2: how many drafts on the live design are looked at. */
 const STARTER_DRAFTS_READ = 20;
 
@@ -5997,8 +6007,11 @@ export class PostgresCustomizationService {
     fault: string,
     actor?: TrustedRequestContext,
     pin?: Parameters<SetupFindings>[2],
-    /** Whether this person may draft such a change here. */
-    may: (change: Change) => boolean = () => true,
+    /** Whether this person may draft such a change here, and by what. */
+    may: {
+      readonly by: string;
+      readonly drafts: (change: Change) => boolean;
+    } = { by: '', drafts: () => true },
     /** Where only so many may be compiled at once; null: too many wait. */
     turn: <T>(task: () => Promise<T>) => Promise<T | null> = (task) => task(),
   ): Promise<ToldCures | null> {
@@ -6026,13 +6039,15 @@ export class PostgresCustomizationService {
       check: setUpChecker({ broke }),
       digest: designDigestOf,
       broke,
+      stopped: () => this.#stopping.signal.aborted,
     });
+    const who = [context.tenantId, context.environmentId, context.principalId];
     const found = await this.#cures(
       {
+        who: canonicalize(who),
         key: canonicalize([
-          ...[context.tenantId, context.environmentId, context.principalId],
-          ...[active.releaseId, pin?.policyEpoch ?? ''],
-          ...[patchId ?? 'live', fault],
+          ...[...who, active.releaseId, String(active.pointer.fence)],
+          ...[pin?.policyEpoch ?? '', may.by, patchId ?? 'live', fault],
         ]),
         job: async () => {
           const chain = await this.#readPatches(context, active.chain);
@@ -6087,7 +6102,7 @@ export class PostgresCustomizationService {
             ? { patch: made.patch as unknown as Change }
             : { refused: made.message };
         },
-        may,
+        may: may.drafts,
         tries: (change) => turn(() => this.#triedAsDraft(change, actor, pin)),
         told: async () =>
           record
@@ -6117,10 +6132,10 @@ export class PostgresCustomizationService {
       );
       return only.design
         ? { design: only.design }
-        : { refused: 'message' in outcome ? outcome.message : outcome.status };
+        : curesRefused('code' in outcome ? outcome.code : outcome.status);
     } catch (error) {
       if (error instanceof CustomizationServiceRefusal)
-        return { refused: error.message };
+        return curesRefused(error.code);
       throw error;
     }
   }

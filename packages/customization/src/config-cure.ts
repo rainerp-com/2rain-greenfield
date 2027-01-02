@@ -580,7 +580,7 @@ function awaited(
     const other = whole.acts.get(step.actId);
     if (other?.from) found.push([other.entityId, other.from]);
   }
-  if (finding.block === 'stage' && finding.entityId && !act)
+  if (!act && finding.entityId && seen.stage(finding.entityId, finding.subject))
     found.push([finding.entityId, [finding.subject]]);
   return found.filter(([entityId]) => entityId);
 }
@@ -725,9 +725,16 @@ function* wayOn(seen: Seen): Generator<Proposal> {
   }
 }
 
-/** The approval as it stands, to put it on again; null: by amount or lines. */
+const PUT_AGAIN: ReadonlySet<string> = new Set([
+  ...['kind', 'schemaVersion', 'decider', 'approver', 'requesterMayDecide'],
+  ...['argumentFields', 'whileIn'],
+]);
+/** The approval as it stands, to put it on again; null: it says more than that. */
 function approvalOf(seen: Seen, approval: Json, act = seen.act) {
-  if (!act || approval.steps || approval.lines) return null;
+  // By amount, by lines or in steps: nobody makes it anew from here without
+  // losing one of them. So it is for whatever a later approval says besides.
+  if (!act || Object.keys(approval).some((key) => !PUT_AGAIN.has(key)))
+    return null;
   const changes = approval.kind === 'changeApproval';
   const asks = rows(approval, 'argumentFields').map(target);
   return {
@@ -999,6 +1006,10 @@ const WAYS = [
   ended,
 ] as const;
 
+/** A fault, or nobody can tell any more: neither is a cure. */
+export const stands = (one: Finding): boolean =>
+  isFault(one) || one.answer === 'notKnown';
+
 const checked = (design: Design, people: Trial['people']) =>
   checkConfig(design, people ? { people } : {});
 
@@ -1068,9 +1079,19 @@ export function cureOf(
     const closed =
       storedProblem(live, used, design) ?? rightProblem(used, design);
     if (closed) return closed;
-    const report = checked(design, trial.people);
-    if (faults(report).some((fault) => faultKey(fault) === key))
+    let report: ConfigReport;
+    try {
+      report = checked(design, trial.people);
+    } catch (error) {
+      // One way that the check cannot walk takes no other way with it.
+      return `the check breaks on it: ${(error as Error).name}`;
+    }
+    if (report.findings.some((one) => faultKey(one) === key && stands(one)))
       return 'the fault is still there';
+    const blind = [...report.types].find(
+      ([id, said]) => said === 'notKnown' && before.types.get(id) === 'holds',
+    );
+    if (blind) return `the check can follow ${seen.type(blind[0])} no more`;
     const { brings, cures: gone } = configChange(
       { findings: faults(before) },
       { findings: faults(report) },

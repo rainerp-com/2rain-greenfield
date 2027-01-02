@@ -14,7 +14,10 @@ import {
   isCheckedSetUp,
   type CheckedSetUp,
 } from '../../canonical-model/src/config-told.js';
-import type { CureJob } from '../../customization/src/config-cure-told.js';
+import type {
+  CureJob,
+  DraftedJob,
+} from '../../customization/src/config-cure-told.js';
 import { withinTime } from '../../runtime/src/request-deadline.js';
 import type { PeopleJob } from './setup-people.js';
 
@@ -137,11 +140,19 @@ export function setUpChecker(options: SetUpCheckerOptions): SetUpChecker {
 
 /** One design in a fresh thread. PEOPLE-1 sends anonymous seats with it,
  * without ever passing a staff result through the cache of designs. */
-export async function inThread(
-  design: Uint8Array | PeopleJob | CureJob,
+export const inThread = (
+  design: Uint8Array | PeopleJob,
   longestMs: number,
-  /** CURE-1: the other module that works in a thread of its own. */
-  worker: 'setup-check-worker' | 'setup-cure-worker' = 'setup-check-worker',
+): Promise<unknown> => threadOf('setup-check-worker', design, longestMs);
+/** CURE-1: fixes for a fault, or the drafts of some, in a thread of their own. */
+export const curesInThread = (
+  job: CureJob | DraftedJob,
+  longestMs: number,
+): Promise<unknown> => threadOf('setup-cure-worker', job, longestMs);
+async function threadOf(
+  worker: string,
+  design: unknown,
+  longestMs: number,
 ): Promise<unknown> {
   const typescript = import.meta.url.endsWith('.ts');
   const module = new URL(

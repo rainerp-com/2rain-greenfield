@@ -14,7 +14,9 @@ import {
   configBlocks,
   natureOf,
   type Act,
+  type Approver,
   type Need,
+  type Stages,
   type Want,
 } from '../../canonical-model/src/config-contract.js';
 import {
@@ -206,6 +208,49 @@ const asksOtherwise = (now: Act, need: Need) =>
       ['yes', 'stage', 'settled', 'limit'].includes(one.want.kind) &&
       same(one.where, need.where),
   );
+/** The same of the record beside it, and in more stages than before. */
+const widened = (now: Act, { block, want, where }: Need) =>
+  want.kind !== 'stage' || where.at === 'own'
+    ? undefined
+    : asks(now).flatMap((one) =>
+        one.block === block &&
+        one.want.kind === 'stage' &&
+        same(one.where, where) &&
+        want.stateIds.every((id) =>
+          (one.want as typeof want).stateIds.includes(id),
+        )
+          ? [
+              (one.want as typeof want).stateIds.filter(
+                (id) => !want.stateIds.includes(id),
+              ),
+            ]
+          : [],
+      )[0];
+/** Where a link leads, seen from the record that has the need. */
+function otherEnd(design: Design, where: Need['where']): string {
+  if (where.at === 'own') return '';
+  const link = byId(design, 'relations').get(where.relationId);
+  return target(where.at === 'here' ? link?.sourceEntity : link?.targetEntity);
+}
+/** Who is asked for a yes, by what people call them. */
+const approver = (design: Design, one: Approver): string =>
+  one.kind === 'owner'
+    ? 'the owner'
+    : one.kind === 'anybody'
+      ? 'somebody else who may approve it'
+      : `the role “${String(rows(design, 'staffRoles').find(({ roleKey }) => roleKey === one.roleKey)?.label ?? one.roleKey)}”`;
+/** Everybody who was asked for a yes and is not any more, one for one. */
+function unasked(now: Act, { block, want }: Need): readonly Approver[] {
+  if (want.kind !== 'yes') return [];
+  const left = asks(now).flatMap((one) =>
+    one.block === block && one.want.kind === 'yes' ? one.want.steps : [],
+  );
+  return want.steps.filter((step) => {
+    const at = left.findIndex((one) => same(one, step));
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
+  });
+}
 /** Its yes may come from the very person who asks. */
 const ownYes = (now: Act, { block }: Need): boolean =>
   asks(now).some(
@@ -258,6 +303,8 @@ function dropped(
 ): { readonly drops: string[]; readonly returns: string[] } {
   const drops: string[] = [];
   const returns: string[] = [];
+  /** One sentence for all that can be done in one stage more. */
+  const wider = new Map<string, readonly string[]>();
   for (const [actId, act] of before.acts) {
     if (!pressed(act)) continue;
     const now = after.acts.get(actId);
@@ -268,7 +315,19 @@ function dropped(
     }
     for (const need of asks(act)) {
       if (stillAsks(now, need)) continue;
+      const more = widened(now, need);
+      if (more) {
+        const of = otherEnd(design, need.where);
+        const states = after.stages.get(of)?.states ?? [];
+        const then = `${label(design, act.entityId)} can then also be done while ${label(design, of)} is ${more.map((id) => `“${states.find(({ stateId }) => stateId === id)?.label ?? id}”`).join(' or ')}`;
+        wider.set(then, [...(wider.get(then) ?? []), `“${act.label}”`]);
+        continue;
+      }
       if (asksOtherwise(now, need)) {
+        for (const one of unasked(now, need))
+          drops.push(
+            `${approver(design, one)} is not asked for a yes to ${name} any more`,
+          );
         drops.push(
           need.want.kind === 'yes' && !need.want.alone && ownYes(now, need)
             ? `whoever asks for ${name} can then say yes to it alone, and no second person looks at it`
@@ -320,6 +379,7 @@ function dropped(
         );
     }
   }
+  for (const [then, all] of wider) drops.push(`${all.join(', ')} on ${then}`);
   // What works by itself: a workflow, and a value that is filled in.
   for (const run of before.runs) {
     const now = after.runs.find(({ runId }) => runId === run.runId);
@@ -370,7 +430,7 @@ function comesBack(asked: Design, cured: Design): string[] {
           )
           .map(
             (one) =>
-              `“${String(one.label)}” was taken off, and “${String(fresh.label)}” does the same`,
+              `“${String(one.label)}” was taken off, and “${String(fresh.label)}” goes the same way; what else “${String(one.label)}” asked for or did is not part of it`,
           ),
       );
   });
@@ -379,8 +439,8 @@ function comesBack(asked: Design, cured: Design): string[] {
 /**
  * C3: which stages can be reached without a need that stood on every way there.
  * For each need of a move the stages are walked without the moves that ask it,
- * before and after. A stage nobody reached before has no such way; there it is
- * told what the other ways on from the same place ask, which the new one does not.
+ * before and after. A new way is held against the old ones besides, and a stage in
+ * which a record can be changed again tells what was asked before it.
  */
 function reached(before: Whole, after: Whole, design: Design): string[] {
   const told: string[] = [];
@@ -411,6 +471,9 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
     const without = (whole: Whole, need: Need) =>
       walk(whole, entityId, (act) => !stillAsks(act, need));
     const seen = new Set<string>();
+    const round = new Set<string>();
+    const roundKey = (need: Need, id: string) =>
+      JSON.stringify([need.block, need.where, need.want, id]);
     // What an act itself asks no more is told of the act (`dropped`).
     const kept = (act: Act, need: Need) => {
       const then = after.acts.get(act.actId);
@@ -423,38 +486,129 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
         seen.add(key);
         const was = without(before, need);
         for (const id of without(after, need))
-          if (all.has(id) && !was.has(id))
+          if (all.has(id) && !was.has(id)) {
+            round.add(roundKey(need, id));
             told.push(
               `${label(design, entityId)} can now get to ${stage(id)} without this, which “${act.label}” asks for: ${need.says}`,
             );
+          }
       }
-    // A way to where nothing led: what the ways beside it ask.
-    const known = new Set(old.map(({ actId }) => actId));
+    // A new way, or an old one from one stage more: each need by itself may have
+    // been gone round before, by a way that asked for something else. So it is
+    // held against every way that led there, and told what it does not ask. Where
+    // nothing led there, against the ways on from the same place.
+    const known = new Map(old.map((act) => [act.actId, act]));
     for (const fresh of now) {
-      if (known.has(fresh.actId) || all.has(fresh.to!)) continue;
-      const from = fresh.from ?? [...all];
+      const from = added(known.get(fresh.actId), fresh, states);
+      if (!from.length) continue;
+      const to = fresh.to!;
       const on = new Set(
         from.flatMap((id) => [
           ...walk(before, entityId, ({ cancels }) => !cancels, id),
         ]),
       );
-      for (const act of old) {
-        if (act.cancels || (act.from && !act.from.some((id) => on.has(id))))
-          continue;
+      const beside = old.filter(
+        (act) =>
+          act.actId !== fresh.actId &&
+          (all.has(to)
+            ? (!act.from || act.from.some((id) => all.has(id))) &&
+              walk(before, entityId, () => true, act.to).has(to)
+            : !act.cancels && (!act.from || act.from.some((id) => on.has(id)))),
+      );
+      // Whoever stands where it starts met that already, on every way there.
+      const met = (through: (act: Act) => boolean) => {
+        const round = walk(before, entityId, through);
+        return all.has(to) && from.every((id) => !round.has(id));
+      };
+      for (const act of beside) {
         for (const need of asks(act))
-          if (!stillAsks(fresh, need))
+          if (
+            !stillAsks(fresh, need) &&
+            !round.has(roundKey(need, to)) &&
+            !met((one) => !stillAsks(one, need))
+          )
             told.push(
-              `“${fresh.label}” brings ${label(design, entityId)} to ${stage(fresh.to!)} without this, which “${act.label}” asks for: ${need.says}`,
+              `“${fresh.label}” brings ${label(design, entityId)} to ${stage(to)} without this, which “${act.label}” asks for: ${need.says}`,
             );
-        for (const step of act.also ?? [])
-          if (!fresh.also?.some(({ actId }) => actId === step.actId))
+        for (const box of act.shows)
+          if (
+            box.must &&
+            !mustGive(fresh, box.value) &&
+            !met((one) => !mustGive(one, box.value))
+          )
             told.push(
-              `“${fresh.label}” brings ${label(design, entityId)} to ${stage(fresh.to!)} and does not do “${before.acts.get(step.actId)?.label ?? step.actId}”, which “${act.label}” does`,
+              `“${fresh.label}” brings ${label(design, entityId)} to ${stage(to)} and does not ask for “${thing(design, box.value)}”, which “${act.label}” asks for`,
             );
+        for (const step of act.also ?? []) {
+          const does = (one: Act) =>
+            one.also?.some(({ actId }) => actId === step.actId) === true;
+          if (!does(fresh) && !met((one) => !does(one)))
+            told.push(
+              `“${fresh.label}” brings ${label(design, entityId)} to ${stage(to)} and does not do “${before.acts.get(step.actId)?.label ?? step.actId}”, which “${act.label}” does`,
+            );
+        }
       }
     }
+    // What was asked before a stage holds no longer once it can be edited there.
+    for (const id of reopened(before, after, design, entityId))
+      for (const act of old) {
+        if (
+          (act.from && !act.from.some((one) => all.has(one))) ||
+          !walk(before, entityId, () => true, act.to).has(id)
+        )
+          continue;
+        const asked = [
+          ...asks(act).map(({ says }) => says),
+          ...act.shows
+            .filter(({ must }) => must)
+            .map(
+              ({ value }) => `“${thing(design, value)}” has to be filled in`,
+            ),
+        ];
+        for (const says of asked)
+          told.push(
+            `${label(design, entityId)} can be changed again while it is ${stage(id)}, and nobody asks again there for this, which “${act.label}” asks for: ${says}`,
+          );
+      }
   }
   return [...new Set(told)];
+}
+const mustGive = (act: Act, value: string): boolean =>
+  act.shows.some((box) => box.must && box.value === value) ||
+  asks(act).some(
+    ({ where, want }) =>
+      where.at === 'own' && want.kind === 'filled' && want.value === value,
+  );
+/** The stages from which an act can be done, and could not. */
+function added(
+  was: Act | undefined,
+  is: Act,
+  states: Stages['states'],
+): readonly string[] {
+  const every = states.map(({ stateId }) => stateId);
+  const had = new Set(was ? (was.from ?? every) : []);
+  return (is.from ?? every).filter((id) => !had.has(id));
+}
+/** The stages of a record in which it, or what hangs on it, can be written from
+ * now on and could not before. */
+function reopened(
+  before: Whole,
+  after: Whole,
+  design: Design,
+  entityId: string,
+): ReadonlySet<string> {
+  const found = new Set<string>();
+  const states = after.stages.get(entityId)?.states ?? [];
+  for (const act of after.acts.values()) {
+    const was = before.acts.get(act.actId);
+    if (act.entityId === entityId && !act.to && !act.makes && act.from)
+      for (const id of added(was, act, states)) found.add(id);
+    for (const need of was ? asks(was) : [])
+      if (need.where.at !== 'own' && otherEnd(design, need.where) === entityId)
+        for (const id of act.to ? [] : (widened(act, need) ?? []))
+          found.add(id);
+  }
+  return found;
 }
 
 /** Every act that is new, and who may do it. */
@@ -763,7 +917,7 @@ function onlyMore(was: unknown, is: unknown): boolean {
 }
 /** C2: every row that differs, by what people call it. A page on which only more
  * stands is not told: what is new there is told where it is made. */
-function touchedParts(asked: Design, cured: Design): string[] {
+function touchedParts(asked: Design, cured: Design, { acts }: Whole): string[] {
   const told: string[] = [];
   for (const section of new Set([
     ...Object.keys(asked),
@@ -788,6 +942,7 @@ function touchedParts(asked: Design, cured: Design): string[] {
         ? label(design, target(row.entity))
         : `“${String(
             row.label ??
+              acts.get(keyOf(row))?.label ??
               row.title ??
               row.message ??
               (section === 'relations'
@@ -841,6 +996,6 @@ export function readChanges(asked: Design, cured: Design): CureChanges {
         .filter((one) => about.has(one))
         .map((one) => label(cured, one)),
     ),
-    touches: each(touchedParts(asked, cured)),
+    touches: each(touchedParts(asked, cured, after)),
   };
 }

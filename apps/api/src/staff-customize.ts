@@ -898,7 +898,23 @@ export function staffCustomize(
           async setupCures(patchId, fault, actor) {
             const author = required(actor);
             if (patchId !== null && !(await saved(patchId))) return null;
-            if (namesHidden(fault, read)) return null;
+            // By the same measure as the list it was pressed in: of a fault that
+            // is not shown to this person it says no more than of none at all.
+            const shown = await source.setupFindings!(
+              patchId,
+              author,
+              generation,
+            );
+            const listed =
+              shown && toldTo(shown, (one) => namesHidden(one, read));
+            if (
+              namesHidden(fault, read) ||
+              (listed?.state === 'checked' &&
+                ![...listed.brings, ...listed.stood].some(
+                  ({ key }) => key === fault,
+                ))
+            )
+              return { state: 'gone' };
             const mayDraft = (change: unknown) => {
               const parsed = parseCustomizationPatch(change);
               return (
@@ -917,7 +933,7 @@ export function staffCustomize(
               fault,
               author,
               generation,
-              mayDraft,
+              { by: [...open.byPerson].sort().join(), drafts: mayDraft },
             );
             if (said?.state !== 'found') return said;
             if (namesHidden(said.fault, read)) return null;

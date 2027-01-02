@@ -125,8 +125,8 @@
       "name": "cure-is-tried-as-a-draft",
       "claim": "A fix that an ordinary draft would not take is not told.",
       "file": "packages/postgres-provider/src/setup-cures.ts",
-      "original": "        broke(new Error(`A fix that was found is refused: ${made.refused}`));\n        continue;",
-      "replacement": "        broke(new Error(`A fix that was found is refused: ${made.refused}`));\n        cures.push(cure);\n        continue;",
+      "original": "        refused = cut = true;\n        continue;",
+      "replacement": "        refused = cut = true;\n        drafted.push({ cure, design: job.live });\n        continue;",
       "test": {
         "files": ["test/unit/setup-cures.test.ts"]
       },
@@ -142,8 +142,8 @@
       "name": "cure-is-checked-once-more",
       "claim": "What a draft makes of a fix is checked once more.",
       "file": "packages/postgres-provider/src/setup-cures.ts",
-      "original": "toldChange(from, after).brings.length ||",
-      "replacement": "toldChange(after, after).brings.length ||",
+      "original": "toldChange(cure.goes === 'first' ? live : before, after).brings",
+      "replacement": "toldChange(after, after).brings",
       "test": {
         "files": ["test/unit/setup-cures.test.ts"]
       },
@@ -152,6 +152,74 @@
           "file": "test/unit/setup-cures.test.ts",
           "name": "a fix that brings something new once it is drafted is not told",
           "expected": "it brings the fault, and is told"
+        }
+      ]
+    },
+    {
+      "name": "cure-reads-the-draft",
+      "claim": "Every rule is asked of the design that the draft makes.",
+      "file": "packages/customization/src/config-cure-told.ts",
+      "original": "if (storedProblem(isLive, from, made) ?? rightProblem(from, made))\n        return null;",
+      "replacement": "if (rightProblem(from, made)) return null;",
+      "test": {
+        "files": ["test/unit/setup-cures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-cures.test.ts",
+          "name": "what is told is what the draft changes, and a draft that breaks a rule is not told",
+          "expected": "a type that is live is gone"
+        }
+      ]
+    },
+    {
+      "name": "cure-says-every-way-round",
+      "claim": "C3: where a stage had two ways in, each with its own check, a new one says both.",
+      "file": "packages/customization/src/config-cure-changes.ts",
+      "original": "const beside = old.filter(\n        (act) =>\n",
+      "replacement": "const beside = old.filter(\n        (act) =>\n          !all.has(to) &&\n",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: where two ways lead to a stage, each with its own check, a new one says both",
+          "expected": "Make it Given"
+        }
+      ]
+    },
+    {
+      "name": "cure-says-what-can-be-changed-again",
+      "claim": "C3: a stage in which a record can be changed again says what was asked before it.",
+      "file": "packages/customization/src/config-cure-changes.ts",
+      "original": "for (const id of reopened(before, after, design, entityId))",
+      "replacement": "for (const id of reopened(before, before, design, entityId))",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: a stage in which a record can be changed again says what was asked before it",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "cure-leaves-steps-alone",
+      "claim": "An approval in steps is not made anew without its steps.",
+      "file": "packages/customization/src/config-cure.ts",
+      "original": "Object.keys(approval).some((key) => !PUT_AGAIN.has(key))",
+      "replacement": "approval.steps || approval.lines",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "an approval in steps is not made anew without its steps, and who is asked no more is named",
+          "expected": "both steps would be gone"
         }
       ]
     }

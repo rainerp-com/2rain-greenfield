@@ -13,6 +13,7 @@ import {
 } from '../../packages/canonical-model/src/config-told.js';
 import {
   CURE_GOES,
+  cureWork,
   isCuresFound,
   type FoundCure,
   type ToldCures,
@@ -28,6 +29,8 @@ import {
   curesAddress,
   curesAsked,
 } from '../../apps/web/src/setup-cures-page.js';
+import type { Row } from '../helpers/company-rule-fixture.js';
+import { storedBytes } from '../helpers/config-cure-run.js';
 import {
   designOf,
   entity,
@@ -52,8 +55,7 @@ const TRIM_LIGHTS = {
   link: relation('wick_lamp'),
   operation: operation('lamp_action_light'),
 };
-const bytes = (design: unknown) =>
-  new Uint8Array(Buffer.from(JSON.stringify(design)));
+const bytes = (design: Row) => new Uint8Array(storedBytes(design));
 const calm = bytes(designOf(CALM));
 const faulty = bytes(designOf([...CALM, TRIM_LIGHTS]));
 const read = (design: Uint8Array) =>
@@ -84,6 +86,8 @@ function world(
     digest: (design) => String(design.length),
     broke: (error) => broke.push(String(error)),
     run: (job) => {
+      // The drafts are read as the thread reads them.
+      if ('drafted' in job) return Promise.resolve(cureWork(job));
       runs.push(job.worked);
       return Promise.resolve(
         job.worked.length
@@ -93,6 +97,7 @@ function world(
     },
   });
   const asked: CureAsked = {
+    who: 'somebody',
     key: 'one',
     job: () =>
       Promise.resolve({
@@ -105,7 +110,11 @@ function world(
     told: () => Promise.resolve(faulty),
     ...more,
   };
-  return { ask: (wait = 60_000) => cures(asked, wait), broke, runs };
+  return {
+    ask: (wait = 60_000, other: Partial<CureAsked> = {}) =>
+      cures({ ...asked, ...other }, wait),
+    ...{ broke, runs },
+  };
 }
 const namesOf = (said: { readonly state: string }) =>
   (said as Extract<ToldCures, { state: 'found' }>).cures.map(
@@ -118,7 +127,7 @@ test('only what an ordinary draft would take, and what the check finds good in i
     ({ kind }) =>
       Promise.resolve(
         kind === 'refused'
-          ? { refused: 'The compiler does not take it.' }
+          ? { refused: 'NOT_TAKEN' }
           : { design: kind === 'still' ? faulty : calm },
       ),
     { may: ({ kind }) => kind !== 'closed' },
@@ -127,7 +136,7 @@ test('only what an ordinary draft would take, and what the check finds good in i
   assert.ok(said.state === 'found');
   assert.deepEqual(namesOf(said), ['good.']);
   assert.equal(said.cut, true, 'that there is another way is said');
-  assert.match(broke.join(), /is refused: The compiler does not take it/u);
+  assert.match(broke.join(), /is refused: NOT_TAKEN/u);
   // One round asked for what is live, the next one had it.
   assert.equal(runs.length, 2);
   assert.deepEqual(runs[1], [
@@ -186,6 +195,96 @@ test('nobody waits longer than they said, and what broke is looked for again', a
     job: () => Promise.resolve(null),
   });
   assert.deepEqual(await gone.ask(), { state: 'gone' });
+});
+
+test('what is told is what the draft changes, and a draft that breaks a rule is not told', async () => {
+  const good = world([cure('good')], () => Promise.resolve({ design: calm }));
+  const said = await good.ask();
+  assert.ok(said.state === 'found');
+  // The step that the fix takes off stands in the draft, and in no word of `cure`.
+  assert.match(said.cures[0]!.changes.drops.join(' '), /no longer does/u);
+  assert.notEqual(said.cures[0]!.id, cure('good').id);
+  // The same where it goes live first: it is held against what is live.
+  const first = world(
+    [cure('first', { goes: 'first' })],
+    () => Promise.resolve({ design: calm }),
+    {
+      job: () =>
+        Promise.resolve({
+          ...{ live: calm, chain: [], origins: [], standing: [], fault },
+          pending: [TRIM_LIGHTS],
+        }),
+    },
+  );
+  const alone = await first.ask();
+  assert.ok(alone.state === 'found');
+  assert.deepEqual(alone.cures[0]!.changes, cure('first').changes);
+  const less = world([cure('less')], () =>
+    Promise.resolve({ design: bytes(designOf(CALM.slice(0, 2))) }),
+  );
+  const nothing = await less.ask();
+  assert.ok(nothing.state === 'found');
+  assert.deepEqual(nothing.cures, [], 'a type that is live is gone');
+  assert.equal(nothing.cut, true);
+});
+
+test('more good fixes than are shown: that there are others is said', async () => {
+  const many = world(
+    ['a', 'b', 'c', 'd'].map((name) => cure(name)),
+    () => Promise.resolve({ design: calm }),
+  );
+  const said = await many.ask();
+  assert.ok(said.state === 'found');
+  assert.deepEqual([said.cures.length, said.cut], [3, true]);
+});
+
+test('what is live moves under it: that says nothing of the fix, and is not kept', async () => {
+  let moved = true;
+  const { ask, broke } = world([cure('good')], () =>
+    Promise.resolve(
+      moved ? { refused: 'MOVED', moved: true } : { design: calm },
+    ),
+  );
+  assert.deepEqual(await ask(), { state: 'busy' });
+  assert.deepEqual(broke, []);
+  moved = false;
+  assert.deepEqual(namesOf(await ask()), ['good.']);
+});
+
+test('one person has one look at a time, and the others have theirs', async () => {
+  let finish: (tried: Tried) => void = () => undefined;
+  const { ask } = world(
+    [cure('good')],
+    () => new Promise((resolve) => (finish = resolve)),
+  );
+  assert.deepEqual(await ask(1), { state: 'looking' });
+  assert.deepEqual(await ask(1), { state: 'looking' }, 'the same once more');
+  assert.deepEqual(await ask(1, { key: 'two' }), { state: 'busy' });
+  const other = ask(60_000, {
+    ...{ key: 'three', who: 'another' },
+    tries: () => Promise.resolve({ design: calm }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  finish({ design: calm });
+  assert.deepEqual(namesOf(await other), ['good.']);
+});
+
+test('what took long and came to nothing is not begun anew by asking again', async (t) => {
+  let now = 1_000;
+  t.mock.method(performance, 'now', () => now);
+  let times = 0;
+  const { ask } = world([cure('good')], () => {
+    times += 1;
+    now += 60_000;
+    return Promise.reject(new Error('it was ended'));
+  });
+  for (let asked = 0; asked < 3; asked += 1)
+    assert.deepEqual(await ask(), { state: 'notLooked' });
+  assert.equal(times, 1);
+  now += 700_000;
+  await ask();
+  await ask();
+  assert.equal(times, 2, 'later it is');
 });
 
 test('the page says all that a fix changes before its button, and who is asked what', () => {
