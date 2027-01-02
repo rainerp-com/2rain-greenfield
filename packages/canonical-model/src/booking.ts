@@ -118,7 +118,7 @@ export const BOOKING_LATE_END_OPERATION_READER = 279;
  * unnamed, and would hold a role that its record names nothing for. */
 export const BOOKING_SET_TIMES_OPERATION_READER = 416;
 /** PICK-1: a role whose Hold fills in itself what the company chose needs
- * migration 0561; an older runtime would refuse the key unnamed. */
+ * migration 0562; an older runtime would refuse the key unnamed. */
 export const BOOKING_MAKES_OPERATION_READER = 429;
 export const hasBookingMakes = (revision: unknown): boolean => {
   const operations = (revision as { readonly operations?: unknown } | null)
