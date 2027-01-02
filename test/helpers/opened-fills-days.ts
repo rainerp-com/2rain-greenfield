@@ -148,7 +148,7 @@ export async function openedFillsDays(
         await o.press('Review Confirm Pump');
         assert.match(await o.text(), /also opens one Checks record/u);
         assert.deepEqual(await checks(hire.id), []);
-        await o.press('Confirm Confirm Pump');
+        await o.press('Confirm Pump');
         assert.match(await o.text(), /Confirm Pump: done/u);
         assert.deepEqual(await pumps(hire.id), ['P-3']);
       } finally {

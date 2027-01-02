@@ -261,7 +261,7 @@ export async function clickFirstLocation(o: Clicks) {
   await o.fill('Name', 'North depot');
   await o.fill('Type', 'Warehouse');
   await o.press('Save');
-  assert.equal(await o.heading(), 'Edit North depot');
+  assert.equal(await o.heading(), 'North depot');
 }
 
 /** A product and a party on their ordinary forms. */
@@ -276,7 +276,7 @@ export async function clickProductAndParties(
   await o.fill('Base unit', 'EA');
   await o.fill('Inventory policy', 'Stocked');
   await o.press('Save');
-  assert.equal(await o.heading(), 'Edit Seal kit');
+  assert.equal(await o.heading(), 'Seal kit');
   for (const [number, name] of parties) {
     await o.sidebar('Customers and suppliers');
     await o.press('New');

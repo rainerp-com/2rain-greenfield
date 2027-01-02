@@ -151,7 +151,7 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
         await o.fill('Base unit', 'EA');
         await o.fill('Inventory policy', 'Stocked');
         await o.press('Save');
-        assert.equal(await o.heading(), 'Edit Seal ring');
+        assert.equal(await o.heading(), 'Seal ring');
         const { arrival } = await clickSupply(o, {
           request: 'Request 1',
           line: 'First request line',

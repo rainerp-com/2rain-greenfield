@@ -9534,12 +9534,28 @@ function renderFormFields(
   const written = new Set(
     (context.view.formerStarts ?? []).flatMap(startingEvidence),
   );
-  const first = formFieldIds(surface)
-    .filter(
-      (fieldId) =>
-        !written.has(fieldId) &&
-        (operation.inputFields === null || inputFieldsById.has(fieldId)),
-    )
+  const askedIds = formFieldIds(surface).filter(
+    (fieldId) =>
+      !written.has(fieldId) &&
+      (operation.inputFields === null || inputFieldsById.has(fieldId)),
+  );
+  const folded = layout
+    ? new Set<string>()
+    : foldedFields(
+        askedIds.map((fieldId) => ({
+          fieldId,
+          label: labelOf(fieldId),
+          stays:
+            inputFieldsById.get(fieldId)?.required === true ||
+            invalid.has(fieldId) ||
+            (record !== null && !isBlankValue(record.values[fieldId])),
+        })),
+        !record && context.relationPickers?.status === 'ready'
+          ? pickersAsked(context, context.relationPickers.pickers).length
+          : 0,
+        [...presentation.values()].some(({ disclosure }) => disclosure),
+      );
+  const first = askedIds
     .map((fieldId, index) => {
       const declared = presentation.get(fieldId);
       const label = labelOf(fieldId);
@@ -9686,7 +9702,7 @@ function renderFormFields(
         bound.set(fieldId, html);
         return '';
       }
-      if (declared?.disclosure !== 'more') return html;
+      if (declared?.disclosure !== 'more' && !folded.has(fieldId)) return html;
       more.push(html);
       moreLabels.push(escapeHtml(label));
       return '';
@@ -9741,6 +9757,39 @@ function renderFormFields(
     summary,
     fillable: fillableIds,
   };
+}
+
+/** How many boxes a form shows before "More details" (APP-QUALITY-1). */
+const BOXES_UP_FRONT = 6;
+
+/**
+ * The boxes of a long form that wait under "More details" where its design
+ * says nothing about them: what must be given stays, then the others in their
+ * order until there are six. The same amount in a second currency waits first.
+ */
+function foldedFields(
+  fields: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+    readonly stays: boolean;
+  }[],
+  links: number,
+  arranged: boolean,
+): ReadonlySet<string> {
+  const folded = new Set<string>();
+  if (arranged || fields.length + links <= BOXES_UP_FRONT) return folded;
+  let room =
+    BOXES_UP_FRONT - links - fields.filter(({ stays }) => stays).length;
+  const amounts = new Set<string>();
+  for (const { fieldId, label, stays } of fields) {
+    const amount = /^(.+) \([A-Z]{3}\)$/u.exec(label)?.[1];
+    const again = amount !== undefined && amounts.has(amount);
+    if (amount) amounts.add(amount);
+    if (stays) continue;
+    if (again || room <= 0) folded.add(fieldId);
+    else room -= 1;
+  }
+  return folded;
 }
 
 /** The field definition's optional help line; none exists in the model yet. */
@@ -10944,6 +10993,36 @@ function listDisplayControl(
     )}</fieldset><div class="list-display__actions"><button type="submit">Show</button>${changed ? `<a class="secondary-action" data-list-display-reset href="${escapeHtml(reset)}">Reset</a>` : ''}</div></form></details>`;
 }
 
+/** How many columns a list shows until a person asks for more (APP-QUALITY-1). */
+const COLUMNS_AT_FIRST = 7;
+
+/**
+ * The columns of a wide list that show at first: its name, its stage, what it
+ * is counted by and the others in their order, until there are seven. Every
+ * other one is a tick away under "Display", and a file still holds them all.
+ */
+function mainColumns(
+  offered: readonly DeclaredListColumn[],
+): readonly DeclaredListColumn[] {
+  if (offered.length <= COLUMNS_AT_FIRST) return offered;
+  const weight = (column: DeclaredListColumn) =>
+    column.role === 'title'
+      ? 0
+      : column.role === 'status'
+        ? 1
+        : column.format === 'money' || column.total
+          ? 2
+          : 3;
+  const kept = new Set(
+    [...offered]
+      .map((column, index) => ({ column, index }))
+      .sort((a, b) => weight(a.column) - weight(b.column) || a.index - b.index)
+      .slice(0, COLUMNS_AT_FIRST)
+      .map(({ column }) => column),
+  );
+  return offered.filter((column) => kept.has(column));
+}
+
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
   const labelsWithheld = input.labelsWithheld ?? new Set<string>();
@@ -10956,7 +11035,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // SCREENS-UPGRADE-1: the columns this person chose, and what groups the rows.
   const columns = state.shown
     ? offered.filter((column) => state.shown!.includes(column.columnId))
-    : offered;
+    : mainColumns(offered);
   const groupColumn = offered.find(
     (column) => column.columnId === state.group && column.sortable,
   );

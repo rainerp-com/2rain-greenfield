@@ -105,8 +105,9 @@ async function act(
   for (const [name, value] of Object.entries(fields)) await o.fill(name, value);
   // A person reads for a second; by then a page that reviews by itself has.
   await page.waitForTimeout(1500);
-  if (!(await o.offers('Confirm ' + label))) await o.press('Review ' + label);
-  await o.press('Confirm ' + label);
+  const confirm = /^Confirm /u.test(label) ? label : 'Confirm ' + label;
+  if (!(await o.offers(confirm))) await o.press('Review ' + label);
+  await o.press(confirm);
   await o.press('Back');
 }
 

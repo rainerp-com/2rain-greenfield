@@ -612,6 +612,33 @@ export function ownerClicks(
     async press(name: string, limit = STEP_WAIT) {
       note('press ' + name);
       await settled();
+      // APP-QUALITY-1: a step of a record stands over its page. It is checked
+      // by itself once its boxes are filled, and the record stands where it
+      // was when the step is done: nothing is left to press then.
+      const over = main.locator('dialog[data-composition-task]:visible');
+      const inPlace =
+        (await page.locator('body[data-task-stages-enhanced]').count()) > 0;
+      if (
+        inPlace &&
+        name === 'Back' &&
+        (await over.count()) === 0 &&
+        (await main.locator('[data-task-result]').count()) > 0
+      )
+        return;
+      if (
+        inPlace &&
+        name.startsWith('Review ') &&
+        (await over.locator('form[data-task-live-review]').count()) > 0
+      ) {
+        await page.waitForTimeout(500);
+        await settled();
+        if (
+          await over
+            .locator('[data-task-inline-review] [data-task-prepared]')
+            .isVisible()
+        )
+          return;
+      }
       // By the text a person reads on it (an aria-label such as "Next
       // action: Open" may add to what a screen reader announces).
       const named = main
@@ -632,12 +659,29 @@ export function ownerClicks(
             await menu.locator('summary').first().click();
         }
       }
+      // What stands over the page is what a person can press.
+      const place = inPlace && (await over.count()) === 1 ? over : main;
       const control = await one(
-        main
+        place
           .locator('button, a')
           .filter({ visible: true, hasText: exactly(name) }),
         '"' + name + '"',
       );
+      if (
+        inPlace &&
+        (await control.evaluate((element) => {
+          const form = element.closest('form');
+          return (
+            element instanceof HTMLButtonElement &&
+            form?.method === 'post' &&
+            (element.name === 'compositionAction' ||
+              form.querySelector('[name="compositionAction"]') !== null)
+          );
+        }))
+      ) {
+        await api.inDialog(name);
+        return;
+      }
       await navigation(() => control.click({ timeout: limit }), limit);
     },
 
@@ -951,10 +995,14 @@ export function ownerClicks(
     async fill(label: string, value: string, within: Locator = main) {
       note('fill ' + label);
       await settled();
-      const field = await one(
-        await fieldOf(label, within),
-        'field "' + label + '"',
+      const found = await fieldOf(label, within);
+      // A long form keeps some of its boxes under "More details".
+      const folded = found.locator(
+        'xpath=ancestor::details[contains(@class,"draft-more")][not(@open)]',
       );
+      if ((await folded.count()) === 1)
+        await folded.locator('summary').first().click();
+      const field = await one(found, 'field "' + label + '"');
       assert.ok(await field.isEditable(), label + ' is read-only');
       if (
         await field.evaluate((element) => element instanceof HTMLSelectElement)

@@ -192,7 +192,7 @@ test('an owner alone exchanges a unit that broke down during a visit, and the vi
           await o.press('Back');
           await o.press('Confirm Tool');
           await o.press('Review Confirm Tool');
-          await o.press('Confirm Confirm Tool');
+          await o.press('Confirm Tool');
           assert.match(await o.text(), /Confirm Tool: done/u);
         };
         // Somebody else has the third one from an hour after the start.

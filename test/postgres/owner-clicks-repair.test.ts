@@ -175,7 +175,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await o.fill('Base unit', 'HR');
         await o.fill('Inventory policy', 'Non-stocked');
         await o.press('Save');
-        assert.equal(await o.heading(), 'Edit Bench work');
+        assert.equal(await o.heading(), 'Bench work');
 
         // Ten parts received at CAD 2.50.
         const supply = await clickSupply(o, {

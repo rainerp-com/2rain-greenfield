@@ -205,7 +205,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
         await o.press('Back');
         await o.press('Confirm Tool');
         await o.press('Review Confirm Tool');
-        await o.press('Confirm Confirm Tool');
+        await o.press('Confirm Tool');
         assert.match(await o.text(), /Confirm Tool: done/u);
         // Booking alone moves nothing.
         assert.deepEqual(await byLocation(o), { NORTH: '5' });
@@ -322,7 +322,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
           await o.press('Back');
           await o.press('Confirm Tool');
           await o.press('Review Confirm Tool');
-          await o.press('Confirm Confirm Tool');
+          await o.press('Confirm Tool');
           assert.match(await o.text(), /Confirm Tool: done/u);
         } finally {
           await f.pool.query(engineClock[0]!.sql);

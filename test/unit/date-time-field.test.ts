@@ -682,7 +682,7 @@ test('the web control preserves typed entry, leaves an untouched capture alone a
   );
   assert.equal(
     web.recordZoneText(saved),
-    'November 1, 2026, 01:30:15.250 UTC\u221205:00 America/Toronto',
+    'Nov 1, 2026, 1:30:15.250 AM UTC\u221205:00 Toronto',
   );
   assert.equal(web.recordZoneText('2026-11-01T06:30:00.000Z'), null);
 });
