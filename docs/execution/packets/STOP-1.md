@@ -1,6 +1,6 @@
 # STOP-1: a proven fault does not go live, and a small fix goes in alone
 
-Status: CODE FINAL (closed: both switches are off)
+Status: WORK IN PROGRESS, stopped on 2027-01-02. Both halves as they were on CURE-1 at 3700a4ce95; the first half has moved on in packet/STOP-1, and this branch is only the source of the second half (small fixes). Both switches are off.
 CI tier: pull request
 **For the owner.** Rain already says on the review of a change what in it will not fit. With the first switch on it also holds such a change back until it is put right.
 - **An example:** *This change cannot go live, because it brings one thing that does not fit. "Trim": "Lamp" has to be filled in, because the action also does something there. Let "Trim" ask for it itself, or make it a must. Nothing was changed.* On the review each one stands with the page where it is put right, and there is no Approve.
