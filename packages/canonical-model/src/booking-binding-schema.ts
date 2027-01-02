@@ -109,6 +109,31 @@ export type BookingResourcePlanValue = z.infer<typeof BookingResourcePlan>;
 /** The days a hand-over or return may be recorded late, at most (§3.2). */
 export const MAX_BOOKING_BACKDATE_DAYS = 31;
 
+/**
+ * PICK-1: how a booking of a role is made, where the company chose another way
+ * than being asked. `begins`: right away, at the moment it is pressed. `length`:
+ * it ends so long after it begins, hours as they pass or days by the calendar.
+ * `amount`, where some of a kind are booked: always one. What is left out is
+ * asked, as before.
+ */
+export const MAX_BOOKING_LENGTH = 366;
+export const BookingLength = z.strictObject({
+  count: z.int().min(1).max(MAX_BOOKING_LENGTH),
+  unit: z.enum(['hours', 'days']),
+});
+export type BookingLength = z.infer<typeof BookingLength>;
+export const BookingMakes = z
+  .strictObject({
+    begins: z.literal('now').optional(),
+    length: BookingLength.optional(),
+    amount: z.literal('one').optional(),
+  })
+  .refine(
+    (makes) => Object.values(makes).some((answer) => answer !== undefined),
+    'A role that is asked for everything says nothing of it.',
+  );
+export type BookingMakes = z.infer<typeof BookingMakes>;
+
 /** Resolved inputs to a single operation in a booking slot. The immutable
  * release supplies the slot, both endpoint types, permissions and pack dials. */
 const commitment = z.strictObject({
@@ -149,6 +174,9 @@ const commitment = z.strictObject({
    * to it in the same commit (migration 0397). The Hold says it too, because a
    * booking keeps the word of its Hold: for how long it may still go out. */
   lateEnd: z.literal(true).optional(),
+  /** PICK-1: on a role's Hold only, by its name or by kind: what the company
+   * answered, so that nobody is asked for it (`booking-making.ts`). */
+  makes: BookingMakes.optional(),
 });
 /** RENT-STOPS-1: where a booked thing is, in the company's own words: with the
  * one who has it, on its way back, or where it is kept. */
@@ -625,6 +653,23 @@ export const BookingIntervalValue = z.strictObject({
   startOffsetSeconds: z.number().int().optional(),
   endOffsetSeconds: z.number().int().optional(),
 });
+
+/** PICK-1: the same value where the role fills one of the two in. */
+export const BookingMadeInterval = z
+  .strictObject({
+    kind: z.enum(['time', 'now']),
+    start: z.string().optional(),
+    startOffsetSeconds: z.int().optional(),
+    end: z.string().optional(),
+    endOffsetSeconds: z.int().optional(),
+    length: BookingLength.optional(),
+  })
+  .refine(
+    (one) =>
+      (one.kind === 'now') === (one.start === undefined) &&
+      (one.length === undefined) === (one.end !== undefined),
+  );
+export type BookingMadeInterval = z.infer<typeof BookingMadeInterval>;
 
 /**
  * BOOKING-SLOT-UI reader floors (§2.1). Composition floor: a record Task with

@@ -18,18 +18,10 @@ import {
 import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
-import type {
-  ImmutableJsonValue,
-  RequestRuntimeView,
-} from '../../packages/runtime/src/request-runtime-view.js';
-import {
-  loadSurfaceComposition,
-  renderCompositionActions,
-  submitCompositionAction,
-} from '../../apps/web/src/surface-composition.js';
-import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { manager, visitWorld, type World } from './booking-slot-ui-world.js';
+export { pageOf } from './record-task-page.js';
 import { edgesRelease } from './booking-edges-release.js';
 import { TYPES } from './three-in-one-setup.js';
 
@@ -454,84 +446,5 @@ export function edgesOver(world: World) {
     without,
     takenOf,
     TYPES,
-  };
-}
-
-/** The record page's Tasks of one record, driven as a form post does; with
- * `line`, that row of the line table is the selected one. */
-export function pageOf(
-  world: World,
-  type: string,
-  recordId: string,
-  line?: { readonly type: string; readonly recordId: string },
-) {
-  const pageId = `${NS}:surface.${type}_detail`;
-  const scope = `${NS}:parameter.${type}_get_legal_entity_scope`;
-  const datasetOf = (view: RequestRuntimeView) =>
-    surfaceOf(view).composition!.children.find((child) =>
-      child.query.targetId.endsWith(`:query.${line!.type}_list`),
-    )!.datasetId;
-  const urlOf = (view: RequestRuntimeView) =>
-    `/?surface=${encodeURIComponent(pageId)}&record=${recordId}&${encodeURIComponent(scope)}=${COMPANY}${
-      line
-        ? `&dataset=${encodeURIComponent(datasetOf(view))}&${encodeURIComponent(`select:${datasetOf(view)}`)}=${line.recordId}`
-        : ''
-    }`;
-  const {
-    queryGateway,
-    operationGateway,
-    operationMediation,
-    chargesSoFar,
-    documents,
-  } = world.runtime;
-  const gateways = {
-    queryGateway,
-    operationGateway,
-    operationMediation,
-    chargesSoFar,
-    documents,
-  };
-  let token = '';
-  const surfaceOf = (view: RequestRuntimeView) =>
-    readCompiledSurfaceManifest(view).surfaces.find(
-      (s) => s.surfaceId === pageId,
-    )!;
-  return {
-    /** The buttons and notices the page shows. */
-    async actions() {
-      return world.runtime.entry.run(manager, async (view) =>
-        renderCompositionActions(
-          surfaceOf(view),
-          await loadSurfaceComposition(
-            view,
-            surfaceOf(view),
-            await world.read(type, recordId),
-            urlOf(view),
-            COMPANY,
-            gateways,
-          ),
-          view,
-        ),
-      );
-    },
-    async post(action: string, submission: Record<string, string> = {}) {
-      const response = await world.runtime.entry.run(manager, (view) =>
-        submitCompositionAction(
-          view,
-          surfaceOf(view),
-          urlOf(view),
-          {
-            compositionAction: `${NS}:action.${line?.type ?? type}_${action}`,
-            ...(token ? { taskToken: token } : {}),
-            ...submission,
-          },
-          gateways,
-          (html, _data, statusCode) => ({ html, statusCode }),
-        ),
-      );
-      token =
-        /name="taskToken" value="([^"]+)"/u.exec(response.html)?.[1] ?? token;
-      return response.html;
-    },
   };
 }

@@ -1,0 +1,15 @@
+{
+  "packet": "PICK-1",
+  "rationale": {
+    "unobserved": "PICK-1: how a booking is made where a company does not want to be asked (`makes` on a Hold: right away, a fixed length, always one) is written only by addBookingSlotTasks.making in Customize, for a role a company built; no first-party package and no coverage sample writes one. test/unit/booking-making.test.ts writes, changes, refuses and takes off every way; test/postgres/booking-making.test.ts, booking-making-one.test.ts and booking-making-live.test.ts press them on real records."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.makes.$presence",
+    "authoredLanguage:$.operations[].booking.makes.amount",
+    "authoredLanguage:$.operations[].booking.makes.amount.$presence",
+    "authoredLanguage:$.operations[].booking.makes.begins",
+    "authoredLanguage:$.operations[].booking.makes.begins.$presence",
+    "authoredLanguage:$.operations[].booking.makes.length.$presence",
+    "authoredLanguage:$.operations[].booking.makes.length.unit"
+  ]
+}

@@ -1479,8 +1479,11 @@ export type IntervalOutcome =
 export function resolveInterval(
   entry: IntervalEntry,
   zone: string | null,
+  /** PICK-1: the one of the two that is asked, where the other is filled in. */
+  only?: 'start' | 'end',
 ): IntervalOutcome {
-  if (!entry.start && !entry.end) return { kind: 'empty' };
+  const parts = only ? [only] : (['start', 'end'] as const);
+  if (parts.every((part) => !entry[part])) return { kind: 'empty' };
   if (!zone)
     return {
       kind: 'problem',
@@ -1497,7 +1500,7 @@ export function resolveInterval(
     start: null,
     end: null,
   };
-  for (const part of ['start', 'end'] as const) {
+  for (const part of parts) {
     const civil = entry[part];
     const label = part === 'start' ? 'Start' : 'End';
     if (!civil) {
@@ -1534,6 +1537,16 @@ export function resolveInterval(
   }
   if (problems.length)
     return { kind: 'problem', problem: problems.join(' '), offsets };
+  if (only) {
+    const { civil, offset } = resolved[only]!;
+    return {
+      kind: 'value',
+      value: JSON.stringify({
+        [only]: civil,
+        ...(offset !== undefined && { [`${only}OffsetSeconds`]: offset }),
+      }),
+    };
+  }
   const { start, end } = resolved as Record<
     'start' | 'end',
     { civil: string; instant: string; offset?: number }
@@ -1900,6 +1913,23 @@ export interface HoldInputs {
   /** KIND-COUNT-1: how many of a kind, where the Hold asks. */
   readonly quantityInputId?: string;
 }
+/** PICK-1: whether this step confirms what the role of this slot holds. */
+export const confirmsSlot = (
+  view: RequestRuntimeView,
+  step: Action['steps'][number],
+  slotId: string,
+): boolean => {
+  const booking = (
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (op) => op.operationId === step.operation.targetId,
+    ) as { booking?: StepBooking } | undefined
+  )?.booking;
+  return (
+    booking?.bindingVersion === 'booking.commitment/v1' &&
+    booking.operation === 'confirm' &&
+    booking.slotId === slotId
+  );
+};
 export function holdInputs(
   view: RequestRuntimeView,
   action: Action,
@@ -1909,11 +1939,12 @@ export function holdInputs(
     (StepBooking & { slotId?: string }) | undefined;
   if (
     !step ||
-    others.length ||
     step.each ||
     booking?.bindingVersion !== 'booking.commitment/v1' ||
     booking.operation !== 'hold' ||
-    !booking.slotId
+    !booking.slotId ||
+    // PICK-1: firm at once, by the same press.
+    !others.every((other) => confirmsSlot(view, other, booking.slotId!))
   )
     return null;
   const input = (key: string) => {

@@ -1249,6 +1249,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'stockReason.companyUnknown': 'Choose one of your own active companies.',
   'stockReason.noStock':
     'This company cannot keep stock yet. Its stock has to be set up first.',
+  'stockReason.notOpen':
+    'A reason without the words is not open here yet. Ask whoever set this system up.',
   'stockReason.ownerOnly':
     'Only the owner says whether a company asks why stock is corrected.',
   'stockSetup.accountChanged':

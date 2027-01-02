@@ -44,6 +44,7 @@ import {
   slotLossesRevision,
 } from '../../packages/customization/src/booking-slot-losses.js';
 import { slotDatesRevision } from '../../packages/customization/src/booking-slot-dates.js';
+import { slotMakingMember } from '../../packages/customization/src/booking-slot-making.js';
 import { slotLateMember } from '../../packages/customization/src/booking-slot-late.js';
 import { slotKindMember } from '../../packages/customization/src/booking-slot-kind.js';
 import {
@@ -1104,6 +1105,12 @@ test('every refusal cause has a plain sentence with its ID', () => {
   check(
     'slotLate',
     apply([...rentalTypes, r, s, slotLateMember(s.slotId, true)]),
+    s.slotId,
+  );
+  // PICK-1: nor is anything left out yet that could be asked again.
+  check(
+    'slotMaking',
+    apply([...rentalTypes, r, s, slotMakingMember(s.slotId, null)]),
     s.slotId,
   );
   // KIND-COUNT-1: nor anything asked for by kind.

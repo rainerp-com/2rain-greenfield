@@ -61,6 +61,7 @@ import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftSlotCorrections } from './booking-slot-corrections.js';
 import { draftSlotLate } from './booking-slot-late.js';
+import { draftSlotMaking } from './booking-slot-making.js';
 import { draftSlotLosses } from './booking-slot-losses.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
@@ -982,6 +983,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles for a hand-over after the booked end, with a new end (addBookingSlotTasks with action allowLate or stopLate): the dates of the record that change with it (follows), whether it can today (allowed), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotLate.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotMaking?.length
+      ? [
+          'Booking roles, and what of a booking each of them asks (addBookingSlotTasks with action chooseMaking or askMaking): what is not asked today (making; left out, everything is asked), whether how many can be chosen (only where byKind is line), why its hours stay asked (hoursAsked), and why nothing can be chosen as the app is now (problem), or chosen or taken off (placed):',
+          ...targets.bookingSlotMaking.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.bookingSlotCorrections?.length
@@ -3210,6 +3217,8 @@ function convertMember(
         return [draftSlotLosses(local().bookingSlotLosses ?? [], setting)];
       if (setting.action === 'allowLate' || setting.action === 'stopLate')
         return [draftSlotLate(local().bookingSlotLate ?? [], setting)];
+      if (setting.action === 'chooseMaking' || setting.action === 'askMaking')
+        return [draftSlotMaking(local().bookingSlotMaking ?? [], setting)];
       if (setting.action === 'allowDates' || setting.action === 'stopDates')
         return [draftSlotDates(local().bookingSlotDates ?? [], setting)];
       if (

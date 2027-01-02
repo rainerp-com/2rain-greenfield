@@ -59,6 +59,12 @@ import {
   slotLateRevision,
 } from './booking-slot-late.js';
 import {
+  applySlotMaking,
+  slotMakingChoices,
+  slotMakingDraft,
+  slotMakingRevision,
+} from './booking-slot-making.js';
+import {
   applySlotPause,
   slotPauseChoices,
   slotPauseDraft,
@@ -228,7 +234,8 @@ const slotTasksChoices = z.strictObject({
  * and returns be put right (null: no more).
  * PAUSE-RENT-1: or records when it did not work, or lets its charge stop
  * before the return (null: no more).
- * KIND-COUNT-1: or lets some of a kind be asked for (null: no more). */
+ * KIND-COUNT-1: or lets some of a kind be asked for (null: no more).
+ * PICK-1: or says what of it is asked, and when it is firm (null: as before). */
 export const BookingSlotTasksPatch = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
   slotId: id,
@@ -246,6 +253,7 @@ export const BookingSlotTasksPatch = z.strictObject({
     slotStopChoices,
     slotKindChoices,
     slotMomentsChoices,
+    slotMakingChoices,
   ]),
   /** Written when the change is drafted, never by its author: the buttons it
    * brings (BUTTON-ACTS-1). None stored, none written. */
@@ -296,6 +304,7 @@ export const BookingSlotTasksDraft = z.strictObject({
     ...slotStopDraft,
     ...slotKindDraft,
     ...slotMomentsDraft,
+    ...slotMakingDraft,
   ]),
 });
 export const BookingSlotDraft = z.strictObject({
@@ -748,6 +757,7 @@ export const BOOKING_SLOT_REFUSALS = {
   slotStop: '{sentence}',
   slotKind: '{sentence}',
   slotMoments: '{sentence}',
+  slotMaking: '{sentence}',
   ownerNoPage:
     'The {Owner} page is built in, so it gets no booking buttons; the assistant can still book.',
 } as const;
@@ -1716,6 +1726,18 @@ export function applyBookingSlotTasks(
     return problem
       ? {
           cause: 'slotMoments',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('making' in patch.choices) {
+    if (slotMakingRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotMaking(authored, patch.slotId, patch.choices);
+    return problem
+      ? {
+          cause: 'slotMaking',
           subject: problem.subject,
           words: { sentence: problem.sentence },
         }

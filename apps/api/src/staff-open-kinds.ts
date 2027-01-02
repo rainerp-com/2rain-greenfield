@@ -95,6 +95,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'A company adds the button “Add”: whoever may post stock puts goods in with a number',
   takeOffStock:
     'A company adds the button “Take off”: whoever may post stock takes goods off with a number',
+  reasonAlone:
+    'A company can ask for a reason when its stock is corrected by hand, and leave it open whether anything is written',
 };
 export const kindTitle = (kind: string): string =>
   ALONE_TITLES[kind] ?? changeMemberTitle({ kind });
