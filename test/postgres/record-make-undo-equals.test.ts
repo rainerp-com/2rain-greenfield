@@ -1,4 +1,4 @@
-// postgres-suite: postgres-920 (estimate 190 s)
+// postgres-suite: postgres-917 (estimate 190 s)
 /**
  * PICK-2: taking back what a press made, as choices, held against the button as it
  * is. On PostgreSQL, read first and then confirmed, as a person does it.

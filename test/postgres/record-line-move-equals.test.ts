@@ -1,4 +1,4 @@
-// postgres-suite: postgres-919 (estimate 130 s)
+// postgres-suite: postgres-916 (estimate 130 s)
 /**
  * PICK-2: moving lines to another record or into a new one, as choices, held
  * against the button as it is. On PostgreSQL, read first and then confirmed.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-000 (estimate 200 s)
+// postgres-suite: postgres-916 (estimate 230 s)
 /**
  * PICK-2: making a record from another one, as choices, held against the button
  * as it is. On PostgreSQL, through the gateway that a person presses at.
