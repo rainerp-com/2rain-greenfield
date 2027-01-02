@@ -69,7 +69,7 @@ uses the general correction buttons from an item or another record type.
 - Hosted full CI 53266420953 found stale derived list and five manual DO pins,
   plus an unclassified booking refusal. Local 741d9d59 architecture 13/13,
   regen-shared current, 6113f50c8f config-booking-guards 7/7. Door-fills stronger
-  omitted-quantity proof at c6c7e739 awaits actual control. Full CI still red.
+  omitted-quantity proof local PG 10/10 at 750a8c4d; its control is queued.
 
 ## Test it yourself
 
