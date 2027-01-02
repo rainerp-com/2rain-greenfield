@@ -135,7 +135,26 @@ test('what an app would like: read, changed and signed by the owner on one page'
     assert.equal(second!.record, birch);
     assert.equal(third!.record, undefined);
     assert.ok(first && cedar);
-    assert.doesNotMatch(JSON.stringify(asks), /200|above|owner/iu);
+    assert.doesNotMatch(JSON.stringify(asks), /above|owner/iu);
+    // The public ask rows carry opaque identifiers and their recorded dates.
+    // Random digits there are not amounts; every other returned value still
+    // has to omit the private amount.
+    const amountWords = JSON.stringify(asks, (key, value) => {
+      if (
+        (key === 'ask' || key === 'record') &&
+        typeof value === 'string' &&
+        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(value)
+      )
+        return '[record identifier]';
+      if (
+        (key === 'asked' || key === 'until') &&
+        typeof value === 'string' &&
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u.test(value)
+      )
+        return '[recorded time]';
+      return value;
+    });
+    assert.doesNotMatch(amountWords, /200/u);
 
     // None takes back what it said; the signed one goes on.
     assert.equal((await says('wishes', { wishes: [] })).status, 200);

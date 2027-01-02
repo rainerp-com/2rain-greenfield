@@ -67,3 +67,14 @@ but took 1,098 s. Assign that file its own shard with the existing 1,068 s
 maximum estimate (the 1,100 s ceiling includes shard steps), and keep the
 remaining two files together. No test or time limit is relaxed. Both fixes
 need current-head proof; the full gate remains required.
+
+Full run 53280340091 on the same reviewed tree at eb5c5c0f was cancelled with
+three failed database shards and one unit timeout. The older standing-yes
+assertion also matched `200` in a random opaque identifier; its full words
+check remains, and only valid ask/record UUIDs and recorded-time fields are
+excluded from the amount check. The lost-says statement was cancelled, and
+work-plan measured 3,323 ms; no timeout or performance threshold was relaxed.
+Diagnostic retry of that exact commit: shards 15, 102 and 710 passed.
+Unit part 6 timed out after 864 passing tests; divide its 82 files in two
+(estimated 1,211 and 1,207 s). All 876 unit files still run once, unchanged.
+No new check is claimed green; a full same-attempt gate is still required.
