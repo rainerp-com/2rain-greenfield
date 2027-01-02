@@ -2,6 +2,7 @@ import {
   DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY,
   type CustomizationRefusalCode,
 } from './apply.js';
+import { APP_QUALITY_RULES } from './app-quality.js';
 import {
   CHANGE_KINDS,
   authoringRuleEntries,
@@ -177,6 +178,7 @@ export function authoringRuleLines(): readonly string[] {
     ...new Set([
       ...Object.values(AUTHORING_RULES).flat(),
       ...COMPILER_AUTHORING_RULES,
+      ...APP_QUALITY_RULES,
     ]),
   ];
 }

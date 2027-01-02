@@ -146,6 +146,7 @@ import {
   checkCreateTimeLinks,
   isTenantId,
 } from './apply.js';
+import { appQualityOfChange } from './app-quality.js';
 import { authoringRuleLines } from './authoring-rules.js';
 import { calculatedDisplayDraft } from './calculated-display-draft.js';
 import { withTotalPlaces } from './derived-value.js';
@@ -2528,6 +2529,10 @@ async function draftWithKinds<T>(
     issues: ['the model proposed no change'],
     status: 'invalid',
   };
+  // APP-QUALITY-1: a change that works and reads badly goes back once, while a
+  // turn is left. What worked is kept: if the next one does not, it stands.
+  let working: CheckableDraft | undefined;
+  let reads: readonly string[] = [];
   for (let turn = 0; turn < calls; turn += 1) {
     options.signal?.throwIfAborted();
     const answer = await model.next({ conversation, system, tools: [tool] });
@@ -2586,11 +2591,22 @@ async function draftWithKinds<T>(
           : (await readConsentFloors(call.input, targets, context, options),
             readToolInput(call.input, targets, context));
     // A refusal is the model's (or the platform's) judgement: never repaired.
-    if (outcome.status === 'unsupported') return outcome;
+    if (outcome.status === 'unsupported') {
+      if (!working) return outcome;
+      break;
+    }
     let diagnostics: readonly string[];
     if (outcome.status === 'invalid') {
       last = outcome;
       diagnostics = outcome.issues;
+    } else if (
+      !working &&
+      turn + 1 < calls &&
+      (reads = readsBadly(outcome, options)).length
+    ) {
+      working = outcome;
+      last = outcome;
+      diagnostics = reads;
     } else if (!options.check) {
       return outcome;
     } else {
@@ -2624,7 +2640,21 @@ async function draftWithKinds<T>(
       role: 'tool',
     });
   }
-  return last;
+  if (!working) return last;
+  // The wording was asked for twice and the change is right as it was first.
+  if (!options.check) return working;
+  const { value } = await options.check(working);
+  return { status: 'checked', value, repairs: 0 };
+}
+
+/** APP-QUALITY-1: what would stand on a screen that should not, for the model
+ * to mend before a person sees it. Only what the change itself brings. */
+function readsBadly<T>(
+  outcome: CheckableDraft,
+  { definition }: DraftingOptions<T>,
+): readonly string[] {
+  if (outcome.status !== 'parsed' || outcome.guided || !definition) return [];
+  return appQualityOfChange(definition, outcome.patch).map(({ says }) => says);
 }
 
 // ---------------------------------------------------------------- tool input

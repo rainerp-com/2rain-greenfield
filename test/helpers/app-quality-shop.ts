@@ -32,6 +32,36 @@ const LOOK = [
   },
 ];
 
+/** What one of them is called, said when its type is made. */
+const ONE: Readonly<Record<string, string>> = {
+  'Billing rates': 'Billing rate',
+  'Credit notes': 'Credit note',
+  'Credit refunds': 'Credit refund',
+  'Customer invoices': 'Customer invoice',
+  'Customer payments': 'Customer payment',
+  'Customer refunds': 'Customer refund',
+  'Deposits held': 'Deposit held',
+  'Fleet units': 'Fleet unit',
+  'Goods receipts': 'Goods receipt',
+  Jobs: 'Job',
+  'Purchase orders': 'Purchase order',
+  'Rental orders': 'Rental order',
+  'Sales orders': 'Sales order',
+  'Supplier bills': 'Supplier bill',
+  'Supplier payments': 'Supplier payment',
+};
+type Change = { readonly kind: string; readonly label?: string };
+const named = <T>(change: T): T => {
+  const one = change as Change & { readonly patches?: readonly Change[] };
+  return (
+    one.patches
+      ? { ...one, patches: one.patches.map(named) }
+      : one.kind === 'addRecordType' && ONE[one.label ?? '']
+        ? { ...one, one: ONE[one.label!] }
+        : one
+  ) as T;
+};
+
 export const SHOP_STEPS = STEPS.filter(
   ({ name }) =>
     ![
@@ -55,4 +85,8 @@ export const SHOP_STEPS = STEPS.filter(
         }
       : step,
   )
+  .map((step) => ({
+    ...step,
+    draft: (authored: Record<string, unknown>) => named(step.draft(authored)),
+  }))
   .concat(LOOK as never);
