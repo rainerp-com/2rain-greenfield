@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 120 s)
+// postgres-suite: postgres-918 (estimate 140 s)
 /**
  * PICK-1 on PostgreSQL: how a booking is made is chosen, changed and taken off
  * while the app is used, by one customer and for it alone; what was booked before
