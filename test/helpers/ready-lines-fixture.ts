@@ -32,7 +32,7 @@ export const BILL = 'custom_bill';
 export const TASK = `${ORDER}_tasks`;
 const name = { label: 'Name', type: 'text', required: true };
 const stored = { kind: 'stored', fieldLabel: 'Currency' };
-const work = (label: string, type: string): Json[] => [
+export const work = (label: string, type: string): Json[] => [
   recordType(label, [
     name,
     { label: 'Currency', type: 'currency', required: true },

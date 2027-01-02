@@ -353,40 +353,6 @@
       ]
     },
     {
-      "name": "pick-bill-draft-keeps-its-day",
-      "claim": "A press onto a draft that is there leaves the day that it has.",
-      "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "          documentId === undefined && lines.length\n",
-      "replacement": "          lines.length\n",
-      "test": {
-        "files": ["test/postgres/bill-making.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/bill-making.test.ts",
-          "name": "the other button and the customer beside it ask",
-          "expected": "Expected values"
-        }
-      ]
-    },
-    {
-      "name": "pick-bill-hours-keep-the-day",
-      "claim": "Hours that join a draft leave the day that it has.",
-      "file": "packages/postgres-provider/src/docgen-time.ts",
-      "original": "          lines.length && draft === undefined\n",
-      "replacement": "          lines.length\n",
-      "test": {
-        "files": ["test/postgres/bill-making.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/bill-making.test.ts",
-          "name": "hours and lines on one draft keep the day of its first press",
-          "expected": "Expected values"
-        }
-      ]
-    },
-    {
       "name": "pick-bill-taken-off",
       "claim": "Taken off, the choice leaves nothing behind in the design.",
       "file": "packages/customization/src/apply/document-generation.ts",
@@ -400,6 +366,180 @@
           "file": "test/unit/bill-making.test.ts",
           "name": "the day of the press: chosen, and taken off, for one button",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-day-with-hours",
+      "claim": "A day alone is no start for so many hours: it is refused, and never books from the start of that business day.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "  if (length?.unit === 'hours' && typed.kind === 'date') throw oneStart();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "where the start is asked"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "where the start is asked, it is one day with its hour, or right away",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-draft-keeps-its-day",
+      "claim": "Silent harm, a wrong day in a closed period: a press onto a draft that is there, by lines or by hours, leaves the day that it has. The mutant has the writer of drafts date it again, and the bill of a closed month is issued in an open one. (The two callers ask for a day of a new draft alone; that saves a question and is no guard, so the break is in the writer.)",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        return refused('openItem.supplyTargetChanged');\n    }\n    await withdrawLines(client, lines, scope, withdrawn);\n",
+      "replacement": "        return refused('openItem.supplyTargetChanged');\n      if (dateField)\n        await client.query(\n          `UPDATE ${item.table} SET ${item.column(dateField)}=platform.billing_draft_day($3,statement_timestamp()) WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$4`,\n          [...scope, supply.company, documentId],\n        );\n    }\n    await withdrawLines(client, lines, scope, withdrawn);\n",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "a period that is closed: refused, and no other day is taken",
+          "expected": "2026-01-05"
+        },
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "the other button and the customer beside it ask",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "hours and lines on one draft keep the day of its first press",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-day-by-its-calendar",
+      "claim": "Silent harm, a wrong day in the books: the day is the one that the calendar of the company says, not that of the clock of the computer.",
+      "file": "packages/postgres-provider/src/bill-day-at-press.ts",
+      "original": "'SELECT platform.billing_draft_day($1,$2)::text AS day'",
+      "replacement": "\"SELECT ($2::timestamptz AT TIME ZONE 'UTC')::date::text AS day,$1::uuid AS company\"",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "the day is the one of its own company",
+          "expected": "Pacific|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-day-of-its-company",
+      "claim": "A crossed company: the day is asked of the company whose record is billed, never of another one of the same customer.",
+      "file": "packages/postgres-provider/src/bill-day-at-press.ts",
+      "original": "    [company, at],\n",
+      "replacement": "    [company && '74000000-0000-4000-8000-000000000001', at],\n",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "the day is the one of its own company",
+          "expected": "Pacific|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-same-amounts",
+      "claim": "Silent harm, a wrong amount: a bill that has its day at once bills to the cent what the same bill with a typed day bills.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            cents: amount.toString(),\n",
+      "replacement": "            cents: (bill.dated ? amount + 1n : amount).toString(),\n",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "chosen on a live app: the same rows, no day typed",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "a customer of each line: a draft for each",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-once",
+      "claim": "Billed twice: with the choice on, what stands on an issued bill is not drafted again. The mutant forgets it.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "        if (row.issued || (taken && !now)) {\n          covered.add(unitId);\n",
+      "replacement": "        if (row.issued || (taken && !now)) {\n          if (!bill.dated) covered.add(unitId);\n",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "chosen on a live app: the same rows, no day typed",
+          "expected": "Nothing new to bill|Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-shut-in-a-set",
+      "claim": "Opened early: in the real sign-in nobody sends the choice inside a set of changes before it is opened.",
+      "file": "db/migrations/0564_bill_day_closed.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareDocumentGeneration\").** ? (@.kind == \"dated\")')$b$",
+      "replacement": "$b$",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with nothing opened",
+          "expected": "kind=dated"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with everything opened",
+          "expected": "kind=dated"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-shut-alone",
+      "claim": "Opened early: nor as a change by itself, also where the button it belongs to can be changed.",
+      "file": "db/migrations/0564_bill_day_closed.sql",
+      "original": "      ('declareDocumentGeneration','$.**.kind ? (@ == \"dated\")'),\n$b$",
+      "replacement": "$b$",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "each part that is closed, alone",
+          "expected": "kind=dated"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-right-to-press",
+      "claim": "A wider right: the choice gives nobody the button. Who may not press it makes no bill, with the day filled in as without.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "          (decision.decision === 'DENY' && !ticked) ||\n",
+      "replacement": "          (decision.decision === 'DENY' &&\n            !ticked &&\n            !definition.operationId.endsWith('_bill_generate')) ||\n",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "who may not press the button makes no bill",
+          "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
         }
       ]
     }

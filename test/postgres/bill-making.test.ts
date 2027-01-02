@@ -1,4 +1,4 @@
-// postgres-suite: postgres-785 (estimate 200 s)
+// postgres-suite: postgres-785 (estimate 240 s)
 /**
  * PICK-1 on PostgreSQL: a button that drafts a bill works as ever until its
  * company chooses that the bill has the day on which it is made. Then nobody is
@@ -18,6 +18,11 @@ import {
   billDayButtons,
   draftBillDay,
 } from '../../packages/customization/src/bill-day.js';
+import {
+  draftLineBilling,
+  lineBillingKey,
+  lineBillingTargets,
+} from '../../packages/customization/src/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver, type AgentWorld } from '../agent/agent-world.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
@@ -28,14 +33,22 @@ import {
   ORDER,
   SECTION,
   TRADES,
+  work,
 } from '../helpers/ready-lines-fixture.js';
+import { pageOf } from '../helpers/record-task-page.js';
 import { BILL as TAKEN_BILL } from '../helpers/taken-billing-fixture.js';
 import {
   recorded,
   takenOrderChange,
 } from '../helpers/taken-billing-fixture.js';
 import { withTakenBilling } from '../helpers/taken-billing-world.js';
-import { composeSteps, initialOf } from '../helpers/three-in-one-setup.js';
+import {
+  composeSteps,
+  initialOf,
+  link,
+  set,
+  type Step,
+} from '../helpers/three-in-one-setup.js';
 import {
   BILL as TIME_BILL,
   JOB,
@@ -46,10 +59,41 @@ import { timeBillingWorld } from '../helpers/time-billing-world.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const DAY = field(`${BILL}_document_date`);
+const BATCH = 'custom_batches';
+/** A record whose lines each name the customer they are billed to. */
+const EACH: readonly Step[] = [
+  {
+    name: 'Batches, each line for somebody',
+    draft: () =>
+      set([
+        ...work('Batches', BATCH),
+        link(entity(`${BATCH}_lines`), 'Meant for', entity('party')),
+      ]),
+  },
+  {
+    name: 'Bill each customer',
+    draft: (authored) => {
+      const offers = lineBillingTargets(authored).filter(
+        (one) =>
+          one.document === entity(BILL) &&
+          one.customer === relation(`${BATCH}_lines_meant_for`),
+      );
+      assert.equal(offers.length, 1);
+      return draftLineBilling(
+        offers,
+        lineBillingKey(offers[0]!),
+        'Bill each customer',
+      ).member;
+    },
+  },
+];
 /** What the clock of the company says today. */
 const today = (
   timeZone: string = COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone,
 ) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
+
+const amountOf = (line: Row): string =>
+  String(line[field(`${BILL}_lines_amount`)]);
 
 /** What a person of one customer makes, presses and reads. */
 function desk(
@@ -58,7 +102,7 @@ function desk(
   buttonOf: (type: string) => string,
 ) {
   let last = 0;
-  const record = async (type: string, ...agreed: string[]) => {
+  const customer = async () => {
     const party = randomUUID();
     await world.invoke('party_create', {
       recordId: party,
@@ -68,6 +112,10 @@ function desk(
       },
       relations: {},
     });
+    return party;
+  };
+  const record = async (type: string, ...agreed: string[]) => {
+    const party = await customer();
     const { recordId } = await world.create(
       type,
       { name: `Job ${String((last += 1))}`, currency: 'CAD' },
@@ -84,7 +132,10 @@ function desk(
               what: `Work ${String(at)}`,
               agreed: amount,
             },
-            { parent: recordId },
+            {
+              parent: recordId,
+              ...(type === BATCH && { meant_for: await customer() }),
+            },
           )
         ).recordId,
       );
@@ -109,6 +160,14 @@ function desk(
   };
   const dayOf = async (id: string) =>
     (await world.read(BILL, id)).values[DAY] ?? null;
+  /** The bills that came while something was done. */
+  const made = async (doing: () => Promise<unknown>) => {
+    const ids = async () =>
+      (await world.list(`${N}query.${BILL}_list`)).map((one) => one.recordId);
+    const before = new Set(await ids());
+    await doing();
+    return (await ids()).filter((id) => !before.has(id));
+  };
   const type = async (id: string, day: string) =>
     world.invoke(`${BILL}_update`, {
       recordId: id,
@@ -169,11 +228,11 @@ function desk(
         .sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)),
     };
   };
-  return { record, bill, dayOf, type, issue, said };
+  return { record, bill, dayOf, made, type, issue, said };
 }
 
 test('a live app, and the customer beside it', { timeout: 900_000 }, (t) => {
-  const made = composeSteps(TRADES);
+  const made = composeSteps([...TRADES, ...EACH]);
   const { compiled } = initialOf(made);
   const design = {
     ...made.authored,
@@ -244,6 +303,19 @@ test('a live app, and the customer beside it', { timeout: 900_000 }, (t) => {
           )
         ).rows;
 
+      /** What another day of work would have left there. */
+      const given = async (text: string, values: unknown[]) => {
+        const client = await w.pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SET LOCAL session_replication_role = replica');
+          await client.query(text, values);
+          await client.query('COMMIT');
+        } finally {
+          client.release();
+        }
+      };
+
       const typed = await d.record(ORDER, '400', '250.55');
       const before = await d.bill(typed);
       const waits = await d.bill(await d.record(ORDER, '12'));
@@ -275,14 +347,148 @@ test('a live app, and the customer beside it', { timeout: 900_000 }, (t) => {
           assert.ok(posted.length >= 2);
           assert.deepEqual(posted, await books(before));
           // Nothing is billed twice: the press again drafts no second bill.
-          const again = await d.bill(same).catch((e: Error) => e.message);
-          assert.notEqual(again, id);
-          assert.ok(
-            again === null || /SEMANTIC|nothing/iu.test(String(again)),
-            String(again),
+          assert.deepEqual(
+            await d.made(() =>
+              assert.rejects(d.bill(same), /Nothing new to bill/u),
+            ),
+            [],
           );
         },
       );
+
+      await t.test('the page: one press, and nobody is asked', async () => {
+        const asked = async (type: string) => {
+          const { recordId } = await d.record(type, '30.1');
+          const page = pageOf(w.world, type, recordId);
+          // Opened, and reviewed with nothing filled in.
+          const html =
+            (await page.post('bill_generate')) +
+            (await page.post('bill_generate', { taskStage: 'prepare' }));
+          const preparedId = /name="preparedId" value="([^"]+)"/u.exec(html);
+          assert.ok(preparedId, html.slice(0, 3000));
+          // No box for a day: with the choice as without it.
+          assert.doesNotMatch(
+            html,
+            /<(?:input|select)[^>]*(?:type="date"|document_date)/u,
+          );
+          let said = '';
+          const [id, ...more] = await d.made(async () => {
+            said = await page.post('bill_generate', {
+              taskStage: 'confirm',
+              preparedId: preparedId[1]!,
+            });
+          });
+          assert.ok(id, said.slice(0, 3000));
+          assert.deepEqual(more, []);
+          return d.dayOf(id);
+        };
+        assert.equal(await asked(ORDER), today());
+        assert.equal(await asked(BATCH), null);
+      });
+
+      await t.test('who may not press the button makes no bill', async () => {
+        const { recordId } = await d.record(ORDER, '6');
+        const input = {
+          recordId,
+          expectedRevision: (await w.world.read(ORDER, recordId)).revision,
+        };
+        const operationId = `${N}operation.${operation(ORDER)}`;
+        const press = (who: string) =>
+          w.people.get(who)!((view) =>
+            w.runtime.operationGateway.invoke(
+              view,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId,
+                input,
+                idempotencyKey: randomUUID(),
+                confirmationGrant:
+                  w.runtime.operationMediation.issueConfirmationGrant(
+                    view,
+                    operationId,
+                    input,
+                  ),
+              },
+              w.runtime.operationMediation.issueInvocation(view, 'UI', COMPANY),
+            ),
+          ).then(
+            ({ outcome }) => outcome,
+            ({ code }: { code?: string }) => code,
+          );
+        const without = await d.made(async () =>
+          assert.equal(
+            await press('somebody with the role “Mechanic/Driver”'),
+            'SEMANTIC_OPERATION_POLICY_DENIED',
+          ),
+        );
+        assert.deepEqual(without, []);
+        // The same press of somebody who may: it was the right that stopped it.
+        const [id] = await d.made(async () =>
+          assert.equal(await press('the owner'), 'succeeded'),
+        );
+        assert.equal(await d.dayOf(id!), today());
+      });
+
+      await t.test(
+        'a period that is closed: refused, and no other day is taken',
+        async () => {
+          const close = (through: string | null) =>
+            given(
+              'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+              [COMPANY, through],
+            );
+          const late = await d.record(ORDER, '44');
+          const id = await d.bill(late);
+          // Made in a month that was closed since.
+          await d.type(id, '2026-01-05');
+          await close('2026-01-31');
+          try {
+            await w.world.create(
+              `${ORDER}_lines`,
+              { line_number: '2', what: 'Later', agreed: '1' },
+              { parent: late.recordId },
+            );
+            // One more line joins the draft, which keeps the day that it has.
+            assert.equal(await d.bill(late), id);
+            assert.equal(await d.dayOf(id), '2026-01-05');
+            assert.match(String(await d.issue(id)), /closed/iu);
+            assert.deepEqual(await books(id), []);
+            // And the day of the press is no way past a closed period either.
+            await close(today());
+            const now = await d.bill(await d.record(ORDER, '45'));
+            assert.equal(await d.dayOf(now), today());
+            assert.match(String(await d.issue(now)), /closed/iu);
+            assert.deepEqual(await books(now), []);
+          } finally {
+            await close(null);
+          }
+        },
+      );
+
+      await t.test('a customer of each line: a draft for each', async () => {
+        const each = async (ask: null | string) => {
+          const of = await d.record(BATCH, '350', '250.05');
+          const ids = await d.made(() => d.bill(of).catch(() => undefined));
+          assert.equal(ids.length, 2);
+          for (const id of ids) assert.equal(await d.dayOf(id), ask);
+          const amounts = [];
+          for (const id of ids)
+            amounts.push(...(await d.said(id)).lines.map(amountOf));
+          assert.deepEqual(amounts.sort(), ['250.05', '350.00']);
+          return { of, ids };
+        };
+        await each(null);
+        await w.publish(choose(BATCH, 'press'));
+        const { of, ids } = await each(today());
+        // Pressed again: nothing new, for neither of them.
+        assert.deepEqual(
+          await d.made(() =>
+            assert.rejects(d.bill(of), /Nothing new to bill/u),
+          ),
+          [],
+        );
+        for (const id of ids) assert.equal(await d.issue(id), null);
+      });
 
       await t.test('what was drafted before keeps its empty day', async () => {
         assert.equal(await d.dayOf(waits), null);
@@ -325,47 +531,43 @@ test('a live app, and the customer beside it', { timeout: 900_000 }, (t) => {
         },
       );
 
-      await t.test('the day is the one of its own calendar', async () => {
-        const second = randomUUID();
-        await w.world.invoke('legal_entity_create', {
-          recordId: second,
-          values: {
-            [field('legal_entity_name')]: 'Southfield',
-            [field('legal_entity_code')]: 'SF',
-            [field('legal_entity_is_default')]: false,
-            [field('legal_entity_status')]:
-              `${N}option.legal_entity_status_active`,
-          },
-          relations: {},
-        });
-        const there = desk(
-          worldOver(w.runtime, '', '', undefined, second),
-          w.runtime,
-          operation,
-        );
-        const inZone = async (zone: string) => {
-          const client = await w.pool.connect();
-          try {
-            await client.query('BEGIN');
-            await client.query('SET LOCAL session_replication_role = replica');
-            await client.query(
-              'UPDATE platform.business_calendar_versions SET time_zone=$1',
-              [zone],
-            );
-            await client.query('COMMIT');
-          } finally {
-            client.release();
-          }
-        };
-        try {
-          // One of the two is another day than that of these tests, whatever the hour.
-          for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
-            await inZone(zone);
-            const id = await there.bill(await there.record(ORDER, '9'));
-            assert.equal(await there.dayOf(id), today(zone));
-          }
-        } finally {
-          await inZone(COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone);
+      await t.test('the day is the one of its own company', async () => {
+        // One of the two is another day than that of these tests, and than that
+        // of the other one, whatever the hour.
+        for (const [at, zone] of [
+          'Pacific/Kiritimati',
+          'Pacific/Pago_Pago',
+        ].entries()) {
+          const company = randomUUID();
+          await w.world.invoke('legal_entity_create', {
+            recordId: company,
+            values: {
+              [field('legal_entity_name')]: `Southfield ${String(at)}`,
+              [field('legal_entity_code')]: `SF${String(at)}`,
+              [field('legal_entity_is_default')]: false,
+              [field('legal_entity_status')]:
+                `${N}option.legal_entity_status_active`,
+            },
+            relations: {},
+          });
+          await given(
+            `WITH own AS (INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id)
+               SELECT gen_random_uuid(),c.tenant_id,c.environment_id,$1 FROM platform.ledger_companies c WHERE c.company_id=$2
+               RETURNING tenant_id,calendar_id)
+             INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary)
+             SELECT tenant_id,calendar_id,1,'-infinity',$3,'00:00' FROM own`,
+            [company, COMPANY, zone],
+          );
+          const there = desk(
+            worldOver(w.runtime, '', '', undefined, company),
+            w.runtime,
+            operation,
+          );
+          const id = await there.bill(await there.record(ORDER, '9'));
+          assert.equal(await there.dayOf(id), today(zone), zone);
+          // The company beside it still has its own.
+          const ours = await d.bill(await d.record(ORDER, '9'));
+          assert.equal(await d.dayOf(ours), today());
         }
       });
 
