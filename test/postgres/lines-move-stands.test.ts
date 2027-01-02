@@ -1,4 +1,4 @@
-// postgres-suite: postgres-761 (estimate 120 s)
+// postgres-suite: postgres-686 (estimate 120 s)
 /**
  * LINES-MOVE-1 on PostgreSQL, the code review of slice 1: nothing is made or
  * bought twice, nothing is left behind in silence, a record that a move made

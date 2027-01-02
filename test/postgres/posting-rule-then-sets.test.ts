@@ -1,4 +1,4 @@
-// postgres-suite: postgres-916 (estimate 120 s)
+// postgres-suite: postgres-761 (estimate 85 s)
 /**
  * CHANGE-RULE-THEN-1: the reverse step of a posted record whose lines stand
  * for sets. It may ask for another number of sets, and works the parts of each
