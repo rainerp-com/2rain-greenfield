@@ -42,3 +42,17 @@ not 916. No test, limit or required check is changed.
 `whole-shop-rental.test.ts` keeps its written 1,068 s: it is one single test,
 took 1,118 s in the median, and the ceiling for one file is 1,100 s. It sets
 how short a whole run can be, and is the next one to make faster.
+
+## Recovery of the full run
+
+Full run 53266420953 had five underlying failed jobs (the reachability and CI
+gates failed downstream). The derived lists, manual control pins and booking
+refusal classification were corrected and checked locally; the remaining
+large-list failure read 100,003 rows at 46f035b50d. The independently accepted
+list-planning change 3f91e94b5f retains the existing read and snapshot rules;
+its full focused PostgreSQL file passed 11/11, reading one matching row in the
+same 100,000-record test. Booking fixture isolation and the time-total control
+re-pin were independently accepted at b63d95634c and 6c9d8052a0. At 6c9d8052a0
+normal booking PostgreSQL passed 6/6. The exact length and time-total controls
+are still running on GitHub at 53273856134 and 53273673722. The next full CI
+run and its gate are required before queuing this request.
