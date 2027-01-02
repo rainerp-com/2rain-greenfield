@@ -410,7 +410,7 @@ const YES = ['open_item_approval_grants', 'trust_action_invocations'].map(
 type Counts = Readonly<Record<string, number>>;
 export const unchanged = (before: Counts, after: Counts, words: string) => {
   for (const one of YES)
-    assert.ok([0, 1].includes(after[one]! - (before[one] ?? 0)), words);
+    assert.ok([0, 1].includes((after[one] ?? 0) - (before[one] ?? 0)), words);
   const rest = (rows: Counts) =>
     Object.entries(rows).filter(([name]) => !YES.includes(name));
   assert.deepEqual(rest(after), rest(before), words);

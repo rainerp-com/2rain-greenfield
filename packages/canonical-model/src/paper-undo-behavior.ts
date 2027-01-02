@@ -494,8 +494,8 @@ export async function voidPaper(
 
 // ------------------------------------------------- the credit for what came back
 
-/** The button that drafts it. Every sentence that it refuses with has the one
- * code, so the value says which it is. */
+/** The button that drafts it. But for the calendar, every sentence that it refuses
+ * with has the one code, so the value says which it is. */
 export const PAPER_CREDIT: ActContract = {
   act: 'paper.credit',
   label: 'Draft a credit for what came back',
@@ -524,7 +524,7 @@ export const PAPER_CREDIT: ActContract = {
       id: 'core',
       label: 'Drafting it',
       needs: [
-        { value: 'calendar', refusal: 'SEMANTIC_OPERATION_EXECUTION_FAILED' },
+        { value: 'calendar', refusal: 'calendar.undeclared' },
         ...['back', 'may', 'billed', 'room', 'left'].map((value) => ({
           ...{ value, refusal: IN_WORDS },
         })),
@@ -778,6 +778,10 @@ export async function draftCredit(
       continue;
     }
     const { bill, its } = one;
+    // A draft that takes goods of it back already is told, whatever is left.
+    const drafted = bill.credits.filter(({ draft }) => draft);
+    if (drafted.some((each) => each.lines.some((of) => of.line === its.id)))
+      blocked = true;
     const taken = bill.credits.flatMap((each) =>
       each.lines.filter((of) => of.line === its.id),
     );
@@ -789,7 +793,7 @@ export async function draftCredit(
     const now = least(least(due, room), above(less(room, exact(out))));
     if (compared(due, room) > 0) unbilled = true;
     if (now.n <= 0n) continue;
-    if (bill.credits.some(({ draft }) => draft)) {
+    if (drafted.length) {
       blocked = true;
       continue;
     }

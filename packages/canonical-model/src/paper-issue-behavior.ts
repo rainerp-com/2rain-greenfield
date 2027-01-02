@@ -1395,15 +1395,25 @@ function accountsOfLines(
     const named = { id: line.recordId, amount: line.amount };
     const its = books.accounts.find((one) => one.code === code);
     const refuse = (what: string, says: string) =>
-      no(`openItemPost.lineAccount${what}`, 'account', `${code!} ${says}.`);
+      no(what, 'account', `${code!} ${says}.`);
     if (code !== undefined && (role === undefined || all.includes(role))) {
-      if (!its) return refuse('Unknown', 'is no account');
-      if (!its.active) return refuse('Retired', 'is switched off');
+      if (!its)
+        return refuse('openItemPost.lineAccountUnknown', 'is no account');
+      if (!its.active)
+        return refuse('openItemPost.lineAccountRetired', 'is switched off');
       if (role === undefined && !all.includes(its.kind))
-        return refuse('Role', 'is of a kind this paper does not use');
+        return refuse(
+          'openItemPost.lineAccountRole',
+          'is of a kind this paper does not use',
+        );
       role ??= its.kind;
-      if (its.kind !== role) return refuse('Kind', 'is of another kind');
-      if (its.kept) return refuse('Reserved', 'is kept for another company');
+      if (its.kind !== role)
+        return refuse('openItemPost.lineAccountKind', 'is of another kind');
+      if (its.kept)
+        return refuse(
+          'openItemPost.lineAccountReserved',
+          'is kept for another company',
+        );
       return { ...named, role, account: its.id };
     }
     // `lineRoleInvalid` is said by the plan, after the day of the paper.
@@ -1646,8 +1656,6 @@ function takenBackLines(
   const { boxes, takesBack } = terms;
   const { of } = takesBack!;
   return (taxed) => {
-    const credit = (what: string, value: string, says: string) =>
-      no(`openItemPost.credit${what}`, value, says);
     const stands = [
       of.stages.open,
       of.stages.partiallySettled,
@@ -1661,12 +1669,24 @@ function takenBackLines(
     );
     const its = back!.paper.values;
     if (its[of.boxes.party] !== paper.values[boxes.party])
-      credit('PartyDiffers', 'party', 'It is for somebody else.');
+      no(
+        'openItemPost.creditPartyDiffers',
+        'party',
+        'It is for somebody else.',
+      );
     if (its[of.boxes.currency] !== paper.values[boxes.currency])
-      credit('CurrencyDiffers', 'currency', 'It is in another money.');
+      no(
+        'openItemPost.creditCurrencyDiffers',
+        'currency',
+        'It is in another money.',
+      );
     const day = paper.values[boxes.day!];
     if (isNothing(day) || String(day) < String(its[of.boxes.day!]))
-      credit('BeforeInvoice', 'day', 'It is dated before what it takes back.');
+      no(
+        'openItemPost.creditBeforeInvoice',
+        'day',
+        'It is dated before what it takes back.',
+      );
     const billed = new Map(
       back!.lines.map((one) => [
         one.recordId,
@@ -1693,7 +1713,11 @@ function takenBackLines(
         ...before.map(({ amount }) => exact(amount)),
       ]);
       if (compared(taken, billed.get(id)!) > 0)
-        credit('OverLine', 'amount', 'A line has less than that left.');
+        no(
+          'openItemPost.creditOverLine',
+          'amount',
+          'A line has less than that left.',
+        );
     }
     const others = sum([
       ...back!.credits.flatMap((one) => [
@@ -1707,7 +1731,11 @@ function takenBackLines(
       exact(taxed?.total ?? '0'),
     );
     if (compared(plus(own, others), exact(its[of.boxes.total])) > 0)
-      credit('OverInvoice', 'amount', 'Credits take all that it billed.');
+      no(
+        'openItemPost.creditOverInvoice',
+        'amount',
+        'Credits take all that it billed.',
+      );
     for (const { role, accountId } of back!.entry?.lines ?? [])
       if (
         !books.accounts.find(({ id }) => id === accountId)?.active &&
@@ -1718,7 +1746,11 @@ function takenBackLines(
               one.role === role && (one.account ?? accountId) === accountId,
           ))
       )
-        credit('AccountRetired', 'account', 'It was booked on one not in use.');
+        no(
+          'openItemPost.creditAccountRetired',
+          'account',
+          'It was booked on one not in use.',
+        );
   };
 }
 
