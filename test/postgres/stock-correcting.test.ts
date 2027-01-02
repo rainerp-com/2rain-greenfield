@@ -365,6 +365,52 @@ test(
           assert.equal(await w.onHand(peas), before);
         });
 
+        await t.test('asked for while the press waits for it', async () => {
+          await choose('nothing');
+          const peas = things.none;
+          const before = await w.onHand(peas);
+          const { yes } = await c.look('addStock', peas, {
+            company: tidewater,
+            place: room,
+            quantity: '1',
+          });
+          // The owner's change is written, and not there for anybody yet.
+          const owner = await pool.connect();
+          let pressed: ReturnType<typeof yes>;
+          try {
+            await owner.query('BEGIN');
+            await owner.query('SET LOCAL ROLE north_star_runtime');
+            await owner.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+              [tenantId, environmentId, kim],
+            );
+            await owner.query(
+              "SELECT platform.stock_reason_choose($1,'reason')",
+              [tidewater],
+            );
+            pressed = yes();
+            for (let tried = 0; ; tried += 1) {
+              const { rows: waiting } = await pool.query(
+                "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+              );
+              if (waiting.length) break;
+              assert.ok(tried < 400, 'the press never came to the lock');
+              await new Promise((again) => setTimeout(again, 25));
+            }
+            await owner.query('COMMIT');
+          } catch (error) {
+            await owner.query('ROLLBACK');
+            throw error;
+          } finally {
+            owner.release();
+          }
+          assert.match(
+            sentence(await pressed),
+            /wants to know now why stock is corrected/u,
+          );
+          assert.equal(await w.onHand(peas), before);
+        });
+
         await t.test('nobody but the owner, and shut again', async () => {
           const before = await rows();
           assert.match(

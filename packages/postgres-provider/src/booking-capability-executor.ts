@@ -7,7 +7,10 @@ import {
   type BookingUnitStock,
 } from '../../canonical-model/src/booking-binding-schema.js';
 import { BehaviorRefusal } from '../../canonical-model/src/act-behavior.js';
-import { completeMaking } from '../../canonical-model/src/booking-making.js';
+import {
+  BOOKING_NOT_ASKED,
+  completeMaking,
+} from '../../canonical-model/src/booking-making.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   dateTimeWriteAt,
@@ -548,7 +551,11 @@ async function asMade(
     booking?.operation !== 'hold' ||
     booking.bindingVersion !== 'booking.commitment/v1'
   )
-    return args;
+    // A length is a choice of a Hold of one role; nothing else has it.
+    return (args.interval as { readonly length?: unknown } | null | undefined)
+      ?.length === undefined
+      ? args
+      : refused(BOOKING_NOT_ASKED);
   try {
     return await completeMaking(booking, args);
   } catch (error) {

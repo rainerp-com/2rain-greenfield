@@ -6643,22 +6643,29 @@ function taskOwnsCommand(
   // Only a Task of that one step owns it (Place order, Approve, Void): a Task
   // chaining it with other work -- a counter sale confirms, then reserves,
   // ships, invoices and takes payment (SALES-EXTRAS) -- is a different piece
-  // of work, and the order's own Confirm stays offered (INTEGRATION).
+  // of work, and the order's own Confirm stays offered (INTEGRATION). PICK-1:
+  // one that only confirms the booking it has just made is that one step still.
   return (
     context.surface.composition?.actions.some(
       (action) =>
-        action.steps.length === 1 &&
-        action.steps.some(
-          (step) =>
-            step.operation.targetId === operation.operationId &&
-            step.bindings.some(
-              (binding) =>
-                binding.path.length === 1 &&
-                binding.path[0] === 'recordId' &&
-                binding.value.source === 'record' &&
-                binding.value.field === 'recordId',
-            ),
-        ),
+        action.steps
+          .slice(1)
+          .every(({ bindings }) =>
+            bindings.some(({ value }) => value.source === 'booking'),
+          ) &&
+        action.steps
+          .slice(0, 1)
+          .some(
+            (step) =>
+              step.operation.targetId === operation.operationId &&
+              step.bindings.some(
+                (binding) =>
+                  binding.path.length === 1 &&
+                  binding.path[0] === 'recordId' &&
+                  binding.value.source === 'record' &&
+                  binding.value.field === 'recordId',
+              ),
+          ),
     ) ?? false
   );
 }

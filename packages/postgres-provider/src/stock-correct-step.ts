@@ -338,24 +338,18 @@ export function stockCorrectEngines(options: {
           legalEntityId: company,
         },
       );
-      // Only a company that is not asked for the words can be asked less.
-      const { rows: why } =
-        reasonRequirements.adjustment === 'codeAndNarrative'
-          ? { rows: [] }
-          : await client.query<{ answer: string | null }>(
-              'SELECT platform.stock_reason_answer($1::uuid) AS answer',
-              [company],
-            );
       return {
         unit: read.found?.unit ?? null,
         followed: read.followed,
         numbers: read.here,
         places: read.live.map(({ id }) => id),
-        asks: !why.length
-          ? 'told'
-          : why[0]!.answer === 'reason'
-            ? 'reason'
-            : 'nothing',
+        // Only a company that is not asked for the words can be asked less.
+        asks:
+          reasonRequirements.adjustment === 'codeAndNarrative'
+            ? 'told'
+            : (await aReasonAlone(client, company))
+              ? 'reason'
+              : 'nothing',
         day: read.day,
         states: Object.fromEntries(
           read.held.map(({ id, state }) => [id, state]),
@@ -370,6 +364,14 @@ export function stockCorrectEngines(options: {
       throw error;
     }
   };
+
+  const aReasonAlone = async (client: PoolClient, company: string) =>
+    (
+      await client.query<{ answer: string | null }>(
+        'SELECT platform.stock_reason_answer($1::uuid) AS answer',
+        [company],
+      )
+    ).rows[0]?.answer === 'reason';
 
   /**
    * What is asked, as `CORRECT_STOCK` says it. An ask that is away is not drawn,
@@ -707,6 +709,10 @@ export function stockCorrectEngines(options: {
           },
         ],
       });
+      // The owner's own change may have been written while this waited for it. The
+      // posting asks again for the words, and here for the reason alone.
+      if (!one.reason && (await aReasonAlone(client, one.company)))
+        throw new Refuses(no('changed', `${ASKS_NOW} Nothing was changed.`));
       await withRecordWriterChildRequest(view, (child) =>
         post(child, docs, one, document, lineOf(requestKey), sameFigures),
       );

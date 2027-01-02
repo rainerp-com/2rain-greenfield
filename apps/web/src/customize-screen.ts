@@ -9151,9 +9151,14 @@ export function stockReasonSection(
   const rows = companies.rows.flatMap((row) => {
     const now = known.get(row.id);
     if (!now) return [];
+    // Chosen while it was open, and shut since: it can be stopped for good.
+    const shut =
+      now.answer === 'nothing' && now.changes?.[0]?.answer === 'reason';
     const press = owner
       ? (['told', 'reason', 'nothing'] as const)
-          .filter((one) => one !== now.answer && (one !== 'reason' || between))
+          .filter((one) =>
+            one === now.answer ? shut : one !== 'reason' || between,
+          )
           .map(
             (one) =>
               ` <form method="post"><input type="hidden" name="stockReasonCompany" value="${h(row.id)}"><input type="hidden" name="stockReasonAsks" value="${stockReasonSent(one)}"><button type="submit" class="secondary-action">${h(words.press[one](row.name))}</button></form>`,
@@ -9164,7 +9169,7 @@ export function stockReasonSection(
       ? `<ul data-stock-reason-history>${now.changes.map((one) => `<li>${h(one.at.slice(0, 16).replace('T', ' '))} UTC, ${h(one.by ?? 'somebody whose name is gone')}: ${h(words.now[one.answer].toLowerCase())}</li>`).join('')}</ul>`
       : '';
     return [
-      `<li data-stock-reason-company="${h(row.id)}" data-asks="${stockReasonSent(now.answer)}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${h(words.now[now.answer])}${press}${history}</li>`,
+      `<li data-stock-reason-company="${h(row.id)}" data-asks="${stockReasonSent(now.answer)}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${h(words.now[now.answer])}${shut ? `. ${h(words.shut)}` : ''}${press}${history}</li>`,
     ];
   });
   if (!rows.length && !refusal) return '';
@@ -12365,8 +12370,9 @@ function bookingSlotMakingForms(targets: readonly SlotMakingTarget[]): string {
         chosen: boolean,
       ) =>
         `<label>${label} <select name="${name}"><option value="">${asked}</option><option value="${value}"${chosen ? ' selected' : ''}>${words}</option></select></label>`;
-      if (t.problem && !t.making)
-        return `<fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const shut = t.placed ?? (t.making ? undefined : t.problem);
+      if (shut)
+        return `<fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(shut)}</p></fieldset>`;
       const hours = t.hoursAsked
         ? `<p>${escapeHtml(t.hoursAsked)}</p>`
         : `${pick('makingBegins', 'When it begins', 'Asked', 'now', 'Right away', now.begins !== undefined)}${pick('makingEnds', 'When it ends', 'Asked', 'length', 'After a fixed length', now.length !== undefined)}<label>How long, where it is fixed <input name="makingCount" type="number" min="1" max="366" value="${String(now.length?.count ?? '')}"></label><label>Counted in <select name="makingUnit"><option value="hours">Hours</option><option value="days"${now.length?.unit === 'days' ? ' selected' : ''}>Days</option></select></label>`;

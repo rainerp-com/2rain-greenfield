@@ -296,19 +296,37 @@
       ]
     },
     {
-      "name": "pick-stock-after-review",
-      "claim": "A company that begins to ask after the review was read is heard behind the lock.",
+      "name": "pick-stock-under-the-lock",
+      "claim": "A company that begins to ask while a press waits for its change is heard before anything is posted.",
       "file": "packages/postgres-provider/src/stock-correct-step.ts",
-      "original": "        (now.asks !== 'nothing' && !one.reason) ||\n",
-      "replacement": "",
+      "original": "      if (!one.reason && (await aReasonAlone(client, one.company)))\n",
+      "replacement": "      if (false as boolean)\n",
       "test": {
         "files": ["test/postgres/stock-correcting.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/stock-correcting.test.ts",
-          "name": "asked for after the review was read",
+          "name": "asked for while the press waits for it",
           "expected": "'done' !== 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-other-shape",
+      "claim": "Hours that are given in another shape are refused, and never booked as other hours.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "  if (other !== undefined) throw notAsked(makes.begins ? 'start' : 'end');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "hours in another shape are refused, never passed over"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "hours in another shape are refused, never passed over",
+          "expected": "Missing expected rejection"
         }
       ]
     }
