@@ -73,7 +73,7 @@ its return and original line. Inventory posting reads the operation list
 once for the same release. The refusal and merge inventory checks passed
 all 17 cases.
 
-Batch 311 at cf30f61ba4 is in, with main and 13 unit parts. Two readers
+Batch 311 at 5745e120cd is in, with main and 13 unit parts. Two readers
 who wrote none of it accepted what followed the earlier reads, last at
 d9f6a80f4c. One small thing stays: on the day a company changes how it
 follows an item, a company whose clock is behind sees the older boxes on
