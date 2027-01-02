@@ -27,6 +27,7 @@ import {
   target,
   type Json,
 } from '../../canonical-model/src/record-fact.js';
+import { relationLabels } from './relation-labels.js';
 
 export type Design = Readonly<Record<string, unknown>>;
 
@@ -205,23 +206,39 @@ const asksOtherwise = (now: Act, need: Need) =>
       ['yes', 'stage', 'settled', 'limit'].includes(one.want.kind) &&
       same(one.where, need.where),
   );
+/** Its yes may come from the very person who asks. */
+const ownYes = (now: Act, { block }: Need): boolean =>
+  asks(now).some(
+    ({ block: by, want }) => by === block && want.kind === 'yes' && want.alone,
+  );
 /** Somebody does it: no step of an engine, and nothing that runs by itself. */
 const pressed = (act: Act) => act.by.kind === 'person' && !act.runs;
 const nameOf = (design: Design, act: Act) => {
   const of = label(design, act.entityId);
   return of === act.entityId ? `“${act.label}”` : `“${act.label}” on ${of}`;
 };
+/** A link as the check calls it, by where it leads; where two of a type lead
+ * there, the name of its box stands with it. */
+export function linkName(design: Design, link: Json): string {
+  const to = target(link.targetEntity);
+  const more = rows(design, 'relations').some(
+    (one) =>
+      one.relationId !== link.relationId &&
+      target(one.sourceEntity) === target(link.sourceEntity) &&
+      target(one.targetEntity) === to,
+  );
+  const of = label(design, to);
+  return more
+    ? `${relationLabels(design)(String(link.relationId))} (${of})`
+    : of;
+}
 /** A box, a link or a type by its name; else what stands for it. */
 function thing(design: Design, id: string): string {
   const field = rows(design, 'fields').find(({ fieldId }) => fieldId === id);
   const link = rows(design, 'relations').find(
     ({ relationId }) => relationId === id,
   );
-  return String(
-    field?.label ??
-      link?.label ??
-      (link ? label(design, target(link.targetEntity)) : id),
-  );
+  return String(field?.label ?? (link ? linkName(design, link) : id));
 }
 
 /** A need whose field or link was taken off could not be met by anybody. */
@@ -252,7 +269,11 @@ function dropped(
     for (const need of asks(act)) {
       if (stillAsks(now, need)) continue;
       if (asksOtherwise(now, need)) {
-        drops.push(`${name} asks for this in another way: ${need.says}`);
+        drops.push(
+          need.want.kind === 'yes' && !need.want.alone && ownYes(now, need)
+            ? `whoever asks for ${name} can then say yes to it alone, and no second person looks at it`
+            : `${name} asks for this in another way: ${need.says}`,
+        );
         continue;
       }
       const instead =
@@ -686,7 +707,7 @@ function demanded(before: Whole, after: Whole, design: Design): string[] {
     if (!old || act.makes || !pressed(act)) return [];
     return asks(act)
       .filter((need) => !stillAsks(old, need) && !asksOtherwise(old, need))
-      .map((need) => `${nameOf(design, act)} is refused unless ${need.says}`);
+      .map((need) => `${nameOf(design, act)} asks for more then: ${need.says}`);
   });
 }
 

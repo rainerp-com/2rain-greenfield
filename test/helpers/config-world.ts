@@ -57,6 +57,12 @@ export interface ConfigWorld {
   readonly take: (who: string) => Promise<string>;
   /** Customize's own service: drafts, approves and sets live. */
   readonly publish: (change: unknown) => Promise<void>;
+  /** The same service, for what else it says and does. */
+  readonly customize: <T>(
+    run: (
+      service: Awaited<ReturnType<typeof openCustomizeService>>['service'],
+    ) => Promise<T>,
+  ) => Promise<T>;
   /** The last published change is taken back, as the page does it. */
   readonly back: () => Promise<void>;
 }
@@ -157,6 +163,7 @@ export async function withConfigWorld(
               }
             };
             await work({
+              customize,
               publish: (change) =>
                 customize(async (service) => {
                   const drafted = await service.draft(

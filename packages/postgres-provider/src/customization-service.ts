@@ -6003,7 +6003,10 @@ export class PostgresCustomizationService {
     turn: <T>(task: () => Promise<T>) => Promise<T | null> = (task) => task(),
   ): Promise<ToldCures | null> {
     const said = await this.setupFindings(patchId, actor, pin);
-    if (said?.state !== 'checked') return said && { state: 'notLooked' };
+    if (said?.state !== 'checked')
+      return (
+        said && { state: said.state === 'notInTime' ? 'looking' : 'notLooked' }
+      );
     const told = (
       patchId === null ? said.stood : [...said.brings, ...said.stood]
     ).find(({ key }) => key === fault);

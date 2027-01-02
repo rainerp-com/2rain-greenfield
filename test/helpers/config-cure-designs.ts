@@ -107,6 +107,8 @@ async function main(): Promise<void> {
               chain: patches.slice(0, before.length - 1),
             },
             patch as unknown as Change,
+            undefined,
+            true,
           );
           if ('refused' in next) throw new Error(next.refused);
           before.push(next.design);

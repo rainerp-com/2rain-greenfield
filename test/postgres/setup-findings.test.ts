@@ -180,7 +180,17 @@ test(
                   assert.ok(tries < 60, 'no fix in time');
                 }
               };
-              const opened = await page({ action: 'reviewChange', patchId });
+              const spare = await draft({
+                kind: 'changeSet',
+                patches: [
+                  link('wick', 'Spare', 'lamp'),
+                  { ...TRIM_LIGHTS, link: relation('wick_spare') },
+                ],
+              });
+              const opened = await page({
+                action: 'reviewChange',
+                patchId: spare,
+              });
               const href = /href="([^"]+)" data-look-for-fix/u.exec(
                 opened,
               )?.[1];
@@ -200,9 +210,8 @@ test(
               assert.match(html, SAYS);
               assert.match(
                 html,
-                /“Lamp” has to be filled in on every new Wick from now on/u,
+                /“Spare \(Lamp\)” has to be filled in on every new Wick from now on/u,
               );
-              assert.match(html, /a new Wick can be made without “Lamp”/iu);
               const form = (of: string) =>
                 Object.fromEntries(
                   [
@@ -212,7 +221,7 @@ test(
                   ].map(([, name, value]) => [name!, value!]),
                 );
               const [, first] = html.split('data-setup-cure="');
-              assert.match(first!, /^(?:with|first|instead)"/u);
+              assert.match(first!, /^with"/u);
               const fields = form(first!.split('</form>')[0]!);
               assert.equal(fields.action, 'draftCure');
               // What is pressed is what was read, or nothing at all.
@@ -229,7 +238,7 @@ test(
               // Nobody without the right is told, or offered anything.
               const fault = new URL(url, 'http://x').searchParams.get('fault')!;
               assert.equal(
-                await service.setupCures(patchId, fault, await as('buyer')),
+                await service.setupCures(spare, fault, await as('buyer')),
                 null,
               );
               assert.deepEqual(

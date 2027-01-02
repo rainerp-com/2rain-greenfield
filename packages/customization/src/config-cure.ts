@@ -49,6 +49,7 @@ import { localOf, slug } from './apply/shared.js';
 import { takenOffOf } from './change-kinds/index.js';
 import { changeMemberTitle } from './change-member.js';
 import {
+  linkName,
   readChanges,
   rightProblem,
   storedProblem,
@@ -171,6 +172,8 @@ export function applyChange(
   on: Design | Made,
   change: Change | null,
   origins?: readonly ReplayOrigin[],
+  /** One that was recorded long ago: what is asked of a draft is asked no more. */
+  recorded = false,
 ): Applied {
   const { design, chain } = isMade(on) ? on : { design: on, chain: [] };
   if (!change) return { design, chain };
@@ -183,9 +186,9 @@ export function applyChange(
       design,
       now,
       origins,
-      true,
+      !recorded,
       ...([undefined, undefined, undefined] as const),
-      false,
+      recorded,
       chain.length,
     );
     if (applied.status !== 'applied') return { refused: applied.message };
@@ -269,7 +272,8 @@ class Seen {
     const field = this.row('fields', 'fieldId', id);
     if (field) return String(field.label);
     const link = this.row('relations', 'relationId', id);
-    return link ? this.type(target(link.targetEntity)) : id;
+    // As the check calls it; with the name of its box where two lead there.
+    return link ? linkName(this.design, link) : id;
   }
   /** The record type a field or a link stands on. */
   ownerOf(id: string): string | undefined {
@@ -352,15 +356,16 @@ const noMust = (box: Json): Json => {
   void _older;
   return rest;
 };
-/** The same box, where the open change makes its record type. */
+/** Whether records of it may lie there already, without a box that is new. */
+const mayLackIt = (seen: Seen, id: string): boolean =>
+  seen.isLive('entities', 'entityId', seen.ownerOf(id) ?? '');
+/** The same box, where the open change makes it. */
 function openBox(
   seen: Seen,
   id: string,
   say: (box: Json) => Json,
 ): readonly Change[] | null {
-  const owner = seen.ownerOf(id);
-  // Records of a live type may lie there without it.
-  if (!owner || seen.isLive('entities', 'entityId', owner)) return null;
+  if (seen.ownerOf(id) === undefined) return null;
   let found = false;
   const next = rewrite(seen.trial.pending, (one) => {
     const said = withBox(seen, id, one, say);
@@ -370,13 +375,19 @@ function openBox(
   return found ? next : null;
 }
 
+const mustOfNew = (seen: Seen, id: string): string =>
+  `“${seen.name(id)}” has to be filled in on every new ${seen.type(seen.ownerOf(id)!)} from now on. Those that are there already may go on without it.`;
 /** WHERE and `marked`: let the box say that it is a must. */
 function* asAMust(seen: Seen): Generator<Proposal> {
   const id = seen.finding.of;
-  const pending = id ? openBox(seen, id, aMust) : null;
+  if (!id) return;
+  const older = mayLackIt(seen, id);
+  const pending = openBox(seen, id, older ? aMustOfNew : aMust);
   if (pending)
     yield {
-      says: `“${seen.name(id!)}” has to be filled in when somebody makes a ${seen.type(seen.ownerOf(id!)!)}.`,
+      says: older
+        ? mustOfNew(seen, id)
+        : `“${seen.name(id)}” has to be filled in when somebody makes a ${seen.type(seen.ownerOf(id)!)}.`,
       size: 1,
       pending,
     };
@@ -391,25 +402,70 @@ function* fromNowOnAMust(seen: Seen): Generator<Proposal> {
     const instead = withBox(seen, id, form, aMustOfNew);
     if (!instead) continue;
     yield {
-      says: `“${seen.name(id)}” has to be filled in on every new ${seen.type(seen.ownerOf(id)!)} from now on. Those that are there already may go on without it.`,
+      says: mustOfNew(seen, id),
       size: 1,
       more: [{ kind: 'declareLiveChange', of, member, instead }],
     };
   }
 }
 
+/** So many actions on the way are asked whether they could ask for it. */
+const MAX_ON_THE_WAY = 4;
 /** WHEN and `marked`: the action that needs it asks for it, and insists on it. */
 function* askedByTheAct(seen: Seen): Generator<Proposal> {
-  const { act, finding } = seen;
-  const id = finding.of;
   const move = seen.move();
-  if (!act || !id || !move || seen.ownerOf(id) !== act.entityId) return;
+  if (seen.act && move) yield* asksItself(seen, seen.act.label, move);
+}
+/** The same where it is shut by then: an action before it asks, while the record
+ * can still be written, and only one that lies on every way there. */
+function* askedOnTheWay(seen: Seen): Generator<Proposal> {
+  const { act } = seen;
+  const machine = act && seen.machine(act.entityId);
+  const move = seen.move();
+  if (!act || !machine) return;
+  const goal = move ? [target(move.fromState)] : (act.from ?? []);
+  const moves = rows(machine, 'transitions');
+  /** Whether a stage it is pressed in is still reached without this one. */
+  const goesRound = (left: Json): boolean => {
+    const reached = [target(machine.initialState)];
+    for (const stage of reached)
+      for (const one of moves)
+        if (
+          one !== left &&
+          target(one.fromState) === stage &&
+          !reached.includes(target(one.toState))
+        )
+          reached.push(target(one.toState));
+    return goal.some((stage) => reached.includes(stage));
+  };
+  let tried = 0;
+  for (const one of goal.length ? moves : []) {
+    if (one === move || goesRound(one)) continue;
+    const does = rows(seen.design, 'operations').find(
+      (op) =>
+        active(op) &&
+        target((op.effect as Json | undefined)?.transition) ===
+          one.transitionId,
+    );
+    if (!does || tried === MAX_ON_THE_WAY) continue;
+    tried += 1;
+    yield* asksItself(seen, String(does.label), one);
+  }
+}
+function* asksItself(
+  seen: Seen,
+  action: string,
+  move: Json,
+): Generator<Proposal> {
+  const { act } = seen;
+  const id = seen.finding.of;
+  if (!act || !id || seen.ownerOf(id) !== act.entityId) return;
   const { asks, mustFill } = askingOf(move);
   if (mustFill.includes(id)) return;
   const link = seen.row('relations', 'relationId', id) !== undefined;
   const later = laterLinks(seen.design).some((one) => one.relationId === id);
   yield {
-    says: `“${act.label}” asks for “${seen.name(id)}” itself, and is refused without it.`,
+    says: `“${action}” asks for “${seen.name(id)}” itself, and is refused without it.`,
     size: link && !later ? 2 : 1,
     more: [
       ...(link && !later
@@ -429,7 +485,7 @@ function* askedByTheAct(seen: Seen): Generator<Proposal> {
         transitions: [],
         asking: [
           {
-            action: act.label,
+            action,
             asks: [...new Set([...asks, id])],
             mustFill: [...mustFill, id],
           },
@@ -929,6 +985,7 @@ function* ended(seen: Seen): Generator<Proposal> {
 /** What is missing is added before anything that was asked is dropped. */
 const WAYS = [
   askedByTheAct,
+  askedOnTheWay,
   asAMust,
   fromNowOnAMust,
   linkLater,
@@ -1001,6 +1058,8 @@ export function cureOf(
     } catch (error) {
       return `it makes no whole design: ${(error as Error).message.slice(0, 300)}`;
     }
+    if (trial.pending.length && JSON.stringify(design) === JSON.stringify(live))
+      return 'it takes back all that the open change does';
     const text = createHash('sha256')
       .update(JSON.stringify([design, goes === 'first']))
       .digest('hex');
@@ -1072,16 +1131,23 @@ export function cureOf(
         wants.push(fixed.wants);
         continue;
       }
-      let why =
-        'refused' in fixed ? `Customize refuses it: ${fixed.refused}` : '';
-      for (const said of 'refused' in fixed ? [] : ways(one, fixed.more))
-        if (typeof said === 'string') why = said;
+      if ('refused' in fixed) {
+        refused.push({
+          says: one.says,
+          why: `Customize refuses it: ${fixed.refused}`,
+        });
+        continue;
+      }
+      const whys = new Set<string>();
+      let found = false;
+      for (const said of ways(one, fixed.more))
+        if (typeof said === 'string') whys.add(said);
         else {
           cures.push({ says: one.says, size: one.size, ...said });
-          why = '';
+          found = true;
           break;
         }
-      if (why) refused.push({ says: one.says, why });
+      if (!found) refused.push({ says: one.says, why: [...whys].join(' / ') });
     }
   return { finding, cures: sorted(cures), tried, cut, refused, wants };
 }

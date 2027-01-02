@@ -1,4 +1,5 @@
 /** CONFIG-2: what both PostgreSQL proofs of the cure press and compare. */
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -12,6 +13,7 @@ export const presses = (at: ConfigWorld, driver: ConfigDriver) => ({
     local: string,
     values: Record<string, ImmutableJsonValue> = {},
     links: Record<string, string> = {},
+    must = true,
   ) {
     const recordId = randomUUID();
     const named = (
@@ -35,6 +37,7 @@ export const presses = (at: ConfigWorld, driver: ConfigDriver) => ({
       },
       false,
     );
+    if (must) assert.equal(said, 'succeeded', `${local} is not made`);
     return { recordId, said };
   },
   async press(

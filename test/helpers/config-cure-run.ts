@@ -56,7 +56,7 @@ export function compiles(design: Design): string | null {
     return (words ?? message).slice(0, 200);
   }
 }
-const store = (design: Row) =>
+export const storedBytes = (design: Row) =>
   new TextEncoder().encode(
     canonicalizeNormalized(normalizeApplicationPackage(design)),
   );
@@ -80,11 +80,13 @@ export function liveTrial(
     const next = applyChange(
       { design, chain: chain.slice(0, index) },
       change as unknown as Change,
+      undefined,
+      true,
     );
     if ('refused' in next) throw new Error(next.refused);
-    design = authoredOfStored(store(next.design as Row));
+    design = authoredOfStored(storedBytes(next.design as Row));
   }
-  const tip = store(made.design);
+  const tip = storedBytes(made.design);
   const known = new Map<string, Worked>();
   return {
     live: authoredOfStored(tip),
