@@ -1,6 +1,6 @@
 # STOP-1: a proven fault does not go live
 
-Status: WORK IN PROGRESS, recovered on 2027-01-02; fresh independent read and database/control evidence still owed (closed: the switch is off)
+Status: WORK IN PROGRESS, recovered on 2027-01-02; source ACCEPT, database/control evidence still owed (closed: the switch is off)
 CI tier: pull request
 **For the owner.** Rain already finds on the review of a change what in it will not fit. With this switch on it also holds such a change back until it is put right.
 - **An example:** *This change did not go live, because it brings something that does not fit.* Under "Does it fit together?" stands: *"Trim": "Lamp" has to be filled in, because the action also does something there. Let "Trim" ask for it itself, or make it a must*, with the page where that is done. There is no Approve until then.
@@ -47,11 +47,13 @@ CI tier: pull request
 - At `a7184679f4`, `test/unit/setup-stop.test.ts`: **117 of 117 passed** on pinned Node 22.22.2. Includes another attempt, tenant, environment and staff approval staying refused.
 - At `ae7d7db3ab`, static expected-red validation: 22 of 22 STOP-1 entries and all 10,965 entries in 960 repository manifests name live source. This is not the red/restore run.
 - Formatter and targeted ESLint passed on the recovered TypeScript changes, including the storage-ordering correction and its new PostgreSQL regression. Global typecheck hit Node's default 2 GB heap limit (exit 134); no type verdict yet. Retry with a larger heap under the shared test lock.
-- Still owed: typecheck on the recovered code, four named PostgreSQL files, red/restore of the 22 controls, fresh independent read and exact hosted CI. Nothing is claimed to have landed.
+- At `f5e40128c4`, the full STOP unit file again passed 117/117 on pinned Node 22.22.2 (98.9 s). Fresh independent source read: **ACCEPT** at this exact head for landing closed, not a runtime or CI acceptance.
+- Still owed: typecheck on the recovered code, four named PostgreSQL files, red/restore of the 22 controls and exact hosted CI. Any executable change requires a fresh read. Nothing is claimed to have landed.
 
 ## Left open, for the opening
 - **Recovery review (corrected in source, runtime proof owed):** preflight now captures its unanswered pair only in this call; it publishes the marker only after this exact approved storage attempt returns `READY_TO_SWAP` (including an exact completed-claim receipt). No-storage and failed/reconciling attempts do not publish. The new PostgreSQL regression uses real approval rows, injects a non-ready result at the materializer, asks the stored designs against the same attempt, then retries through real materialization and asserts the completed claim and live pointer. No test execution yet.
 - **Restart limit, unchanged:** the marker is process-local and expires after ten minutes. Re-entry currently checks before the materializer even for a previously completed attempt, so a proven fault on retry already refuses; an unknown retry can recover the exact completed-claim receipt and publish a new marker. A direct kernel retry on a different process has no marker and may refuse at the switch. No durable exception is claimed or introduced.
+- **Version visibility:** a candidate-only new record type can be missing from the live design’s hidden-name filter, so its name might show in the version findings. Resolve candidate visibility before opening; no cross-tenant leak was demonstrated by the source read.
 - **The last proof waits for PICK-2:** that no described engine gives a false fault with every choice. Until then the switch stays off.
 - **For the owner's question:** four designs that somebody meant to be right still read as a fault, by rulings of the earlier packets: U11, P01, 27 (approval) and 31 (rule) in `test/helpers/config-reader*.ts`. They would be stopped.
 - The check takes it that somebody works in every role. A change that only fails because of who works there is told and not stopped.
