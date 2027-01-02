@@ -973,10 +973,10 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
   Object.freeze({
     CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED:
       'a calculation is used where the application no longer allows it',
-    // UNIT-STOCK-2: raised three times running, so units stayed out meanwhile.
     // STOP-1: what it is stands on the change itself, for whoever may read it.
     CUSTOMIZE_SETUP_FAULT:
       'it brings something that does not fit; open the change, and under “Does it fit together?” stands what it is and where it is put right',
+    // UNIT-STOCK-2: raised three times running, so units stayed out meanwhile.
     CUSTOMIZE_STOCK_UNITS_OUT:
       'records are handed over now, and this change removes or changes the stock they move when returned; press Return on each booking first',
     // UPGRADE-REPAIR-1: a clock or a booking that nobody could end any more.

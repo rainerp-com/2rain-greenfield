@@ -976,11 +976,10 @@ import {
 import {
   curesAddress,
   curesAsked,
-  withSmallFixes,
-  type SetUpFixing,
   LIVE as LIVE_CURES,
   type SetUpCuring,
 } from './setup-cures-page.js';
+import { withSmallFixes, type SetUpFixing } from './setup-fixes.js';
 import {
   asSentence,
   CURE_GOES,

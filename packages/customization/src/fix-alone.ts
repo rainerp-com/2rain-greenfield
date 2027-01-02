@@ -53,10 +53,13 @@ export interface FixKind extends FixTouches {
 
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
-const NOTHING = {
-  ...{ money: false, stock: false, right: false },
-  ...{ company: false, stored: false },
-} as const;
+const NOTHING: Required<FixTouches> = {
+  money: false,
+  stock: false,
+  right: false,
+  company: false,
+  stored: false,
+};
 const isLive = (live: Design, entityId: string) =>
   rows(live, 'entities').some((one) => one.entityId === entityId);
 const without = (row: Json, ...keys: readonly string[]): Json =>
@@ -94,7 +97,9 @@ function onlyStars(was: Change, is: Change): 'same' | 'stars' | 'other' {
     : 'other';
 }
 
-/** The whole list. A new line is a decision of the owner's. */
+/** The whole list, which has one line: of every fix that is known today the others
+ * give or take a right, change a step, or close something for what is there. A new
+ * line is a decision of the owner's. */
 export const FIX_KINDS: readonly FixKind[] = Object.freeze([
   {
     // “Boat” has to be filled in when somebody makes a Trip, where this very
@@ -126,27 +131,7 @@ export const FIX_KINDS: readonly FixKind[] = Object.freeze([
     },
     closes: 'whatIsNew',
   },
-  {
-    // One more answer to choose, at the end of a list of answers.
-    kind: 'an answer that is asked for and that nobody can choose',
-    ...NOTHING,
-    is: (sent, fixed) =>
-      fixed.length > sent.length &&
-      sent.every((one, at) => same(one, fixed[at])) &&
-      fixed.slice(sent.length).every(({ kind }) => kind === 'addChoice'),
-    differs: (section, before, after) => {
-      if (section !== 'fields' || !before || !after) return false;
-      const [was, is] = [before.fieldType, after.fieldType] as [Json, Json];
-      const [had, has] = [rows(was, 'options'), rows(is, 'options')];
-      return (
-        same(without(before, 'fieldType'), without(after, 'fieldType')) &&
-        same(without(was, 'options'), without(is, 'options')) &&
-        has.length > had.length &&
-        had.every((one, at) => same(one, has[at]))
-      );
-    },
-  },
-] satisfies readonly FixKind[]);
+]);
 
 const ownerOf = (row: Json): string =>
   target(row.entity) || target(row.sourceEntity);
@@ -162,22 +147,20 @@ const SHOWN: ReadonlySet<string> = new Set([
 /** How a new record type is kept follows its boxes. */
 const KEPT_WITH = 'storageMappings';
 
-function differences(
-  before: Design,
-  after: Design,
-): readonly (readonly [string, Json | undefined, Json | undefined])[] {
+type Differs = readonly [string, Json | undefined, Json | undefined];
+function differences(before: Design, after: Design): readonly Differs[] {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap(
-    (section) => {
+    (section): readonly Differs[] => {
       if (SHOWN.has(section) || same(before[section], after[section]))
         return [];
       const [was, is] = [before[section], after[section]];
       // No list of parts, or parts that came or went: no kind may do that.
       if (!Array.isArray(was) || !Array.isArray(is) || was.length !== is.length)
-        return [[section, undefined, undefined] as const];
+        return [[section, undefined, undefined]];
       return (was as Json[]).flatMap((row, at) =>
         same(row, (is as Json[])[at])
           ? []
-          : [[section, row, (is as Json[])[at]] as const],
+          : [[section, row, (is as Json[])[at]] as Differs],
       );
     },
   );
