@@ -50,6 +50,12 @@ import {
   REVIEW_MOVED,
 } from './part-away-count.js';
 import { assertMustsFilled } from './musts-swap.js';
+import {
+  askingSetUp,
+  setUpStopNow,
+  type AskSetUp,
+  type SetUpStop,
+} from './setup-stop.js';
 import { assertStoredTreesFit } from './record-tree-swap.js';
 import {
   atIsolation,
@@ -76,6 +82,9 @@ export interface ReleaseActivationServiceOptions {
   readonly transaction?: typeof withTrustedRequestTransaction;
   readonly reconciliationClock?: ReleaseActivationReconciliationClock;
   readonly reconciliationMaxAgeMilliseconds?: number;
+  /** STOP-1: what refuses a set-up with a proven fault, whichever road it came by.
+   * Absent: as the switch says. Null: nothing does. */
+  readonly setUpStop?: SetUpStop | null;
 }
 
 export interface ReleaseActivationReconciliationClockSample {
@@ -214,12 +223,15 @@ export class PostgresReleaseActivationService {
   readonly #reconciliationClock:
     ReleaseActivationReconciliationClock | undefined;
   readonly #reconciliationMaxAgeMilliseconds: number;
+  readonly #setUpStop: SetUpStop | null;
 
   constructor(
     private readonly pool: Pool,
     options: ReleaseActivationServiceOptions = {},
   ) {
     this.#transaction = options.transaction ?? withTrustedRequestTransaction;
+    this.#setUpStop =
+      options.setUpStop === undefined ? setUpStopNow() : options.setUpStop;
     const maxAge =
       options.reconciliationMaxAgeMilliseconds ??
       RECONCILIATION_MAX_AGE_MILLISECONDS;
@@ -289,7 +301,9 @@ export class PostgresReleaseActivationService {
     assertAttemptIdentity(command.activationAttemptId);
     try {
       await this.#recordDurableReconciliationAge(context, command, true);
-      const swapped = await this.#executeSwapTransaction(context, command);
+      const swapped = await askingSetUp(this.#setUpStop, (ask) =>
+        this.#executeSwapTransaction(context, command, ask),
+      );
       const result = swapped.swapped
         ? await this.verifyActivation(context, command)
         : swapped.result;
@@ -693,6 +707,7 @@ export class PostgresReleaseActivationService {
   async #executeSwapTransaction(
     context: TrustedRequestContext,
     command: ActivateReleaseCommand,
+    ask?: AskSetUp,
   ): Promise<SwapTransactionResult> {
     return this.#transaction(
       this.pool,
@@ -756,15 +771,15 @@ export class PostgresReleaseActivationService {
         // generation, so its state is read again now that no settle can be
         // half done; an expired one takes the not-ready outcome below.
         const storageStillReady = await generationStillReady(client, record);
-        if (record.expected_release_id !== null) {
-          await authorizeReverseTransitionIfApplicable(client, context, {
+        const stepBack =
+          record.expected_release_id !== null &&
+          (await authorizeReverseTransitionIfApplicable(client, context, {
             recoveryOfAttemptId: record.recovery_of_attempt_id,
             expectedPointerId: record.expected_pointer_id,
             expectedFence: safeFence(record.expected_fence),
             sourceReleaseId: record.expected_release_id,
             targetReleaseId: record.target_release_id,
-          });
-        }
+          })) !== null;
 
         const approverEligible = await loadCurrentApproverEligibility(
           client,
@@ -894,6 +909,15 @@ export class PostgresReleaseActivationService {
           locked.release_id === record.expected_release_id &&
           locked.release_id !== record.target_release_id
         ) {
+          // STOP-1: first of these, for where the check has to be made it ends here
+          // and comes again. A step back is the way out, and is not asked.
+          if (!stepBack)
+            await ask?.(
+              client,
+              context,
+              locked.release_id,
+              record.target_release_id,
+            );
           await assertNoLiveRowsUnderSwap(
             client,
             context,

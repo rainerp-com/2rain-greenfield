@@ -693,6 +693,7 @@
     "test/unit/settled-plan.test.ts": 7,
     "test/unit/setup-check.test.ts": 18,
     "test/unit/setup-findings.test.ts": 20,
+    "test/unit/setup-stop.test.ts": 36,
     "test/unit/several-units-forms.test.ts": 45,
     "test/unit/several-units-twice.test.ts": 49,
     "test/unit/several-units.test.ts": 13,

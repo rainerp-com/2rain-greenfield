@@ -1,0 +1,236 @@
+// postgres-suite: postgres-348 (estimate 65 s)
+/**
+ * STOP-1 in the real sign-in: a change that brings a proven fault is not sent for
+ * review; and where nobody knew it then, the staff worker, the reviewer's yes and the
+ * go-live each ask again, and nothing moves. Made-up types only.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { applyStaffDecision } from '../../apps/api/src/staff-decisions.js';
+import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
+import {
+  setUpChecker,
+  type SetUpChecker,
+} from '../../packages/postgres-provider/src/setup-check.js';
+import { setUpStop } from '../../packages/postgres-provider/src/setup-stop.js';
+import { hireBase, hireRelease } from '../helpers/company-rule-fixture.js';
+import {
+  designOf,
+  entity,
+  link,
+  operation,
+  relation,
+  stages,
+  type,
+} from '../helpers/config-made-up.js';
+import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { ownerSession, transport } from '../helpers/staff-preview-client.js';
+
+/** Leave also casts off the boat. */
+const LIVE = {
+  ...designOf([
+    type('Boat'),
+    stages('boat', ['Moored', 'At sea', 'Cast off']),
+    type('Trip'),
+    link('trip', 'Boat', 'boat', true),
+    stages('trip', ['Planned', 'Out', 'Leave']),
+    {
+      kind: 'addLinkedStep',
+      entity: entity('trip'),
+      action: 'Leave',
+      link: relation('trip_boat'),
+      operation: operation('boat_action_cast_off'),
+    },
+  ]),
+  package: hireBase().package,
+};
+/** Leave has no place to ask for that yes. */
+const CAST_OFF_NEEDS_A_YES = {
+  kind: 'requireApproval',
+  entity: entity('boat'),
+  action: 'Cast off',
+};
+const FAULT = { code: 'CUSTOMIZE_SETUP_FAULT' };
+
+test(
+  'a signed-in author is told before anybody is asked, and each later step asks again',
+  { timeout: 900_000 },
+  async () => {
+    const checker = setUpChecker({
+      broke: (error) => assert.fail(String(error)),
+    });
+    let known = true;
+    const check: SetUpChecker = (...of) =>
+      known ? checker(...of) : Promise.resolve({ is: 'tooLong' });
+    const stop = setUpStop(check);
+    await withStaffBrowser(
+      async (f) => {
+        const review = f.review!;
+        const { tenantId, environmentId } = f.realm;
+        const handle = await ownerSession(f);
+        const visit = transport(f, handle);
+        const owner = await staffRequestEntry(review.runtime, () => ({
+          tenantId,
+          environmentId,
+          digest: digest(handle),
+          foreground: false,
+        })).enter({});
+        const base = async () => {
+          const live = (await readVerifiedServing(review.runtime, owner))!;
+          return {
+            pointerId: live.pointerId,
+            releaseId: live.releaseId,
+            fence: live.fence,
+          };
+        };
+        const draft = async () => {
+          const made = await review.drafting.draftStaffPreview(
+            CAST_OFF_NEEDS_A_YES,
+            owner,
+            await base(),
+          );
+          assert.ok(made.status === 'drafted', JSON.stringify(made));
+          return made.patchId;
+        };
+        const ask = async (patchId: string) =>
+          review.drafting.requestStaffReview(patchId, owner, await base());
+        const said = (patchId: string) =>
+          review.drafting.staffReviewRequestStatus(patchId, owner);
+        const open = async (patchId: string) =>
+          (
+            await visit(
+              '/?customize',
+              new URLSearchParams({
+                _csrf: csrf(handle),
+                action: 'reviewChange',
+                patchId,
+              }),
+            )
+          ).html;
+        const pass = () => review.activations({ seams: { setUpStop: stop } });
+        const count = async (table: string) =>
+          Number(
+            (
+              await f.pool.query<{ n: string }>(
+                `SELECT count(*) AS n FROM platform.${table}`,
+              )
+            ).rows[0]!.n,
+          );
+        const before = await base();
+
+        // On the author's own page, and by a press all the same.
+        const first = await draft();
+        let html = await open(first);
+        for (let tries = 0; html.includes('="notInTime"'); tries += 1) {
+          assert.ok(tries < 30, 'the check takes too long');
+          html = await open(first);
+        }
+        assert.match(html, /data-setup-stops="1"/u, html.slice(0, 3_000));
+        assert.match(html, /“Leave”.*“Cast off”/u);
+        assert.match(html, /data-review-withheld/u);
+        assert.doesNotMatch(html, /reviewToken/u);
+        await assert.rejects(ask(first), FAULT, 'it was sent for review');
+        assert.equal(await said(first), null);
+
+        // Nobody knew it when it was sent: the worker that makes it ready does.
+        known = false;
+        assert.equal((await ask(first)).status, 'requested');
+        known = true;
+        const prepared = await count('release_activation_preparations');
+        for (
+          let tries = 0;
+          (await said(first))?.status !== 'REFUSED';
+          tries += 1
+        ) {
+          assert.ok(tries < 5, 'the worker made it ready');
+          await pass();
+        }
+        assert.match(
+          JSON.stringify(await review.drafting.staffReviewRequestLines(owner)),
+          /it brings something that does not fit; open the change/u,
+        );
+        assert.equal(await count('release_activation_preparations'), prepared);
+
+        // Nobody knew it there either: the yes of the reviewer is not recorded.
+        known = false;
+        const second = await draft();
+        await ask(second);
+        await pass();
+        assert.equal((await said(second))?.status, 'PREPARED');
+        const { rows } = await f.pool.query<{ id: string }>(
+          `SELECT p.preparation_id AS id
+             FROM platform.release_activation_preparations AS p
+             JOIN platform.customization_patches AS k
+               ON (k.tenant_id, k.environment_id, k.resulting_release_id)
+                = (p.tenant_id, p.environment_id, p.target_release_id)
+            WHERE k.patch_id = $1`,
+          [second],
+        );
+        const { attempt } = await review.approve(
+          rows[0]!.id as never,
+          owner.principalId,
+          {
+            beforeRecord: async (verifier, proof) => {
+              known = true;
+              const approvals = await count('release_approvals');
+              await assert.rejects(
+                applyStaffDecision(
+                  verifier,
+                  f.realm,
+                  {
+                    decision_kind: 'customize',
+                    company_id: null,
+                    proof_id: proof,
+                  },
+                  stop,
+                ),
+                FAULT,
+                'the yes was recorded over a fault',
+              );
+              assert.equal(await count('release_approvals'), approvals);
+            },
+          },
+        );
+        assert.ok(attempt);
+
+        // And with a yes that stands, the switch itself asks; nothing moves.
+        const [stopped] = await pass();
+        assert.ok(stopped?.status === 'REFUSED', JSON.stringify(stopped));
+        // It is kept, and read by whoever opens a page: it names nothing.
+        assert.match(stopped.reason, /Open it in Customize/u);
+        assert.doesNotMatch(stopped.reason, /“(?:Leave|Cast off|Boat)”/u);
+        assert.deepEqual(await base(), before);
+        // Who may not read boats learns that something is in the way, and no name.
+        const hidden = await f.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+            WHERE tenant_id = $1 AND environment_id = $2 AND revoked_at IS NULL
+              AND permission_id ~ ':permission\\.custom_boat_read'`,
+          [tenantId, environmentId],
+        );
+        assert.ok(hidden.rowCount);
+        const lines = JSON.stringify(
+          await review.drafting.staffReviewRequestLines(owner),
+        );
+        assert.doesNotMatch(lines, /“(?:Leave|Cast off)”/u);
+        await f.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND permission_id ~ ':permission\\.custom_boat_read'`,
+          [tenantId, environmentId],
+        );
+
+        // As it is today, nobody asks, and the same yes goes live.
+        const [live] = await review.activations();
+        assert.equal(live?.status, 'SWAPPED_VERIFIED', JSON.stringify(live));
+        assert.notEqual((await base()).releaseId, before.releaseId);
+      },
+      {
+        ...{ drafts: true, customize: {}, setupCheck: true, setUpStop: stop },
+        initial: { authored: LIVE, compiled: hireRelease(LIVE) as never },
+      },
+    );
+  },
+);

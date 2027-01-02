@@ -1,4 +1,5 @@
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
+import type { SetUpStop } from '../../packages/postgres-provider/src/setup-stop.js';
 import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { approveSubmittedField } from './staff-decision-checks.js';
 import { closeInOrder, type CloseStep } from './close-in-order.js';
@@ -207,6 +208,7 @@ export interface BrowserStaffFixture {
     approve: (
       target: Parameters<typeof approveSubmittedField>[3],
       author: string,
+      options?: Parameters<typeof approveSubmittedField>[5],
     ) => Promise<
       Awaited<ReturnType<typeof approveSubmittedField>> & {
         /** OWNER-JOURNEYS-2: the staff worker process already made it live. */
@@ -337,6 +339,8 @@ export async function withStaffBrowser<T>(
     storageReviews?: false;
     /** GATE-1: as the switch of the real sign-in says, or as said here. */
     setupCheck?: boolean;
+    /** STOP-1: a test's own, where the switch is off. */
+    setUpStop?: SetUpStop;
     /**
      * OWNER-JOURNEYS-4: route each signed-in session to one ERP instance, as
      * a deployment's load balancer must (a Task or a confirmation is held by
@@ -644,6 +648,7 @@ export async function withStaffBrowser<T>(
                 ...(options.setupCheck !== undefined && {
                   setupCheck: options.setupCheck,
                 }),
+                ...(options.setUpStop && { setUpStop: options.setUpStop }),
               },
             ),
           );
@@ -914,9 +919,16 @@ export async function withStaffBrowser<T>(
                   (row?.refusal_code ?? row?.status ?? 'no request'),
               );
             },
-            approve: (target, author) =>
+            approve: (target, author, options) =>
               fixtureFabricatesReviewer(debts, () =>
-                approveSubmittedField(pool, connection, r, target, author),
+                approveSubmittedField(
+                  pool,
+                  connection,
+                  r,
+                  target,
+                  author,
+                  options,
+                ),
               ),
             activate: (patch) =>
               serviceActivatesApprovedRelease(debts, () =>

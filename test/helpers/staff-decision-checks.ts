@@ -1092,7 +1092,14 @@ export async function approveSubmittedField(
   author: string,
   /** STORAGE-ON-1: a platform upgrade admits another approval, so no second
    *  proof is played against the first. */
-  options: { readonly upgrade?: true } = {},
+  options: {
+    readonly upgrade?: true;
+    /** STOP-1: what happens between the yes of the reviewer and its record. */
+    readonly beforeRecord?: (
+      verifier: pg.Pool,
+      proof: MintedUuid,
+    ) => Promise<void>;
+  } = {},
 ) {
   const f = {
     tenantId: realm.tenantId,
@@ -1125,6 +1132,7 @@ export async function approveSubmittedField(
       const confirmed = await finish();
       assert.ok('proof' in confirmed && confirmed.proof);
       const proof = confirmed.proof as MintedUuid;
+      await options.beforeRecord?.(a.verifier, proof);
       if (options.upgrade) {
         const [attempt] = await applyStaffDecision(a.verifier, a.realm, {
           decision_kind: 'customize',

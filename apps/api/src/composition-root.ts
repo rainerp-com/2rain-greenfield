@@ -824,6 +824,10 @@ export async function openCustomizeService(
     readonly activationKernel?: Parameters<
       typeof openCustomizationService
     >[0]['activationKernel'];
+    /** STOP-1: a test alone gives its own; else the switch decides. */
+    readonly setUpStop?: Parameters<
+      typeof openCustomizationService
+    >[0]['setUpStop'];
   },
 ) {
   const authoredPath = new URL(
@@ -862,6 +866,7 @@ export async function openCustomizeService(
     ...(options.activationKernel
       ? { activationKernel: options.activationKernel }
       : {}),
+    ...(options.setUpStop !== undefined && { setUpStop: options.setUpStop }),
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
     compiledApplication:
       options.compiledApplication ??

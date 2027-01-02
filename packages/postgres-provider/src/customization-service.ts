@@ -61,8 +61,23 @@ import { engineTransitionMoves } from '../../canonical-model/src/engine-transiti
 import { countedAtZero, emptiedBy, emptiedNote } from './credit-limit-zero.js';
 import { askedOfLastSentence } from './asked-of-last.js';
 import { issuedBeforeSentence } from './issued-before.js';
-import { setupFindingsOf, type SetupFindings } from './setup-findings.js';
-import { SETUP_WAIT_MS } from '../../canonical-model/src/config-told.js';
+import {
+  setupFindingsOf,
+  versionOf,
+  type SetupFindings,
+} from './setup-findings.js';
+import {
+  setUpStopNow,
+  SetUpFaultRefusal,
+  SetUpNotAskedYet,
+  type SetUpStop,
+} from './setup-stop.js';
+import {
+  SETUP_WAIT_MS,
+  setupStopWords,
+  type ToldFault,
+  type ToldSetUp,
+} from '../../canonical-model/src/config-told.js';
 import { withinTime } from '../../runtime/src/request-deadline.js';
 import { partClockSentence } from './part-clock-due.js';
 import {
@@ -550,6 +565,9 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_PART_STILL_HELD'
   // CHANGE-MUST: a record that is there has nothing in what becomes a must.
   | 'CUSTOMIZE_MUSTS_LACKING'
+  // STOP-1: it brings something that does not fit; or that could not be asked now.
+  | 'CUSTOMIZE_SETUP_FAULT'
+  | 'CUSTOMIZE_SETUP_CHECK_BUSY'
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
   | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
   | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
@@ -775,6 +793,9 @@ export interface CustomizationServiceOptions {
   readonly activationKernel?: (
     runtimePool: pg.Pool,
   ) => PostgresReleaseActivationService;
+  /** STOP-1: what refuses a set-up with a proven fault. Absent: as the switch says
+   * (`SETUP_FAULT_STOPS`); only a test gives its own. */
+  readonly setUpStop?: SetUpStop | null;
   /**
    * Test seam (OWNER-SEAT-3): runs when staging an upgrade after its storage
    * generation is prepared and before admission, under the release-scope lock.
@@ -942,6 +963,9 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
   Object.freeze({
     CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED:
       'a calculation is used where the application no longer allows it',
+    // STOP-1: what it is stands on the change itself, for whoever may read it.
+    CUSTOMIZE_SETUP_FAULT:
+      'it brings something that does not fit; open the change, and under “Does it fit together?” stands what it is and where it is put right',
     // UNIT-STOCK-2: raised three times running, so units stayed out meanwhile.
     CUSTOMIZE_STOCK_UNITS_OUT:
       'records are handed over now, and this change removes or changes the stock they move when returned; press Return on each booking first',
@@ -1213,6 +1237,8 @@ const ANSWERS_DETAIL_SENTENCES: Readonly<Record<string, string>> =
       'what is lost by one of them is another thing by now; read it again first',
     CUSTOMIZE_UNDER_WAY:
       'something is under way that nobody could end any more; read below what it is',
+    CUSTOMIZE_SETUP_FAULT:
+      'with them something in the set-up would not fit any more; answer otherwise, or put it right with a change of your own first',
     CUSTOMIZE_STOCK_UNITS_OUT:
       'records are handed over now, and the new version would not bring their stock back; press Return on each booking first',
     CUSTOMIZE_DUPLICATE_LABEL:
@@ -1791,6 +1817,7 @@ function compareVersionSegments(left: string, right: string): number {
 }
 
 const TRANSIENT_STAGING_CODES = new Set([
+  'CUSTOMIZE_SETUP_CHECK_BUSY',
   '40001',
   '40P01',
   '55P03',
@@ -2209,6 +2236,8 @@ const STAFF_REVIEW_WAITING_REFUSALS: ReadonlySet<string> = new Set([
   'CUSTOMIZE_ACTIVATION_WAITING',
   'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
   'COMPANY_CODE_NO_ROOM',
+  // STOP-1: other set-ups are being checked just now.
+  'CUSTOMIZE_SETUP_CHECK_BUSY',
 ]);
 /** CODE-ROOM-1: as the fault itself, or as it was said to a person. */
 const waitsForRoom = (error: unknown): boolean =>
@@ -2279,6 +2308,8 @@ export class PostgresCustomizationService {
     | undefined;
   /** GATE-1: the check of a set-up, with the answers it has worked out. */
   #findings: SetupFindings | undefined;
+  /** STOP-1: null while nothing is stopped; then nothing of it is asked. */
+  readonly #stop: SetUpStop | null;
   /** What is worked out while nobody waits for it. */
   #behind: Promise<void> = Promise.resolve();
   readonly #stopping = new AbortController();
@@ -2319,6 +2350,43 @@ export class PostgresCustomizationService {
       options.compiledApplication,
     ).application;
     this.#steps = options.stepCache ?? createSandboxStepCache();
+    this.#stop =
+      options.setUpStop === undefined ? setUpStopNow() : options.setUpStop;
+  }
+
+  /** STOP-1: what `after` brings to `before` and does not fit; nothing while the
+   * switch is off, or where nobody knows. */
+  async #faultsBrought(
+    before: Uint8Array,
+    after: Uint8Array,
+    waitMs?: number,
+  ): Promise<readonly ToldFault[]> {
+    if (!this.#stop) return [];
+    const [was, is] = [before, after].map((design) => ({
+      digest: designDigestOf(design),
+      design,
+    }));
+    return (
+      (await this.#stop.brought(was!, is!, waitMs).catch(refuseOnLiveRows)) ??
+      []
+    );
+  }
+
+  /** The same of a saved change, on the live release it was shown on. */
+  async #faultsSent(
+    actor: TrustedRequestContext,
+    liveReleaseId: MintedUuid,
+    record: { readonly resultingRevisionId: MintedUuid },
+    waitMs?: number,
+  ): Promise<readonly ToldFault[]> {
+    if (!this.#stop) return [];
+    const live = await this.#identity(actor, liveReleaseId);
+    const [before, after] = await Promise.all(
+      [live.revisionId, record.resultingRevisionId].map((revisionId) =>
+        this.#desiredState(actor, revisionId),
+      ),
+    );
+    return this.#faultsBrought(before!, after!, waitMs);
   }
 
   /** Stages a replay against the new base, under the same scope lock as
@@ -5957,27 +6025,86 @@ export class PostgresCustomizationService {
     );
   }
 
+  /** STOP-1: with the switch on, whoever reads what was found reads that it stops. */
+  #toldToStop<T extends ToldSetUp | null>(said: T): T {
+    return said && this.#stop ? { ...said, stops: { hidden: 0 } } : said;
+  }
+
   /** GATE-1: what in the set-up does not fit, of a recorded change or, with none,
-   * of the live design. It warns, and stops nothing. */
+   * of the live design. It writes and refuses nothing itself. */
   async setupFindings(
     patchId: string | null,
     actor?: TrustedRequestContext,
     pin?: Parameters<SetupFindings>[2],
   ): ReturnType<SetupFindings> {
-    if (patchId !== null && !/^[0-9a-f-]{36}$/u.test(patchId)) return null;
+    return patchId !== null && !/^[0-9a-f-]{36}$/u.test(patchId)
+      ? null
+      : this.#setUpTold(patchId, actor, pin);
+  }
+
+  async #setUpTold(
+    of: string | null,
+    actor?: TrustedRequestContext,
+    pin?: Parameters<SetupFindings>[2],
+  ): ReturnType<SetupFindings> {
     try {
       const found = await withinTime(SETUP_WAIT_MS, async () => {
         const context = await this.#context(actor);
         this.#findings ??= setupFindingsOf(this.connection.runtimePool);
-        return { said: await this.#findings(context, patchId, pin) };
+        return { said: await this.#findings(context, of, pin) };
       });
-      return found === null ? { state: 'notInTime' } : found.said;
+      return this.#toldToStop(
+        found === null ? { state: 'notInTime' } : found.said,
+      );
     } catch (error) {
       console.error('SETUP_CHECK_FAILED', {
         error: error instanceof Error ? error.name : 'unknown',
       });
-      return { state: 'notChecked' };
+      return this.#toldToStop({ state: 'notChecked' });
     }
+  }
+
+  /** STOP-1: whether the first switch is on here. */
+  get stopsFaults(): boolean {
+    return this.#stop !== null;
+  }
+
+  /** STOP-1: the new version of ours that waits on what is live, for whoever may
+   * change this application; null while the switch is off. */
+  async versionWaits(
+    actor?: TrustedRequestContext,
+    pin?: Parameters<SetupFindings>[2],
+  ): Promise<string | null> {
+    if (!this.#stop) return null;
+    const context = await this.#context(actor);
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ id: string }>(
+            `SELECT upgrade.upgrade_id AS id
+               FROM platform.active_release_pointers AS pointer
+               JOIN platform.customization_upgrades AS upgrade
+                 ON (upgrade.tenant_id, upgrade.environment_id, upgrade.source_release_id)
+                  = (pointer.tenant_id, pointer.environment_id, pointer.release_id)
+              WHERE pointer.tenant_id = $1 AND pointer.environment_id = $2
+                AND ($3::uuid IS NULL OR pointer.release_id = $3)
+                AND EXISTS (SELECT FROM platform.customization_permission_roles())
+              ORDER BY upgrade.created_at DESC, upgrade.upgrade_id LIMIT 1`,
+            [context.tenantId, context.environmentId, pin?.releaseId ?? null],
+          )
+        ).rows[0]?.id ?? null,
+    );
+  }
+
+  /** STOP-1: what that version brings to what the company has; null: none waits. */
+  async versionFindings(
+    actor?: TrustedRequestContext,
+    pin?: Parameters<SetupFindings>[2],
+  ): Promise<ToldSetUp | null> {
+    const waits = await this.versionWaits(actor, pin);
+    return waits ? this.#setUpTold(versionOf(waits), actor, pin) : null;
   }
 
   /**
@@ -7634,6 +7761,16 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_STORAGE_REVIEWS_OFF',
         STAFF_STORAGE_REVIEWS_OFF,
       );
+    // STOP-1: said to the author now, and not by the worker in some minutes. What
+    // it is stands on the change, by the measure of what they may read.
+    if (
+      (await this.#faultsSent(actor, preview.releaseId as MintedUuid, record))
+        .length
+    )
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_SETUP_FAULT',
+        setupStopWords.notSent,
+      );
     if (confirmed) {
       // The confirmed change, recorded and pinned exactly as a draft would
       // against the saved parent and candidate, must be the stored bytes. An
@@ -7704,13 +7841,25 @@ export class PostgresCustomizationService {
     patchId: string,
     actor: TrustedRequestContext,
   ): Promise<string | null> {
-    if (!this.options.storageReviewsOff || !isStaffRequest(actor)) return null;
+    if (
+      !(this.options.storageReviewsOff || this.#stop) ||
+      !isStaffRequest(actor)
+    )
+      return null;
     await this.#context(actor);
     const record = await this.#patch(actor, patchId).catch(() => null);
     if (!record) return null;
-    return (await this.#storageReviewWithheld(actor, record))
-      ? STAFF_STORAGE_REVIEWS_OFF
-      : null;
+    if (await this.#storageReviewWithheld(actor, record))
+      return STAFF_STORAGE_REVIEWS_OFF;
+    if (!this.#stop) return null;
+    // STOP-1: not worked out in time or at all: it is offered, and the press asks.
+    const { releaseId } = await readPointer(this.connection.runtimePool, actor);
+    const faults = releaseId
+      ? await this.#faultsSent(actor, releaseId, record, SETUP_WAIT_MS).catch(
+          () => [],
+        )
+      : [];
+    return faults.length ? setupStopWords.withheld : null;
   }
 
   /** SIGNIN-KINDS-1: the kinds opened for this customer beside what the ready
@@ -8320,6 +8469,20 @@ export class PostgresCustomizationService {
         active,
         record,
       );
+      // STOP-1: asked again of what the worker itself made of the change. The
+      // author reads why by its code, and what it is on the change.
+      if (
+        (
+          await this.#faultsBrought(
+            parent.normalizedDefinitionBytes,
+            candidate.normalizedDefinitionBytes,
+          )
+        ).length
+      )
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_SETUP_FAULT',
+          setupStopWords.notSent,
+        );
       // EXT-FIELDS-1: drafted again, the author reads the sentence.
       if (await this.#returnedAmounts(context, parent, candidate))
         return 'STALE';
@@ -9631,6 +9794,18 @@ export class PostgresCustomizationService {
           'CUSTOMIZE_NUMBERING_INVALID',
           inUse,
         );
+      // STOP-1: before anything is prepared. The switch itself asks once more.
+      const faults = await this.#faultsBrought(
+        parent.normalizedDefinitionBytes,
+        candidate.normalizedDefinitionBytes,
+      );
+      if (faults.length)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_SETUP_FAULT',
+          stage
+            ? setupStopWords.refusedVersion(faults.length)
+            : setupStopWords.refused(faults),
+        );
       // ADR-0094 gaps b and c (X12): a stored computation never lands on a
       // record type that already holds rows. PUBLISH-RETRY-1: this release's
       // own probe leftovers (a killed check of it) are not such rows; its
@@ -10268,6 +10443,20 @@ export class PostgresCustomizationService {
           live,
           candidate,
         );
+      // STOP-1: before its storage is changed, for what a yes from before the
+      // switch, or one that nobody could check, brings; the switch asks again.
+      if (
+        (
+          await this.#faultsBrought(
+            live.normalizedDefinitionBytes,
+            candidate.normalizedDefinitionBytes,
+          )
+        ).length
+      )
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_SETUP_FAULT',
+          setupStopWords.stopped,
+        );
       // Before its storage is changed: the trigger of 0480 asks the same inside
       // the pointer write, when only this one approval could still go live.
       await this.#refuseUnderWay(
@@ -10827,7 +11016,9 @@ export class PostgresCustomizationService {
     // rollback past a changed stored computation over live rows refuses here.
     const kernel =
       this.options.activationKernel?.(this.connection.runtimePool) ??
-      new PostgresReleaseActivationService(this.connection.runtimePool);
+      new PostgresReleaseActivationService(this.connection.runtimePool, {
+        setUpStop: this.#stop,
+      });
     const system = await trustedContext(this.connection.identities.system);
     // WRITE-FENCE-1 ruling A8: a swap that waited past its lock timeout for
     // in-flight changes comes back RECONCILING (retryable, nothing swapped).
@@ -13532,7 +13723,9 @@ function refuseOnLiveRows(error: unknown): never {
     );
   if (
     error instanceof RecordTreeStoredRefusal ||
-    error instanceof PartStillHeldRefusal
+    error instanceof PartStillHeldRefusal ||
+    error instanceof SetUpFaultRefusal ||
+    error instanceof SetUpNotAskedYet
   )
     throw new CustomizationServiceRefusal(error.code, error.message);
   throw stockUnitsOut(error) ?? error;

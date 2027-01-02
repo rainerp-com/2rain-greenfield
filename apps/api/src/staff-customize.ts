@@ -99,6 +99,9 @@ export interface StaffCustomizeSource {
   readonly draftFromRequest: PostgresCustomizationService['draftFromRequest'];
   /** GATE-1: what does not fit in a set-up. Absent: nobody is told here. */
   readonly setupFindings?: PostgresCustomizationService['setupFindings'];
+  /** STOP-1: there only with its switch on. */
+  readonly versionWaits?: PostgresCustomizationService['versionWaits'];
+  readonly versionFindings?: PostgresCustomizationService['versionFindings'];
   /** The kinds the installer opened, read for this person. */
   readonly staffOpenedKinds: PostgresCustomizationService['staffOpenedKinds'];
 }
@@ -889,6 +892,15 @@ export function staffCustomize(
           return said && toldTo(said, (one) => namesHidden(one, read));
         },
       }),
+      // STOP-1: what stops a new version of ours, by the same measure.
+      ...(source.versionFindings &&
+        source.versionWaits && {
+          versionWaits: () => source.versionWaits!(person, generation),
+          async versionFindings() {
+            const said = await source.versionFindings!(person, generation);
+            return said && toldTo(said, (one) => namesHidden(one, read));
+          },
+        }),
       ...(describe &&
         describable.length && {
           async draftFromRequest(request, signal, actor) {
