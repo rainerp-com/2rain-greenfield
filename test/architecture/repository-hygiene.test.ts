@@ -124,6 +124,7 @@ const suiteDefinitions = [
       'test/unit/booked-stock.test.ts',
       'test/unit/booking-edges-order.test.ts',
       'test/unit/booking-edges.test.ts',
+      'test/unit/booking-making.test.ts',
       'test/unit/booking-set-times-customize.test.ts',
       'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui-states.test.ts',

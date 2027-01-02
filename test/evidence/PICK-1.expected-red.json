@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "packet": "PICK-1",
+  "entries": [
+    {
+      "name": "pick-booking-length-of-nobody",
+      "claim": "A length that the company did not choose is refused, and never books.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "if (typed.length !== undefined && !same(typed.length, makes?.length))",
+      "replacement": "if (false as boolean)",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "a role that chose nothing gives the engine the very values it was given"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "a role that chose nothing gives the engine the very values it was given",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-given-unasked",
+      "claim": "What nobody is asked for is refused where it is given all the same.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "throw error instanceof BehaviorRefusal && error.code.startsWith('behavior.')\n      ? notAsked(error.value)\n      : error;",
+      "replacement": "throw error;",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "every way is made from the boxes it shows alone, and is refused without one of them"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "every way is made from the boxes it shows alone, and is refused without one of them",
+          "expected": "booking.notAskedHere"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-taken-off",
+      "claim": "Taken off, a way of booking leaves nothing behind in the design.",
+      "file": "packages/customization/src/booking-slot-making.ts",
+      "original": "else delete b.makes;",
+      "replacement": "else void b;",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "a company chooses a way, changes it and takes it off; then the design is as it was"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "a company chooses a way, changes it and takes it off; then the design is as it was",
+          "expected": "makes"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-kind-follows",
+      "claim": "What is asked by kind follows the role it belongs to.",
+      "file": "packages/customization/src/booking-slot-kind.ts",
+      "original": "    settleKindMaking(authored, slotId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "the asking by kind follows the role, whichever of the two is chosen first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "the asking by kind follows the role, whichever of the two is chosen first",
+          "expected": "makes"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-other-customer",
+      "claim": "The choice of one customer changes nothing for the other one.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "const { makes } = booking;",
+      "replacement": "const makes = booking.makes ?? { begins: 'now' as const };",
+      "test": {
+        "files": ["test/postgres/booking-making-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-making-live.test.ts",
+          "name": "the customer beside it is asked as ever",
+          "expected": "notAskedHere"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-page-hides",
+      "claim": "A box that the role does not ask for is not on the page.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      if (unasked.has(input.inputId))\n        return input.type === 'interval'",
+      "replacement": "      if (false as boolean)\n        return input.type === 'interval'",
+      "test": {
+        "files": ["test/postgres/booking-making-one.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-door-fills",
+      "claim": "The engine fills in what nobody is asked for, on every way in.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "await asMade(request.definition.booking, args),",
+      "replacement": "args,",
+      "test": {
+        "files": ["test/postgres/booking-making-one.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
+          "expected": "booking\\.invalid|MODULE_|null"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-days-by-calendar",
+      "claim": "Days are counted by the calendar of the business, not as 24 hours each.",
+      "file": "db/migrations/0546_booking_made.sql",
+      "original": "ELSE (start_at AT TIME ZONE zone_name+make_interval(days=>(entered#>>'{length,count}')::integer)) AT TIME ZONE zone_name END;",
+      "replacement": "ELSE start_at+make_interval(hours=>24*(entered#>>'{length,count}')::integer) END;",
+      "test": {
+        "files": ["test/postgres/booking-making-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-making-live.test.ts",
+          "name": "changed to a length alone: days by the calendar, hours as they pass",
+          "expected": "72 !== 71"
+        }
+      ]
+    }
+  ]
+}
