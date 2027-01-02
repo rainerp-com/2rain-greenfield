@@ -773,6 +773,22 @@ test('the web control preserves typed entry, leaves an untouched capture alone a
   )!;
   assert.match(summary(historical), /Jul 4, 09:15 UTC\u221206:00/u);
   assert.match(historical, /America\/Edmonton/u);
+  const paris = {
+    ...latest,
+    civil: '1900-01-01T12:00:00.000',
+    instant: '1900-01-01T11:50:39.000Z',
+    offsetSeconds: 561,
+    zone: 'Europe/Paris',
+    tzdbVersion: '2020a',
+  };
+  const subMinute = web.capturedTimeDisclosure(
+    paris,
+    web.recordZoneText(paris)!,
+    now,
+  )!;
+  assert.match(summary(subMinute), /Jan 1, 1900, 12:00 UTC\+00:09:21/u);
+  assert.doesNotMatch(summary(subMinute), /Europe\/Paris/u);
+  assert.match(subMinute, /1900-01-01 12:00 UTC\+00:09:21 Europe\/Paris/u);
   assert.equal(
     web.capturedTimeDisclosure(formerCalendar, 'Not shown to you', now),
     null,

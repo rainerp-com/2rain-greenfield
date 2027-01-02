@@ -47,6 +47,15 @@ export function recordZoneText(value: unknown): string | null {
   return saved.success ? formatRecordZone(saved.data) : null;
 }
 
+/** A historical offset can include seconds, not only whole minutes. */
+function capturedOffsetLabel(offsetSeconds: number): string {
+  const seconds = Math.abs(offsetSeconds) % 60;
+  return (
+    offsetLabel(offsetSeconds) +
+    (seconds ? ':' + String(seconds).padStart(2, '0') : '')
+  );
+}
+
 /** Exact compact record-zone words for the on-demand disclosure. Civil date,
  * time precision, captured IANA name and captured offset remain intact. This
  * is not a viewer-zone conversion and is not used for exports. */
@@ -58,11 +67,7 @@ export function compactRecordZoneText(value: unknown): string | null {
     .slice(11)
     .replace(/:00\.000$/u, '')
     .replace(/\.000$/u, '');
-  const seconds = Math.abs(offsetSeconds) % 60;
-  const offset =
-    offsetLabel(offsetSeconds) +
-    (seconds ? ':' + String(seconds).padStart(2, '0') : '');
-  return `${civil.slice(0, 10)} ${time} ${offset} ${zone}`;
+  return `${civil.slice(0, 10)} ${time} ${capturedOffsetLabel(offsetSeconds)} ${zone}`;
 }
 
 /** Owner ruling 2027-01-02: quietly show the recorded civil time, with
@@ -109,7 +114,7 @@ export function capturedTimeDisclosure(
       // An old or not-currently-known zone keeps the capture's offset.
     }
   }
-  const short = `${calendarDate}, ${time}${showOffset ? ` ${offsetLabel(offsetSeconds)}` : ''}`;
+  const short = `${calendarDate}, ${time}${showOffset ? ` ${capturedOffsetLabel(offsetSeconds)}` : ''}`;
   const exact = compactRecordZoneText(value)!;
   return `<details class="captured-time"><summary>${escapeHtml(short)} <span aria-label="Recorded time details">ⓘ</span></summary><div class="captured-time__detail">${escapeHtml(exact)}</div></details>`;
 }

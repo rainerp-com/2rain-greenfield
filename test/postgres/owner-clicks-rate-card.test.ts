@@ -181,10 +181,26 @@ test('RATE-CARD-1: an owner sets hourly, daily, weekly and monthly prices in one
         clock.mark('booked, out and back');
 
         await openOrder();
+        const reasonText = `How the part not yet billed is worked out: ${REASON}`;
         assert.ok(
-          (await o.text()).includes(
-            `How the part not yet billed is worked out: ${REASON}`,
-          ),
+          !(await o.text()).includes(reasonText),
+          'the explanation should not clutter the default page',
+        );
+        const explanation = page
+          .locator('main details.part-explanation')
+          .filter({ hasText: REASON });
+        assert.equal(
+          await explanation.count(),
+          1,
+          'the exact reason is still available',
+        );
+        assert.equal(await explanation.getAttribute('open'), null);
+        const reason = explanation.getByText(REASON, { exact: true });
+        assert.equal(await reason.isVisible(), false);
+        await explanation.getByText('How it works', { exact: true }).click();
+        assert.equal(await reason.isVisible(), true);
+        assert.ok(
+          (await o.text()).includes(reasonText),
           'the order does not say which rate was used and why',
         );
         await o.press('Generate charges');
