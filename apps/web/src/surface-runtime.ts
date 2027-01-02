@@ -820,6 +820,8 @@ import {
   nothingEntered,
   firstListRecord,
   launcherTiles,
+  queueTileCount,
+  queueMetricCount,
   loadDeclaredListCounts,
   renderScanAnswer,
   scanChoices,
@@ -15910,14 +15912,10 @@ function renderSelectedSurface(
     landingSurface(navigation, surfaces)?.surfaceId === selected.surfaceId
       ? new Map([
           ...data.launcher.tiles.map(
-            (tile) => [tile.tileId, tile.count] as const,
+            (tile) => [tile.tileId, queueTileCount(tile)] as const,
           ),
           ...(data.launcher.metrics ?? []).map(
-            ({ metricId, value }) =>
-              [
-                metricId,
-                value !== null && /^\d+$/u.test(value) ? Number(value) : null,
-              ] as const,
+            (metric) => [metric.metricId, queueMetricCount(metric)] as const,
           ),
         ])
       : null;
@@ -26836,7 +26834,7 @@ async function loadQueueCounts(
   );
   loadedQueueCounts.set(
     view,
-    new Map(tiles.map((tile) => [tile.tileId, tile.count])),
+    new Map(tiles.map((tile) => [tile.tileId, queueTileCount(tile)])),
   );
 }
 

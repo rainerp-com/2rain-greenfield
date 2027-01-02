@@ -617,7 +617,7 @@ test('the web control preserves typed entry, leaves an untouched capture alone a
   assert.match(edit, /<option value="America\/Toronto" selected>/u);
   assert.match(
     edit,
-    /Saved as Nov 1, 2026, 1:30:15\.250 AM UTC\u221205:00 Toronto/u,
+    /Recorded November 1, 2026, 01:30:15\.250 UTC\u221205:00 America\/Toronto/u,
   );
   // Re-sending the shown minute with the recorded zone is untouched, so the
   // sub-minute capture survives; any change submits a whole typed entry.
@@ -682,7 +682,61 @@ test('the web control preserves typed entry, leaves an untouched capture alone a
   );
   assert.equal(
     web.recordZoneText(saved),
-    'Nov 1, 2026, 1:30:15.250 AM UTC\u221205:00 Toronto',
+    'November 1, 2026, 01:30:15.250 UTC\u221205:00 America/Toronto',
+  );
+  const ordinary = {
+    ...saved,
+    civil: '2026-07-04T09:15:00.000',
+    instant: '2026-07-04T13:15:00.000Z',
+    offsetSeconds: -14400,
+  };
+  assert.equal(
+    web.recordZoneText(ordinary),
+    'July 4, 2026, 09:15 UTC\u221204:00 America/Toronto',
+  );
+  // A former company calendar's capture remains authoritative even when the
+  // form's current zone source would choose today's company/calendar.
+  const formerCalendar = {
+    ...ordinary,
+    civil: '2026-07-04T09:15:00.000',
+    instant: '2026-07-04T15:15:00.000Z',
+    offsetSeconds: -21600,
+    zone: 'America/Edmonton',
+    tzdbVersion: '2020a',
+    zoneSource: {
+      kind: 'companyBusinessCalendar',
+      companyId: 'former-company',
+      calendarId: 'former-calendar',
+      dayBoundary: '00:00:00.000',
+    },
+  };
+  assert.equal(
+    web.recordZoneText(formerCalendar),
+    'July 4, 2026, 09:15 UTC\u221206:00 America/Edmonton',
+  );
+  assert.match(
+    web.renderDateTimeEntry(
+      {
+        ...binding,
+        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+      },
+      'value:f',
+      formerCalendar,
+      '',
+      'different-company',
+    ),
+    /Recorded July 4, 2026, 09:15 UTC\u221206:00 America\/Edmonton/u,
+  );
+  assert.equal(
+    web.quietDateOnly('Jul 4, 2026', new Date('2026-07-01T00:00:00Z')),
+    'Jul 4<span class="sr-only">, 2026</span>',
+  );
+  assert.equal(
+    web.quietDateOnly(
+      web.recordZoneText(formerCalendar)!,
+      new Date('2026-07-01T00:00:00Z'),
+    ),
+    web.recordZoneText(formerCalendar),
   );
   assert.equal(web.recordZoneText('2026-11-01T06:30:00.000Z'), null);
 });

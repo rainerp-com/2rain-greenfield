@@ -320,11 +320,12 @@ import {
   reportAddress,
   type OpenedRecord,
 } from './report-records.js';
+import { isDateOnlyField, presentedField } from './field-value-format.js';
 import { dateTimeZones } from './date-time-zones.js';
 import { addressEditor } from './address-context.js';
 import {
   dateTimeBindings,
-  quietDate,
+  quietDateOnly,
   recordZoneText,
 } from './date-time-field.js';
 import {
@@ -2029,6 +2030,15 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                   .filter((field) => NUMBER_KINDS.has(field.kind))
                   .map((field) => field.fieldId),
             ),
+          ),
+          dateOnly: new Set(
+            context.surface
+              .list!.columns.filter(
+                ({ field }) =>
+                  presentedField(context.view, field)?.kind ===
+                    'dateFieldType' || isDateOnlyField(context.view, field),
+              )
+              .map(({ field }) => field),
           ),
           // A band figure reads as the label its List declares for the value.
           present: (record, fieldId, value) =>
@@ -10368,9 +10378,13 @@ function recordFieldValue(
   const value = record.values[fieldId];
   if (value === null || value === undefined || typeof value === 'number')
     return renderValue(value);
-  return quietDate(
-    escapeHtml(displayFieldValue(context.view, record, fieldId, value)),
+  const said = escapeHtml(
+    displayFieldValue(context.view, record, fieldId, value),
   );
+  return presentedField(context.view, fieldId)?.kind === 'dateFieldType' ||
+    isDateOnlyField(context.view, fieldId)
+    ? quietDateOnly(said)
+    : said;
 }
 
 function renderValue(value: unknown): string {
@@ -10587,6 +10601,8 @@ export interface DeclaredListRenderInput {
   readonly present: FieldPresenter;
   /** SCREENS-UPGRADE-1: the fields that hold a figure, to line them up. */
   readonly numbers?: ReadonlySet<string>;
+  /** The declared fields that are civil days, not moments or text. */
+  readonly dateOnly?: ReadonlySet<string>;
   /** SMALL-GAPS-271: what a view keeps by the records its rows link to. */
   readonly linkedWords?: (
     link: string,
@@ -11547,7 +11563,12 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           const shown =
             text === null
               ? '<span class="muted">—</span>'
-              : clipped(column, quietDate(escapeHtml(text)));
+              : clipped(
+                  column,
+                  input.dateOnly?.has(column.field)
+                    ? quietDateOnly(escapeHtml(text), input.now)
+                    : escapeHtml(text),
+                );
           const share = sizing.get(column.field)?.bar
             ? percentShare(record.values[column.field])
             : null;
@@ -11838,7 +11859,7 @@ export function renderDateTimeEntry(
     // The recorded capture: re-sending it unchanged leaves it untouched.
     parts.push(
       `<input type="hidden" name="${name}:recorded" value="${escapeHtml(`${saved.civil}|${saved.zone}|${String(saved.offsetSeconds)}`)}">`,
-      `<small class="form-hint">Saved as ${escapeHtml(recordZoneText(saved) ?? '')}</small>`,
+      `<small class="form-hint">Recorded ${escapeHtml(recordZoneText(saved) ?? '')}</small>`,
     );
   }
   if (binding.zoneSource.kind === 'perRecordIana') {

@@ -65,6 +65,8 @@ export interface LauncherTile {
   readonly href: string;
   /** The opened view's count; null when it could not be read -- never a guess. */
   readonly count: number | null;
+  /** The count is partial or needs provenance that a bare sidebar chip lacks. */
+  readonly countPartly?: true;
   /** The opened view's own label, read beside its count. */
   readonly viewLabel: string | null;
   /** What the count and the first rows do not say by themselves. */
@@ -173,6 +175,54 @@ const notWhole = (
   ]
     .filter(Boolean)
     .join(' ') || undefined;
+
+/** The coverage caveats that a bare menu number cannot communicate. */
+export function incompleteQueueCoverage(
+  coverage:
+    | Pick<
+        SharedListCoverage,
+        'partly' | 'untold' | 'reaches' | 'unread' | 'workedOut'
+      >
+    | null
+    | undefined,
+): boolean {
+  return !!(
+    coverage?.partly ||
+    coverage?.untold ||
+    coverage?.reaches ||
+    coverage?.unread?.length ||
+    coverage?.workedOut
+  );
+}
+
+/** Keep eligible queue links, but never make a partial number look exact. */
+export function queueTileCount(
+  tile: Pick<LauncherTile, 'count' | 'countPartly' | 'note' | 'preview'>,
+): number | null {
+  return tile.countPartly ||
+    tile.note ||
+    tile.preview?.partly ||
+    tile.preview?.untold
+    ? null
+    : tile.count;
+}
+
+export function queueMetricCount(
+  metric: Pick<
+    NonNullable<LauncherRenderData['metrics']>[number],
+    'value' | 'partly' | 'note'
+  >,
+): number | null {
+  if (
+    metric.partly ||
+    metric.note ||
+    metric.value === null ||
+    !/^\d+$/u.test(metric.value)
+  )
+    return null;
+  const count = Number(metric.value);
+  return Number.isSafeInteger(count) ? count : null;
+}
 
 /**
  * APP-QUALITY-1: what waits stands at the head of the menu. A card that counts
@@ -325,7 +375,9 @@ export async function nothingEntered(
     surfaces,
     ...rest,
   );
-  return counted.every(({ value }) => value === '0');
+  return counted.every(
+    ({ value, partly, note }) => value === '0' && !partly && !note,
+  );
 }
 
 /**
@@ -480,6 +532,7 @@ export async function launcherTiles(
     const parameters = new URLSearchParams({ surface: tile.surface });
     if (tile.view) parameters.set('view', tile.view);
     let count: number | null = null;
+    let countPartly = false;
     const source = sourceOfList(view, list);
     let preview: LauncherTile['preview'];
     let note: string | undefined;
@@ -531,6 +584,7 @@ export async function launcherTiles(
               listArguments,
             );
             count = coverage?.totalCount ?? null;
+            countPartly = incompleteQueueCoverage(coverage);
             note = notWhole(coverage);
           }
           if (eligible && includePreviews && tile.preview) {
@@ -608,6 +662,7 @@ export async function launcherTiles(
         description: tile.description,
         href: `/?${parameters.toString()}`,
         count,
+        ...(countPartly && { countPartly: true as const }),
         ...(preview ? { preview } : {}),
         ...(note && { note }),
         viewLabel:

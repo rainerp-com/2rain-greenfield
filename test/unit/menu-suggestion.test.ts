@@ -306,6 +306,34 @@ test('APP-QUALITY-1: a fresh wide list gets an ordinary compact All view and kee
       },
     },
   };
+  // The explicitly authored All cannot misleadingly keep its name after
+  // narrowing. Renaming it is allowed, and narrowing the last unfiltered
+  // view restores the ordinary unfiltered path without another slot.
+  const misleading = applyCustomizationPatches(applied.authored, [
+    { ...filtered, view: allView.viewId, label: 'All' },
+  ]);
+  assert.notEqual(misleading.status, 'applied');
+  const narrowed = applyCustomizationPatches(applied.authored, [
+    { ...filtered, view: allView.viewId, label: 'First lantern' },
+    { ...filtered, view: fullView!.viewId, label: 'Second lantern' },
+  ]);
+  assert.ok(
+    narrowed.status === 'applied',
+    JSON.stringify(narrowed).slice(0, 500),
+  );
+  const afterEdit = on(narrowed.authored);
+  assert.equal(
+    afterEdit.slots.filter((slot) => slot.slot === 'savedViews').length,
+    1,
+  );
+  assert.equal(afterEdit.list.views.length, 3);
+  assert.ok(
+    afterEdit.list.views.some(
+      (v) => v.label === 'All' && !v.layout && !v.conditions,
+    ),
+  );
+  assert.equal(afterEdit.list.views.filter((v) => v.conditions).length, 2);
+
   const withFilter = applyCustomizationPatches(applied.authored, [filtered]);
   assert.ok(
     withFilter.status === 'applied',

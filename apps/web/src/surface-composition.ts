@@ -130,7 +130,7 @@ import {
   type FillField,
   type FillableFieldKind,
 } from '../../../packages/runtime/src/file-read.js';
-import { dateTimeBindings, quietDate } from './date-time-field.js';
+import { dateTimeBindings, quietDateOnly } from './date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import {
   correctionReview,
@@ -3327,7 +3327,13 @@ function renderCompositionFacts(
     };
   });
   const said = (id: string, value: string) =>
-    totalLink(data.fields.opens?.[id], quietDate(h(value)));
+    totalLink(
+      data.fields.opens?.[id],
+      surface.fields?.find(({ fieldId }) => fieldId === fieldOf(id))?.kind ===
+        'dateFieldType'
+        ? quietDateOnly(h(value))
+        : h(value),
+    );
   return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), said(id, facts[index]!.value)) ?? said(id, facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
 }
 
@@ -4557,7 +4563,10 @@ export function renderCompositionFields(
           isQuietFigure(value);
         const text = totalLink(
           data.fields.opens?.[column.columnId],
-          quietDate(h(value)),
+          surface.fields?.find(({ fieldId }) => fieldId === column.field)
+            ?.kind === 'dateFieldType'
+            ? quietDateOnly(h(value))
+            : h(value),
         );
         return {
           orderKey: column.orderKey,

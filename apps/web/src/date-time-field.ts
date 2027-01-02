@@ -2,7 +2,6 @@ import {
   DateTimeBindingSchema,
   SavedDateTimeSchema,
   formatRecordZone,
-  resolveTypedEntry,
   type DateTimeBinding,
 } from '@north-star/canonical-model';
 
@@ -37,47 +36,20 @@ export function dateTimeBindings(surfacePayload: unknown): Bindings {
   return read;
 }
 
-/**
- * APP-QUALITY-1: a captured value as a screen shows it, on one line: the day,
- * the time and the place whose clock it is ("Jan 1, 2027, 8:05 PM Edmonton").
- * The offset is said only in an hour that the clocks show twice. In a field
- * that always goes by the company's own clock the place stands in brackets,
- * and a cell leaves it to who listens (`quietDate`). Papers and exports keep
- * the whole capture. Null when the value is not one.
- */
-export function recordZoneText(
-  value: unknown,
-  byCompanyClock = false,
-): string | null {
+/** ADR-0087: record-zone text is the entire captured civil, offset and IANA
+ * name, never recomputed against the current calendar or tzdb. */
+export function recordZoneText(value: unknown): string | null {
   const saved = SavedDateTimeSchema.safeParse(value);
-  if (!saved.success) return null;
-  const { zone, civil } = saved.data;
-  const whole = formatRecordZone(saved.data);
-  const [, month, day, hour, rest, offset] =
-    /^(\p{L}+) (\d+, \d+), (\d+):([\d:.]+) (\S+) /u.exec(whole) ?? [];
-  if (!month) return whole;
-  const again = resolveTypedEntry(civil.slice(0, 16), zone);
-  const twice =
-    again.status === 'refused' && again.code === 'DATE_TIME_AMBIGUOUS';
-  const place = zone.split('/').at(-1)!.replaceAll('_', ' ');
-  const at = Number(hour);
-  return `${month.slice(0, 3)} ${day!}, ${String(at % 12 || 12)}:${rest!} ${at < 12 ? 'AM' : 'PM'}${twice ? ` ${offset!}` : ''} ${byCompanyClock ? `(${place})` : place}`;
+  return saved.success ? formatRecordZone(saved.data) : null;
 }
 
-/**
- * A day or a moment in a cell, short to look at: this year and the company's
- * own clock are left to a screen reader, and to who copies the text. Takes and
- * gives escaped text; anything that is not a date comes back as it went in.
- */
-export function quietDate(html: string, now: Date = new Date()): string {
-  const quiet = (words: string) => `<span class="sr-only">${words}</span>`;
-  const match =
-    /^([A-Z][a-z]{2} \d{1,2})(, \d{4})((?:, \d{1,2}:[\d:.]+ [AP]M(?: UTC\S+)?)?)( \([^()<>]+\))?$/u.exec(
-      html,
-    );
+/** Compact only a field the caller knows is date-only. Keep its full year
+ * for a screen reader and copies; a timed value never uses this function. */
+export function quietDateOnly(html: string, now: Date = new Date()): string {
+  const match = /^([A-Z][a-z]{2} \d{1,2})(, \d{4})$/u.exec(html);
   if (!match) return html;
-  const [, day, year, time, place] = match;
-  return `${day!}${year === `, ${String(now.getUTCFullYear())}` ? quiet(year) : year!}${time!}${place ? quiet(place) : ''}`;
+  const [, day, year] = match;
+  return `${day!}${year === `, ${String(now.getUTCFullYear())}` ? `<span class="sr-only">${year}</span>` : year!}`;
 }
 
 /** Display an instant in the requested zone, or in the server's local zone. */

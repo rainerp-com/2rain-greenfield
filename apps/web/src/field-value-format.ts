@@ -35,11 +35,7 @@ import {
   offeredWords,
   valueWords,
 } from '../../../packages/runtime/src/value-words.js';
-import {
-  dateTimeBindings,
-  displayInstant,
-  recordZoneText,
-} from './date-time-field.js';
+import { displayInstant, recordZoneText } from './date-time-field.js';
 import { moneyText } from './list-declaration.js';
 import type { OutsideAnswer } from './outside-parts.js';
 import {
@@ -433,11 +429,7 @@ export function displayFieldValue(
   if (gives === 'yesNo' && typeof value === 'boolean')
     return value ? 'Yes' : 'No';
   // A logical dateTime prints its capture in record zone (ADR-0087).
-  const recorded = recordZoneText(
-    value,
-    dateTimeBindings(view.projections.surface.payload).get(fieldId)?.zoneSource
-      .kind === 'companyBusinessCalendar',
-  );
+  const recorded = recordZoneText(value);
   if (recorded !== null) return recorded;
   // PRICE-FORMS-2: a price rule's stored proposal reads as a price.
   const rule = priceProposalFields(view.projections.surface.payload).get(

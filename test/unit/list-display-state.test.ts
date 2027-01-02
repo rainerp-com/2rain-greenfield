@@ -10,6 +10,11 @@ import test from 'node:test';
 import type { SurfaceList } from '@north-star/canonical-model';
 import { renderDeclaredList } from '../../apps/web/src/component-registry.js';
 import {
+  incompleteQueueCoverage,
+  queueTileCount,
+  queueMetricCount,
+} from '../../apps/web/src/surface-launcher.js';
+import {
   declaredListArguments,
   declaredListParameters,
   groupableColumns,
@@ -144,6 +149,7 @@ test('APP-QUALITY-1: authored wide and saved layouts keep every header; Display 
       exportLimit: null,
       list: wide,
       now: new Date('2026-12-25T12:00:00Z'),
+      dateOnly: new Set([wideColumns[2]!.field]),
       present: (_record: unknown, _field: unknown, value: unknown) =>
         String(value ?? ''),
       progressWithheld: null,
@@ -153,7 +159,10 @@ test('APP-QUALITY-1: authored wide and saved layouts keep every header; Display 
         {
           recordId: 'lantern-record',
           values: Object.fromEntries(
-            wideColumns.map(({ field }) => [field, 'Value']),
+            wideColumns.map(({ field }, i) => [
+              field,
+              i === 1 || i === 2 ? 'Dec 25, 2026' : 'Value',
+            ]),
           ),
         },
       ],
@@ -168,6 +177,10 @@ test('APP-QUALITY-1: authored wide and saved layouts keep every header; Display 
   const chosenAll = viewColumns.map((id) => `column=${enc(id)}`).join('&');
   const expected = authored.map(({ label }) => label);
   assert.deepEqual(headers(render()), expected);
+  // The actual typed civil date gets the compact year; the same words in
+  // an ordinary text field do not. Timed captures are not date-only.
+  assert.match(render(), />Dec 25, 2026<\/td>/u);
+  assert.match(render(), />Dec 25<span class="sr-only">, 2026<\/span><\/td>/u);
   assert.deepEqual(headers(render(chosenAll)), expected);
   const titleOnly = render(`column=${enc(wideColumns[0]!.columnId)}`);
   assert.deepEqual(headers(titleOnly), [wideColumns[0]!.label]);
@@ -187,4 +200,32 @@ test('APP-QUALITY-1: authored wide and saved layouts keep every header; Display 
     headers(render('view=all')),
     wideColumns.map(({ label }) => label),
   );
+});
+
+test('APP-QUALITY-1: sidebar never turns partial zero or nonzero queue counts into exact badges', () => {
+  for (const count of [0, 5]) {
+    assert.equal(queueTileCount({ count }), count);
+    assert.equal(queueMetricCount({ value: String(count) }), count);
+    for (const caveat of [
+      { partly: true as const },
+      { untold: 'Other records cannot be counted' },
+      { reaches: { days: 30, since: '2026-12-01' } },
+      { unread: ['One source'] },
+    ]) {
+      assert.ok(incompleteQueueCoverage(caveat));
+      assert.equal(queueTileCount({ count, countPartly: true }), null);
+      assert.equal(
+        queueMetricCount({ value: String(count), partly: true }),
+        null,
+      );
+    }
+    assert.equal(queueTileCount({ count, note: 'By a company program' }), null);
+    assert.equal(
+      queueMetricCount({ value: String(count), note: 'By a company program' }),
+      null,
+    );
+  }
+  assert.equal(queueTileCount({ count: null }), null);
+  assert.equal(queueMetricCount({ value: null }), null);
+  assert.equal(queueMetricCount({ value: '123456789012345678' }), null);
 });

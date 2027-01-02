@@ -527,6 +527,31 @@ function viewIsUnfiltered(view: Json): boolean {
   );
 }
 
+/** Keep the ordinary way to all records when a chosen unfiltered tab
+ * is removed or narrowed and only filtered tabs are left. Older implicit
+ * All tabs never enter the edit/remove path. */
+function restoreAllView(views: Json[], viewId: string, former: Json): void {
+  if (
+    !views.length ||
+    !viewIsUnfiltered(former) ||
+    views.some(viewIsUnfiltered) ||
+    views.some(
+      (view) =>
+        view.viewId === viewId || String(view.label).toLowerCase() === 'all',
+    )
+  )
+    return;
+  const keys = new Set(views.map((view) => Number(view.orderKey)));
+  const prior = Number(former.orderKey);
+  const least = Math.min(...keys);
+  const orderKey = !keys.has(prior)
+    ? prior
+    : least > 0
+      ? least - 1
+      : nextOrder(views);
+  views.push({ viewId, label: 'All', orderKey, filters: [] });
+}
+
 export function saveListView(
   authored: Json,
   patch: Extract<CustomizationPatch, { kind: 'saveListView' }>,
@@ -628,24 +653,8 @@ export function saveListView(
       surface.slots = (surface.slots as Json[]).filter(
         (slot) => slot.slot !== 'savedViews',
       );
-    } else if (
-      !overSource &&
-      !views.some(viewIsUnfiltered) &&
-      viewIsUnfiltered(changed!) &&
-      !views.some(
-        (view) =>
-          view.viewId === `${namespace}:list_view.${local}_all` ||
-          String(view.label).toLowerCase() === 'all',
-      )
-    ) {
-      // Keep the ordinary way to all records when only filtered tabs remain.
-      // Its implicit layout is the list itself, just as before.
-      views.push({
-        viewId: `${namespace}:list_view.${local}_all`,
-        label: 'All',
-        orderKey: changed!.orderKey,
-        filters: [],
-      });
+    } else if (!overSource) {
+      restoreAllView(views, `${namespace}:list_view.${local}_all`, changed!);
     }
     return null;
   }
@@ -860,8 +869,22 @@ export function saveListView(
   };
   const telling = tellsProblem(view as never, overSource);
   if (telling) return refusal('CUSTOMIZE_LIST_VIEW_INVALID', telling);
-  if (changed) views[views.indexOf(changed)] = view;
-  else views.push(view);
+  if (
+    !overSource &&
+    changed &&
+    viewIsUnfiltered(changed) &&
+    patch.label.toLowerCase() === 'all' &&
+    !viewIsUnfiltered(view)
+  )
+    return refusal(
+      'CUSTOMIZE_LIST_VIEW_INVALID',
+      'The All view keeps all records. Give a filtered view another name.',
+    );
+  if (changed) {
+    views[views.indexOf(changed)] = view;
+    if (!overSource)
+      restoreAllView(views, `${namespace}:list_view.${local}_all`, changed);
+  } else views.push(view);
   return null;
 }
 
