@@ -11,17 +11,19 @@ export interface FindingRow {
   readonly cure?: string | undefined;
   /** An address of this application. */
   readonly page?: { readonly href: string; readonly label: string } | undefined;
+  /** CURE-1: where fixes for it are looked for. */
+  readonly fix?: { readonly href: string; readonly label: string } | undefined;
 }
 
 /** So many stand open: about one screen. */
 export const FINDINGS_SHOWN = 6;
 
-const rowHtml = ({ says, cure, page }: FindingRow): string =>
+const rowHtml = ({ says, cure, page, fix }: FindingRow): string =>
   `<li data-finding><p>${escapeHtml(says)}</p>${
     cure || page
       ? `<p>${cure ? `<strong>What to do:</strong> ${escapeHtml(cure)}` : ''}${page ? ` <a href="${escapeHtml(page.href)}">${escapeHtml(page.label)}</a>` : ''}</p>`
       : ''
-  }</li>`;
+  }${fix ? `<p><a href="${escapeHtml(fix.href)}" data-look-for-fix>${escapeHtml(fix.label)}</a></p>` : ''}</li>`;
 
 /** Nothing at all for no rows: what an empty list means is the caller's to say. */
 export function findingsList(

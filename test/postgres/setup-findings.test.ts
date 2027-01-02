@@ -170,6 +170,76 @@ test(
           );
 
           await t.test(
+            'CURE-1: a fix is asked for, read with all it changes, and drafted by a press',
+            async () => {
+              /** The look goes on behind the page, which is opened again. */
+              const looked = async (url: string) => {
+                for (let tries = 0; ; tries += 1) {
+                  const html = await page(null, url);
+                  if (!html.includes('data-setup-cures="looking"')) return html;
+                  assert.ok(tries < 60, 'no fix in time');
+                }
+              };
+              const opened = await page({ action: 'reviewChange', patchId });
+              const href = /href="([^"]+)" data-look-for-fix/u.exec(
+                opened,
+              )?.[1];
+              assert.ok(href, 'no way to a fix');
+              const url = href.replaceAll('&amp;', '&');
+              const count = async () =>
+                Number(
+                  (
+                    await pool.query<{ n: string }>(
+                      'SELECT count(*) AS n FROM platform.customization_patches',
+                    )
+                  ).rows[0]!.n,
+                );
+              const drafts = await count();
+              const html = await looked(url);
+              assert.equal(await count(), drafts, 'a look saves nothing');
+              assert.match(html, SAYS);
+              assert.match(
+                html,
+                /“Lamp” has to be filled in on every new Wick from now on/u,
+              );
+              assert.match(html, /a new Wick can be made without “Lamp”/iu);
+              const form = (of: string) =>
+                Object.fromEntries(
+                  [
+                    ...of.matchAll(
+                      /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+                    ),
+                  ].map(([, name, value]) => [name!, value!]),
+                );
+              const [, first] = html.split('data-setup-cure="');
+              assert.match(first!, /^(?:with|first|instead)"/u);
+              const fields = form(first!.split('</form>')[0]!);
+              assert.equal(fields.action, 'draftCure');
+              // What is pressed is what was read, or nothing at all.
+              const other = await page({ ...fields, cure: 'f'.repeat(64) });
+              assert.match(other, /is not offered any more/u);
+              assert.equal(await count(), drafts);
+              const drafted = await page(fields);
+              assert.equal(await count(), drafts + 1);
+              assert.match(drafted, /data-customize-action="approve"/u);
+              assert.match(
+                drafted,
+                /In what this change brings: Nothing found\./u,
+              );
+              // Nobody without the right is told, or offered anything.
+              const fault = new URL(url, 'http://x').searchParams.get('fault')!;
+              assert.equal(
+                await service.setupCures(patchId, fault, await as('buyer')),
+                null,
+              );
+              assert.deepEqual(
+                await service.setupCures(harmless, fault, manager),
+                { state: 'gone' },
+              );
+            },
+          );
+
+          await t.test(
             'a check that is late or breaks holds up no review',
             async () => {
               const lines: string[] = [];

@@ -14,6 +14,7 @@ import {
   isCheckedSetUp,
   type CheckedSetUp,
 } from '../../canonical-model/src/config-told.js';
+import type { CureJob } from '../../customization/src/config-cure-told.js';
 import { withinTime } from '../../runtime/src/request-deadline.js';
 import type { PeopleJob } from './setup-people.js';
 
@@ -137,12 +138,14 @@ export function setUpChecker(options: SetUpCheckerOptions): SetUpChecker {
 /** One design in a fresh thread. PEOPLE-1 sends anonymous seats with it,
  * without ever passing a staff result through the cache of designs. */
 export async function inThread(
-  design: Uint8Array | PeopleJob,
+  design: Uint8Array | PeopleJob | CureJob,
   longestMs: number,
+  /** CURE-1: the other module that works in a thread of its own. */
+  worker: 'setup-check-worker' | 'setup-cure-worker' = 'setup-check-worker',
 ): Promise<unknown> {
   const typescript = import.meta.url.endsWith('.ts');
   const module = new URL(
-    './setup-check-worker.' + (typescript ? 'ts' : 'js'),
+    `./${worker}.` + (typescript ? 'ts' : 'js'),
     import.meta.url,
   );
   const options = {
@@ -163,12 +166,12 @@ export async function inThread(
         new URL('../../../../scripts/production-resolve.mjs', import.meta.url)
           .href,
       )}))`;
-  const worker = new Worker(
+  const thread = new Worker(
     `${loader}.then(() => import(${JSON.stringify(module.href)}))`,
     { ...options, eval: true },
   );
   // A server that is being closed does not wait for a warning.
-  worker.unref();
+  thread.unref();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await new Promise<unknown>((resolve, reject) => {
@@ -182,14 +185,14 @@ export async function inThread(
         longestMs,
       );
       timer.unref();
-      worker.once('message', resolve);
-      worker.once('error', reject);
-      worker.once('exit', () =>
+      thread.once('message', resolve);
+      thread.once('error', reject);
+      thread.once('exit', () =>
         reject(new Error('The check of a set-up ended without an answer.')),
       );
     });
   } finally {
     clearTimeout(timer);
-    await worker.terminate();
+    await thread.terminate();
   }
 }

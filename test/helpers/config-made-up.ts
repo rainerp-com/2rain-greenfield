@@ -390,7 +390,15 @@ export const MADE_UP: readonly MadeUp[] = [
 ];
 
 /** A whole application with these changes, one after another. */
+/** The changes behind the design that was made last, for who needs its history:
+ * a copy with one thing wrong has none of its own (CURE-1). */
+let last: { readonly base: Row; readonly patches: readonly unknown[] };
+export function withHistory(make: () => Row) {
+  const design = make();
+  return { design, ...last };
+}
 export function designOf(patches: readonly unknown[], base = hireBase()): Row {
+  last = { base, patches };
   let authored = base;
   for (const patch of patches) {
     const applied = applyCustomizationPatches(authored, [

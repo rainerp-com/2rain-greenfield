@@ -972,6 +972,12 @@ import {
   pageOf,
   type SetUpTelling,
 } from './setup-findings-page.js';
+import {
+  curesAddress,
+  curesAsked,
+  curesPanel,
+  type SetUpCuring,
+} from './setup-cures-page.js';
 
 /** The page shape the app server writes; the stylesheet is the runtime's own. */
 export interface CustomizeScreenResponse {
@@ -1031,7 +1037,8 @@ export interface CustomizeReview {
  * This is the minimal screen the six-week test needs, not the §8.5 builder
  * archetype (filed).
  */
-export interface CustomizeScreenService extends UpgradeAnswering, SetUpTelling {
+export interface CustomizeScreenService
+  extends UpgradeAnswering, SetUpTelling, SetUpCuring {
   /**
    * SIGNIN-PAGE-1: Approve, Activate, Recover and Roll back exist only where
    * the composition hands them in (the local demo). In the signed-in server
@@ -1260,6 +1267,39 @@ export async function renderCustomizeScreen(
               backLink(),
           )
         : failure(NOT_AN_ACTION);
+    }
+    // CURE-1: fixes for one of them, looked for when somebody asks.
+    const fixOf =
+      !submission && url.searchParams.get('setup') === 'fix'
+        ? curesAsked(url.searchParams.get('of'), url.searchParams.get('fault'))
+        : submission?.action === 'draftCure'
+          ? curesAsked(submission.of, submission.fault)
+          : undefined;
+    if (fixOf !== undefined) {
+      const said =
+        fixOf &&
+        (await service.setupCures?.(fixOf.patchId, fixOf.fault, actor));
+      if (!fixOf || !said) return failure(NOT_AN_ACTION);
+      const pressed = submission?.cure;
+      const cure =
+        said.state === 'found'
+          ? said.cures.find(({ id }) => id === pressed)
+          : undefined;
+      if (cure)
+        return await drafted(
+          await service.draft(cure.change, 'visualBuilder', undefined, actor),
+        );
+      return page(
+        'Look for a fix',
+        pageHeading('Look for a fix') +
+          (pressed
+            ? '<p role="status">What you pressed is not offered any more, and nothing was saved. Read what is offered now.</p>'
+            : '') +
+          curesPanel(said, fixOf, (fields) =>
+            button('draftCure', 'Write this fix as a draft', fields),
+          ) +
+          backLink(),
+      );
     }
     // SIGNIN-PAGE-1: an editor opened by address meets the same list.
     const closed =
@@ -4483,6 +4523,8 @@ export function setupFindingsPanel(
   cured: (changes: readonly string[]) => FindingRow['page'],
   /** Of the live design alone, on a page of its own. */
   live = false,
+  /** CURE-1: where fixes for a fault are looked for, by its key. */
+  fixAt?: (fault: string) => string,
 ): string {
   if (!said) return '';
   const panel = (body: string) =>
@@ -4490,11 +4532,12 @@ export function setupFindingsPanel(
   if (said.state !== 'checked')
     return panel(`<p role="status">${SETUP_WORDS[said.state]}</p>`);
   const rows = (all: readonly ToldFault[]): FindingRow[] =>
-    all.map(({ says, cure, changes }) => {
+    all.map(({ says, cure, changes, key }) => {
       const page = cured(changes);
+      const fix = fixAt && { href: fixAt(key), label: 'Look for a fix' };
       return page
-        ? { says, cure, page }
-        : { says, cure: `${cure} ${NO_FORM_HERE}` };
+        ? { says, cure, page, fix }
+        : { says, cure: `${cure} ${NO_FORM_HERE}`, fix };
     });
   const first = live ? said.stood : said.brings;
   const unknown = live ? said.couldNotFollow : said.cannotFollow;
@@ -4585,6 +4628,7 @@ async function warningAndLinks(
     said,
     (changes) => pageOf(changes, places, EDITOR_KINDS),
     patchId === null,
+    service.setupCures && ((fault) => curesAddress(patchId, fault)),
   );
 }
 

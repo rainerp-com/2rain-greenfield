@@ -99,6 +99,8 @@ export interface StaffCustomizeSource {
   readonly draftFromRequest: PostgresCustomizationService['draftFromRequest'];
   /** GATE-1: what does not fit in a set-up. Absent: nobody is told here. */
   readonly setupFindings?: PostgresCustomizationService['setupFindings'];
+  /** CURE-1: fixes for one of them, each tried as a draft of this person. */
+  readonly setupCures?: PostgresCustomizationService['setupCures'];
   /** The kinds the installer opened, read for this person. */
   readonly staffOpenedKinds: PostgresCustomizationService['staffOpenedKinds'];
 }
@@ -889,6 +891,47 @@ export function staffCustomize(
           return said && toldTo(said, (one) => namesHidden(one, read));
         },
       }),
+      // CURE-1: only what this person may draft here, and may read all of. The
+      // press goes the way of every draft (`draft` above), which asks it again.
+      ...(source.setupFindings &&
+        source.setupCures && {
+          async setupCures(patchId, fault, actor) {
+            const author = required(actor);
+            if (patchId !== null && !(await saved(patchId))) return null;
+            if (namesHidden(fault, read)) return null;
+            const mayDraft = (change: unknown) => {
+              const parsed = parseCustomizationPatch(change);
+              return (
+                parsed.status === 'parsed' &&
+                changeIsOpen(parsed.patch, open, 'byPerson') &&
+                !namesUnavailable(parsed.patch, read) &&
+                treesOnlyAdded(
+                  parsed.patch,
+                  new Set(open.byPerson),
+                  read.definition,
+                )
+              );
+            };
+            const said = await source.setupCures!(
+              patchId,
+              fault,
+              author,
+              generation,
+              mayDraft,
+            );
+            if (said?.state !== 'found') return said;
+            if (namesHidden(said.fault, read)) return null;
+            const cures = said.cures.filter(
+              (one) => mayDraft(one.change) && !namesHidden(one, read),
+            );
+            // That there is another way is said, and nothing else of it.
+            return {
+              ...said,
+              cures,
+              cut: said.cut || cures.length < said.cures.length,
+            };
+          },
+        }),
       ...(describe &&
         describable.length && {
           async draftFromRequest(request, signal, actor) {

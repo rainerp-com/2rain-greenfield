@@ -23,9 +23,11 @@ export interface ToldFault {
   readonly changes: readonly string[];
   /** Every ID it is about: whoever may not see one is not told the fault. */
   readonly about: readonly string[];
+  /** CURE-1: by which a fix for it is asked. A hint has none. */
+  readonly key: string;
 }
 /** True, and it stops nobody. */
-export interface ToldHint extends Omit<ToldFault, 'cure' | 'changes'> {
+export interface ToldHint extends Omit<ToldFault, 'cure' | 'changes' | 'key'> {
   readonly kind: HintKind;
   readonly cure?: string;
 }
@@ -94,8 +96,17 @@ const byWeight = (all: readonly Finding[]): readonly Finding[] => {
 
 /** What is wrong, and not what nobody knows, nor what people put right as they
  * work (`later`), nor what is right if the work is over there (`back`). */
-const isFault = ({ answer, later, back }: Finding): boolean =>
+export const isFault = ({ answer, later, back }: Finding): boolean =>
   answer === 'doesNotHold' && !later && !back;
+
+/** A fault by what it is about, whatever its story says. */
+export const faultKey = ({
+  question,
+  block,
+  subject,
+  of,
+}: Pick<Finding, 'question' | 'block' | 'subject' | 'of'>): string =>
+  [question, block, subject, of ?? ''].join('|');
 
 const only = (all: readonly (string | undefined)[]): readonly string[] => [
   ...new Set(all.filter((one) => one !== undefined)),
@@ -125,6 +136,7 @@ const told = (one: Finding): ToldFault => ({
   cure: one.cure,
   changes: changesOf(one),
   about: aboutOf(one),
+  key: faultKey(one),
 });
 
 /**

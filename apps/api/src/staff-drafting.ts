@@ -211,6 +211,15 @@ export async function openStaffDraftingService(
         ...((options.setupCheck ?? SETUP_CHECK_TOLD) && {
           setupFindings: (...args: Parameters<typeof service.setupFindings>) =>
             service.setupFindings(...args),
+          // CURE-1: every fix is compiled, one after another, in the one queue.
+          setupCures: (
+            ...[patchId, fault, actor, pin, may]: Parameters<
+              NonNullable<StaffCustomizeSource['setupCures']>
+            >
+          ) =>
+            service.setupCures(patchId, fault, actor, pin, may, (task) =>
+              compile(task, () => null),
+            ),
         }),
         reviewChange: (...args) =>
           compile<Awaited<ReturnType<StaffCustomizeSource['reviewChange']>>>(

@@ -62,6 +62,10 @@ import { countedAtZero, emptiedBy, emptiedNote } from './credit-limit-zero.js';
 import { askedOfLastSentence } from './asked-of-last.js';
 import { issuedBeforeSentence } from './issued-before.js';
 import { setupFindingsOf, type SetupFindings } from './setup-findings.js';
+import { setUpCures, type SetUpCures, type Tried } from './setup-cures.js';
+import type { Change, Worked } from '../../customization/src/config-cure.js';
+import type { ToldCures } from '../../customization/src/config-cure-told.js';
+import { setUpChecker } from './setup-check.js';
 import { SETUP_WAIT_MS } from '../../canonical-model/src/config-told.js';
 import { withinTime } from '../../runtime/src/request-deadline.js';
 import { partClockSentence } from './part-clock-due.js';
@@ -504,6 +508,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE'
   | 'CUSTOMIZE_CHANGE_NOT_FOUND'
   | 'CUSTOMIZE_DRAFT_STALE'
+  | 'CUSTOMIZE_ONLY_TRIED'
   | 'CUSTOMIZE_DUPLICATE_LABEL'
   | 'CUSTOMIZE_NUMBERING_INVALID'
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
@@ -2279,6 +2284,8 @@ export class PostgresCustomizationService {
     | undefined;
   /** GATE-1: the check of a set-up, with the answers it has worked out. */
   #findings: SetupFindings | undefined;
+  /** CURE-1: the fixes that were looked for. */
+  #cures: SetUpCures | undefined;
   /** What is worked out while nobody waits for it. */
   #behind: Promise<void> = Promise.resolve();
   readonly #stopping = new AbortController();
@@ -5981,6 +5988,141 @@ export class PostgresCustomizationService {
   }
 
   /**
+   * CURE-1: fixes for one fault that `setupFindings` tells this person, each one
+   * tried as a draft of theirs and not saved. `fault` is its key. Null: there is no
+   * such change or fault for them. A press drafts one by `draft`, as any change.
+   */
+  async setupCures(
+    patchId: string | null,
+    fault: string,
+    actor?: TrustedRequestContext,
+    pin?: Parameters<SetupFindings>[2],
+    /** Whether this person may draft such a change here. */
+    may: (change: Change) => boolean = () => true,
+    /** Where only so many may be compiled at once; null: too many wait. */
+    turn: <T>(task: () => Promise<T>) => Promise<T | null> = (task) => task(),
+  ): Promise<ToldCures | null> {
+    const said = await this.setupFindings(patchId, actor, pin);
+    if (said?.state !== 'checked') return said && { state: 'notLooked' };
+    const told = (
+      patchId === null ? said.stood : [...said.brings, ...said.stood]
+    ).find(({ key }) => key === fault);
+    if (!told) return { state: 'gone' };
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    const record =
+      patchId === null
+        ? null
+        : await this.#patch(context, patchId as MintedUuid);
+    if (record && record.parentRevisionId !== active.revisionId)
+      return { state: 'gone' };
+    const noCompanyRule = Boolean(actor && isStaffRequest(actor));
+    const broke = (error: unknown) =>
+      process.stderr.write(`SETUP_CURES_FAILED ${workerLogDetail(error)}\n`);
+    this.#cures ??= setUpCures({
+      check: setUpChecker({ broke }),
+      digest: designDigestOf,
+      broke,
+    });
+    const found = await this.#cures(
+      {
+        key: canonicalize([
+          ...[context.tenantId, context.environmentId, context.principalId],
+          ...[active.releaseId, pin?.policyEpoch ?? ''],
+          ...[patchId ?? 'live', fault],
+        ]),
+        job: async () => {
+          const chain = await this.#readPatches(context, active.chain);
+          const ids = active.chain.map((one) => String(one.patchId));
+          const { rows, changes } = await this.#history(context, active);
+          const baseRoot = await this.#root(context, active.baseReleaseId);
+          const [patch] = record
+            ? await this.#readPatches(context, [record])
+            : [];
+          return {
+            live: (await this.#live(context, active)).normalizedDefinitionBytes,
+            chain: changes,
+            origins: rows.map((row) => ({
+              patchId: row.patchId,
+              differentBase: row.baseReleaseRoot !== baseRoot,
+            })),
+            standing: standingMembers(
+              chain,
+              ids,
+              active.upgrade?.answers ?? [],
+            ).flatMap((of, index) =>
+              of.flatMap((form, member) =>
+                form
+                  ? [
+                      {
+                        of: ids[index]!,
+                        member,
+                        form: form as unknown as Change,
+                      },
+                    ]
+                  : [],
+              ),
+            ),
+            pending: patch ? [patch as unknown as Change] : [],
+            fault,
+          };
+        },
+        work: async (sent): Promise<Worked> => {
+          const parsed = parseCustomizationPatch(sent);
+          if (
+            parsed.status !== 'parsed' ||
+            parsed.patch.kind !== 'declareLiveChange'
+          )
+            return { refused: 'This is no change of what is live.' };
+          const made = await this.#liveChange(
+            context,
+            active,
+            parsed.patch,
+            noCompanyRule,
+          );
+          return made.status === 'worked'
+            ? { patch: made.patch as unknown as Change }
+            : { refused: made.message };
+        },
+        may,
+        tries: (change) => turn(() => this.#triedAsDraft(change, actor, pin)),
+        told: async () =>
+          record
+            ? this.#desiredState(context, record.resultingRevisionId)
+            : (await this.#live(context, active)).normalizedDefinitionBytes,
+      },
+      SETUP_WAIT_MS,
+    );
+    return found.state === 'found' ? { ...found, fault: told.says } : found;
+  }
+
+  /** What the draft of this change would be, and nothing is saved. */
+  async #triedAsDraft(
+    change: Change,
+    actor?: TrustedRequestContext,
+    pin?: StaffPreviewBase,
+  ): Promise<Tried> {
+    const only: { design?: Uint8Array } = {};
+    try {
+      const outcome = await this.#draft(
+        change,
+        'visualBuilder',
+        this.#stopping.signal,
+        actor,
+        pin,
+        only,
+      );
+      return only.design
+        ? { design: only.design }
+        : { refused: 'message' in outcome ? outcome.message : outcome.status };
+    } catch (error) {
+      if (error instanceof CustomizationServiceRefusal)
+        return { refused: error.message };
+      throw error;
+    }
+  }
+
+  /**
    * BANK-RULES-1: the rules for rows that a recorded change makes or changes,
    * beside all of its design, for whoever is asked to agree to it to try on their
    * own rows. Null: there is no such change on the live design, or it has none.
@@ -6372,6 +6514,9 @@ export class PostgresCustomizationService {
     signal?: AbortSignal,
     actor?: TrustedRequestContext,
     preview?: StaffPreviewBase,
+    /** CURE-1: only tried. The design it would make is put in here, nothing is
+     * saved, and the answer is a refusal. */
+    only?: { design?: Uint8Array },
   ): Promise<DraftOutcome> {
     let parsed = parseCustomizationPatch(input);
     if (parsed.status === 'invalid') {
@@ -6774,6 +6919,14 @@ export class PostgresCustomizationService {
     );
     const baseRevisionId = (await this.#identity(context, active.baseReleaseId))
       .revisionId;
+    if (only) {
+      only.design = candidate.normalizedDefinitionBytes;
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_ONLY_TRIED',
+        message: 'This change was only tried. Nothing was saved.',
+      };
+    }
     // Recording runs under the release-scope lock (review R4): two identical
     // drafts are serialized, so the second finds the first's patch and
     // returns the release and revision that patch recorded.
