@@ -37,6 +37,13 @@ import {
 const EMPTY = 'MODULE_REQUIRED_FIELD_MISSING';
 /** And what the gateway says where a yes names no day. */
 const NO_YES = 'SEMANTIC_OPERATION_CONFIRMATION_REQUIRED';
+/** A day that there is, as it is written. */
+export const isDay = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value))
+    return false;
+  const at = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(value);
+};
 const named = { from: [], mayFail: false } as const;
 const must = (value: string) => ({ value, must: true });
 
@@ -54,14 +61,15 @@ export interface JournalDesign {
   readonly namesItsDay: boolean;
 }
 /** Null where nothing of this design is described here: a journal whose lines
- * say a sales tax, or whose own page says what all its lines are booked for. */
+ * say a sales tax, or whose own page says what all its lines are booked for, and
+ * a design with more than one kind of journal. */
 export function journalOf(design: unknown): JournalDesign | null {
-  const post = rows(design, 'operations').find(
+  const [post, another] = rows(design, 'operations').filter(
     (op) =>
       active(op) &&
       (op.documentPosting as Json | undefined)?.engine === JOURNAL_ENGINE,
   );
-  if (!post) return null;
+  if (!post || another) return null;
   const binding = post.documentPosting as Json;
   const marks = [
     ...((binding.dimensions as Json[] | undefined) ?? []),
@@ -177,14 +185,27 @@ export function journalByHand(design: unknown): {
             {
               id: 'nothing',
               label: 'no',
-              // Only a journal that is read over before its Post can say it.
+              // Only a journal that is read over before its Post can say it; but
+              // first it is asked whether that day comes after its own.
               refuses: [
-                { value: 'reverseOn', refusal: 'ledger.reverseOnNeedsReview' },
+                {
+                  value: 'reverseOn',
+                  refusal: 'ledger.reverseOnNotAfter',
+                  when: { back: ['notAfter'] },
+                },
+                {
+                  value: 'reverseOn',
+                  refusal: 'ledger.reverseOnNeedsReview',
+                  when: { back: ['after'] },
+                },
               ],
             },
             {
               id: 'each',
               label: 'yes, each for itself',
+              // Its own page does not ask for it either; whoever writes a journal
+              // in another way (a list, an app, an assistant) may say it, and it
+              // is taken today.
               shows: [
                 {
                   value: 'reverseOn',
@@ -194,6 +215,16 @@ export function journalByHand(design: unknown): {
                 },
               ],
             },
+          ],
+        },
+        {
+          id: 'back',
+          label: 'Whether the day of its opposite comes after its own',
+          width: 'press',
+          answers: [
+            { id: 'after', label: 'yes, or it names none' },
+            // Of one that may name it, the Post says so (`reverseOnNotAfter`).
+            { id: 'notAfter', label: 'no' },
           ],
         },
         {
@@ -319,7 +350,10 @@ export const TURN_JOURNAL_BACK: ActContract = {
 
 // ------------------------------------------------ how the company stands now
 
-/** Reads with this person's session: one statement, and its rows. */
+/** One statement, and its rows. The session of a person holds no right to read
+ * these tables (`north_star_runtime`), and a test reads them as the database's
+ * owner: whoever opens this first needs functions that ask the person's right, as
+ * `platform.ledger_close_review` does, and so a migration. */
 export type ReadLedger = (
   sql: string,
   values: readonly unknown[],
@@ -351,8 +385,8 @@ export async function chosenForJournal(
     if (stands.home === null || stands.home === currency) return 'own';
     if (!(stands.others as readonly string[] | null)?.includes(currency))
       return 'notSetUp';
-    // Without a day it is refused for the day.
-    if (!/^\d{4}-\d{2}-\d{2}$/u.test(String(given.day))) return 'other';
+    // Without a day, or with one that there is not, it is refused for the day.
+    if (!isDay(given.day)) return 'other';
     const [rate] = await read(
       `SELECT EXISTS (SELECT FROM platform.dated_factors f
         WHERE (f.tenant_id, f.environment_id, f.unit_kind, f.from_unit, f.to_unit, f.source) =
@@ -365,6 +399,10 @@ export async function chosenForJournal(
   return {
     [BOOKS_SETTING]: stands?.begun ? BOOKS_BEGUN : 'notBegun',
     bookedFor: bookedFor.length ? 'each' : 'nothing',
+    back:
+      isDay(given.day) && isDay(given.reverseOn) && given.reverseOn <= given.day
+        ? 'notAfter'
+        : 'after',
     money: await money(),
   };
 }

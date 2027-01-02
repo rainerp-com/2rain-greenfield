@@ -12,6 +12,7 @@
  */
 import {
   completeAct,
+  heldBehaviors,
   type ActContract,
   type Behavior,
   type BehaviorChoice,
@@ -33,7 +34,7 @@ import {
   target,
   type Json,
 } from '../../canonical-model/src/record-fact.js';
-import type { ReadLedger } from './journal-by-hand-behavior.js';
+import { isDay, type ReadLedger } from './journal-by-hand-behavior.js';
 
 export const BOOKS_ACT_KINDS = [
   'putAccount',
@@ -192,6 +193,13 @@ function knownOf(
                 needs: [
                   { value: 'closedMonth', refusal: 'ledger.reopenNotBack' },
                 ],
+                // Nobody is asked for it; who sends one means another company.
+                refuses: [
+                  {
+                    value: box('expectedPrior'),
+                    refusal: 'ledger.closePriorChanged',
+                  },
+                ],
               },
               {
                 id: 'some',
@@ -305,9 +313,6 @@ export interface BooksActDoors<Done> {
     says: Readonly<Record<string, string>>,
   ) => Promise<Done>;
 }
-const isDay = (value: unknown): value is string =>
-  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value);
-
 /** The answers that nobody chooses, and what the books know already. `given`
  * is by the names of the boxes (`date`, `code`). */
 export async function chosenForBooksAct(
@@ -334,7 +339,7 @@ export async function chosenForBooksAct(
          FROM platform.ledger_accounts a
         WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (north_star_internal.trusted_tenant_id(),
               north_star_internal.trusted_environment_id(), $1, $2)`,
-      [company, given.code ?? ''],
+      [company, String(given.code ?? '').trim()],
     );
     return {
       chosen: {
@@ -344,7 +349,8 @@ export async function chosenForBooksAct(
       known: account
         ? {
             theKindItHas: String(account.kind),
-            theNameItHas: String(account.label),
+            // Its page reads it off the list, without the blanks around it.
+            theNameItHas: String(account.label).trim(),
             whetherInUse: account.active ? 'yes' : 'no',
           }
         : {},
@@ -384,11 +390,22 @@ export async function pressBooksAct<Done>(
     press.company,
     press.given,
   );
+  const contract = booksAct(design, kind);
+  const held = heldBehaviors(contract, chosen);
+  const has = new Set(
+    [...held.boxes, ...held.refuses].map(({ value }) => value),
+  );
+  /** What has no box and is sent all the same is sent on, as its page does: the
+   * ledger judges it against what it knows, and a change meanwhile is told. */
+  const sentOn = Object.entries(press.given).filter(
+    ([id, one]) => !has.has(`${act}${id}`) && one !== '' && one !== undefined,
+  );
   const values = await completeAct(
-    booksAct(design, kind),
+    contract,
     chosen,
     Object.fromEntries(
       Object.entries(press.given)
+        .filter(([id]) => has.has(`${act}${id}`))
         // To go on without those papers takes a yes; “no” is none.
         .filter(
           ([id, one]) =>
@@ -419,6 +436,7 @@ export async function pressBooksAct<Done>(
   );
   return doors.press(kind, {
     ...says,
+    ...Object.fromEntries(sentOn.map(([id, one]) => [id, String(one)])),
     // The yes is to the very list that was read.
     ...(says.acknowledged && {
       acknowledged: known.thePapersAgreedTo ?? '',

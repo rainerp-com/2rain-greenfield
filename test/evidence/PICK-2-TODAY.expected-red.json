@@ -6,8 +6,8 @@
       "name": "today-journal-no-box-for-its-day",
       "claim": "A day for the opposite, on a journal that cannot name one, is refused by the name it has today.",
       "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
-      "original": "              refuses: [\n                { value: 'reverseOn', refusal: 'ledger.reverseOnNeedsReview' },\n              ],",
-      "replacement": "              refuses: [],",
+      "original": "when: { back: ['after'] },",
+      "replacement": "when: { back: ['none'] },",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
         "namePattern": "a journal by hand, by choices"
@@ -240,7 +240,7 @@
       "name": "today-account-known-name",
       "claim": "What its page knows of an account is filled in from that account.",
       "file": "packages/postgres-provider/src/books-act-behavior.ts",
-      "original": "theNameItHas: String(account.label),",
+      "original": "theNameItHas: String(account.label).trim(),",
       "replacement": "theNameItHas: '',",
       "test": {
         "files": ["test/postgres/books-act-equals.test.ts"],
@@ -539,6 +539,150 @@
           "file": "test/postgres/workflow-act-equals.test.ts",
           "name": "a workflow waits for a day by choices as the worker of today",
           "expected": "this very day"
+        }
+      ]
+    },
+    {
+      "name": "today-journal-day-there-is",
+      "claim": "A day that there is not is refused for the day, also in another money.",
+      "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
+      "original": "return !Number.isNaN(at) && new Date(at).toISOString().startsWith(value);",
+      "replacement": "return at !== 0;",
+      "test": {
+        "files": ["test/postgres/journal-by-hand-equals.test.ts"],
+        "namePattern": "a journal by hand, by choices"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/journal-by-hand-equals.test.ts",
+          "name": "a journal by hand, by choices",
+          "expected": "date/time field value out of range"
+        }
+      ]
+    },
+    {
+      "name": "today-journal-back-not-after",
+      "claim": "A day for its opposite that does not come after its own is refused by that name first.",
+      "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
+      "original": "refusal: 'ledger.reverseOnNotAfter',",
+      "replacement": "refusal: 'ledger.reverseOnNeedsReview',",
+      "test": {
+        "files": ["test/postgres/journal-by-hand-equals.test.ts"],
+        "namePattern": "a journal by hand, by choices"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/journal-by-hand-equals.test.ts",
+          "name": "a journal by hand, by choices",
+          "expected": "its opposite on its own day"
+        }
+      ]
+    },
+    {
+      "name": "today-journal-money-not-set-up",
+      "claim": "Money that the books do not take is refused by its own name.",
+      "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
+      "original": "refusal: 'ledger.currencyNotSetUp',",
+      "replacement": "refusal: 'ledger.rateMissing',",
+      "test": {
+        "files": ["test/postgres/journal-by-hand-equals.test.ts"],
+        "namePattern": "a journal by hand, by choices"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/journal-by-hand-equals.test.ts",
+          "name": "a journal by hand, by choices",
+          "expected": "notSetUp"
+        }
+      ]
+    },
+    {
+      "name": "today-opposite-on-its-day",
+      "claim": "The opposite is booked on the day that somebody names.",
+      "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
+      "original": "? doors.onADay(String(values.journal), String(values.day))",
+      "replacement": "? doors.onADay(String(values.journal), '2026-06-03')",
+      "test": {
+        "files": ["test/postgres/journal-by-hand-equals.test.ts"],
+        "namePattern": "a journal by hand, by choices"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/journal-by-hand-equals.test.ts",
+          "name": "a journal by hand, by choices",
+          "expected": "2026-06-03"
+        }
+      ]
+    },
+    {
+      "name": "today-journal-one-kind",
+      "claim": "A design with more than one kind of journal is not taken for described.",
+      "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
+      "original": "if (!post || another) return null;",
+      "replacement": "if (!post) return null;",
+      "test": {
+        "files": ["test/postgres/journal-by-hand-equals.test.ts"],
+        "namePattern": "a design with two kinds of journal is not described"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/journal-by-hand-equals.test.ts",
+          "name": "a design with two kinds of journal is not described",
+          "expected": "not described"
+        }
+      ]
+    },
+    {
+      "name": "today-account-sent-on",
+      "claim": "What has no box and is sent all the same is sent on, and the ledger judges it.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "...Object.fromEntries(sentOn.map(([id, one]) => [id, String(one)])),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "an account is added and changed by choices as on its page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "an account is added and changed by choices as on its page",
+          "expected": "another kind"
+        }
+      ]
+    },
+    {
+      "name": "today-account-name-as-read",
+      "claim": "The name before is the one that its page reads, without blanks around it.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "theNameItHas: String(account.label).trim(),",
+      "replacement": "theNameItHas: String(account.label),",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "an account is added and changed by choices as on its page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "an account is added and changed by choices as on its page",
+          "expected": "a blank after its name"
+        }
+      ]
+    },
+    {
+      "name": "today-reopen-no-ledger",
+      "claim": "A company that the ledger does not know is told that its books have not begun.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "closed: closed ? 'some' : books ? 'none' : 'noBooks',",
+      "replacement": "closed: closed ? 'some' : 'none',",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "a month and a year are closed and opened by choices as on their pages"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "a month and a year are closed and opened by choices as on their pages",
+          "expected": "noBooks"
         }
       ]
     }

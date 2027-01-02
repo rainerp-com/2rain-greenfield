@@ -164,7 +164,8 @@ export const WAITS_FOR_A_DAY: ActContract = {
 // ------------------------------------------------------------------- the yes to it
 
 /** The yes to one act of one workflow. Null where the act is not described here:
- * one of an engine, one that makes a record, or one that the design has not. */
+ * one of an engine, one that makes a record or moves others too, or one that the
+ * design has not. */
 export function yesTo(
   design: unknown,
   workflowId: string,
@@ -178,6 +179,8 @@ export function yesTo(
   const move = live('stateMachines')
     .flatMap((machine) => rows(machine, 'transitions'))
     .find(({ transitionId }) => transitionId === target(effect.transition));
+  // What moves other records too is read over in a review of its own.
+  if (rows(move, 'linkedSteps').length > 0) return null;
   const asked = rows(move, 'argumentFields').map(({ targetId }) => {
     const field = live('fields').find(({ fieldId }) => fieldId === targetId);
     return {

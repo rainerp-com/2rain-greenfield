@@ -38,6 +38,14 @@ import {
   type BehaviorLedger,
 } from '../helpers/ledger-behavior-world.js';
 
+/** What its page says in a sentence alone, without the name of it: that the books
+ * moved on since it was read. The operation itself says which. */
+const MOVED_ON = ['ledger.priorChanged', 'ledger.closePriorChanged'];
+const sameOf = (blocks: string, today: string, said: string) =>
+  today === 'refused'
+    ? assert.ok(MOVED_ON.includes(blocks), `${said}: ${blocks}`)
+    : assert.equal(blocks, today, said);
+
 /** The name of a box in the description, which is that of its act and its own. */
 const own = (value: string) => value.split(' ').at(-1)!;
 
@@ -119,25 +127,31 @@ test(
           /** Two accounts that stand alike, or two numbers that nobody has. */
           const pair = async (
             stands: string,
+            label = 'Kiln bricks',
           ): Promise<readonly [string, string]> => {
             const two = [String((codes += 1)), String((codes += 1))] as const;
             if (stands !== 'new')
               for (const code of two)
                 await books.trusted([
                   `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
-               VALUES (:scope,$1,gen_random_uuid(),$2,'northstar.ledger:role.expense',$3,'Kiln bricks')`,
-                  [COMPANY, code, stands === 'inUse'],
+               VALUES (:scope,$1,gen_random_uuid(),$2,'northstar.ledger:role.expense',$3,$4)`,
+                  [COMPANY, code, stands === 'inUse', label],
                 ]);
             return two;
           };
           /** The same on both: today on the one, by the choices on the other. */
-          const both = async (stands: string, typed: Typed, said: string) => {
-            const [old, now] = await pair(stands);
+          const both = async (
+            stands: string,
+            typed: Typed,
+            said: string,
+            label?: string,
+          ) => {
+            const [old, now] = await pair(stands, label);
             const at = (code: string) =>
               typed.code === undefined ? typed : { ...typed, code };
             const today = await outcomeOf(w.page('putAccount', at(old)));
             const blocks = await outcomeOf(w.choices('putAccount', at(now)));
-            assert.equal(blocks, today, said);
+            sameOf(blocks, today, said);
             assert.deepEqual(await w.account(now), await w.account(old), said);
             return { today, now };
           };
@@ -196,6 +210,24 @@ test(
                 await press(begun, stands, active);
           }
 
+          // What has no box and is sent all the same is sent on, and judged.
+          const sent: [string, Typed, string, string?][] = [
+            ['another kind', { kind: 'cash' }, 'ledger.accountKindFixed'],
+            ['its own kind', { kind: 'expense' }, 'went'],
+            ['another name before', { expectedLabel: 'Lamp oil' }, 'refused'],
+            ['not in use before', { expectedActive: 'no' }, 'refused'],
+            // Its page reads the name without the blanks around it, and is told
+            // that somebody changed it: nobody can change such an account there.
+            ['a blank after its name', {}, 'refused', 'Kiln bricks '],
+          ];
+          for (const [said, more, is, label] of sent) {
+            const typed = { code: 'here', label: 'Kiln sand', active: 'yes' };
+            const { today } = await both(
+              ...(['inUse', { ...typed, ...more }, said, label] as const),
+            );
+            assert.equal(today, is, said);
+            ways += 1;
+          }
           const { dice, mostly } = seeded(41);
           const came = new Map<string, number>();
           for (let n = 0; n < 50; n++) {
@@ -207,7 +239,8 @@ test(
                 kind:
                   stands === 'new'
                     ? dice(['expense', 'expense', 'cash', 'lamp', ''])
-                    : mostly('', 'expense'),
+                    : mostly('', 'expense', 'cash'),
+                expectedLabel: mostly('', 'Lamp oil'),
                 label: mostly(
                   'Kiln sand',
                   'Kiln bricks',
@@ -238,21 +271,30 @@ test(
     const design = papersDesign(wickPapers());
     return withLedger('books-close', design, async (ledger: BehaviorLedger) => {
       const { books, driver, at } = ledger;
-      await sisterFirst(books, randomUUID());
-      await books.home('CAD');
+      const NO_LEDGER: [BooksActKind, ChosenBehaviors, Typed, string] = [
+        'reopenBooks',
+        { books: 'notBegun', closed: 'noBooks' },
+        { date: '2026-01-31', reason: 'A bill came late' },
+        'closedMonth',
+      ];
       await withBooksActDesk(ledger, design, async (w) => {
         const d = described(w, design);
         let ways = 0;
         /** The same twice from the same books: today, undone, and by the choices. */
         const both = async (kind: BooksActKind, typed: Typed, said: string) => {
           const before = await w.closings();
-          const [{ books: was, events }] = before as unknown as [
-            { books: { closed_through: string | null }; events: Row[] | null },
-          ];
+          const [one] = before as unknown as {
+            books: { closed_through: string | null };
+            events: Row[] | null;
+          }[];
           const today = await outcomeOf(w.page(kind, typed));
           const after = await w.closings();
           if (today !== 'went') assert.deepEqual(after, before, said);
-          else await w.unclose(was.closed_through, events?.length ?? 0);
+          else
+            await w.unclose(
+              one?.books.closed_through ?? null,
+              one?.events?.length ?? 0,
+            );
           assert.deepEqual(await w.closings(), before, said);
           const blocks = await outcomeOf(w.choices(kind, typed));
           assert.deepEqual(await w.closings(), after, said);
@@ -320,6 +362,11 @@ test(
           ways += 1;
         };
 
+        // The ledger does not know the company at all yet.
+        await press(...NO_LEDGER);
+        await sisterFirst(books, randomUUID());
+        await books.home('CAD');
+
         const JANUARY = { date: '2026-01-31', acknowledged: 'yes' };
         const REASON = { reason: 'A bill came late' };
         for (const kind of ['closeBooks', 'closeYear'] as const)
@@ -375,6 +422,21 @@ test(
           { ...JANUARY, date: '2026-12-31' },
         );
 
+        // What nobody is asked for and is sent all the same: another day up to
+        // which the books would be closed. And a day that there is not.
+        for (const [kind, typed, is] of [
+          ['closeBooks', { date: '2025-01-31' }, 'refused'],
+          ['closeYear', { date: '2025-12-31' }, 'refused'],
+          ['reopenBooks', { date: '2024-06-30', ...REASON }, 'refused'],
+        ] as const) {
+          const said = `${kind}, closed up to another day`;
+          const all = { ...typed, expectedPrior: '2020-01-31' };
+          const { today, blocks } = await both(kind, all, said);
+          assert.equal(today, is, said);
+          sameOf(blocks, today, said);
+          ways += 1;
+        }
+
         const { dice, mostly } = seeded(97);
         const came = new Map<string, number>();
         for (let n = 0; n < 90; n++) {
@@ -395,6 +457,7 @@ test(
           const typed = Object.fromEntries(
             Object.entries({
               date,
+              expectedPrior: mostly('', '2020-01-31'),
               ...(kind === 'reopenBooks'
                 ? { reason: mostly('A bill came late', '', ' ') }
                 : {
@@ -414,7 +477,7 @@ test(
           // papers that wait it asks again: the choices refuse the close.
           if (typed.date === undefined || today === 'asks acknowledged')
             assert.ok(today !== 'went' && blocks.startsWith('ledger.'), blocks);
-          else assert.equal(blocks, today, `${kind} ${JSON.stringify(typed)}`);
+          else sameOf(blocks, today, `${kind} ${JSON.stringify(typed)}`);
           came.set(today, (came.get(today) ?? 0) + 1);
         }
         t.diagnostic(

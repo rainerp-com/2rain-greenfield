@@ -48,12 +48,47 @@ const DAY = '2026-06-01';
 const LATER = '2026-07-01';
 const NEVER = '2031-01-01';
 const WITHOUT = '(left out)';
+const CAD = { currency: 'CAD' };
+const NO_DAY = 'MODULE_FIELD_VALUE_INVALID';
+const NOT_AFTER = 'ledger.reverseOnNotAfter';
 
 const boxesOf = (contract: ActContract, chosen: ChosenBehaviors) =>
   heldBehaviors(contract, chosen).boxes.map(({ value, said }) => ({
     value,
     must: said.must === true,
   }));
+
+/** What the released page of a journal asks, in our names for it. */
+const pageOf = (design: Row) => {
+  interface Asked {
+    readonly fieldId?: string;
+    readonly relationId?: string;
+  }
+  const { documentEditor: page } = (
+    design.surfaces as {
+      documentEditor?: {
+        readonly headerFields: readonly Asked[];
+        readonly lineFields: readonly Asked[];
+        readonly lineRelations?: readonly Asked[];
+      };
+    }[]
+  ).find(({ documentEditor }) =>
+    documentEditor?.headerFields.some(
+      ({ fieldId }) => fieldId === id('field.bookkeeping_draft_kind'),
+    ),
+  )!;
+  const called = (all: readonly Asked[]) =>
+    all.map(({ fieldId = '', relationId }) => {
+      const name = fieldId.replace(/^.*bookkeeping_draft_(?:line_)?/u, '');
+      return (
+        relationId ?? { date: 'day', account_code: 'account' }[name] ?? name
+      );
+    });
+  return {
+    journal: called(page!.headerFields),
+    line: called([...page!.lineFields, ...(page!.lineRelations ?? [])]),
+  };
+};
 
 const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
   withLedger(
@@ -111,6 +146,20 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
         journalOf(design)!.bookedFor.map(({ relationId }) => relationId),
         bookedFor ? [UNIT_LINK] : [],
       );
+
+      // The boxes are those of its page, and one more that no page asks for: the
+      // day of its opposite, which another way in may say where lines say theirs.
+      const page = pageOf(design);
+      const every = { ...{ books: 'begun', money: 'own', back: 'after' } };
+      const inBoxes = (contract: ActContract, chosen: ChosenBehaviors) =>
+        boxesOf(contract, chosen).map(({ value }) => value);
+      const mark = { bookedFor: bookedFor ? 'each' : 'nothing' };
+      assert.deepEqual(inBoxes(contracts.journal, { ...every, ...mark }), [
+        ...page.journal,
+        'lines',
+        ...(bookedFor ? ['reverseOn'] : []),
+      ]);
+      assert.deepEqual(inBoxes(contracts.line, mark), page.line);
 
       const met = new Set<string>();
       /** The same press twice, as today and by the choices: the same came of it. */
@@ -205,7 +254,8 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
           );
       };
       const way = (money: string, begun = 'begun'): ChosenBehaviors => ({
-        ...{ books: begun, money, bookedFor: bookedFor ? 'each' : 'nothing' },
+        ...{ books: begun, money, back: 'after' },
+        bookedFor: bookedFor ? 'each' : 'nothing',
       });
       await everyBox(way('own', 'notBegun'), 'CAD');
       await books.start('2026-01-01');
@@ -238,6 +288,32 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
         assert.ok(left !== undefined || value === 'number');
         ways += 1;
       }
+
+      // What only the day, the rate or the account of a line decides.
+      const USD: TypedJournal = { currency: 'USD', day: DAY, lines: OWED };
+      for (const [said, one, came] of [
+        ['a day that there is not', { ...USD, day: '2026-02-31' }, NO_DAY],
+        ['one in our own money', { ...USD, ...CAD, day: '2026-02-31' }, NO_DAY],
+        ['a rate that is old', { ...USD, day: '2026-12-01' }, null],
+        ['dollars on the bank account', { ...USD, lines: LINES }, null],
+        [
+          'its opposite on its own day',
+          { ...USD, ...CAD, reverseOn: DAY },
+          NOT_AFTER,
+        ],
+        [
+          'its opposite before',
+          { ...USD, ...CAD, reverseOn: '2026-05-01' },
+          NOT_AFTER,
+        ],
+      ] as const) {
+        const { today, blocks } = await both(one, said);
+        assert.equal(blocks, today, said);
+        if (came) assert.equal(today, came, said);
+        note(`${said}: ${today}`);
+        ways += 1;
+      }
+      const journals = ways;
 
       // ------------------------------------------------------- its opposite
       /** The same journal, posted twice, and turned back in the two ways. */
@@ -297,6 +373,9 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
           ['ledger.reversalPosted', 'ledger.reversalPosted'],
         );
       }
+      // In another money: at the rate that it was booked at, whatever the day.
+      await opposite(USD, { day: '2026-06-02' }, 'no', 'went', 'dollars back');
+      ways += 1;
       if (bookedFor)
         for (const [typed, refused, came] of [
           [{}, null, 'went'],
@@ -319,7 +398,9 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
           );
           ways += 1;
         }
-      note(`${String(ways)} presses of every way, each twice`);
+      note(
+        `${String(journals)} ways of a journal and ${String(ways - journals)} of its opposite, each twice`,
+      );
 
       // --------------------------------------------- drawn from a fixed seed
       await books.close('2026-02-28');
@@ -406,8 +487,6 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
           typed.currency === 'USD' && typed.day !== DAY,
           typed.day !== DAY && typed.day !== '2026-06-20',
           typed.reverseOn !== WITHOUT,
-          // No box for it, and no day after the journal either.
-          !bookedFor && [DAY, '2026-05-01'].includes(typed.reverseOn),
           typed.account !== '6000',
           typed.side !== 'debit',
           !['40', '12.34'].includes(amount),
@@ -432,8 +511,9 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
       ]);
       assert.deepEqual(
         [...met].filter((code) => !stated.includes(code)),
-        // What a line may say it is for is an engine of its own.
-        bookedFor ? ['ledger.costObjectRole'] : [],
+        // A day that there is not is the record writer's to refuse, and what a
+        // line may say it is for is an engine of its own.
+        [NO_DAY, ...(bookedFor ? ['ledger.costObjectRole'] : [])],
       );
       note(`refusals met: ${[...met].sort().join(', ')}`);
       assert.ok(
@@ -451,3 +531,20 @@ test(
   { timeout: 500_000 },
   (t) => pressed(t, manualRepairDefinition().authored as unknown as Row, true),
 );
+test('a design with two kinds of journal is not described', () => {
+  const design = hireBase();
+  const operations = design.operations as Row[];
+  const { operationId } = journalOf(design)!;
+  const post = operations.find((one) => one.operationId === operationId)!;
+  assert.equal(
+    journalOf({
+      ...design,
+      operations: [
+        ...operations,
+        { ...post, operationId: id('operation.custom_second_post') },
+      ],
+    }),
+    null,
+    'not described',
+  );
+});

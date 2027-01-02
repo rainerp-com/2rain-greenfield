@@ -130,6 +130,15 @@ test('what a workflow asks, its yes and a wait for a day, as they are described'
   );
   assert.equal(yesTo(design, FLOW, 'northstar.app:operation.none'), null);
   assert.equal(yesTo(design, 'another', REST), null);
+  // One that moves other records too has a review of its own.
+  const steps = JSON.parse(JSON.stringify(design)) as {
+    stateMachines: { transitions: Record<string, unknown>[] }[];
+  };
+  for (const { transitions } of steps.stateMachines)
+    for (const one of transitions)
+      if (String(one.transitionId).includes('kettle'))
+        one.linkedSteps = [{ operationKind: 'action' }];
+  assert.equal(yesTo(steps, FLOW, HEAT_OFF), null);
 });
 
 test(

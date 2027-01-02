@@ -2,22 +2,22 @@
 
 Status: TESTS ONLY (closed: no engine, page, right, migration or company meets it yet)
 CI tier: pull request
-**For the owner.** Later somebody can put an act together from a list of small parts, and the system says beforehand what does not fit. For that, today's own way has to be one of the combinations, and it has to do exactly what it did before. This piece describes seven acts that way and presses each twice, once as today and once by its parts, on the same made-up company. The same lines are booked, the same boxes are shown and the same things are refused.
-- **Nothing changes for anybody.** No page, engine or company uses it. That is the next step, and it is opened only with your yes.
+**For the owner.** Later somebody can put an act together from a list of small parts, and the system says beforehand what does not fit. For that, today's own way has to be one of the combinations, and it has to do exactly what it did before. This piece describes seven acts that way and presses each twice, once as today and once by its parts, on the same made-up company. The same lines are booked and the same boxes are shown. The same things are refused, and by the same name, but for the cases listed below.
+- **Nothing changes for anybody.** No page, engine or company uses it. That is a later step, opened only with your yes. For the books it also needs new functions in the database, and so a migration: nobody who is signed in may read the tables that the choices look at, and today's pages ask through functions that check the person's right first.
 - **It is the first half.** Papers, and the acts that gather records, are the other half (PICK-2-PAPERS).
 
 Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314` at c457f8e1d1. Migration, grant, table, page: none.
 **RULE ZERO. Which blocks make this?** Choices of a closed list, each with what it needs, shows, fills in, refuses and runs (`act-behavior.ts`, SETUP-CHECK-1). Which boxes an act has is read from the released design and from what is stated already (`statedBooksAct`, `statedWorkflow`); no trade, record type or field is named. Tests stand on made-up companies, kettles and sheds.
 
 ## What is described, and what was pressed
-"Ways": every situation there is, each with what it needs left out once. "Drawn": acts from a fixed seed. Each is pressed today and by choices, and all that stands afterwards is compared.
+"Ways": each combination of the choices, with what it needs left out once, and the cases beside it that only a day, a rate or a name decides. "Drawn": acts from a fixed seed. Each is pressed today and by choices, and all that stands afterwards is compared.
 
 | Act | Its choices | Ways | Drawn |
 |---|---|---|---|
-| A journal by hand | have the books begun; what a line is for; whose money, and is its rate known | 24 | 80 |
-| The opposite of a journal | does the journal name its day itself | 27 | 80 |
-| An account added or changed | is there one of that number, and is it in use | 35 | 50 |
-| A month or a year closed, and opened again | are papers missing; is anything closed | 19 | 90 |
+| A journal by hand | have the books begun; what a line is for; whose money, and is its rate known; does the day of its opposite come after its own | 57, on two designs | 160 |
+| The opposite of a journal | does the journal name its day itself | 8 | the 51 that were posted |
+| An account added or changed | is there one of that number, and is it in use | 40 | 50 |
+| A month or a year closed, and opened again | are papers missing; is anything closed | 23 | 90 |
 | A workflow asks for an act | does this run ask the very same already | 10 | 30 runs |
 | The yes to it | are programs open here; how it stands | 20 | with them |
 | A wait for a day | is there a calendar; is anything else waited for; has any come | 12 | with them |
@@ -33,19 +33,27 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314` at c457f8e1d1. Migrati
 - **Before the books begin** the pages of closing also show the two boxes that they fill in by themselves later, and refuse whatever is typed.
 - An empty box of a books page is sent as nothing (`ledger.invalidOperation`); the operation, given an empty text, says `ledger.invalidEntry`.
 - Two lines of one journal may carry the same number.
-- **A journal that is refused half way leaves a draft today.** By choices it is refused before anything is saved. It is the one difference, and the test names it.
+- **A name with a blank after it** can be given to an account today, and then nobody can change that account on its page: the page reads the name without the blank and is told that somebody changed it. By choices it is the same.
 - **A yes of a record that was put away since** is told to nobody any more: not “gone”, but nothing at all. “Gone” is said only of another record that the workflow had read.
 - **A workflow that asks for an act on a record that is gone** is told a ticket as if somebody could answer. Only the run's own history says that nobody can.
 - **A box that an action has to have is asked beside “Say yes” even where the record has it already**, and the yes is refused without it.
 - Asked twice for the very same, a person is asked once; the second words are told to nobody.
 
+## Where the choices are not as today
+- **A journal that is refused half way leaves a draft today.** By choices it is refused before anything is saved.
+- **Where more than one thing is wrong, another one may be named first:** 4 of the 160 drawn journals (an empty box and a day for the opposite, 3; an opening and money that the books do not take, 1). Both refuse.
+- **Closing without a day:** the page looks at the month that it proposes; the choices refuse the close. **Papers that wait, and no yes:** the page asks again; the choices say `ledger.closeExceptionsChanged`.
+- **The day for the opposite of a journal** has a box in the description where lines say what they are for. No page asks for it: it is taken today from whoever writes a journal another way.
+- **Journals are pressed at the gateway**, as their page presses it, and not on the page itself; its boxes are compared with the released page. Without a day the page of the opposite asks again, where the gateway says `SEMANTIC_OPERATION_CONFIRMATION_REQUIRED`.
+
 ## Not described, and why
-- **Journals:** lines with a sales tax, a journal whose own page says what all its lines are for, journals that come again (they make this one), and the money of a bank line. `journalOf` gives nothing for these, so nobody can take them for described.
-- **Books:** the chart as a whole, what a kind of account is called, the first day of the books, assets and the bank.
-- **Workflows:** the no; an act that makes a record or is one of an engine's; one that books or moves stock on its own review; what a workflow does itself after a yes; a wait for no day; a change of a record that is waited for. `yesTo` gives nothing for the acts it does not know.
-- **The right of whoever presses** is asked by the same gateways as today; the list of rights comes from the statement.
+- **Journals:** lines with a sales tax, a journal whose own page says what all its lines are for, and a design with more than one kind of journal: `journalOf` gives nothing for these. Journals that come again, and the money of a bank line, are acts of their own that it does not look at: that it gives something says nothing of them.
+- **Books:** a close that waits for a list (today a person can go past it with the yes; the choices have no way to say so), the chart as a whole, what a kind of account is called, the first day of the books, assets and the bank.
+- **Workflows:** the no; an act that makes a record, is one of an engine's or moves other records too; what a workflow does itself after a yes; a wait for no day; a change of a record that is waited for. `yesTo` gives nothing for the acts it does not know.
+- **Less than the owner's rights:** every press of the books was the owner's. Today's page asks for more where a person may not read the accounts. **The right of whoever presses** is asked by the same gateways as today; the list of rights comes from the statement.
 
 ## Gates
-- Both type checks, eslint and prettier on what is touched, `regen-shared --check`, `general-blocks`, `one-copy`, `refusal-words`: see the last commit's note below.
+- Green: both type checks, eslint and prettier on what is touched, `regen-shared --check`, `check-expected-red.sh`, `general-blocks`, `one-copy`, `refusal-words`.
+- **An independent read of the books' part** at de5fe8ab10 said REVISE: every booking was the same, and six things were not as the record said. All six are cured here, each with a press, and five of them with a break.
 - **One test is red and has to be cured at the join, not here:** “a full run leaves fewer files than GitHub lists” (`test-reachability`). `packet/BATCH-314` already stands at 960, the limit, so any packet that adds a PostgreSQL shard is over it. `pack-postgres-shards.mjs --repack`, or measured seconds, frees some; that moves the first line of many files and belongs in one hand.
 - **No whole run was sent:** batch 314 has the machines. Named tests and breaks ran on a cloud computer with PostgreSQL 16, not on GitHub.
