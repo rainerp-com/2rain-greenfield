@@ -413,6 +413,7 @@ export const PART_SQL_DOORS: readonly {
       'stock_lot_date_set',
       'stock_lot_rule_set',
       'stock_part_set',
+      'stock_reason_choose',
       'stock_reason_set',
       'stock_tracking_enable',
       'tax_confirm',

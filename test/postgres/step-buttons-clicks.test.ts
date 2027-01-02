@@ -1,4 +1,4 @@
-// postgres-suite: postgres-616 (estimate 260 s)
+// postgres-suite: postgres-474 (estimate 235 s)
 /**
  * BUTTON-ACTS-1 clicked in a real browser, on a record type no line of the
  * program knows: a pottery books the firings of its kiln. The owner turns on

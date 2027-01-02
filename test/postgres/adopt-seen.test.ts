@@ -1,4 +1,4 @@
-// postgres-suite: postgres-660 (estimate 80 s)
+// postgres-suite: postgres-710 (estimate 103 s)
 /**
  * ADOPT-1, slice 2, on PostgreSQL: who brings older papers in is asked of each paper
  * whether they may see it, at the list and at every press, and is told of the others

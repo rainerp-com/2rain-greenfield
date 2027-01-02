@@ -1,4 +1,4 @@
-// postgres-suite: postgres-764 (estimate 200 s)
+// postgres-suite: postgres-502 (estimate 207 s)
 /**
  * RENT-STOPS-1 on PostgreSQL: a stop or a collection that is entered, moved or
  * taken back after a bill was issued. The invoice stands as it is; the next

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-366 (estimate 150 s)
+// postgres-suite: postgres-782 (estimate 43 s)
 /**
  * MONEY-ASKS-1 on PostgreSQL, in a company that does not say what its held
  * money is: nothing is refused. The review shows what is held beside what the

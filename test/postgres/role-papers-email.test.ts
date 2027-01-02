@@ -1,4 +1,4 @@
-// postgres-suite: postgres-777 (estimate 120 s)
+// postgres-suite: postgres-741 (estimate 87 s)
 /**
  * ROLE-PDF-1 (the review's owed test): a role from which a printed field is
  * hidden may send this document by email. It can send no paper that shows the

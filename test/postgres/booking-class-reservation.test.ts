@@ -1,4 +1,4 @@
-// postgres-suite: postgres-701 (estimate 214 s)
+// postgres-suite: postgres-194 (estimate 369 s)
 // G19-CLASS-RESERVATION: reserve N places of a class now, name the units later. Every
 // claim, pin, membership edit and outage goes through the released writer
 // (platform.booking_apply); every read is the released availability routine.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-905 (estimate 240 s)
+// postgres-suite: postgres-267 (estimate 165 s)
 /**
  * COMPANY-2, part 1: a program of the company may ask a person for a new
  * company. The yes is that person's own press, and the company has its stock.

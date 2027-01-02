@@ -1,4 +1,4 @@
-// postgres-suite: postgres-48 (estimate 686 s)
+// postgres-suite: postgres-21 (estimate 692 s)
 import '../helpers/use-orders-design.js';
 import { unseatOwner } from '../helpers/staff-books-start.js';
 import assert from 'node:assert/strict';

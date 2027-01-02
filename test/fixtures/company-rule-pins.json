@@ -57,8 +57,8 @@
   "customerBWords": {
     "targets": "db26fed63b63b6f87c10f2a33dbe8e23de224bfb9ff8531ac283f1d409c2bd82",
     "prompt": "53395989a20d80f8e2b23a8c02398d0272f297203e4a576182793d30a4ac6e1d",
-    "schema": "fd8861005269bc6f4ac9366f29ee6fe6dc26a1409dfd8b5c5ccda908b1774330",
-    "words": "a5b6894cd5042a9ffda6120204b550e5947aefc9579b1d537b26d5f8e6883bb6",
+    "schema": "8c840738ccfe4c6d56dd8c53d9a319017bc4d12d5bb734f8bd5f0a5617fc3a75",
+    "words": "c19726cea6e25cae642e9e19cc66e7b778ff0ad696daf4ba0bb3a0ef8bcd556b",
     "diff": "38591af5b45cebb44a49926f2022ce553b9681aef2f234c47015118e476fa4b0"
   }
 }

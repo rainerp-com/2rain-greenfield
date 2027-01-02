@@ -1,4 +1,4 @@
-// postgres-suite: postgres-541 (estimate 230 s)
+// postgres-suite: postgres-335 (estimate 289 s)
 /**
  * MADE-PLAN-1 clicked in a real browser: from the list “Plan for
  * made parts” a job and an order drafted, the job opened on its own

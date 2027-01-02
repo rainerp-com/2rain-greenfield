@@ -1,4 +1,4 @@
-// postgres-suite: postgres-226 (estimate 42 s)
+// postgres-suite: postgres-783 (estimate 43 s)
 /**
  * STOCK-BOOKS-CARRY-2 slice 2: who is told that stock accounting is not
  * switched on for an action. Only a person who may press the action and

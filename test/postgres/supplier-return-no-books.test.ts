@@ -1,4 +1,4 @@
-// postgres-suite: postgres-560 (estimate 243 s)
+// postgres-suite: postgres-618 (estimate 157 s)
 /**
  * SUPPLIER-CREDIT-1 on PostgreSQL: goods go back in a company that keeps no
  * stock in its books. They leave at the cost they arrived at, nothing is

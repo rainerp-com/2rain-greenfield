@@ -1,4 +1,4 @@
-// postgres-suite: postgres-677 (estimate 260 s)
+// postgres-suite: postgres-693 (estimate 112 s)
 /**
  * LINK-SET-LATER S3: what goes with another customer. His credit limit is
  * asked once, with his own prices; a salesperson who is only suggested goes

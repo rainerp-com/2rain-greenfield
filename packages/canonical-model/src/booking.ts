@@ -117,6 +117,58 @@ export const BOOKING_LATE_END_OPERATION_READER = 279;
  * link names, needs migration 0478; an older runtime would refuse the act
  * unnamed, and would hold a role that its record names nothing for. */
 export const BOOKING_SET_TIMES_OPERATION_READER = 416;
+/** PICK-1: a role whose Hold fills in itself what the company chose needs
+ * migration 0562; an older runtime would refuse the key unnamed. */
+export const BOOKING_MAKES_OPERATION_READER = 429;
+export const hasBookingMakes = (revision: unknown): boolean => {
+  const operations = (revision as { readonly operations?: unknown } | null)
+    ?.operations;
+  return (
+    (Array.isArray(operations) &&
+      operations.some(
+        (op: { readonly booking?: { readonly makes?: unknown } } | null) =>
+          op?.booking?.makes !== undefined,
+      )) ||
+    hasBookingAtOnce(revision)
+  );
+};
+/** A button whose later step takes up the booking that its first one holds. An
+ * older runtime looked for that booking before there was one. */
+const hasBookingAtOnce = (revision: unknown): boolean => {
+  interface Step {
+    readonly operation?: { readonly targetId?: unknown };
+    readonly bindings?: readonly {
+      readonly value?: { readonly source?: unknown };
+    }[];
+  }
+  const { operations, surfaces } = (revision ?? {}) as {
+    readonly operations?: readonly {
+      readonly operationId?: unknown;
+      readonly booking?: { readonly operation?: unknown };
+    }[];
+    readonly surfaces?: readonly {
+      readonly composition?: {
+        readonly actions?: readonly { readonly steps?: readonly Step[] }[];
+      };
+    }[];
+  };
+  const holds = (step: Step | undefined) =>
+    operations?.some(
+      ({ operationId, booking }) =>
+        booking?.operation === 'hold' &&
+        operationId === step?.operation?.targetId,
+    ) ?? false;
+  return (surfaces ?? []).some(({ composition }) =>
+    (composition?.actions ?? []).some(
+      ({ steps }) =>
+        (steps ?? [])
+          .slice(1)
+          .some(({ bindings }) =>
+            (bindings ?? []).some(({ value }) => value?.source === 'booking'),
+          ) && holds(steps?.[0]),
+    ),
+  );
+};
 export const hasBookingSetTimes = (revision: unknown): boolean => {
   const operations = (revision as { readonly operations?: unknown } | null)
     ?.operations;
@@ -1001,6 +1053,8 @@ export function bookingDeclarationProblem(
       b.bindingVersion === 'booking.kit/v1' ||
       b.bindingVersion === 'booking.exactSet/v1'
     ) {
+      // PICK-1: one that is retired books nothing any more, so it asks no hours.
+      const books = operation.lifecycle === 'active';
       if (
         b.kind === 'class' ||
         new Set(b.memberOperations).size !== b.memberOperations.length ||
@@ -1013,12 +1067,26 @@ export function bookingDeclarationProblem(
             !member.booking ||
             member.booking.bindingVersion !== 'booking.commitment/v1' ||
             member.booking.kind === 'class' ||
+            // PICK-1: booked together, all of them for the hours that are typed.
+            (books &&
+              'makes' in member.booking &&
+              (member.booking.makes?.begins ?? member.booking.makes?.length) !==
+                undefined) ||
             member.booking.operation !== b.operation
           );
         })
       )
         return operation.operationId;
     }
+    // PICK-1: of a Hold of one role alone; how many only where that is asked.
+    if (
+      b.makes &&
+      (b.operation !== 'hold' ||
+        b.bindingVersion !== 'booking.commitment/v1' ||
+        b.kind === 'pool' ||
+        (b.makes.amount !== undefined && b.kind !== 'class'))
+    )
+      return operation.operationId;
     // GOING-OUT-1: one named unit that is handed over and returned.
     if (
       b.lateEnd &&

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-767 (estimate 120 s)
+// postgres-suite: postgres-777 (estimate 53 s)
 /**
  * TOTALS-RULE-1: what one press costs on a record that many others take from:
  * with 1,000, 10,000 and 100,000 records counted. It prints the middle time of

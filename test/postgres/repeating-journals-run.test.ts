@@ -1,4 +1,4 @@
-// postgres-suite: postgres-776 (estimate 130 s)
+// postgres-suite: postgres-754 (estimate 77 s)
 /**
  * JOURNAL-READY-1 on PostgreSQL: rent of 2,000.00 on the first of each month, and
  * the daily run that prepares its draft for whoever asked for it. Once, whoever else

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-855 (estimate 120 s)
+// postgres-suite: postgres-675 (estimate 124 s)
 /**
  * LOT-TRACE-1: two companies share an item, a place and a lot number. The shop
  * holds lot L-1 of 10; the rental company's own L-1 of 10 is another lot. By

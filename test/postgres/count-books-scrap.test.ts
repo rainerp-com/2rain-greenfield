@@ -1,4 +1,4 @@
-// postgres-suite: postgres-452 (estimate 125 s)
+// postgres-suite: postgres-733 (estimate 91 s)
 /**
  * COUNT-BOOKS-1: scrap and damage, by a stock document with a reason, in a
  * company that keeps its stock in the books; units followed by serial number,

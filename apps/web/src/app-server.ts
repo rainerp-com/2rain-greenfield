@@ -172,6 +172,7 @@ import {
   type QueryTrial,
   type RuleTrial,
 } from './customize-screen.js';
+import { STOCK_REASON_SENT } from './stock-tracking-settings.js';
 
 import {
   FRAGMENT_REQUEST_HEADER,
@@ -863,7 +864,9 @@ async function handleRequest(
       ? form.stockReasonCompany
       : form?.stockTrackingCompany;
     const confirmation = form?.stockTrackingConfirmation;
-    const asks = form?.stockReasonAsks;
+    const answer = Object.hasOwn(STOCK_REASON_SENT, form?.stockReasonAsks ?? '')
+      ? STOCK_REASON_SENT[form!.stockReasonAsks!]
+      : undefined;
     const agreed = form?.stockReasonYes === 'yes';
     if (
       posted &&
@@ -871,7 +874,7 @@ async function handleRequest(
         !sameOriginRequest(request) ||
         Object.keys(form).length !==
           (reason ? (agreed ? 3 : 2) : confirmation === undefined ? 1 : 2) ||
-        (reason && asks !== 'yes' && asks !== 'no') ||
+        (reason && !answer) ||
         typeof company !== 'string' ||
         !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(company))
     ) {
@@ -888,8 +891,8 @@ async function handleRequest(
       .run({ headers: request.headers }, async (view) => {
         const why = await reasons(
           view,
-          reason && agreed && company !== undefined
-            ? { company, asks: asks === 'yes' }
+          reason && agreed && company !== undefined && answer
+            ? { company, answer }
             : undefined,
         );
         const companies = await loadStaffNames(
@@ -902,11 +905,16 @@ async function handleRequest(
           reason && !agreed && why.owner
             ? companies.rows.find(({ id }) => id === company)
             : undefined;
-        if (one && why.companies.has(one.id))
+        if (
+          one &&
+          answer &&
+          why.companies.has(one.id) &&
+          (answer !== 'reason' || why.between)
+        )
           return renderStockReasonYes(
             why,
             one,
-            asks === 'yes',
+            answer,
             SURFACE_STYLESHEET.href,
           );
         const read = await settings(

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-683 (estimate 200 s)
+// postgres-suite: postgres-305 (estimate 179 s)
 /**
  * PAPER-NAMES-1 on PostgreSQL, an issued invoice: printed after the customer
  * was renamed it says the name of the day it was issued, by the change

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-339 (estimate 91 s)
+// postgres-suite: postgres-753 (estimate 77 s)
 /**
  * JOB-RIGHT-1 on PostgreSQL: an order is not closed while something its slips
  * took is on no issued invoice, and whoever cancels it reads what is still

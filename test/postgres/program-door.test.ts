@@ -1,4 +1,4 @@
-// postgres-suite: postgres-294 (estimate 50 s)
+// postgres-suite: postgres-637 (estimate 54 s)
 /**
  * DOOR-1, slice 1a: a company's own program reads one list through the door, and
  * nothing else happens. On two record types that no line of the program names.

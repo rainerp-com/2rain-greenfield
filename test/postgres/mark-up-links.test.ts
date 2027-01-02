@@ -1,4 +1,4 @@
-// postgres-suite: postgres-603 (estimate 200 s)
+// postgres-suite: postgres-735 (estimate 91 s)
 /**
  * MARKUP-1 on PostgreSQL (ruling R6): a saved record gets another order. What
  * it costs follows the order; what a customer was told stays, and the record

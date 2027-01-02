@@ -1,4 +1,4 @@
-// postgres-suite: postgres-607 (estimate 200 s)
+// postgres-suite: postgres-710 (estimate 66 s)
 /**
  * SMALL-GAPS-275 on PostgreSQL (HIRE S41): a quote has its number, and
  * “Agree” gives the contract number from a series of its own. Going back keeps

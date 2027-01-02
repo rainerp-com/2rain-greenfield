@@ -1,4 +1,4 @@
-// postgres-suite: postgres-662 (estimate 120 s)
+// postgres-suite: postgres-707 (estimate 106 s)
 /**
  * MOVE-IN-BOOKS-1 (a): a transfer by hand between two places of a company that
  * keeps its stock in the books. Quantity moves, value does not: one stock

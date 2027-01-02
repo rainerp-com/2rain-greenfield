@@ -1,4 +1,4 @@
-// postgres-suite: postgres-600 (estimate 37 s)
+// postgres-suite: postgres-114 (estimate 43 s)
 /**
  * BOOKS-REPORT-1 on PostgreSQL: the cash flow statement as a report a company
  * made on the general form, beside its journal entries: 1,000.00 at the start; customers 300.00

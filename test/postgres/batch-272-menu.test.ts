@@ -1,4 +1,4 @@
-// postgres-suite: postgres-325 (estimate 130 s)
+// postgres-suite: postgres-669 (estimate 99 s)
 /**
  * BATCH-272: the question about the dates of lots is
  * carried by the statement that opens a page's read snapshot. What it answers

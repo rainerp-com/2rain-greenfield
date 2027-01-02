@@ -1,4 +1,4 @@
-// postgres-suite: postgres-242 (estimate 90 s)
+// postgres-suite: postgres-774 (estimate 58 s)
 /**
  * BOOKS-REPORT-1 on PostgreSQL: reports on the posted books that a company
  * makes itself. A year of a normal company is added up in the database and

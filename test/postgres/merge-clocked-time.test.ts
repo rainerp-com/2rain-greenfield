@@ -1,4 +1,4 @@
-// postgres-suite: postgres-566 (estimate 116 s)
+// postgres-suite: postgres-576 (estimate 134 s)
 /**
  * MERGE-RECORDS-1, round 4, on PostgreSQL: time people clocked on a finished
  * job keeps its customer from being merged away while a button can still bill

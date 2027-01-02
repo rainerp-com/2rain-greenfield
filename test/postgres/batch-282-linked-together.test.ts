@@ -1,4 +1,4 @@
-// postgres-suite: postgres-631 (estimate 90 s)
+// postgres-suite: postgres-232 (estimate 146 s)
 /**
  * BATCH-282, INTERCO-REPORT-1 with INTERCO-BILL-1: an invoice of one of your own
  * companies to another and the bill made from it stand on receivable and on

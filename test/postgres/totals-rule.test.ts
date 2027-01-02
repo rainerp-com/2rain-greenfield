@@ -1,4 +1,4 @@
-// postgres-suite: postgres-766 (estimate 150 s)
+// postgres-suite: postgres-780 (estimate 47 s)
 /**
  * TOTALS-RULE-1 on PostgreSQL, on made-up types: a pool of 500 with 480 drawn
  * lets 20 go and not 21, whoever writes it and also when two do at once. The

@@ -202,6 +202,15 @@ export {
   type SlotLateTarget,
 } from './booking-slot-late.js';
 export {
+  SLOT_MAKING_SENTENCES,
+  draftSlotMaking,
+  slotMakingMember,
+  slotMakingRevision,
+  slotMakingSentence,
+  slotMakingTargets,
+  type SlotMakingTarget,
+} from './booking-slot-making.js';
+export {
   SLOT_CORRECTIONS_SENTENCES,
   draftSlotCorrections,
   slotCorrectionsIds,

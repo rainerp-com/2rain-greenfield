@@ -1,4 +1,4 @@
-// postgres-suite: postgres-701 (estimate 260 s)
+// postgres-suite: postgres-446 (estimate 248 s)
 /**
  * PICK-LIST-1 on PostgreSQL: one list for the day over the kinds of record a
  * company chose. A distributor's orders and its kits to build; by place and

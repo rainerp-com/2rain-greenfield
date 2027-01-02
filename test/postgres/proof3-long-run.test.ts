@@ -1,4 +1,4 @@
-// postgres-suite: postgres-610 (estimate 880 s)
+// postgres-suite: postgres-105 (estimate 448 s)
 /**
  * PROOF-3: one company that repairs, sells and bills, on one database, in one
  * long run: what several scenarios of PROOF-2 left untried. It is set up from

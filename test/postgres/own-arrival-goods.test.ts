@@ -1,4 +1,4 @@
-// postgres-suite: postgres-717 (estimate 180 s)
+// postgres-suite: postgres-614 (estimate 158 s)
 /**
  * BUILT-IN-OUT-1-TESTS: four claims about goods that a company's OWN arrival
  * brought in at a cost, on the application as it ships: goods held for a record

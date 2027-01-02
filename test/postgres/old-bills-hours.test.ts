@@ -1,4 +1,4 @@
-// postgres-suite: postgres-612 (estimate 80 s)
+// postgres-suite: postgres-154 (estimate 80 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-4: hours on an older bill that is made void after the books began can be billed again, once. */
 import assert from 'node:assert/strict';
 import test from 'node:test';

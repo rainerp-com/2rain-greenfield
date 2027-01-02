@@ -1,4 +1,4 @@
-// postgres-suite: postgres-833 (estimate 75 s)
+// postgres-suite: postgres-783 (estimate 43 s)
 /**
  * STOCK-REASON-1: a new company corrects its stock with a number alone, and an
  * owner says for each company whether it asks why. Made-up companies of one
@@ -69,7 +69,10 @@ test(
           app.runtime.entry.run(
             { headers: { cookie: `northstar-demo-actor=${actor}` } },
             (view) =>
-              app.runtime.stockTracking.reasons(view, { company, asks }),
+              app.runtime.stockTracking.reasons(view, {
+                company,
+                answer: asks ? 'told' : 'nothing',
+              }),
           );
         const as = async <T>(
           principal: string,

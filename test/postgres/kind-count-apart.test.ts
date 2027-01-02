@@ -1,4 +1,4 @@
-// postgres-suite: postgres-717 (estimate 300 s)
+// postgres-suite: postgres-248 (estimate 324 s)
 /**
  * KIND-COUNT-1, the figures of the code review. A shortage stays in its shop
  * and in its days: it never refuses a booking elsewhere, and never pays for a

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-56 (estimate 297 s)
+// postgres-suite: postgres-198 (estimate 366 s)
 /**
  * BOOKS-IN-1, part 2: old months stand on each other. A list that begins in the
  * middle of the year and the whole year after it; a list of which one month stays

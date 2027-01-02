@@ -1,4 +1,4 @@
-// postgres-suite: postgres-698 (estimate 150 s)
+// postgres-suite: postgres-623 (estimate 150 s)
 /**
  * PARTS-2-JOIN-1 (found by the reader of FOLLOWED): a piece became own equipment before
  * its company began, or ended, to follow its item, and then comes back into stock (0518).

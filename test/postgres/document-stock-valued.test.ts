@@ -1,4 +1,4 @@
-// postgres-suite: postgres-243 (estimate 80 s)
+// postgres-suite: postgres-707 (estimate 105 s)
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';

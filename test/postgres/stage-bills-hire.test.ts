@@ -1,4 +1,4 @@
-// postgres-suite: postgres-786 (estimate 300 s)
+// postgres-suite: postgres-159 (estimate 397 s)
 /**
  * STAGE-BILLS-1 on PostgreSQL, a hire: return freight of 60.00 stays out of the
  * first bill, is named there as waiting, and comes by itself onto the last one,

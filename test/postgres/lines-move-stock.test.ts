@@ -1,4 +1,4 @@
-// postgres-suite: postgres-762 (estimate 500 s)
+// postgres-suite: postgres-183 (estimate 380 s)
 /**
  * LINES-MOVE-1 on PostgreSQL, with stock in the books: what is held for a part
  * goes with it and the sum stays; what was taken stays where it was booked, to

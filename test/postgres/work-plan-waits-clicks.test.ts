@@ -1,4 +1,4 @@
-// postgres-suite: postgres-879 (estimate 365 s)
+// postgres-suite: postgres-373 (estimate 272 s)
 /**
  * SHOP-PLAN-3 by clicking: in a workshop and in a bakery the owner makes a
  * plain work plan, then opens “More: waiting and places” and chooses what

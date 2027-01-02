@@ -1,4 +1,4 @@
-// postgres-suite: postgres-601 (estimate 340 s)
+// postgres-suite: postgres-227 (estimate 337 s)
 /**
  * SHOP-RESULT-2, trap (d): the price difference of a supplier's credit belongs to
  * the shop its goods came in for, and the void of the credit takes exactly that

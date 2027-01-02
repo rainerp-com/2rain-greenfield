@@ -1,4 +1,4 @@
-// postgres-suite: postgres-545 (estimate 230 s)
+// postgres-suite: postgres-531 (estimate 193 s)
 /**
  * ROLLBACK-DRIFT-2 slice 5 on PostgreSQL, through the Customize service: a
  * table somebody holds (a backup, a stuck session) does not end an approved

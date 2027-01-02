@@ -1,4 +1,4 @@
-// postgres-suite: postgres-689 (estimate 240 s)
+// postgres-suite: postgres-551 (estimate 181 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL: the price of a line that stands on a drafted
  * or an issued invoice does not move with its quantity: the note says what it

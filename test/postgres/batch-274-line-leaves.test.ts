@@ -1,4 +1,4 @@
-// postgres-suite: postgres-568 (estimate 119 s)
+// postgres-suite: postgres-210 (estimate 125 s)
 /**
  * BATCH-274: a unit that is taken off its order (SEVERAL-UNITS-1) and the
  * collection that follows it (RECORD-FOLLOWS-1). The page says both before one

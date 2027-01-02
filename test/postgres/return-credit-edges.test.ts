@@ -1,4 +1,4 @@
-// postgres-suite: postgres-543 (estimate 232 s)
+// postgres-suite: postgres-427 (estimate 253 s)
 /**
  * RETURN-CREDIT-1, the rules one by one: a credit freed, lowered, restored or typed by hand;
  * credits given elsewhere; two invoices of one line; cents that do not divide.

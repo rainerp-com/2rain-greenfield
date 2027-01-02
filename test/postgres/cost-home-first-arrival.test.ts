@@ -1,4 +1,4 @@
-// postgres-suite: postgres-645 (estimate 110 s)
+// postgres-suite: postgres-636 (estimate 142 s)
 /**
  * COST-HOME-1 on PostgreSQL, the second rule about who sees a cost: standard
  * costs, freight, what finished goods cost, the plan, a count's and an opening

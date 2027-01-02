@@ -1,4 +1,4 @@
-// postgres-suite: postgres-241 (estimate 200 s)
+// postgres-suite: postgres-464 (estimate 242 s)
 /**
  * FIRST-STOCK-1 on PostgreSQL: a second record type that brings goods in at a cost
  * goes live beside Purchases and is rolled back. Nothing came in by it: averages

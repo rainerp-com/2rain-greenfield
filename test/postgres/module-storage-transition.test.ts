@@ -1,4 +1,4 @@
-// postgres-suite: postgres-748 (estimate 172 s)
+// postgres-suite: postgres-646 (estimate 138 s)
 import { withStockHolds } from '../../packages/domain/src/inventory/holds.js';
 import { activateFixtureRelease } from '../helpers/verified-fixture-release.js';
 import { withoutInventoryValuation } from '../helpers/without-inventory-valuation.js';

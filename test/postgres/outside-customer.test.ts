@@ -1,4 +1,4 @@
-// postgres-suite: postgres-850 (estimate 60 s)
+// postgres-suite: postgres-783 (estimate 41 s)
 /**
  * OUTSIDE-1, the customer (migration `outside_customer`): what a customer's own
  * login may run, who sees whose records, and when that ends. On that login

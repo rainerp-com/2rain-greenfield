@@ -1,4 +1,4 @@
-// postgres-suite: postgres-627 (estimate 150 s)
+// postgres-suite: postgres-590 (estimate 169 s)
 /**
  * CODE-FLOW-1: who is told what a workflow proposes and did, in the general rows
  * and buttons, and what changes while a person presses.

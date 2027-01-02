@@ -1,4 +1,4 @@
-// postgres-suite: postgres-743 (estimate 49 s)
+// postgres-suite: postgres-118 (estimate 48 s)
 /**
  * CURRENCY-1 slice 3 on PostgreSQL: the end of a month. A loan and a dollar
  * account over three months, an open invoice whose part is turned back every

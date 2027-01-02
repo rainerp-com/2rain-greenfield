@@ -1,4 +1,4 @@
-// postgres-suite: postgres-906 (estimate 178 s)
+// postgres-suite: postgres-576 (estimate 173 s)
 /**
  * REPEAT-BILL-1 on PostgreSQL, "Ready to check": the list a company adds for it
  * (TICK-ACT-1), as a person reads and presses it. Every prepared draft with customer, period,

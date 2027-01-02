@@ -1,4 +1,4 @@
-// postgres-suite: postgres-801 (estimate 110 s)
+// postgres-suite: postgres-713 (estimate 70 s)
 /**
  * BOOKS-GAPS-1, point 2 on PostgreSQL: money between two own accounts, by a
  * button on a record type no line of the program knows. 1,000.00 in the bank,

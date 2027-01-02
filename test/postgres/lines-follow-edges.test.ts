@@ -1,4 +1,4 @@
-// postgres-suite: postgres-766 (estimate 240 s)
+// postgres-suite: postgres-562 (estimate 177 s)
 /**
  * LINES-FOLLOW-1 on PostgreSQL, what must not happen: goods that left on a day
  * that is closed, a slip that waits, a stage without Put back, a delivery that

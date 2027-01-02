@@ -1,4 +1,4 @@
-// postgres-suite: postgres-684 (estimate 150 s)
+// postgres-suite: postgres-694 (estimate 112 s)
 /**
  * PAPER-NAMES-1 on PostgreSQL: a packing slip says for whom, where to and what
  * is in the box, though its lines hold a quantity and links only; a work order

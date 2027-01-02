@@ -1,4 +1,4 @@
-// postgres-suite: postgres-707 (estimate 150 s)
+// postgres-suite: postgres-340 (estimate 193 s)
 /**
  * CODE-READ-1 on PostgreSQL: a company's own query over record types that no
  * code names, in two trades, read as the person who asks. Ana sees everything;

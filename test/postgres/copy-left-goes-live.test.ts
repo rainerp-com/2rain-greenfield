@@ -1,4 +1,4 @@
-// postgres-suite: postgres-760 (estimate 150 s)
+// postgres-suite: postgres-597 (estimate 150 s)
 /**
  * COPY-LEFT-1 on PostgreSQL, through Customize on a company that has records:
  * a total that is worked out when it is looked at goes live and counts what was

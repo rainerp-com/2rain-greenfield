@@ -1,4 +1,4 @@
-// postgres-suite: postgres-746 (estimate 350 s)
+// postgres-suite: postgres-483 (estimate 223 s)
 /**
  * SCAN-1 in Chromium: the button for the camera is one of the shared catalogue.
  * Turning the camera on puts it on every page; the company, by clicking in

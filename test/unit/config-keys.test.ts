@@ -25,9 +25,11 @@ import {
   datedWatch,
   errands,
   fullWatch,
+  lampWatch,
   ratedShifts,
   shifts,
 } from '../helpers/config-booking.js';
+import { choose } from '../helpers/booking-making-designs.js';
 import {
   eachLine,
   eachLinked,
@@ -713,6 +715,11 @@ test('what is read is named, and what is named as read is read', () => {
     ...[
       ...[beaconVoyage({ release: true }), datedWatch()],
       ...[shifts(), errands(), fullWatch(), ratedShifts()],
+      // PICK-1: what is not asked when it is booked.
+      [
+        ...lampWatch(),
+        choose('watch', { begins: 'now', length: { count: 3, unit: 'days' } }),
+      ],
     ].map(bookingDesign),
     // Records that end while somebody is clocked in, or that move what they have.
     ...[readerDesign('ending'), readerDesign('moved')],

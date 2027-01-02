@@ -1,4 +1,4 @@
-// postgres-suite: postgres-796 (estimate 72 s)
+// postgres-suite: postgres-764 (estimate 69 s)
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

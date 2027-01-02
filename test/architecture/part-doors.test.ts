@@ -322,6 +322,13 @@ test('no part of ours has a width yet, so nothing is asked of anybody', () => {
     [`${where}goods.ts`, 'company', 'STOCK_SETTING'],
     [`${where}papers.ts`, 'company', 'BOOKS_SETTING'],
     [`${where}papers.ts`, 'company', 'CURRENCY_SETTING'],
+    // PICK-1: what a correction asks, by the company's own answer and by what the
+    // product is. They are choices of one act, and no part of a company.
+    ...['company', 'item', 'item'].map((width) => [
+      'packages/canonical-model/src/stock-correcting.ts',
+      width,
+      undefined,
+    ]),
     // PICK-2: whether a month is closed, whether there is a calendar and whether
     // programs are open. They are choices of one act, and no part of a company.
     ...['books', 'workflow', 'workflow'].map((name) => [

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-663 (estimate 260 s)
+// postgres-suite: postgres-607 (estimate 162 s)
 /**
  * LOST-UNIT-2, step 3: the one order of locks where the units of one order are
  * reported lost and taken back beside each other.

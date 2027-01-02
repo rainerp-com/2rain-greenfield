@@ -1,4 +1,4 @@
-// postgres-suite: postgres-680 (estimate 260 s)
+// postgres-suite: postgres-226 (estimate 141 s)
 /**
  * LINK-SET-LATER S3, C3: the record an exchange is written down as is for the
  * customer of its hire, for the exchange wrote him there. It never goes to

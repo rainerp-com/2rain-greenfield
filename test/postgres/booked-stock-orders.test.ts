@@ -1,4 +1,4 @@
-// postgres-suite: postgres-558 (estimate 237 s)
+// postgres-suite: postgres-289 (estimate 172 s)
 /**
  * BOOKED-STOCK-1, review round 1: what orders reserve and what bookings hold,
  * together. "Free to take" is exactly what a slip can take; an order cannot

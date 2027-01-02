@@ -1,4 +1,4 @@
-// postgres-suite: postgres-691 (estimate 240 s)
+// postgres-suite: postgres-637 (estimate 142 s)
 /**
  * PRICE-LIST-ANY-1 clicked in a real browser: on orders that are there, live
  * and with a saved line, the owner says in Customize that a line starts from

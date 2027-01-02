@@ -1,4 +1,4 @@
-// postgres-suite: postgres-657 (estimate 240 s)
+// postgres-suite: postgres-665 (estimate 128 s)
 /**
  * CANCELLED-CHARGES-1 on PostgreSQL, the bills made together: the action that
  * cancels a record prepares its last bill in the same yes, up to that moment;

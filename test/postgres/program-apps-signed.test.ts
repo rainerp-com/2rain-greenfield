@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 150 s)
+// postgres-suite: postgres-389 (estimate 215 s)
 /**
  * PROGRAMS-APPS-SIGNED-1: one app that was signed and works, in a store that then
  * has the real sign-in: each door is shut, also past the application and for a

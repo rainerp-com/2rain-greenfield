@@ -1,4 +1,4 @@
-// postgres-suite: postgres-646 (estimate 90 s)
+// postgres-suite: postgres-782 (estimate 43 s)
 /**
  * BATCH-283, point 68: a role that opens customers and items by a tick alone
  * is shown their names, and not what the company added to them: an address, a

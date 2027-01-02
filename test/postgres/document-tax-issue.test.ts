@@ -1,4 +1,4 @@
-// postgres-suite: postgres-385 (estimate 92 s)
+// postgres-suite: postgres-754 (estimate 76 s)
 /**
  * TAX-2 slice 2 through the REAL open-item executor on PostgreSQL: the
  * open-item fixture's fee note and credit note declare tax with the

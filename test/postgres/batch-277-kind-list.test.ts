@@ -1,4 +1,4 @@
-// postgres-suite: postgres-521 (estimate 150 s)
+// postgres-suite: postgres-548 (estimate 182 s)
 /**
  * BATCH-277: PICK-LIST-1 and KIND-COUNT-1. What is asked for by kind and has
  * not been picked stands on the list of the day with the kind and the number,

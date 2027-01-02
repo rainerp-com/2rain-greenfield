@@ -1,4 +1,4 @@
-// postgres-suite: postgres-608 (estimate 400 s)
+// postgres-suite: postgres-447 (estimate 247 s)
 /**
  * SMALL-GAPS-275 by clicking, in a real browser: an owner names the stages that
  * are ready to bill, gives a rental its contract number when it is agreed, lets

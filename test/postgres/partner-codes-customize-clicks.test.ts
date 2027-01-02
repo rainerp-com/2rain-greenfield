@@ -1,4 +1,4 @@
-// postgres-suite: postgres-806 (estimate 180 s)
+// postgres-suite: postgres-643 (estimate 140 s)
 /**
  * PARTNER-CODES-1: a company says by clicking that the rows of a type it made
  * are the codes of a partner, reads what that means, publishes it, finds a

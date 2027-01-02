@@ -1,4 +1,4 @@
-// postgres-suite: postgres-351 (estimate 331 s)
+// postgres-suite: postgres-350 (estimate 282 s)
 import '../helpers/use-orders-design.js';
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';

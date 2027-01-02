@@ -1,4 +1,4 @@
-// postgres-suite: postgres-203 (estimate 424 s)
+// postgres-suite: postgres-169 (estimate 390 s)
 import '../helpers/use-orders-design.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';

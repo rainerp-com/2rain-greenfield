@@ -1,4 +1,4 @@
-// postgres-suite: postgres-855 (estimate 50 s)
+// postgres-suite: postgres-702 (estimate 52 s)
 /**
  * FIRST-STOCK-1 on PostgreSQL: a company that never keeps its stock in the books
  * counts pieces as before, though the accounts could be chosen. Once stock has

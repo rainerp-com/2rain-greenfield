@@ -1,4 +1,4 @@
-// postgres-suite: postgres-857 (estimate 596 s)
+// postgres-suite: postgres-39 (estimate 586 s)
 /**
  * BOOKS-IN-1: a thousand entries come in from one list. Seven are wrong, each in
  * its own way, and are named; the others are posted, debit equal to credit and

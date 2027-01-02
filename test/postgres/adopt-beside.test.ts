@@ -1,4 +1,4 @@
-// postgres-suite: postgres-688 (estimate 80 s)
+// postgres-suite: postgres-159 (estimate 83 s)
 /**
  * ADOPT-1, slice 2, on PostgreSQL: older papers beside balances somebody typed, in
  * another currency, and where the account holds something else than the papers say.

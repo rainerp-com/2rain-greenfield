@@ -1,4 +1,4 @@
-// postgres-suite: postgres-775 (estimate 120 s)
+// postgres-suite: postgres-779 (estimate 50 s)
 /**
  * OUTSIDE-1 on PostgreSQL: prices of the time in two currencies are told each by
  * itself and never added, between the parts of a record and within one.

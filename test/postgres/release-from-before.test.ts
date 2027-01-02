@@ -1,4 +1,4 @@
-// postgres-suite: postgres-213 (estimate 60 s)
+// postgres-suite: postgres-507 (estimate 72 s)
 /**
  * BUILT-IN-OUT-1 on PostgreSQL: a database set up with the version that still
  * shipped orders, slips and bills is not taken over. It goes on as it was, and

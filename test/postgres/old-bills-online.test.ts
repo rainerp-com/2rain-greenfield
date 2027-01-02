@@ -1,4 +1,4 @@
-// postgres-suite: postgres-207 (estimate 45 s)
+// postgres-suite: postgres-704 (estimate 52 s)
 /** ADOPT-JOIN-1, by the reader of ADOPT-4: an online payment under way when the first day comes, and when its older paper is made void. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-348 (estimate 92 s)
+// postgres-suite: postgres-680 (estimate 121 s)
 /**
  * HOLDS-HOME-1 on PostgreSQL: a company that uses the built-in orders beside
  * its own reads every figure as before. One history with both kinds of order;

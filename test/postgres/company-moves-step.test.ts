@@ -1,4 +1,4 @@
-// postgres-suite: postgres-793 (estimate 300 s)
+// postgres-suite: postgres-299 (estimate 304 s)
 /**
  * INTERCO-STOCK-1 behind a company's own button, on a record type no line of
  * the program knows: a pottery notes who lends clay to whom, and puts "Send the

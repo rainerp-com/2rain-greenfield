@@ -1,4 +1,4 @@
-// postgres-suite: postgres-603 (estimate 200 s)
+// postgres-suite: postgres-729 (estimate 95 s)
 /**
  * PRICE-DAYS-1 on PostgreSQL: a rule approved before the owner's decision of
  * 25 December 2026 (a month from the day it began, a part of it by the time

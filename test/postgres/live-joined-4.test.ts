@@ -1,4 +1,4 @@
-// postgres-suite: postgres-257 (estimate 280 s)
+// postgres-suite: postgres-54 (estimate 535 s)
 /** CHANGE-JOIN-1: yarfle, bluvet and nembo of the twelve chains (`live-joined-chains`). */
 import test from 'node:test';
 

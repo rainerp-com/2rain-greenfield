@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 90 s)
+// postgres-suite: postgres-665 (estimate 94 s)
 /**
  * PARTS-2-JOIN-1 (found by the reader of FOLLOWED): machines that are booked by their
  * kind stay free after their company stopped to follow their item by number (0518).

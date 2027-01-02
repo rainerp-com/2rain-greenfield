@@ -1,4 +1,4 @@
-// postgres-suite: postgres-773 (estimate 240 s)
+// postgres-suite: postgres-317 (estimate 186 s)
 /**
  * BATCH-279: RENT-STOPS-1 beside KIND-COUNT-1. One of three pumps is out and two
  * are asked for by kind. The one that was collected is on its way back, not

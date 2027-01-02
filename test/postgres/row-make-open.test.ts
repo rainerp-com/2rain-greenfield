@@ -1,4 +1,4 @@
-// postgres-suite: postgres-190 (estimate 42 s)
+// postgres-suite: postgres-770 (estimate 62 s)
 /**
  * BANK-RULES-1: "Book what the rules know" beside what is in the books already and
  * open: payments, whoever they went to, parts of bills, credits, differences the company

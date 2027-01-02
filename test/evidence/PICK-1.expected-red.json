@@ -1,0 +1,339 @@
+{
+  "version": 1,
+  "packet": "PICK-1",
+  "entries": [
+    {
+      "name": "pick-booking-length-of-nobody",
+      "claim": "A length that the company did not choose is refused, and never books.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "if (typed.length !== undefined && !same(typed.length, makes?.length))",
+      "replacement": "if (false as boolean)",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "a role that chose nothing gives the engine the very values it was given"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "a role that chose nothing gives the engine the very values it was given",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-given-unasked",
+      "claim": "What nobody is asked for is refused where it is given all the same.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "throw error instanceof BehaviorRefusal && error.code.startsWith('behavior.')\n      ? notAsked(error.value)\n      : error;",
+      "replacement": "throw error;",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "every way is made from the boxes it shows alone, and is refused without one of them"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "every way is made from the boxes it shows alone, and is refused without one of them",
+          "expected": "\"begins\":\"now\"\\}\\} start"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-taken-off",
+      "claim": "Taken off, a way of booking leaves nothing behind in the design.",
+      "file": "packages/customization/src/booking-slot-making.ts",
+      "original": "else delete b.makes;",
+      "replacement": "else void b;",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "a company chooses a way, changes it and takes it off; then the design is as it was"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "a company chooses a way, changes it and takes it off; then the design is as it was",
+          "expected": "makes"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-kind-follows",
+      "claim": "What is asked by kind follows the role it belongs to.",
+      "file": "packages/customization/src/booking-slot-kind.ts",
+      "original": "    settleKindMaking(authored, slotId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "the asking by kind follows the role, whichever of the two is chosen first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "the asking by kind follows the role, whichever of the two is chosen first",
+          "expected": "makes"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-other-customer",
+      "claim": "The choice of one customer changes nothing for the other one.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "const { makes } = booking;",
+      "replacement": "const kept = globalThis as { makes?: BookingMakes };\n  kept.makes = booking.makes ?? kept.makes;\n  booking = { ...booking, makes: kept.makes };\n  const { makes } = booking;",
+      "test": {
+        "files": ["test/postgres/booking-making-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-making-live.test.ts",
+          "name": "the customer beside it is asked as ever",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-page-hides",
+      "claim": "A box that the role does not ask for is not on the page.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      if (unasked.has(input.inputId))\n        return input.type === 'interval'",
+      "replacement": "      if (false as boolean)\n        return input.type === 'interval'",
+      "test": {
+        "files": ["test/postgres/booking-making-one.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-door-fills",
+      "claim": "The engine fills in what nobody is asked for, on every way in.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "await asMade(request.definition.booking, args),",
+      "replacement": "args,",
+      "test": {
+        "files": ["test/postgres/booking-making-one.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "what is filled in makes the row that typing it makes",
+          "expected": "booking\\.invalidInterval"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-days-by-calendar",
+      "claim": "Days are counted by the calendar of the business, not as 24 hours each.",
+      "file": "db/migrations/0562_booking_made.sql",
+      "original": "ELSE (start_at AT TIME ZONE zone_name+make_interval(days=>(entered#>>'{length,count}')::integer)) AT TIME ZONE zone_name END;",
+      "replacement": "ELSE start_at+make_interval(hours=>24*(entered#>>'{length,count}')::integer) END;",
+      "test": {
+        "files": ["test/postgres/booking-making-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-making-live.test.ts",
+          "name": "changed to a length alone: days by the calendar, hours as they pass",
+          "expected": "72 !== 71"
+        }
+      ]
+    },
+    {
+      "name": "pick-stock-words-a-must",
+      "claim": "Where a company chose a reason alone, nobody has to write what happened.",
+      "file": "packages/canonical-model/src/stock-correcting.ts",
+      "original": "            { value: 'happened', must: false, empty: 'nothing more is said' },",
+      "replacement": "            { value: 'happened', must: true },",
+      "test": {
+        "files": ["test/unit/stock-correcting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-correcting.test.ts",
+          "name": "a reason alone: one must, and the words are free",
+          "expected": "'happened'"
+        }
+      ]
+    },
+    {
+      "name": "pick-stock-asked-as-before",
+      "claim": "Who chose nothing new is asked what was asked before, and everything of it is a must.",
+      "file": "packages/canonical-model/src/stock-correcting.ts",
+      "original": "          shows: [must('reason'), must('happened')],",
+      "replacement": "          shows: [\n            must('reason'),\n            { value: 'happened', must: false, empty: 'nothing' },\n          ],",
+      "test": {
+        "files": ["test/unit/stock-correcting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-correcting.test.ts",
+          "name": "what was asked before is asked after, and is a must as before",
+          "expected": "happened"
+        },
+        {
+          "file": "test/unit/stock-correcting.test.ts",
+          "name": "no combination wants what nobody is asked, or asks for nothing",
+          "expected": "unmarked must"
+        }
+      ]
+    },
+    {
+      "name": "pick-stock-reason-shut",
+      "claim": "The third answer cannot be chosen where nobody opened it.",
+      "file": "db/migrations/0563_stock_reason_alone.sql",
+      "original": "  IF wanted='reason' AND NOT north_star_internal.stock_part_open('reasonAlone') THEN RAISE EXCEPTION 'stockReason.notOpen'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-correcting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-correcting.test.ts",
+          "name": "shut: nobody can choose the third answer",
+          "expected": "PICK-1 the third answer was there before anybody opened it"
+        }
+      ]
+    },
+    {
+      "name": "pick-stock-other-company",
+      "claim": "The answer of one company is asked in that company alone.",
+      "file": "db/migrations/0563_stock_reason_alone.sql",
+      "original": "      WHERE (r.tenant_id,r.environment_id,r.company_id)=(t,e,c) AND r.thing_id IS NULL\n        AND r.part IN ('northstar.stock:part.correction_reason','northstar.stock:part.correction_reason_alone')\n      ORDER BY r.change_no DESC LIMIT 1) n ON true",
+      "replacement": "      WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.thing_id IS NULL AND r.state='begun'\n        AND r.part IN ('northstar.stock:part.correction_reason','northstar.stock:part.correction_reason_alone')\n      ORDER BY r.change_no DESC LIMIT 1) n ON true",
+      "test": {
+        "files": ["test/postgres/stock-correcting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-correcting.test.ts",
+          "name": "of two companies each asks its own",
+          "expected": "PICK-1 the answer of one company was asked in the other"
+        },
+        {
+          "file": "test/postgres/stock-correcting.test.ts",
+          "name": "nobody but the owner, and shut again",
+          "expected": "'nothing'"
+        },
+        {
+          "file": "test/postgres/stock-correcting.test.ts",
+          "name": "asked for while the press waits for it",
+          "expected": "'ask' !== 'review'"
+        }
+      ]
+    },
+    {
+      "name": "pick-stock-under-the-lock",
+      "claim": "A company that begins to ask while a press waits for its change is heard before anything is posted.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "      if (!one.reason && (await aReasonAlone(client, one.company)))\n",
+      "replacement": "      if (false as boolean)\n",
+      "test": {
+        "files": ["test/postgres/stock-correcting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-correcting.test.ts",
+          "name": "asked for while the press waits for it",
+          "expected": "'done' !== 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-other-shape",
+      "claim": "Hours that are given in another shape are refused, and never booked as other hours.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "  if (other !== undefined) throw notAsked(makes.begins ? 'start' : 'end');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "hours in another shape are refused, never passed over"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "hours in another shape are refused, never passed over",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

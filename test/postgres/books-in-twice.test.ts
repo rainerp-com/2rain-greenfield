@@ -1,4 +1,4 @@
-// postgres-suite: postgres-394 (estimate 73 s)
+// postgres-suite: postgres-132 (estimate 62 s)
 /**
  * BOOKS-IN-1: two exports pasted one under the other, and both hold the same
  * entry. Nobody but the person can say whether its rows are one entry or were

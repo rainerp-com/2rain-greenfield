@@ -14,6 +14,7 @@ import {
   firstStepBooking,
   intervalValue,
 } from './booking-task.js';
+import { madeInterval, madePeriod } from './booking-making.js';
 
 type Values = Readonly<Record<string, ImmutableJsonValue>>;
 
@@ -100,6 +101,11 @@ export function earlyHoursNotice(
         ? resolveTypedEntry(hours.start, task.zone, hours.startOffsetSeconds)
         : null;
     if (read?.status === 'resolved') start = Date.parse(read.instant);
+    // PICK-1: a booking that begins right away, or whose end is filled in.
+    const made =
+      typed && !hours && madeInterval(task.inputs[typed.inputId] ?? '');
+    const about = made && madePeriod(made, task.zone, task.now);
+    if (about) start = Date.parse(about.start);
   }
   return start === null ? null : earlyHoursCharged(view, values, slot, start);
 }

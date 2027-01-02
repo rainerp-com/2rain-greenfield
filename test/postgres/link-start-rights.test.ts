@@ -1,4 +1,4 @@
-// postgres-suite: postgres-708 (estimate 230 s)
+// postgres-suite: postgres-693 (estimate 112 s)
 /**
  * LINK-START-1 on PostgreSQL: each place is read by the writer's own right.
  * Who may not read one gets nothing filled in, reads that in the same words

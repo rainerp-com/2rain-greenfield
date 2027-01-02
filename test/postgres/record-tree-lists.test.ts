@@ -1,4 +1,4 @@
-// postgres-suite: postgres-180 (estimate 108 s)
+// postgres-suite: postgres-688 (estimate 116 s)
 /**
  * RECORD-TREE-1 on PostgreSQL: a list kept to everything under one record. A
  * machine holds jobs, a job holds jobs, and a visit names a job. Ana sees all;

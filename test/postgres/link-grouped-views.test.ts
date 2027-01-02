@@ -1,4 +1,4 @@
-// postgres-suite: postgres-350 (estimate 331 s)
+// postgres-suite: postgres-249 (estimate 324 s)
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

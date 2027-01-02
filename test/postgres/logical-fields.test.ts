@@ -1,4 +1,4 @@
-// postgres-suite: postgres-297 (estimate 365 s)
+// postgres-suite: postgres-665 (estimate 129 s)
 import { MAPPED_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/open-item.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-723 (estimate 300 s)
+// postgres-suite: postgres-324 (estimate 292 s)
 /**
  * KIND-COUNT-1, the figures of the design's review: a pick never makes a kind
  * shorter, whoever picks first; a lost thing counts once; every reason has its

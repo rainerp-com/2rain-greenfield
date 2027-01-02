@@ -1,4 +1,4 @@
-// postgres-suite: postgres-346 (estimate 62 s)
+// postgres-suite: postgres-705 (estimate 106 s)
 // STORAGE-RETIRE-1: storage staged for a change that never went live is
 // accounted from that change's own stored plan, so it never blocks another.
 import assert from 'node:assert/strict';

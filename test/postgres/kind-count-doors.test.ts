@@ -1,4 +1,4 @@
-// postgres-suite: postgres-720 (estimate 98 s)
+// postgres-suite: postgres-642 (estimate 140 s)
 /**
  * KIND-COUNT-1: two people take the last one at the same moment; two kinds;
  * several lines on one order; a kind that changes on a booked thing; a person

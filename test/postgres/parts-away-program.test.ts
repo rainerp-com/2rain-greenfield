@@ -1,4 +1,4 @@
-// postgres-suite: postgres-653 (estimate 150 s)
+// postgres-suite: postgres-603 (estimate 152 s)
 /**
  * PARTS-1, slice 2: a program from outside at the real door, on a record type that
  * no code names, with the parts there and with them away: what it sends, what it is

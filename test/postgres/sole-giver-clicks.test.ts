@@ -1,4 +1,4 @@
-// postgres-suite: postgres-617 (estimate 130 s)
+// postgres-suite: postgres-672 (estimate 125 s)
 /**
  * SOLE-GIVER-1 by clicking, with a real passkey in a real browser: the owner,
  * alone, gives themself the role that corrects time; another role is refused

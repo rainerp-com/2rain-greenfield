@@ -1,4 +1,4 @@
-// postgres-suite: postgres-452 (estimate 60 s)
+// postgres-suite: postgres-580 (estimate 137 s)
 /**
  * BOOKS-EASE-1 on PostgreSQL: the acts of the books ask for what a person knows
  * and offer the rest, on the page of a record type no line of the program names.
