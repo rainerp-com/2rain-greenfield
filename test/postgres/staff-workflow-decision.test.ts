@@ -1376,8 +1376,10 @@ test(
                 // PARTS-2 (0528): one statement alone is no such writing. It counts up a
                 // number beside the live version, which keeps a go-live waiting, and can
                 // change neither which version is live nor who approved it.
-                const { rows } = await pool.query<{ door: string }>(
-                  `WITH RECURSIVE code AS (
+                const doors = async (leftOut = '') =>
+                  (
+                    await pool.query<{ door: string }>(
+                      `WITH RECURSIVE code AS (
                      SELECT p.oid,p.proname,p.prosecdef,p.pronamespace,replace(p.prosrc,$2,'') AS prosrc FROM pg_proc p
                       WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)
                    ), writer(oid,proname) AS (
@@ -1390,12 +1392,17 @@ test(
                      CROSS JOIN unnest(ARRAY['north_star_runtime','north_star_workflow_worker']) role
                     WHERE code.prosecdef AND has_function_privilege(role,code.oid,'EXECUTE')
                       AND has_schema_privilege(role,code.pronamespace,'USAGE') ORDER BY 1`,
-                  [
-                    evidence.join('|'),
-                    'UPDATE platform.active_release_pointers p SET parts_change=p.parts_change+1\n',
-                  ],
-                );
-                assert.deepEqual(rows, []);
+                      [evidence.join('|'), leftOut],
+                    )
+                  ).rows.map(({ door }) => door);
+                const counted = `UPDATE platform.active_release_pointers p SET parts_change=p.parts_change+1
+      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL;`;
+                assert.deepEqual(await doors(), [
+                  'platform.part_alone()',
+                  'platform.part_row_add(uuid,text,text,uuid,text,date,timestamp with time zone)',
+                  'platform.stock_tracking_enable(uuid,text)',
+                ]);
+                assert.deepEqual(await doors(counted), []);
                 // Were the right given back, the row still needs its own proof.
                 const copy = (
                   await pool.query<{ row: Record<string, unknown> }>(
