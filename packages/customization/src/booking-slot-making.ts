@@ -298,7 +298,7 @@ export function slotMakingSentence(
       ? 'where some of a kind are booked it is always one; more of them are added afterwards, if anybody may do that.'
       : '',
     making.firm
-      ? 'the one yes holds and confirms it, so nobody has to confirm it a second time; if it cannot be confirmed it stays held, and can be confirmed or cancelled.'
+      ? 'the one yes on the page holds and confirms it, so nobody has to confirm it a second time; if it cannot be confirmed it stays held, and can be confirmed or cancelled.'
       : 'it is held first, and confirmed by a second press.',
     `Still asked: ${asked.length ? `which one, ${asked.join(', ')}` : 'only which one'}.`,
     'What is not asked has no box any more, and is refused when it is given in another way. What is booked already stays as it is. Nobody gets a right.',

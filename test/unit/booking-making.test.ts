@@ -204,7 +204,7 @@ test('hours in another shape are refused, never passed over', async () => {
             { ...right, kind: 'date' },
             { ...right, kind: 'time' },
           ]
-        : []),
+        : [{ ...right, kind: 'now' }]),
       ...(makes.length ? [{ ...right, endOffsetSeconds: -25_200 }] : []),
     ])
       await assert.rejects(

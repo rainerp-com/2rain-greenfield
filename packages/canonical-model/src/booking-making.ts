@@ -232,6 +232,12 @@ export async function completeMaking(
   )
     throw notAsked('start');
   if (length && typed.endOffsetSeconds !== undefined) throw notAsked('end');
+  // “Now” beside an hour: one of the two is not meant, and nobody can say which.
+  if (
+    typed.kind === 'now' &&
+    (typed.start !== undefined || typed.startOffsetSeconds !== undefined)
+  )
+    throw notAsked('start');
   const values = await completeAct(
     MAKE_BOOKING,
     chosenMaking(booking),
