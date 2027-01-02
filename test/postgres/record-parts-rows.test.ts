@@ -264,7 +264,8 @@ test('a condition by the company’s own day decides which record has the part',
   const part = {
     id: 'part/7f2ba6a0-3f1e-4d0f-9a3a-0a1b2c3d4e5f',
     label: { schemaVersion: 'v6', text: 'Late' },
-    entries: [],
+    // A part with nothing in it is nowhere, whatever its condition says.
+    entries: [{ kind: 'field', fieldId: PROMISED }],
     when: {
       where: {
         kind: 'comparison',

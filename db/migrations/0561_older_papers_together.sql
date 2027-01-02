@@ -3,7 +3,8 @@
 -- open_item_adopt_whys (0522) walked every use of money once for every paper: 1,250 uses for 5,000 papers
 -- took 3.0 s of the 5 s that a list may take, and on a slow machine the list was refused. Now the uses
 -- are added up once, and joined. The questions, their order and their words stay as they are, and so does
--- open_item_adopt_check (0506), which asks them again of one small group before it writes.
+-- open_item_adopt_check (0506): it asks them again of the whole list before it keeps a yes, as slowly as
+-- before, and of each group before that group is written.
 DO $$ DECLARE said text; pair text[]; BEGIN
   said := pg_catalog.pg_get_functiondef('north_star_internal.open_item_adopt_whys(uuid,uuid,date,jsonb)'::regprocedure);
   FOREACH pair SLICE 1 IN ARRAY ARRAY[
