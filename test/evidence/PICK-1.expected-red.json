@@ -352,6 +352,42 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "pick-booking-wire-now-not-marker",
+      "claim": "A raw start string cannot impersonate the engine's right-away marker and silently book at the decision instant.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "  if (typed.start === NOW) throw makes.begins ? notAsked('start') : oneStart();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "a wire start never impersonates the right-away value"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "a wire start never impersonates the right-away value",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-wire-end-not-marker",
+      "claim": "A raw end string cannot impersonate the company's chosen length and silently compute a different end.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "  if (typed.end === LENGTH)\n    throw length\n      ? notAsked('end')\n      : new BehaviorRefusal(WHEN, 'end', 'The end must name a date or time.');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "a wire end never impersonates the chosen length"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "a wire end never impersonates the chosen length",
+          "expected": "Missing expected rejection"
+        }
+      ]
     }
   ]
 }

@@ -233,6 +233,13 @@ export async function completeMaking(
     throw notAsked(makes.begins ? 'start' : 'end');
   const other = Object.keys(typed).find((part) => !PARTS.includes(part));
   if (other !== undefined) throw notAsked(makes.begins ? 'start' : 'end');
+  // The engine's own two markers are not values a caller can put in a box.
+  // Right away is selected by its kind; a length is the company's exact object.
+  if (typed.start === NOW) throw makes.begins ? notAsked('start') : oneStart();
+  if (typed.end === LENGTH)
+    throw length
+      ? notAsked('end')
+      : new BehaviorRefusal(WHEN, 'end', 'The end must name a date or time.');
   if (
     makes.begins &&
     (typed.startOffsetSeconds !== undefined ||

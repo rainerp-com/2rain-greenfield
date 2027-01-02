@@ -280,6 +280,72 @@ test('where the start is asked, it is one day with its hour, or right away', asy
   assert.doesNotMatch(said, /not asked|Leave it out/u);
 });
 
+test('a wire start never impersonates the right-away value', async () => {
+  for (const kind of ['unit', 'class']) {
+    const quantity = kind === 'class' ? { quantity: '2' } : {};
+    const made = (booking: MadeBooking, interval: unknown) =>
+      completeMaking(booking, { resourceId: 'x', ...quantity, interval });
+    for (const length of [LENGTH, { count: 3, unit: 'days' } as const]) {
+      const asked = { kind, makes: { length } };
+      for (const interval of [
+        { kind: 'time', start: 'now' },
+        { start: 'now' },
+        { kind: 'time', start: 'now', startOffsetSeconds: -18_000 },
+        { kind: 'bogus', start: 'now' },
+        { kind: 'date', start: 'now' },
+      ]) {
+        await assert.rejects(made(asked, interval), {
+          code: 'booking.oneStartHere',
+        });
+      }
+      // A valid explicit choice of right away is not a string in the start box.
+      const right = await made(asked, { kind: 'now' });
+      assert.deepEqual(right.interval, { kind: 'now', length });
+      assert.deepEqual(await made(asked, right.interval), right);
+      const immediate = { kind, makes: { begins: 'now' as const, length } };
+      await assert.rejects(made(immediate, { start: 'now' }), {
+        code: 'booking.notAskedHere',
+      });
+      assert.deepEqual((await made(immediate, {})).interval, {
+        kind: 'now',
+        length,
+      });
+    }
+  }
+});
+
+test('a wire end never impersonates the chosen length', async () => {
+  for (const kind of ['unit', 'class']) {
+    const quantity = kind === 'class' ? { quantity: '2' } : {};
+    const made = (booking: MadeBooking, interval: unknown) =>
+      completeMaking(booking, { resourceId: 'x', ...quantity, interval });
+    for (const length of [LENGTH, { count: 3, unit: 'days' } as const]) {
+      const asked = { kind, makes: { length } };
+      for (const interval of [
+        { kind: 'time', start: AT.start, end: 'length' },
+        { kind: 'now', end: 'length' },
+        { kind: 'time', start: AT.start, end: 'length', length },
+      ]) {
+        await assert.rejects(made(asked, interval), {
+          code: 'booking.notAskedHere',
+        });
+      }
+      const right = await made(asked, { kind: 'time', start: AT.start });
+      assert.deepEqual(right.interval, {
+        kind: 'time',
+        start: AT.start,
+        length,
+      });
+      assert.deepEqual(await made(asked, right.interval), right);
+    }
+    // Even when an end is actually asked for, it must not become a length.
+    await assert.rejects(
+      made({ kind, makes: { begins: 'now' } }, { end: 'length' }),
+      { code: 'booking.invalidCalendar' },
+    );
+  }
+});
+
 const START = [
   type('Make'),
   type('Lamp'),

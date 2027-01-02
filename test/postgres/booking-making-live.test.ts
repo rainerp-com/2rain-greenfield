@@ -151,6 +151,32 @@ test(
             ] as const) {
               await w.publish(choose('watch', { length })(design));
               const d = await desk(w.world, 'watch');
+              // An actual caller cannot name the engine's internal markers.
+              // The valid kind-now and chosen length object are distinct.
+              for (const interval of [
+                { kind: 'time', start: 'now' },
+                { start: 'now' },
+                { kind: 'time', start: 'now', startOffsetSeconds: -18_000 },
+                { kind: 'bogus', start: 'now' },
+                { kind: 'date', start: 'now' },
+              ]) {
+                const refused = await d.press(false, {
+                  resourceId: lamp,
+                  interval,
+                });
+                assert.equal(refused.code, 'booking.oneStartHere');
+                assert.deepEqual(await bookedOf(w.pool, d.recordId), []);
+              }
+              const handTypedLength = await d.press(false, {
+                resourceId: lamp,
+                interval: {
+                  kind: 'time',
+                  start: at('10:00', '2031-03-07'),
+                  end: 'length',
+                },
+              });
+              assert.equal(handTypedLength.code, 'booking.notAskedHere');
+              assert.deepEqual(await bookedOf(w.pool, d.recordId), []);
               if (length.unit === 'hours') {
                 // A fixed hourly length starts at one instant. Refuse an
                 // ambiguous start at the actual gateway, without holding goods.
