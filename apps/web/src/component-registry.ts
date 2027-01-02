@@ -1807,7 +1807,7 @@ function renderListTitle(context: SurfaceComponentContext): string {
 
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${create && !create.stands ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${context.data?.status === 'READY' && context.data.readyToBill ? `<a class="secondary-action" href="${escapeHtml(context.data.readyToBill)}">Ready to bill</a>` : ''}${create && !create.stands ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context) +
       (context.data && 'keptFiles' in context.data
         ? (context.data.keptFiles?.made ?? '')
@@ -8735,13 +8735,29 @@ function renderSharedListSurface(
   const lastVisible =
     view.listCoverage.pageOffset + view.listCoverage.returnedCount;
   const coverage = `${firstVisible}–${lastVisible} of ${view.listCoverage.totalCount}`;
-  const columns =
+  const declared =
     view.columns.length > 0
       ? view.columns
       : surface.fieldIds.map((columnId) => ({
           columnId,
           kind: 'field' as const,
         }));
+  // APP-QUALITY-1: nobody chose the columns of such a list, so it shows what
+  // its rows hold: no column that is empty here or repeats the name, and as
+  // many as fit beside the name and the status.
+  const columns = declared
+    .filter(({ columnId }) =>
+      view.rows.some(({ cells }) => !isBlankValue(cells[columnId])),
+    )
+    .filter(
+      ({ columnId }) =>
+        !view.rows.every(
+          (row) =>
+            row.cells[columnId] ===
+            listRecordTitle(surface, row.record, linkContext),
+        ),
+    )
+    .slice(0, COLUMNS_AT_FIRST - 2);
   const coverageRole =
     view.listCoverage.hasMore || view.listCoverage.truncatedByMaximum
       ? 'attention'
@@ -8759,7 +8775,7 @@ function renderSharedListSurface(
   const body =
     view.rows.length === 0
       ? `<div class="data-empty" data-data-state="empty" data-list-zero-input="true">${view.listCoverage.totalCount > 0 ? `<h3>No records on this page.</h3><a href="${escapeHtml(allRows)}">Show all records</a>` : view.listCoverage.search ? narrowedListBody(allRows) : emptyListBody(create)}</div>`
-      : `<div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${columns.map((column) => `<th scope="col">${escapeHtml(fieldLabel(column.columnId, sourceEntityId, surface))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${view.rows
+      : `<div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${columns.map((column) => `<th scope="col">${escapeHtml(fieldLabel(column.columnId, sourceEntityId, surface))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${view.rows
           .map((row) => {
             const title = listRecordTitle(surface, row.record, linkContext);
             return `<tr data-compact-card="true" data-record-id="${escapeHtml(row.record.recordId)}">${selectable ? selectionCell(formId, row.record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0" data-cell-role="title">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, row.record.recordId, row.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${columns.map((column, index) => `<td data-column-label="${escapeHtml(fieldLabel(column.columnId, sourceEntityId, surface))}" data-column-priority="${String(index + 1)}"${cardFact(column)} ${column.kind === 'relation' ? 'data-relation-id' : 'data-field-id'}="${escapeHtml(column.columnId)}">${renderValue(row.cells[column.columnId])}</td>`).join('')}<td data-column-label="Status" data-cell-role="status" data-column-priority="${String(columns.length + 1)}"><span class="status-pill" data-status-role="${row.archived ? 'attention' : 'success'}">${row.archived ? 'Archived' : 'Active'}</span></td></tr>`;

@@ -456,6 +456,8 @@ export interface CompiledSurfaceDefinition {
   readonly form?: SurfaceForm;
   /** PRICE-FORMS-2: its fields that hold a price rule's stored proposal. */
   readonly priceProposalFieldIds?: readonly string[];
+  /** APP-QUALITY-1: what one record of a company's own type is called. */
+  readonly oneLabel?: string;
   /** COST-HIDDEN-1: its fields left out because the person may not see them. */
   readonly withheldFieldIds?: readonly string[];
   /** ROLE-SHARED-2: pressed by a tick of the person's role alone. */

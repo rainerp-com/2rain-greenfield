@@ -2654,7 +2654,9 @@ function readsBadly<T>(
   { definition }: DraftingOptions<T>,
 ): readonly string[] {
   if (outcome.status !== 'parsed' || outcome.guided || !definition) return [];
-  return appQualityOfChange(definition, outcome.patch).map(({ says }) => says);
+  return appQualityOfChange(definition, outcome.patch).map(
+    ({ says, cure }) => `${says} ${cure}`,
+  );
 }
 
 // ---------------------------------------------------------------- tool input

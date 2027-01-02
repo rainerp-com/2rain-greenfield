@@ -7,6 +7,7 @@
  *   page draws, each with how many stand there. The views a company saves
  *   stand first, and one that keeps a stage takes that stage's place.
  * - Its columns stand in the order a person reads them.
+ * - A record page says what one of them is called.
  * - The day of a paper of ours that is posted starts as today.
  */
 import { issuedItem } from '../../../packages/canonical-model/src/issued-paper.js';
@@ -17,6 +18,8 @@ import type { CompiledSurfaceDefinition } from './surface-contract.js';
 
 /** More chips than this no longer stand on one line. */
 const MOST_CHIPS = 8;
+/** A record type that a company made, or that a setup made for it. */
+const OWN_TYPE = /:entity\.custom_/u;
 
 interface Stage {
   readonly field: string;
@@ -133,12 +136,76 @@ export function withPageDefaults(
     if (entity && stages.length > 1 && !stagesOf.has(entity))
       stagesOf.set(entity, stages);
   }
+  // The form that makes one is named after one.
+  const oneOf = new Map(
+    surfaces
+      .filter(
+        ({ lifecycle, surfaceRole }) =>
+          surfaceRole === 'form' && lifecycle !== 'retired',
+      )
+      .map(({ dataSourceQueryId, label }) => [
+        entityOf(dataSourceQueryId),
+        label.replace(/ form$/iu, ''),
+      ]),
+  );
+  // “Hold one Fleet units for this Rental orders” was put together from the
+  // names of the types; where a type has a word for one, it is said.
+  const ones = surfaces
+    .filter(
+      ({ dataSourceQueryId, list, surfaceRole }) =>
+        surfaceRole === 'list' &&
+        list &&
+        OWN_TYPE.test(entityOf(dataSourceQueryId)),
+    )
+    .flatMap(({ dataSourceQueryId, label }) => {
+      const one = oneOf.get(entityOf(dataSourceQueryId));
+      return one && one !== label ? [[label, one] as const] : [];
+    });
+  const sayOne = (words: string) =>
+    ones.reduce(
+      (said, [many, one]) =>
+        ['one', 'this', 'This', 'the', 'The', 'a', 'Which', 'which'].reduce(
+          (text, before) =>
+            text.replaceAll(`${before} ${many}`, `${before} ${one}`),
+          said,
+        ),
+      words,
+    );
   return surfaces.map((drawn) => {
+    if (drawn.surfaceRole === 'record') {
+      const entity = entityOf(drawn.dataSourceQueryId);
+      const oneLabel = OWN_TYPE.test(entity) ? oneOf.get(entity) : undefined;
+      if (!oneLabel) return drawn;
+      const { composition } = drawn;
+      return Object.freeze({
+        ...drawn,
+        oneLabel,
+        ...(composition && {
+          composition: Object.freeze({
+            ...composition,
+            actions: Object.freeze(
+              composition.actions.map((action) =>
+                Object.freeze({
+                  ...action,
+                  label: sayOne(action.label),
+                  description: sayOne(action.description),
+                  inputs: Object.freeze(
+                    action.inputs.map((input) =>
+                      Object.freeze({ ...input, label: sayOne(input.label) }),
+                    ),
+                  ),
+                }),
+              ),
+            ),
+          }) as unknown as typeof composition,
+        }),
+      });
+    }
     const own =
       drawn.surfaceRole === 'list' &&
       drawn.list &&
       !drawn.list.source &&
-      /:entity\.custom_/u.test(entityOf(drawn.dataSourceQueryId));
+      OWN_TYPE.test(entityOf(drawn.dataSourceQueryId));
     const surface = own
       ? Object.freeze({
           ...drawn,

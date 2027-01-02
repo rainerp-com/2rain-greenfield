@@ -15848,9 +15848,6 @@ function renderSelectedSurface(
     (data.status === 'READY' && selected.surfaceRole === 'list'
       ? renderKindShort({ view, data, legalEntitySelection })
       : '') +
-    (data.status === 'READY' && data.readyToBill
-      ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToBill)}">Ready to bill</a></p>`
-      : '') +
     (data.status === 'READY' && data.books
       ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>${data.books.map((one) => (one.note ? `<p role="note">${escapeHtml(one.note)}</p>` : '')).join('')}`
       : '') +

@@ -3291,7 +3291,7 @@ export function renderCompositionHeader(
   // The facts stay in the header's markup and are laid out after the
   // stepper (the header is `display:contents`; see ledger-styles.ts).
   // The eyebrow names the record's type: "Purchase order", not its page.
-  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${data.lineOf?.line ? h(data.lineOf.line) : cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><p class="composition-subtitle">${subtitleCells(surface, data).map(h).join(' · ')}</p></div>${renderCompositionFacts(surface, data)}</header>`;
+  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.oneLabel ?? surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${data.lineOf?.line ? h(data.lineOf.line) : cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><p class="composition-subtitle">${subtitleCells(surface, data).map(h).join(' · ')}</p></div>${renderCompositionFacts(surface, data)}</header>`;
 }
 
 /**
@@ -3556,7 +3556,21 @@ export function compositionNextStep(
     return undefined;
   const entries = progression.next.length
     ? progression.next
-    : fallbackOperations.map((targetId) => ({ operation: { targetId } }));
+    : [
+        ...fallbackOperations.map((targetId) => ({ operation: { targetId } })),
+        // APP-QUALITY-1: what a record books goes on step by step, and each
+        // step waits for the one before it. Undoing one is never the next.
+        ...surface
+          .composition!.actions.filter(
+            ({ conditions }) =>
+              conditions.length > 0 &&
+              conditions.every(
+                ({ operator, value }) =>
+                  operator === 'equals' && value.source === 'booking',
+              ),
+          )
+          .map(({ actionId }) => ({ action: actionId })),
+      ];
   for (const entry of entries) {
     if ('action' in entry) {
       const action = surface.composition!.actions.find(
@@ -3644,7 +3658,7 @@ export function renderCompositionProgression(
     currentIndex >= 0
       ? `Step ${String(currentIndex + 1)} of ${String(states.length)} · ${progression.steps[currentIndex]!.label}`
       : null;
-  return `<section class="panel composition-progression" aria-labelledby="composition-progression-heading" data-composition-progression><header class="composition-progression-heading"><p class="eyebrow">Record progression</p><h2 id="composition-progression-heading">${h(progression.title)}</h2></header><ol class="composition-progression-steps">${steps}</ol>${stepLine ? `<p class="composition-progression-phone" aria-hidden="true">${h(stepLine)}</p>` : ''}${next}</section>`;
+  return `<section class="panel composition-progression" aria-labelledby="composition-progression-heading" data-composition-progression><header class="composition-progression-heading"><p class="eyebrow">Stages</p><h2 id="composition-progression-heading">${h(progression.title)}</h2></header><ol class="composition-progression-steps">${steps}</ol>${stepLine ? `<p class="composition-progression-phone" aria-hidden="true">${h(stepLine)}</p>` : ''}${next}</section>`;
 }
 
 /**
@@ -4537,7 +4551,10 @@ export function renderCompositionFields(
         // Customize marks every field it adds `showWhenEmpty` (a stored,
         // replayed fact), so only a declared header's always-show is honoured:
         // an owner-built record type, which has none, folds its empty fields.
-        const quiet = !(header && column.showWhenEmpty) && isQuietFigure(value);
+        // A header that names no facts of its own is one Customize wrote too.
+        const quiet =
+          !(header?.facts.length && column.showWhenEmpty) &&
+          isQuietFigure(value);
         const text = totalLink(
           data.fields.opens?.[column.columnId],
           quietDate(h(value)),

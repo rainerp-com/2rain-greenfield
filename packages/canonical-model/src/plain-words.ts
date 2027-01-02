@@ -38,19 +38,19 @@ const COMPUTER_WORDS = new Map<string, string>([
   ['varchar', 'text'],
 ]);
 
-/** Why these words are not plain, and what to say instead; null: they are. */
+/** What to say instead where these words are not plain; null: they are. */
 export function plainWordProblem(words: string): string | null {
   const said = words.trim();
-  if (/\b[A-Za-z]+_[A-Za-z0-9_]+\b/u.test(said))
-    return 'it is written with an underscore; write it with spaces';
-  if (/\b[a-z]+[A-Z][a-z]/u.test(said))
-    return 'it is words run together; write them apart';
+  if (/\b[A-Za-z]+_[A-Za-z0-9_]+\b/u.test(said)) return 'Write it with spaces';
+  if (/\b[a-z]+[A-Z][a-z]/u.test(said)) return 'Write its words apart';
   if (/\b(?:ID|Id)s?\b/u.test(said))
-    return 'a person knows a number or a name, not an ID; say which';
+    return 'A person knows a number or a name, not an ID: say which';
   for (const word of said.toLowerCase().match(/[a-z]+/gu) ?? []) {
     const instead = COMPUTER_WORDS.get(word);
     if (instead)
-      return `“${word}” is a computer word; ${instead.startsWith('leave') || instead.startsWith('say') ? instead : `say ${instead}`}`;
+      return instead.startsWith('leave') || instead.startsWith('say')
+        ? `For “${word}”, ${instead}`
+        : `Say “${instead}” for “${word}”`;
   }
   return null;
 }

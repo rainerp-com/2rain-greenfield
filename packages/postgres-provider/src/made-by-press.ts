@@ -32,7 +32,16 @@ const named = (
 export const madeByPressRead =
   (pool: Pool): MadeByPressGateway =>
   async (view, operationId, requestKey, result) => {
-    const { documentGenerations = [] } = view.projections.surface.payload as {
+    const { billingPlans = [], documentGenerations = [] } = view.projections
+      .surface.payload as {
+      readonly billingPlans?: readonly {
+        readonly bindings?: {
+          readonly drafts?: {
+            readonly generateOperationId: string;
+            readonly documentEntityId: string;
+          };
+        };
+      }[];
       readonly documentGenerations?: readonly Pick<
         DocumentGenerationDeclaration,
         'operationId' | 'target'
@@ -41,12 +50,18 @@ export const madeByPressRead =
     const target = documentGenerations.find(
       (one) => one.operationId === operationId,
     )?.target;
-    const entityId = target ? madeTypeOf(target) : null;
-    if (!target || !entityId) return [];
+    // The charges of a period go onto one draft, which its receipt names.
+    const charges = billingPlans.find(
+      ({ bindings }) => bindings?.drafts?.generateOperationId === operationId,
+    )?.bindings?.drafts;
+    const entityId = target
+      ? madeTypeOf(target)
+      : (charges?.documentEntityId ?? null);
+    if (!entityId) return [];
     const ids = named(result);
     if (ids) return ids.map((recordId) => ({ entityId, recordId }));
     // One press of it may make several, and here it did not say how many.
-    if (target.kind === 'credit') return [];
+    if (target?.kind === 'credit') return [];
     return withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -64,7 +79,7 @@ export const madeByPressRead =
             view.environmentId,
             view.principalId,
             requestKey,
-            target.kind === 'create',
+            target?.kind === 'create',
             // The button itself, or the ordinary create that it goes through.
             [
               operationId,

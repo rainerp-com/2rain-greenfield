@@ -99,6 +99,7 @@ async function act(
   page: Page,
   label: string,
   fields: Readonly<Record<string, string>> = {},
+  opens = false,
 ) {
   await o.press(label);
   for (const [name, value] of Object.entries(fields)) await o.fill(name, value);
@@ -107,7 +108,10 @@ async function act(
   const confirm = /^Confirm /u.test(label) ? label : 'Confirm ' + label;
   if (!(await o.offers(confirm))) await o.press('Review ' + label);
   await o.press(confirm);
-  await o.press('Back');
+  // What the press made is one press away; else back to the record.
+  const made = page.locator('[data-task-made]:visible');
+  if (opens && (await made.count()) > 0) await o.press(await made.innerText());
+  else await o.press('Back');
 }
 
 /** A person leaves alone what a box already holds. */
@@ -115,6 +119,13 @@ async function need(o: OwnerClicks, page: Page, name: string, value: string) {
   const box = page.getByLabel(name, { exact: true }).first();
   if ((await box.count()) > 0 && (await box.inputValue()) === value) return;
   await o.fill(name, value);
+}
+
+/** The bill a press made, where the press did not open it. */
+async function openDraft(o: OwnerClicks) {
+  if (await o.offers('Issue')) return;
+  await ownList(o, 'Customer invoices');
+  await o.openRow('Customer A', 'Draft');
 }
 
 /** A quote for these days; the number it is called by from then on. */
@@ -214,20 +225,24 @@ export async function dayInTheShop(
       rental = await newRental(o, page, [wall(-1), until]);
       await o.press('Agree');
       await o.press('Confirm Agree');
-      // The booking starts with the days of the quote.
-      await act(o, page, 'Hold Fleet unit', { 'Which Fleet units': TRAILER });
+      const opens = wall(new Date().getSeconds() > 45 ? 2 : 1);
+      // The booking has the end of the quote; its start is now.
+      await act(o, page, 'Hold Fleet unit', {
+        Start: opens,
+        'Which Fleet unit': TRAILER,
+      });
       await act(o, page, 'Confirm Fleet unit');
+      while (wall(0) < opens) await page.waitForTimeout(500);
       await act(o, page, 'Hand over Fleet unit');
     });
     await job('4 take it back and bill it', async () => {
       await o.sidebar('Rental orders');
       await o.open(rental);
       await act(o, page, 'Return Fleet unit');
-      await act(o, page, 'Generate charges');
-      await ownList(o, 'Customer invoices');
-      await o.openRow('Customer A', 'Draft');
+      await act(o, page, 'Generate charges', {}, true);
+      await openDraft(o);
       await o.press('Edit');
-      await o.fill('Document date', companyToday());
+      await need(o, page, 'Document date', companyToday());
       await o.press('Save draft');
       called = await o.heading();
       await o.press('Issue');
@@ -240,7 +255,7 @@ export async function dayInTheShop(
       await o.fill('Customer', 'Customer A');
       await o.fill('Name', 'Card payment 1');
       await need(o, page, 'Currency', 'CAD');
-      await o.fill('Document date', companyToday());
+      await need(o, page, 'Document date', companyToday());
       await o.fill('Amount', '50');
       await o.press('Save');
       await o.press('Issue');
@@ -274,11 +289,10 @@ export async function dayInTheShop(
       await o.press('Take from stock');
       await o.press('Confirm Take from stock');
       await o.visit(repair);
-      await act(o, page, 'Bill lines');
-      await ownList(o, 'Customer invoices');
-      await o.openRow('Customer A', 'Draft');
+      await act(o, page, 'Bill lines', {}, true);
+      await openDraft(o);
       await o.press('Edit');
-      await o.fill('Document date', companyToday());
+      await need(o, page, 'Document date', companyToday());
       await o.press('Save draft');
       await o.press('Issue');
       await o.press('Confirm Issue');

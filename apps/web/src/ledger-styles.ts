@@ -1710,6 +1710,43 @@ ${BESIDE} :is(.composition-header-facts,.record-fields:not(.composition-task-con
 }
 /* SCREENS-JOIN-1: what is small beside a mouse is finger-sized on a touch screen. */
 @media(pointer:coarse),(max-width:900px){.theme-choice button,.list-display fieldset label,.list-display__group select,td[data-cell-typing] :is(input,select),.row-typing :is(button,a),.field-opens :is(button,a),.show-all-fields>summary{height:auto;min-height:44px}}
+/* ---------- APP-QUALITY-1: the look the owner chose on 2 January 2027 ----------
+   A calm menu of words, views as chips, roomy rows of one line, the stage of a
+   record as a bar and what it is linked to beside it. By role and kind only. */
+.sidebar :is(.navigation-tree,.work-queues) .nav-icon{display:none}
+.sidebar a[aria-current=page]{border-color:transparent;background:var(--hover);font-weight:600}
+.work-queues .queue-count,.navigation-tree .queue-count{min-width:0;height:auto;padding:0;border:0;background:transparent;color:var(--muted-on-tint);font-weight:400}
+.work-queues .queue-count[data-zero]{display:none}
+.view-tabs ul{gap:0;border:0;border-radius:0;background:transparent}
+.view-tabs li>a.list-view{padding:0 12px;border-radius:calc(var(--r-sm) + 4px);background-color:var(--sheet);box-shadow:inset 0 0 0 1px var(--rule);font-size:var(--t-small)}
+.view-tabs li>a.list-view:is([aria-current=page],[aria-current=true]){background-color:var(--sunk);box-shadow:inset 0 0 0 1px var(--rule-2)}
+.view-tabs li:first-child>a.list-view{margin-inline-start:-4px}
+.list-view__count{font-size:var(--t-small)}
+/* A word on its ground with one dot; the word says it, never the colour. */
+:is(.surface-status span,.status-pill,.composition-business-status)::before,:is(.surface-status span,.status-pill,.composition-business-status)[data-status-role]::before{content:"";flex:none;width:7px;height:7px;margin:0;border:0;border-radius:50%;background:currentColor;transform:none}
+.composition-business-status{height:22px;padding:0 9px 0 8px;background:var(--status-neutral-ground)}
+.data-table-wrap td .status-pill[data-status-role=success]{height:22px;padding:0 9px 0 8px;background:var(--status-success-ground);color:var(--status-success-ink);font-weight:500}
+.data-table-wrap td .status-pill[data-status-role=success]::before{content:""}
+/* The stage of a record: done is dark, now is the accent, the rest waits. */
+.composition-progression-steps>li{grid-template-columns:1fr;border-top-width:3px}
+.composition-progression-steps>li:is([data-step-state=complete],[data-step-state=current],[data-step-state=upcoming]) .composition-progression-marker{display:none}
+.composition-progression-steps>li:is([data-step-state=attention],[data-step-state=stopped]){grid-template-columns:auto 1fr}
+.composition-progression-steps strong{font-size:var(--t-small);font-weight:500}
+.composition-progression-steps>li[data-step-state=current] strong{font-weight:600}
+@container ledger (min-width:901px){
+.data-panel[data-declared-list]>.data-table-wrap td{padding-block:calc(var(--row-y) + 2px)}
+.data-panel[data-declared-list]>.data-table-wrap[data-density=compact] td{padding-block:var(--row-y)}
+/* The headings of the table sort it; the boxes that do so are a phone's. */
+.list-controls .list-controls__sort{display:none}
+.list-controls[data-only-search] .list-controls__actions>button{display:none}
+/* How many there are is said under the rows; the views above say it too. */
+.data-panel[data-declared-list]{display:flex;flex-direction:column}
+.data-panel[data-declared-list]>*{min-width:0}
+.data-panel[data-declared-list]>.panel__heading{order:1;padding-top:calc(var(--row-y) + 8px);margin-top:calc(var(--row-y) + 8px);margin-inline:calc(-1 * var(--pad-x));padding-inline:var(--pad-x);border-top:1px solid var(--rule)}
+.data-panel[data-declared-list]>.list-pagination{order:2}
+.surface-heading__actions>[data-archive-view=hidden]{border-color:transparent;background:transparent;color:var(--muted-on-tint);font-weight:400}
+.surface-grid:has(.composition-rail) .record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 `;
 
 /** Additional styles for resource-grouped Calendar entries. */
@@ -1748,43 +1785,6 @@ export const RESOURCE_TIMELINE_STYLES = `
 @media(max-width:640px){.timeline-row{grid-template-columns:1fr}.timeline-row h3{border:0}.timeline-axis,.gantt-links,.gantt-grid,.timeline-track,.gantt-track,.gantt-warning>svg{display:none}
 .gantt-warning>span{padding-inline:.75rem}.timeline-row li{padding:.4rem 0}.timeline-row li[data-kind=interval] a.timeline-assignment{padding-inline:.75rem;min-height:44px}}
 @media(forced-colors:active){.gantt-fill{fill:Canvas;stroke:CanvasText}.gantt-track text{fill:CanvasText}}
-/* ---------- APP-QUALITY-1: the look the owner chose on 2 January 2027 ----------
-   A calm menu of words, views as chips, roomy rows of one line, the stage of a
-   record as a bar and what it is linked to beside it. By role and kind only. */
-.sidebar :is(.navigation-tree,.work-queues) .nav-icon{display:none}
-.sidebar a[aria-current=page]{border-color:transparent;background:var(--hover);font-weight:600}
-.work-queues .queue-count,.navigation-tree .queue-count{min-width:0;height:auto;padding:0;border:0;background:transparent;color:var(--muted-on-tint);font-weight:400}
-.work-queues .queue-count[data-zero]{display:none}
-.view-tabs ul{gap:0;border:0;border-radius:0;background:transparent}
-.view-tabs li>a.list-view{padding:0 12px;border-radius:calc(var(--r-sm) + 4px);background-color:var(--sheet);box-shadow:inset 0 0 0 1px var(--rule);font-size:var(--t-small)}
-.view-tabs li>a.list-view:is([aria-current=page],[aria-current=true]){background-color:var(--sunk);box-shadow:inset 0 0 0 1px var(--rule-2)}
-.view-tabs li:first-child>a.list-view{margin-inline-start:-4px}
-.list-view__count{font-size:var(--t-small)}
-/* A word on its ground with one dot; the word says it, never the colour. */
-:is(.surface-status span,.status-pill,.composition-business-status)::before,:is(.surface-status span,.status-pill,.composition-business-status)[data-status-role]::before{content:"";flex:none;width:7px;height:7px;margin:0;border:0;border-radius:50%;background:currentColor;transform:none}
-.composition-business-status{height:22px;padding:0 9px 0 8px;background:var(--status-neutral-ground)}
-.data-table-wrap td .status-pill[data-status-role=success]{height:22px;padding:0 9px 0 8px;background:var(--status-success-ground);color:var(--status-success-ink);font-weight:500}
-.data-table-wrap td .status-pill[data-status-role=success]::before{content:""}
-/* The stage of a record: done is dark, now is the accent, the rest waits. */
-.composition-progression-steps>li{grid-template-columns:1fr;border-top-width:3px}
-.composition-progression-steps>li:is([data-step-state=complete],[data-step-state=current],[data-step-state=upcoming]) .composition-progression-marker{display:none}
-.composition-progression-steps>li:is([data-step-state=attention],[data-step-state=stopped]){grid-template-columns:auto 1fr}
-.composition-progression-steps strong{font-size:var(--t-small);font-weight:500}
-.composition-progression-steps>li[data-step-state=current] strong{font-weight:600}
-@container ledger (min-width:901px){
-.data-panel[data-declared-list]>.data-table-wrap td{padding-block:calc(var(--row-y) + 2px)}
-.data-panel[data-declared-list]>.data-table-wrap[data-density=compact] td{padding-block:var(--row-y)}
-/* The headings of the table sort it; the boxes that do so are a phone's. */
-.list-controls .list-controls__sort{display:none}
-.list-controls[data-only-search] .list-controls__actions>button{display:none}
-/* How many there are is said under the rows; the views above say it too. */
-.data-panel[data-declared-list]{display:flex;flex-direction:column}
-.data-panel[data-declared-list]>*{min-width:0}
-.data-panel[data-declared-list]>.panel__heading{order:1;padding-top:calc(var(--row-y) + 8px);margin-top:calc(var(--row-y) + 8px);margin-inline:calc(-1 * var(--pad-x));padding-inline:var(--pad-x);border-top:1px solid var(--rule)}
-.data-panel[data-declared-list]>.list-pagination{order:2}
-.surface-heading__actions>[data-archive-view=hidden]{border-color:transparent;background:transparent;color:var(--muted-on-tint);font-weight:400}
-.surface-grid:has(.composition-rail) .record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields){grid-template-columns:repeat(3,minmax(0,1fr))}
-}
 `;
 
 /** SHOP-PLAN-1: only a work plan's page loads these. */
