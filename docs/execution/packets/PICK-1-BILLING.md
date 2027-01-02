@@ -1,6 +1,6 @@
 # PICK-1-BILLING — The day a button drafts its bill
 
-Status: work in progress; calendar-boundary source correction awaits independent review and database proof.
+Status: work in progress; independent source ACCEPT, runtime proof and joined CI owed.
 CI tier: pull request
 Critical: money, calendar, company separation, permission, migration 0564.
 
@@ -62,9 +62,13 @@ endpoint for its press-day claims. A new injected-clock PostgreSQL test at a
 draft. Two new controls target the day sample and earned basis; the unchosen
 control now targets a single real assertion, and two other controls account for
 the additional test. Newly focused clock unit passed (1/1; pinned Node);
-the PostgreSQL test and new/updated controls are not yet run. Re-measure the
-longer billing suite rather than guess its added time. A fresh independent
-ACCEPT and green required CI are owed before integration.
+the PostgreSQL test and new/updated controls are not yet run. Fresh independent
+source ACCEPT on `394aa7e8a5` (no runtime acceptance). Frozen exact-code hosted
+run 53266555893 is queued for billing/closed-parts/unit/build/typechecks; the
+duplicate local fixture was canceled before starting. Re-measure the longer
+billing suite from actual execution rather than guess its added time. Join the
+corrected Landing 3, regenerate 0564's schema snapshot and require exact green
+CI and review of any executable changes before integration.
 
 ## Test it yourself
 
