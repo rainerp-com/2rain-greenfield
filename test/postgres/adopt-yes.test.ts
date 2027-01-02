@@ -252,7 +252,7 @@ test(
           const one = await invoice(at);
           await w.begin(at);
           /** The kept yes as it would be read later, which nobody may write. */
-          const later = async (yes: string, change: string) => {
+          const later = async (yes: string, change: string, also?: string) => {
             const client = await w.pool.connect();
             try {
               await client.query('BEGIN');
@@ -263,6 +263,7 @@ test(
                 `UPDATE platform.open_item_adopt_yeses SET ${change} WHERE yes_id=$1`,
                 [yes],
               );
+              if (also) await client.query(also, [yes]);
               await client.query('COMMIT');
             } finally {
               client.release();
@@ -284,7 +285,13 @@ test(
             'a yes of yesterday still let papers in',
           );
           const redesigned = await w.agree(at, [[one]]);
-          await later(redesigned, 'release_id=gen_random_uuid()');
+          // The yes and its approval name the same older design (0538 holds them together).
+          await later(
+            redesigned,
+            'release_id=gen_random_uuid()',
+            `UPDATE platform.ledger_approval_grants g SET release_id=y.release_id
+               FROM platform.open_item_adopt_yeses y WHERE y.yes_id=$1 AND g.grant_id=y.grant_id`,
+          );
           assert.match(
             await saidBy(w.enter(at, redesigned)),
             /openItemAdopt\.yesEnded: design/u,

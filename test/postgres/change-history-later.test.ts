@@ -542,14 +542,19 @@ test('changes told later, of many lines, and across companies', async (t) => {
           /(?<![\d-])(?:64|72)(?:\.0+)?(?![\d-])/u,
         );
         assert.ok(!cells.some(([, what]) => what === 'Selling price'));
-        assert.ok(
-          notes.includes(
-            'Values worked out from others changed with them and are not listed.',
-          ),
-          JSON.stringify(notes),
-        );
+        // CHANGE-VALUES-1: what the rule left behind is still held by the cost it
+        // came from, so without that right not even that it was worked out.
+        const WORKED_OUT =
+          'Values worked out from others changed with them and are not listed.';
+        assert.ok(!notes.includes(WORKED_OUT), JSON.stringify(notes));
         assert.ok(notes.some((note) => /left out/u.test(note)));
         await give({ company: null });
+        const whole = await w.rows(ITEM_TYPE, item, 'manager');
+        assert.ok(
+          whole.notes.includes(WORKED_OUT),
+          JSON.stringify(whole.notes),
+        );
+        assert.ok(!whole.cells.some(([, what]) => what === 'Selling price'));
       },
     );
   }, release);
