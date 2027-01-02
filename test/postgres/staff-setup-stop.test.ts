@@ -100,6 +100,15 @@ test(
           review.drafting.requestStaffReview(patchId, owner, await base());
         const said = (patchId: string) =>
           review.drafting.staffReviewRequestStatus(patchId, owner);
+        const savedReview = (patchId: string) =>
+          visit(
+            '/?customize',
+            new URLSearchParams({
+              _csrf: csrf(handle),
+              action: 'reviewChange',
+              patchId,
+            }),
+          );
         // GATE-1 may finish the check after this review page's three-second
         // budget. Reopen exactly this saved review only while it reports that
         // documented pending state. The policy and visibility assertions below
@@ -107,14 +116,7 @@ test(
         const open = async (patchId: string) => {
           const until = performance.now() + 35_000;
           for (;;) {
-            const { status, html } = await visit(
-              '/?customize',
-              new URLSearchParams({
-                _csrf: csrf(handle),
-                action: 'reviewChange',
-                patchId,
-              }),
-            );
+            const { status, html } = await savedReview(patchId);
             assert.equal(status, 200, 'the review page is unavailable');
             assert.ok(performance.now() < until, 'the check takes too long');
             const state = /<section[^>]*data-setup-findings="([^"]+)"/u.exec(
@@ -218,32 +220,76 @@ test(
         assert.match(stopped.reason, /Open it in Customize/u);
         assert.doesNotMatch(stopped.reason, /“(?:Leave|Cast off|Boat)”/u);
         assert.deepEqual(await base(), before);
-        // Who may not read boats learns that something is in the way, and no name.
-        const hidden = await f.pool.query(
-          `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
-            WHERE tenant_id = $1 AND environment_id = $2 AND revoked_at IS NULL
-              AND permission_id ~ ':permission\\.custom_boat_read'`,
-          [tenantId, environmentId],
-        );
-        assert.ok(hidden.rowCount);
-        const lines = JSON.stringify(
-          await review.drafting.staffReviewRequestLines(owner),
-        );
-        assert.doesNotMatch(lines, /“(?:Leave|Cast off)”/u);
-        const panel =
-          /<section[^>]*data-setup-findings="checked".*?<\/section>/su.exec(
-            await open(first),
-          )?.[0];
-        assert.ok(panel, 'the page says nothing of it');
-        assert.match(panel, /data-setup-stops="1"/u);
-        assert.match(panel, /One of the things in the way is about something/u);
-        assert.doesNotMatch(panel, /“(?:Leave|Cast off|Boat)”|custom_boat/u);
-        await f.pool.query(
-          `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
-            WHERE tenant_id = $1 AND environment_id = $2
-              AND permission_id ~ ':permission\\.custom_boat_read'`,
-          [tenantId, environmentId],
-        );
+        // Separate losing the right to the draft itself from losing the right
+        // to a record its findings concern. The latter must still show a fault
+        // count without names; the former must keep the existing refusal.
+        const withReadHidden = async (
+          type: 'boat' | 'trip',
+          check: () => Promise<void>,
+        ) => {
+          const hidden = await f.pool.query<{
+            role_id: string;
+            permission_id: string;
+          }>(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+              WHERE tenant_id = $1 AND environment_id = $2 AND revoked_at IS NULL
+                AND split_part(permission_id, ':', 2) = $3
+              RETURNING role_id, permission_id`,
+            [tenantId, environmentId, `permission.custom_${type}_read`],
+          );
+          assert.ok(hidden.rowCount);
+          try {
+            await check();
+          } finally {
+            const restored = await f.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                WHERE tenant_id = $1 AND environment_id = $2
+                  AND (role_id, permission_id) IN (SELECT * FROM unnest($3::uuid[], $4::text[]))`,
+              [
+                tenantId,
+                environmentId,
+                hidden.rows.map(({ role_id }) => role_id),
+                hidden.rows.map(({ permission_id }) => permission_id),
+              ],
+            );
+            assert.equal(restored.rowCount, hidden.rows.length);
+          }
+        };
+        await withReadHidden('boat', async () => {
+          const lines = JSON.stringify(
+            await review.drafting.staffReviewRequestLines(owner),
+          );
+          assert.doesNotMatch(lines, /“(?:Leave|Cast off)”/u);
+          // The change itself names Boat. Its saved review is unavailable now.
+          const unavailable = await savedReview(first);
+          assert.equal(unavailable.status, 422);
+          assert.match(
+            unavailable.html,
+            /data-customize-refusal="CUSTOMIZE_CHANGE_NOT_FOUND"/u,
+          );
+          assert.doesNotMatch(
+            unavailable.html,
+            /data-setup-findings|reviewToken/u,
+          );
+        });
+        await withReadHidden('trip', async () => {
+          // Boat remains readable and the same saved change can open. Its
+          // linked action on Trip is what this person may no longer read.
+          const panel =
+            /<section[^>]*data-setup-findings="checked".*?<\/section>/su.exec(
+              await open(first),
+            )?.[0];
+          assert.ok(panel, 'the page says nothing of it');
+          assert.match(panel, /data-setup-stops="1"/u);
+          assert.match(
+            panel,
+            /One of the things in the way is about something/u,
+          );
+          assert.doesNotMatch(
+            panel,
+            /“(?:Leave|Cast off|Boat|Trip)”|custom_(?:boat|trip)/u,
+          );
+        });
 
         // As it is today, nobody asks, and the same yes goes live.
         const [live] = await review.activations();
