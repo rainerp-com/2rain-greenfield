@@ -70,6 +70,10 @@ test('APP-QUALITY-1: the ordinary booking role figure respects both reads and ac
   ]);
   assert.equal(changed.status, 'applied', JSON.stringify(changed));
   if (changed.status !== 'applied') throw new Error('list not configured');
+  // The surrounding synthetic first-party test fixture follows bookingRuleBase:
+  // install the tested design as fixture data, not as a tenant release.
+  // No production provenance rule or compiler gate is changed.
+  changed.authored.package = authored.package;
   const release = nextPlatformRelease(
     readCompiledRelease('apps/web/release/app.compiled'),
     changed.authored,
@@ -81,7 +85,7 @@ test('APP-QUALITY-1: the ordinary booking role figure respects both reads and ac
   try {
     const equipment = await unit('Actual U-7');
     const visit = await world.create('custom_visit', { name: 'Order B' });
-    const read = async (company = COMPANY, revision?: number) => {
+    const read = async (company: string = COMPANY, revision?: number) => {
       const actual = await world.read('custom_visit', visit.recordId);
       return run(world, async (view) => {
         const rows = await bookingRoleFigureRows(
