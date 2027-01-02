@@ -98,11 +98,16 @@ async function act(
   o: OwnerClicks,
   page: Page,
   label: string,
-  fields: Readonly<Record<string, string>> = {},
+  fields:
+    | Readonly<Record<string, string>>
+    | (() => Readonly<Record<string, string>>) = {},
   opens = false,
 ) {
   await o.press(label);
-  for (const [name, value] of Object.entries(fields)) await o.fill(name, value);
+  for (const [name, value] of Object.entries(
+    typeof fields === 'function' ? fields() : fields,
+  ))
+    await o.fill(name, value);
   // A person reads for a second; by then a page that reviews by itself has.
   await page.waitForTimeout(1500);
   const confirm = /^Confirm /u.test(label) ? label : 'Confirm ' + label;
@@ -222,14 +227,15 @@ export async function dayInTheShop(
     let called = '';
     const until = wall(2 * 24 * 60);
     await job('3 rent a trailer out', async () => {
-      rental = await newRental(o, page, [wall(-1), until]);
+      rental = await newRental(o, page, [wall(1), until]);
       await o.press('Agree');
       await o.press('Confirm Agree');
-      const opens = wall(new Date().getSeconds() > 45 ? 2 : 1);
-      // The booking has the end of the quote; its start is now.
-      await act(o, page, 'Hold Fleet unit', {
-        Start: opens,
-        'Which Fleet unit': TRAILER,
+      let opens = '';
+      // Read the clock after opening the booking task and drawing its page.
+      // Holding a unit is refused if its start has passed before the review.
+      await act(o, page, 'Hold Fleet unit', () => {
+        opens = wall(2);
+        return { Start: opens, End: until, 'Which Fleet unit': TRAILER };
       });
       await act(o, page, 'Confirm Fleet unit');
       while (wall(0) < opens) await page.waitForTimeout(500);

@@ -18024,3 +18024,83 @@ test('the payment form binds only an unconditional application and refuses a res
     assert.deepEqual(executor.calls, []);
   }
 });
+
+test('APP-QUALITY-1: a new paper uses only its selected company business day; an edit keeps what stood', async () => {
+  const { authored, bindings } = openItemAuthored({ posting: true });
+  const compiled = compileOpenItems(authored, bindings);
+  assert.equal(compiled.status, 'compiled');
+  const policy = new RecordingPolicy('ALLOW');
+  const view = await issuedView(
+    runtimeEntry(compiled, policy, {
+      a: identity(tenantA, environmentA, principalA),
+    }),
+    'a',
+  );
+  const surfaceId = 'northstar.app:surface.custom_receipt_form';
+  const surface = readCompiledSurfaceManifest(view).surfaces.find(
+    (s) => s.surfaceId === surfaceId,
+  );
+  assert.ok(surface);
+  const date = 'northstar.app:field.custom_receipt_document_date';
+  assert.equal(
+    surface.fields?.find(({ fieldId }) => fieldId === date)?.startsToday,
+    true,
+  );
+  const binding = readCompiledSurfaceDataBinding(view, surface);
+  const executor = new OrderEntryExecutor();
+  const entry = surface.workspace!.entry!;
+  const company = (name: string) =>
+    executor.seed('legal_entity', {
+      [entry.companyStateFieldId]: entry.activeStateId,
+      [entry.companyNameFieldId]: name,
+    });
+  const first = company('First company');
+  const second = company('Second company');
+  const asks: string[] = [];
+  const calendars = new Map([
+    [first, '2027-01-07'],
+    [second, '2027-01-08'],
+  ]);
+  const gateways = {
+    ...semanticGateways(policy, executor),
+    pressTold: {
+      businessDayOf: async (_view: RequestRuntimeView, id: string) => {
+        asks.push(id);
+        return calendars.get(id) ?? null;
+      },
+      zoneOf: async () => null,
+      changedSince: async () => null,
+      rolesFor: async () => [],
+    },
+  };
+  const url = (id: string, record?: string) =>
+    '/?' +
+    new URLSearchParams({
+      surface: surfaceId,
+      [binding.query.legalEntityScope!.operand.parameterId]: id,
+      ...(record && { record }),
+    });
+  const shown = async (id: string, record?: string) => {
+    const page = await renderSurfaceRuntimeWithData(
+      view,
+      url(id, record),
+      gateways,
+    );
+    assert.equal(page.statusCode, 200);
+    return controlFor(page.html, date);
+  };
+  assert.match(await shown(first), /value="2027-01-07"/u);
+  assert.match(await shown(second), /value="2027-01-08"/u);
+  assert.deepEqual(asks, [first, second]);
+
+  // No calendar available: neither the browser nor the server's UTC clock
+  // invents the accounting date.
+  calendars.delete(first);
+  assert.match(await shown(first), /value=""/u);
+  assert.deepEqual(asks, [first, second, first]);
+
+  // An existing paper without a date must not gain one while it is edited.
+  const record = executor.seed('custom_receipt', {}, second);
+  assert.match(await shown(second, record), /value=""/u);
+  assert.deepEqual(asks, [first, second, first]);
+});

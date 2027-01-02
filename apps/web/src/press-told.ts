@@ -23,6 +23,11 @@ export interface ChangedSince {
   readonly undid?: Pick<ChangedSince, 'action' | 'you' | 'who' | 'at'>;
 }
 export interface PressToldGateway {
+  /** The company's own business day, absent where it cannot be read. */
+  businessDayOf?(
+    view: RequestRuntimeView,
+    company: string,
+  ): Promise<string | null>;
   /** LOST-SAYS-1: the zone of a company's own calendar, null without one. */
   zoneOf(
     view: RequestRuntimeView,

@@ -4615,9 +4615,29 @@ async function renderSurfaceRuntimeWithDataInContext(
         argumentsForSurface(binding, url),
       );
   if (queryArguments === null) {
+    // A new record gets defaults only for the company it is being made in.
+    // The same authorised company calendar used by the books says its day;
+    // no date is guessed if it cannot be read.
+    const newCompany =
+      legalEntitySelection.length === 1
+        ? legalEntitySelection[0]
+        : legalEntitySelection.length === 0
+          ? workspaceContext?.selectedRecordId
+          : undefined;
+    const newDate =
+      selection.selected.surfaceRole === 'form' &&
+      !feedback &&
+      newCompany &&
+      selection.selected.fields?.some((field) => field.startsToday)
+        ? await gateways.pressTold?.businessDayOf?.(view, newCompany)
+        : null;
     const state: SurfaceDataRenderState =
       selection.selected.surfaceRole === 'form'
-        ? { status: 'EMPTY' }
+        ? {
+            status: 'EMPTY',
+            ...(!feedback && newCompany && { newRecordCompany: newCompany }),
+            ...(newDate && { newRecordDate: newDate }),
+          }
         : { code: 'QUERY_NOT_FOUND', status: 'DIAGNOSTIC' };
     return rendered(() =>
       renderSelectedSurface(

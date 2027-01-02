@@ -18,7 +18,6 @@ const COMPUTER_WORDS = new Map<string, string>([
   ['entity', 'the name of what it is'],
   ['enum', 'choice'],
   ['enumeration', 'choice'],
-  ['foreign', 'link'],
   ['idempotency', 'leave it out'],
   ['instance', 'the name of what it is'],
   ['json', 'file'],

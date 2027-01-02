@@ -11,6 +11,14 @@ import {
   linkedEntries,
 } from '../../packages/canonical-model/src/index.js';
 import { suggestedMenu } from '../../packages/customization/src/menu-suggestion.js';
+import { withPageDefaults } from '../../apps/web/src/page-defaults.js';
+import type { CompiledSurfaceDefinition } from '../../apps/web/src/surface-contract.js';
+import { appQualityFindings } from '../../packages/canonical-model/src/app-quality.js';
+import { plainWordProblem } from '../../packages/canonical-model/src/plain-words.js';
+import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
+import { suggestedWorklists } from '../../packages/customization/src/worklists.js';
+import { designOf, entity, type } from '../helpers/config-made-up.js';
+import { openItemAuthored } from '../helpers/open-item-fixture.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { REPAIR_SHOP } from '../helpers/starter-repair-shop.js';
 import { company, takeAll } from '../helpers/starter-rounds.js';
@@ -68,3 +76,77 @@ for (const [trade, starter, expected] of [
       [...now.entries.keys()].sort(),
     );
   });
+
+test('APP-QUALITY-1: the bar finds too many required boxes and computer words on an invented type', () => {
+  const design = designOf([
+    type(
+      'Lanterns',
+      ['Colour', 'Size', 'Shape', 'Glass', 'Wick', 'Metadata'].map((label) => ({
+        label,
+        type: 'text',
+        required: true,
+      })),
+    ),
+  ]);
+  const findings = appQualityFindings(design);
+  assert.ok(
+    findings.some(
+      ({ code, on }) => code === 'asksTooMuch' && on === entity('lanterns'),
+    ),
+  );
+  assert.ok(
+    findings.some(
+      ({ code, says }) => code === 'computerWord' && says.includes('Metadata'),
+    ),
+  );
+  assert.equal(plainWordProblem('Lantern glass'), null);
+  assert.notEqual(plainWordProblem('lamp_id'), null);
+});
+
+test('APP-QUALITY-1: paper worklists are ordinary replayable changes, without duplicate column orders', () => {
+  const { authored } = openItemAuthored({ posting: true });
+  const original = JSON.stringify(authored);
+  const offered = suggestedWorklists(authored);
+  assert.equal(JSON.stringify(authored), original);
+  assert.ok(
+    offered.some(
+      (one) => one.kind === 'saveListView' && one.label === 'Not yet paid',
+    ),
+  );
+  for (const one of offered) {
+    if (one.kind !== 'arrangeLayout' || !one.order) continue;
+    assert.equal(new Set(one.order).size, one.order.length);
+  }
+  const applied = applyCustomizationPatches(authored, offered);
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied).slice(0, 400),
+  );
+  assert.deepEqual(suggestedWorklists(applied.authored), []);
+});
+
+test('APP-QUALITY-1: a company that chose a column order keeps its order in the renderer', () => {
+  const list = {
+    surfaceRole: 'list',
+    dataSourceQueryId: 'lantern_list',
+    list: {
+      columns: [
+        {
+          field: 'lantern_colour',
+          columnId: 'colour',
+          role: 'value',
+          orderKey: 10,
+        },
+        {
+          field: 'lantern_title',
+          columnId: 'title',
+          role: 'title',
+          orderKey: 20,
+        },
+      ],
+      views: [],
+    },
+  } as unknown as CompiledSurfaceDefinition;
+  const after = withPageDefaults([list], () => entity('lanterns'), null)[0]!;
+  assert.deepEqual(after.list?.columns, list.list?.columns);
+});

@@ -865,3 +865,41 @@ test('verification witnesses for a rule on a currency field hold only its declar
       `a witness writes a value the field does not allow: ${JSON.stringify(value)}`,
     );
 });
+
+test('APP-QUALITY-1: only an unset currency in an initial form is offered a company-scoped preference', () => {
+  const field = textField({
+    logicalType: 'currencyCode',
+    currencyCodes: ['CAD', 'USD'],
+  });
+  const input = {
+    fieldId: field.fieldId,
+    kind: 'textFieldType' as const,
+    required: true,
+  };
+  const render = (value: unknown, initial = false) =>
+    renderFormControl(
+      field,
+      input,
+      field.fieldId,
+      0,
+      value,
+      initial ? { startCurrencyForCompany: 'other-company' } : {},
+    );
+  assert.match(
+    render(undefined, true).html,
+    /data-currency-choice="must" data-currency-company="other-company"/u,
+  );
+  for (const value of [undefined, null, '', 'CAD', 'EUR']) {
+    assert.doesNotMatch(render(value).html, /data-currency-choice="must"/u);
+    if (value !== undefined)
+      assert.doesNotMatch(
+        render(value, true).html,
+        /data-currency-choice="must"/u,
+      );
+  }
+  assert.match(
+    render('CAD', true).html,
+    /<option value="CAD" selected>CAD<\/option>/u,
+  );
+  assert.equal(render('EUR', true).storedValueUnavailable, true);
+});

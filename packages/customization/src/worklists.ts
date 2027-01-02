@@ -51,7 +51,7 @@ interface Worklist {
 
 /** The start and end a booking takes from its record. */
 function periodOf(def: unknown, holds: string): Row | undefined {
-  for (const surface of rows(def, 'surfaces'))
+  for (const surface of rows(def, 'surfaces').filter(active))
     for (const action of rows(surface.composition, 'actions'))
       if (
         rows(action, 'steps').some((step) => target(step.operation) === holds)
@@ -64,7 +64,7 @@ function periodOf(def: unknown, holds: string): Row | undefined {
 function worklists(def: Readonly<Record<string, unknown>>): Worklist[] {
   const found: Worklist[] = [];
   const states = bookingStatesTargets(def as never);
-  for (const operation of rows(def, 'operations')) {
+  for (const operation of rows(def, 'operations').filter(active)) {
     const booking = operation.booking as Row | undefined;
     if (booking?.operation !== 'hold') continue;
     const period = periodOf(def, String(operation.operationId));
@@ -138,20 +138,62 @@ function paperColumns(list: unknown, item: Row): Row | undefined {
   const title = rows(list, 'columns').find(({ role }) => role === 'title');
   const status = rows(list, 'columns').find(({ role }) => role === 'status');
   const order = [
-    title,
-    ofField(item.numberFieldId),
-    ofField(item.counterpartyRelationId),
-    ofField(item.documentDateFieldId),
-    status,
-    ofField(item.totalFieldId),
-    ofField(item.balanceFieldId),
-  ].flatMap((column) => (column ? [String(column.field)] : []));
+    ...new Set(
+      [
+        title,
+        ofField(item.numberFieldId),
+        ofField(item.counterpartyRelationId),
+        ofField(item.documentDateFieldId),
+        status,
+        ofField(item.totalFieldId),
+        ofField(item.balanceFieldId),
+      ].flatMap((column) => (column ? [String(column.field)] : [])),
+    ),
+  ];
   const hide = [
     item.currencyFieldId,
     item.subtotalFieldId,
     item.appliedFieldId,
   ].flatMap((fieldId) => (ofField(fieldId) ? [String(fieldId)] : []));
-  return order.length > 3 ? { order, hide } : undefined;
+  if (order.length <= 3) return undefined;
+  const current = [...rows(list, 'columns')]
+    .sort((one, two) => Number(one.orderKey) - Number(two.orderKey))
+    .map(({ field }) => String(field));
+  // It is an offer to arrange the columns, not another identical change
+  // each time a setup's suggestions are read.
+  if (!hide.length && order.every((field, i) => field === current[i]))
+    return undefined;
+  return { order, hide };
+}
+
+/** The everyday order of a list of the company's own type. It is an offer
+ * of an ordinary arrangeLayout, never a renderer guessing that an owner's
+ * stored order was unedited. */
+function everydayOrder(def: unknown, list: unknown): readonly string[] {
+  const fields = new Map(
+    rows(def, 'fields').map((field) => [field.fieldId, field]),
+  );
+  const place = (column: Row) =>
+    column.role === 'title'
+      ? 0
+      : column.reference
+        ? 1
+        : (fields.get(column.field)?.fieldType as Row | undefined)?.kind ===
+            'moneyFieldType'
+          ? 4
+          : column.role === 'status'
+            ? 3
+            : 2;
+  const current = [...rows(list, 'columns')].sort(
+    (one, two) => Number(one.orderKey) - Number(two.orderKey),
+  );
+  const ordered = [...current].sort(
+    (one, two) =>
+      place(one) - place(two) || Number(one.orderKey) - Number(two.orderKey),
+  );
+  return ordered.some((one, i) => one !== current[i])
+    ? ordered.map(({ field }) => String(field))
+    : [];
 }
 
 /** The changes that give a company the worklists it does not have yet. */
@@ -159,10 +201,14 @@ export function suggestedWorklists(
   authored: Readonly<Record<string, unknown>>,
 ): readonly SingleCustomizationPatch[] {
   const changes: SingleCustomizationPatch[] = [];
-  const after = structuredClone(authored) as Record<string, unknown>;
+  let after = structuredClone(authored) as Record<string, unknown>;
   const make = (change: unknown) => {
     const patch = change as SingleCustomizationPatch;
-    if (applyOne(after, patch, changes)) return false;
+    // A refused change may already have visited mutable members of the
+    // draft. Subsequent offers must see only the changes actually offered.
+    const trial = structuredClone(after);
+    if (applyOne(trial, patch, changes)) return false;
+    after = trial;
     changes.push(patch);
     return true;
   };
@@ -180,6 +226,18 @@ export function suggestedWorklists(
         queries.has(target(surface.dataSource) ?? ''),
     );
   };
+  const papers = new Set(
+    rows(authored, 'openItems').map(({ entityId }) => String(entityId)),
+  );
+  for (const entity of rows(authored, 'entities').filter(active)) {
+    const id = String(entity.entityId);
+    if (!/:entity\.custom_/u.test(id) || papers.has(id)) continue;
+    const surface = surfaceOf(id);
+    if (!surface || (surface.list as Row).source || surface.layouts) continue;
+    const order = everydayOrder(authored, surface.list);
+    if (order.length)
+      make({ kind: 'arrangeLayout', surface: surface.surfaceId, order });
+  }
   for (const item of rows(authored, 'openItems')) {
     const surface = surfaceOf(String(item.entityId));
     const columns = surface && paperColumns(surface.list, item);
@@ -190,7 +248,9 @@ export function suggestedWorklists(
     const surface = surfaceOf(entityId);
     if (!surface) continue;
     const viewOf = () =>
-      rows(surface.list, 'views').find((view) => view.label === label);
+      rows(surfaceOf(entityId)?.list, 'views').find(
+        (view) => view.label === label,
+      );
     if (viewOf()) continue;
     const columns = rows(surface.list, 'columns')
       .slice(0, MOST_COLUMNS)
@@ -204,12 +264,13 @@ export function suggestedWorklists(
       filters: [],
       conditions: where,
     });
-    if (made && card)
+    const view = viewOf();
+    if (made && card && view)
       make({
         kind: 'addMetricCard',
         surface: surface.surfaceId,
         label,
-        view: viewOf()!.viewId,
+        view: view.viewId,
       });
   }
   return changes;

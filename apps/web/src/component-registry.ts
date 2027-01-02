@@ -1,3 +1,4 @@
+import { APP_QUALITY_LIMITS } from '../../../packages/canonical-model/src/app-quality.js';
 import { STOCK_SETTINGS_LINKS } from './stock-tracking-settings.js';
 import { linksAway } from './part-pages.js';
 import {
@@ -1058,6 +1059,9 @@ export type SurfaceDataRenderState =
     }
   | {
       readonly status: 'EMPTY';
+      /** Defaults for a new record in precisely this working company. */
+      readonly newRecordCompany?: string;
+      readonly newRecordDate?: string;
       readonly fileImports?: readonly FileImportLink[];
       /** PAY-FILE-1: files made of a view that keeps them, and the press. */
       readonly keptFiles?: { readonly made: string; readonly press: string };
@@ -9586,6 +9590,14 @@ function renderFormFields(
             surface.beside?.starts[fieldId]);
       const field = fieldsById.get(fieldId);
       const inputField = inputFieldsById.get(fieldId);
+      const initial =
+        !record && !context.feedback && context.data?.status === 'EMPTY'
+          ? context.data
+          : undefined;
+      const initialValue =
+        value === undefined && field?.startsToday
+          ? initial?.newRecordDate
+          : value;
       // A stored decimal is shown in canonical spelling -- `12.5`, not
       // `12.500000000000000000` -- as the draft editor shows it: the same
       // exact value, in the one spelling the write path admits, so a form
@@ -9595,9 +9607,9 @@ function renderFormFields(
       const shown =
         kind !== undefined &&
         STORED_DECIMAL_KINDS.has(kind) &&
-        typeof value === 'string'
-          ? canonicalStoredDecimal(value)
-          : value;
+        typeof initialValue === 'string'
+          ? canonicalStoredDecimal(initialValue)
+          : initialValue;
       // FORMS-UX-1 slice 1: every field has an id, a hint line and an error
       // line the control points at. The hint's text is the field definition's
       // `help`, which the canonical model does not carry yet (owed).
@@ -9675,6 +9687,9 @@ function renderFormFields(
               attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${(!record || meaning === 'emptyText') && nativeRequiredAdmissible(field, inputField) ? ' required' : inputField?.required && SAYS_REQUIRED.has(field?.kind ?? inputField.kind) ? ' aria-required="true"' : (marks?.box ?? '')}`,
               ...(describedBy ? { describedBy } : {}),
               picks: formPicks(context.view, fieldId),
+              ...(initial?.newRecordCompany && {
+                startCurrencyForCompany: `${context.view.tenantId}:${context.view.environmentId}:${initial.newRecordCompany}`,
+              }),
             });
       const emptyIntent = renderEmptyIntentControl(
         inputField,
@@ -9779,7 +9794,7 @@ function renderFormFields(
 }
 
 /** How many boxes a form shows before "More details" (APP-QUALITY-1). */
-const BOXES_UP_FRONT = 6;
+const BOXES_UP_FRONT = APP_QUALITY_LIMITS.boxes;
 
 /**
  * The boxes of a long form that wait under "More details" where its design
@@ -9992,6 +10007,8 @@ export function renderFormControl(
     readonly name?: string;
     readonly attributes?: string;
     readonly describedBy?: string;
+    /** Initial entry only: remember a chosen currency in this tenant, environment and company. */
+    readonly startCurrencyForCompany?: string;
     /**
      * CUSTOMIZE-6: the values a money field's stored currency is read from
      * -- the record itself, and a line's header -- so the suffix names it.
@@ -10045,7 +10062,7 @@ export function renderFormControl(
           optionId: code,
         })),
         name,
-        `${kind} data-currency-choice${inputField?.required ? '="must"' : ''}`,
+        `${kind} data-currency-choice${inputField?.required && control.startCurrencyForCompany && !storedValueUnavailable && value === undefined ? '="must" data-currency-company="' + escapeHtml(control.startCurrencyForCompany) + '"' : ''}`,
         index,
         renderedValue,
       );
@@ -10076,7 +10093,7 @@ export function renderFormControl(
         // The only temporal kind a native control admits whole: `calendar` and
         // `timezoneSemantics` are single-valued in the canonical schema, and
         // `type="date"` emits exactly the `YYYY-MM-DD` the write path validates.
-        return `<input type="date"${kind}${field.startsToday ? ' data-starts-today' : ''} name="${name}" value="${current}" autocomplete="off">`;
+        return `<input type="date"${kind} name="${name}" value="${current}" autocomplete="off">`;
       case 'dateTimeFieldType':
         return renderDateTimeControl(field, name, kind, current);
       case 'timeFieldType':
@@ -11015,7 +11032,7 @@ function listDisplayControl(
 }
 
 /** How many columns a list shows until a person asks for more (APP-QUALITY-1). */
-const COLUMNS_AT_FIRST = 7;
+const COLUMNS_AT_FIRST = APP_QUALITY_LIMITS.columns;
 
 /**
  * The columns of a wide list that show at first: its name, its stage, what it

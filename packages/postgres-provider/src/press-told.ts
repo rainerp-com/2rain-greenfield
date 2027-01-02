@@ -50,6 +50,11 @@ export interface ChangedSince {
   readonly undid?: Pick<ChangedSince, 'action' | 'you' | 'who' | 'at'>;
 }
 export interface PressTold {
+  /** The actual business day of the company, read in the caller's scope. */
+  businessDayOf(
+    view: RequestRuntimeView,
+    company: string,
+  ): Promise<string | null>;
   /** LOST-SAYS-1: the zone of a company's own calendar, for the moments a page
    * tells; null where there is no company, or it has no calendar. */
   zoneOf(
@@ -182,6 +187,14 @@ export function createPressTold({
     );
   };
   return {
+    async businessDayOf(view, company) {
+      return withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (await companyAccountHorizon(client, company)).businessDate,
+      ).catch(() => null);
+    },
     async zoneOf(view, company) {
       if (company === null) return null;
       return withTrustedRequestRead(

@@ -6,10 +6,11 @@
  * - The chips over a list of a company's own type are the stages its record
  *   page draws, each with how many stand there. The views a company saves
  *   stand first, and one that keeps a stage takes that stage's place.
- * - Its columns stand in the order a person reads them.
+ * - Its authored column order stays as it is.
  * - A record page says what one of them is called.
  * - The day of a paper of ours that is posted starts as today.
  */
+import { APP_QUALITY_LIMITS } from '../../../packages/canonical-model/src/app-quality.js';
 import { issuedItem } from '../../../packages/canonical-model/src/issued-paper.js';
 import type { OpenItemOperationBinding } from '../../../packages/canonical-model/src/open-item.js';
 
@@ -17,7 +18,7 @@ import { orderedColumns } from './list-declaration.js';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 
 /** More chips than this no longer stand on one line. */
-const MOST_CHIPS = 8;
+const MOST_CHIPS = APP_QUALITY_LIMITS.views;
 /** A record type that a company made, or that a setup made for it. */
 const OWN_TYPE = /:entity\.custom_/u;
 
@@ -44,46 +45,6 @@ function drawnStages(page: CompiledSurfaceDefinition): readonly Stage[] {
     new Set(stages.map(({ field }) => field)).size === 1
     ? stages
     : [];
-}
-
-/**
- * The columns of a company's own list that nobody put in an order: what it is,
- * whom and what it is for, its facts, where it stands, and then its amounts. In
- * the order they were added a link stood last, and an amount anywhere.
- */
-function usualOrder(surface: CompiledSurfaceDefinition) {
-  const { columns } = surface.list!;
-  const asAdded = columns.every(
-    ({ orderKey }, index) =>
-      index === 0 || orderKey > columns[index - 1]!.orderKey,
-  );
-  if (!asAdded) return columns;
-  const money = new Set(
-    surface.fields
-      ?.filter(({ kind }) => kind === 'moneyFieldType')
-      .map(({ fieldId }) => fieldId),
-  );
-  const place = (column: (typeof columns)[number]) =>
-    column.role === 'title'
-      ? 0
-      : column.reference
-        ? 1
-        : money.has(String(column.field))
-          ? 4
-          : column.role === 'status'
-            ? 3
-            : 2;
-  return columns
-    .map((column) => ({ column, place: place(column) }))
-    .sort(
-      (one, other) =>
-        one.place - other.place || one.column.orderKey - other.column.orderKey,
-    )
-    .map(({ column }, index) => ({
-      ...column,
-      orderKey: 10 * (index + 1),
-      priority: index,
-    }));
 }
 
 /** The day of each paper that issuing it posts. */
@@ -206,15 +167,11 @@ export function withPageDefaults(
       drawn.list &&
       !drawn.list.source &&
       OWN_TYPE.test(entityOf(drawn.dataSourceQueryId));
-    const surface = own
-      ? Object.freeze({
-          ...drawn,
-          list: Object.freeze({
-            ...drawn.list!,
-            columns: usualOrder(drawn),
-          }) as NonNullable<typeof drawn.list>,
-        })
-      : drawn;
+    // The compiled column order is the company's order. The setup may
+    // offer an ordinary arrangeLayout change; a renderer cannot infer that
+    // a monotonically keyed order is an unedited one.
+    if (!own) return drawn;
+    const surface = drawn;
     const { list } = surface;
     if (
       surface.surfaceRole !== 'list' ||
@@ -261,7 +218,11 @@ export function withPageDefaults(
           filters: [{ field, value }],
           layout,
         }))
-        .filter(({ filters }) => !kept.has(filters[0]!.value))
+        .filter(
+          ({ viewId, filters }) =>
+            !kept.has(filters[0]!.value) &&
+            !saved.some((view) => view.viewId === viewId),
+        )
         .slice(0, Math.max(0, MOST_CHIPS - saved.length)),
     ];
     const title = surface.slots.find(({ slot }) => slot === 'title');

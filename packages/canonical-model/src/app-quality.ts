@@ -9,6 +9,7 @@
  */
 import { arrangedMenu, ownMenuOf } from './own-menu.js';
 import { plainWordProblem } from './plain-words.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { active, rows, target } from './record-fact.js';
 
 /** One place says every number of the bar. */
@@ -76,7 +77,7 @@ function musts(design: Design, entityId: string): readonly string[] {
         (field) =>
           active(field) &&
           target(field.entity) === entityId &&
-          field.presence === 'required' &&
+          mustBeGiven(field) &&
           !filled.has(String(field.fieldId)),
       )
       .map(({ label }) => String(label)),
@@ -84,7 +85,7 @@ function musts(design: Design, entityId: string): readonly string[] {
       .filter(
         (link) =>
           active(link) &&
-          link.required === true &&
+          mustBeGiven(link) &&
           target(link.sourceEntity) === entityId,
       )
       .map(({ relationId }) => String(relationId)),
@@ -156,7 +157,7 @@ export function appQualityFindings(
         ]);
       if (
         type.kind === 'enumFieldType' &&
-        field.presence === 'required' &&
+        mustBeGiven(field) &&
         rows(type, 'options').length === 1
       )
         say(

@@ -2591,10 +2591,7 @@ async function draftWithKinds<T>(
           : (await readConsentFloors(call.input, targets, context, options),
             readToolInput(call.input, targets, context));
     // A refusal is the model's (or the platform's) judgement: never repaired.
-    if (outcome.status === 'unsupported') {
-      if (!working) return outcome;
-      break;
-    }
+    if (outcome.status === 'unsupported') return outcome;
     let diagnostics: readonly string[];
     if (outcome.status === 'invalid') {
       last = outcome;
@@ -2643,6 +2640,7 @@ async function draftWithKinds<T>(
   if (!working) return last;
   // The wording was asked for twice and the change is right as it was first.
   if (!options.check) return working;
+  options.signal?.throwIfAborted();
   const { value } = await options.check(working);
   return { status: 'checked', value, repairs: 0 };
 }
