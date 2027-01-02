@@ -23,6 +23,7 @@ import {
   bookingDeclarationProblem,
   hasBookingMakes,
 } from '../../packages/canonical-model/src/booking.js';
+import { BOOKING_REFUSALS } from '../../packages/runtime/src/refusal-sentences.js';
 import {
   popupCommand,
   popupOptionId,
@@ -204,7 +205,7 @@ test('hours in another shape are refused, never passed over', async () => {
             { ...right, kind: 'date' },
             { ...right, kind: 'time' },
           ]
-        : [{ ...right, kind: 'now' }]),
+        : []),
       ...(makes.length ? [{ ...right, endOffsetSeconds: -25_200 }] : []),
     ])
       await assert.rejects(
@@ -217,6 +218,66 @@ test('hours in another shape are refused, never passed over', async () => {
         JSON.stringify([booking, interval]),
       );
   }
+});
+
+test('where the start is asked, it is one day with its hour, or right away', async () => {
+  const day = '2031-03-04';
+  const DAYS = { count: 3, unit: 'days' } as const;
+  const made = (booking: MadeBooking, interval: unknown) =>
+    completeMaking(booking, {
+      resourceId: 'x',
+      ...(makingBoxes(booking).quantity && { quantity: '2' }),
+      interval,
+    } as never);
+  for (const kind of ['unit', 'class']) {
+    const of = (makes: MadeBooking['makes']): MadeBooking => ({ kind, makes });
+    const hours = of({ length: LENGTH });
+    const days = of({ length: DAYS });
+    // A day alone has no hour from which so many hours run.
+    for (const start of [day, AT.start])
+      await assert.rejects(made(hours, { kind: 'date', start }), {
+        code: 'booking.oneStartHere',
+      });
+    // So many days run from a day, as before.
+    assert.deepEqual(
+      (await made(days, { kind: 'date', start: day })).interval,
+      {
+        kind: 'date',
+        start: day,
+        length: DAYS,
+      },
+    );
+    for (const booking of [hours, days]) {
+      for (const beside of [
+        { start: AT.start },
+        { startOffsetSeconds: -25_200 },
+      ])
+        await assert.rejects(made(booking, { kind: 'now', ...beside }), {
+          code: 'booking.oneStartHere',
+        });
+      assert.deepEqual((await made(booking, { kind: 'now' })).interval, {
+        kind: 'now',
+        length: booking.makes!.length,
+      });
+    }
+    // Where the end is asked, a day is taken as it was.
+    if (kind === 'class') {
+      const whole = { kind: 'date', start: day, end: '2031-03-06' };
+      assert.deepEqual(
+        (await made(of({ amount: 'one' }), whole)).interval,
+        whole,
+      );
+    }
+    // Where nobody is asked for it, that is what is said, as before.
+    await assert.rejects(made(of({ begins: 'now' }), { kind: 'now', ...AT }), {
+      code: 'booking.notAskedHere',
+    });
+  }
+  const said = BOOKING_REFUSALS['booking.oneStartHere']!.sentence({
+    role: 'lamp',
+  } as never);
+  assert.match(said, /a day with its hour, or right away, and not both/u);
+  assert.doesNotMatch(said, /not asked|Leave it out/u);
 });
 
 const START = [

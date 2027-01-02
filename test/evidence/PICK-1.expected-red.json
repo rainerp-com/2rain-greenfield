@@ -334,6 +334,24 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "pick-booking-hours-need-an-hour",
+      "claim": "A fixed length in hours cannot silently begin at the business opening hour when only a day was given.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "  if (length?.unit === 'hours' && typed.kind === 'date') throw oneStart();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "where the start is asked, it is one day with its hour, or right away"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "where the start is asked, it is one day with its hour, or right away",
+          "expected": "Missing expected rejection"
+        }
+      ]
     }
   ]
 }
