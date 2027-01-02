@@ -11,8 +11,12 @@ import {
   linkedEntries,
 } from '../../packages/canonical-model/src/index.js';
 import { suggestedMenu } from '../../packages/customization/src/menu-suggestion.js';
+import { renderFormControl } from '../../apps/web/src/component-registry.js';
 import { withPageDefaults } from '../../apps/web/src/page-defaults.js';
-import type { CompiledSurfaceDefinition } from '../../apps/web/src/surface-contract.js';
+import type {
+  CompiledSurfaceDefinition,
+  CompiledSurfaceField,
+} from '../../apps/web/src/surface-contract.js';
 import { appQualityFindings } from '../../packages/canonical-model/src/app-quality.js';
 import { plainWordProblem } from '../../packages/canonical-model/src/plain-words.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
@@ -149,4 +153,49 @@ test('APP-QUALITY-1: a company that chose a column order keeps its order in the 
   } as unknown as CompiledSurfaceDefinition;
   const after = withPageDefaults([list], () => entity('lanterns'), null)[0]!;
   assert.deepEqual(after.list?.columns, list.list?.columns);
+});
+
+test('APP-QUALITY-1: only an unset currency in an initial form is offered a company-scoped preference', () => {
+  const field: CompiledSurfaceField = {
+    fieldId: 'northstar.app:field.custom_lanterns_money',
+    required: true,
+    kind: 'textFieldType',
+    logical: {
+      fieldId: 'northstar.app:field.custom_lanterns_money',
+      entityId: entity('lanterns'),
+      logicalType: 'currencyCode',
+      currencyCodes: ['CAD', 'USD'],
+    },
+  };
+  const input = {
+    fieldId: field.fieldId,
+    kind: 'textFieldType' as const,
+    required: true,
+  };
+  const render = (value: unknown, initial = false) =>
+    renderFormControl(
+      field,
+      input,
+      field.fieldId,
+      0,
+      value,
+      initial ? { startCurrencyForCompany: 'other-company' } : {},
+    );
+  assert.match(
+    render(undefined, true).html,
+    /data-currency-choice="must" data-currency-company="other-company"/u,
+  );
+  for (const value of [undefined, null, '', 'CAD', 'EUR']) {
+    assert.doesNotMatch(render(value).html, /data-currency-choice="must"/u);
+    if (value !== undefined)
+      assert.doesNotMatch(
+        render(value, true).html,
+        /data-currency-choice="must"/u,
+      );
+  }
+  assert.match(
+    render('CAD', true).html,
+    /<option value="CAD" selected>CAD<\/option>/u,
+  );
+  assert.equal(render('EUR', true).storedValueUnavailable, true);
 });
