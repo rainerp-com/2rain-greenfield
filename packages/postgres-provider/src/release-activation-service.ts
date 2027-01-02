@@ -301,8 +301,10 @@ export class PostgresReleaseActivationService {
     assertAttemptIdentity(command.activationAttemptId);
     try {
       await this.#recordDurableReconciliationAge(context, command, true);
-      const swapped = await askingSetUp(this.#setUpStop, (ask) =>
-        this.#executeSwapTransaction(context, command, ask),
+      const swapped = await askingSetUp(
+        this.#setUpStop,
+        (ask) => this.#executeSwapTransaction(context, command, ask),
+        command.activationAttemptId,
       );
       const result = swapped.swapped
         ? await this.verifyActivation(context, command)

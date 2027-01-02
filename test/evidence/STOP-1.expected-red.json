@@ -79,8 +79,8 @@
       "name": "stop-asks-of-what-is-live-now",
       "claim": "Where another design is live by then, it is asked of that one.",
       "file": "packages/postgres-provider/src/setup-stop.ts",
-      "original": "    const pair = pairOf(before, after);",
-      "replacement": "    const pair = after.digest;",
+      "original": "  `${before.digest} ${after.digest}`;",
+      "replacement": "  after.digest;",
       "test": {
         "files": ["test/unit/setup-stop.test.ts"]
       },
@@ -191,8 +191,8 @@
       "name": "stop-before-the-storage",
       "claim": "A fault that nobody knew at the yes is refused before the storage is changed.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            nobodyKnewAtTheStorage,\n          )\n        ).length\n      )",
-      "replacement": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            nobodyKnewAtTheStorage,\n          )\n        ).length > 99\n      )",
+      "original": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            (before, after) =>\n              nobodyKnewAtTheStorage(\n                context,\n                approved.activation_attempt_id,\n                before,\n                after,\n              ),\n          )\n        ).length\n      )",
+      "replacement": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            (before, after) =>\n              nobodyKnewAtTheStorage(\n                context,\n                approved.activation_attempt_id,\n                before,\n                after,\n              ),\n          )\n        ).length > 99\n      )",
       "test": {
         "files": ["test/postgres/setup-stop.test.ts"]
       },
@@ -349,8 +349,8 @@
       "name": "stop-never-finds-out-too-late",
       "claim": "What nobody could check before the storage was altered is not found out at the switch.",
       "file": "packages/postgres-provider/src/setup-stop.ts",
-      "original": "    if ((unknownAtTheStorage.get(pair) ?? 0) > performance.now()) return;",
-      "replacement": "    if ((unknownAtTheStorage.get(pair) ?? 0) < 0) return;",
+      "original": "      (unknownAtTheStorage.get(storageKey(scope, activationAttemptId, pair)) ??\n        0) > performance.now()",
+      "replacement": "      (unknownAtTheStorage.get(storageKey(scope, activationAttemptId, pair)) ??\n        0) < 0",
       "test": {
         "files": ["test/unit/setup-stop.test.ts"]
       },
@@ -359,6 +359,23 @@
           "file": "test/unit/setup-stop.test.ts",
           "name": "what nobody could check before the storage was altered passes the switch, and nothing else does",
           "expected": "does not fit"
+        }
+      ]
+    },
+    {
+      "name": "stop-storage-exception-only-for-this-attempt",
+      "claim": "A check that could not answer before one attempt altered storage is no reason for another attempt or scope to pass.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "  JSON.stringify([scope.tenantId, scope.environmentId, attemptId, pair]);",
+      "replacement": "  pair;",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "what nobody could check before the storage was altered passes the switch, and nothing else does",
+          "expected": "another activation attempt was let through"
         }
       ]
     }

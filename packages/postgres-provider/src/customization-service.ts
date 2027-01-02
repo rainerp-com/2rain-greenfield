@@ -10466,7 +10466,13 @@ export class PostgresCustomizationService {
             live.normalizedDefinitionBytes,
             candidate.normalizedDefinitionBytes,
             undefined,
-            nobodyKnewAtTheStorage,
+            (before, after) =>
+              nobodyKnewAtTheStorage(
+                context,
+                approved.activation_attempt_id,
+                before,
+                after,
+              ),
           )
         ).length
       )

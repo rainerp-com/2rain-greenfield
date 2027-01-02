@@ -374,15 +374,43 @@ test('another design is live by the second time: it is asked of that one', async
 test('what nobody could check before the storage was altered passes the switch, and nothing else does', async () => {
   const other = stored(designOf([...LAMPS, lights('Snuff')]));
   const { client } = shelf({ live: calm, next: faulty, other });
-  const switched = (target: string) =>
+  const switched = (
+    target: string,
+    scope = SCOPE,
+    attemptId = 'the approved attempt',
+  ) =>
     askingSetUp(
       stop,
-      async (ask) => await ask?.(client, SCOPE, 'live', target),
+      async (ask) => await ask?.(client, scope, 'live', target),
+      attemptId,
     );
   await assert.rejects(switched('next'), SetUpFaultRefusal);
-  nobodyKnewAtTheStorage(calm, faulty);
+  nobodyKnewAtTheStorage(SCOPE, 'the approved attempt', calm, faulty);
   await switched('next');
   await assert.rejects(switched('other'), SetUpFaultRefusal);
+  await assert.rejects(
+    switched('next', SCOPE, 'another approved attempt'),
+    SetUpFaultRefusal,
+    'another activation attempt was let through',
+  );
+  await assert.rejects(
+    switched('next', { ...SCOPE, tenantId: 'another company' }),
+    SetUpFaultRefusal,
+    'another tenant was let through',
+  );
+  await assert.rejects(
+    switched('next', { ...SCOPE, environmentId: 'another place' }),
+    SetUpFaultRefusal,
+    'another environment was let through',
+  );
+  await assert.rejects(
+    askingSetUp(
+      stop,
+      async (ask) => await ask?.(client, SCOPE, 'live', 'next'),
+    ),
+    SetUpFaultRefusal,
+    'a staff approval was let through',
+  );
 });
 
 test('with the switch off nothing is read; what we ship is never asked', async () => {

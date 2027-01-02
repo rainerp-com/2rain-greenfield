@@ -114,20 +114,32 @@ const pairOf = (before: StoredDesign, after: StoredDesign) =>
  * can only be refused while the storage is as it was. */
 const unknownAtTheStorage = new Map<string, number>();
 const UNTIL_THE_SWITCH_MS = 600_000;
+type SetUpScope = { readonly tenantId: string; readonly environmentId: string };
+
+/** The storage of one approved attempt may already have changed. A design shared
+ * with another attempt, tenant or environment is no reason to pass that one. */
+const storageKey = (scope: SetUpScope, attemptId: string, pair: string) =>
+  JSON.stringify([scope.tenantId, scope.environmentId, attemptId, pair]);
+
 export function nobodyKnewAtTheStorage(
+  scope: SetUpScope,
+  activationAttemptId: string,
   before: StoredDesign,
   after: StoredDesign,
 ): void {
   const now = performance.now();
   for (const [pair, until] of unknownAtTheStorage)
     if (until <= now) unknownAtTheStorage.delete(pair);
-  unknownAtTheStorage.set(pairOf(before, after), now + UNTIL_THE_SWITCH_MS);
+  unknownAtTheStorage.set(
+    storageKey(scope, activationAttemptId, pairOf(before, after)),
+    now + UNTIL_THE_SWITCH_MS,
+  );
 }
 
 /** Asked on the transaction that decides: refuses, or there is nothing in the way. */
 export type AskSetUp = (
   client: Pick<PoolClient, 'query'>,
-  scope: { readonly tenantId: string; readonly environmentId: string },
+  scope: SetUpScope,
   liveReleaseId: string,
   targetReleaseId: string,
 ) => Promise<void>;
@@ -152,6 +164,7 @@ class NotWorkedOut extends Error {
 export async function askingSetUp<T>(
   stop: SetUpStop | null,
   run: (ask?: AskSetUp) => Promise<T>,
+  activationAttemptId?: string,
 ): Promise<T> {
   if (!stop) return run();
   const known = new Map<string, readonly ToldFault[] | null>();
@@ -179,7 +192,12 @@ export async function askingSetUp<T>(
     if (!before || !after) throw new Error('A design to check is not there.');
     if (!after.theirs) return;
     const pair = pairOf(before, after);
-    if ((unknownAtTheStorage.get(pair) ?? 0) > performance.now()) return;
+    if (
+      activationAttemptId &&
+      (unknownAtTheStorage.get(storageKey(scope, activationAttemptId, pair)) ??
+        0) > performance.now()
+    )
+      return;
     if (!known.has(pair)) throw new NotWorkedOut(pair, before, after);
     const faults = known.get(pair);
     if (faults?.length) throw new SetUpFaultRefusal(faults);
