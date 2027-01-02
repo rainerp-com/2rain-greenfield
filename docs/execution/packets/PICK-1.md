@@ -23,8 +23,9 @@ uses the general correction buttons from an item or another record type.
 1. Booking: `booking-making.ts` completes only the chosen values. A role with no
    choice passes the old command through unchanged. A new length not selected by
    the role, an unexpected box or contradictory interval is refused. A fixed
-   hourly length needs an instant, not a day alone or both now and an hour;
-   the new live-gateway regression also checks there are zero booked rows.
+   hourly length needs an instant, not a day alone or both now and an hour.
+   Typed "now"/"length" cannot impersonate internal markers; live-gateway tests
+   check zero booked rows. Explicit kind-now and chosen length remain valid.
 2. Changing/taking a choice off affects only future bookings of that customer.
    Current holds keep their entered/agreed interval. Migration 0562 resolves
    fixed hours by elapsed time and days by the business calendar across DST.
@@ -47,29 +48,28 @@ uses the general correction buttons from an item or another record type.
 
 ## Controls and evidence
 
-- `test/evidence/PICK-1.expected-red.json`: 14 inherited controls, plus
-  `pick-booking-hours-need-an-hour` for the recovered fixed-hour refusal. Each
-  names a deliberate break and the tests it must kill; stock under-lock and
-  other-company controls require a real database.
-- Prior handoff reports stock accepted at 44fa9a4a00 and booking at 489d66b40d;
-  the later fix round 3403cf43d0 closes the last notes. These are prior reads,
-  not acceptance of the final joined SHA. The latest delta needs a fresh read.
-- At 8714dbf331, evidence run 53244871417 was red for the missing reader 429 and
-  packing/reachability before the Batch 315 repack; schema snapshot generation
-  succeeded on 53244873439. Migrations remain 0562/0563 (0564 is separate billing).
-- Full CI 53245430038 on 933348c46: own PostgreSQL shards 193, 506, 641, 772 and
-  unit core 5/6 passed. The exact cross-company and waiting-press stock cases
-  were green in job 164890672877. The full run was not green: reader plus four
-  other PostgreSQL cases failed; there is no full acceptance yet.
+- `test/evidence/PICK-1.expected-red.json`: 14 inherited and 3 new controls:
+  `pick-booking-hours-need-an-hour`, `pick-booking-wire-now-not-marker`,
+  `pick-booking-wire-end-not-marker`. Stock under-lock and other-company
+  controls require a real database.
+- Handoff reads: stock 44fa9a4a00, booking 489d66b40d; follow-up 3403cf43d0.
+  Not acceptance of the final joined SHA; another read found the marker alias.
+- 53244871417 at 8714dbf331: reader 429 and pre-repack reachability red; schema
+  snapshot 53244873439 green. Migrations remain 0562/0563 (0564 is billing).
+- Full CI 53245430038 on 933348c46: own shards 193/506/641/772 and unit 5/6
+  passed, including both stock cases in 164890672877; reader plus four other
+  PostgreSQL cases failed. No full acceptance yet.
 - Recovery locally on `dot/recovery-batch315`: reader 429 added to the
   independent test list; the named regression passed on Node 22.22.2. Recovered
   just the booking correction from 1cb1675bf6, not its billing migration/snapshot.
   Locally on bd0747d47a, the three focused unit files passed 38/38, the manifest
   validated 15/15 and the other-shape/hourly-start breaks each killed one test
   and restored it. Added the real-gateway regression and stock race cleanup;
-  these and both stock controls need PostgreSQL. Four other DB reds passed the
-  prior accepted run 53233116897 and are unchanged except shard headers; repeat
-  each once. No local DB run yet; hosted CI still required.
+  these and both stock controls need PostgreSQL. At 6a77922c8f, marker aliases:
+  red-first 11 malformed inputs accepted; fixed, focused unit 5/5 passed,
+  manifest 17/17 valid, two new wire-marker controls killed one test each and
+  restored. Four other DB reds passed 53233116897; unchanged except shard
+  headers, local repeat was interrupted by VM reset. Hosted CI still required.
 
 ## Test it yourself
 
