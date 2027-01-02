@@ -342,13 +342,14 @@
       "original": "  if (!datedAtPress(bill)) return undefined;\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/bill-making.test.ts"]
+        "files": ["test/postgres/bill-making.test.ts"],
+        "namePattern": "one press owns one company day across its boundary"
       },
       "kills": [
         {
           "file": "test/postgres/bill-making.test.ts",
-          "name": "a live app, and the customer beside it",
-          "expected": "documentDateMissing"
+          "name": "one press owns one company day across its boundary",
+          "expected": "unchosen press has no date"
         }
       ]
     },
@@ -411,6 +412,11 @@
           "file": "test/postgres/bill-making.test.ts",
           "name": "hours and lines on one draft keep the day of its first press",
           "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "one press owns one company day across its boundary",
+          "expected": "2026-03-03"
         }
       ]
     },
@@ -428,6 +434,11 @@
           "file": "test/postgres/bill-making.test.ts",
           "name": "the day is the one of its own company",
           "expected": "Pacific|Expected values"
+        },
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "one press owns one company day across its boundary",
+          "expected": "both customer drafts share the press day"
         }
       ]
     },
@@ -540,6 +551,42 @@
           "file": "test/postgres/bill-making.test.ts",
           "name": "who may not press the button makes no bill",
           "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-one-press-day",
+      "claim": "A single chosen press at the company calendar boundary gives all its new drafts and claims the company day it sampled once, even when a later clock reading belongs to a different day.",
+      "file": "packages/postgres-provider/src/bill-day-at-press.ts",
+      "original": ": (day ??= billDayAtPress(client, bill, company, instant)),",
+      "replacement": ": billDayAtPress(client, bill, company, currentInstant()),",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"],
+        "namePattern": "one press owns one company day across its boundary"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "one press owns one company day across its boundary",
+          "expected": "both customer drafts share the press day"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-press-earned-day",
+      "claim": "At the precise new business-day boundary, a chosen bill earned on the press has the same civil day for its draft and earned claim. It is not an exclusive period end on the day before.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "? { earnedThrough: chosenPressDay }",
+      "replacement": "? { earnedPeriodEnd: pressDay }",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"],
+        "namePattern": "one press owns one company day across its boundary"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "one press owns one company day across its boundary",
+          "expected": "the earning day is the same civil day as the chosen press"
         }
       ]
     }

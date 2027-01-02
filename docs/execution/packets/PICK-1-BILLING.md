@@ -1,6 +1,6 @@
 # PICK-1-BILLING — The day a button drafts its bill
 
-Status: work in progress; no independent ACCEPT or whole-commit database proof.
+Status: work in progress; calendar-boundary source correction awaits independent review and database proof.
 CI tier: pull request
 Critical: money, calendar, company separation, permission, migration 0564.
 
@@ -24,9 +24,13 @@ of an existing draft. The default is unchanged and asks no new calendar query.
   Customize lists a valid button, explains its effects, and applies/removes the
   answer; the bill declaration itself cannot supply that answer directly.
 - The new answer makes a company calendar a need of a described billing button.
-  An existing draft or an old button without the answer does not ask for a date
-  from `platform.billing_draft_day`. A new draft asks with its company and the
-  press's current instant, not the server's local time.
+  A chosen press samples one instant and asks `platform.billing_draft_day` once
+  when needed, with its own company. New drafts and new claims earned on the
+  press share that civil day, including each customer's draft and the precise
+  business-day boundary. Typed dates, stock periods and worked dates keep their
+  basis. An existing draft keeps its own date; without the choice no calendar
+  query is added. A selected press may need its day for new press-day claims
+  onto an existing draft, not to re-date the draft.
 - The existing writer and Issue continue to determine all amounts, claims,
   permissions and closed-month checks. The tests compare issued ledger lines
   against a typed day and try lines, shares, stock, time, each-line customers,
@@ -50,7 +54,17 @@ billing break on the exact integrated commit. Reconcile the booking day break
 with the corresponding one in Landing 3, keeping one effective proof. Repack
 using Landing 3's shared rules and update the timing/derived lists after it
 lands. Record only actual outcomes, including the disabled-vs-enabled timing.
-A fresh independent ACCEPT and green required CI are owed before integration.
+Source read of `aab729cc4a` was REVISE: separate clock readings could date a
+draft and its press-day claim on different business days. The correction samples
+once per chosen press and uses the civil day rather than an exclusive period
+endpoint for its press-day claims. A new injected-clock PostgreSQL test at a
+04:00 boundary checks two customer drafts, the precise boundary and an older
+draft. Two new controls target the day sample and earned basis; the unchosen
+control now targets a single real assertion, and two other controls account for
+the additional test. Newly focused clock unit passed (1/1; pinned Node);
+the PostgreSQL test and new/updated controls are not yet run. Re-measure the
+longer billing suite rather than guess its added time. A fresh independent
+ACCEPT and green required CI are owed before integration.
 
 ## Test it yourself
 

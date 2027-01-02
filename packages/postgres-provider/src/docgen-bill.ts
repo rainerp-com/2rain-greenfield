@@ -42,7 +42,7 @@ import {
 } from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
-import { billDayAtPress } from './bill-day-at-press.js';
+import { billPressClock, type BillPressClock } from './bill-day-at-press.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
 import {
   billedBeforeTotal,
@@ -814,6 +814,7 @@ export async function executeBill(
   const pressed = {
     one: async (
       client: PoolClient,
+      clock: BillPressClock,
       only?: string,
       /** Every ID this customer had before it was merged, with its own. */
       same: ReadonlySet<string | null> = new Set([only ?? null]),
@@ -2845,6 +2846,15 @@ export async function executeBill(
           );
         }
       }
+      // The day of this chosen press is also the earning day of lines whose
+      // declaration says "press day". It is a civil day, not an exclusive
+      // period endpoint (which SQL resolves one microsecond earlier).
+      const chosenPressDay =
+        lines.length &&
+        (documentId === undefined ||
+          (clock.chosen && bill.earned.kind === 'pressDay'))
+          ? await clock.day()
+          : undefined;
       const written = await writeSuppliedDraft(client, {
         storage,
         catalog: r.view.projections.operation.payload,
@@ -2858,10 +2868,7 @@ export async function executeBill(
         withdraw,
         claims: suppliedClaims(r.view, everyRow),
         // PICK-1: and dates it, where its owner chose that.
-        documentDate:
-          documentId === undefined && lines.length
-            ? await billDayAtPress(client, bill, company, ctx.currentInstant())
-            : undefined,
+        documentDate: documentId === undefined ? chosenPressDay : undefined,
         // A button whose owner chose words also names the draft it makes.
         ...(lineSays &&
           lines.length &&
@@ -2879,7 +2886,7 @@ export async function executeBill(
               cents: lines.reduce((sum, l) => sum + BigInt(l.cents), 0n),
               taxed: issue.tax !== undefined,
               grows: above !== undefined,
-              instant: ctx.currentInstant(),
+              instant: clock.now(),
             }),
           }),
       });
@@ -2954,7 +2961,7 @@ export async function executeBill(
           company,
         );
       });
-      const pressDay = ctx.currentInstant();
+      const pressDay = clock.now();
       const hold: SuppliedHold | undefined =
         holdStates?.length && stateFieldId
           ? {
@@ -2971,7 +2978,11 @@ export async function executeBill(
           lineId: line.lineId,
           lineRevision: 1,
           ...(line.earned === undefined
-            ? { earnedPeriodEnd: line.taken?.earnedPeriodEnd ?? pressDay }
+            ? clock.chosen &&
+              bill.earned.kind === 'pressDay' &&
+              chosenPressDay !== undefined
+              ? { earnedThrough: chosenPressDay }
+              : { earnedPeriodEnd: line.taken?.earnedPeriodEnd ?? pressDay }
             : { earnedThrough: line.earned }),
           counterpartyId: party!,
           currency: currency!,
@@ -3086,7 +3097,7 @@ export async function executeBill(
    * transaction: a refusal of one takes back the others. A line without a
    * customer is billed to nobody and said.
    */
-  const pressForEach = async (client: PoolClient) => {
+  const pressForEach = async (client: PoolClient, clock: BillPressClock) => {
     const { lines, rows } = await withModuleRuntimeRole(client, async () => ({
       lines: (
         await client.query<{ id: string; party: string | null; name: string }>(
@@ -3153,6 +3164,7 @@ export async function executeBill(
         presses.push(
           await pressed.one(
             client,
+            clock,
             customer,
             new Set(parties.filter((id) => today(id) === customer)),
           ),
@@ -3346,8 +3358,9 @@ export async function executeBill(
       fence: r.view.pointer.fence,
     },
     async (client: PoolClient) => {
-      if (!perLine) return finish.all([await pressed.one(client)]);
-      return finish.all(await pressForEach(client));
+      const clock = billPressClock(client, bill, company, ctx.currentInstant);
+      if (!perLine) return finish.all([await pressed.one(client, clock)]);
+      return finish.all(await pressForEach(client, clock));
     },
   );
   const trust = await mutation;

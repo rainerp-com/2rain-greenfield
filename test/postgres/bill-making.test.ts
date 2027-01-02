@@ -14,6 +14,7 @@ import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import {
   billDayButtons,
   draftBillDay,
@@ -23,10 +24,19 @@ import {
   lineBillingKey,
   lineBillingTargets,
 } from '../../packages/customization/src/index.js';
+import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { DOCGEN_FACTORY } from '../../packages/postgres-provider/src/docgen-capability-executor.js';
+import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver, type AgentWorld } from '../agent/agent-world.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import { withConfigWorld } from '../helpers/config-world.js';
+import { migrationsDirectory } from '../helpers/customization-fixture.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import { entity, field, N, relation } from '../helpers/proof-names.js';
 import {
   BILL,
@@ -596,6 +606,191 @@ const dated = <T extends Row>(authored: T): T => {
     if (one.target.kind === 'bill') one.target.dated = 'pressDay';
   return now as T;
 };
+
+/** The clock is supplied at composition, never by a request. Only the first
+ * reading of a chosen press is before the boundary; all subsequent readings
+ * are after it. A 04:00 boundary distinguishes the business day from UTC day. */
+test(
+  'one press owns one company day across its boundary',
+  { timeout: 900_000 },
+  async () => {
+    const steps = [
+      ...TRADES,
+      ...EACH,
+      ...[ORDER, BATCH].map((type): Step => ({
+        name: 'Choose the press day for ' + type,
+        draft: (authored) => {
+          const options = billDayButtons(authored).filter(
+            ({ source }) => source === entity(type),
+          );
+          assert.equal(options.length, 1);
+          return draftBillDay(options, {
+            button: options[0]!.button,
+            day: 'press',
+          });
+        },
+      })),
+    ];
+    const made = composeSteps(steps);
+    const { compiled } = initialOf(made);
+    const operation = (type: string) =>
+      (
+        made.authored.documentGenerations as {
+          sourceEntityId: string;
+          operationId: string;
+        }[]
+      )
+        .find((one) => one.sourceEntityId === entity(type))!
+        .operationId.slice(`${N}operation.`.length);
+    const before = '2026-03-04T03:59:59.999Z';
+    const boundary = '2026-03-04T04:00:00.000Z';
+    const after = '2026-03-04T04:00:00.001Z';
+    let next = after;
+    const sample = () => {
+      const at = next;
+      next = after;
+      return at;
+    };
+    await withEphemeralPostgres(
+      'bill-making-press-boundary',
+      async ({ connection, pool }) => {
+        const runtime = await createComposedApplicationRuntime({
+          compiledApplication: compiled,
+          databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+          tenantSlug: 'bill-making-press-boundary',
+          migrationsDirectory,
+          inventoryScopeProvisioning: {
+            ...COMPOSED_APPLICATION_INVENTORY_SCOPE,
+            timeZone: 'Etc/UTC',
+            businessDayBoundary: '04:00:00',
+          },
+          localDemoIdentity: true,
+          queryPolicyNarrowing: 'none',
+          capabilityOperationExecutorFactories:
+            CAPABILITY_EXECUTOR_FACTORIES.map((factory) =>
+              factory.capabilityId === DOCGEN_FACTORY.capabilityId
+                ? {
+                    ...factory,
+                    create: (context) =>
+                      factory.create({ ...context, currentInstant: sample }),
+                  }
+                : factory,
+            ),
+          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+          writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        });
+        try {
+          const world = worldOver(runtime, String(connection.database));
+          const d = desk(world, runtime, operation);
+          const scope = await runtime.entry.run(MANAGER, async (view) => [
+            view.tenantId,
+            view.environmentId,
+            COMPANY,
+          ]);
+          await pool.query(
+            "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01') ON CONFLICT DO NOTHING",
+            scope,
+          );
+          await pool.query(
+            'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+            scope,
+          );
+          for (const [code, role] of [
+            ['1100', 'receivable'],
+            ['4000', 'revenue'],
+          ]) {
+            await pool.query(
+              `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+           SELECT $1,$2,$3,gen_random_uuid(),$4,$5,true,$4
+            WHERE NOT EXISTS (SELECT FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id,kind_role_id)=($1,$2,$3,$5))`,
+              [...scope, code, 'northstar.ledger:role.' + role],
+            );
+          }
+          const claimedDays = async (ids: readonly string[]) =>
+            (
+              await pool.query<{ day: string }>(
+                `SELECT earned_through::text AS day
+             FROM platform.open_item_supplied_lines
+            WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)
+              AND item_id=ANY($4::uuid[]) AND released_at IS NULL
+            ORDER BY earned_through`,
+                [...scope, ids],
+              )
+            ).rows.map(({ day }) => day);
+
+          // The new clock is not an instruction to date a button that was not
+          // chosen. Its date is still empty, exactly as before.
+          const share = await d.record(SECTION, '100');
+          next = before;
+          const unchosen = await d.bill(share, {
+            shares: [{ lineId: share.lines[0], upTo: '50' }],
+          });
+          assert.equal(
+            await d.dayOf(unchosen),
+            null,
+            'unchosen press has no date',
+          );
+
+          // Each customer's draft is dated from the same instant. Both lines'
+          // earned dates are that business day, even though later clock readings
+          // already belong to the following business day.
+          const batch = await d.record(BATCH, '25.01', '12.03');
+          next = before;
+          const ids = await d.made(() => d.bill(batch));
+          assert.equal(ids.length, 2);
+          for (const id of ids)
+            assert.equal(
+              await d.dayOf(id),
+              '2026-03-03',
+              'both customer drafts share the press day',
+            );
+          assert.deepEqual(
+            await claimedDays(ids),
+            ['2026-03-03', '2026-03-03'],
+            'each customer claim shares the press day',
+          );
+          for (const id of ids) assert.equal(await d.issue(id), null);
+
+          // At the exact instant of the boundary, the new date is the new
+          // civil day. It is not one microsecond before, as an exclusive period
+          // end is. A stock or time period still uses its existing basis.
+          const order = await d.record(ORDER, '5', '6');
+          next = boundary;
+          const id = await d.bill(order);
+          assert.equal(await d.dayOf(id), '2026-03-04');
+          assert.deepEqual(
+            await claimedDays([id]),
+            ['2026-03-04', '2026-03-04'],
+            'the earning day is the same civil day as the chosen press',
+          );
+          assert.equal(await d.issue(id), null);
+
+          // A later press may add a line to a draft with an older date, but must
+          // not silently re-date it or the line already on it.
+          const open = await d.record(ORDER, '7');
+          next = before;
+          const draft = await d.bill(open);
+          await world.create(
+            `${ORDER}_lines`,
+            { line_number: '2', what: 'Later', agreed: '8' },
+            { parent: open.recordId },
+          );
+          next = after;
+          assert.equal(await d.bill(open), draft);
+          assert.equal(await d.dayOf(draft), '2026-03-03');
+          assert.deepEqual(await claimedDays([draft]), [
+            '2026-03-03',
+            '2026-03-04',
+          ]);
+          assert.match(String(await d.issue(draft)), /unearnedSuppliedLine/u);
+        } finally {
+          await runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
 
 test('what was taken from stock is billed on the day of the press', async () => {
   const { authored } = recorded([], takenOrderChange());

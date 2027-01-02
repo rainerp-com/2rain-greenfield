@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import type { PoolClient } from 'pg';
+
 import { checkAct } from '../../packages/canonical-model/src/act-behavior.js';
 import {
   chosenBilling,
@@ -30,6 +32,7 @@ import {
   billDaySentence,
   draftBillDay,
 } from '../../packages/customization/src/bill-day.js';
+import { billPressClock } from '../../packages/postgres-provider/src/bill-day-at-press.js';
 import {
   holdsClosedPart,
   partWaits,
@@ -206,4 +209,46 @@ test('the approver, the assistant and the real sign-in', () => {
       true,
     );
   }
+});
+
+test('the chosen bill clock samples once and asks one company calendar only when needed', async () => {
+  const bill = billOf(made.authored, ORDER);
+  const calls: unknown[][] = [];
+  const client = {
+    query: async (_sql: string, values: unknown[]) => {
+      calls.push(values);
+      return { rows: [{ day: '2026-03-03' }] };
+    },
+  } as unknown as PoolClient;
+  const company = '74000000-0000-4000-8000-000000000001';
+  const before = '2026-03-04T03:59:59.999Z';
+  const after = '2026-03-04T04:00:00.001Z';
+  let samples = 0;
+  const now = () => [before, after][Math.min(samples++, 1)]!;
+  const asked = billPressClock(client, bill, company, now);
+  assert.equal(samples, 0);
+  assert.equal(await asked.day(), undefined);
+  assert.equal(samples, 1);
+  assert.deepEqual(calls, []);
+  assert.equal(asked.now(), after);
+
+  samples = 0;
+  const chosen = billPressClock(
+    client,
+    { ...bill, dated: 'pressDay' },
+    company,
+    now,
+  );
+  assert.equal(samples, 1);
+  assert.deepEqual(
+    calls,
+    [],
+    'an existing draft with a stated earning day need not ask the calendar',
+  );
+  assert.equal(chosen.now(), before);
+  assert.equal(await chosen.day(), '2026-03-03');
+  assert.equal(await chosen.day(), '2026-03-03');
+  assert.equal(chosen.now(), before);
+  assert.equal(samples, 1);
+  assert.deepEqual(calls, [[company, before]]);
 });

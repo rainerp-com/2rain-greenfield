@@ -18,3 +18,26 @@ export async function billDayAtPress(
   );
   return rows[0]!.day;
 }
+
+/** A chosen press owns one instant and (when needed) one company day, even
+ * when several customers receive different drafts in the same transaction.
+ * Without the choice, use the existing live clock and ask no calendar. */
+export function billPressClock(
+  client: PoolClient,
+  bill: DocumentGenerationBillTarget,
+  company: string,
+  currentInstant: () => string,
+) {
+  const instant = datedAtPress(bill) ? currentInstant() : undefined;
+  let day: Promise<string | undefined> | undefined;
+  return {
+    chosen: instant !== undefined,
+    now: () => instant ?? currentInstant(),
+    day: () =>
+      instant === undefined
+        ? billDayAtPress(client, bill, company, currentInstant())
+        : (day ??= billDayAtPress(client, bill, company, instant)),
+  };
+}
+
+export type BillPressClock = ReturnType<typeof billPressClock>;
