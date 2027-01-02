@@ -738,8 +738,12 @@ const smallerPhoto = async (file, large, drawings) => {
     try {
       const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
       const response = await fetch(endpoint, { method: 'POST', credentials: 'same-origin', redirect: 'error', signal, headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'x-rain-fragment': '1', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+      // Drain the actual response before a fallback starts native navigation.
+      // Headers can arrive before the body ends, even for an empty page answer.
+      // Submitting on the header alone cuts this POST short in the browser.
+      const html = await response.text();
       if (response.headers.get('x-rain-fragment-fallback') === 'page' || response.headers.get('x-rain-fragment') !== 'fragment') throw fallbackError();
-      return { status: response.status, html: await response.text() };
+      return { status: response.status, html };
     } catch (error) {
       if (error && (error.fallback || error.name === 'AbortError')) throw error;
       throw fallbackError();

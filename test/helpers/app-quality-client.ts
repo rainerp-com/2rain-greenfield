@@ -184,3 +184,109 @@ ${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i 
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }
+
+/** A header selection that changes priced lines has to return through the
+ * ordinary form submission. The fallback response's headers can arrive before
+ * the response has ended. The original POST must finish before navigation. */
+export async function appQualityFallbackProbe(): Promise<void> {
+  const lookup = (seq: number) =>
+    `<div id="location-lookup" data-reference-lookup data-reference-seq="${String(seq)}" data-reference-shown="true"><div data-reference-popup><button name="draftAction" id="north" role="option" value="pick">North depot</button></div></div>`;
+  const field = `<div id="location-field" data-reference-field data-reference-generation="1"><label for="location">Location</label><input id="location" role="combobox" data-reference-search name="search" value=""><button name="draftAction" data-reference-submit value="lookup">Search</button>${lookup(0)}</div>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"></head><body><main><form id="draft-editor-form" action="/pick" method="post"><input type="hidden" name="draftSession" value="probe"><input type="hidden" name="draftVersion" value="1">${field}</form></main><script>${SURFACE_CLIENT_SCRIPT}</script></body></html>`;
+  let sentNative = 0;
+  let sentFallback = 0;
+  let ended = false;
+  const server = createServer(async (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    if (req.method === 'GET') return res.end(html);
+    let body = '';
+    for await (const part of req) body += String(part);
+    const p = new URLSearchParams(body);
+    const action = p.get('draftAction');
+    if (req.headers['x-rain-fragment'] !== '1') {
+      sentNative++;
+      return res.end(
+        '<!doctype html><main>Location: North depot. Lines read again.</main>',
+      );
+    }
+    res.setHeader('x-rain-fragment', 'fragment');
+    if (action === 'pick') {
+      sentFallback++;
+      res.setHeader('x-rain-fragment-fallback', 'page');
+      res.flushHeaders();
+      // Simulate a response whose final body bytes don't travel with headers.
+      // The native submit must not cancel the fetch that told it to fall back.
+      await new Promise<void>((resolve) => setTimeout(resolve, 200));
+      ended = true;
+      return res.end('');
+    }
+    return res.end(
+      `<template data-fragment-target="location-lookup">${lookup(Number(p.get('draftLookupSeq')))}</template>`,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ args: ['--no-proxy-server'] });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    const failed: string[] = [];
+    const network: string[] = [];
+    page.on('requestfailed', (request) =>
+      failed.push(request.failure()?.errorText ?? 'failed'),
+    );
+    page.on('requestfinished', (request) => {
+      if (
+        request.headers()['x-rain-fragment'] === '1' &&
+        request.postData()?.includes('draftAction=pick')
+      )
+        network.push('fallback finished');
+    });
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.isNavigationRequest())
+        network.push('native submit');
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    await page.goto('http://127.0.0.1:' + String(address.port));
+    const input = page.getByRole('combobox', { name: 'Location' });
+    await input.click();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('#location-lookup')
+          ?.getAttribute('data-reference-seq') === '1' &&
+        document.querySelector('#location-field')?.getAttribute('aria-busy') !==
+          'true',
+    );
+    await input.fill('North');
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('#location-lookup')
+          ?.getAttribute('data-reference-seq') === '2' &&
+        document.querySelector('#location-field')?.getAttribute('aria-busy') !==
+          'true',
+    );
+    await Promise.all([
+      page.waitForURL('**/pick'),
+      page.getByRole('option', { name: 'North depot' }).click(),
+    ]);
+    assert.match(
+      await page.locator('main').innerText(),
+      /North depot. Lines read again\./u,
+    );
+    assert.equal(sentFallback, 1);
+    assert.equal(sentNative, 1);
+    assert.deepEqual(
+      failed,
+      [],
+      'no request is cut short by native navigation',
+    );
+    assert.equal(ended, true, 'The fallback response ended before navigation.');
+    assert.deepEqual(network, ['fallback finished', 'native submit']);
+  } finally {
+    await browser?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
