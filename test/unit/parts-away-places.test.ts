@@ -499,7 +499,7 @@ test('what an engine writes past the wall stays until that engine asks', () => {
     'An engine that nobody has ruled on',
   ]);
   assert.match(
-    problem(without(acts('made.up:capability.fly'), PARTS.care))!,
+    problem(without(acts('made.up:capability.fly'), PARTS.care)) ?? 'accepted',
     /An engine that nobody has ruled on also writes such records, and does not leave a box out yet/u,
   );
   assert.deepEqual(
