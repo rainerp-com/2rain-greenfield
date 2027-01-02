@@ -50,6 +50,21 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: the question says which stage is reached without a check that stood before it",
           "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: where two ways lead to a stage, each with its own check, a new one says both",
+          "expected": "Make it Given"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: back to a stage that was left: what was asked on the way there is not asked again",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: a stage in which a record can be changed again says what was asked before it",
+          "expected": "did not match"
         }
       ]
     },
@@ -80,6 +95,11 @@
         "files": ["test/unit/config-cure-rules.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "a link by which a role sees its own records is opened by no fix",
+          "expected": "The expression evaluated to a falsy value"
+        },
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "a fix that would give a right, or take one away that is live, is not offered",

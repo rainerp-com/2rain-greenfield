@@ -87,6 +87,7 @@ export function setUpCures({
   broke,
   run = curesInThread,
   stopped = () => false,
+  allMs = ALL_MS,
 }: {
   readonly check: SetUpChecker;
   readonly digest: (design: Uint8Array) => string;
@@ -99,6 +100,7 @@ export function setUpCures({
   ) => Promise<unknown>;
   /** The server is being closed: what waits is not begun. */
   readonly stopped?: () => boolean;
+  readonly allMs?: number;
 }): SetUpCures {
   const kept = new Map<string, { said: Found; until: number }>();
   const under = new Map<string, { who: string; said: Promise<Found> }>();
@@ -198,11 +200,14 @@ export function setUpCures({
       if (stopped()) return { state: 'notLooked' };
       const began = performance.now();
       const left = () =>
-        Math.max(1, Math.floor(began + ALL_MS - performance.now()));
+        Math.max(1, Math.floor(began + allMs - performance.now()));
       try {
-        const { said, brief } = await requestDeadline.run(left, () =>
-          look(asked, left),
+        const ended = await requestDeadline.run(left, () =>
+          withinTime(allMs, () => look(asked, left)),
         );
+        // Whatever it waits for, the next one has its turn.
+        if (!ended) throw new Error('The look for a fix took too long.');
+        const { said, brief } = ended;
         // What found no room is looked for anew when somebody asks.
         if (said.state !== 'busy')
           keep(asked.key, said, brief ? performance.now() + REST_MS : Infinity);

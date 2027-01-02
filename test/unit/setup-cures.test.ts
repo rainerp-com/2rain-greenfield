@@ -77,10 +77,12 @@ function world(
   found: readonly FoundCure[],
   tries: (change: Change) => Promise<Tried | null>,
   more: Partial<CureAsked> = {},
+  allMs?: number,
 ) {
   const broke: string[] = [];
   const runs: unknown[] = [];
   const cures = setUpCures({
+    ...(allMs !== undefined && { allMs }),
     check: (_digest, design) =>
       design().then((one) => ({ is: 'checked', design: read(one) })),
     digest: (design) => String(design.length),
@@ -267,6 +269,22 @@ test('one person has one look at a time, and the others have theirs', async () =
   await new Promise((resolve) => setTimeout(resolve, 200));
   finish({ design: calm });
   assert.deepEqual(namesOf(await other), ['good.']);
+});
+
+test('a look that never ends gives the next one its turn', async () => {
+  const { ask, broke } = world(
+    [cure('good')],
+    () => new Promise(() => undefined),
+    {},
+    3_000,
+  );
+  assert.deepEqual(await ask(1), { state: 'looking' });
+  const other = await ask(60_000, {
+    ...{ key: 'two', who: 'another' },
+    tries: () => Promise.resolve({ design: calm }),
+  });
+  assert.deepEqual(namesOf(other), ['good.']);
+  assert.match(broke.join(), /took too long/u);
 });
 
 test('what took long and came to nothing is not begun anew by asking again', async (t) => {

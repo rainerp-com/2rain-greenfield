@@ -305,6 +305,11 @@ function dropped(
   const returns: string[] = [];
   /** One sentence for all that can be done in one stage more. */
   const wider = new Map<string, readonly string[]>();
+  const alsoWhile = (act: Act, of: string, more: readonly string[]) => {
+    const states = after.stages.get(of)?.states ?? [];
+    const then = `${label(design, act.entityId)} can then also be done while ${label(design, of)} is ${more.map((id) => `“${states.find(({ stateId }) => stateId === id)?.label ?? id}”`).join(' or ')}`;
+    wider.set(then, [...(wider.get(then) ?? []), `“${act.label}”`]);
+  };
   for (const [actId, act] of before.acts) {
     if (!pressed(act)) continue;
     const now = after.acts.get(actId);
@@ -313,14 +318,19 @@ function dropped(
       drops.push(`${name} is not there any more`);
       continue;
     }
+    // A stage that is new is told by itself.
+    const states = before.stages.get(act.entityId)?.states ?? [];
+    const later = writes(act)
+      ? added(act, now, states).filter((id) =>
+          states.some(({ stateId }) => stateId === id),
+        )
+      : [];
+    if (later.length) alsoWhile(act, act.entityId, later);
     for (const need of asks(act)) {
       if (stillAsks(now, need)) continue;
       const more = widened(now, need);
       if (more) {
-        const of = otherEnd(design, need.where);
-        const states = after.stages.get(of)?.states ?? [];
-        const then = `${label(design, act.entityId)} can then also be done while ${label(design, of)} is ${more.map((id) => `“${states.find(({ stateId }) => stateId === id)?.label ?? id}”`).join(' or ')}`;
-        wider.set(then, [...(wider.get(then) ?? []), `“${act.label}”`]);
+        alsoWhile(act, otherEnd(design, need.where), more);
         continue;
       }
       if (asksOtherwise(now, need)) {
@@ -515,39 +525,47 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
               walk(before, entityId, () => true, act.to).has(to)
             : !act.cancels && (!act.from || act.from.some((id) => on.has(id)))),
       );
-      // Whoever stands where it starts met that already, on every way there.
-      const met = (through: (act: Act) => boolean) => {
-        const round = walk(before, entityId, through);
-        return all.has(to) && from.every((id) => !round.has(id));
+      /** All that the old way asks, makes and does, and the new one does not. */
+      const less = (act: Act): string[] => {
+        const does = `“${fresh.label}” brings ${label(design, entityId)} to ${stage(to)}`;
+        return [
+          ...asks(act).flatMap((need) =>
+            stillAsks(fresh, need) || round.has(roundKey(need, to))
+              ? []
+              : `${does} without this, which “${act.label}” asks for: ${need.says}`,
+          ),
+          ...act.shows.flatMap(({ must, value }) =>
+            !must || mustGive(fresh, value)
+              ? []
+              : `${does} and does not ask for “${thing(design, value)}”, which “${act.label}” asks for`,
+          ),
+          ...(act.also ?? []).flatMap(({ actId }) =>
+            fresh.also?.some((one) => one.actId === actId)
+              ? []
+              : `${does} and does not do “${before.acts.get(actId)?.label ?? actId}”, which “${act.label}” does`,
+          ),
+          ...(act.alsoMakes ?? []).flatMap(({ entityId: made }) =>
+            fresh.alsoMakes?.some((one) => one.entityId === made)
+              ? []
+              : `${does} and makes no ${label(design, made)}, which “${act.label}” makes`,
+          ),
+        ];
       };
-      for (const act of beside) {
-        for (const need of asks(act))
-          if (
-            !stillAsks(fresh, need) &&
-            !round.has(roundKey(need, to)) &&
-            !met((one) => !stillAsks(one, need))
-          )
-            told.push(
-              `“${fresh.label}” brings ${label(design, entityId)} to ${stage(to)} without this, which “${act.label}” asks for: ${need.says}`,
-            );
-        for (const box of act.shows)
-          if (
-            box.must &&
-            !mustGive(fresh, box.value) &&
-            !met((one) => !mustGive(one, box.value))
-          )
-            told.push(
-              `“${fresh.label}” brings ${label(design, entityId)} to ${stage(to)} and does not ask for “${thing(design, box.value)}”, which “${act.label}” asks for`,
-            );
-        for (const step of act.also ?? []) {
-          const does = (one: Act) =>
-            one.also?.some(({ actId }) => actId === step.actId) === true;
-          if (!does(fresh) && !met((one) => !does(one)))
-            told.push(
-              `“${fresh.label}” brings ${label(design, entityId)} to ${stage(to)} and does not do “${before.acts.get(step.actId)?.label ?? step.actId}”, which “${act.label}” does`,
-            );
-        }
-      }
+      // What was asked once may hold no longer: a yes is for one press, a value
+      // can be changed, and a step taken back. So it counts as met only where one
+      // could go on from the very same stage already without being asked.
+      const free = (id: string) =>
+        walk(before, entityId, (act) => !less(act).length, id).has(to);
+      const onTheWay = (act: Act) =>
+        from.some((id) => {
+          const ahead = walk(before, entityId, () => true, id);
+          return (
+            !ahead.has(to) || (act.from ?? [id]).some((at) => ahead.has(at))
+          );
+        });
+      if (!from.every(free))
+        for (const act of beside)
+          if (!all.has(to) || onTheWay(act)) told.push(...less(act));
     }
     // What was asked before a stage holds no longer once it can be edited there.
     for (const id of reopened(before, after, design, entityId))
@@ -589,6 +607,22 @@ function added(
   const had = new Set(was ? (was.from ?? every) : []);
   return (is.from ?? every).filter((id) => !had.has(id));
 }
+/** It leaves the record where it stands, and may write it. */
+const writes = (act: Act) => !act.to && !act.makes;
+/** A new way on from a stage in which the work had ended. */
+function goesOn(before: Whole, after: Whole, design: Design): string[] {
+  return [...after.acts.values()].flatMap((act) => {
+    const stages = before.stages.get(act.entityId);
+    if (before.acts.has(act.actId) || !act.to || !act.from || !stages)
+      return [];
+    return stages.states
+      .filter(({ stateId, end }) => end && act.from!.includes(stateId))
+      .map(
+        (one) =>
+          `“${act.label}” goes on with a ${label(design, act.entityId)} that is “${one.label}”, which was the last stage of its work`,
+      );
+  });
+}
 /** The stages of a record in which it, or what hangs on it, can be written from
  * now on and could not before. */
 function reopened(
@@ -601,7 +635,7 @@ function reopened(
   const states = after.stages.get(entityId)?.states ?? [];
   for (const act of after.acts.values()) {
     const was = before.acts.get(act.actId);
-    if (act.entityId === entityId && !act.to && !act.makes && act.from)
+    if (act.entityId === entityId && writes(act) && (act.from || was?.from))
       for (const id of added(was, act, states)) found.add(id);
     for (const need of was ? asks(was) : [])
       if (need.where.at !== 'own' && otherEnd(design, need.where) === entityId)
@@ -612,7 +646,13 @@ function reopened(
 }
 
 /** Every act that is new, and who may do it. */
-function opened(before: Whole, after: Whole, cured: Design): string[] {
+function opened(
+  before: Whole,
+  after: Whole,
+  asked: Design,
+  cured: Design,
+): string[] {
+  const stood = new Set(byId(asked, 'permissions').keys());
   const rightOf = new Map(
     rows(cured, 'permissions').map((one) => [
       String(one.permissionId),
@@ -625,10 +665,15 @@ function opened(before: Whole, after: Whole, cured: Design): string[] {
     const rights = act.by.rights
       .filter(({ to }) => to === 'press')
       .map(
-        ({ permissionId }) => `“${rightOf.get(permissionId) ?? permissionId}”`,
+        ({ permissionId }) =>
+          `“${rightOf.get(permissionId) ?? permissionId}”${stood.has(permissionId) ? '' : ', a new right, which only those have who hold every right'}`,
       );
+    const not = (act.by.notRoles ?? []).map(
+      (key) =>
+        `“${String(rows(cured, 'staffRoles').find(({ roleKey }) => roleKey === key)?.label ?? key)}”`,
+    );
     return [
-      `${nameOf(cured, act)} can be done by whoever holds ${rights.join(' and ') || 'no right at all'}`,
+      `${nameOf(cured, act)} can be done by whoever holds ${rights.join(' and ') || 'no right at all'}${not.length ? `, and not by the role ${not.join(' or ')}` : ''}`,
     ];
   });
 }
@@ -645,6 +690,67 @@ const PEOPLE_SECTIONS = [
   'outsideForms',
   'documentEmails',
 ] as const;
+/** The roles that one action under this right is taken from: whoever holds the
+ * right may not do it all the same. */
+export function takenFrom(
+  design: Design,
+  permissionId: string,
+): ReadonlySet<string> {
+  const ops = new Set(
+    rows(design, 'operations')
+      .filter((op) => target(op.permission) === permissionId)
+      .map(({ operationId }) => operationId),
+  );
+  return new Set(
+    rows(design, 'operationRoleNarrowings')
+      .filter(({ operationId }) => ops.has(operationId))
+      .map(({ roleKey }) => String(roleKey)),
+  );
+}
+/** Links by which it is decided whose records somebody sees. */
+const SEEN_BY = ['roleReads', 'customerLinks'] as const;
+const decidesWhoSees = (design: Design): ReadonlySet<string> =>
+  new Set(
+    JSON.stringify(SEEN_BY.map((section) => rows(design, section))).match(
+      /[a-z.]+:relation\.[a-z0-9_.-]+/gu,
+    ) ?? [],
+  );
+/** What an act writes, by itself or from whoever does it. */
+const writesOf = (act: Act | undefined): ReadonlySet<string> =>
+  new Set(
+    [...(act?.shows ?? []), ...(act?.fills ?? [])].map(({ value }) => value),
+  );
+/** A new action stands under a right that is there, and not under the limits that
+ * others under the same right have; and who sees what hangs on links. */
+function givenByAnAct(asked: Design, cured: Design): string | null {
+  const [before, after] = [together(asked), together(cured)];
+  const sees = decidesWhoSees(cured);
+  const limits = rows(cured, 'operationRoleNarrowings');
+  const known = byId(asked, 'operations');
+  for (const op of rows(cured, 'operations')) {
+    if (known.has(String(op.operationId)) || !active(op)) continue;
+    const free = [...takenFrom(asked, target(op.permission))].find(
+      (roleKey) =>
+        !limits.some(
+          (one) =>
+            one.operationId === op.operationId && one.roleKey === roleKey,
+        ),
+    );
+    if (free !== undefined)
+      return `it lets the role “${String(rows(cured, 'staffRoles').find(({ roleKey }) => roleKey === free)?.label ?? free)}” do something that was taken from it`;
+  }
+  for (const act of after.acts.values()) {
+    const was = before.acts.get(act.actId);
+    const states = after.stages.get(act.entityId)?.states ?? [];
+    if (!pressed(act) || act.makes) continue;
+    const had = was && !added(was, act, states).length ? writesOf(was) : null;
+    for (const value of writesOf(act))
+      if (sees.has(value) && !had?.has(value))
+        return 'it lets somebody change a link by which a role or a customer sees their own records';
+  }
+  return null;
+}
+
 /**
  * Why a fix is never offered, whoever asks: it gives somebody a right or shows
  * somebody more. Less for a role is no right given. A new right belongs to
@@ -696,10 +802,16 @@ export function rightProblem(asked: Design, cured: Design): string | null {
         void _rights;
         return rest;
       });
-    if (!same(plain(asked), plain(cured)))
+    // An action that is new may be kept from a role; nothing that stood goes.
+    const known = byId(asked, 'operations');
+    const kept =
+      section === 'operationRoleNarrowings'
+        ? plain(cured).filter((one) => known.has(String(one.operationId)))
+        : plain(cured);
+    if (!same(plain(asked), kept))
       return 'it changes what somebody may see or do';
   }
-  return null;
+  return givenByAnAct(asked, cured);
 }
 
 /** Where a design says that a record type is about money or stock: in what a
@@ -890,6 +1002,7 @@ const SAID: Readonly<Record<string, string>> = Object.freeze({
   staffRoles: 'the role',
   documentGenerations: 'the button',
   documentFields: 'the files box',
+  operationRoleNarrowings: 'which roles may not do',
 });
 /** Whether nothing that stood in it is gone or is another: only more stands there. */
 function onlyMore(was: unknown, is: unknown): boolean {
@@ -985,8 +1098,12 @@ export function readChanges(asked: Design, cured: Design): CureChanges {
   return {
     drops: each(drops),
     reaches: each(reached(before, after, cured)),
-    opens: each(opened(before, after, cured)),
-    returns: each([...returns, ...comesBack(asked, cured)]),
+    opens: each(opened(before, after, asked, cured)),
+    returns: each([
+      ...returns,
+      ...comesBack(asked, cured),
+      ...goesOn(before, after, cured),
+    ]),
     closes: each([
       ...closed(before, after, asked),
       ...demanded(before, after, cured),

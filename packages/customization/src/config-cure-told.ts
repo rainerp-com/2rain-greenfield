@@ -140,8 +140,6 @@ export function draftsRead({ live, told, drafted }: DraftedJob): DraftsRead {
       if (storedProblem(isLive, from, made) ?? rightProblem(from, made))
         return null;
       const now = readChanges(from, made);
-      if (cure.goes === 'instead' && now.drops.length + now.reaches.length)
-        return null;
       const changes = first
         ? (Object.fromEntries(
             Object.entries(now).map(([kind, all]: [string, string[]]) => [
@@ -173,7 +171,7 @@ const isCure = (one: Partial<FoundCure> | null): boolean => {
   return (
     /^[0-9a-f]{64}$/u.test(String(one?.id)) &&
     typeof one?.says === 'string' &&
-    ['with', 'instead', 'first'].includes(String(one.goes)) &&
+    ['with', 'first'].includes(String(one.goes)) &&
     isChange(one.change) &&
     [drops, reaches, opens, money, returns, closes, touches].every(texts)
   );
@@ -239,8 +237,6 @@ export function cureQuestion({ says, changes }: FoundCure): string {
 /** How a fix stands to the change that is open. */
 export const CURE_GOES: Readonly<Record<CureGoes, string>> = Object.freeze({
   with: 'The draft holds your change and this fix together, in the place of the change you are reading.',
-  instead:
-    'The draft says all that your change says, and takes its place. Leave the change you are reading.',
   first:
     'The draft holds this fix alone. Make it live first, and then make the change you are reading once more.',
 });

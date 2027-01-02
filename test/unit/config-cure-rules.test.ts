@@ -384,6 +384,204 @@ test('C3: where two ways lead to a stage, each with its own check, a new one say
   );
 });
 
+/** Sail waits for a permit that is given, and a loaded voyage keeps its permit. */
+const VOYAGE = [
+  type('Voyage'),
+  link('voyage', 'Permit', 'permit', true),
+  stages('voyage', ['Planned', 'Loaded', 'Load'], ['Loaded', 'Out', 'Sail']),
+  waits('voyage', 'Sail', {
+    kind: 'linkedIn',
+    link: relation('voyage_permit'),
+    states: ['Given'],
+    whenEmpty: 'allow',
+  }),
+  lines('voyage', 'Stops', [{ label: 'Stop', type: 'text', required: true }]),
+];
+test('C3: back to a stage that was left: what was asked on the way there is not asked again', () => {
+  const back = (from: string, permit: readonly unknown[]) =>
+    ask(
+      offered(
+        curesOf(
+          liveTrial(withHistory(() => made([...permit, ...VOYAGE] as Row[]))),
+          'when',
+          'voyage_action_sail',
+        ),
+        new RegExp(`“Make it Given”, from ${from}`, 'u'),
+      ),
+    );
+  // A yes was for one press.
+  assert.match(
+    back('Revoked', [
+      type('Permit'),
+      stages(
+        'permit',
+        ['Asked', 'Given', 'Give'],
+        ['Given', 'Revoked', 'Revoke'],
+      ),
+      { kind: 'requireApproval', entity: entity('permit'), action: 'Give' },
+    ]),
+    /to “Given” without this, which “Give” asks for: “Give” needs a yes/u,
+  );
+  // A value can be changed in between.
+  assert.match(
+    back('Torn up', [
+      type('Permit', [{ label: 'Seen by', type: 'text' }]),
+      lines('permit', 'Rows', [{ label: 'Row', type: 'text', required: true }]),
+      stages(
+        'permit',
+        ['Asked', 'Given', 'Give'],
+        ['Given', 'Back', 'Take back'],
+        ['Back', 'Torn up', 'Tear up'],
+      ),
+      waits('permit', 'Give', {
+        kind: 'textGiven',
+        field: field('permit_seen_by'),
+      }),
+    ]),
+    /to “Given” without this, which “Give” asks for: “Seen by”/u,
+  );
+  // What it did elsewhere can be undone.
+  assert.match(
+    back('Revoked', [
+      type('Boat'),
+      stages(
+        'boat',
+        ['Moored', 'At sea', 'Cast off'],
+        ['At sea', 'Moored', 'Moor'],
+      ),
+      type('Permit'),
+      link('permit', 'Boat', 'boat', true),
+      stages(
+        'permit',
+        ['Asked', 'Given', 'Give'],
+        ['Given', 'Revoked', 'Revoke'],
+      ),
+      {
+        kind: 'addLinkedStep',
+        entity: entity('permit'),
+        action: 'Give',
+        link: relation('permit_boat'),
+        operation: operation('boat_action_cast_off'),
+      },
+    ]),
+    /to “Given” and does not do “Cast off”, which “Give” does/u,
+  );
+});
+
+test('a link that may be changed later is kept from whoever may not edit, and its stages stay told', () => {
+  const cures = (...more: readonly unknown[]) =>
+    curesOf(
+      liveTrial(
+        withHistory(() =>
+          made([
+            type('Boat'),
+            stages('boat', ['Moored', 'Ready', 'Make ready']),
+            type('Permit'),
+            link('permit', 'Boat', 'boat'),
+            stages(
+              'permit',
+              ['Asked', 'Given', 'Give'],
+              ['Given', 'Out', 'Go'],
+            ),
+            role('clerk', 'Clerk', [
+              'permit_read',
+              'permit_update',
+              'boat_read',
+            ]),
+            ...more,
+            waits('permit', 'Go', {
+              kind: 'linkedIn',
+              link: relation('permit_boat'),
+              states: ['Ready'],
+            }),
+          ] as Row[]),
+        ),
+      ),
+      'marked',
+      'permit_action_go',
+    );
+  const later = /may be filled in or changed later/u;
+  const narrowed = offered(
+    cures({
+      kind: 'narrowPermission',
+      target: { kind: 'operation', id: operation('permit_update') },
+      roleKey: 'clerk',
+    }),
+    later,
+  );
+  assert.deepEqual(narrowed.change.notFor, ['clerk']);
+  assert.match(
+    narrowed.changes.opens.join(' '),
+    /and not by the role “Clerk”/u,
+  );
+  // The same without that is no fix: the role has the right, and not the action.
+  const free = changed(narrowed.design as Row, (design) => {
+    design.operationRoleNarrowings = (
+      design.operationRoleNarrowings as Row[]
+    ).filter(({ operationId }) => operationId === operation('permit_update'));
+  });
+  const before = changed(free, (design) => {
+    design.operations = (design.operations as Row[]).filter(
+      ({ operationId }) => !String(operationId).includes('permit_set_'),
+    );
+  });
+  assert.match(rightProblem(before, free) ?? '', /“Clerk”.*taken from it/u);
+
+  const some = offered(
+    cures({
+      kind: 'declareLinkLater',
+      entity: entity('permit'),
+      links: [relation('permit_boat')],
+      change: 'yes',
+      stages: [id('state.custom_permit_asked')],
+    }),
+    later,
+  );
+  assert.deepEqual(some.change.stages, [
+    id('state.custom_permit_asked'),
+    id('state.custom_permit_given'),
+  ]);
+  assert.match(
+    some.changes.drops.join(' '),
+    /“Change Boat” on Permit can then also be done while Permit is “Given”/u,
+  );
+});
+
+test('a link by which a role sees its own records is opened by no fix', () => {
+  const trial = liveTrial(
+    withHistory(() =>
+      made([
+        type('Permit'),
+        {
+          kind: 'addLink',
+          entity: entity('permit'),
+          label: 'Keeper',
+          target: id('entity.party'),
+        },
+        stages('permit', ['Asked', 'Given', 'Give'], ['Given', 'Out', 'Go']),
+        role('clerk', 'Clerk', ['permit_read', 'permit_update']),
+        {
+          kind: 'declareRoleReads',
+          roleKey: 'clerk',
+          entity: entity('permit'),
+          hiddenFields: [],
+          ownBy: relation('permit_keeper'),
+        },
+        waits('permit', 'Go', {
+          kind: 'whenThen',
+          then: { kind: 'link', link: relation('permit_keeper'), is: 'filled' },
+        }),
+      ]),
+    ),
+  );
+  const { cures, refused } = curesOf(trial, 'marked', 'permit_action_go');
+  assert.ok(!cures.some(({ says }) => says.includes('changed later')));
+  assert.ok(
+    refused.some(({ why }) => why.includes('sees their own records')),
+    JSON.stringify(refused),
+  );
+});
+
 test('C3: a stage in which a record can be changed again says what was asked before it', () => {
   const trial = liveTrial(
     withHistory(() =>

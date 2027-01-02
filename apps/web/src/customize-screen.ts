@@ -4586,7 +4586,7 @@ const CURES_SAID = Object.freeze({
     'Fixes are being looked for. Each one is tried on a copy, so this can take a minute.',
   notLooked:
     'It could not be worked out whether there is a fix. That stops nothing.',
-  busy: 'Other fixes are being looked for just now. Look again in a minute.',
+  busy: 'The server is busy with other changes just now. Look again in a minute.',
   gone: 'This is not found any more in what you were reading. What is live, or the change, is another by now.',
 });
 

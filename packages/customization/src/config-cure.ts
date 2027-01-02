@@ -50,6 +50,7 @@ import { takenOffOf } from './change-kinds/index.js';
 import { changeMemberTitle } from './change-member.js';
 import {
   linkName,
+  takenFrom,
   readChanges,
   rightProblem,
   storedProblem,
@@ -112,7 +113,7 @@ interface Proposal {
 /** `with`: the open change with its fix in it; of a live design, the fix. `instead`:
  * the fix says all that the open change says, and takes its place. `first`: a rule
  * is drafted by itself, so the fix goes live before it, and the rule is made again. */
-export type CureGoes = 'with' | 'instead' | 'first';
+export type CureGoes = 'with' | 'first';
 export interface Cure {
   readonly says: string;
   readonly size: number;
@@ -468,16 +469,7 @@ function* asksItself(
     says: `“${action}” asks for “${seen.name(id)}” itself, and is refused without it.`,
     size: link && !later ? 2 : 1,
     more: [
-      ...(link && !later
-        ? [
-            {
-              kind: 'declareLinkLater',
-              entity: act.entityId,
-              links: [id],
-              change: 'yes',
-            },
-          ]
-        : []),
+      ...(link && !later ? [changedLater(seen, act.entityId, id)] : []),
       {
         kind: 'extendLifecycle',
         entity: act.entityId,
@@ -495,6 +487,27 @@ function* asksItself(
   };
 }
 
+/** A link that may be changed on a saved record, by nobody who may not edit that
+ * record, and where it may be already in the same stages and in those it has to. */
+function changedLater(seen: Seen, entity: string, id: string): Change {
+  const { act, design } = seen;
+  const edit = rows(design, 'operations').find(
+    ({ effect }) =>
+      (effect as Json).kind === 'updateRecordEffect' &&
+      target((effect as Json).entity) === entity,
+  );
+  const stands = laterLinks(design).find((one) => one.relationId === id);
+  const now = stands && seen.whole.acts.get(stands.operationId)?.from;
+  const notFor = [...takenFrom(design, target(edit?.permission))];
+  return {
+    kind: 'declareLinkLater',
+    entity,
+    links: [id],
+    change: 'yes',
+    ...(now && { stages: [...new Set([...now, ...(act?.from ?? [])])] }),
+    ...(notFor.length && { notFor }),
+  };
+}
 /** WHEN: a link may be filled in later, on the saved record. */
 function* linkLater(seen: Seen): Generator<Proposal> {
   const id = seen.finding.of;
@@ -504,9 +517,7 @@ function* linkLater(seen: Seen): Generator<Proposal> {
   yield {
     says: `“${seen.name(id)}” may be filled in or changed later, on a saved ${seen.type(owner)}, by whoever may edit it.`,
     size: 1,
-    more: [
-      { kind: 'declareLinkLater', entity: owner, links: [id], change: 'yes' },
-    ],
+    more: [changedLater(seen, owner, id)],
   };
 }
 
@@ -1100,8 +1111,6 @@ export function cureOf(
     const lost = lostBy(before, report);
     if (lost) return lost;
     const changes = readChanges(used, design);
-    if (goes === 'instead' && changes.drops.length + changes.reaches.length)
-      return 'it does not say all that the open change says';
     const wrong = compiles?.(applied.design, change) ?? null;
     if (wrong !== null) return `the compiler refuses it: ${wrong}`;
     return { change, goes, design, changes, cures: gone };
@@ -1130,7 +1139,6 @@ export function cureOf(
       const alone = apply(liveOf(trial), made);
       if ('refused' in alone) yield `Customize refuses it: ${alone.refused}`;
       else {
-        if (!ends) yield look(alone, sent, 'instead');
         let then: Applied = alone;
         for (const change of trial.pending)
           then = 'design' in then ? apply(then, change) : then;
