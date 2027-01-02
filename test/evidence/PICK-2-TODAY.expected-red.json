@@ -811,6 +811,24 @@
           "expected": "it names its day, and “”"
         }
       ]
+    },
+    {
+      "name": "today-opposite-other-type",
+      "claim": "A scheduled day belongs to the source record type as well as the company and record ID.",
+      "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
+      "original": "AND x.source_type_id = $3",
+      "replacement": "AND $3::text IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/journal-by-hand-equals.test.ts"],
+        "namePattern": "a journal whose lines say what they are for, by choices"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/journal-by-hand-equals.test.ts",
+          "name": "a journal whose lines say what they are for, by choices",
+          "expected": "the other journal type does not name this journal’s day"
+        }
+      ]
     }
   ]
 }

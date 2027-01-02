@@ -380,6 +380,7 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
         assert.equal(today, 'went', said);
         const { chosen, namedDay } = await chosenForTurnBack(
           w.read,
+          design,
           COMPANY,
           now,
         );
@@ -462,6 +463,63 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
           );
           ways += 1;
         }
+      // The ID is not the journal: a type no longer offered by this design can
+      // have the very same record ID in the same company. The fixture gives a
+      // real, scheduled entry the identity of that older type. The live
+      // ordinary journal must be turned back without borrowing that day.
+      if (bookedFor) {
+        const current = randomUUID();
+        const former = randomUUID();
+        const formerType = id('entity.custom_previous_journal');
+        const { sourceTypeId } = journalOf(design)!;
+        assert.equal(await outcomeOf(w.today.post(current, OWN)), 'went');
+        assert.equal(
+          await outcomeOf(
+            w.today.post(former, { ...OWN, reverseOn: '2026-06-20' }),
+          ),
+          'went',
+        );
+        const moved = await books.trusted(
+          ['SET LOCAL session_replication_role = replica', []],
+          [
+            `UPDATE platform.ledger_entries SET source_type_id = $1, record_id = $2
+              WHERE (tenant_id, environment_id, company_id, source_type_id, record_id, entry_kind) =
+                    (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
+                     $3, $4, $5, 'manual') RETURNING entry_id`,
+            [formerType, current, COMPANY, sourceTypeId, former],
+          ],
+        );
+        assert.equal(moved.length, 1, 'the other journal type fixture');
+        assert.deepEqual(
+          await chosenForTurnBack(w.read, design, COMPANY, current),
+          { chosen: { saysItself: 'no' }, namedDay: null },
+          'the other journal type does not name this journal’s day',
+        );
+        assert.equal(
+          await outcomeOf(w.blocks.back(current, { day: '2026-06-02' })),
+          'went',
+          'the other journal type does not prevent this journal being turned back',
+        );
+        const observed = await books.trusted([
+          `SELECT x.source_type_id AS type, r.state
+               FROM platform.ledger_scheduled_reversals r JOIN platform.ledger_entries x
+                 ON (x.tenant_id, x.environment_id, x.company_id, x.entry_id) =
+                    (r.tenant_id, r.environment_id, r.company_id, r.original_entry_id)
+              WHERE (x.tenant_id, x.environment_id, x.company_id, x.record_id, x.entry_kind) =
+                    (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
+                     $1, $2, 'manual')`,
+          [COMPANY, current],
+        ]);
+        assert.equal(observed.length, 2, 'the two typed journal reversals');
+        const states = new Map(
+          observed.map(({ type, state }) => [type, state]),
+        );
+        assert.equal(states.get(sourceTypeId), 'posted');
+        assert.ok(
+          states.has(formerType) && states.get(formerType) !== 'posted',
+        );
+        note('the other journal type keeps its own scheduled day');
+      }
       note(
         `${String(journals)} ways of a journal and ${String(ways - journals)} of its opposite, each twice`,
       );

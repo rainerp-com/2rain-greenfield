@@ -185,10 +185,11 @@ export function journalDesk(ledger: BehaviorLedger, design: Row) {
           { company: COMPANY, given },
         ),
       back: (recordId: string, given: { readonly day?: string }) =>
-        turnJournalBack<void>(
-          { read, onADay, onItsNamedDay },
-          { company: COMPANY, journal: recordId, given },
-        ),
+        turnJournalBack<void>({ read, onADay, onItsNamedDay }, design, {
+          company: COMPANY,
+          journal: recordId,
+          given,
+        }),
     },
     /** What was saved of the journal itself, and of its lines in their order. */
     saved: async (recordId: string) => {

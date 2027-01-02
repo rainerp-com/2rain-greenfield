@@ -55,6 +55,8 @@ const must = (value: string) => ({ value, must: true });
 /** The journal of a design, by the names of its own fields and links. */
 export interface JournalDesign {
   readonly operationId: string;
+  /** The type of its header, which is part of a posted journal's identity. */
+  readonly sourceTypeId: string;
   /** What a line can be booked for, by the link that says it. */
   readonly bookedFor: readonly {
     readonly relationId: string;
@@ -87,6 +89,7 @@ export function journalOf(design: unknown): JournalDesign | null {
     return null;
   return {
     operationId: String(post.operationId),
+    sourceTypeId: String((binding.header as Json).entity),
     bookedFor: marks.map(({ relationId }) => ({
       relationId: String(relationId),
       label: relationLinkLabel(design as Json, String(relationId)),
@@ -433,19 +436,21 @@ const backOf = ({ day, reverseOn }: BehaviorValues): string => {
 /** Whether the journal names its day, and that day still waits. */
 export async function chosenForTurnBack(
   read: ReadLedger,
+  design: unknown,
   company: string,
   journal: string,
 ): Promise<{
   readonly chosen: ChosenBehaviors;
   readonly namedDay: string | null;
 }> {
+  const { sourceTypeId } = journalOf(design)!;
   const [waits] = await read(
     `SELECT to_char(r.reverse_on, 'YYYY-MM-DD') AS day
        FROM platform.ledger_scheduled_reversals r JOIN platform.ledger_entries x
          ON (x.tenant_id, x.environment_id, x.company_id, x.entry_id) = (r.tenant_id, r.environment_id, r.company_id, r.original_entry_id)
       WHERE (x.tenant_id, x.environment_id, x.company_id, x.record_id) = (north_star_internal.trusted_tenant_id(),
-            north_star_internal.trusted_environment_id(), $1, $2) AND x.entry_kind = 'manual' AND r.state <> 'posted'`,
-    [company, journal],
+            north_star_internal.trusted_environment_id(), $1, $2) AND x.source_type_id = $3 AND x.entry_kind = 'manual' AND r.state <> 'posted'`,
+    [company, journal, sourceTypeId],
   );
   return {
     chosen: { saysItself: waits ? 'yes' : 'no' },
@@ -546,6 +551,7 @@ export async function writeJournal<Done>(
 /** Its opposite: on the day that somebody names, or on the one it names itself. */
 export async function turnJournalBack<Done>(
   doors: Omit<JournalDoors<Done>, 'post'>,
+  design: unknown,
   press: {
     readonly company: string;
     readonly journal: string;
@@ -554,6 +560,7 @@ export async function turnJournalBack<Done>(
 ): Promise<Done> {
   const { chosen, namedDay } = await chosenForTurnBack(
     doors.read,
+    design,
     press.company,
     press.journal,
   );
