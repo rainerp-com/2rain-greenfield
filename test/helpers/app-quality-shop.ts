@@ -5,6 +5,7 @@
 import { menuOffers } from '../../packages/customization/src/change-kinds/declare-menu.js';
 import { suggestedWorklists } from '../../packages/customization/src/worklists.js';
 import assert from 'node:assert/strict';
+import { bookingRoleFigures } from '../../packages/canonical-model/src/booking-facts-source.js';
 import {
   rows,
   target,
@@ -52,10 +53,14 @@ const LOOK = [
       );
       assert.ok(surface, 'the configured rental list has its own definition');
       const columns = rows(surface.list, 'columns');
+      const booking = bookingRoleFigures(authored).filter(
+        (figure) => figure.ofTypeId === entity(TYPES.rental),
+      );
+      assert.equal(booking.length, 1);
+      const unit = booking[0]!.figureId;
       const requested = [
         field(`${TYPES.rental}_name`),
         relation(`${TYPES.rental}_customer`),
-        field(`${TYPES.rental}_fulfilment`),
         field(`${TYPES.rental}_destination`),
         field(`${TYPES.rental}_starts_at`),
         field(`${TYPES.rental}_ends_at`),
@@ -72,7 +77,12 @@ const LOOK = [
           kind: 'saveListView',
           surface: surface.surfaceId,
           label: 'All',
-          columns: [...shown, String(status.columnId)],
+          columns: [
+            ...shown.slice(0, 2),
+            unit,
+            ...shown.slice(2),
+            String(status.columnId),
+          ],
           sort: [],
           filters: [],
         },
@@ -80,7 +90,7 @@ const LOOK = [
           kind: 'saveListView',
           surface: surface.surfaceId,
           label: 'All columns',
-          columns: columns.map((column) => String(column.columnId)),
+          columns: [...columns.map((column) => String(column.columnId)), unit],
           sort: [],
           filters: [],
         },

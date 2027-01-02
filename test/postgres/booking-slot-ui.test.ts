@@ -30,6 +30,100 @@ import {
   visitWorld,
 } from '../helpers/booking-slot-ui-world.js';
 
+import { bookingRoleFigureId } from '../../packages/canonical-model/src/booking-facts-source.js';
+import { bookingRoleFigureRows } from '../../packages/postgres-provider/src/booking-role-figure.js';
+import {
+  applyCustomizationPatches,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
+import { bookingRuleBase } from '../helpers/booking-rule-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { COMPANY } from '../agent/agent-world.js';
+
+test('APP-QUALITY-1: the ordinary booking role figure respects both reads and actual state', async () => {
+  const authored = bookingRuleBase(
+    JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+  );
+  const figure = bookingRoleFigureId(`${NS}:slot.custom_visit_equipment`);
+  const surface = (authored.surfaces as Record<string, unknown>[]).find(
+    (s) => s.surfaceId === `${NS}:surface.custom_visit_list`,
+  );
+  assert.ok(surface);
+  const title = (
+    (surface.list as Record<string, unknown>).columns as Record<
+      string,
+      unknown
+    >[]
+  ).find((column) => column.role === 'title');
+  assert.ok(title);
+  const changed = applyCustomizationPatches(authored, [
+    {
+      kind: 'saveListView',
+      surface: String(surface.surfaceId),
+      label: 'All',
+      columns: [String(title.columnId), figure],
+      sort: [],
+      filters: [],
+    } as CustomizationPatch,
+  ]);
+  assert.equal(changed.status, 'applied', JSON.stringify(changed));
+  if (changed.status !== 'applied') throw new Error('list not configured');
+  const release = nextPlatformRelease(
+    readCompiledRelease('apps/web/release/app.compiled'),
+    changed.authored,
+    customPermissionBindings(changed.authored),
+  );
+  const { world, unit } = await visitWorld('booking-role-list', release);
+  const pool = rolePool(world.databaseUrl, 'north_star_runtime', 2);
+  const admin = new pg.Pool({ connectionString: world.databaseUrl });
+  try {
+    const equipment = await unit('Actual U-7');
+    const visit = await world.create('custom_visit', { name: 'Order B' });
+    const read = async (company = COMPANY, revision?: number) => {
+      const actual = await world.read('custom_visit', visit.recordId);
+      return run(world, async (view) => {
+        const rows = await bookingRoleFigureRows(
+          { view, company, pool, queryGateway: world.runtime.queryGateway },
+          figure,
+          [{ recordId: visit.recordId, revision: revision ?? actual.revision }],
+        );
+        return rows.get(visit.recordId)?.[figure];
+      });
+    };
+    assert.equal(await read(), 'No current booking');
+    const held = await hold(world, visit, equipment.recordId, '09:00', '12:00');
+    assert.equal(await read(), 'Actual U-7 · Held');
+    assert.equal(await read(COMPANY, 999999), null);
+    assert.equal(await read('00000000-0000-4000-8000-000000000001'), null);
+    await verb(world, 'confirm', visit.recordId, held.bookingId, 1);
+    assert.equal(await read(), 'Actual U-7 · Booked');
+    const tenant = world.runtime.identity.tenantId;
+    for (const permission of [
+      BOOKINGS_PERMISSION,
+      `${NS}:permission.custom_equipment_read`,
+    ]) {
+      const grant = await admin.query(
+        'UPDATE platform.current_policy_permission_grants SET revoked_at=statement_timestamp() WHERE tenant_id=$1 AND permission_id=$2 AND revoked_at IS NULL',
+        [tenant, permission],
+      );
+      assert.ok(grant.rowCount, permission);
+      assert.equal(await read(), null, permission);
+      await admin.query(
+        'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND permission_id=$2',
+        [tenant, permission],
+      );
+    }
+    await verb(world, 'cancel', visit.recordId, held.bookingId, 2);
+    assert.equal(await read(), 'No current booking');
+  } finally {
+    await pool.end();
+    await admin.end();
+    await world.close();
+  }
+});
+
 test('the live answer pins its shape and is selected by usage:{live:true}', async () => {
   const { world, unit } = await visitWorld('booking-live-shape');
   const admin = new pg.Pool({ connectionString: world.databaseUrl });

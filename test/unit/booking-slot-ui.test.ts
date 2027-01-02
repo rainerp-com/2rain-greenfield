@@ -39,6 +39,10 @@ import {
   type SurfaceComposition,
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import {
+  bookingRoleFigures,
+  bookingRoleFigureId,
+} from '../../packages/canonical-model/src/booking-facts-source.js';
 import { validateSurfaceCompositions } from '../../packages/canonical-model/src/surface-composition.js';
 import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
@@ -139,6 +143,37 @@ const pageOf = (d: Row, owner: string) =>
     (s) => s.surfaceId === `${NS}:surface.custom_${owner}_detail`,
   )!.composition as SurfaceComposition | undefined;
 const SLOT = `${NS}:slot.custom_rental_order_equipment`;
+test('APP-QUALITY-1: booking role figures use the actual company-scoped unit and ordinary authoring', () => {
+  const design = authored(rental);
+  const figures = bookingRoleFigures(design).filter(
+    (figure) => figure.ofTypeId === ent('rental_order'),
+  );
+  assert.equal(figures.length, 1);
+  const figure = figures[0]!;
+  assert.equal(figure.figureId, bookingRoleFigureId(SLOT));
+  assert.equal(figure.known, 'shown');
+  assert.equal(figure.label, 'Equipment');
+  assert.equal(figure.rests?.readQueryIds?.length, 2);
+  const list = (design.surfaces as Row[]).find(
+    (s) => s.surfaceId === `${NS}:surface.custom_rental_order_list`,
+  );
+  assert.ok(list);
+  const title = ((list.list as Row).columns as Row[]).find(
+    (column) => column.role === 'title',
+  );
+  assert.ok(title);
+  const result = applyCustomizationPatches(design, [
+    {
+      kind: 'saveListView',
+      surface: list.surfaceId,
+      label: 'Unit status',
+      columns: [String(title.columnId), figure.figureId],
+      sort: [],
+      filters: [],
+    } as CustomizationPatch,
+  ]);
+  assert.equal(result.status, 'applied', JSON.stringify(result));
+});
 const tasksOf = (composition: SurfaceComposition | undefined) =>
   (composition?.actions ?? []).filter((a) =>
     String(a.actionId).startsWith(

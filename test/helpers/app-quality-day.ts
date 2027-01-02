@@ -150,6 +150,14 @@ async function newRental(
       await list.locator('tbody').innerText(),
       /Example works site, Calgary/u,
     );
+    assert.equal(
+      await list.getByRole('columnheader', { name: /Fleet unit/u }).count(),
+      1,
+    );
+    assert.match(
+      await list.locator('tbody').innerText(),
+      /No current booking/u,
+    );
   }
   await o.press('New');
   await o.fill('Customer', 'Customer A');
@@ -293,6 +301,12 @@ export async function dayInTheShop(
     });
     await job('4 take it back and bill it', async () => {
       await o.sidebar('Rental orders');
+      const rented = page
+        .locator('main [data-declared-list] tbody tr')
+        .filter({ hasText: rental });
+      assert.equal(await rented.count(), 1);
+      assert.match(await rented.innerText(), /Trailer 101\s*·\s*In use/u);
+      assert.match(await rented.innerText(), /Example works site, Calgary/u);
       await o.open(rental);
       await act(o, page, 'Return Fleet unit');
       await act(o, page, 'Generate charges', {}, true);

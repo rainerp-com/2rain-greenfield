@@ -239,6 +239,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import './booking-role-figure.js';
 import type { AskedShortKeeper } from './asked-short.js';
 import { priceOfTime } from './price-of-time.js';
 import { drawingGateway } from './drawings.js';
