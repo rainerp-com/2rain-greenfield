@@ -421,6 +421,11 @@
           "file": "test/postgres/booking-making-live.test.ts",
           "name": "a live app, and the customer beside it",
           "expected": "PICK-1 legacy SQL Hold took an unchosen length"
+        },
+        {
+          "file": "test/postgres/booking-making-live.test.ts",
+          "name": "changed to a length alone: days by the calendar, hours as they pass",
+          "expected": "PICK-1 SQL Hold ignored its selected length"
         }
       ]
     },
