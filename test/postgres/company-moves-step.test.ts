@@ -505,7 +505,7 @@ test(
               );
               const apart = await followedApart(w.pool, at, [RENTAL]);
               await apart.follows(RENTAL, clay, 'batch');
-              {
+              try {
                 // Nothing is chosen yet: one box.
                 const fresh = await http.open(loans, send);
                 assert.doesNotMatch(
@@ -558,8 +558,9 @@ test(
                 );
                 await http.post(half, engineForm(seen.html, 'review'));
                 assert.deepEqual(await m.book(SHOP, clay), [9, 4410]);
+              } finally {
+                await apart.ends(RENTAL, clay, 'batch');
               }
-              await apart.ends(RENTAL, clay, 'batch');
             },
           );
 
