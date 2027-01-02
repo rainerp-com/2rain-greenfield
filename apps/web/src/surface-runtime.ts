@@ -15013,10 +15013,7 @@ async function submitSurfaceRuntimeIntentInContext(
       view,
       company === null
         ? surfaceHref(home, result.readBack.recordId)
-        : pressed
-          ? pageInCompany(view, home, result.readBack.recordId, company)
-          : // The page reads its record in the company it was made for.
-            recordPageHref(view, selection.surfaces, result.readBack, company)!,
+        : madeInCompany(view, home, result.readBack.recordId, company),
       gateways,
       feedback,
     );
@@ -16173,6 +16170,23 @@ function pageInCompany(
       surface.workspace.entry.authorizationQueryId,
     )?.legalEntityScope?.operand.parameterId;
   return `${surfaceHref(surface, recordId)}${parameterId ? `&${String(new URLSearchParams({ [parameterId]: companyId }))}` : ''}`;
+}
+
+/** That page where its record, and not only its list, is read in a company. */
+function madeInCompany(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  recordId: string,
+  companyId: string,
+): string {
+  const at = pageInCompany(view, surface, recordId, companyId);
+  const own = registeredSemanticQueryFromPinnedView(
+    view,
+    surface.dataSourceQueryId,
+  )?.legalEntityScope?.operand.parameterId;
+  const url = new URL(at, 'http://surface-runtime.local');
+  if (!own || url.searchParams.has(own)) return at;
+  return `${at}&${String(new URLSearchParams({ [own]: companyId }))}`;
 }
 
 /**

@@ -40,7 +40,7 @@ import {
   SurfaceLayoutSchema,
   type SurfaceLayout,
 } from '../../../packages/canonical-model/src/layout.js';
-import { withStageViews } from './stage-views.js';
+import { withPageDefaults } from './page-defaults.js';
 import { withChargeAsFigure } from '../../../packages/canonical-model/src/charge-figure-source.js';
 import { recordCatalogParse } from '../../../packages/runtime/src/catalog-parse-count.js';
 import {
@@ -240,6 +240,8 @@ interface CompiledFieldCommon {
   readonly required: boolean;
   /** CUSTOMIZE-6: the field's logical kind, scale, currency and unit (rung 49). */
   readonly logical?: CompiledLogicalField;
+  /** APP-QUALITY-1: the day of a paper, which its form starts as today. */
+  readonly startsToday?: true;
 }
 
 /**
@@ -1395,9 +1397,10 @@ export { catalogParseCount } from '../../../packages/runtime/src/catalog-parse-c
 function parseCompiledSurfaceManifest({
   surface: projection,
   query: queries,
+  operation: operations,
 }: Pick<
   RuntimeViewContract.RequestRuntimeView['projections'],
-  'surface' | 'query'
+  'surface' | 'query' | 'operation'
 >): CompiledSurfaceManifest {
   recordCatalogParse('surfaceManifest');
   if (
@@ -1466,7 +1469,11 @@ function parseCompiledSurfaceManifest({
     seenSurfaceIds.add(surface.surfaceId);
     return surface;
   });
-  const surfaces = withStageViews(parsedSurfaces, entityOf);
+  const surfaces = withPageDefaults(
+    parsedSurfaces,
+    entityOf,
+    operations?.payload,
+  );
   if (
     payloadSchemaVersion === FLAT_SURFACE_MANIFEST_PAYLOAD_VERSION &&
     payload.navigation !== undefined

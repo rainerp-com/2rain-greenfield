@@ -69,7 +69,7 @@ function worklists(def: Readonly<Record<string, unknown>>): Worklist[] {
     if (booking?.operation !== 'hold') continue;
     const period = periodOf(def, String(operation.operationId));
     const live = states.find(({ slotId }) => slotId === booking.slotId);
-    if (!period || !live?.current.length) continue;
+    if (!period || !live?.current?.length) continue;
     const entityId = String(booking.ownerEntity);
     const agreed = oneOf(live.stateField, live.current);
     const [start, end] = [

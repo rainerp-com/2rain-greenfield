@@ -10029,7 +10029,7 @@ export function renderFormControl(
           optionId: code,
         })),
         name,
-        kind,
+        `${kind} data-currency-choice${inputField?.required ? '="must"' : ''}`,
         index,
         renderedValue,
       );
@@ -10060,7 +10060,7 @@ export function renderFormControl(
         // The only temporal kind a native control admits whole: `calendar` and
         // `timezoneSemantics` are single-valued in the canonical schema, and
         // `type="date"` emits exactly the `YYYY-MM-DD` the write path validates.
-        return `<input type="date"${kind} name="${name}" value="${current}" autocomplete="off">`;
+        return `<input type="date"${kind}${field.startsToday ? ' data-starts-today' : ''} name="${name}" value="${current}" autocomplete="off">`;
       case 'dateTimeFieldType':
         return renderDateTimeControl(field, name, kind, current);
       case 'timeFieldType':

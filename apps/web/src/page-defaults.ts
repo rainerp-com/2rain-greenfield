@@ -1,9 +1,17 @@
 /**
- * APP-QUALITY-1: the chips over a list of a company's own record type. They are
- * the stages its record page draws, each with how many stand there. Read from
- * the compiled pages and written nowhere. The views a company saves stand
- * first, and one of them that keeps a stage takes that stage's place.
+ * APP-QUALITY-1: what a page shows where the design says nothing. Read from
+ * the compiled pages and written nowhere, so whatever a company arranges
+ * stands instead, and every company has it at once.
+ *
+ * - The chips over a list of a company's own type are the stages its record
+ *   page draws, each with how many stand there. The views a company saves
+ *   stand first, and one that keeps a stage takes that stage's place.
+ * - Its columns stand in the order a person reads them.
+ * - The day of a paper of ours that is posted starts as today.
  */
+import { issuedItem } from '../../../packages/canonical-model/src/issued-paper.js';
+import type { OpenItemOperationBinding } from '../../../packages/canonical-model/src/open-item.js';
+
 import { orderedColumns } from './list-declaration.js';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 
@@ -75,11 +83,48 @@ function usualOrder(surface: CompiledSurfaceDefinition) {
     }));
 }
 
-/** The pages of a release, with what a list shows where nobody said it. */
-export function withStageViews(
-  surfaces: readonly CompiledSurfaceDefinition[],
+/** The day of each paper that issuing it posts. */
+function paperDays(operations: unknown): ReadonlySet<string> {
+  const all = (operations as { readonly operations?: unknown } | null)
+    ?.operations;
+  return new Set(
+    (Array.isArray(all) ? all : []).flatMap((operation: unknown) => {
+      const { openItem } = (operation ?? {}) as {
+        readonly openItem?: OpenItemOperationBinding;
+      };
+      const item = issuedItem(openItem);
+      // The day of a supplier's paper stands on that paper.
+      return item?.posting && item.direction === 'receivable'
+        ? [item.posting.documentDateFieldId]
+        : [];
+    }),
+  );
+}
+
+/** The pages of a release, with what stands on them where nobody said it. */
+export function withPageDefaults(
+  drawnSurfaces: readonly CompiledSurfaceDefinition[],
   entityOf: (queryId: string) => string,
+  operations: unknown,
 ): readonly CompiledSurfaceDefinition[] {
+  const days = paperDays(operations);
+  const surfaces = days.size
+    ? drawnSurfaces.map((surface) =>
+        surface.surfaceRole === 'form' &&
+        surface.fields?.some(({ fieldId }) => days.has(fieldId))
+          ? Object.freeze({
+              ...surface,
+              fields: Object.freeze(
+                surface.fields.map((field) =>
+                  days.has(field.fieldId)
+                    ? Object.freeze({ ...field, startsToday: true as const })
+                    : field,
+                ),
+              ),
+            })
+          : surface,
+      )
+    : drawnSurfaces;
   const stagesOf = new Map<string, readonly Stage[]>();
   for (const page of surfaces) {
     if (page.surfaceRole !== 'record' || page.lifecycle === 'retired') continue;

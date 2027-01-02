@@ -145,6 +145,30 @@ const smallerPhoto = async (file, large, drawings) => {
   }
 })();
 (() => {
+  // APP-QUALITY-1: most work is in one currency. The box of a new record
+  // starts as what this person chose last in this browser, in sight and free
+  // to change; the first time, and where nothing is kept, it is chosen.
+  const who = document.querySelector('nav[data-principal]')?.getAttribute('data-principal') || '';
+  const key = 'northstar-currency:' + who;
+  const kept = () => { try { return localStorage.getItem(key); } catch { return null; } };
+  const choices = 'select[data-currency-choice="must"]';
+  document.addEventListener('change', (event) => {
+    if (!event.target.matches?.(choices) || !event.target.value) return;
+    try { localStorage.setItem(key, event.target.value); } catch { /* it is chosen again */ }
+  });
+  for (const box of document.querySelectorAll(choices)) {
+    if (box.value || box.closest('[inert]')) continue;
+    const codes = [...box.options].map(({ value }) => value).filter(Boolean);
+    const start = codes.length === 1 ? codes[0] : kept();
+    if (start && codes.includes(start)) box.value = start;
+  }
+  // The day of a paper is the day it is written, unless a person says another.
+  const now = new Date();
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  for (const box of document.querySelectorAll('input[data-starts-today]'))
+    if (!box.value && !box.disabled && !box.closest('[inert]')) box.value = today;
+})();
+(() => {
   // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. The
   // first (top work) group and the group holding the current page start open,
   // and so do the next ones while no more than twelve links show; what is used

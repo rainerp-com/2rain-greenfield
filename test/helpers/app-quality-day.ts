@@ -18,7 +18,6 @@ import {
   newItem,
   newParty,
   publishRentalPrices,
-  quoteRental,
   setUpCompany,
   twoDays,
   wall,
@@ -111,6 +110,29 @@ async function act(
   await o.press('Back');
 }
 
+/** A person leaves alone what a box already holds. */
+async function need(o: OwnerClicks, page: Page, name: string, value: string) {
+  const box = page.getByLabel(name, { exact: true }).first();
+  if ((await box.count()) > 0 && (await box.inputValue()) === value) return;
+  await o.fill(name, value);
+}
+
+/** A quote for these days; the number it is called by from then on. */
+async function newRental(
+  o: OwnerClicks,
+  page: Page,
+  [from, until]: readonly [string, string],
+): Promise<string> {
+  await o.sidebar('Rental orders');
+  await o.press('New');
+  await o.fill('Customer', 'Customer A');
+  await need(o, page, 'Currency', 'CAD');
+  await o.fill('Starts at', from);
+  await o.fill('Ends at', until);
+  await o.press('Save');
+  return o.heading();
+}
+
 export async function dayInTheShop(
   shop: Shop,
   told: {
@@ -183,37 +205,23 @@ export async function dayInTheShop(
       await o.press('Save');
     });
     // The prices everybody pays are published once, from any quote.
-    const priced = await quoteRental(o, 'Prices', twoDays());
+    await newRental(o, page, twoDays());
     await publishRentalPrices(o);
-    void priced;
+    let rental = '';
     let called = '';
     const until = wall(2 * 24 * 60);
     await job('3 rent a trailer out', async () => {
-      await o.sidebar('Rental orders');
-      await o.press('New');
-      await o.fill('Name', 'Rental 1');
-      await o.fill('Customer', 'Customer A');
-      await o.fill('Currency', 'CAD');
-      await o.fill('Starts at', wall(-1));
-      await o.fill('Ends at', until);
-      await o.press('Save');
-      await o.sidebar('Rental orders');
-      await o.open('Rental 1');
+      rental = await newRental(o, page, [wall(-1), until]);
       await o.press('Agree');
       await o.press('Confirm Agree');
-      const opens = wall(new Date().getSeconds() > 45 ? 2 : 1);
-      await act(o, page, 'Hold Fleet unit', {
-        Start: opens,
-        End: until,
-        'Which Fleet units': TRAILER,
-      });
+      // The booking starts with the days of the quote.
+      await act(o, page, 'Hold Fleet unit', { 'Which Fleet units': TRAILER });
       await act(o, page, 'Confirm Fleet unit');
-      while (wall(0) < opens) await page.waitForTimeout(500);
       await act(o, page, 'Hand over Fleet unit');
     });
     await job('4 take it back and bill it', async () => {
       await o.sidebar('Rental orders');
-      await o.open('Rental 1');
+      await o.open(rental);
       await act(o, page, 'Return Fleet unit');
       await act(o, page, 'Generate charges');
       await ownList(o, 'Customer invoices');
@@ -231,11 +239,10 @@ export async function dayInTheShop(
       await o.press('New');
       await o.fill('Customer', 'Customer A');
       await o.fill('Name', 'Card payment 1');
-      await o.fill('Currency', 'CAD');
+      await need(o, page, 'Currency', 'CAD');
       await o.fill('Document date', companyToday());
       await o.fill('Amount', '50');
       await o.press('Save');
-      await o.open('Card payment 1');
       await o.press('Issue');
       await o.press('Confirm Issue');
       await o.press('Show open balances');
@@ -251,7 +258,7 @@ export async function dayInTheShop(
       await o.sidebar('Jobs');
       await o.press('New');
       await o.fill('Name', 'Bearings on a boat trailer');
-      await o.fill('Currency', 'CAD');
+      await need(o, page, 'Currency', 'CAD');
       await o.choose('Location', 'North', 'North depot');
       await o.choose('Customer', 'Customer', 'Customer A');
       await o.fill('Line 1 description', 'New wheel bearings');

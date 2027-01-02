@@ -11,7 +11,7 @@ import {
 } from './open-item.js';
 
 /** The type an operation is the own Issue of; a combined extra one is not. */
-function issuedItem(
+export function issuedItem(
   binding: OpenItemOperationBinding | undefined,
 ): OpenItemTypeBinding | null {
   if (!binding) return null;

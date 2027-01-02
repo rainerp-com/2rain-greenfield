@@ -4,10 +4,23 @@
  */
 import { menuOffers } from '../../packages/customization/src/change-kinds/declare-menu.js';
 import { suggestedWorklists } from '../../packages/customization/src/worklists.js';
-import { set, STEPS } from './three-in-one-setup.js';
+import { entity, field, set, STEPS, TYPES } from './three-in-one-setup.js';
 
 /** The last thing a setup does: what waits, and the menu by what it does. */
 const LOOK = [
+  {
+    // People call a rental by its number, so nobody types a name for it.
+    name: 'Rental orders number themselves',
+    draft: () => ({
+      kind: 'declareNumbering',
+      entity: entity(TYPES.rental),
+      numberField: field(`${TYPES.rental}_name`),
+      prefix: 'RO',
+      start: '1001',
+      earlier: 'keep',
+      name: 'yes',
+    }),
+  },
   {
     name: 'What waits stands on Today and in the menu',
     draft: (authored: Record<string, unknown>) =>
