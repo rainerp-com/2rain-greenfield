@@ -1,7 +1,7 @@
 # CURE-1: a fix is offered where a set-up has a fault
 
-Status: BUILT (closed: the switch for the real sign-in is off)
-**Work in progress, stopped on Jan 2, 2027.** The last commit is not tested as a whole and not accepted. It takes the fixes that change stages out (`OF_STAGES` in `config-cure.ts`), and the text below is not brought up to that.
+Status: WORK IN PROGRESS (closed: the switch for the real sign-in is off)
+**Recovered on Jan 2, 2027.** The last Claude commit is not tested as a whole and not accepted. Changed-stage fixes are excluded from every live offer; the last reads and full checks are still owed.
 CI tier: pull request
 **For the owner.** Where the review of a change, or the list of what is live, says that something will not fit, "Look for a fix" stands beside it. Each fix is asked by itself, with everything it changes. A press writes an ordinary draft; a person still reads and approves it.
 - **An example:** "Drop" needs the box "Crew", and nobody can fill it in once the trip is out. Offered: *"Leave" asks for "Crew" itself, and is refused without it.* Or: *"Crew" has to be filled in on every new Trip from now on. Those that are there already may go on without it.*
@@ -21,6 +21,7 @@ CI tier: pull request
 
 - **Time:** the page waits 3 s, then says it is still looking; it goes on behind it and is kept in memory for that person. One look at a time, three may wait, 60 s for a thread, four minutes for all. One person has one look at a time. What took long and came to nothing rests for ten minutes.
 - **How a fix goes:** with the open change, or first. A rule on an action is drafted by itself, so its fix goes live before it, and the page says so.
+- **No change to the way a record passes through its stages is offered.** A new action, a new way to a stage and opening a stage for editing remain only under the tests' explicit `stages: true` option (`OF_STAGES`). The fifth read found conditional and calculated checks whose truth may not survive a stage change. Do not open these fixes on a passing example alone.
 
 ## The musts
 | | Kept by |
@@ -32,13 +33,13 @@ CI tier: pull request
 | C3: a stage reached round a check | every stage on a new way is held against the old ways from the same place, or else against all that lead there; then all ways are walked again, and what was asked is let go of where it can be written again; all of it stands in the question itself |
 | Never | takes live data away or keeps it in another way, gives or widens a right, hands a role what was taken from it (in two steps too), opens a link by which a role sees its own records, moves a record to another company |
 
-## Proven
-- **All 63 set-ups with a fault on purpose** (`config-cure-expected.ts`; the 28 wrong designs of the reader and one more of its own are among them): 28 get a fix, 19 a plain "no fix known", 7 are no fault for today's check or only a hint, 6 cannot be stored, and 3 Customize refuses, so nobody gets there.
-- **The repository's own set-ups:** see the table below; measured with `config-cure-designs.ts`.
-- **On PostgreSQL** (`config-cure.proof.ts`, five kinds of fix: a must from now on, an earlier action asks, the same before an open rule, a new way to a stage, a rule comes off): refused before; fix live; no stored row of those records differs, in 539 tables; the same records go on; taken back. By hand on one machine.
-- `setup-findings` and `staff-setup-findings` on PostgreSQL press it on the pages, with the switch on and off.
-- 14 deliberate breaks go red (`CURE-1.expected-red.json`).
-- The thread also runs in the built program.
+## Evidence and what is still owed
+- **All 63 set-ups with a fault on purpose** (`config-cure-expected.ts`; the reader's wrong designs are included): the current table expects 25 cases with at least one fix, 22 with no known fix, 7 with no fault or only a hint, 6 that cannot be stored, and 3 that Customize refuses. One case with a fix also has another finding with no fix. Run the table on the recovered tree.
+- **The repository's own set-ups:** the helper `config-cure-designs.ts` walks them by live and open changes. Its measured table was not left in the branch; it must be reconstructed, not inferred from the 63 cases.
+- **On PostgreSQL** (`config-cure.proof.ts`): four still-offered kinds of fix, a must from now on, an earlier action asks, the same before an open rule, and a rule comes off. The former `cure-way` stage-changing case is out. The four proofs compare the stored rows of the same records, continue their work, and take the fix back; previous local results are not proof of the newest tree.
+- `setup-findings` and `staff-setup-findings` on PostgreSQL press it on the pages, with the switch on and off; repeat on the recovered tree.
+- 17 deliberate breaks are declared. At production commit `6302e07856`, [eleven ran green](https://github.com/rainerp-com/2rain-greenfield/actions/runs/53249435803), with six control declarations incomplete. At `7fdf4492c0` (manifest-only change), [three more ran green](https://github.com/rainerp-com/2rain-greenfield/actions/runs/53250377065); the other three restored 32 tests green but also killed undeclared tests. The revised exact kill sets need a run.
+- [Declaration build at `175ee0ab5e` failed TS2742](https://github.com/rainerp-com/2rain-greenfield/actions/runs/53242934837); `344df9cb95` made `inThread` / `curesInThread` named functions. Actual local declaration-emitting `pnpm build` passed on Node 22.22.2 at `240fed2e94` (production code unchanged from `7fdf4492c0`). The inherited record-claim findings are separate from CURE-1; the local historical record scan was stopped after its inherited warnings.
 
 ## Decided
 - A fix does not take the place of an open change: what that change lets go of would be lost unsaid.
@@ -47,7 +48,7 @@ CI tier: pull request
 - C1's first hazard is gone by itself: since CHANGE-ACT the platform keeps the reason when an approval is taken off. So it has no break of its own; the break is on the telling.
 
 ## Not proven, and open
-- A workflow or a message that starts when a record gets to a stage starts again on a new way back to it. The fix does not say so.
+- A workflow or a message that starts when a record gets to a stage starts again on a new way back to it. The fix does not say so: those ways are not offered.
 - A must that the open change itself makes and that a button leaves empty gets "no fix known", though the box could stay empty.
 - A fix only for what the check tells. Seven of the reader's designs are a hint today, or no fault.
 - "No fix known" is the answer where only a person can give a right, a type or a mended program, and where two rules contradict each other and both are live.
