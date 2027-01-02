@@ -374,6 +374,7 @@ test('a void is refused for what stands on the paper, the first thing first', as
   await no('openItem.notOpen', { stage: terms.stages.settled, ...shut });
   await no('SEMANTIC_OPERATION_INPUT_INVALID', { ...credited, ...shut });
   await no('ledger.closedBooks', { ...shut, kept: { matched: true } });
+  await no('bank.entryMatched', { kept: { matched: true } });
   await no('bank.entryMatched', { kept: { matched: true, asset: true } });
   await no('bank.entryFinished', { kept: { finishedThrough: '2026-06-20' } });
   const none = { entry: undefined, notBooked: 'booksNotStarted' } as const;
@@ -522,6 +523,48 @@ test('a credit is drafted for each bill, the newest first', async () => {
   });
   assert.equal(second!.lines[0]![terms.credit.lines!.amount], '1.66');
   await refused(next('4'), 'SEMANTIC_OPERATION_INPUT_INVALID', 'left');
+  // Money already used on this bill takes room, even when it names no line.
+  const [paid] = await draftCredit(terms, {
+    ...base,
+    back: [back('one', '3')],
+    bills: [bill('1', DAY, [['one', '3', '10']], { used: ['95'] })],
+  });
+  assert.equal(paid!.lines[0]![terms.credit.lines!.amount], '5');
+
+  const plainBill = bill('1', DAY, [['one', '3', '10']]);
+  const noCredit = (more: Partial<ReadForCredit>, why: string) =>
+    refused(
+      draftCredit(terms, {
+        ...base,
+        back: [back('one', '1')],
+        bills: [plainBill],
+        ...more,
+      }),
+      'SEMANTIC_OPERATION_INPUT_INVALID',
+      why,
+    );
+  await noCredit({ mayRead: false }, 'may');
+  await noCredit(
+    { bills: [{ ...plainBill, stage: of.stages.draft }] },
+    'billed',
+  );
+  await noCredit(
+    { bills: [{ ...plainBill, stage: of.stages.void }] },
+    'billed',
+  );
+  await noCredit({ back: [{ ...back('one', '1'), out: '3' }] }, 'left');
+  // A draft for any line of that bill prevents a second draft of the bill.
+  await noCredit(
+    {
+      bills: [
+        {
+          ...plainBill,
+          credits: [{ draft: true, lines: [{ line: '1 two', amount: '1' }] }],
+        },
+      ],
+    },
+    'room',
+  );
   const many = Array.from({ length: 101 }, (_, n) => `line ${String(n)}`);
   await refused(
     draftCredit(terms, {
