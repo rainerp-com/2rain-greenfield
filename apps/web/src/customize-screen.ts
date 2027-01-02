@@ -981,6 +981,7 @@ import {
   LIVE as LIVE_CURES,
   type SetUpCuring,
 } from './setup-cures-page.js';
+import { withSmallFixes, type SetUpFixing } from './setup-fixes.js';
 import {
   asSentence,
   CURE_GOES,
@@ -1049,7 +1050,12 @@ export interface CustomizeReview {
  * archetype (filed).
  */
 export interface CustomizeScreenService
-  extends UpgradeAnswering, SetUpTelling, SetUpCuring, VersionTelling {
+  extends
+    UpgradeAnswering,
+    SetUpTelling,
+    SetUpCuring,
+    SetUpFixing,
+    VersionTelling {
   /**
    * SIGNIN-PAGE-1: Approve, Activate, Recover and Roll back exist only where
    * the composition hands them in (the local demo). In the signed-in server
@@ -1247,8 +1253,24 @@ export async function renderCustomizeScreen(
         ? { action: 'draft', stateWorkflow: posted.stateWorkflow }
         : posted;
   const page = renderPage.bind(null, stylesheetHref);
-  const drafted = async (outcome: DraftOutcome, preview = '') =>
-    renderDraft(
+  const drafted = async (sent: DraftOutcome, before = '') => {
+    // STOP-FIXES-1: into what a person writes here themselves, and into nothing
+    // that the assistant wrote or that was offered as a fix.
+    const { outcome, went } =
+      sent.status === 'drafted' && submission?.action === 'draft'
+        ? await withSmallFixes<DraftOutcome>(
+            service,
+            sent,
+            (change) =>
+              service.draft(change, 'visualBuilder', undefined, actor),
+            actor,
+          )
+        : { outcome: sent, went: [] };
+    const preview =
+      went.length && sent.status === 'drafted'
+        ? before + smallFixesIn(went, sent.patchId)
+        : before;
+    return renderDraft(
       page,
       !service.review,
       outcome,
@@ -1258,6 +1280,7 @@ export async function renderCustomizeScreen(
         : preview,
       outcome.status === 'drafted' ? await fits(outcome.patchId) : '',
     );
+  };
   const failure = renderFailure.bind(null, page);
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const loadTargets = async () => {
@@ -4621,6 +4644,11 @@ const CURES_SAID = Object.freeze({
   gone: 'This is not found any more in what you were reading. What is live, or the change, is another by now.',
 });
 
+/** STOP-FIXES-1: what went in without being asked, in one line, and the way back. */
+function smallFixesIn(went: readonly FoundCure[], sent: string): string {
+  return `<section class="panel" data-small-fixes="${String(went.length)}"><p role="status">${went.length === 1 ? 'A small fix' : `${String(went.length)} small fixes`} went in with your change, without being asked: ${escapeHtml(went.map(({ says }) => says).join(' '))} Nothing is live yet.</p>${button('reviewChange', `Open your change without ${went.length === 1 ? 'it' : 'them'}`, { patchId: sent })}</section>`;
+}
+
 const cureTells = (
   [kind, title]: (typeof CURE_TELLS)[number],
   cure: FoundCure,
@@ -4720,7 +4748,10 @@ async function warningAndLinks(
     said,
     (changes) => pageOf(changes, places, EDITOR_KINDS),
     patchId === null,
-    service.setupCures && ((fault) => curesAddress(patchId, fault)),
+    // A new version of ours is no change of theirs, so no fix goes into it.
+    version
+      ? undefined
+      : service.setupCures && ((fault) => curesAddress(patchId, fault)),
   );
 }
 

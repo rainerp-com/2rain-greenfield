@@ -82,7 +82,15 @@ import {
 } from '../../canonical-model/src/config-told.js';
 import { setUpCures, type SetUpCures, type Tried } from './setup-cures.js';
 import type { Change, Worked } from '../../customization/src/config-cure.js';
-import type { ToldCures } from '../../customization/src/config-cure-told.js';
+import {
+  asSentAgain,
+  type FoundCure,
+  type ToldCures,
+} from '../../customization/src/config-cure-told.js';
+import {
+  goesInAlone,
+  SMALL_FIXES_GO_IN,
+} from '../../customization/src/fix-alone.js';
 import { setUpChecker } from './setup-check.js';
 import { withinTime } from '../../runtime/src/request-deadline.js';
 import { partClockSentence } from './part-clock-due.js';
@@ -813,6 +821,9 @@ export interface CustomizationServiceOptions {
   /** STOP-1: what refuses a set-up with a proven fault. Absent: as the switch says
    * (`SETUP_FAULT_STOPS`); only a test gives its own. */
   readonly setUpStop?: SetUpStop | null;
+  /** STOP-FIXES-1: whether a small fix goes into a change without being asked.
+   * Absent: as the switch says (`SMALL_FIXES_GO_IN`); only a test gives its own. */
+  readonly smallFixes?: boolean;
   /**
    * Test seam (OWNER-SEAT-3): runs when staging an upgrade after its storage
    * generation is prepared and before admission, under the release-scope lock.
@@ -6254,6 +6265,83 @@ export class PostgresCustomizationService {
       SETUP_WAIT_MS,
     );
     return found.state === 'found' ? { ...found, fault: told.says } : found;
+  }
+
+  /** STOP-FIXES-1: false: every fix is asked, and nobody looks for one unasked. */
+  get smallFixes(): boolean {
+    return this.options.smallFixes ?? SMALL_FIXES_GO_IN;
+  }
+
+  /**
+   * STOP-FIXES-1: the fix for this fault of a saved change that may go into it without
+   * being asked; null: there is none, or it is not found soon, and then it is asked
+   * as ever. It saves nothing. Whoever saved the change drafts it, by `draft`.
+   */
+  async smallFix(
+    patchId: string,
+    fault: string,
+    actor?: TrustedRequestContext,
+    waitMs = 0,
+    pin?: Parameters<SetupFindings>[2],
+    may?: Parameters<PostgresCustomizationService['setupCures']>[4],
+    turn: <T>(task: () => Promise<T>) => Promise<T | null> = (task) => task(),
+  ): Promise<FoundCure | null> {
+    if (!this.smallFixes) return null;
+    const until = performance.now() + waitMs;
+    let said: ToldCures | null;
+    do said = await this.setupCures(patchId, fault, actor, pin, may, turn);
+    while (said?.state === 'looking' && performance.now() < until);
+    // Only what would be offered first: a gentler one that is asked goes before.
+    const [cure] = said?.state === 'found' ? said.cures : [];
+    if (cure?.goes !== 'with') return null;
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    const record = await this.#patch(context, patchId as MintedUuid);
+    if (record.parentRevisionId !== active.revisionId) return null;
+    const [sent] = await this.#readPatches(context, [record]);
+    const tried = await turn(() => this.#triedAsDraft(cure.change, actor, pin));
+    if (!sent || !tried || 'refused' in tried) return null;
+    const goes = goesInAlone({
+      live: (await this.#live(context, active)).normalizedDefinitionBytes,
+      sent: asSentAgain(sent as unknown as Change),
+      without: await this.#desiredState(context, record.resultingRevisionId),
+      with: tried.design,
+      cure,
+    });
+    return goes && !(await this.#wasLiveBefore(context, goes.asNew))
+      ? cure
+      : null;
+  }
+
+  /** Whether one of these record types stood in a design that was live: it was taken
+   * back, and its records are there yet. */
+  async #wasLiveBefore(
+    context: TrustedRequestContext,
+    entityIds: readonly string[],
+  ): Promise<boolean> {
+    if (!entityIds.length) return false;
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ was: boolean }>(
+            `SELECT EXISTS (
+               SELECT FROM platform.release_activation_swap_receipts AS swap
+               JOIN platform.tenant_releases AS release
+                 ON (release.tenant_id, release.environment_id, release.release_id)
+                  = (swap.tenant_id, swap.environment_id, swap.activated_release_id)
+               JOIN platform.app_package_revisions AS revision
+                 ON (revision.tenant_id, revision.revision_id)
+                  = (release.tenant_id, release.app_package_revision_id)
+               CROSS JOIN LATERAL jsonb_array_elements(
+                 convert_from(revision.desired_state, 'UTF8')::jsonb -> 'entities') AS entity
+               WHERE swap.tenant_id = $1 AND swap.environment_id = $2
+                 AND entity ->> 'entityId' = ANY($3::text[])) AS was`,
+            [context.tenantId, context.environmentId, entityIds],
+          )
+        ).rows[0]!.was,
+    );
   }
 
   /** What the draft of this change would be, and nothing is saved. */

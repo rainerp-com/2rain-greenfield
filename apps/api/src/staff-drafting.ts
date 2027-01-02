@@ -123,6 +123,8 @@ export async function openStaffDraftingService(
     readonly setupCheck?: boolean;
     /** STOP-1: a test alone gives its own; else the switch decides. */
     readonly setUpStop?: SetUpStop | null;
+    /** STOP-FIXES-1: the same. */
+    readonly smallFixes?: boolean;
   } = {},
 ): Promise<{
   drafting: StaffDrafting;
@@ -151,6 +153,9 @@ export async function openStaffDraftingService(
         ...(options.storageReviews === false && { storageReviewsOff: true }),
         ...(options.setUpStop !== undefined && {
           setUpStop: options.setUpStop,
+        }),
+        ...(options.smallFixes !== undefined && {
+          smallFixes: options.smallFixes,
         }),
       },
     );
@@ -226,6 +231,23 @@ export async function openStaffDraftingService(
             service.setupCures(patchId, fault, actor, pin, may, (task) =>
               compile(task, () => null),
             ),
+          // STOP-FIXES-1: only with its own switch is a fix looked for unasked.
+          ...(service.smallFixes && {
+            smallFix: (
+              ...[patchId, fault, actor, waitMs, pin, may]: Parameters<
+                NonNullable<StaffCustomizeSource['smallFix']>
+              >
+            ) =>
+              service.smallFix(
+                patchId,
+                fault,
+                actor,
+                waitMs,
+                pin,
+                may,
+                (task) => compile(task, () => null),
+              ),
+          }),
           // STOP-1: with its switch on alone.
           ...(service.stopsFaults && {
             versionWaits: (...args: Parameters<typeof service.versionWaits>) =>

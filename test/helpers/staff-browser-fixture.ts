@@ -341,6 +341,8 @@ export async function withStaffBrowser<T>(
     setupCheck?: boolean;
     /** STOP-1: a test's own, where the switch is off. */
     setUpStop?: SetUpStop;
+    /** STOP-FIXES-1: the same of its own switch. */
+    smallFixes?: true;
     /**
      * OWNER-JOURNEYS-4: route each signed-in session to one ERP instance, as
      * a deployment's load balancer must (a Task or a confirmation is held by
@@ -649,6 +651,7 @@ export async function withStaffBrowser<T>(
                   setupCheck: options.setupCheck,
                 }),
                 ...(options.setUpStop && { setUpStop: options.setUpStop }),
+                ...(options.smallFixes && { smallFixes: true }),
               },
             ),
           );

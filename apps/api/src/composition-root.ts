@@ -828,6 +828,7 @@ export async function openCustomizeService(
     readonly setUpStop?: Parameters<
       typeof openCustomizationService
     >[0]['setUpStop'];
+    readonly smallFixes?: boolean;
   },
 ) {
   const authoredPath = new URL(
@@ -867,6 +868,7 @@ export async function openCustomizeService(
       ? { activationKernel: options.activationKernel }
       : {}),
     ...(options.setUpStop !== undefined && { setUpStop: options.setUpStop }),
+    ...(options.smallFixes && { smallFixes: true }),
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
     compiledApplication:
       options.compiledApplication ??

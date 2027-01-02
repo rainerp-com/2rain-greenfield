@@ -104,6 +104,8 @@ export interface StaffCustomizeSource {
   /** STOP-1: there only with its switch on. */
   readonly versionWaits?: PostgresCustomizationService['versionWaits'];
   readonly versionFindings?: PostgresCustomizationService['versionFindings'];
+  /** STOP-FIXES-1: there only with its own switch on. */
+  readonly smallFix?: PostgresCustomizationService['smallFix'];
   /** The kinds the installer opened, read for this person. */
   readonly staffOpenedKinds: PostgresCustomizationService['staffOpenedKinds'];
 }
@@ -724,6 +726,34 @@ export function staffCustomize(
      * may not read; null where nothing is asked, or answering is shut. */
     const asked = async () =>
       questionsFor(await drafting.upgradeQuestions(person), read);
+    /** CURE-1: a fix that this person may draft here, by all a draft is asked. */
+    const mayFix = {
+      by: [...open.byPerson].sort().join(),
+      drafts: (change: unknown) => {
+        const parsed = parseCustomizationPatch(change);
+        return (
+          parsed.status === 'parsed' &&
+          changeIsOpen(parsed.patch, open, 'byPerson') &&
+          !namesUnavailable(parsed.patch, read) &&
+          treesOnlyAdded(parsed.patch, new Set(open.byPerson), read.definition)
+        );
+      },
+    };
+    /** CURE-1: by the same measure as the list it was pressed in: of a fault that
+     * is not shown to this person it says no more than of none at all. */
+    const faultShown = async (
+      patchId: string | null,
+      fault: string,
+      author: TrustedRequestContext,
+    ) => {
+      const shown = await source.setupFindings!(patchId, author, generation);
+      const listed = shown && toldTo(shown, (one) => namesHidden(one, read));
+      return (
+        !namesHidden(fault, read) &&
+        (listed?.state !== 'checked' ||
+          [...listed.brings, ...listed.stood].some(({ key }) => key === fault))
+      );
+    };
     const describe = options.describe;
     const describable = open.byAssistant.filter((kind) =>
       DESCRIBABLE.has(kind),
@@ -901,47 +931,19 @@ export function staffCustomize(
           async setupCures(patchId, fault, actor) {
             const author = required(actor);
             if (patchId !== null && !(await saved(patchId))) return null;
-            // By the same measure as the list it was pressed in: of a fault that
-            // is not shown to this person it says no more than of none at all.
-            const shown = await source.setupFindings!(
-              patchId,
-              author,
-              generation,
-            );
-            const listed =
-              shown && toldTo(shown, (one) => namesHidden(one, read));
-            if (
-              namesHidden(fault, read) ||
-              (listed?.state === 'checked' &&
-                ![...listed.brings, ...listed.stood].some(
-                  ({ key }) => key === fault,
-                ))
-            )
+            if (!(await faultShown(patchId, fault, author)))
               return { state: 'gone' };
-            const mayDraft = (change: unknown) => {
-              const parsed = parseCustomizationPatch(change);
-              return (
-                parsed.status === 'parsed' &&
-                changeIsOpen(parsed.patch, open, 'byPerson') &&
-                !namesUnavailable(parsed.patch, read) &&
-                treesOnlyAdded(
-                  parsed.patch,
-                  new Set(open.byPerson),
-                  read.definition,
-                )
-              );
-            };
             const said = await source.setupCures!(
               patchId,
               fault,
               author,
               generation,
-              { by: [...open.byPerson].sort().join(), drafts: mayDraft },
+              mayFix,
             );
             if (said?.state !== 'found') return said;
             if (namesHidden(said.fault, read)) return null;
             const cures = said.cures.filter(
-              (one) => mayDraft(one.change) && !namesHidden(one, read),
+              (one) => mayFix.drafts(one.change) && !namesHidden(one, read),
             );
             // That there is another way is said, and nothing else of it.
             return {
@@ -949,6 +951,30 @@ export function staffCustomize(
               cures,
               cut: said.cut || cures.length < said.cures.length,
             };
+          },
+        }),
+      // STOP-FIXES-1: by the same measure, and the draft goes the same way.
+      ...(source.setupFindings &&
+        source.smallFix && {
+          smallFixes: true,
+          async smallFix(patchId, fault, actor, waitMs) {
+            const author = required(actor);
+            if (
+              !(await saved(patchId)) ||
+              !(await faultShown(patchId, fault, author))
+            )
+              return null;
+            const fix = await source.smallFix!(
+              patchId,
+              fault,
+              author,
+              waitMs,
+              generation,
+              mayFix,
+            );
+            return fix && mayFix.drafts(fix.change) && !namesHidden(fix, read)
+              ? fix
+              : null;
           },
         }),
       // STOP-1: what stops a new version of ours, by the same measure.
