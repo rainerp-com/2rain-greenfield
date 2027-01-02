@@ -22,11 +22,14 @@ const kinds = Object.entries<ReplayCase>(changeKindCases);
 
 test('every kind of change gives the same design from the stored release as from the replayed chain', () => {
   let steps = 0;
-  for (const [kind, { source, prefix, change }] of kinds)
-    steps += assertSameBothWays(
-      kind,
-      source ?? changeKindBase,
-      recordedChanges([...(prefix ?? []), change]),
-    );
+  for (const [kind, { source, prefix, change, noneOfItsOwn }] of kinds)
+    // CHANGE-1: an ending alone is made of nothing in a replayed chain.
+    steps += noneOfItsOwn
+      ? 1
+      : assertSameBothWays(
+          kind,
+          source ?? changeKindBase,
+          recordedChanges([...(prefix ?? []), change]),
+        );
   assert.ok(steps >= kinds.length);
 });

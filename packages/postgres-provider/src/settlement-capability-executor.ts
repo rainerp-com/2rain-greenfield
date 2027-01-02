@@ -1,6 +1,7 @@
 import { LegalEntityReadScopePolicyDeniedError } from '../../runtime/src/request-runtime-view.js';
 import { randomUUID } from 'node:crypto';
 import { assertRecordStateMove } from './record-state-move.js';
+import { absentColumns, cellsSql } from './absent-row.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import type { PoolClient } from 'pg';
 import {
@@ -995,8 +996,15 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
     legalEntityId: string,
     recordId: string,
     revision: number,
-    values: readonly (readonly [string, unknown])[],
+    given: readonly (readonly [string, unknown])[],
   ): Promise<number> {
+    // PARTS-1: the currency of an order is never written over one that is kept
+    // out of sight: another one is refused.
+    const values = absentColumns(
+      this.#binding.target,
+      request.view.projections.operation.payload,
+      entity.entityId,
+    ).edit(given);
     const updated = await client.query<{ revision: number }>(
       `UPDATE ${table(entity)}
           SET ${values.map(([name], index) => `${name}=$${String(index + 6)}`).join(',')},
@@ -1358,38 +1366,48 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
     // Line records, written with the document they belong to.
     const documentLineField = (name: string) =>
       column(b.line, `${spec.entities.line}_${name}`);
+    // PARTS-1: held to what the company has, the unit and the rates too.
+    const absent = absentColumns(
+      b.target,
+      request.view.projections.operation.payload,
+      b.line.entityId,
+    );
     for (const [index, line] of lines.entries()) {
       const lineId = randomUUID();
-      await client.query(
-        `INSERT INTO ${table(b.line)}
-          (tenant_id,environment_id,${quote(b.line.legalEntity!.column)},record_id,revision,archived_at,
-           ${relation(b, b.line, spec.relations.lineDocument)},
-           ${relation(b, b.line, spec.relations.lineOrderLine)},
-           ${documentLineField('line_number')},${documentLineField('item_id')},
-           ${documentLineField('unit_id')},${documentLineField('quantity')},
-           ${documentLineField('unit_price')},${documentLineField('discount_percent')},
-           ${documentLineField('tax_rate_percent')},${documentLineField('amount')},
-           ${documentLineField('tax')})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      const cells = absent.cells<unknown>([
+        [relation(b, b.line, spec.relations.lineDocument), prepared.recordId],
         [
-          ...scope,
-          le,
-          lineId,
-          prepared.recordId,
+          relation(b, b.line, spec.relations.lineOrderLine),
           String(line.orderLine.record_id),
-          index + 1,
-          line.orderLine[lineField('item_id')],
-          line.unit,
-          quantityText(line.quantity),
+        ],
+        [documentLineField('line_number'), index + 1],
+        [documentLineField('item_id'), line.orderLine[lineField('item_id')]],
+        [documentLineField('unit_id'), line.unit],
+        [documentLineField('quantity'), quantityText(line.quantity)],
+        [
+          documentLineField('unit_price'),
           line.orderLine[lineField('unit_price')],
+        ],
+        [
+          documentLineField('discount_percent'),
           line.orderLine[lineField('discount_percent')] ?? null,
+        ],
+        [
+          documentLineField('tax_rate_percent'),
           frozenRate(
             line.orderLine[lineField('tax_code_id')],
             line.orderLine[lineField('tax_rate_percent')],
           ) ?? null,
-          formatCents(line.amounts.amountCents),
-          formatCents(line.amounts.taxCents),
         ],
+        [documentLineField('amount'), formatCents(line.amounts.amountCents)],
+        [documentLineField('tax'), formatCents(line.amounts.taxCents)],
+      ]);
+      const sql = cellsSql(cells, 4);
+      await client.query(
+        `INSERT INTO ${table(b.line)}
+          (tenant_id,environment_id,${quote(b.line.legalEntity!.column)},record_id,revision,archived_at${sql.columns})
+         VALUES ($1,$2,$3,$4,1,NULL${sql.values})`,
+        [...scope, le, lineId, ...cells.map(([, value]) => value)],
       );
       await recordCreations(client, b.line, String(le), [lineId]);
     }

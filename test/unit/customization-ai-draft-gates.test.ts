@@ -86,6 +86,7 @@ const refused = (code?: string): DraftOutcome => ({
 const EXPECTED_REPAIRABLE: Readonly<
   Record<keyof typeof AUTHORING_RULES, boolean>
 > = {
+  CUSTOMIZE_LIVE_CHANGE_INVALID: false,
   CUSTOMIZE_CHOICE_PLATFORM_OWNED: true,
   // SHOP-PLAN-1: every refusal names a listed choice to correct.
   CUSTOMIZE_WORK_PLAN_INVALID: true,

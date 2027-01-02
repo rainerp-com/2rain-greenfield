@@ -37,6 +37,8 @@ import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { registerEnginePart } from '../../packages/canonical-model/src/engine-parts.js';
+import { withPartLedger } from '../../packages/runtime/src/part-press.js';
 
 import { besideLeft, readBesideNew } from '../../apps/web/src/new-beside.js';
 import {
@@ -3231,4 +3233,73 @@ test('a form is read by its own names, and nothing else is one', () => {
       yes: { digest: '', proof: null, requestKey: '', carry: null },
     },
   );
+});
+
+test('a reviewed list asks for its part in this company before reading and in every batch', async () => {
+  const entry = buttonEntry('bringOlderPapersIn')!;
+  const kind = entry.kind;
+  registerEnginePart({
+    partId: 'made.up:part.old_papers',
+    label: 'Old papers',
+    about: 'Papers that came before the first day.',
+    acts: [kind],
+    width: 'company',
+    takenOff: ['The papers stay on file.'],
+    clock: 'none',
+  });
+  const view = viewOf(kilns);
+  const other = randomUUID();
+  let reads = 0;
+  const engine = engineOf(entry, [], {
+    reviewedList: {
+      may: (_view, _company, types) =>
+        Promise.resolve(!types.includes('hidden')),
+      read: (_view, _company, _answers, key) => {
+        reads++;
+        return Promise.resolve({
+          kind: 'review' as const,
+          digest: 'read',
+          review: { types: [], checks: [] },
+          parts: [],
+          coming: [],
+          ...(key && {
+            run: () =>
+              Promise.resolve(
+                key === 'first' ? ('more' as const) : ('done' as const),
+              ),
+          }),
+        });
+      },
+    },
+  });
+  const list = stepEngines([engine], (asked, act, company) =>
+    Promise.resolve(asked === view && act === kind && company === COMPANY),
+  ).of(kind)!.reviewedList!;
+  assert.equal(await list.may(view, other, []), false);
+  assert.equal(
+    (await list.read(view, other, {}, 'first')).kind,
+    'refused',
+    'an absent part let the list be read',
+  );
+  assert.equal(reads, 0);
+  assert.equal(await list.may(view, COMPANY, ['hidden']), false);
+  assert.equal(await list.may(view, COMPANY, []), true);
+  const look = await list.read(view, COMPANY, {});
+  assert.ok(look.kind === 'review' && !look.run);
+  for (const key of ['first', 'last']) {
+    await withPartLedger(async (ledger) => {
+      const seen = await list.read(view, COMPANY, {}, key);
+      assert.ok(seen.kind === 'review' && seen.run);
+      assert.equal(await seen.run(), key === 'first' ? 'more' : 'done');
+      assert.equal(
+        ledger?.presses.size,
+        1,
+        'a list batch escaped the part check at commit',
+      );
+      const [press] = [...ledger!.presses];
+      assert.equal(press!.view, view);
+      assert.deepEqual(press!.acts, [kind]);
+      assert.deepEqual(press!.companies, [COMPANY]);
+    });
+  }
 });

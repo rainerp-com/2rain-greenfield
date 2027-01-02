@@ -73,6 +73,44 @@ for (const { name, expect, people, design } of FAULTS)
     assert.match(found.cure, /\S.*[.!?]$/u);
   });
 
+// CHANGE-MUST: what older records may lack is asked of every new one, so what
+// stops a new record has to be found as with a must that all of them have.
+for (const name of [
+  'a must that no form shows',
+  'a link that is a must, to a type nobody can make',
+  'a button copies what nobody can fill in',
+])
+  test(`asked of new records alone: ${name}`, () => {
+    const { expect, design } = FAULTS.find((one) => one.name === name)!;
+    const whole = design() as Record<
+      string,
+      readonly Record<string, unknown>[]
+    >;
+    const marked = {
+      ...whole,
+      fields: whole.fields!.map((one) =>
+        one.presence === 'required'
+          ? { ...one, presence: 'optional', olderMayLack: 'newOnly' }
+          : one,
+      ),
+      relations: whole.relations!.map((one) =>
+        one.required === true && one.ownership === 'reference'
+          ? { ...one, required: false, olderMayLack: 'newOnly' }
+          : one,
+      ),
+    };
+    assert.ok(
+      checkConfig(marked).findings.some(
+        (one) =>
+          one.answer === (expect.answer ?? 'doesNotHold') &&
+          one.question === expect.question &&
+          one.block === expect.block &&
+          one.subject.includes(expect.subject),
+      ),
+      'what stops a new record was not found behind the mark',
+    );
+  });
+
 test('a role that Customize keeps from an action is named by the key it is stored under', () => {
   const VERSION = '0b0f1c1e-1111-4111-8111-111111111111';
   const act = operation('permit_action_give');

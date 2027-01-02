@@ -1,3 +1,4 @@
+import { absentColumns, requireAllowedChange } from './absent-row.js';
 /**
  * RETURN-PART-2: what "No, they are no longer owed" closes, stored on the
  * return's own lines ("Not sent again"), so that every reader takes one number.
@@ -206,6 +207,9 @@ async function writeClosed(
   const column = s.column(line, a.answer.closed);
   const revision = s.revision(line);
   const key = [row.id, company];
+  requireAllowedChange(absentColumns(a.target, a.catalog, line.entityId), [
+    [column, unitsDecimal(closed)],
+  ]);
   await client.query(
     `UPDATE ${s.table(line)} SET ${column} = $3::numeric, ${revision} = ${revision} + 1
       WHERE ${s.id(line)} = $1 AND ${s.company(line)} = $2::uuid AND ${revision} = $4`,

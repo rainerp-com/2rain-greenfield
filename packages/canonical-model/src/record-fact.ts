@@ -21,6 +21,7 @@ import {
   linkedHasWrong,
 } from './linked-has.js';
 import { amountTold } from './paid-amount.js';
+import { relationLinkLabel } from './link-label.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isStartingValue } from './starting-value-schema.js';
@@ -523,13 +524,8 @@ export function givenTextsOf(
   );
 }
 
-/** JOB-GAPS-276: the optional numbers and amounts the owner built on a record
- * type and a person fills in, one of which an action can ask for. */
-export function givenNumbersOf(
-  revision: unknown,
-  entityId: string,
-): { readonly fieldId: string; readonly label: string }[] {
-  const workedOut = new Set([
+const workedOutFields = (revision: unknown): ReadonlySet<string> =>
+  new Set([
     ...['derivedDecimals', 'derivedTotals', 'rollups'].flatMap((section) =>
       rows(revision, section).map((one) => String(one.fieldId)),
     ),
@@ -538,6 +534,14 @@ export function givenNumbersOf(
       .filter(isStartingValue)
       .map((one) => String((one as Json).referenceValueFieldId)),
   ]);
+
+/** JOB-GAPS-276: the optional numbers and amounts the owner built on a record
+ * type and a person fills in, one of which an action can ask for. */
+export function givenNumbersOf(
+  revision: unknown,
+  entityId: string,
+): { readonly fieldId: string; readonly label: string }[] {
+  const workedOut = workedOutFields(revision);
   return rows(revision, 'fields').flatMap((f) =>
     active(f) &&
     target(f.entity) === entityId &&
@@ -552,11 +556,68 @@ export function givenNumbersOf(
       : [],
   );
 }
-const givenFieldOf = (revision: unknown, entityId: string, fieldId: string) =>
-  [
-    ...givenTextsOf(revision, entityId),
-    ...givenNumbersOf(revision, entityId),
-  ].find((one) => one.fieldId === fieldId);
+/** CHANGE-ACT: whatever a person fills in on a record type the owner built, of
+ * every kind of value; also what is asked of every record since a while, for an
+ * older one may lack it. */
+export function givenValuesOf(
+  revision: unknown,
+  entityId: string,
+): {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly kind: string;
+}[] {
+  const workedOut = workedOutFields(revision);
+  return rows(revision, 'fields').flatMap((f) =>
+    active(f) &&
+    target(f.entity) === entityId &&
+    String(f.fieldId).includes(':field.custom_') &&
+    !f.numbering &&
+    !workedOut.has(String(f.fieldId))
+      ? [
+          {
+            fieldId: String(f.fieldId),
+            label: String(f.label),
+            kind: String((f.fieldType as Json | undefined)?.kind),
+          },
+        ]
+      : [],
+  );
+}
+/** CHANGE-ACT: the operation by which a link of a saved record is changed,
+ * where the owner lets it ("May be changed later"). */
+function linkSetterOf(
+  revision: unknown,
+  entityId: string,
+  relationId: string,
+): {
+  readonly label: string;
+  readonly operationId: string;
+  readonly targetEntityId: string;
+} | null {
+  const link = rows(revision, 'relations').find(
+    (one) =>
+      active(one) &&
+      one.relationId === relationId &&
+      target(one.sourceEntity) === entityId,
+  );
+  const setter = rows(revision, 'operations').find((one) => {
+    const effect = one.effect as Json | undefined;
+    return (
+      active(one) &&
+      effect?.kind === 'setRelationEffect' &&
+      effect.later === true &&
+      effect.relationId === relationId
+    );
+  });
+  return link && setter
+    ? {
+        label: relationLinkLabel(revision as never, relationId),
+        operationId: String(setter.operationId),
+        targetEntityId: target(link.targetEntity),
+      }
+    : null;
+}
 
 /** JOB-GAPS-276: the lists of a record type that people can read. */
 export interface LineList {
@@ -1102,19 +1163,50 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     },
     reads: (c) => c.readQueryIds.map((queryId) => ({ of: queryId, queryId })),
   },
-  /** A text of the record itself is filled in. */
+  /** Something of the record itself is filled in. */
   textGiven: {
-    problem: (revision, entityId, condition) =>
-      givenFieldOf(revision, entityId, condition.fieldId)
+    problem: (revision, entityId, condition) => {
+      if (condition.asks)
+        return linkSetterOf(revision, entityId, condition.fieldId)
+          ? null
+          : 'an action asks for a link of its own record that may be changed on a saved record';
+      if (condition.otherwise !== 'refuse')
+        return 'what an action needs filled in is needed: a warning cannot ask for it';
+      return givenValuesOf(revision, entityId).some(
+        ({ fieldId }) => fieldId === condition.fieldId,
+      )
         ? null
-        : 'an action asks for a text field or a number of its own record that a person fills in and that may be empty',
+        : 'an action asks for a field of its own record that a person fills in';
+    },
     compile: (revision, entityId, c) => {
-      const field = givenFieldOf(revision, entityId, c.fieldId);
+      if (c.asks) {
+        const setter = linkSetterOf(revision, entityId, c.fieldId);
+        if (!setter) return null;
+        const { label, ...link } = setter;
+        return {
+          kind: c.kind,
+          fieldId: c.fieldId,
+          fieldLabel: label,
+          asked: true,
+          value: true,
+          link,
+          otherwise: c.otherwise,
+        };
+      }
+      const field = givenValuesOf(revision, entityId).find(
+        ({ fieldId }) => fieldId === c.fieldId,
+      );
       return field
         ? {
             kind: c.kind,
             fieldId: c.fieldId,
             fieldLabel: field.label,
+            // The two there always were keep their bytes.
+            ...(![
+              'textFieldType',
+              'integerFieldType',
+              'exactDecimalFieldType',
+            ].includes(field.kind) && { value: true as const }),
             otherwise: c.otherwise,
           }
         : null;

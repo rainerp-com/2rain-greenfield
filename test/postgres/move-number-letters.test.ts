@@ -1,4 +1,4 @@
-// postgres-suite: postgres-606 (estimate 200 s)
+// postgres-suite: postgres-346 (estimate 200 s)
 /**
  * SMALL-GAPS-275 on PostgreSQL (review of e0a5cf328): the numbers an action
  * gives know every one that was ever given. The letters change, a record is

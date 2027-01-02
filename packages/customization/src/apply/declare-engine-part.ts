@@ -3,7 +3,11 @@ import {
   placedInOrder,
   placedThingsOf,
 } from '../../../canonical-model/src/placed-things.js';
-import { enginePartPlan, type EnginePartWrites } from '../engine-part-plan.js';
+import {
+  enginePartPlan,
+  withPartAway,
+  type EnginePartWrites,
+} from '../engine-part-plan.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
@@ -48,5 +52,13 @@ export function applyEnginePart(authored: Json, patch: Patch): Outcome | null {
         ? [...placed, ...writes.things]
         : placed.filter((one) => !writes.things.includes(one)),
     );
+  if (writes.away || writes.back) {
+    const { partsAway } = withPartAway(authored, {
+      partId: patch.part,
+      ...(writes.away && { away: writes.away }),
+    });
+    if (partsAway) authored.partsAway = partsAway;
+    else delete authored.partsAway;
+  }
   return null;
 }

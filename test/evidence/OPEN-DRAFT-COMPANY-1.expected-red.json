@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "packet": "OPEN-DRAFT-COMPANY-1",
+  "entries": [
+    {
+      "name": "open-draft-child-company",
+      "claim": "Only the company’s own draft lines contribute to the total.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "l.${at.company(lineEntity)}=h.${at.company(document)}",
+      "replacement": "TRUE",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "another company or parent link changed the draft total"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-header-company",
+      "claim": "A missing local draft cannot be named by an equal ID in another company.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "h.${at.company(document)}=$4 AND h.archived_at IS NULL",
+      "replacement": "$4::uuid IS NOT NULL AND h.archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "another company’s draft was named"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-relation-child",
+      "claim": "The declared link must agree with the child type of the line and paper pair.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "r.sourceEntityId === entity.entityId &&",
+      "replacement": "entity.entityId.length > 0 &&",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a parent with the wrong endpoints displaced the actual one"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-relation-parent",
+      "claim": "The declared link must agree with the parent type of the line and paper pair.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "r.targetEntityId === targetEntityId",
+      "replacement": "targetEntityId.length > 0",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a parent with the wrong endpoints displaced the actual one"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-one-link",
+      "claim": "Two matching parent columns cannot prove a single paper.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "if (!found || more)",
+      "replacement": "if (!found || (more && !relationId))",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "two parent links were treated as one"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-source-company",
+      "claim": "A line already billed in another company stays available here.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "s.legal_entity_id=$4 AND NOT s.released",
+      "replacement": "$4::uuid IS NOT NULL AND NOT s.released",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "another company’s supply or an excluded quantity appeared as a whole bill"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-credit-company",
+      "claim": "A line in another company cannot give a local credit its amount.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "l.${at.company(line)} = h.${at.company(head)}",
+      "replacement": "TRUE",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a credit line from another company marked the bill"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-invoice-match",
+      "claim": "A local credit must name the bill as well as one of its lines.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "if (papers.get(row.bill)?.itemId === row.invoice) found.add(row.bill);",
+      "replacement": "if (row.invoice) found.add(row.bill);",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a credit for another invoice marked the bill"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-invoice-type",
+      "claim": "An invoice ID and line ID must agree with the type in the credit terms.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "paper.binding.item.entityId === invoice.entityId &&\n      paper.binding.item.lines?.entityId === invoice.lines.entityId",
+      "replacement": "!!paper.binding.item.lines",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a credit for another invoice type marked the bill"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-typed-number",
+      "claim": "The full supplied pair chooses the bill number.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "paper.binding.item.entityId === entityId",
+      "replacement": "!!entityId",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a second bill type replaced the actual number"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-limited-bill",
+      "claim": "A restricted type contributes no document number.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "if (readable && !readable.has(entityId)) continue;",
+      "replacement": "if (readable && !entityId) continue;",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a hidden type supplied a number"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-one-note",
+      "claim": "An untyped credit ID with two possible notes cannot name either.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "if (seen.has(row.id)) numbers.delete(row.id);",
+      "replacement": "if (seen.has(row.id)) continue;",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "an untyped credit ID named a namesake note"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-limited-note",
+      "claim": "The number of a note the person cannot read stays hidden.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "readable && !readable.has(item.entityId) ? 'NULL' : identifier(number)",
+      "replacement": "readable && !item.entityId ? 'NULL' : identifier(number)",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a hidden credit was named"
+        }
+      ]
+    }
+  ]
+}

@@ -24,6 +24,7 @@ import {
   recordWithoutFields,
 } from './item-costs.js';
 import {
+  followHiddenFields,
   markUpFields,
   startTells,
 } from '../../canonical-model/src/role-reads.js';
@@ -38,6 +39,7 @@ import type {
   FormerStart,
   RequestRuntimeView,
 } from './request-runtime-view.js';
+import { boxesAway, boxesOfParts } from './part-reads.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 
 /**
@@ -152,11 +154,7 @@ type WorkedOut = readonly {
 
 /** `found`, and everything worked out from it, however many steps away. */
 export function followed(found: Set<string>, formulas: WorkedOut): void {
-  for (let size = -1; size !== found.size;) {
-    size = found.size;
-    for (const { fieldId, from } of formulas)
-      if (namesField(from, found)) found.add(fieldId);
-  }
+  followHiddenFields(found, formulas);
 }
 
 const knownCosts = new WeakMap<object, ByShown>();
@@ -520,6 +518,12 @@ export async function fieldsWithheldFrom(
     )
       evidence.forEach((id) => hidden.add(id));
   }
+  // PARTS-2: boxes missing from any company in this selection.
+  const away = boxesAway(view, companies);
+  if (away.size) {
+    const text = JSON.stringify(named) ?? '';
+    for (const id of away) if (text.includes(`"${id}"`)) hidden.add(id);
+  }
   // READ-SCOPE-1: what the company hides from a role of this person.
   for (const id of await fieldsHiddenFromRoles(policy, view, named, companies))
     hidden.add(id);
@@ -579,18 +583,22 @@ export async function readBackWithoutGuardedFields<
 ): Promise<T> {
   const { readBack } = result;
   if (!readBack) return result;
-  const named = [...guardedFieldIds(view)].filter(
+  const named = [...guardedFieldIds(view), ...boxesOfParts(view)].filter(
     (fieldId) => fieldId in readBack.values,
   );
   if (named.length === 0) return result;
+  let notThere: ReadonlySet<string> = new Set();
   const hidden = await companies()
-    .then((ids) => fieldsWithheldFrom(policy, view, named, undefined, ids))
+    .then((ids) => {
+      notThere = boxesAway(view, ids);
+      return fieldsWithheldFrom(policy, view, named, undefined, ids);
+    })
     .catch(() => new Set(named));
   const held = new Set(named.filter((fieldId) => hidden.has(fieldId)));
   return held.size === 0
     ? result
     : Object.freeze({
         ...result,
-        readBack: recordWithoutFields(readBack, held),
+        readBack: recordWithoutFields(readBack, held, notThere),
       });
 }

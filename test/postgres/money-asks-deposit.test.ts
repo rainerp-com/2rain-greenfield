@@ -7,7 +7,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import type { PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 
+import {
+  heldWorth,
+  heldWorthPlan,
+  type HeldWorthAsk,
+  type HeldWorthPlan,
+} from '../../packages/postgres-provider/src/held-worth.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { billAgain, letGo } from '../helpers/let-go.js';
 import {
   BILL,
@@ -19,6 +28,7 @@ import {
 } from '../helpers/money-asks-design.js';
 import {
   formsOf,
+  MANAGER,
   said,
   withMoneyWorld,
   type MoneyWorld,
@@ -53,6 +63,46 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
             'the first deposit was forgotten',
           );
           assert.equal(await w.booked('other_current_liability'), -1800);
+          await checkWorth(w, job.id, async ({ client, read, elsewhere }) => {
+            // The same job and its priced line, and the same hold, also
+            // exist elsewhere. There is no copy of the draft there.
+            for (const [type, id] of [
+              [JOB, job.id],
+              [`${JOB}_lines`, job.lines[0]!],
+              [HELD, first.id],
+            ] as const) {
+              const table = `north_star_module.${await tableOf(w, type)}`;
+              const { rows } = await client.query<{ cols: string }>(
+                `SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS cols FROM pg_attribute
+                 WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+                [table],
+              );
+              const cols = rows[0]!.cols;
+              const twin = await client.query(
+                `INSERT INTO ${table} (${cols}) SELECT ${cols} FROM (
+                    SELECT (jsonb_populate_record(h,jsonb_build_object('legal_entity_id',$1::uuid))).*
+                    FROM ${table} h WHERE h.legal_entity_id=$2 AND h.record_id=$3) r`,
+                [elsewhere, COMPANY, id],
+              );
+              assert.equal(twin.rowCount, 1);
+            }
+            assert.equal(
+              await read({ company: elsewhere }),
+              null,
+              'a draft in another company was found',
+            );
+            const here = await read();
+            assert.match(
+              here!,
+              /^What that record bills comes to CAD 10,000\.00,/u,
+              'another company supplied the price',
+            );
+            assert.match(
+              here!,
+              /CAD 1,800\.00 is held for it already\. After this at most CAD 8,199\.00/u,
+              'another company supplied the deposit',
+            );
+          });
           await w.hold(money, job.id, '8200');
           assert.match(
             await said(w.hold(money, job.id, '0.01')),
@@ -99,6 +149,37 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
             'What that record bills comes to CAD 10,000.00, and CAD 1,800.00 that was held for it is used on its bills. So at most CAD 8,200.00 more can be held for it, not CAD 8,200.01. If a line is still missing on that record, add it first. Nothing was held.',
             'money used on a bill was forgotten',
           );
+          await checkWorth(
+            w,
+            job.id,
+            async ({ client, read, elsewhere, plan, storage }) => {
+              const used =
+                /CAD 1,800\.00 that was held for it is used on its bills/u;
+              assert.match((await read())!, used);
+              const use = plan.uses.find(
+                (one) =>
+                  one.billEntityId === entity(BILL) &&
+                  one.paymentEntityId === entity(PAYMENT),
+              )!;
+              const table = storage.entities.find(
+                (x) => x.entityId === use.funding.entityId,
+              )!;
+              const link = storage.relations.find(
+                (x) => x.relationId === use.funding.sourceRelationId,
+              )!.relationColumn.physicalName;
+              const moved = await client.query(
+                `UPDATE north_star_module."${table.physicalTableName}" SET legal_entity_id=$1
+                WHERE legal_entity_id=$2 AND "${link}"=$3 AND archived_at IS NULL`,
+                [elsewhere, COMPANY, money],
+              );
+              assert.equal(moved.rowCount, 1);
+              assert.match(
+                (await read())!,
+                /After this at most CAD 9,999\.00/u,
+                'a payment in another company was counted',
+              );
+            },
+          );
           await w.hold(more, job.id, '8200');
           // The same payment used on another job's bill takes nothing off here.
           const other = await w.priced(JOB, 'Elsewhere', [['Work', '500']]);
@@ -130,6 +211,54 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
           );
           await billAgain(w.world, BILL, bill);
           await w.hold(money, job.id, '200');
+        },
+      );
+
+      await t.test(
+        'a waived extra keeps its own price when two kinds of line have the same ID',
+        async () => {
+          const job = await w.priced(JOB, 'Round gate', [['Work', '800']]);
+          const extra = await w.priced(
+            EXTRA,
+            'Round latch',
+            [['Work', '200']],
+            { job: job.id },
+          );
+          const bill = await w.billAndIssue(EXTRA, extra.id);
+          await letGo(w.world, BILL, bill);
+          await checkWorth(w, job.id, async ({ client, read, elsewhere }) => {
+            const moved = await client.query(
+              `UPDATE north_star_module.${await tableOf(w, `${JOB}_lines`)} SET record_id=$1
+                 WHERE legal_entity_id=$2 AND record_id=$3`,
+              [extra.lines[0], COMPANY, job.lines[0]],
+            );
+            assert.equal(moved.rowCount, 1);
+            assert.match(
+              (await read())!,
+              /CAD 800\.00, without CAD 200\.00/u,
+              'a different type supplied the amount waived',
+            );
+            const other = await client.query(
+              'UPDATE platform.open_item_voids SET company_id=$1 WHERE record_id=$2 AND company_id=$3',
+              [elsewhere, bill, COMPANY],
+            );
+            assert.equal(other.rowCount, 1);
+            assert.match(
+              (await read())!,
+              /CAD 1,000\.00\. After this/u,
+              'a waiver in another company reduced the price',
+            );
+            const unrelated = await client.query(
+              'UPDATE platform.open_item_voids SET company_id=$1, entity_id=$2 WHERE record_id=$3 AND company_id=$4',
+              [COMPANY, entity(PAYMENT), bill, elsewhere],
+            );
+            assert.equal(unrelated.rowCount, 1);
+            assert.match(
+              (await read())!,
+              /CAD 1,000\.00\. After this/u,
+              'a waiver on another type reduced the price',
+            );
+          });
         },
       );
 
@@ -298,6 +427,58 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
     PRICE_STEPS,
   ),
 );
+
+/** Make ID collisions only in this transaction. The invoice, funding and
+ * original hold went through the ordinary operations of this company. */
+async function checkWorth(
+  w: MoneyWorld,
+  record: string,
+  check: (scope: {
+    client: PoolClient;
+    read: (different?: Partial<HeldWorthAsk>) => Promise<string | null>;
+    storage: StorageTargetPayloadV1;
+    plan: HeldWorthPlan;
+    elsewhere: string;
+  }) => Promise<void>,
+) {
+  const holdId = await w.draftHold(HELD, record, '1');
+  await w.runtime.entry.run(MANAGER, async (view) => {
+    const client = await w.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role='replica'");
+      const scope = [view.tenantId, view.environmentId];
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+        scope,
+      );
+      const { rows } = await client.query<{ storage: StorageTargetPayloadV1 }>(
+        "SELECT north_star_internal.booking_projection($1,$2,$3,'storageTargetPayload') AS storage",
+        [...scope, view.release.releaseId],
+      );
+      const storage = rows[0]!.storage;
+      const plan = heldWorthPlan(view, storage, entity(HELD))!;
+      const read = async (different?: Partial<HeldWorthAsk>) => {
+        const answer = await heldWorth(client, storage, plan, {
+          tenantId: view.tenantId,
+          environmentId: view.environmentId,
+          company: COMPANY,
+          entityId: entity(HELD),
+          holdId,
+          currency: 'CAD',
+          amount: '1',
+          lock: true,
+          ...different,
+        });
+        return answer?.refused?.text ?? answer?.said.text ?? null;
+      };
+      await check({ client, read, storage, plan, elsewhere: randomUUID() });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+}
 
 async function tableOf(w: MoneyWorld, local: string): Promise<string> {
   const { rows } = await w.pool.query<{ name: string }>(

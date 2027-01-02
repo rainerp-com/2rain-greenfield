@@ -3,6 +3,7 @@
  * more way to an act that states itself; what it adds is when it is there, whom
  * it lets choose, and what it fills in.
  */
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 
 import { APPROVALS_WAITING_SOURCE } from './step-catalog.js';
@@ -570,6 +571,9 @@ registerConfigBlock({
     const seen = new Set<string>();
     const required = (id: string) =>
       rowOf(design, 'fields', 'fieldId', id)?.presence === 'required';
+    // CHANGE-MUST: a new record, where older ones may lack it.
+    const asked = (id: string) =>
+      mustBeGiven(rowOf(design, 'fields', 'fieldId', id));
     for (const surface of live(design, 'surfaces')) {
       const editor = surface.documentEditor as Json | undefined;
       for (const { fieldId, value } of [
@@ -591,7 +595,7 @@ registerConfigBlock({
       for (const field of SIDES.flatMap((side) => rows(editor, side))) {
         const id = text(field.fieldId);
         const entityId = target(rowOf(design, 'fields', 'fieldId', id)?.entity);
-        if (!required(id) || seen.has(`must ${id}`)) continue;
+        if (!asked(id) || seen.has(`must ${id}`)) continue;
         seen.add(`must ${id}`);
         const { presentation = {}, reference } = field as {
           presentation?: Json;

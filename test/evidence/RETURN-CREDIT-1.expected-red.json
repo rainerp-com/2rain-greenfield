@@ -412,7 +412,7 @@
       "name": "return-credit-nothing-beside-a-credit",
       "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
       "claim": "\"Nothing was credited\" never stands beside a live credit of that bill.",
-      "original": "    for (const row of rows) found.add(row.bill);\n",
+      "original": "    for (const row of rows)\n      if (papers.get(row.bill)?.itemId === row.invoice) found.add(row.bill);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/return-credit.test.ts"],

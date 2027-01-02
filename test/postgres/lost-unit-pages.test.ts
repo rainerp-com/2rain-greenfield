@@ -1,4 +1,4 @@
-// postgres-suite: postgres-669 (estimate 300 s)
+// postgres-suite: postgres-248 (estimate 300 s)
 /**
  * LOST-UNIT-2: what a person reads who presses at the same moment as somebody
  * else, or whose step is refused; and a unit followed by its number.

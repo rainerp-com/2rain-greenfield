@@ -1,6 +1,14 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { STOCK_TRACKING_SETTING } from '../../canonical-model/src/stock-tracking.js';
+import {
+  followedByCompanies,
+  followedWord,
+  FOLLOWED_QUESTION,
+  trackingBox,
+  type FollowedMode,
+} from './item-followed.js';
+import { thingMade } from './part-rows.js';
 import type {
   HistoryDependentWriteInvariant,
   ModuleWriteInvariantProvider,
@@ -68,33 +76,15 @@ const STOCK_LINE_ENTITY =
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-/** The mode a stored or sent Tracking value means; empty is "Not tracked". */
-type TrackingMode = 'none' | 'batch' | 'unit';
-
 export interface ItemTrackingStorage {
   readonly item: StorageTargetPayloadV1['entities'][number];
   readonly fieldId: string;
-  readonly modeOf: (value: unknown) => TrackingMode;
+  readonly means: (value: unknown) => FollowedMode;
   /**
    * Whether anything that fixes the item's mode names it: `SELECT ... AS used`
    * over $1, the item's record id. Each part stops at its first row.
    */
   readonly usedSql: string | null;
-}
-
-/** The item's Tracking column, quoted, and what its values mean; or null. */
-export function followedMode(storage: StorageTargetPayloadV1) {
-  const [tracking] = itemTrackingStorage(storage);
-  return tracking
-    ? {
-        column: quoted(
-          tracking.item.columns.find(
-            (candidate) => candidate.canonicalFieldId === tracking.fieldId,
-          )!.physicalName,
-        ),
-        modeOf: tracking.modeOf,
-      }
-    : null;
 }
 
 /** LOT-SERIAL-2: one reading of "has stock history", for the guard and the page. */
@@ -104,19 +94,17 @@ export function itemTrackingStorage(
   const movement = storage.entities.find((entity) =>
     entity.entityId.endsWith(MOVEMENT_ENTITY_SUFFIX),
   );
-  return storage.entities
-    .filter((entity) => entity.entityId.endsWith(ITEM_ENTITY_SUFFIX))
-    .flatMap((item): ItemTrackingStorage[] => {
+  const box = trackingBox(storage);
+  // A release from before the tracking member has nothing to guard.
+  return (box ? [box] : []).map(
+    ({ item, fieldId, means }): ItemTrackingStorage => {
       const namespace = item.entityId.slice(0, -ITEM_ENTITY_SUFFIX.length);
-      const fieldId = `${namespace}:field.item_tracking`;
       const column = (
         entity: (typeof storage.entities)[number],
         field: string,
       ) =>
         entity.columns.find((candidate) => candidate.canonicalFieldId === field)
           ?.physicalName;
-      // A release from before the tracking member has nothing to guard.
-      if (!column(item, fieldId)) return [];
       const movementItem =
         movement &&
         column(movement, `${namespace}:field.inventory_movement_item_id`);
@@ -179,21 +167,16 @@ export function itemTrackingStorage(
           : []),
         ...referrers,
       ];
-      const modes = new Map<unknown, TrackingMode>([
-        [`${namespace}:option.item_tracking_batch`, 'batch'],
-        [`${namespace}:option.item_tracking_unit`, 'unit'],
-      ]);
-      return [
-        {
-          item,
-          fieldId,
-          modeOf: (value) => modes.get(value) ?? 'none',
-          usedSql: history.length
-            ? `SELECT ${history.map((query) => `EXISTS (${query})`).join(' OR ')} AS used`
-            : null,
-        },
-      ];
-    });
+      return {
+        item,
+        fieldId,
+        means,
+        usedSql: history.length
+          ? `SELECT ${history.map((query) => `EXISTS (${query})`).join(' OR ')} AS used`
+          : null,
+      };
+    },
+  );
 }
 
 /**
@@ -226,20 +209,28 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
   bindHistory(storage: StorageTargetPayloadV1) {
     return Object.freeze(
       itemTrackingStorage(storage).map(
-        ({ item, fieldId, modeOf, usedSql }): HistoryDependentWriteInvariant =>
+        ({ item, fieldId, means, usedSql }): HistoryDependentWriteInvariant =>
           Object.freeze({
             entityId: item.entityId,
             fieldId,
-            meaning: modeOf,
+            meaning: means,
             async check(client, write) {
-              if (modeOf(write.value) !== 'none') {
+              if (means(write.value) !== 'none') {
                 const open = await client.query<{ enabled: boolean }>(
                   'SELECT north_star_internal.stock_tracking_enabled_anywhere() AS enabled',
                 );
                 if (open.rows[0]?.enabled !== true)
                   return ITEM_TRACKING_SWITCH_OFF_REFUSAL;
               }
-              if (write.prior === null || usedSql === null) return null;
+              if (write.prior === null) return null;
+              // PARTS-2: it began or ended on a day somewhere, by the owner's yes.
+              if (
+                (
+                  await followedByCompanies(client, storage, [write.recordId])
+                ).some(({ firstDay }) => firstDay !== null)
+              )
+                return ITEM_TRACKING_FIXED_REFUSAL;
+              if (usedSql === null) return null;
               await client.query(
                 `SELECT 1 FROM north_star_module.${quoted(item.physicalTableName)}
                     WHERE tenant_id = north_star_internal.trusted_tenant_id()
@@ -254,6 +245,19 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
               return used.rows[0]?.used === true
                 ? ITEM_TRACKING_FIXED_REFUSAL
                 : null;
+            },
+            // PARTS-2: the answer in the box becomes the row of the item in each
+            // company that follows this way. An item that is only counted when
+            // it is made has none.
+            async written(client, write) {
+              const mode = means(write.value);
+              if (write.prior === null && mode === 'none') return;
+              await thingMade(
+                client,
+                { entityId: item.entityId, recordId: write.recordId },
+                FOLLOWED_QUESTION,
+                followedWord(mode),
+              );
             },
           } satisfies HistoryDependentWriteInvariant),
       ),

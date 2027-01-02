@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "CHANGE-RULE-LINES-1",
+  "entries": [
+    {
+      "name": "change-rule-ended-lines",
+      "claim": "An ended rule cannot be added back without the route to its earlier lines.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "    existing?.switchedOn !== undefined &&",
+      "replacement": "    existing?.switchedOn !== undefined && existing.retired !== true &&",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "a replacement keeps the line table that earlier entries read"
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a replacement keeps the line table that earlier entries read",
+          "expected": "a rule added after an ending lost the earlier lines"
+        }
+      ]
+    },
+    {
+      "name": "change-rule-other-lines",
+      "claim": "A replacement cannot point the earlier line guard at another table.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "    (existing.lineRelationId !== patch.lineRelation ||",
+      "replacement": "    (patch.lineRelation === undefined ||",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "a replacement keeps the line table that earlier entries read"
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a replacement keeps the line table that earlier entries read",
+          "expected": "a replacement left earlier entries without their line table"
+        }
+      ]
+    },
+    {
+      "name": "change-rule-empty-lines",
+      "claim": "Naming the earlier table without a leg reading it must not drop the parent check.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "      !patch.legs.some(",
+      "replacement": "      false && !patch.legs.some(",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "a replacement keeps the line table that earlier entries read"
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a replacement keeps the line table that earlier entries read",
+          "expected": "a replacement left earlier entries without their line table"
+        }
+      ]
+    }
+  ]
+}

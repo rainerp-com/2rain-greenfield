@@ -1,4 +1,4 @@
-// postgres-suite: postgres-831 (estimate 200 s)
+// postgres-suite: postgres-820 (estimate 200 s)
 /**
  * TOTALS-RULE-1, clicked: an owner sets a limit in Customize on types of their
  * own, reads what is left where they type too much, changes the sentence, and

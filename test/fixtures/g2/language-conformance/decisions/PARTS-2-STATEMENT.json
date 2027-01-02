@@ -1,0 +1,19 @@
+{
+  "packet": "PARTS-2-STATEMENT",
+  "rationale": {
+    "unobserved": "The ordinary examples have no part put away by company or item. part-statement.ts derives the scope, actions, finishes, reads, pages, open work, stops and item answer from the registered engine. It checks that pages and reads exist and the source for open work describes the present. test/unit/parts-away.test.ts changes the scope, actions, finishes, stops and answer one at a time and checks both ways of sharing a box. test/postgres/part-together.test.ts exercises the difference between a new action and a finish in a company."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.partsAway[].acts.$presence",
+    "authoredLanguage:$.partsAway[].answers.$presence",
+    "authoredLanguage:$.partsAway[].boxes[].and.$presence",
+    "authoredLanguage:$.partsAway[].boxes[].or.$presence",
+    "authoredLanguage:$.partsAway[].finishes.$presence",
+    "authoredLanguage:$.partsAway[].open.$presence",
+    "authoredLanguage:$.partsAway[].pages.$presence",
+    "authoredLanguage:$.partsAway[].reads.$presence",
+    "authoredLanguage:$.partsAway[].stops.$presence",
+    "authoredLanguage:$.partsAway[].width",
+    "authoredLanguage:$.partsAway[].width.$presence"
+  ]
+}

@@ -42,7 +42,14 @@ import {
 import type { Pool, PoolClient } from 'pg';
 
 import { beginCreditLimits } from './credit-limit-zero.js';
+import { partsGoLive } from './part-rows.js';
 import { assertNoLiveRowsUnderSwap } from './derived-value-admission.js';
+import {
+  assertPartsAwayHold,
+  PartStillHeldRefusal,
+  REVIEW_MOVED,
+} from './part-away-count.js';
+import { assertMustsFilled } from './musts-swap.js';
 import { assertStoredTreesFit } from './record-tree-swap.js';
 import {
   atIsolation,
@@ -737,6 +744,12 @@ export class PostgresReleaseActivationService {
         // cycle forms and the pointer is the last non-business lock.
         await lockApproverAccount(client, context, record.approving_human_id);
         const epoch = await lockAuthorityEpoch(client, context.tenantId);
+        // PARTS-2: before the pointer the gate with one queue (0519), or people who
+        // press without a pause keep a swap out. It orders and protects nothing: a
+        // swap that did not get it in time goes on to the pointer as before.
+        await client.query(
+          'SELECT north_star_internal.version_gate_alone(2000)',
+        );
         const locked = await lockPointerForReconciliation(client, context);
         // BATCH-250C fix round 2 (review D3): the record was read before this
         // lock. The staff worker's settle holds the pointer while it expires a
@@ -894,6 +907,20 @@ export class PostgresReleaseActivationService {
             locked.release_id,
             record.target_release_id,
           );
+          // PARTS-1: no record holds another value in a box that goes.
+          await assertPartsAwayHold(
+            client,
+            context,
+            locked.release_id,
+            record.target_release_id,
+          );
+          // CHANGE-MUST: what every record has from now on, every record has.
+          await assertMustsFilled(
+            client,
+            context,
+            locked.release_id,
+            record.target_release_id,
+          );
         }
         const pointer = await loadPointer(client, context);
         if (
@@ -1029,6 +1056,16 @@ export class PostgresReleaseActivationService {
           record.expected_release_id,
           record.target_release_id,
         );
+        // PARTS-2: what each part consists of now, and which companies have it.
+        try {
+          await partsGoLive(client);
+        } catch (error) {
+          if (error instanceof Error && error.message === 'part.reviewChanged')
+            throw new PartStillHeldRefusal(REVIEW_MOVED);
+          throw error;
+        }
+        // And how each company follows its items, once.
+        await client.query('SELECT north_star_internal.stock_followed_carry()');
         return {
           result: Object.freeze({
             activationAttemptId: record.activation_attempt_id,

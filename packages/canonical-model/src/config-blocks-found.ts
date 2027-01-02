@@ -33,6 +33,7 @@ import {
   type Where,
 } from './config-contract.js';
 import { guardRefusesState } from './document-posting.js';
+import { mustBeGiven } from './older-may-lack.js';
 import {
   active,
   rows,
@@ -284,12 +285,12 @@ registerConfigBlock({
         const musts = [
           ...live(design, 'fields')
             .filter((one) => target(one.entity) === to)
-            .filter(({ presence }) => presence === 'required')
+            .filter(mustBeGiven)
             .map(({ fieldId }) => text(fieldId))
             .filter((id) => !kept.has(id)),
           ...live(design, 'relations')
             .filter((one) => target(one.sourceEntity) === to)
-            .filter(({ required }) => required === true)
+            .filter(mustBeGiven)
             .map(({ relationId }) => text(relationId)),
           // One that starts by itself is asked for in `config-blocks-alone.ts`.
         ].filter((id) => id !== text(fill.targetLines) && !started.has(id));

@@ -53,6 +53,7 @@ import {
   type Where,
 } from './config-contract.js';
 import { documentSendPermission } from './documents.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { ownLineRoles } from './own-lines.js';
 import {
   active,
@@ -484,7 +485,10 @@ registerConfigBlock({
                   value: String(f.fieldId),
                   // RING-1: or a program says so, and then the form marks it.
                   must:
-                    f.presence === 'required' || needed.has(String(f.fieldId)),
+                    (making || f.olderMayLack === 'whenEdited'
+                      ? mustBeGiven(f)
+                      : f.presence === 'required') ||
+                    needed.has(String(f.fieldId)),
                 })),
               ...(links.get(entityId) ?? [])
                 // An edit never takes a link: `parseMutationInput` gives it none.
@@ -492,7 +496,7 @@ registerConfigBlock({
                 .filter((r) => making && !hidden.has(String(r.relationId)))
                 .map((r) => ({
                   value: String(r.relationId),
-                  must: r.required === true,
+                  must: mustBeGiven(r),
                 })),
             ]
           : [];
@@ -506,11 +510,11 @@ registerConfigBlock({
         );
       // What is worked out may stay empty, must or not: it is saved.
       if (making)
-        for (const { presence, fieldId, label } of byEntity.get(entityId) ?? [])
-          if (presence === 'required' && !kept.has(String(fieldId)))
-            needs.push(given(String(fieldId), String(label)));
+        for (const field of byEntity.get(entityId) ?? [])
+          if (mustBeGiven(field) && !kept.has(String(field.fieldId)))
+            needs.push(given(String(field.fieldId), String(field.label)));
       const musts = (links.get(entityId) ?? []).filter(
-        ({ required }) => making && required === true,
+        (link) => making && mustBeGiven(link),
       );
       for (const { relationId, targetEntity } of musts) {
         const label = labelOf(design, target(targetEntity));
@@ -2279,8 +2283,10 @@ registerConfigBlock({
       const lined = goal.kind === 'create' ? (goal.lines as Json) : undefined;
       const linesTo = linkFrom(design, String(lined?.toRelationId));
       const required = (id: string) =>
-        rowOf(design, 'fields', 'fieldId', id)?.presence === 'required' ||
-        rowOf(design, 'relations', 'relationId', id)?.required === true;
+        mustBeGiven(
+          rowOf(design, 'fields', 'fieldId', id) ??
+            rowOf(design, 'relations', 'relationId', id),
+        );
       const label = `“${String(one.label)}”`;
       const needs: Need[] = [];
       const ask = (says: string, want: Want, cure: string, where?: Where) =>

@@ -8,6 +8,7 @@ import type { Pool } from 'pg';
 import { storageOf } from './charge-so-far.js';
 import { MARKED_PLACE_NOTE, usableStatus } from './held-stock.js';
 import { itemTrackingStorage } from './inventory-write-invariants.js';
+import { followedByCompanies } from './item-followed.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -56,11 +57,15 @@ export interface StockTrackingScreens {
       readonly values: Readonly<Record<string, unknown>>;
     },
   ): Promise<string | null>;
+  /** Whether a company of this person follows the item by a number, or did. */
+  numbered(view: RequestRuntimeView, itemId: string): Promise<boolean>;
 }
 
 export const ITEM_TRACKING_NOTES = Object.freeze({
   chooseFirst:
     'To follow this item by lot or serial number, choose Tracking before its first stock movement. After that it cannot change.',
+  apart:
+    'Your companies do not all follow this item in the same way. Each asks on its own papers for the number it follows by.',
   fixedNone:
     'This item already has stock history, so it stays Not tracked. To follow it by lot or serial number, make a new item, choose Tracking there first, and count its stock in under that item.',
   fixedBatch:
@@ -94,6 +99,14 @@ export function stockTrackingScreens(pool: Pool): StockTrackingScreens {
         words: STOCK_TRACKING_SETTING,
       };
     },
+    async numbered(view, itemId) {
+      const storage = await storageOf(pool, view);
+      return (
+        await moduleRead(pool, view, (client) =>
+          followedByCompanies(client, storage, [itemId], true),
+        )
+      ).some(({ mode, firstDay }) => mode !== 'none' || firstDay !== null);
+    },
     async itemNote(view, record) {
       // LOT-TRACE-1: said beside the status of the place, on its own page.
       if (STOCK_PART.place.is(record.entityId)) {
@@ -114,19 +127,24 @@ export function stockTrackingScreens(pool: Pool): StockTrackingScreens {
         readStockTrackingState,
       );
       if (enabledAt.size === 0) return null;
-      const tracking = itemTrackingStorage(await storageOf(pool, view)).find(
+      const storage = await storageOf(pool, view);
+      const tracking = itemTrackingStorage(storage).find(
         ({ item }) => item.entityId === record.entityId,
       );
       const usedSql = tracking?.usedSql;
       if (!tracking || !usedSql) return null;
-      const used = await moduleRead(
-        pool,
-        view,
-        async (client) =>
+      const { used, modes } = await moduleRead(pool, view, async (client) => ({
+        used:
           (await client.query<{ used: boolean }>(usedSql, [record.recordId]))
             .rows[0]?.used === true,
-      );
-      const mode = tracking.modeOf(record.values[tracking.fieldId]);
+        modes: new Set(
+          (
+            await followedByCompanies(client, storage, [record.recordId], true)
+          ).map((one) => one.mode),
+        ),
+      }));
+      if (modes.size > 1) return ITEM_TRACKING_NOTES.apart;
+      const [mode = 'none'] = modes;
       if (!used)
         return mode === 'none' ? ITEM_TRACKING_NOTES.chooseFirst : null;
       return mode === 'none'

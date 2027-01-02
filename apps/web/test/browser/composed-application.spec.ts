@@ -2928,6 +2928,7 @@ async function seedPostedInventory(
         releaseContentHash: application.runtime.releaseRoot,
         releaseId: application.runtime.activeReleaseId,
         storageTarget: projection.storageTarget,
+        releaseOperations: { operations: [] },
         storageTargetContentHash: projection.contentHash,
       } as const;
       const command: InventoryAdjustmentPostingCommandV1 = {

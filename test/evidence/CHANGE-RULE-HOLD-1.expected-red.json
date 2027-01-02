@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "CHANGE-RULE-HOLD-1",
+  "entries": [
+    {
+      "name": "change-held-company",
+      "claim": "An ended rule cannot use a different company’s posting to hold its namesake.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          prior.recordId,\n          input.editCompany ?? writerCompany(entity, input),\n        ))",
+      "replacement": "          prior.recordId,\n          null,\n        ))",
+      "test": {
+        "files": ["test/postgres/live-change-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-posting.test.ts",
+          "name": "the ended rule holds only the company that actually posted",
+          "expected": "a valid edit lost its selected company after the rule ended"
+        }
+      ]
+    }
+  ]
+}

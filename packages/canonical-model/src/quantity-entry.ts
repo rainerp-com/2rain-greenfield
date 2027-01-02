@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { currencyBindingOf, derivedOperandIds } from './line-totals.js';
 import { canonicalize } from './canonicalize.js';
 import type { QuantityEntry } from './quantity-entry-schema.js';
@@ -319,7 +320,7 @@ export function invalidQuantityEntry(
         revision.derivedTotals?.some((r) => r.fieldId === id) ||
         f.numbering ||
         f.storageEvolution ||
-        (id !== b.fieldId && f.presence !== 'optional') ||
+        (id !== b.fieldId && (f?.presence !== 'optional' || mustBeGiven(f))) ||
         f.defaultValue != null ||
         revision.derivedDecimals?.some((d) => d.fieldId === id) ||
         revision.createOnlyFields?.some((d) => d.fieldId === id)

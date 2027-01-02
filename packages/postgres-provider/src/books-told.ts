@@ -18,6 +18,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { withRecordRead } from './record-writer-transaction.js';
 
 /** A cash or bank account of the company, and what was ever booked on it. */
 export interface MoneyAccount {
@@ -205,7 +206,8 @@ export const booksAccounts =
     company: string,
     currency: string,
   ): Promise<readonly BooksAccount[] | null> =>
-    withTrustedRequestRead(
+    // A set must see the accounts it has just rehearsed in its transaction.
+    withRecordRead(
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) => {

@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../../canonical-model/src/older-may-lack.js';
 import {
   BUYING_ORDER_LIST,
   buyingOrdersOf,
@@ -248,12 +249,10 @@ export function applyMadePlan(
   ]);
   const empty = [
     ...[...header, ...line]
-      .filter(
-        (f) => f.presence === 'required' && !filled.has(String(f.fieldId)),
-      )
+      .filter((f) => mustBeGiven(f) && !filled.has(String(f.fieldId)))
       .map((f) => String(f.label)),
     ...links
-      .filter((r) => r.required === true && !filled.has(String(r.relationId)))
+      .filter((r) => mustBeGiven(r) && !filled.has(String(r.relationId)))
       .map((r) => relationLabels(authored)(String(r.relationId))),
   ];
   if (empty.length)

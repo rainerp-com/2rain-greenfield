@@ -1096,6 +1096,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         [],
       ],
       'platform.stock_tracking_owner': ['platform.stock_tracking_owner()', []],
+      // PARTS-2: the same seat, for a part of a company.
+      'north_star_internal.part_owner': [
+        'north_star_internal.part_owner()',
+        [],
+      ],
       // SHOP-STOCK-1: who may add its parts, date a lot and say yes to an expired one.
       'north_star_internal.stock_part_person': [
         'north_star_internal.stock_part_person($1)',

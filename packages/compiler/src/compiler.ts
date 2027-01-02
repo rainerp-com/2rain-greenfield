@@ -174,6 +174,7 @@ import {
   readyBeforeProblem,
 } from '../../canonical-model/src/ready-before.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { olderMayLackProblem } from '../../canonical-model/src/older-may-lack.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
 import {
@@ -288,6 +289,7 @@ import { gatheredCostDeclarationProblem } from '../../canonical-model/src/gather
 import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
 import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
+import { olderLinksProblem } from '../../canonical-model/src/older-links.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
 import { askedWhenProblem } from '../../canonical-model/src/asked-when.js';
@@ -915,6 +917,22 @@ function compileApplicationInternal(
             budgetProblem.entityId,
           ),
           rule: budgetProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  const olderProblem = olderMayLackProblem(packageRevision);
+  if (olderProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.fields.olderMayLack',
+            olderProblem.id,
+          ),
+          rule: olderProblem.message,
         },
       ],
       maximumDiagnostics,
@@ -1783,16 +1801,17 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // LINK-SET-LATER S3: nor is a link changed that something fixed rests on.
-  const fixedLink = laterLinkProblem(
-    packageRevision,
-    (id) =>
-      packageRevision.entities.find(
-        ({ entityId }) =>
-          entityId ===
-          packageRevision.relations.find((r) => r.relationId === id)
-            ?.targetEntity.targetId,
-      )?.label ?? id,
-  );
+  const linkName = (id: string) =>
+    packageRevision.entities.find(
+      ({ entityId }) =>
+        entityId ===
+        packageRevision.relations.find((r) => r.relationId === id)?.targetEntity
+          .targetId,
+    )?.label ?? id;
+  // CHANGE-JOIN-1: nor is an older record asked for a link nobody can choose.
+  const fixedLink =
+    laterLinkProblem(packageRevision, linkName) ??
+    olderLinksProblem(packageRevision, linkName)?.message;
   if (fixedLink)
     return failure(
       [

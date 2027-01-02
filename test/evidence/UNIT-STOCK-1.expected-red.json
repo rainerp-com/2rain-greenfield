@@ -42,7 +42,7 @@
       "name": "unit-stock-return-destination",
       "claim": "(c) A return goes back to where the hand-over left from. The mutant reads the destination from the unit as it is now; the database compares it with the stored hand-over and refuses, so the unit cannot come back at all.",
       "file": "packages/postgres-provider/src/document-stock-custody.ts",
-      "original": "        toLocationId: sent.line.fromLocationId,\n",
+      "original": "        toLocationId: line.fromLocationId,\n",
       "replacement": "        toLocationId: (await currentUnit(client, ctx, b, subject)).line\n          .fromLocationId,\n",
       "test": {
         "files": ["test/postgres/unit-stock-custody.test.ts"],

@@ -38,6 +38,7 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import { receivePricedStock } from '../helpers/builder-priced-receipt.js';
+import { stockCount } from '../helpers/change-count.js';
 import {
   firstPartyAuthored,
   migrationsDirectory,
@@ -436,15 +437,29 @@ test(
             ]);
           };
 
+          const out = await stockCount(pool, {
+            tenant: scope[0]!,
+            environment: scope[1]!,
+            company: COMPANY,
+            entity,
+            line: entity + '_lines',
+            take: stock.takeOperationId,
+          });
           assert.deepEqual(await counted(), [6, '0', 0], 'nothing taken');
           const slip = await take();
+          const waiting = await out();
           await post(stock.issueOperationId, slip);
           assert.deepEqual(await counted(), [0, '6', 1], 'all taken');
+          const taken = await out();
+          let partlyBack: bigint | null | undefined;
+          let onTwoSlips: bigint | null | undefined;
+          let secondSlip: string | undefined;
 
           await t.test(
             '2 of 6 back: 2 are needed again, 4 are out',
             async () => {
               await putBack(slip, '2');
+              partlyBack = await out();
               assert.deepEqual(await counted(), [2, '4', 1]);
               assert.deepEqual(
                 await shownFigures(),
@@ -455,6 +470,7 @@ test(
           );
           await t.test('the next Take prepares exactly the 2', async () => {
             const next = await take();
+            secondSlip = next;
             const lines = table(stock.slipLineEntityId);
             const { rows } = await pool.query<{ quantity: string }>(
               `SELECT trim_scale(${lines.column(issue.roles.quantity!)})::text AS quantity FROM ${lines.name}
@@ -463,6 +479,7 @@ test(
             );
             assert.deepEqual(rows, [{ quantity: '2' }]);
             await post(stock.issueOperationId, next);
+            onTwoSlips = await out();
             assert.deepEqual(await counted(), [0, '6', 2]);
             assert.deepEqual(await shownFigures(), [['6', '8', '2', '0']]);
           });
@@ -479,6 +496,89 @@ test(
                 [slip],
               );
               assert.deepEqual(rows, [{ quantity: '2' }, { quantity: '4' }]);
+            },
+          );
+          await t.test(
+            'stock still out counts the original line once within its company',
+            async () => {
+              assert.equal(waiting, 0n, 'a prepared slip moved stock');
+              assert.equal(taken, 1n, 'the taken slip disappeared');
+              assert.equal(
+                partlyBack,
+                1n,
+                'a part return closed the entire line',
+              );
+              assert.equal(
+                onTwoSlips,
+                1n,
+                'two slips counted the same line twice',
+              );
+              assert.equal(
+                await out(),
+                1n,
+                'a whole return also cleared a different slip',
+              );
+              const other = await made('legal_entity', {
+                code: 'OUT-B',
+                name: 'Second company',
+                is_default: false,
+                status: ns + 'option.legal_entity_status_active',
+              });
+              assert.equal(
+                await out({ company: other }),
+                0n,
+                'another company inherited the stock',
+              );
+              assert.ok(secondSlip);
+              // Ask against deliberately inconsistent copies on the owner's
+              // connection. Roll each probe back without changing any fact.
+              const refuseBrokenCopy = async (
+                sql: string,
+                id: string,
+                reason: string,
+              ) => {
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  const result = await client.query(sql, [...scope, id]);
+                  assert.equal(result.rowCount, 1);
+                  assert.equal(await out({}, client), null, reason);
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
+              };
+              const entries = table(stock.slipLineEntityId);
+              const owner = table(entity);
+              await refuseBrokenCopy(
+                `UPDATE ${entries.name} SET ${entries.column(issue.roles.quantity!)}=3
+                 WHERE (tenant_id,environment_id,legal_entity_id,${entries.link(issue.lines.relation!)})=($1,$2,$3,$4)`,
+                secondSlip,
+                'a slip that disagreed with the movement supplied a count',
+              );
+              await refuseBrokenCopy(
+                `UPDATE ${owner.name} SET archived_at=now()
+                 WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
+                recordId,
+                'a missing original record supplied a count',
+              );
+              const returned = table(back.lines.entity!);
+              await refuseBrokenCopy(
+                `UPDATE ${returned.name} SET ${returned.column(back.lines.quantity!)}=7
+                 WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)
+                   AND ${returned.link(back.lines.originalLine!)} IN (
+                     SELECT record_id FROM ${entries.name}
+                      WHERE (tenant_id,environment_id,legal_entity_id,${entries.link(issue.lines.relation!)})=($1,$2,$3,$4))`,
+                slip,
+                'a return larger than its original quantity supplied a count',
+              );
+              assert.equal(await out(), 1n);
+              await putBack(secondSlip, '2');
+              assert.equal(
+                await out(),
+                0n,
+                'stock stayed out after both slips were back',
+              );
             },
           );
         } finally {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-242 (estimate 60 s)
+// postgres-suite: postgres-712 (estimate 60 s)
 /**
  * YEAR-SLIPS-1, part A, on PostgreSQL: rows of a report by the record a link
  * names. "Boat" and "Trip" are types made up for the test. Two boats of one

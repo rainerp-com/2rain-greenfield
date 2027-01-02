@@ -4,6 +4,7 @@
  * named here: every ID comes from the company's own choice. Where the thing is
  * what its orders are made of, the numbers feed the one plan (`made-plan.ts`).
  */
+import { mustBeGiven } from './older-may-lack.js';
 import { buyingOrdersOf } from './buying-orders.js';
 import { enoughDeclared, neededOnOf } from './enough.js';
 import { itemFlowsOf, type ItemFlowRead } from './item-flow.js';
@@ -381,7 +382,7 @@ export function expectedProblem(
       !ofCompany(target(plan.targetEntity))
     )
       return 'a plan is a record of the same company that an expected number links to itself';
-    if (plan.required === true)
+    if (mustBeGiven(plan))
       return 'the link to a plan stays optional: a number without one counts in earnest';
     if (!keepsAfterArchive(def, target(plan.targetEntity), declared.plan))
       return 'a plan can be archived while its numbers still name it: that is how it is thrown away';

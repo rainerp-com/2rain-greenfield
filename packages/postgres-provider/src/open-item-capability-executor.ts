@@ -8,6 +8,8 @@ import {
 import { assertRecordStateMove } from './record-state-move.js';
 import { createHash, randomUUID } from 'node:crypto';
 
+import { creditsBeforeBooks } from './billing-credited.js';
+import { absentColumns, cellsSql } from './absent-row.js';
 import type { PoolClient } from 'pg';
 
 import {
@@ -23,6 +25,7 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import { isWriteOff } from '../../canonical-model/src/write-off.js';
 import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
+import { CLOCK_RUNS, clockRunsSentence } from './running-clocks.js';
 import { taxAnswers } from './tax-answers.js';
 import { billProofs, proofWords } from './tax-proofs.js';
 import {
@@ -187,7 +190,7 @@ import {
   decimalUnits,
   unitsDecimal,
 } from '../../canonical-model/src/line-stock.js';
-import { invoiceTypesOf, recordNumbers } from './docgen-open-drafts.js';
+import { invoiceTypesOf, suppliedNumbers } from './docgen-open-drafts.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import {
   addsCostsToStock,
@@ -851,6 +854,13 @@ interface ItemMove {
   readonly to: string;
 }
 
+interface LockedEnd {
+  readonly item: ItemStorage;
+  readonly id: string;
+  readonly isSource: boolean;
+  readonly row: Row;
+}
+
 class Storage {
   constructor(readonly target: StorageTargetPayloadV1) {}
 
@@ -1167,7 +1177,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         !UUID.test(application.applicationId) ||
         typeof application.source !== 'string' ||
         !UUID.test(application.source) ||
-        application.source === recordId ||
+        (binding.apply.source.entityId === issue.item.entityId &&
+          application.source === recordId) ||
         typeof application.sourceRevision !== 'number' ||
         !Number.isSafeInteger(application.sourceRevision) ||
         application.sourceRevision < 1
@@ -1289,13 +1300,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       async (client) => {
         if (!joined) await client.query('SET TRANSACTION READ ONLY');
         const resolved = await withModuleRuntimeRole(client, async () => {
-          const stored = async (item: ItemStorage, ids: readonly string[]) =>
+          const stored = async (
+            item: ItemStorage,
+            ids: readonly string[],
+            company?: string,
+          ) =>
             (
               await client.query<{ company: string }>(
                 `SELECT ${item.company}::text AS company FROM ${item.table}
                   WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
-                    AND archived_at IS NULL`,
-                [request.context.tenantId, request.context.environmentId, ids],
+                    AND archived_at IS NULL${company ? ` AND ${item.company}=$4` : ''}`,
+                [
+                  request.context.tenantId,
+                  request.context.environmentId,
+                  ids,
+                  ...(company ? [company] : []),
+                ],
               )
             ).rows.map((row) => row.company);
           const owner = await stored(this.#storage.item(source), [recordId]);
@@ -1313,11 +1333,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                         ${lines.target}::text AS target
                    FROM ${lines.table}
                   WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
-                    AND archived_at IS NULL`,
+                    AND ${lines.company}=$4 AND archived_at IS NULL`,
                 [
                   request.context.tenantId,
                   request.context.environmentId,
                   unapplied,
+                  owner[0]!,
                 ],
               )
             ).rows;
@@ -1329,6 +1350,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             const companies = await stored(
               this.#storage.item(binding.target),
               targets,
+              owner[0]!,
             );
             if (companies.length !== targets.length)
               return refused('openItem.recordMissing');
@@ -1346,13 +1368,29 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             const ends = isOpenItemIssueApply(binding)
               ? binding.apply
               : binding;
-            const targets = await stored(
-              this.#storage.item(ends.target),
-              applications.map((line) => line.target),
+            // The source has one stored owner. Count each requested target
+            // once in that company. A namesake elsewhere neither satisfies
+            // a missing target nor makes this company's own bill ambiguous.
+            const target = this.#storage.item(ends.target);
+            const { rows: targets } = await client.query<{ owned: number }>(
+              `SELECT count(*) FILTER (WHERE ${target.company}=$4)::int AS owned
+                 FROM ${target.table}
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+                  AND archived_at IS NULL
+                GROUP BY record_id`,
+              [
+                request.context.tenantId,
+                request.context.environmentId,
+                applications.map((line) => line.target),
+                owner[0]!,
+              ],
             );
-            if (targets.length !== applications.length)
+            if (
+              targets.length !== applications.length ||
+              targets.some(({ owned }) => owned > 1)
+            )
               return refused('openItem.recordMissing');
-            if (targets.some((value) => value !== owner[0]))
+            if (targets.some(({ owned }) => owned !== 1))
               return refused('openItem.companyMismatch');
           }
           if (isOpenItemTargetIssue(binding) && sourceEnd) {
@@ -1974,6 +2012,41 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return row;
   }
 
+  /** All payment paths lock in record order. On a tie the debit target
+   * comes before the credit source, as in #lockCreditedInvoice. An ID is
+   * unique only within its own company and type. */
+  async #lockApplicationEnds(
+    client: PoolClient,
+    request: Execution,
+    company: string,
+    source: { item: ItemStorage; id: string },
+    target: { item: ItemStorage; ids: readonly string[] },
+  ) {
+    if (
+      source.item.binding.entityId === target.item.binding.entityId &&
+      target.ids.includes(source.id)
+    )
+      return refused('openItem.applicationMismatch');
+    const ends = [
+      { ...source, isSource: true },
+      ...target.ids.map((id) => ({ item: target.item, id, isSource: false })),
+    ].sort((a, b) => {
+      if (a.id !== b.id) return a.id < b.id ? -1 : 1;
+      return Number(a.isSource) - Number(b.isSource);
+    });
+    const touched: LockedEnd[] = [];
+    const targetEnds = new Map<string, LockedEnd>();
+    let sourceEnd: LockedEnd | undefined;
+    for (const end of ends) {
+      const row = await this.#lock(client, request, end.item, company, end.id);
+      const locked = { ...end, row };
+      touched.push(locked);
+      if (end.isSource) sourceEnd = locked;
+      else targetEnds.set(end.id, locked);
+    }
+    return { sourceEnd: sourceEnd!, targetEnds, touched };
+  }
+
   async #update(
     client: PoolClient,
     request: Execution,
@@ -1981,8 +2054,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     recordId: string,
     before: Row,
     moves: ItemMove[],
-    values: readonly (readonly [string, string | null])[],
+    given: readonly (readonly [string, string | null])[],
   ): Promise<number> {
+    // PARTS-1: nothing is written over what is kept out of sight.
+    const values = absentColumns(
+      this.#storage.target,
+      request.view.projections.operation.payload,
+      item.entity.entityId,
+    ).edit(given);
     const stateColumn = item.column(item.binding.stateFieldId);
     const updated = await client.query<{
       revision: string;
@@ -2083,7 +2162,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<string | null> {
     const { scale } = binding.item;
     const sum = (ledger: OpenItemLedger) =>
-      this.#ledgerSum(client, request, ledger, recordId, scale);
+      this.#ledgerSum(
+        client,
+        request,
+        ledger,
+        recordId,
+        scale,
+        String(row[unquote(item.company)]),
+      );
     const applied = await sum(binding.ledger);
     if (applied === 0n) return null;
     // A payment or a credit is the source of its application lines.
@@ -2121,6 +2207,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     ledger: OpenItemLedger,
     recordId: string,
     scale: number,
+    company: string,
   ): Promise<bigint> {
     let sum = 0n;
     for (const entry of ledger) {
@@ -2130,8 +2217,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
            FROM north_star_module.${quote(entity.physicalTableName)}
           WHERE tenant_id=$1 AND environment_id=$2
             AND ${this.#storage.relation(entity, entry.relationId)}=$3
-            AND archived_at IS NULL`,
-        [request.context.tenantId, request.context.environmentId, recordId],
+            AND ${quote(entity.legalEntity!.column)}=$4 AND archived_at IS NULL`,
+        [
+          request.context.tenantId,
+          request.context.environmentId,
+          recordId,
+          company,
+        ],
       );
       const value = units(result.rows[0]?.sum ?? null, scale);
       if (value === null) return refused('openItem.appliedDiverged');
@@ -2155,6 +2247,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     scope: { readonly tenantId: string; readonly environmentId: string },
     credit: string,
     recordId: string,
+    company: string,
   ): Promise<void> {
     for (const op of parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -2173,10 +2266,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         `SELECT 1 FROM ${lines.table} a
            JOIN ${hold.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(a.tenant_id,a.environment_id,a.${lines.target})
           WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.${lines.source}=$3
+            AND a.${lines.company}=$6
+            AND h.${hold.company}=$6
             AND a.archived_at IS NOT NULL AND h.archived_at IS NULL
             AND h.${hold.column(binding.issue.item.stateFieldId)} IN ($4,$5)
           LIMIT 1`,
-        [scope.tenantId, scope.environmentId, recordId, open, partiallySettled],
+        [
+          scope.tenantId,
+          scope.environmentId,
+          recordId,
+          open,
+          partiallySettled,
+          company,
+        ],
       );
       if (found.rows.length) return refused(HOLD_NOT_VOIDED);
     }
@@ -2209,6 +2311,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     plan: ReturnType<typeof heldWorthPlan> | undefined,
     told: ReadonlySet<string>,
     hold: {
+      readonly company: string;
+      readonly entityId: string;
       readonly holdId: string;
       readonly currency: string;
       readonly amount: string;
@@ -2247,19 +2351,32 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     item: ItemStorage,
     ledger: OpenItemLedger,
     recordId: string,
+    company: string,
   ): Promise<void> {
     const scale = item.binding.scale;
     const stored = await client.query<{ applied: string | null }>(
       `SELECT ${item.column(item.binding.appliedFieldId)}::text AS applied
          FROM ${item.table}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-      [request.context.tenantId, request.context.environmentId, recordId],
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        recordId,
+        company,
+      ],
     );
     const applied = units(stored.rows[0]?.applied ?? null, scale);
     if (
       applied === null ||
       applied !==
-        (await this.#ledgerSum(client, request, ledger, recordId, scale))
+        (await this.#ledgerSum(
+          client,
+          request,
+          ledger,
+          recordId,
+          scale,
+          company,
+        ))
     )
       return refused('openItem.appliedDiverged');
   }
@@ -2786,7 +2903,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return ` + coalesce((SELECT sum(a.${this.#storage.column(entity, application.amountFieldId)})
               FROM ${this.#storage.table(entity)} a
              WHERE (a.tenant_id,a.environment_id,a.${this.#storage.relation(entity, application.sourceRelationId)})
-                 =(h.tenant_id,h.environment_id,h.record_id) AND a.archived_at IS NULL),0)`;
+                 =(h.tenant_id,h.environment_id,h.record_id) AND a.archived_at IS NULL
+               AND a.${this.#storage.company(entity)}=h.${owner}),0)`;
           })
           .join('');
       const total = `h.${column(item.totalFieldId)}`;
@@ -2806,7 +2924,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               AND h.${column(item.stateFieldId)} = ANY($6) AND h.archived_at IS NULL
               AND (h.${column(item.stateFieldId)} = ANY($8) OR ${day} >= (SELECT i.${this.#storage.column(billed, credits.invoice.documentDateFieldId)}
                     FROM ${this.#storage.table(billed)} i
-                   WHERE i.tenant_id=$1 AND i.environment_id=$2 AND i.record_id=$7))) c
+                   WHERE i.tenant_id=$1 AND i.environment_id=$2 AND i.record_id=$7
+                     AND i.${this.#storage.company(billed)}=$3))) c
           WHERE amount > 0`,
         [
           request.context.tenantId,
@@ -2834,61 +2953,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         right.day.localeCompare(left.day) ||
         left.record.localeCompare(right.record),
     );
-  }
-
-  /**
-   * The credits already taken off an invoice, for a review whose plan does not
-   * list them because the books have not started. What limits a credit stays
-   * the database's own count (`open_item_invoice_credits`, 0241).
-   */
-  async #creditsOnInvoice(
-    client: PoolClient,
-    context: IssueReviewRequest['context'],
-    credits: NonNullable<OpenItemTypeBinding['credits']>,
-    company: string,
-    invoice: string,
-    own: string,
-  ): Promise<CountedCredit[]> {
-    const found = new Map<string, CountedCredit>();
-    const scope = [context.tenantId, context.environmentId, company, invoice];
-    type Taken = { record: string; amount: string };
-    for (const creditor of credits.creditors) {
-      const head = this.#storage.entity(creditor.entityId);
-      const line = this.#storage.entity(creditor.lines.entityId);
-      const { rows } = await client.query<Taken>(
-        `SELECT h.record_id::text AS record, sum(l.${this.#storage.column(line, creditor.lines.amountFieldId)})::text AS amount
-           FROM ${this.#storage.table(head)} h JOIN ${this.#storage.table(line)} l
-             ON (l.tenant_id,l.environment_id,l.${this.#storage.relation(line, creditor.lines.relationId)})
-               =(h.tenant_id,h.environment_id,h.record_id)
-          WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${this.#storage.company(head)}=$3
-            AND h.${this.#storage.relation(head, creditor.invoiceRelationId)}=$4 AND h.record_id<>$5
-            AND h.${this.#storage.column(head, creditor.stateFieldId)} = ANY($6)
-            AND h.archived_at IS NULL AND l.archived_at IS NULL GROUP BY 1 ORDER BY 1`,
-        [...scope, own, creditor.live],
-      );
-      for (const row of rows)
-        found.set(row.record, { entity: creditor.entityId, ...row });
-    }
-    const lined = new Set(found.keys());
-    for (const { application, credit } of credits.uses) {
-      const entity = this.#storage.entity(application.entityId);
-      const source = this.#storage.relation(
-        entity,
-        application.sourceRelationId,
-      );
-      const { rows } = await client.query<Taken>(
-        `SELECT ${source}::text AS record, sum(${this.#storage.column(entity, application.amountFieldId)})::text AS amount
-           FROM ${this.#storage.table(entity)}
-          WHERE tenant_id=$1 AND environment_id=$2 AND ${this.#storage.company(entity)}=$3
-            AND ${this.#storage.relation(entity, application.targetRelationId)}=$4
-            AND ${source}<>$5 AND archived_at IS NULL GROUP BY 1 ORDER BY 1`,
-        [...scope, own],
-      );
-      for (const row of rows)
-        if (!lined.has(row.record))
-          found.set(row.record, { entity: credit.entityId, ...row });
-    }
-    return [...found.values()];
   }
 
   /** PART-FOR-JOB-1: a line whose goods cost its record at their take. */
@@ -3329,7 +3393,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         !application ||
         typeof application.source !== 'string' ||
         !UUID.test(application.source) ||
-        application.source === recordId ||
+        (target.apply.source.entityId === binding.item.entityId &&
+          application.source === recordId) ||
         typeof application.applicationId !== 'string' ||
         !UUID.test(application.applicationId) ||
         Object.keys(application).some(
@@ -3629,13 +3694,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   : creditFreesSentence(currency, plan.creditedClaims ?? []),
               used:
                 plan.otherCredits ??
-                (await this.#creditsOnInvoice(
+                (await creditsBeforeBooks(
                   client,
-                  context,
+                  this.#storage.target,
+                  {
+                    tenantId: context.tenantId,
+                    environmentId: context.environmentId,
+                    company: owner,
+                  },
                   credits,
-                  owner,
                   invoice,
-                  recordId,
+                  { entity: item.binding.entityId, record: recordId },
                 )),
               unused: await this.#unusedCredits(
                 client,
@@ -3857,6 +3926,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               context,
               fields.entityId,
               credit.source,
+              owner,
             ),
           );
           if (
@@ -3907,7 +3977,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               context,
               worth,
               toldWorth,
-              { holdId: recordId, currency, amount: total },
+              {
+                company: owner,
+                entityId: target.issue.item.entityId,
+                holdId: recordId,
+                currency,
+                amount: total,
+              },
               false,
             ),
           );
@@ -4312,6 +4388,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     prepared: Prepared,
     binding: OpenItemTypeBinding,
+    /** On void the customer is already locked, before the drafts are read. */
+    draftsToLock?: readonly string[],
   ): Promise<void> {
     const credits = binding.credits;
     if (!credits) return;
@@ -4320,13 +4398,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const invoice = this.#storage.entity(credits.invoice.entityId);
     const scope = [request.context.tenantId, request.context.environmentId];
     await withModuleRuntimeRole(client, async () => {
-      await this.#counterparty(client, request, item, prepared);
+      if (!draftsToLock)
+        await this.#counterparty(client, request, item, prepared);
       const read = async () =>
         (
           await client.query<{ invoice: string | null }>(
             `SELECT ${link}::text AS invoice FROM ${item.table}
-              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-            [...scope, prepared.recordId],
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
+            [...scope, prepared.recordId, prepared.company],
           )
         ).rows[0]?.invoice;
       const named = await read();
@@ -4337,35 +4416,33 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             CREDIT_REFUSALS.creditInvoiceUnavailable!,
           ),
         );
+      // The invoice and the credit are different types even when they
+      // have the same ID. Lock the invoice first in a tie, as on issue.
+      const bills = new Set([named, ...(draftsToLock ?? [])]);
       const locks = [
-        async () => {
-          await this.#lock(
-            client,
-            request,
-            item,
-            prepared.company,
-            prepared.recordId,
+        ...[...bills].map((id) => ({ id, credit: false })),
+        { id: prepared.recordId, credit: true },
+      ].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      for (const { id, credit } of locks) {
+        if (credit) {
+          await this.#lock(client, request, item, prepared.company, id);
+          continue;
+        }
+        const held = await client.query(
+          `SELECT 1 FROM ${this.#storage.table(invoice)}
+            WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+              AND ${this.#storage.company(invoice)}=$4
+            FOR NO KEY UPDATE`,
+          [...scope, id, prepared.company],
+        );
+        if (id === named && held.rows.length !== 1)
+          return refused(
+            ofDirection(
+              binding.direction,
+              CREDIT_REFUSALS.creditInvoiceUnavailable!,
+            ),
           );
-        },
-        async () => {
-          const held = await client.query(
-            `SELECT 1 FROM ${this.#storage.table(invoice)}
-              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
-                AND ${this.#storage.company(invoice)}=$4
-              FOR NO KEY UPDATE`,
-            [...scope, named, prepared.company],
-          );
-          if (held.rows.length !== 1)
-            return refused(
-              ofDirection(
-                binding.direction,
-                CREDIT_REFUSALS.creditInvoiceUnavailable!,
-              ),
-            );
-        },
-      ];
-      for (const lock of prepared.recordId < named ? locks : locks.reverse())
-        await lock();
+      }
       if ((await read()) !== named) return refused('openItem.recordChanged');
     });
   }
@@ -4399,19 +4476,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     ))
       await lockUnusedTimeRecord(one);
     const source = this.#storage.item(binding.issue.item);
-    const ends = [
-      { id: prepared.recordId, item: source },
-      ...prepared.applications.map((line) => ({
-        id: line.target,
-        item: this.#storage.item(binding.apply.target),
-      })),
-    ].sort((left, right) =>
-      left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
-    );
     await withModuleRuntimeRole(client, async () => {
       await this.#counterparty(client, request, source, prepared);
-      for (const end of ends)
-        await this.#lock(client, request, end.item, prepared.company, end.id);
+      await this.#lockApplicationEnds(
+        client,
+        request,
+        prepared.company,
+        { item: source, id: prepared.recordId },
+        {
+          item: this.#storage.item(binding.apply.target),
+          ids: prepared.applications.map((line) => line.target),
+        },
+      );
     });
     const issued = await this.#issue(
       client,
@@ -4512,12 +4588,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       `SELECT FROM ${fulfillmentTable(heldFor)} r
         WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.record_id=
           (SELECT h.${quoteFulfillmentIdentifier(link.relationColumn.physicalName)} FROM ${hold.table} h
-            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3)
+            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3 AND h.${hold.company}=$4)
+          ${heldFor.legalEntity ? `AND r.${this.#storage.company(heldFor)}=$4` : ''}
         FOR SHARE`,
       [
         request.context.tenantId,
         request.context.environmentId,
         prepared.recordId,
+        prepared.company,
       ],
     );
   }
@@ -4551,20 +4629,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         prepared,
       );
       await this.#holdHeldFor(client, request, target, prepared);
-      const ends = [
-        { id: prepared.recordId, item: target },
-        { id: end.recordId, item: source },
-      ].sort((left, right) =>
-        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      const { sourceEnd, targetEnds } = await this.#lockApplicationEnds(
+        client,
+        request,
+        prepared.company,
+        { item: source, id: end.recordId },
+        { item: target, ids: [prepared.recordId] },
       );
-      const rows = new Map<string, Row>();
-      for (const { id, item } of ends)
-        rows.set(
-          id,
-          await this.#lock(client, request, item, prepared.company, id),
-        );
-      const targetRow = rows.get(prepared.recordId)!;
-      const sourceRow = rows.get(end.recordId)!;
+      const targetRow = targetEnds.get(prepared.recordId)!.row;
+      const sourceRow = sourceEnd.row;
       const stateOf = (item: ItemStorage, row: Row) =>
         row[unquote(item.column(item.binding.stateFieldId))];
       const currencyOf = (item: ItemStorage, row: Row) =>
@@ -4609,6 +4682,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           this.#heldWorthPlan(request.view, binding),
           told,
           {
+            company: prepared.company,
+            entityId: binding.issue.item.entityId,
             holdId: prepared.recordId,
             currency,
             amount: decimal(total, scale),
@@ -4663,11 +4738,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         (
           await client.query<Row>(
             `SELECT * FROM ${target.table}
-              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${target.company}=$4`,
             [
               request.context.tenantId,
               request.context.environmentId,
               prepared.recordId,
+              prepared.company,
             ],
           )
         ).rows[0],
@@ -4729,6 +4805,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<void> {
     if (prepared.arguments.again === 'bill') {
       const shown = prepared.arguments.dueLines as readonly string[];
+      if (!isOpenItemIssue(prepared.binding) || !prepared.binding.item.credits)
+        return refused('openItem.creditDueChanged');
+      const invoiceType = prepared.binding.item.credits.invoice.entityId;
       const { rows } = await client.query<{ item: string }>(
         `SELECT DISTINCT item_id::text AS item FROM platform.open_item_supplied_state($1::uuid[]) ORDER BY 1`,
         [shown],
@@ -4743,6 +4822,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               company: prepared.company,
             },
             item,
+            invoiceType,
             // The customer's turn is held since the invoice was locked.
             () => Promise.resolve(),
             {
@@ -4807,28 +4887,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const { credits } = binding;
     if (!credits) return;
     const now = await this.#billedSince(client, request, prepared);
-    const item = this.#storage.item(binding);
-    const invoice = this.#storage.entity(credits.invoice.entityId);
-    const link = this.#storage.relation(item.entity, credits.invoiceRelationId);
-    const scope = [request.context.tenantId, request.context.environmentId];
-    await withModuleRuntimeRole(client, async () => {
-      const { rows } = await client.query<{ invoice: string | null }>(
-        `SELECT ${link}::text AS invoice FROM ${item.table}
-          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-        [...scope, prepared.recordId],
-      );
-      const locked = new Set([
-        prepared.recordId,
-        ...rows.flatMap((row) => row.invoice ?? []),
-        ...now.flatMap((row) => (row.issued ? [] : [row.item])),
-      ]);
-      for (const id of [...locked].sort())
-        await client.query(
-          `SELECT 1 FROM ${id === prepared.recordId ? item.table : this.#storage.table(invoice)}
-            WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR NO KEY UPDATE`,
-          [...scope, id],
-        );
-    });
+    await this.#lockCreditedInvoice(
+      client,
+      request,
+      prepared,
+      binding,
+      now.flatMap((row) => (row.issued ? [] : [row.item])),
+    );
     await client.query(
       'SELECT platform.open_item_credit_origins($1,$2,$3)',
       this.#credited(request, prepared) as unknown as string[],
@@ -5224,6 +5289,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     company: string,
   ): Promise<string[]> {
     const { item: binding } = issue;
+    // A type without a line table cannot own supplies. A bill in the
+    // same company can have this header ID and supplies of its own.
+    if (!binding.lines) return [];
     const rows = await client.query<{
       line_id: string;
       line_revision: string;
@@ -5251,7 +5319,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       [String(header.record_id), company],
     );
     if (!rows.rows.length) return [];
-    const lineEntity = this.#storage.entity(binding.lines!.entityId);
+    const lineEntity = this.#storage.entity(binding.lines.entityId);
     const names = await namesOfLines(
       client,
       request,
@@ -5514,7 +5582,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     interface Totalled {
       readonly record: { entityId: string; recordId: string };
       readonly total: AgreedTotal;
-      readonly sources: { line_id: string; of: string }[];
+      readonly sources: {
+        line_id: string;
+        of: { entityId: string; recordId: string };
+      }[];
     }
     const totals = new Map<string, Totalled | null>();
     const totalScope = {
@@ -5543,7 +5614,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (!found) continue;
         found.sources.push({
           line_id: row.line_id,
-          of: row.sources[0]!.recordId,
+          of: row.sources[0]!,
         });
         break;
       }
@@ -5551,23 +5622,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     for (const found of totals.values()) {
       if (!found) continue;
       const { record, total, sources } = found;
+      const billsTotal = (of: { entityId: string; recordId: string }) =>
+        total.entityId === of.entityId && total.lineIds.includes(of.recordId);
       const [coveredBy, billed, called] = await withModuleRuntimeRole(
         client,
         async () =>
           [
-            await coveredSources(
-              totalScope,
-              record,
-              sources.map(({ of }) => of),
-            ),
-            sources.some(({ of }) => total.lineIds.includes(of))
+            await coveredSources(totalScope, record),
+            sources.some(({ of }) => billsTotal(of))
               ? await billedBeforeTotal(totalScope, record)
               : [],
             await recordName(totalScope, record),
           ] as const,
       );
       for (const { line_id, of } of sources) {
-        const bills = total.lineIds.includes(of)
+        const bills = billsTotal(of)
           ? [...new Set(billed.map(({ number }) => number))]
           : [];
         if (coveredBy.has(of) || bills.length)
@@ -5669,8 +5738,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const records = rows.flatMap((row) => row.sources[0]?.recordId ?? []);
     const others = async () =>
       (
-        await client.query<{ record: string; item: string; issued: boolean }>(
-          `SELECT record_id::text AS record, item_id::text AS item, issued
+        await client.query<{
+          record: string;
+          id: string;
+          item: string;
+          issued: boolean;
+        }>(
+          `SELECT record_id::text AS record, line_id::text AS id, item_id::text AS item, issued
              FROM platform.open_item_billed_twice($1,$2::text[]) WHERE line_id <> ALL($3::uuid[])`,
           [company, records, rows.map((row) => row.line_id)],
         )
@@ -5686,26 +5760,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         [[tenantId, environmentId, record].join(':')],
       );
     const found = [];
-    for (const { record, item, issued } of await others()) {
-      if (!issued) continue;
+    const issued = (await others()).filter((one) => one.issued);
+    const papers = await suppliedNumbers(
+      client,
+      this.#storage.target,
+      invoiceTypesOf(request.view.projections.operation.payload, ''),
+      { ...request.context, company },
+      issued,
+    );
+    for (const { record, id } of issued) {
       const row = rows.find((one) => one.sources[0]?.recordId === record);
       if (!row) continue;
-      let bill: { bill: string; billType?: string } = { bill: 'another bill' };
-      for (const type of invoiceTypesOf(
-        request.view.projections.operation.payload,
-        '',
-      )) {
-        const number = (
-          await recordNumbers(
-            client,
-            this.#storage.target,
-            [type],
-            { ...request.context, company },
-            [item],
-          )
-        ).get(item);
-        if (number) bill = { bill: number, billType: type.item.entityId };
-      }
+      const paper = papers.get(id);
+      const bill = paper?.number
+        ? { bill: paper.number, billType: paper.entityId }
+        : { bill: 'another bill' };
       found.push({ row, bill });
     }
     return found;
@@ -5722,7 +5791,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const ended = await endCellNow(
       client,
       this.#storage.target,
-      [request.context.tenantId, request.context.environmentId],
+      [request.context.tenantId, request.context.environmentId, company],
       cell,
     );
     if (ended) return ended.value;
@@ -5786,25 +5855,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         source,
         prepared,
       );
-      // Every touched item, sorted by record ID, so one source across many
-      // targets and two sources on one target never wait on each other in a
-      // cycle. The second writer re-reads the balance the first committed.
-      const touched = [
-        { id: prepared.recordId, item: source },
-        ...prepared.applications.map((line) => ({
-          id: line.target,
-          item: target,
-        })),
-      ].sort((left, right) =>
-        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      const { sourceEnd, targetEnds } = await this.#lockApplicationEnds(
+        client,
+        request,
+        prepared.company,
+        { item: source, id: prepared.recordId },
+        { item: target, ids: prepared.applications.map((line) => line.target) },
       );
-      const rows = new Map<string, Row>();
-      for (const { id, item } of touched)
-        rows.set(
-          id,
-          await this.#lock(client, request, item, prepared.company, id),
-        );
-      const sourceRow = rows.get(prepared.recordId)!;
+      const sourceRow = sourceEnd.row;
       if (Number(sourceRow.revision) !== prepared.expectedRevision)
         return refused('openItem.recordChanged');
       const live = (item: ItemStorage, row: Row) => {
@@ -5823,6 +5881,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         request.context,
         binding.source.entityId,
         prepared.recordId,
+        prepared.company,
       );
       const currencyOf = (item: ItemStorage, row: Row) =>
         row[unquote(item.column(item.binding.currencyFieldId))];
@@ -5839,14 +5898,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return value;
       };
       let given = 0n;
-      const updates: {
-        id: string;
-        item: ItemStorage;
-        row: Row;
-        moved: bigint;
-      }[] = [];
+      const updates: (LockedEnd & { moved: bigint })[] = [];
       for (const line of prepared.applications) {
-        const row = rows.get(line.target)!;
+        const end = targetEnds.get(line.target)!;
+        const { row } = end;
         if (!live(target, row)) return refused('openItem.targetNotOpen');
         if (partyOf(target, row) !== counterparty)
           return refused('openItem.counterpartyMismatch');
@@ -5858,32 +5913,36 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (amount > figure(target, row, binding.target.balanceFieldId))
           return refused('openItem.exceedsBalance');
         given += amount;
-        updates.push({ id: line.target, item: target, row, moved: amount });
+        updates.push({ ...end, moved: amount });
       }
       if (given > figure(source, sourceRow, binding.source.balanceFieldId))
         return refused('openItem.exceedsBalance');
-      updates.push({
-        id: prepared.recordId,
-        item: source,
-        row: sourceRow,
-        moved: given,
-      });
+      updates.push({ ...sourceEnd, moved: given });
       // The application lines: append-only, one per target.
-      for (const line of prepared.applications)
+      const absent = absentColumns(
+        this.#storage.target,
+        request.view.projections.operation.payload,
+        applicationEntity.entityId,
+      );
+      for (const line of prepared.applications) {
+        const cells = absent.cells([
+          [sourceColumn, prepared.recordId],
+          [targetColumn, line.target],
+          [amountColumn, decimal(units(line.amount, scale)!, scale)],
+        ]);
+        const sql = cellsSql(cells, 4);
         await client.query(
           `INSERT INTO ${applicationTable}
-             (tenant_id,environment_id,${quote(applicationEntity.legalEntity!.column)},record_id,revision,archived_at,
-              ${sourceColumn},${targetColumn},${amountColumn})
-           VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7::numeric)`,
+             (tenant_id,environment_id,${quote(applicationEntity.legalEntity!.column)},record_id,revision,archived_at${sql.columns})
+           VALUES ($1,$2,$3,$4,1,NULL${sql.values})`,
           [
             ...scope,
             prepared.company,
             line.applicationId,
-            prepared.recordId,
-            line.target,
-            decimal(units(line.amount, scale)!, scale),
+            ...cells.map(([, value]) => value),
           ],
         );
+      }
       await recordCreations(
         client,
         applicationEntity,
@@ -5916,7 +5975,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             [update.item.column(b.stateFieldId), state],
           ],
         );
-        if (update.id === prepared.recordId) {
+        if (update.isSource) {
           sourceRevision = revision;
           sourceChanges = [
             {
@@ -5941,10 +6000,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           client,
           request,
           update.item,
-          update.id === prepared.recordId
-            ? binding.sourceLedger
-            : binding.targetLedger,
+          update.isSource ? binding.sourceLedger : binding.targetLedger,
           update.id,
+          prepared.company,
         );
       return {
         revision: sourceRevision,
@@ -6133,23 +6191,28 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (problem !== null) return refused(sayFor([problem], told)[0]!.text);
     }
     // BILLED-STANDS-1: shares of one agreed price are taken back last first.
-    const later = await withModuleRuntimeRole(client, () =>
-      laterSharesStand(
-        {
-          client,
-          storage: this.#storage.target,
-          view: request.view,
-          company: prepared.company,
-        },
-        prepared.recordId,
-        () => this.#counterparty(client, request, item, prepared),
-        {
-          company: () => Promise.resolve(prepared.company),
-          mayOpen: (queryId) => Promise.resolve(told.has(queryId)),
-        },
-      ),
-    );
-    if (later) return refusedInWords('openItem.notOpen', later);
+    // A paper without a line type owns no shares. Its ID alone can also
+    // name a bill whose shares must still be checked on that bill's void.
+    if (binding.item.lines) {
+      const later = await withModuleRuntimeRole(client, () =>
+        laterSharesStand(
+          {
+            client,
+            storage: this.#storage.target,
+            view: request.view,
+            company: prepared.company,
+          },
+          prepared.recordId,
+          binding.item.entityId,
+          () => this.#counterparty(client, request, item, prepared),
+          {
+            company: () => Promise.resolve(prepared.company),
+            mayOpen: (queryId) => Promise.resolve(told.has(queryId)),
+          },
+        ),
+      );
+      if (later) return refusedInWords('openItem.notOpen', later);
+    }
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.
@@ -6159,11 +6222,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         const { rows } = await withModuleRuntimeRole(client, () =>
           client.query<{ state: string }>(
             `SELECT ${item.column(binding.item.stateFieldId)}::text AS state FROM ${item.table}
-              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
             [
               request.context.tenantId,
               request.context.environmentId,
               prepared.recordId,
+              prepared.company,
             ],
           ),
         );
@@ -6254,6 +6318,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           binding.ledger,
           prepared.recordId,
           scale,
+          prepared.company,
         )) !== 0n
       )
         return refused('openItem.applied');
@@ -6264,12 +6329,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
               AND ${this.#storage.relation(credit, creditor.invoiceRelationId)}=$3
               AND ${this.#storage.column(credit, creditor.stateFieldId)} = ANY($4)
+              AND ${this.#storage.company(credit)}=$5
             LIMIT 1`,
           [
             request.context.tenantId,
             request.context.environmentId,
             prepared.recordId,
             creditor.live,
+            prepared.company,
           ],
         );
         if (live.rows.length)
@@ -6377,8 +6444,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   ${lines.amount}::text AS amount, archived_at IS NOT NULL AS archived
              FROM ${lines.table}
             WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+              AND ${lines.company}=$4
             ORDER BY record_id${lock ? ' FOR NO KEY UPDATE' : ''}`,
-          [...scope, prepared.unapplied],
+          [...scope, prepared.unapplied, prepared.company],
         )
       ).rows;
     const taken = await withModuleRuntimeRole(client, async () => {
@@ -6392,19 +6460,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       if (seen.length !== prepared.unapplied.length)
         return refused('openItem.recordMissing');
       const targets = [...new Set(seen.map((line) => line.target))];
-      const touched = [
-        { id: prepared.recordId, item: source },
-        ...targets.map((id) => ({ id, item: target })),
-      ].sort((left, right) =>
-        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
-      );
-      const rows = new Map<string, Row>();
-      for (const { id, item } of touched)
-        rows.set(
-          id,
-          await this.#lock(client, request, item, prepared.company, id),
+      const { sourceEnd, targetEnds, touched } =
+        await this.#lockApplicationEnds(
+          client,
+          request,
+          prepared.company,
+          { item: source, id: prepared.recordId },
+          { item: target, ids: targets },
         );
-      const sourceRow = rows.get(prepared.recordId)!;
+      const sourceRow = sourceEnd.row;
       if (
         Number(sourceRow.revision) !== prepared.expectedRevision ||
         String(sourceRow[unquote(source.counterparty)]) !== counterparty
@@ -6413,13 +6477,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // Under the item locks: each line still live, of this source, in this
       // company, naming a target that is locked.
       const moved = new Map<string, bigint>();
-      for (const line of await read(true)) {
+      const locked = await read(true);
+      if (locked.length !== prepared.unapplied.length)
+        return refused('openItem.recordChanged');
+      for (const line of locked) {
         if (line.archived) return refused('openItem.alreadyUnapplied');
         if (line.source !== prepared.recordId)
           return refused('openItem.applicationMismatch');
         if (line.company !== prepared.company)
           return refused('openItem.companyMismatch');
-        if (!rows.has(line.target) || line.target === prepared.recordId)
+        if (!targetEnds.has(line.target))
           return refused('openItem.recordChanged');
         const amount = units(line.amount, scale);
         if (amount === null || amount <= 0n)
@@ -6430,8 +6497,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       const archived = await client.query(
         `UPDATE ${lines.table} SET archived_at=clock_timestamp(), revision=revision+1
           WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
-            AND archived_at IS NULL`,
-        [...scope, prepared.unapplied],
+            AND ${lines.company}=$4 AND ${lines.source}=$5 AND archived_at IS NULL`,
+        [...scope, prepared.unapplied, prepared.company, prepared.recordId],
       );
       if (archived.rowCount !== prepared.unapplied.length)
         return refused('openItem.alreadyUnapplied');
@@ -6442,8 +6509,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       };
       let sourceRevision = 0;
       let sourceChanges: Change[] = [];
-      for (const { id, item } of touched) {
-        const row = rows.get(id)!;
+      for (const { id, item, row, isSource } of touched) {
         const b = item.binding;
         const stateBefore = String(row[unquote(item.column(b.stateFieldId))]);
         if (
@@ -6452,7 +6518,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           stateBefore !== b.states.settled
         )
           return refused('openItem.notApplied');
-        const amount = id === prepared.recordId ? given : moved.get(id)!;
+        const amount = isSource ? given : moved.get(id)!;
         const appliedBefore = figure(item, row, b.appliedFieldId);
         const balanceBefore = figure(item, row, b.balanceFieldId);
         const applied = appliedBefore - amount;
@@ -6477,7 +6543,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             [item.column(b.stateFieldId), state],
           ],
         );
-        if (id === prepared.recordId) {
+        if (isSource) {
           sourceRevision = revision;
           sourceChanges = [
             {
@@ -6494,15 +6560,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ];
         }
       }
-      for (const { id, item } of touched)
+      for (const { id, item, isSource } of touched)
         await this.#gate(
           client,
           request,
           item,
-          id === prepared.recordId
-            ? binding.sourceLedger
-            : binding.targetLedger,
+          isSource ? binding.sourceLedger : binding.targetLedger,
           id,
+          prepared.company,
         );
       return {
         revision: sourceRevision,
@@ -6514,7 +6579,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         },
       };
     });
-    await this.#settle(client, request, grant);
+    // The settlement writer checks the exact archived rows under their locks.
+    // The right to take a payment off a paper says nothing about whose time it is.
+    await this.#settle(client, request, grant).catch((error: unknown) => {
+      if (error instanceof Error && error.message === CLOCK_RUNS)
+        return refusedInWords(
+          CLOCK_RUNS,
+          clockRunsSentence(request.view, binding.application.entityId, null),
+        );
+      throw error;
+    });
     return taken;
   }
 }
@@ -6641,6 +6715,8 @@ export interface SuppliedHold {
 
 export interface SuppliedDraft {
   readonly storage: StorageTargetPayloadV1;
+  /** PARTS-1: the operations of the same release; they say what is not there. */
+  readonly catalog: unknown;
   readonly issue: OpenItemIssueBinding;
   readonly tenantId: string;
   readonly environmentId: string;
@@ -7181,7 +7257,7 @@ export async function writeSuppliedDraft(
   const cellColumns = [
     ...(cells[0] ?? []).map(({ fieldId }) => fieldId),
     ...copiedIds,
-  ].map((fieldId) => `,${storage.column(lineEntity, fieldId)}`);
+  ].map((fieldId) => storage.column(lineEntity, fieldId));
   const scope = [supply.tenantId, supply.environmentId];
   const currencyColumn = item.column(binding.currencyFieldId);
   const stateColumn = item.column(binding.stateFieldId);
@@ -7214,19 +7290,28 @@ export async function writeSuppliedDraft(
     const created = documentId === undefined;
     if (documentId === undefined) {
       documentId = randomUUID();
+      // PARTS-1: a draft bill in a currency the company does not have is refused
+      // by name, and never made without a word of it.
+      const made = absentColumns(
+        supply.storage,
+        supply.catalog,
+        item.entity.entityId,
+      ).cells<string | null>([
+        [item.counterparty, supply.counterpartyId],
+        [currencyColumn, supply.currency],
+        [stateColumn, binding.states.draft],
+        ...extra,
+      ]);
+      const sql = cellsSql(made, 4);
       await client.query(
         `INSERT INTO ${item.table}
-           (tenant_id,environment_id,${item.company},record_id,revision,archived_at,
-            ${item.counterparty},${currencyColumn},${stateColumn}${extra.map(([column]) => `,${column}`).join('')})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7${extra.map((_, k) => `,$${String(k + 8)}`).join('')})`,
+           (tenant_id,environment_id,${item.company},record_id,revision,archived_at${sql.columns})
+         VALUES ($1,$2,$3,$4,1,NULL${sql.values})`,
         [
           ...scope,
           supply.company,
           documentId,
-          supply.counterpartyId,
-          supply.currency,
-          binding.states.draft,
-          ...extra.map(([, value]) => value),
+          ...made.map(([, value]) => value),
         ],
       );
       await recordCreations(client, item.entity, supply.company, [documentId]);
@@ -7249,22 +7334,31 @@ export async function writeSuppliedDraft(
     }
     await withdrawLines(client, lines, scope, withdrawn);
     const factor = 10n ** BigInt(binding.scale - 2);
-    for (const [index, line] of supply.lines.entries())
+    const lineAbsent = absentColumns(
+      supply.storage,
+      supply.catalog,
+      lineEntity.entityId,
+    );
+    for (const [index, line] of supply.lines.entries()) {
+      const given = [...cells[index]!, ...copied[index]!];
+      const made = lineAbsent.cells<string | null>([
+        [lines.parent, documentId],
+        [lines.amount, decimal(BigInt(line.cents) * factor, binding.scale)],
+        ...cellColumns.map((column, at) => [column, given[at]!.value] as const),
+      ]);
+      const sql = cellsSql(made, 4);
       await client.query(
         `INSERT INTO ${lines.table}
-           (tenant_id,environment_id,${quote(lineEntity.legalEntity!.column)},record_id,revision,archived_at,
-            ${lines.parent},${lines.amount}${cellColumns.join('')})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6::numeric${cellColumns.map((_, k) => `,$${String(k + 7)}`).join('')})`,
+           (tenant_id,environment_id,${quote(lineEntity.legalEntity!.column)},record_id,revision,archived_at${sql.columns})
+         VALUES ($1,$2,$3,$4,1,NULL${sql.values})`,
         [
           ...scope,
           supply.company,
           line.lineId,
-          documentId,
-          decimal(BigInt(line.cents) * factor, binding.scale),
-          ...cells[index]!.map(({ value }) => value),
-          ...copied[index]!.map(({ value }) => value),
+          ...made.map(([, value]) => value),
         ],
       );
+    }
     await recordCreations(
       client,
       lineEntity,

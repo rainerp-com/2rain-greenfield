@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 60 s)
+// postgres-suite: postgres-818 (estimate 60 s)
 /**
  * OPEN-MORE-1: the list "Changes" in the real sign-in. An owner turns it on for
  * a type the program has never heard of, with no word of the installer; then its

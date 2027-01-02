@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import { CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
 
@@ -186,7 +187,7 @@ export function structureTargets(definition: unknown): StructureTarget[] {
         r.ownership === 'reference' && targetOf(r.sourceEntity) === lineEntity,
     );
     const children = links
-      .filter((r) => targetOf(r.targetEntity) === entityId && !r.required)
+      .filter((r) => targetOf(r.targetEntity) === entityId && !mustBeGiven(r))
       .map((r) => ({
         id: String(r.relationId),
         label: linkLabel(r, lineEntity),

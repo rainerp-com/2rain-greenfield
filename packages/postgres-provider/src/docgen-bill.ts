@@ -1120,9 +1120,10 @@ export async function executeBill(
       const creditNumber = await creditNumbers(
         client,
         storage,
-        toldCredits,
+        creditTypes,
         { ...tenantScope, company },
         supplied.flatMap((row) => row.credits),
+        toldCredits,
       );
       /** Source line -> a claim on it that is more than its slip has out. */
       const cameBack = new Map<
@@ -1204,7 +1205,13 @@ export async function executeBill(
                   ? added.reduce((n, d) => n + BigInt(d.cents), 0n)
                   : 0n),
               name: binding
-                ? await draftWords(client, storage, binding, tenantScope, id)
+                ? await draftWords(
+                    client,
+                    storage,
+                    binding,
+                    { ...tenantScope, company },
+                    id,
+                  )
                 : 'a draft of a kind of bill this application no longer has',
             });
           }
@@ -1362,8 +1369,14 @@ export async function executeBill(
               `SELECT line_id::text, share_line_id::text, share_percent::text, share_agreed_minor::text,
                       share_minor::text, share_deposit_agreed_minor::text, share_deposit_minor::text,
                       item_id::text, issued, currency, counterparty_now::text AS party
-                 FROM platform.open_item_shares_of($1,$2::uuid[])`,
-              [company, read.lines.map((line) => line.record_id)],
+                 FROM platform.open_item_shares_of($1,$2::uuid[]) s
+                WHERE EXISTS (SELECT FROM platform.open_item_supplied_state(ARRAY[s.line_id]) origin
+                              WHERE origin.sources#>>'{0,entityId}'=$3)`,
+              [
+                company,
+                read.lines.map((line) => line.record_id),
+                lineEntity.entityId,
+              ],
             )
           ).rows.filter((row) => !ownDrafts.has(row.line_id))
         : [];
@@ -1493,10 +1506,11 @@ export async function executeBill(
         : null;
       const total = marksNow?.totals[0];
       for (const id of [...read.unchosen.keys()])
-        if (needsNoItem(marksNow?.lines.get(id))) read.unchosen.delete(id);
+        if (needsNoItem(marksNow?.line(lineEntity.entityId, id)))
+          read.unchosen.delete(id);
       const leftOut = new Map<string, PressSentence>();
       for (const line of marksNow ? read.lines : []) {
-        const is = marksNow!.lines.get(line.record_id);
+        const is = marksNow!.line(lineEntity.entityId, line.record_id);
         if (!is) continue;
         const amount = cents(is.amount);
         const code =
@@ -1667,7 +1681,7 @@ export async function executeBill(
             notes.push(
               other
                 ? ofTaken(
-                    `${what} is already on ${await draftWords(client, storage, other.binding, tenantScope, row.item_id)} and is not billed here${
+                    `${what} is already on ${await draftWords(client, storage, other.binding, { ...tenantScope, company }, row.item_id)} and is not billed here${
                       returned
                         ? '. Some of it came back, so that draft cannot be issued: remove the line there and press again.'
                         : '. Issue that draft, or remove the line there and press again.'
@@ -1980,7 +1994,8 @@ export async function executeBill(
           const row = draftedNow.get(line.record_id);
           const expected = cents(line.cells.expected ?? null);
           const isAgreed =
-            marksNow?.lines.get(line.record_id)?.mark === 'agreed';
+            marksNow?.line(lineEntity.entityId, line.record_id)?.mark ===
+            'agreed';
           const came = differenceOf(difference, {
             price: cents(line.cells.amount ?? null),
             expected,
@@ -2153,7 +2168,9 @@ export async function executeBill(
           ),
         );
       const totalPending =
-        total && pending.some(({ line }) => line.record_id === total.id);
+        total &&
+        total.entityId === lineEntity.entityId &&
+        pending.some(({ line }) => line.record_id === total.id);
       if (totalPending) {
         await holdDraftsOf(client, ruleScope, thisRecord);
         const before = await withModuleRuntimeRole(client, () =>
@@ -2171,10 +2188,13 @@ export async function executeBill(
       }
       if (
         total &&
-        cents(marksNow!.lines.get(total.id)?.amount ?? null) === null
+        cents(marksNow!.line(total.entityId, total.id)?.amount ?? null) === null
       ) {
         // Nothing beside it is billed either: what is owed is not known yet.
-        const line = liveLines.get(total.id);
+        const line =
+          total.entityId === lineEntity.entityId
+            ? liveLines.get(total.id)
+            : undefined;
         const why = BILL_RULE_WORDS.totalEmpty(
           line ? nameOf(line) : total.name,
         );
@@ -2809,6 +2829,7 @@ export async function executeBill(
         if (gone.length) {
           const { wordsDropped } = await writeSuppliedDraft(client, {
             storage,
+            catalog: r.view.projections.operation.payload,
             issue: binding,
             ...tenantScope,
             company,
@@ -2825,6 +2846,7 @@ export async function executeBill(
       }
       const written = await writeSuppliedDraft(client, {
         storage,
+        catalog: r.view.projections.operation.payload,
         issue,
         ...tenantScope,
         company,
@@ -2879,7 +2901,7 @@ export async function executeBill(
           ? ['that belong together with', 'which belong together with']
           : ['that do not all belong together with', 'beside'];
         notes.push({
-          text: `It stands on ${await draftWords(client, storage, issue, tenantScope, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records ${others[0]!} ${recordName}: whoever issues it issues that too.`,
+          text: `It stands on ${await draftWords(client, storage, issue, { ...tenantScope, company }, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records ${others[0]!} ${recordName}: whoever issues it issues that too.`,
           plain: `It stands on a draft that also bills other records ${others[1]!} this one: whoever issues it issues that too.`,
           about: toldBillLines,
         });

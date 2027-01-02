@@ -138,6 +138,7 @@ export function followerActions(def: unknown, entityId: string) {
               plain:
                 move.approval === undefined &&
                 rows(move, 'argumentFields').length === 0 &&
+                !rows(move, 'conditions').some(({ asks }) => asks === true) &&
                 stepsOfMove(design, move).length === 0,
             },
           ]

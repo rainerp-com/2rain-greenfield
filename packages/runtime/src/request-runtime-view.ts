@@ -1,6 +1,12 @@
 import type { PressTick } from '../../canonical-model/src/role-choices.js';
 import type { EnginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import type { HeldRole } from '../../canonical-model/src/role-reads.js';
+import {
+  bindParts,
+  readIsAway,
+  samePartsAs,
+  type PartsOfRequest,
+} from './part-reads.js';
 import { recordWriterHost } from './record-writer-host.js';
 import {
   AGENT_READER_MAXIMUM,
@@ -326,11 +332,14 @@ export interface FormerCopy {
 }
 
 export interface LoadedRequestRuntimeDefinition {
+  /** PARTS-2: the parts of this release that are not of every company, and how
+   * they stand for whoever asks now; absent when there is none. */
+  readonly parts?: PartsOfRequest;
   /** Absent when there is none. */
   readonly formerStarts?: readonly FormerStart[];
   /** Absent when there is none. */
   readonly formerCopies?: readonly FormerCopy[];
-  /** The numbers a company added, while older releases are still being read:
+  /** The fields a company added, while older releases are still being read:
    * each may hold a copy one of them made, so it is withheld until then. */
   readonly formerUnread?: readonly FieldOfType[];
   /** SMART-LIST-1: what engines declare of its lists today; absent when none
@@ -880,6 +889,15 @@ export async function authorizeCurrentPolicy(
     throw new RequestRuntimeViewIntegrityError(
       'only a refusal can say in which companies a read is held',
     );
+  // PARTS-2: what a company does not have is nobody's to read there, whatever
+  // they hold. Nothing of a role or a tick goes with this refusal. Which roles
+  // read a type opens nothing, and is told as before.
+  if (!decision.heldRoleGroups && readIsAway(view, decisionInput))
+    return Object.freeze({
+      decision: 'DENY',
+      decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+      policyVersion: decision.policyVersion,
+    });
   return Object.freeze({ ...decision });
 }
 
@@ -1157,6 +1175,17 @@ export function trustedContextForRequestRuntimeView(
   return context;
 }
 
+// A reviewed edit names one stored owner even if another company uses the
+// same ID. Only the record writer can attach this selector. It grants no right.
+export interface ReviewedRecordEdit {
+  readonly company: string;
+  readonly operationId: string;
+  readonly recordId: string;
+}
+const reviewedEdits = new WeakMap<RequestRuntimeView, ReviewedRecordEdit>();
+export const reviewedRecordEditOf = (view: RequestRuntimeView) =>
+  reviewedEdits.get(view);
+
 /** An import child is a separate trust invocation in the parent's pinned release.
  * Only the request ID changes. Projections and identity come from an issued view. */
 export async function issueRecordWriterChildView(
@@ -1164,6 +1193,7 @@ export async function issueRecordWriterChildView(
   host: typeof recordWriterHost,
   /** STEPS-1: derived from the press and the step; absent, a new one. */
   requestId?: string,
+  edit?: ReviewedRecordEdit,
 ) {
   if (host !== recordWriterHost)
     throw new TypeError('Record writer host required');
@@ -1189,8 +1219,10 @@ export async function issueRecordWriterChildView(
     requestId === undefined ? undefined : () => requestId,
   ).enter({});
   const child = Object.freeze({ ...parent, requestId: context.requestId });
+  samePartsAs(parent, child);
   issuedViews.add(child);
   issuedViewContexts.set(child, context);
+  if (edit) reviewedEdits.set(child, Object.freeze({ ...edit }));
   return child;
 }
 
@@ -1211,6 +1243,7 @@ export function viewWithEngines(
     ...rest,
     ...(engines && { engines }),
   });
+  samePartsAs(view, beside);
   issuedViews.add(beside);
   issuedViewContexts.set(beside, context);
   return beside;
@@ -1354,6 +1387,7 @@ function constructRequestRuntimeView(
     schemaVersion: REQUEST_RUNTIME_VIEW_VERSION,
     tenantId: context.tenantId,
   });
+  bindParts(view, definition.parts, projections.query.payload);
   issuedViews.add(view);
   issuedViewContexts.set(view, context);
   return view;

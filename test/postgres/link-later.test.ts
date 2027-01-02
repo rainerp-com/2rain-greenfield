@@ -1,4 +1,4 @@
-// postgres-suite: postgres-674 (estimate 260 s)
+// postgres-suite: postgres-877 (estimate 260 s)
 /**
  * LINK-SET-LATER S3 on PostgreSQL: the customer of a saved order is changed on
  * its own page. A person reads before it what changes, old and new, and it is

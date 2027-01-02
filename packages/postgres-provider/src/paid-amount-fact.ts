@@ -141,27 +141,29 @@ async function paidForIt(
   if (paid <= 0n || !bill.lines)
     return { counts: paid, others: 0n, takenBack: 0n };
   const storage = stored as unknown as StorageTargetPayloadV1;
-  const { relationId, amountFieldId } = bill.lines;
-  const parent = storage.relations.find((r) => r.relationId === relationId);
-  if (!parent)
+  const { relationId, amountFieldId, entityId } = bill.lines;
+  const [parent, more] = storage.relations.filter(
+    (r) =>
+      r.relationId === relationId &&
+      r.sourceEntityId === entityId &&
+      r.targetEntityId === bill.entityId,
+  );
+  if (!parent || more)
     throw new Error('paid amount: the lines of a bill have no storage');
   const line = entityOf(storage, parent.sourceEntityId);
+  const { view, company } = given;
+  if (!company || !line.legalEntity)
+    throw new Error('paid amount: the lines of a bill need a company');
   const { rows } = await client.query<{ id: string; amount: string | null }>(
     `SELECT record_id::text AS id, ${columnOf(storage, line, amountFieldId)}::text AS amount
        FROM ${recordTable(line)}
-      WHERE ${HERE} AND archived_at IS NULL
+      WHERE ${HERE} AND archived_at IS NULL AND ${identifier(line.legalEntity.column)}=$2
         AND ${identifier(parent.relationColumn.physicalName)} = $1`,
-    [bill.id],
+    [bill.id, company],
   );
-  const { view, company } = given;
-  const [supplied, credits] = await asRuntime(client, async () => [
-    (
-      await client.query<{ line: string }>(
-        `SELECT line_id::text AS line FROM platform.open_item_supplied_of($1) WHERE NOT released`,
-        [bill.id],
-      )
-    ).rows,
-    await creditLinesOn(
+  const { supplied } = bill;
+  const credits = await asRuntime(client, () =>
+    creditLinesOn(
       client,
       {
         storage,
@@ -171,19 +173,19 @@ async function paidForIt(
         scope: {
           tenantId: view.tenantId,
           environmentId: view.environmentId,
-          company: company!,
+          company,
         },
       },
       bill.entityId,
       rows.map(({ id }) => id),
     ),
-  ]);
+  );
   const own = new Set(bill.own);
   const shared = supplied.some((one) => !own.has(one.line));
   const claimed = (ofOthers: boolean) =>
     stillClaimed(
       client,
-      company!,
+      company,
       bill,
       rows
         // A line somebody typed is nobody else's where the bill is its alone.

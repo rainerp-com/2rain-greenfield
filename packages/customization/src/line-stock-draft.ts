@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import { z } from 'zod';
 
 import {
@@ -304,7 +305,7 @@ export function lineStockTargets(
         .filter(
           (f) =>
             targetOf(f.entity) === lineEntityId &&
-            f.presence === 'optional' &&
+            !mustBeGiven(f) &&
             keep((f.fieldType ?? {}) as Row),
         )
         .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));

@@ -22,6 +22,7 @@ import {
   STORAGE_TARGET_PAYLOAD_VERSION,
   STORAGE_TRANSITION_ENVELOPE_VERSION,
   relaxesColumnRequiredness,
+  sameButForAsking,
   relaxesRelationRequiredness,
   enumColumnTransition,
   widensEnumDomain,
@@ -8759,6 +8760,7 @@ function mergeSearchKey(
 function nonAdditiveEntityShape(entity: StorageEntityTarget) {
   const {
     abiFunctionChecks: _abiFunctionChecks,
+    asksNew: _asksNew,
     columns: _columns,
     checkConstraints: _checkConstraints,
     dateTimeCaptureChecks: _dateTimeCaptureChecks,
@@ -8772,6 +8774,7 @@ function nonAdditiveEntityShape(entity: StorageEntityTarget) {
     ...base
   } = entity;
   void _abiFunctionChecks;
+  void _asksNew;
   void _columns;
   void _checkConstraints;
   void _dateTimeCaptureChecks;
@@ -8925,6 +8928,13 @@ function mergeCompatibleEntity(
         continue;
       }
       if (relaxesColumnRequiredness(column, existing)) continue;
+      // CHANGE-MUST: one asks for a value and the other does not, and the
+      // column allows nothing in it: the one that says so is the truth of it.
+      if (sameButForAsking(existing, column)) {
+        if (!existing.nullable || column.fieldContract?.required === false)
+          values.set(column.physicalName, column);
+        continue;
+      }
       const enumTransition = enumColumnTransition(existing, column);
       const keepExistingEnum =
         enumTransition === 'sameDomain'

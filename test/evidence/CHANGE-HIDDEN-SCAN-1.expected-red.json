@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "CHANGE-HIDDEN-SCAN-1",
+  "entries": [
+    {
+      "name": "hidden-scan-chain",
+      "claim": "A second calculation stays hidden even when its inputs come later in the list.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "const possible = new Set([...hidden, ...made.map(({ fieldId }) => fieldId)]);",
+      "replacement": "const possible = new Set(hidden);",
+      "test": {
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "a wide choice follows exact quoted names"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-reads.test.ts",
+          "name": "a wide choice follows exact quoted names in the same order as a direct scan",
+          "expected": "a dependency or a key was missed"
+        }
+      ]
+    },
+    {
+      "name": "hidden-scan-exact",
+      "claim": "A longer unrelated identifier does not cause a refusal.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": ".filter((id) => possible.has(id));",
+      "replacement": ".flatMap((part) => [...possible].filter((id) => part.includes(id)));",
+      "test": {
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "a wide choice follows exact quoted names"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-reads.test.ts",
+          "name": "a wide choice follows exact quoted names in the same order as a direct scan",
+          "expected": "a partial name counted"
+        }
+      ]
+    },
+    {
+      "name": "hidden-scan-quoted",
+      "claim": "A literal name spanning several quotes keeps the same result as the direct check.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "const quoted = [...possible].filter((id) => id.includes('\"'));",
+      "replacement": "const quoted: string[] = [];",
+      "test": {
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "a wide choice follows exact quoted names"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-reads.test.ts",
+          "name": "a wide choice follows exact quoted names in the same order as a direct scan",
+          "expected": "a literal name spanning quotes was missed"
+        }
+      ]
+    }
+  ]
+}

@@ -54,6 +54,7 @@ export const BILL_AGAIN_FACTORY = documentPressFactory({
       laterSharesStand(
         scope,
         recordId,
+        entityId,
         () => inCustomersTurn(scope, entityId, recordId),
         { company: () => Promise.resolve(scope.company), mayOpen },
         'this is billed again',
@@ -94,8 +95,8 @@ async function inCustomersTurn(
   const scope = trustedContextForRequestRuntimeView(view);
   const { rows } = await client.query<{ party: string | null }>(
     `SELECT ${at.counterparty}::text AS party FROM ${at.table}
-      WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-    [scope.tenantId, scope.environmentId, recordId],
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${at.company}=$4`,
+    [scope.tenantId, scope.environmentId, recordId, company],
   );
   const party = rows[0]?.party;
   if (typeof party === 'string')
@@ -328,10 +329,14 @@ export function openItemVoids(
           : [];
       });
       if (!types.length) return [];
-      const supplied = await links.linesOf(view, company, record);
-      const itemIds = [...new Set(supplied.map((line) => line.itemId))];
+      const supplied = await links
+        .linesOf(view, company, record)
+        .catch(() => null);
+      if (!supplied) return null;
       const found: LetGo[] = [];
       for (const { item, lines } of types) {
+        const own = supplied.filter((line) => line.entityId === item.entityId);
+        const itemIds = [...new Set(own.map((line) => line.itemId))];
         const marked = await said(view, item.entityId, [company], itemIds);
         for (const [recordId, words] of marked) {
           if (!isLetGo(words)) continue;
@@ -342,7 +347,7 @@ export function openItemVoids(
             });
             if (!invoice) return null;
             const wanted = new Set(
-              supplied.flatMap((line) =>
+              own.flatMap((line) =>
                 line.itemId === recordId ? [line.lineId] : [],
               ),
             );

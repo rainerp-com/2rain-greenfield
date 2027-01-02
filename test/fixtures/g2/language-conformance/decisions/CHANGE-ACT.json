@@ -1,0 +1,10 @@
+{
+  "packet": "CHANGE-ACT",
+  "rationale": {
+    "unobserved": "CHANGE-ACT: that an action asks for a link (`asks` on its check “filled in”) is written only by extendLifecycle.asking in Customize, for a link of a record type an owner built; no first-party package and no coverage sample writes one. test/unit/action-asks.test.ts writes, compiles, refuses and takes one off; test/postgres/action-asks-links.test.ts demands and sets the link on real records."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].asks",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].asks.$presence"
+  ]
+}

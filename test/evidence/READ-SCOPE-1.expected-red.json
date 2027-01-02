@@ -6,8 +6,8 @@
       "name": "read-scope-worked-out-goes-with-it",
       "claim": "A value worked out from a hidden field is hidden with it: “Margin” beside a sell price would give the purchase price away.",
       "file": "packages/canonical-model/src/role-reads.ts",
-      "original": "      if ([...hidden].some((id) => text.includes(`\"${id}\"`)))\n        hidden.add(fieldId);",
-      "replacement": "      if ([...hidden].some((id) => text.includes(`\"${id}\"`)))\n        void fieldId;",
+      "original": "        if ([...hidden].some((id) => text.includes(`\"${id}\"`)))\n          hidden.add(fieldId);",
+      "replacement": "        if ([...hidden].some((id) => text.includes(`\"${id}\"`)))\n          void fieldId;",
       "test": {
         "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "what is worked out from a hidden field"

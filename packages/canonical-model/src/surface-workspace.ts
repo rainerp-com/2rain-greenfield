@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import {
   calendarSelfProblem,
   calendarBindingConflicts,
@@ -820,7 +821,7 @@ export function validateSurfaceWorkspaces(
         // requires, and a date-only entry is an instant's calendar day.
         if (
           field.disclosure === 'more' &&
-          fields.get(field.fieldId)?.presence === 'required'
+          mustBeGiven(fields.get(field.fieldId))
         )
           fail(
             surface.surfaceId,
@@ -1115,7 +1116,7 @@ export function validateSurfaceWorkspaces(
         (candidate) =>
           candidate.sourceEntity.targetId === headerEntityId &&
           candidate.lifecycle === 'active' &&
-          candidate.required &&
+          mustBeGiven(candidate) &&
           !headerInputIds.has(candidate.relationId),
       )
     )
@@ -1166,7 +1167,7 @@ export function validateSurfaceWorkspaces(
           candidate.relationId !== editor.parentRelationId &&
           candidate.ownership === 'reference' &&
           candidate.lifecycle === 'active' &&
-          candidate.required &&
+          mustBeGiven(candidate) &&
           !lineInputIds.has(candidate.relationId),
       )
     )
@@ -1342,10 +1343,7 @@ function validateSurfaceForms(model: VersionedNormalizedApplicationPackage) {
         surface.form.omit?.includes(field.fieldId)
       )
         fail(id, 'a form presents each visible selected field only once');
-      if (
-        field.disclosure &&
-        fields.get(field.fieldId)?.presence === 'required'
-      )
+      if (field.disclosure && mustBeGiven(fields.get(field.fieldId)))
         fail(id, 'a required field cannot wait under More details');
       presented.add(field.fieldId);
     }
@@ -1414,7 +1412,7 @@ function validateSurfaceForms(model: VersionedNormalizedApplicationPackage) {
         !selected.has(omitted) ||
         !field ||
         String(field.entity.targetId) !== entityId ||
-        (field.presence === 'required' &&
+        (mustBeGiven(field) &&
           field.defaultSemantics !== 'declaredDefault' &&
           field.defaultSemantics !== 'coalesceAtRead')
       )

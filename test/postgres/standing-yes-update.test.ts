@@ -1,4 +1,4 @@
-// postgres-suite: postgres-138 (estimate 120 s)
+// postgres-suite: postgres-224 (estimate 120 s)
 /**
  * STANDING-YES-1 on PostgreSQL: the day on which a store with yeses of before 0512
  * takes what came after it. The yes still acts and still counts on from what the day
@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  writeFileSync,
   rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -65,20 +66,42 @@ test(
   { timeout: 600_000 },
   async () => {
     // The application of today needs every step but these three, which are what a yes
-    // takes here. So the others come first in their own order, and these three after them.
+    // takes here. So the others come first in their own order, and these three after them,
+    // with the two later ones that read who wrote an entry: 0519 is the first to keep that.
     const older = mkdtempSync(join(tmpdir(), 'standing-yes-'));
     const after = mkdtempSync(join(tmpdir(), 'standing-yes-after-'));
     const files = readdirSync(ALL).sort();
     const late = files.filter((name) =>
-      /^\d{4}_standing_(?:yes_stock|wishes|yes_books)\.sql$/u.test(name),
+      /^\d{4}_(?:standing_(?:yes_stock|wishes|yes_books)|posting_rule_(?:source|then))\.sql$/u.test(
+        name,
+      ),
     );
-    assert.equal(late.length, 3);
+    assert.equal(late.length, 5);
     const early = files.filter((name) => !late.includes(name));
-    [...early, ...late].forEach((file, at) => {
-      const to = `${String(at + 1).padStart(4, '0')}${file.slice(4)}`;
-      cpSync(join(ALL, file), join(after, to));
-      if (at < early.length) cpSync(join(ALL, file), join(older, to));
-    });
+    // Before every write the application of today asks which types a rule ever posted.
+    // The last of the late ones brings that answer, so its text comes early as a step
+    // of its own, and goes again before the update.
+    const posted =
+      /CREATE FUNCTION north_star_internal\.posting_rule_types\(\)[\s\S]*?TO north_star_module_runtime,north_star_program;\n/u.exec(
+        readFileSync(join(ALL, late.at(-1)!), 'utf8'),
+      )![0];
+    const numbered = (at: number, rest: string) =>
+      `${String(at + 1).padStart(4, '0')}${rest}`;
+    for (const to of [older, after]) {
+      early.forEach((file, at) =>
+        cpSync(join(ALL, file), join(to, numbered(at, file.slice(4)))),
+      );
+      writeFileSync(
+        join(to, numbered(early.length, '_types_posted.sql')),
+        posted,
+      );
+    }
+    late.forEach((file, at) =>
+      cpSync(
+        join(ALL, file),
+        join(after, numbered(early.length + 1 + at, file.slice(4))),
+      ),
+    );
     try {
       await withEphemeralPostgres(
         'standing-yes-update',
@@ -142,11 +165,14 @@ test(
                 [gone],
               );
               await client.query('COMMIT');
+              await client.query(
+                'DROP FUNCTION north_star_internal.posting_rule_types()',
+              );
               await runMigrations(client, await loadMigrations(after));
             } finally {
               client.release();
             }
-            assert.match(await newest(), /standing_yes_books/u);
+            assert.match(await newest(), /posting_rule_then/u);
 
             const { rows } = await pool.query<{
               id: string;

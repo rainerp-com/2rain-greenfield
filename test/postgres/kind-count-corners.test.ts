@@ -1,4 +1,4 @@
-// postgres-suite: postgres-719 (estimate 40 s)
+// postgres-suite: postgres-456 (estimate 40 s)
 /**
  * KIND-COUNT-1: the count by itself, on a database without an application.
  * What is missing is compared with every way of handing things out, tried one

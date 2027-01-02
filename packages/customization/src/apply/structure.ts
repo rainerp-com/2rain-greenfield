@@ -9,6 +9,7 @@
  * in a sentence what the release check (`structureDeclarationProblem`) would
  * refuse; that check stays the authority.
  */
+import { mustBeGiven } from '../../../canonical-model/src/older-may-lack.js';
 import {
   STRUCTURE_BINDING_VERSION,
   StructureBinding,
@@ -107,7 +108,7 @@ export function declareStructure(
     !active(child) ||
     child.ownership !== 'reference' ||
     child.cardinality !== 'manyToOne' ||
-    child.required === true ||
+    mustBeGiven(child) ||
     targetOf(child.sourceEntity) !== lineEntityId ||
     targetOf(child.targetEntity) !== patch.recordType
   )

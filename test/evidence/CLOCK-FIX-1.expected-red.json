@@ -717,7 +717,7 @@
         {
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
-          "expected": "a credit for corrected time is taken"
+          "expected": "a button of the kind correctedTime is taken"
         }
       ]
     },

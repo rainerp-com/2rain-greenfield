@@ -1,4 +1,4 @@
-// postgres-suite: postgres-905 (estimate 75 s)
+// postgres-suite: postgres-278 (estimate 75 s)
 /**
  * RULE-ACCOUNT-1 on PostgreSQL: a posting rule of a company finds its account as a paper
  * does. Every company here opens its books by the operations people press (the first day,

@@ -8,6 +8,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { privateCount } from '../helpers/change-count.js';
 import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
@@ -562,7 +563,45 @@ test(
         async () => {
           const a = await agreement('RA-1042 replacement lift');
           const v3 = await publish(a.record);
+          const waiting = await privateCount(f.pool, {
+            tenant: tenantId,
+            environment: environmentId,
+            company,
+            entity,
+            what: 'openSignature',
+            part: slotField,
+          });
+          assert.equal(
+            await waiting(),
+            '0',
+            'an unsigned paper alone was counted as a request',
+          );
           const i = await requested(a.record, v3);
+          assert.equal(
+            await waiting(),
+            '1',
+            'an open signature obligation was missed',
+          );
+          assert.equal(
+            await waiting({ company: randomUUID() }),
+            null,
+            'a signature crossed companies',
+          );
+          assert.equal(
+            await waiting({ entity: order }),
+            null,
+            'the wrong type returned a signature count',
+          );
+          assert.equal(
+            await waiting({ part: orderSlotField }),
+            null,
+            'the wrong field returned a signature count',
+          );
+          assert.equal(
+            await waiting({ entity: order, part: orderSlotField }),
+            '0',
+            'a signature crossed into the other field',
+          );
           const rows = await signNow(i);
           assert.equal(rows.length, 1, 'the signature was stored');
           const stored = (
@@ -609,6 +648,11 @@ test(
             ),
           );
           assert.equal((await obligation(a.record)).status, 'complete');
+          assert.equal(
+            await waiting(),
+            '0',
+            'a complete signature was counted as open',
+          );
           const trust = await f.pool.query(
             'SELECT 1 FROM platform.trust_business_change_documents WHERE invocation_id=$1 AND record_id=$2',
             [stored.invocation_id, a.record],

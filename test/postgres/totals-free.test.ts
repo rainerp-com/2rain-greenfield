@@ -1,4 +1,4 @@
-// postgres-suite: postgres-830 (estimate 200 s)
+// postgres-suite: postgres-770 (estimate 200 s)
 /**
  * TOTALS-FREE-1: saving a linked record is never refused for its number, on the
  * made-up types Harbour and Berthing. The 1,001st, the one after 10,000 and one

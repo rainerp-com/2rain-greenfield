@@ -56,6 +56,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import { billedStageRefusal } from './docgen-invoiced-guard.js';
+import { askMoveOfParts } from './part-ask.js';
 import { finishRefusal } from './record-finish.js';
 
 /** The operation writing, and the release it runs under. */
@@ -124,6 +125,8 @@ export async function assertRecordStateMove(
   move: RecordStateMove,
 ): Promise<void> {
   const catalog = catalogOf(view);
+  // PARTS-2: also a step of another record's button, which presses nothing.
+  await askMoveOfParts(client, writer.operationId, catalog, move);
   const approved = approvedMoves(catalog, move.entityId, move.stateFieldId);
   const effect = writer.effect;
   if (effect.kind === 'registeredCapabilityEffect') {

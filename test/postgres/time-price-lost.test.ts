@@ -9,6 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
 
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation-schema.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -169,6 +170,23 @@ test('what is lost, and what is not billed yet', { timeout: 900_000 }, (t) =>
       // Two ends stand on the draft now; the loss is told as before.
       assert.deepEqual(await unbilled(one.id), loss);
       assert.deepEqual(await moved(invoice), [[one.id, false]]);
+      const noSources = { records: [], typed: false, readdressed: false };
+      for (const [company, entityId] of [
+        [randomUUID(), entity(INVOICE)],
+        [COMPANY, entity(ORDER)],
+      ] as const)
+        assert.deepEqual(
+          await read((view) =>
+            reader.sources(
+              view,
+              company,
+              { entityId, recordId: invoice },
+              true,
+            ),
+          ),
+          noSources,
+          'an invoice showed the sources of another company or type',
+        );
       // Found after all: it is out again, so 5.00 a week goes on.
       await s.undo(b!.line);
       await now();

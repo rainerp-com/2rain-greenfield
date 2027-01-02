@@ -1,4 +1,4 @@
-// postgres-suite: postgres-190 (estimate 30 s)
+// postgres-suite: postgres-695 (estimate 30 s)
 /**
  * APPROVAL-STEPS-1, the database alone: steps are admitted in one exact shape
  * and wait for a name of their own; a withdrawal happens once and changes
@@ -106,6 +106,8 @@ test('steps wait for their own yes in SQL, and a withdrawn request ends for good
           assert.deepEqual(
             rows.map(({ name }) => name),
             [
+              // CHANGE-ACT: whether any request is open at all; one withdrawn is none.
+              'asks_otherwise',
               'change_approval_consumed_here',
               // Whether a record waits for a yes: not for one taken back.
               'erasing_waits',
@@ -130,10 +132,14 @@ test('steps wait for their own yes in SQL, and a withdrawn request ends for good
               'move_approval_worklist',
               // Tells whoever asked that an upgrade took the request back.
               'move_approvals_taken_back',
+              // PARTS-1: takes back what still waits for a button of a part put away.
+              'part_requests_back',
               'press_touched',
               // ROAD-SIGNED-2: counts what an answer to a new version would leave
               // under way: only requests that still wait, none that was withdrawn.
               'staff_upgrade_answers_state',
+              // CHANGE-ACT: how many still wait where an action asks otherwise next.
+              'under_way_before',
               // What an upgrade would leave behind: requests that still wait.
               'under_way_kept',
               'under_way_stranded',
@@ -144,7 +150,12 @@ test('steps wait for their own yes in SQL, and a withdrawn request ends for good
               'SELECT prosrc AS said FROM pg_proc WHERE proname = $1',
               [name],
             );
-          for (const name of ['lines_move_facts', 'link_rests'])
+          for (const name of [
+            'lines_move_facts',
+            'link_rests',
+            'asks_otherwise',
+            'under_way_before',
+          ])
             assert.match(
               await blocks(name),
               /withdrawn_at IS NULL/u,

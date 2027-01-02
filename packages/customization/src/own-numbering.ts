@@ -290,6 +290,34 @@ export function changedNumberings(
  * SMALL-GAPS-275: `writtenOver` are numbers an action gave that no record shows
  * any more; they are taken all the same.
  */
+/** CHANGE-1: the field that a numbering counts in, in a design it is live in. A
+ * type has one number at its first save and one that actions give. */
+export const numberedBy = (
+  {
+    entity,
+    numberField,
+    label,
+    onMoves,
+  }: {
+    readonly entity: string;
+    readonly numberField?: string | undefined;
+    readonly label?: string | undefined;
+    readonly onMoves?: readonly string[] | undefined;
+  },
+  design: Row,
+): string | undefined => {
+  const field = rows(design, 'fields').find(
+    (one) =>
+      active(one) &&
+      ref(one.entity) === entity &&
+      ownNumbering(one) &&
+      Boolean(ownNumbering(one)!.onMoves) === Boolean(onMoves?.length) &&
+      (numberField === undefined || one.fieldId === numberField) &&
+      (label === undefined || one.label === label.trim()),
+  );
+  return field && String(field.fieldId);
+};
+
 export function startProblem(
   label: string,
   numbering: OwnNumbering,

@@ -481,11 +481,16 @@ function backOf(design: unknown, take: Take, op: Json): StatedLines {
       lines.quantity,
     );
   // `returnedLines`, “is one piece”, “took …, not …”.
-  if (lines && (issue.roles as Json).trackingNumber !== undefined)
+  if (lines && (issue.roles as Json).trackingNumber !== undefined) {
     says(
-      'what left under a lot or serial number comes back under that number, and one with a serial number as one piece',
+      'while tracking stays the same, what left under a lot or serial number comes back under that number, and one with a serial number as one piece',
       'Leave the number as it is, and type 1 for one piece.',
     );
+    says(
+      'after a tracking change use the current way of tracking. In particular, the answer for an unknown batch cannot identify a single piece',
+      'Give the serial number for a piece or the batch for a batch. Leave it empty if the company stopped tracking this item.',
+    );
+  }
   const again = back.sendAgain as Json | undefined;
   if (again)
     says(

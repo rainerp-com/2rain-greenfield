@@ -1,5 +1,13 @@
 import type { GonePast } from '../../canonical-model/src/ready-before.js';
+import { partsHaveWidth } from '../../canonical-model/src/engine-parts.js';
 import { duringPress, inputWithPast } from './ready-before-press.js';
+import {
+  becauseOf,
+  duringAct,
+  outsideAnyAct,
+  pressIsOf,
+  type PartCompanies,
+} from './part-press.js';
 import {
   AloneActSchema,
   type AloneAct,
@@ -253,6 +261,7 @@ import {
   type InvocationDecisionRead,
   withInvocationDecisionRead,
   trustedContextForRequestRuntimeView,
+  reviewedRecordEditOf,
   type CurrentPolicyDecision,
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
@@ -290,6 +299,7 @@ import {
   type ReviewedStep,
 } from '../../canonical-model/src/linked-step.js';
 import {
+  actsAskingFor,
   STEP_CATALOG,
   stepPosts,
   type StepPostingKind,
@@ -1043,6 +1053,13 @@ export interface TickPressOffer extends TickedFields {
 /** CURRENCY-1: what a step fills in before it is taken, by field. */
 export type StepAnswersGiven = Readonly<Record<string, ImmutableJsonValue>>;
 export interface SemanticOperationExecutor {
+  /** PARTS-2: of these acts, those that no part keeps from being done in this
+   * company; `null`: what they change belongs to none. Reads only. */
+  partsStand?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+    acts: readonly string[],
+    company: string | null,
+  ): Promise<ReadonlySet<string>>;
   /** ROLE-SHARED-2: in which of these companies the tick opens this press, of
    * this record; and the fields the design keeps from it. Reads only. */
   offerTickPress?(
@@ -1237,6 +1254,20 @@ export interface SemanticOperationExecutor {
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
   ): Promise<SemanticOperationResultEnvelope>;
+  /**
+   * CHANGE-ACT: `run` sets one link of a saved record because an action asked
+   * for it, and says what that found. It only fills in an empty link: what the
+   * link named before, and what was made for that one, is changed on the page of
+   * the record alone, which shows all of it first.
+   */
+  fillAskedLink?<T>(
+    link: {
+      readonly operationId: string;
+      readonly recordId: string;
+      readonly target: string;
+    },
+    run: () => Promise<T>,
+  ): Promise<T | 'there' | 'other'>;
   /** STEPS-1 (c): runs the work as `runTogether` would, and undoes it whole. */
   rehearseTogether?<T>(
     context: TrustedRequestContext,
@@ -1490,6 +1521,55 @@ interface PairedAsked {
 
 /** Presentation values and grant arguments are produced by one governed read. */
 const reviewedGrant = Symbol('server-prepared review');
+
+/** CHANGE-ACT: a link that an action asks for, by the operation that sets it. */
+export type AskedLink = Extract<
+  CompiledMoveCondition,
+  { readonly kind: 'textGiven' }
+> & {
+  readonly link: {
+    readonly operationId: string;
+    readonly targetEntityId: string;
+  };
+};
+export const askedLinksOf = (effect: unknown): readonly AskedLink[] =>
+  (
+    (
+      effect as
+        { readonly conditions?: readonly CompiledMoveCondition[] } | undefined
+    )?.conditions ?? []
+  ).filter(
+    (one): one is AskedLink =>
+      one.kind === 'textGiven' && one.link !== undefined,
+  );
+interface AskedLinkGiven {
+  readonly asked: AskedLink;
+  readonly target: string;
+}
+/** Of these, the ones this press brings. One left empty stays as it is. */
+function askedLinksGiven(
+  definition: RegisteredOperationDefinition,
+  requestInput: unknown,
+): readonly AskedLinkGiven[] {
+  if (definition.effect.kind !== 'transitionStateEffect') return [];
+  const asked = askedLinksOf(definition.effect);
+  const input = isRecord(requestInput) ? requestInput.input : undefined;
+  const given = isRecord(input) ? input.arguments : undefined;
+  if (!asked.length || !isRecord(given)) return [];
+  return asked.flatMap((one) => {
+    const target = given[one.fieldId];
+    if (target === undefined) return [];
+    if (typeof target !== 'string' || !isUuid(target))
+      throw new MalformedSemanticOperationRequestError(
+        'a link that an action asks for names one record',
+      );
+    return [{ asked: one, target }];
+  });
+}
+const askedLinkRefusal = (message: string) =>
+  Object.assign(new Error(message), {
+    code: 'MODULE_TRANSITION_GUARD_REFUSED',
+  });
 export interface OperationReview {
   readonly input: Record<string, ImmutableJsonValue>;
   readonly summary: string;
@@ -3279,6 +3359,32 @@ export class SemanticOperationGateway {
     this.#capabilityExecutors = registrations;
   }
 
+  /** A file, proposed document or old editor checks these inputs before
+   * comparing with a fixed value or saying which part a field belongs to. */
+  async hiddenRecordInputs(
+    view: IssuedRequestRuntimeView,
+    fields: readonly string[],
+    company: string | null,
+  ): Promise<ReadonlySet<string>> {
+    assertRequestRuntimeView(view);
+    if (!fields.length) return new Set<string>();
+    const companies = company ? [company] : [];
+    const hidden = await fieldsHiddenFromRoles(
+      this.currentPolicy,
+      view,
+      fields,
+      companies,
+    );
+    const withheld = await fieldsWithheldFrom(
+      this.currentPolicy,
+      view,
+      fields,
+      undefined,
+      companies,
+    );
+    return new Set([...hidden, ...withheld]);
+  }
+
   /**
    * LINKED-STEP S1 (note §3.1): the review of a move that also does a linked
    * step, new machinery beside `prepareIssueConfirmation` (which serves
@@ -3383,8 +3489,7 @@ export class SemanticOperationGateway {
     )
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const denied =
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-      'eligible';
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible';
     if (denied && !named)
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const linkedMoveTargets = [];
@@ -3398,7 +3503,7 @@ export class SemanticOperationGateway {
           ...other,
           usable:
             other.usable &&
-            (await this.previewTaskEligibility(
+            (await this.mayByRight(
               view,
               [other.definition.operationId],
               company,
@@ -3623,8 +3728,7 @@ export class SemanticOperationGateway {
       );
     if (nothing) return [];
     if (
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible' &&
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible' &&
       !(await this.#mayDecideMove(view, definition, company))
     )
       // Whoever may not read it is told nothing. With nobody at the review that is a
@@ -3689,8 +3793,7 @@ export class SemanticOperationGateway {
             (one.kind === 'notBooked' && one.nobodyHas === true)),
       ) ||
       !this.executor?.previewMoveRefusal ||
-      ((await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible' &&
+      ((await this.mayByRight(view, [operationId], company)) !== 'eligible' &&
         !(only && (await this.#mayDecideMove(view, definition, company))))
     )
       return null;
@@ -3727,8 +3830,7 @@ export class SemanticOperationGateway {
       definition.effect.kind !== 'transitionStateEffect' ||
       !letsThroughCredit(definition.effect) ||
       !this.executor?.previewCreditFigures ||
-      ((await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible' &&
+      ((await this.mayByRight(view, [operationId], company)) !== 'eligible' &&
         !(await this.#mayDecideMove(view, definition, company)))
     )
       return null;
@@ -3765,10 +3867,7 @@ export class SemanticOperationGateway {
     )
       return [];
     await this.#requireOwn(view, operationId, recordId);
-    if (
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-      'eligible'
-    )
+    if ((await this.mayByRight(view, [operationId], company)) !== 'eligible')
       return [];
     return this.executor.previewWords({
       view,
@@ -3814,8 +3913,7 @@ export class SemanticOperationGateway {
       !company ||
       !reads ||
       !this.executor?.previewRuleWorth ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return null;
     return this.executor.previewRuleWorth({
@@ -3906,11 +4004,8 @@ export class SemanticOperationGateway {
       if (
         !stage &&
         !staysWhereItIs(line.outcome) &&
-        (await this.previewTaskEligibility(
-          view,
-          [line.operationId],
-          company,
-        )) !== 'eligible'
+        (await this.mayByRight(view, [line.operationId], company)) !==
+          'eligible'
       ) {
         blocked = true;
         // Who has it is not looked up here, so it is not told either.
@@ -3997,20 +4092,14 @@ export class SemanticOperationGateway {
         : read;
       const may =
         !line.stock ||
-        (await this.previewTaskEligibility(
-          view,
-          [line.stock.operationId],
-          company,
-        )) === 'eligible';
+        (await this.mayByRight(view, [line.stock.operationId], company)) ===
+          'eligible';
       // The record the Return opens is added by this person too.
       const { opening } = line;
       const mayOpen =
         !opening ||
-        ((await this.previewTaskEligibility(
-          view,
-          opening.operationIds,
-          company,
-        )) === 'eligible' &&
+        ((await this.mayByRight(view, opening.operationIds, company)) ===
+          'eligible' &&
           (!opening.moves.length ||
             (await this.#mayPressUnitMove(view, opening.moves, company)) !==
               null));
@@ -4318,7 +4407,7 @@ export class SemanticOperationGateway {
       if (!isOpenItemIssue(issue) || !wanted(issue.item)) continue;
       const role = issue.item.posting?.counterRole;
       if (!role?.lineAccountFieldId) continue;
-      const eligible = await this.previewTaskEligibility(
+      const eligible = await this.mayByRight(
         view,
         [definition.operationId],
         company,
@@ -4376,8 +4465,7 @@ export class SemanticOperationGateway {
     if (
       !definition ||
       !isRegisteredCapabilityOperation(definition) ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return '';
     return (
@@ -4414,8 +4502,7 @@ export class SemanticOperationGateway {
       !isRegisteredCapabilityOperation(definition) ||
       !review?.reviewWorth ||
       requiresIssueReview(view, operationId) ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return null;
     return review.reviewWorth({
@@ -4457,7 +4544,7 @@ export class SemanticOperationGateway {
     const access = this.#targetIssueAccess(view, definition);
     if (
       !!access !== (application !== undefined) ||
-      (await this.previewTaskEligibility(
+      (await this.mayByRight(
         view,
         access ? [operationId, access.apply.operationId] : [operationId],
         company,
@@ -4559,8 +4646,7 @@ export class SemanticOperationGateway {
       });
       if (
         made &&
-        (await this.previewTaskEligibility(view, [create], company)) !==
-          'eligible'
+        (await this.mayByRight(view, [create], company)) !== 'eligible'
       )
         throw partRefusal(
           step,
@@ -4581,8 +4667,7 @@ export class SemanticOperationGateway {
     });
     for (const piece of pieces)
       if (
-        (await this.previewTaskEligibility(view, [piece.archive], company)) !==
-        'eligible'
+        (await this.mayByRight(view, [piece.archive], company)) !== 'eligible'
       )
         throw pieceNotAllowed(step, piece);
     return pieces.map(pieceGoes);
@@ -4604,7 +4689,15 @@ export class SemanticOperationGateway {
     operationIds: readonly string[],
     legalEntityId: string | null,
   ): Promise<'eligible' | 'ineligible'> {
-    return this.#previewEligibility(view, operationIds, legalEntityId, false);
+    const may = await this.#previewEligibility(
+      view,
+      operationIds,
+      legalEntityId,
+      false,
+    );
+    return may === 'eligible'
+      ? this.#withTheirParts(view, operationIds, legalEntityId)
+      : may;
   }
 
   /**
@@ -4618,9 +4711,39 @@ export class SemanticOperationGateway {
     operationIds: readonly string[],
     legalEntityId: string | null,
   ): Promise<'eligible' | 'ineligible'> {
+    const may = await this.mayByRight(view, operationIds, legalEntityId);
+    return may === 'eligible'
+      ? this.#withTheirParts(view, operationIds, legalEntityId)
+      : may;
+  }
+
+  /** PARTS-2: the rights alone, for what is refused or hidden for want of one: a
+   * page on which something is also taken back, and a yes that is owed. A part that
+   * is not there or is ending refuses by its own sentence, in the write. */
+  async mayByRight(
+    view: IssuedRequestRuntimeView,
+    operationIds: readonly string[],
+    legalEntityId: string | null,
+  ): Promise<'eligible' | 'ineligible'> {
     assertRequestRuntimeView(view);
     if (operationIds.length === 0) return 'ineligible';
     return this.#previewEligibility(view, operationIds, legalEntityId, true);
+  }
+
+  /** PARTS-2: whoever draws a button asks for the parts of what it does, too. */
+  async #withTheirParts(
+    view: IssuedRequestRuntimeView,
+    operationIds: readonly string[],
+    company: string | null,
+  ): Promise<'eligible' | 'ineligible'> {
+    if (!partsHaveWidth()) return 'eligible';
+    for (const operation of readPinnedOperationCatalog(view))
+      if (
+        operationIds.includes(operation.operationId) &&
+        !(await this.actStands(view, operation, company))
+      )
+        return 'ineligible';
+    return 'eligible';
   }
 
   /**
@@ -4735,8 +4858,7 @@ export class SemanticOperationGateway {
       definition?.effect.kind !== 'createRecordEffect' ||
       !proposedStarts(definition.inputContract).length ||
       !this.executor?.suggestStarts ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return [];
     return this.executor.suggestStarts({
@@ -4798,11 +4920,8 @@ export class SemanticOperationGateway {
           may.set(
             one.operationId,
             definition?.effect.kind === 'createRecordEffect' &&
-              (await this.previewTaskEligibility(
-                view,
-                [one.operationId],
-                company,
-              )) === 'eligible'
+              (await this.mayByRight(view, [one.operationId], company)) ===
+                'eligible'
               ? definition.effect.entity.targetId
               : null,
           );
@@ -4913,10 +5032,7 @@ export class SemanticOperationGateway {
       definition.readBackQueryId,
     );
     if (!executor?.previewTaskStep || !readBackDefinition) return null;
-    if (
-      (await this.previewTaskEligibility(view, [operationId], at.company)) !==
-      'eligible'
-    )
+    if ((await this.mayByRight(view, [operationId], at.company)) !== 'eligible')
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const preview = await executor.previewTaskStep({
       view,
@@ -4933,7 +5049,7 @@ export class SemanticOperationGateway {
           (
             await Promise.all(
               [way.operationId, ...needs].map((id) =>
-                this.previewTaskEligibility(view, [id], at.company),
+                this.mayByRight(view, [id], at.company),
               ),
             )
           ).every((answer) => answer === 'eligible')
@@ -4963,9 +5079,7 @@ export class SemanticOperationGateway {
   ): Promise<string | null> {
     const catalog = readPinnedOperationCatalog(view);
     for (const id of operationIds)
-      if (
-        (await this.previewTaskEligibility(view, [id], company)) !== 'eligible'
-      )
+      if ((await this.mayByRight(view, [id], company)) !== 'eligible')
         return `You may not press “${catalog.find((op) => op.operationId === id)?.label ?? 'one of the actions this needs'}”, and ${why} Ask somebody who may.`;
     return null;
   }
@@ -5197,8 +5311,7 @@ export class SemanticOperationGateway {
     if (
       entityId === undefined ||
       !this.executor?.previewUnpaid ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return [];
     return this.executor.previewUnpaid({
@@ -5226,8 +5339,7 @@ export class SemanticOperationGateway {
     if (
       !definition ||
       !isRegisteredCapabilityOperation(definition) ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return null;
     const executor = this.#capabilityExecutors.get(
@@ -5272,10 +5384,7 @@ export class SemanticOperationGateway {
         : undefined;
     if (!stock) return null;
     for (const needed of [operationId, stock])
-      if (
-        (await this.previewTaskEligibility(view, [needed], company)) !==
-        'eligible'
-      )
+      if ((await this.mayByRight(view, [needed], company)) !== 'eligible')
         throw needed === stock
           ? new Error('booking.stockNotPermitted')
           : new SemanticOperationPolicyDeniedError(operationId, view);
@@ -5323,10 +5432,7 @@ export class SemanticOperationGateway {
       definition.booking?.operation !== 'swap'
     )
       return null;
-    if (
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-      'eligible'
-    )
+    if ((await this.mayByRight(view, [operationId], company)) !== 'eligible')
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const stage = await this.#capabilityExecutors
       .get(definition.effect.capability.targetId)
@@ -5385,10 +5491,7 @@ export class SemanticOperationGateway {
     company: string,
   ): Promise<string | null> {
     for (const operationId of operationIds)
-      if (
-        (await this.previewTaskEligibility(view, [operationId], company)) ===
-        'eligible'
-      )
+      if ((await this.mayByRight(view, [operationId], company)) === 'eligible')
         return operationId;
     return null;
   }
@@ -5417,10 +5520,7 @@ export class SemanticOperationGateway {
     const asks = exchangeAsksOf(definition);
     const host = this.executor?.openedRecords;
     if (!definition || !asks || !host) return null;
-    if (
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-      'eligible'
-    )
+    if ((await this.mayByRight(view, [operationId], company)) !== 'eligible')
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const context = trustedContextForRequestRuntimeView(view);
     const { sameRelationId, record } = asks;
@@ -5601,6 +5701,48 @@ export class SemanticOperationGateway {
         return 'ineligible';
     }
     return 'eligible';
+  }
+
+  /**
+   * PARTS-2: whether no part keeps this act from being done here now. All acts
+   * of the release are asked at once, once for a request and company; an answer
+   * that does not come refuses the page and never draws a button too many.
+   */
+  async actStands(
+    view: IssuedRequestRuntimeView,
+    act: RegisteredOperationDefinition | string,
+    company: string | null,
+  ): Promise<boolean> {
+    if (!partsHaveWidth()) return true;
+    const { executor } = this;
+    if (!executor?.partsStand) return false;
+    const known =
+      standing.get(view) ?? new Map<string, Promise<ReadonlySet<string>>>();
+    standing.set(view, known);
+    const at = company ?? '';
+    const all =
+      known.get(at) ??
+      executor.partsStand(
+        { view, context: trustedContextForRequestRuntimeView(view) },
+        [
+          ...new Set([
+            ...readPinnedOperationCatalog(view).flatMap(actsOfOperation),
+            ...Object.keys(STEP_CATALOG),
+          ]),
+        ].sort(),
+        company,
+      );
+    known.set(at, all);
+    const stands = await all;
+    const operation =
+      typeof act === 'string'
+        ? readPinnedOperationCatalog(view).find(
+            ({ operationId }) => operationId === act,
+          )
+        : act;
+    return (operation ? actsOfOperation(operation) : [String(act)]).every(
+      (one) => stands.has(one),
+    );
   }
 
   async previewLineFill(
@@ -6215,27 +6357,60 @@ export class SemanticOperationGateway {
         const operation = readPinnedOperationCatalog(own).find(
           (op) => op.operationId === deed.operationId,
         );
-        return this.#invokeOne(
-          own,
-          Object.freeze({
-            ...deed,
-            confirmationGrant:
-              operation?.confirmation === 'humanRequired'
-                ? this.mediation.issueOrdinaryGrant(
-                    own,
-                    deed.operationId,
-                    deed.input,
-                  )
-                : null,
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        // PARTS-2: what it follows from: this yes, and of its steps on other
+        // records those that move a record of the type this follows. Any other
+        // step that ends something lets nothing new begin.
+        const from = new Set(
+          entries.flatMap((one) =>
+            [
+              one.operationId,
+              one.updateOperationId,
+              one.takeUpOperationId,
+              ...(one.callOffOperationIds ?? []),
+            ].includes(deed.operationId)
+              ? [one.sourceEntityId]
+              : [],
+          ),
+        );
+        const steps =
+          'linkedSteps' in definition.effect
+            ? (definition.effect.linkedSteps ?? [])
+            : [];
+        const did = [
+          ...actsOfOperation(definition),
+          ...steps.flatMap(({ operationId }) => {
+            const step = readPinnedOperationCatalog(own).find(
+              (op) => op.operationId === operationId,
+            );
+            const moved =
+              step && 'entity' in step.effect
+                ? step.effect.entity.targetId
+                : undefined;
+            return moved !== undefined && from.has(moved) ? [operationId] : [];
           }),
-          this.mediation.issueInvocation(own, invocation.channel, company),
-          true,
+        ];
+        return becauseOf(did, () =>
+          this.#invokeOne(
+            own,
+            Object.freeze({
+              ...deed,
+              confirmationGrant:
+                operation?.confirmation === 'humanRequired'
+                  ? this.mediation.issueOrdinaryGrant(
+                      own,
+                      deed.operationId,
+                      deed.input,
+                    )
+                  : null,
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            }),
+            this.mediation.issueInvocation(own, invocation.channel, company),
+            true,
+          ),
         );
       },
       may: async (own, operationId, company) =>
-        (await this.previewTaskEligibility(own, [operationId], company)) ===
-        'eligible',
+        (await this.mayByRight(own, [operationId], company)) === 'eligible',
       mayRead: async (own, operationId, record, company) =>
         (await this.#mayReadLinkedMoveTarget(own, operationId, company)) &&
         (await this.#mayTouch(own, [record])),
@@ -6252,6 +6427,16 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
     definition: RegisteredOperationDefinition | undefined,
   ): Promise<SemanticOperationResultEnvelope> {
+    // CHANGE-ACT: a link that the action asks for is filled in with it.
+    const links = definition ? askedLinksGiven(definition, requestInput) : [];
+    if (links.length)
+      return this.#invokeWithLinks(
+        view,
+        requestInput,
+        invocation,
+        definition as RegisteredTransitionOperationDefinition,
+        links,
+      );
     // CLOCKS-1: a clock that also starts the day, or work somebody only named.
     if (
       definition?.lifecycle === 'active' &&
@@ -6333,6 +6518,143 @@ export class SemanticOperationGateway {
   }
 
   /**
+   * CHANGE-ACT: an action that asks for a link of its record. The link is set by
+   * its own operation, with its own right, checks and line of history, and then
+   * the action is made, on the record as it is then: both in one commit, or
+   * neither. The person's yes covers the whole press and is checked first.
+   */
+  async #invokeWithLinks(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredTransitionOperationDefinition,
+    links: readonly AskedLinkGiven[],
+  ): Promise<SemanticOperationResultEnvelope> {
+    const { executor } = this;
+    const together = executor?.runTogether?.bind(executor);
+    const step = executor?.withStepRequest?.bind(executor);
+    const fill = executor?.fillAskedLink?.bind(executor);
+    if (!together || !step || !fill)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    this.mediation.assertInvocation(view, invocation);
+    const request = parseSemanticOperationRequest(requestInput);
+    const input = request.input as Record<string, ImmutableJsonValue>;
+    const recordId = String(input.recordId);
+    const { idempotencyKey } = request;
+    return this.#asOnePress(
+      view,
+      invocation,
+      definition.operationId,
+      async () => {
+        await this.mediation.resolveConfirmationGrant(
+          view,
+          request.confirmationGrant,
+        );
+        this.mediation.assertConfirmationGrant(
+          view,
+          definition,
+          request.input,
+          request.confirmationGrant,
+        );
+        const company =
+          invocation.recordCompanyId ??
+          (
+            await this.executor!.recordCompanies?.({
+              view,
+              context: trustedContextForRequestRuntimeView(view),
+              entityId: definition.effect.entity.targetId,
+              recordId,
+            })
+          )?.[0];
+        return together(
+          trustedContextForRequestRuntimeView(view),
+          attemptIdOf([idempotencyKey]),
+          async () => {
+            let revision = input.expectedRevision as number;
+            for (const { asked, target } of links) {
+              const operationId = asked.link.operationId;
+              const set = Object.freeze({
+                recordId,
+                expectedRevision: revision,
+                target,
+              });
+              // The step ends by itself where the link stands there already: it
+              // wrote nothing, and the action goes on as it would have.
+              const done = await fill({ operationId, recordId, target }, () =>
+                step(
+                  view,
+                  stepRequestId(idempotencyKey, asked.fieldId),
+                  (own) =>
+                    this.#invokeOne(
+                      own,
+                      {
+                        confirmationGrant:
+                          this.mediation.issueConfirmationGrant(
+                            own,
+                            operationId,
+                            set,
+                          ),
+                        idempotencyKey: stepRequestKey(
+                          idempotencyKey,
+                          asked.fieldId,
+                        ),
+                        input: set,
+                        operationId,
+                        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      },
+                      this.mediation.issueInvocation(
+                        own,
+                        invocation.channel,
+                        company,
+                      ),
+                      true,
+                    ),
+                ),
+              );
+              if (done === 'there') continue;
+              if (done === 'other')
+                throw askedLinkRefusal(
+                  `“${asked.fieldLabel}” of this record names another one already, and “${definition.label ?? 'this action'}” only fills it in where it is empty. Leave it as it is, or change it on the page of the record first. Nothing was changed.`,
+                );
+              if (done.outcome !== 'succeeded')
+                throw new SemanticOperationExecutionFailedError();
+              // Sent again, it was set before, and the answer has no record.
+              revision = done.readBack?.revision ?? revision + 1;
+            }
+            const given = isRecord(input.arguments) ? input.arguments : {};
+            const left = Object.fromEntries(
+              Object.entries(given).filter(
+                ([id]) => !links.some(({ asked }) => asked.fieldId === id),
+              ),
+            );
+            const { arguments: _all, ...rest } = input;
+            void _all;
+            const press = Object.freeze({
+              ...rest,
+              expectedRevision: revision,
+              ...(Object.keys(left).length && { arguments: left }),
+            }) as ImmutableJsonValue;
+            return this.#invokeOne(
+              view,
+              {
+                ...request,
+                input: press,
+                confirmationGrant: this.mediation.issueConfirmationGrant(
+                  view,
+                  definition.operationId,
+                  press,
+                ),
+              },
+              invocation,
+              true,
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /**
    * START-UNDO-1: takes back all that one press made: each record by its own
    * action, through its ordinary door and with the person's own right, then
    * the pressed record by its own, then the receipt with the reason. The plan
@@ -6388,11 +6710,8 @@ export class SemanticOperationGateway {
             const { company } = before;
             // Before a word of it is said: the undo's own right, there.
             if (
-              (await this.previewTaskEligibility(
-                view,
-                [operationId],
-                company,
-              )) !== 'eligible'
+              (await this.mayByRight(view, [operationId], company)) !==
+              'eligible'
             )
               throw new SemanticOperationPolicyDeniedError(operationId, view);
             const opened = await host.open(view, {
@@ -6579,11 +6898,8 @@ export class SemanticOperationGateway {
             const { company } = before;
             // Before a word of it is said: the button's own right, there.
             if (
-              (await this.previewTaskEligibility(
-                view,
-                [operationId],
-                company,
-              )) !== 'eligible'
+              (await this.mayByRight(view, [operationId], company)) !==
+              'eligible'
             )
               throw new SemanticOperationPolicyDeniedError(operationId, view);
             // Of somebody else's record, who sees only own ones hears nothing.
@@ -6944,11 +7260,8 @@ export class SemanticOperationGateway {
       typeof input.recordId !== 'string' ||
       typeof args.company !== 'string' ||
       // Who may not take them out is refused as anywhere, and told no more.
-      (await this.previewTaskEligibility(
-        view,
-        [definition.operationId],
-        args.company,
-      )) !== 'eligible'
+      (await this.mayByRight(view, [definition.operationId], args.company)) !==
+        'eligible'
     )
       return this.#invokeOne(view, requestInput, invocation);
     const asked = {
@@ -7424,11 +7737,8 @@ export class SemanticOperationGateway {
         return make(operationId, reviewed.input, reviewed.grant);
       }
       if (
-        (await this.previewTaskEligibility(
-          view,
-          [operationId],
-          opened.company,
-        )) !== 'eligible'
+        (await this.mayByRight(view, [operationId], opened.company)) !==
+        'eligible'
       ) {
         tried.push({ operationId, outcome: 'move', denied: true });
         continue;
@@ -7626,11 +7936,8 @@ export class SemanticOperationGateway {
     if (read && !read.legalEntityScope && !isCompanyEntity(entityId))
       return false;
     const may = async (company: string | null) =>
-      (await this.previewTaskEligibility(
-        view,
-        [definition.operationId],
-        company,
-      )) === 'eligible';
+      (await this.mayByRight(view, [definition.operationId], company)) ===
+      'eligible';
     if (await may(null)) return false;
     const companies = isCompanyEntity(entityId)
       ? [recordId]
@@ -8662,8 +8969,7 @@ export class SemanticOperationGateway {
   ): Promise<PairedPress | null> {
     const others = otherHalves(view.projections.operation.payload, operationId);
     if (!others.length) return null;
-    const named =
-      (await this.previewTaskEligibility(view, others, company)) === 'eligible';
+    const named = (await this.mayByRight(view, others, company)) === 'eligible';
     if (!this.executor?.readPairedPress)
       throw new NoSuchRegisteredOperationError(operationId, view);
     const found = await this.executor.readPairedPress({
@@ -8957,7 +9263,7 @@ export class SemanticOperationGateway {
     const others = this.#putsBack(view, definition);
     return async (company: string) =>
       others !== null &&
-      (await this.previewTaskEligibility(
+      (await this.mayByRight(
         view,
         [others.prepare, others.post, definition.operationId],
         company,
@@ -9729,16 +10035,44 @@ export class SemanticOperationGateway {
           operationTargetBinding(request.input).targetRecordId,
         );
         decisionRead.door();
-        return await this.executor.executeLineFill(
-          context,
-          request,
-          invocation.channel,
+        const fill = this.executor.executeLineFill.bind(this.executor);
+        // Whose record it fills, it reads itself (`authorize`).
+        return await duringAct(
+          { acts: actsOfOperation(definition), view },
+          () =>
+            fill(
+              {
+                ...context,
+                authorize: async (company) => {
+                  pressIsOf(company);
+                  return context.authorize(company);
+                },
+              },
+              request,
+              invocation.channel,
+            ),
         );
       }
       // LINK-SET-LATER S1 (A3): a set addresses its record in the company
       // the entry names (pinned, digested). On a company-owned type the
       // writer refuses a set whose entry names none (S2, review N3).
+      // CHANGE-FILL-2. Select the approved company's row and bind its owner
+      // into the ordinary receipt. A company in a free request is no such pin.
+      const edit = reviewedRecordEditOf(view);
+      if (
+        edit &&
+        (invocation.channel !== 'UI' ||
+          definition.effect.kind !== 'updateRecordEffect' ||
+          request.operationId !== edit.operationId ||
+          invocation.recordCompanyId !== edit.company ||
+          !isRecord(request.input) ||
+          request.input.recordId !== edit.recordId)
+      )
+        throw new SemanticOperationInvocationContextError(
+          'the reviewed edit does not match its record',
+        );
       const recordCompanyId =
+        edit ||
         (definition.effect.kind === 'transitionStateEffect' &&
           definition.effect.approval) ||
         definition.effect.kind === 'setRelationEffect'
@@ -9763,6 +10097,12 @@ export class SemanticOperationGateway {
               : request.input,
         ),
       );
+      /** PARTS-2: all that is written from here on is written by this act. */
+      const doneBy = <T>(companies: PartCompanies, write: () => Promise<T>) =>
+        duringAct(
+          { acts: actsOfOperation(definition), view, companies },
+          write,
+        );
       let capabilityExecutor: RegisteredCapabilityOperationExecutor | null =
         null;
       let capabilityAuthorization: RegisteredCapabilityOperationAuthorization | null =
@@ -9803,7 +10143,7 @@ export class SemanticOperationGateway {
               ? { targetIssueSourceRead: targetAccess.read }
               : {}),
             mayPrepareInCompany: async (company: string) =>
-              (await this.previewTaskEligibility(
+              (await this.mayByRight(
                 view,
                 targetAccess
                   ? [definition.operationId, targetAccess.apply.operationId]
@@ -9985,64 +10325,67 @@ export class SemanticOperationGateway {
         this.executor?.executeWithRecordCompany
       ) {
         decisionRead.door();
-        const written = await this.executor.executeWithRecordCompany(
-          Object.freeze({
-            ...commonExecution,
-            definition,
-            policyVersion,
-            parentGuards: parentGuardsFromCatalog(operationCatalog),
-            ...(declaresLinkedStep(definition) && request.confirmationGrant
-              ? { confirmationGrant: request.confirmationGrant }
-              : {}),
-            ...(declaresLinkedStep(definition)
-              ? {
-                  authorizeLinkedStock: (
-                    stockOperationId: string,
-                    company: string,
-                    epoch: string,
-                  ) =>
-                    this.#authorizeLinkedStock(
+        const executor = this.executor;
+        const written = await doneBy(undefined, () =>
+          executor.executeWithRecordCompany!(
+            Object.freeze({
+              ...commonExecution,
+              definition,
+              policyVersion,
+              parentGuards: parentGuardsFromCatalog(operationCatalog),
+              ...(declaresLinkedStep(definition) && request.confirmationGrant
+                ? { confirmationGrant: request.confirmationGrant }
+                : {}),
+              ...(declaresLinkedStep(definition)
+                ? {
+                    authorizeLinkedStock: (
+                      stockOperationId: string,
+                      company: string,
+                      epoch: string,
+                    ) =>
+                      this.#authorizeLinkedStock(
+                        view,
+                        definition.effect.linkedSteps,
+                        stockOperationId,
+                        company,
+                        epoch,
+                      ),
+                  }
+                : {}),
+              ...(declaresLinkedStep(definition) &&
+              definition.effect.linkedSteps.some(
+                (step) => step.operationKind === 'move',
+              )
+                ? {
+                    linkedMoveTargets: this.#linkedMoveTargets(
                       view,
                       definition.effect.linkedSteps,
-                      stockOperationId,
-                      company,
-                      epoch,
                     ),
-                }
-              : {}),
-            ...(declaresLinkedStep(definition) &&
-            definition.effect.linkedSteps.some(
-              (step) => step.operationKind === 'move',
-            )
-              ? {
-                  linkedMoveTargets: this.#linkedMoveTargets(
-                    view,
-                    definition.effect.linkedSteps,
-                  ),
-                  authorizeLinkedMove: (
-                    targetOperationId: string,
-                    input: ImmutableJsonValue,
-                    company: string,
-                    epoch: string,
-                  ) =>
-                    this.#authorizeLinkedMove(
-                      view,
-                      definition.effect.linkedSteps,
-                      targetOperationId,
-                      input,
-                      company,
-                      epoch,
-                    ),
-                }
-              : {}),
-          }),
-          async (company) => {
-            const decision = await authorizeOperation(
-              company === null ? {} : { legalEntityId: company },
-            );
-            await authorizeReadBack(company);
-            return decision.policyVersion;
-          },
+                    authorizeLinkedMove: (
+                      targetOperationId: string,
+                      input: ImmutableJsonValue,
+                      company: string,
+                      epoch: string,
+                    ) =>
+                      this.#authorizeLinkedMove(
+                        view,
+                        definition.effect.linkedSteps,
+                        targetOperationId,
+                        input,
+                        company,
+                        epoch,
+                      ),
+                  }
+                : {}),
+            }),
+            async (company) => {
+              const decision = await authorizeOperation(
+                company === null ? {} : { legalEntityId: company },
+              );
+              await authorizeReadBack(company);
+              return decision.policyVersion;
+            },
+          ),
         );
         return rolePress ? answerOfTickPress(written) : written;
       }
@@ -10188,71 +10531,89 @@ export class SemanticOperationGateway {
             ? definition.booking.stock?.operationId
             : undefined;
         decisionRead.door();
-        return await capabilityExecutor.execute(
-          Object.freeze({
-            ...commonExecution,
-            definition,
-            policyVersion: operationDecision.policyVersion,
-            authorization: capabilityAuthorization,
-            ...(targetAccess
-              ? { targetIssuePolicyVersion: operationDecision.policyVersion }
-              : {}),
-            ...(unitStock
-              ? {
-                  authorizeUnitStock: (company: string) =>
-                    this.#authorizeUnitStock(
-                      view,
-                      unitStock,
-                      request.input,
-                      company,
-                      operationDecision.policyVersion,
-                    ),
-                }
-              : {}),
-            ...(definition.booking?.operation === 'swap'
-              ? {
-                  pressUnitMove: (
-                    ...move: Parameters<
-                      NonNullable<
-                        RegisteredCapabilityOperationExecutionRequest['pressUnitMove']
-                      >
-                    >
-                  ) =>
-                    this.#pressUnitMove(
-                      view,
-                      definition,
-                      commonExecution.channel,
-                      ...move,
-                    ),
-                  mayPressUnitMove: (
-                    operationIds: readonly string[],
-                    company: string,
-                  ) => this.#mayPressUnitMove(view, operationIds, company),
-                }
-              : {}),
-            ...(definition.booking?.operation === 'changeInterval' ||
-            (definition.booking && 'lateEnd' in definition.booking)
-              ? {
-                  editOwnerDates: (
-                    ...edit: Parameters<
-                      NonNullable<
-                        RegisteredCapabilityOperationExecutionRequest['editOwnerDates']
-                      >
-                    >
-                  ) =>
-                    this.#editOwnerDates(
-                      view,
-                      definition,
-                      commonExecution.channel,
-                      ...edit,
-                    ),
-                }
-              : {}),
-            ...(request.confirmationGrant
-              ? { confirmationGrant: request.confirmationGrant }
-              : {}),
-            policyEvaluatorVersion: SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
-          }) as RegisteredCapabilityOperationExecutionRequest,
+        const executor = capabilityExecutor;
+        const { decisionInput, legalEntityReadScopeIds } =
+          capabilityAuthorization;
+        return await doneBy(
+          [
+            ...new Set([
+              ...legalEntityReadScopeIds,
+              ...(isRecord(decisionInput) &&
+              typeof decisionInput.legalEntityId === 'string'
+                ? [decisionInput.legalEntityId]
+                : []),
+            ]),
+          ],
+          () =>
+            executor.execute(
+              Object.freeze({
+                ...commonExecution,
+                definition,
+                policyVersion: operationDecision.policyVersion,
+                authorization: capabilityAuthorization,
+                ...(targetAccess
+                  ? {
+                      targetIssuePolicyVersion: operationDecision.policyVersion,
+                    }
+                  : {}),
+                ...(unitStock
+                  ? {
+                      authorizeUnitStock: (company: string) =>
+                        this.#authorizeUnitStock(
+                          view,
+                          unitStock,
+                          request.input,
+                          company,
+                          operationDecision.policyVersion,
+                        ),
+                    }
+                  : {}),
+                ...(definition.booking?.operation === 'swap'
+                  ? {
+                      pressUnitMove: (
+                        ...move: Parameters<
+                          NonNullable<
+                            RegisteredCapabilityOperationExecutionRequest['pressUnitMove']
+                          >
+                        >
+                      ) =>
+                        this.#pressUnitMove(
+                          view,
+                          definition,
+                          commonExecution.channel,
+                          ...move,
+                        ),
+                      mayPressUnitMove: (
+                        operationIds: readonly string[],
+                        company: string,
+                      ) => this.#mayPressUnitMove(view, operationIds, company),
+                    }
+                  : {}),
+                ...(definition.booking?.operation === 'changeInterval' ||
+                (definition.booking && 'lateEnd' in definition.booking)
+                  ? {
+                      editOwnerDates: (
+                        ...edit: Parameters<
+                          NonNullable<
+                            RegisteredCapabilityOperationExecutionRequest['editOwnerDates']
+                          >
+                        >
+                      ) =>
+                        this.#editOwnerDates(
+                          view,
+                          definition,
+                          commonExecution.channel,
+                          ...edit,
+                        ),
+                    }
+                  : {}),
+                ...(request.confirmationGrant
+                  ? { confirmationGrant: request.confirmationGrant }
+                  : {}),
+                policyEvaluatorVersion:
+                  SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
+              }) as RegisteredCapabilityOperationExecutionRequest,
+            ),
         );
       }
       if (!isRegisteredCapabilityOperation(definition))
@@ -10261,16 +10622,21 @@ export class SemanticOperationGateway {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
       decisionRead.door();
-      const written = await this.executor.execute(
-        Object.freeze({
-          ...commonExecution,
-          definition,
-          policyVersion: operationDecision.policyVersion,
-          parentGuards: parentGuardsFromCatalog(operationCatalog),
-          ...(declaresLinkedStep(definition) && request.confirmationGrant
-            ? { confirmationGrant: request.confirmationGrant }
-            : {}),
-        }),
+      const executor = this.executor;
+      const written = await doneBy(
+        typeof createCompany === 'string' ? [createCompany] : undefined,
+        () =>
+          executor.execute(
+            Object.freeze({
+              ...commonExecution,
+              definition,
+              policyVersion: operationDecision.policyVersion,
+              parentGuards: parentGuardsFromCatalog(operationCatalog),
+              ...(declaresLinkedStep(definition) && request.confirmationGrant
+                ? { confirmationGrant: request.confirmationGrant }
+                : {}),
+            }),
+          ),
       );
       return rolePress ? answerOfTickPress(written) : written;
     } catch (raised) {
@@ -10311,22 +10677,41 @@ export class SemanticOperationGateway {
     policyVersion: string,
     failureDetails?: Readonly<Record<string, string>>,
   ): Promise<void> {
-    if (!this.executor) return;
-    await this.executor.recordNonAccepted(
-      Object.freeze({
-        channel: invocation.channel,
-        context: trustedContextForRequestRuntimeView(view),
-        ...(failureDetails ? { failureDetails } : {}),
-        failureCode,
-        operationId,
-        outcome,
-        policyDecision,
-        policyVersion,
-        view,
-      }),
+    const { executor } = this;
+    if (!executor) return;
+    await outsideAnyAct(() =>
+      executor.recordNonAccepted(
+        Object.freeze({
+          channel: invocation.channel,
+          context: trustedContextForRequestRuntimeView(view),
+          ...(failureDetails ? { failureDetails } : {}),
+          failureCode,
+          operationId,
+          outcome,
+          policyDecision,
+          policyVersion,
+          view,
+        }),
+      ),
     );
   }
 }
+
+const standing = new WeakMap<
+  object,
+  Map<string, Promise<ReadonlySet<string>>>
+>();
+
+/** What an operation is to a part: itself, and the acts of the catalogue whose
+ * button asks what it takes: who sends it without the button does the same. */
+const actsOfOperation = (
+  definition: RegisteredOperationDefinition,
+): readonly string[] => {
+  const { operationId, effect } = definition;
+  return effect.kind === 'registeredCapabilityEffect'
+    ? [operationId, ...actsAskingFor(effect.capability.targetId)]
+    : [operationId];
+};
 
 /** ROLE-SHARED-1: the saved record, with what the person's tick shows alone. */
 function answerOfTickPress(

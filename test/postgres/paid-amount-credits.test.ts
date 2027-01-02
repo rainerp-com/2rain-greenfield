@@ -1,4 +1,4 @@
-// postgres-suite: postgres-201 (estimate 84 s)
+// postgres-suite: postgres-386 (estimate 84 s)
 /**
  * OUTSIDE-1-A7 on PostgreSQL: only money that came in pays an amount. What a
  * write-off, an ordinary credit or a credit of a line takes off a bill, or a
@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { withGoingWorld } from '../helpers/going-out-world.js';
+import { checkPaidHistory } from '../helpers/paid-history.js';
 import { EXTRA, HELD, JOB } from '../helpers/money-asks-design.js';
 import {
   HELD_CREDIT,
@@ -193,6 +194,10 @@ test('only money pays an amount', { timeout: 900_000 }, (t) =>
           await w.writeOff(two.bill, '500');
           assert.equal(await go(two.id), 'done');
         },
+      );
+
+      await t.test('the payment and the bill keep their own lines', () =>
+        checkPaidHistory(w),
       );
     },
     TAKES_OFF,

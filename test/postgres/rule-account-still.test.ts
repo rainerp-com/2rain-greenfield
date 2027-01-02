@@ -1,4 +1,4 @@
-// postgres-suite: postgres-873 (estimate 75 s)
+// postgres-suite: postgres-246 (estimate 75 s)
 /**
  * RULE-ACCOUNT-CURE on PostgreSQL: a booking rule that stood in a live design before a rule
  * could find its account stays still. It books from the day somebody who may change it says

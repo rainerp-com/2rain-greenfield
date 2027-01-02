@@ -1,0 +1,244 @@
+{
+  "version": 1,
+  "packet": "CREDIT-REVIEW-COMPANY-1",
+  "entries": [
+    {
+      "name": "credit-review-type",
+      "claim": "A record ID in another credit type cannot replace an issued credit.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "JSON.stringify([entity, record]);",
+      "replacement": "JSON.stringify([record]);",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a namesake replaced the earlier credit"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-line",
+      "claim": "Only lines held in the same company count against an invoice.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "(l.tenant_id,l.environment_id,l.${owner(l)},l.${parent})=(h.tenant_id,h.environment_id,h.${owner(h)},h.record_id)",
+      "replacement": "(l.tenant_id,l.environment_id,l.${parent})=(h.tenant_id,h.environment_id,h.record_id)",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a line of another company or invoice changed the review"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-bill",
+      "claim": "A credited line belongs to the invoice named on its credit.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "b.record_id,b.${link(b, invoice.lines.relationId, i)})=",
+      "replacement": "b.record_id,h.${bill})=",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a line of another company or invoice changed the review"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-source",
+      "claim": "A use of credit must have a source in its own company.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "(c.tenant_id,c.environment_id,c.${owner(source)},c.record_id)=($1,$2,$3,u.source)",
+      "replacement": "(c.tenant_id,c.environment_id,c.record_id)=($1,$2,u.source)",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "two applications did not add up in the review"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-owner",
+      "claim": "Only applications in the invoice company enter the review.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "AND a.${owner(a)}=$3",
+      "replacement": "AND $3::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "two applications did not add up in the review"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-uses",
+      "claim": "Two kinds of application that spend one credit both count.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "group.set(use.application.entityId, use);",
+      "replacement": "group.set(use.credit.entityId, use);",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "two applications did not add up in the review"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-issued",
+      "claim": "An application of a credit already counted in full cannot replace its amount.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "if (id !== posting && !found.has(id))",
+      "replacement": "if (id !== posting)",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a namesake replaced the earlier credit"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-before",
+      "claim": "Before the books start the draft only excludes its own typed credit.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "if (id !== posting && !found.has(id))",
+      "replacement": "if (record !== own.record && !found.has(id))",
+      "test": {
+        "files": ["test/postgres/credit-invoice-typed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-typed.test.ts",
+          "name": "typed and line credits together never take more than the invoice billed, in either order",
+          "expected": "an earlier credit was not named before the books start"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-parent",
+      "claim": "The button only recognises a credit line on its own issued paper.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "paper?.entityId === note.entityId && paper.recordId === note.recordId",
+      "replacement": "paper !== undefined",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a second type borrowed the supplied credit line"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-standing",
+      "claim": "The amount standing comes from the invoice company.",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "(l.tenant_id,l.environment_id,l.${lineCompany},l.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.${target.company},h.record_id)",
+      "replacement": "(l.tenant_id,l.environment_id,l.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id)",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a foreign bill line changed the amount standing"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-tax",
+      "claim": "A line elsewhere cannot mark this bill as taxed.",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "(x.tenant_id,x.environment_id,x.${lineCompany},x.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.${target.company},h.record_id)",
+      "replacement": "(x.tenant_id,x.environment_id,x.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id)",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "a foreign bill line made the local invoice look taxed"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-number",
+      "claim": "Credits with the same printed number retain their own amounts.",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "JSON.stringify([note.entityId, note.recordId]);",
+      "replacement": "JSON.stringify([note.number]);",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "equal credit numbers hid separate records"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-stopped",
+      "claim": "An archived credit does not follow an active use into review.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "WHERE c.archived_at IS NULL",
+      "replacement": "WHERE TRUE",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "the review counted a source from another company"
+        }
+      ]
+    },
+    {
+      "name": "credit-review-undone",
+      "claim": "A reversed application is not an earlier use of credit.",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
+      "original": "AND a.${target}=ANY($4::uuid[]) AND a.archived_at IS NULL",
+      "replacement": "AND a.${target}=ANY($4::uuid[])",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "two applications did not add up in the review"
+        }
+      ]
+    }
+  ]
+}

@@ -55,6 +55,7 @@ import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
 import type { MenuOffer } from './change-kinds/declare-menu.js';
+import type { LiveChangeOffer } from './change-kinds/declare-live-change.js';
 import type { RecordTreeOffer } from './change-kinds/declare-record-tree.js';
 import type { OddRuleOffer } from './change-kinds/declare-odd-rule.js';
 import type { ExpectedNeedOffer } from './change-kinds/declare-expected-need.js';
@@ -663,6 +664,7 @@ export interface CustomizationTargets {
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
   readonly menuOffers?: readonly MenuOffer[];
+  readonly liveChangeOffers?: readonly LiveChangeOffer[];
   readonly recordTreeOffers?: readonly RecordTreeOffer[];
   readonly oddRuleOffers?: readonly OddRuleOffer[];
   readonly expectedNeedOffers?: readonly ExpectedNeedOffer[];
@@ -2986,11 +2988,11 @@ function formOffers(
    * the stage field of a list that got its stages in the same set. */
   let whole: ReturnType<typeof catalogDefinition> | undefined;
   const asCompiled = () => (whole ??= catalogDefinition(definition));
-  const linkedSteps = safe(
-    'linked step',
-    () => linkedStepTargets(definition),
-    [],
-  );
+  // The billing form drafts the very same steps offered above it. Share only
+  // a successful read on this one visit. Each failed form keeps its own error.
+  let links: readonly LinkedStepTarget[] | undefined;
+  const linksHere = () => (links ??= linkedStepTargets(definition));
+  const linkedSteps = safe('linked step', linksHere, []);
   const removals = safe(
     'linked step removal',
     () => linkedStepRemovals(definition),
@@ -3099,7 +3101,7 @@ function formOffers(
   );
   const stageBills = safe(
     'stages that prepare a bill',
-    () => stageBillTargets(definition),
+    () => stageBillTargets(definition, linksHere()),
     [],
   );
   const worded = safe(

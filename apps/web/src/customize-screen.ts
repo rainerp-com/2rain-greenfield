@@ -241,6 +241,8 @@ import {
   type SlotLossesTarget,
 } from '../../../packages/customization/src/booking-slot-losses.js';
 import {
+  actionAskingSentence,
+  draftActionAsking,
   draftLifecycleAction,
   lifecycleActionSentence,
   type LifecycleActionTarget,
@@ -737,6 +739,7 @@ type DraftOutcome =
       readonly renderedDiff: string;
       /** BILL-CONTROL-1: what was issued before an approval comes onto it. */
       readonly issuedBefore?: string;
+      readonly numbers?: readonly string[];
       readonly workflowReviewDigest?: string;
       /** START-1: the workflow of this change as a picture. */
       readonly workflowPicture?: Picture;
@@ -829,6 +832,8 @@ import {
   typedCondition,
   customizeTable,
 } from './customize-condition.js';
+import { liveChangeLink, liveChangePage } from './customize-live-change.js';
+import type { LiveChangeShown } from '../../../packages/customization/src/live-change-shown.js';
 import { escapeHtml } from './html.js';
 import { PLACES_SCRIPT } from './places-client.js';
 import { PLACES_STYLESHEET_HREF, placesControl } from './places-form.js';
@@ -1125,6 +1130,17 @@ export interface CustomizeScreenService extends UpgradeAnswering, SetUpTelling {
   ): Promise<ActivationOutcome>;
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
+  /** A company of a part already approved. The real staff sign-in has no
+   * such action until a registration and its use have been reviewed. */
+  companyPart?(
+    input: {
+      part: string;
+      company: string;
+      becomes: 'begun' | 'ending';
+      review?: string;
+    },
+    actor?: TrustedRequestContext,
+  ): Promise<{ message: string; review?: string }>;
   /** FORMULAS-1: the company's day, for a sample that asks TODAY. */
   today?(actor?: TrustedRequestContext): Promise<string | undefined>;
   workflows?(actor?: TrustedRequestContext): Promise<readonly LiveWorkflow[]>;
@@ -1160,6 +1176,11 @@ export interface CustomizeScreenService extends UpgradeAnswering, SetUpTelling {
     patchId: string,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockDefinition | null>;
+  /** CHANGE-JOIN-1: a change that is live, with the parts of it that stand. */
+  liveChange?(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<LiveChangeShown | null>;
   /** BANK-RULES-1: the rules for rows a recorded change makes or changes; `live`:
    * those of the live design that may go by themselves. */
   draftedRules?(
@@ -1490,6 +1511,18 @@ export async function renderCustomizeScreen(
       }
       // BANK-RULES-1: whoever is asked to agree to a rule sees what it would
       // have done with their own rows.
+      const about = url.searchParams.get('liveChange');
+      if (about && service.liveChange)
+        return page(
+          'A change that is live',
+          pageHeading('End or change this') +
+            liveChangePage(
+              /^[0-9a-f-]{36}$/u.test(about)
+                ? await service.liveChange(about, actor)
+                : null,
+            ) +
+            backLink(),
+        );
       const ruled = url.searchParams.get('ruleRows');
       if (ruled)
         return page(
@@ -1567,6 +1600,34 @@ export async function renderCustomizeScreen(
       return page('Customize', await overview(service, loadTargets, actor));
     }
     switch (submission.action) {
+      case 'companyPart': {
+        const { part, company, becomes, review } = submission;
+        if (
+          !service.companyPart ||
+          !part ||
+          !company ||
+          (becomes !== 'begun' && becomes !== 'ending')
+        )
+          throw new Error('Open the parts of the company again.');
+        const result = await service.companyPart(
+          { part, company, becomes, ...(review !== undefined && { review }) },
+          actor,
+        );
+        const h = escapeHtml;
+        const yes = result.review
+          ? companyPartButton(
+              part,
+              company,
+              becomes,
+              'Yes, change this company',
+              result.review,
+            )
+          : '';
+        return page(
+          'Parts of a company',
+          `<p>${h(result.message)}</p>${yes}<p><a href="/?customize">Back to Customize</a></p>`,
+        );
+      }
       case 'draft':
         // BANK-RULES-1: a change that what was done calls for, as it was shown.
         // It is parsed, checked and drafted like one from any form.
@@ -2662,6 +2723,41 @@ export async function renderCustomizeScreen(
                 member.transitions[0]!,
               ),
             )}</p></section>`,
+          );
+        }
+        if (submission.kind === 'extendLifecycle' && submission.actionAsking) {
+          const targets = (await loadTargets()).lifecycleActions ?? [];
+          const ticked = (name: string) =>
+            Object.entries(submission).flatMap(([key, value]) =>
+              new RegExp(`^${name}\\d+$`, 'u').test(key) && value
+                ? [String(value)]
+                : [],
+            );
+          const member = draftActionAsking(targets, {
+            entity: String(submission.entity ?? ''),
+            action: String(submission.actionAsking),
+            asks: ticked('asks'),
+            mustFill: ticked('must'),
+          });
+          const target = targets.find(
+            ({ entity }) => entity === member.entity,
+          )!;
+          const action = target.actions!.find(
+            ({ label }) => label === member.asking[0]!.action,
+          )!;
+          const said = actionAskingSentence(
+            target.label,
+            action.label,
+            (id) => target.fields.find((one) => one.id === id)?.label ?? id,
+            action,
+            { mustFill: [], ...member.asking[0]! },
+            action.yes === true,
+          );
+          return await drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            said
+              ? `<section class="panel" aria-label="Asking preview"><p>${escapeHtml(said)}</p></section>`
+              : '',
           );
         }
         if (submission.kind === 'addBookingSlotTasks' && submission.datesAction)
@@ -3945,7 +4041,9 @@ async function overview(
               : button('approve', 'Approve', { patchId: patch.patchId })
           : patch.state === 'approved'
             ? button('activate', 'Activate', { patchId: patch.patchId })
-            : '';
+            : patch.state === 'live' && service.liveChange
+              ? liveChangeLink(patch.patchId)
+              : '';
       const rowsOf =
         patch.kind === 'saveLogicBlock' &&
         ['drafted', 'approved'].includes(patch.state) &&
@@ -4126,6 +4224,7 @@ function overviewGroups(
         bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
         bookingSlotLossesForms(targets.bookingSlotLosses ?? []),
         lifecycleActionForms(targets.lifecycleActions ?? []),
+        actionAskingForms(targets.lifecycleActions ?? []),
         bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
         bookingSlotKindForms(targets.bookingSlotKinds ?? []),
         bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
@@ -6559,7 +6658,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${outcome.workflowPicture ? `<section class="panel"><h2>The workflow as a picture</h2>${workflowPictureHtml(outcome.workflowPicture)}</section>` : ''}${diffBlock(outcome.renderedDiff)}${outcome.issuedBefore ? `<p role="status" data-issued-before>${escapeHtml(outcome.issuedBefore)}</p>` : ''}${seeDrawing(outcome.patchId, outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${fits}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${outcome.workflowPicture ? `<section class="panel"><h2>The workflow as a picture</h2>${workflowPictureHtml(outcome.workflowPicture)}</section>` : ''}${diffBlock(outcome.renderedDiff)}${outcome.issuedBefore ? `<p role="status" data-issued-before>${escapeHtml(outcome.issuedBefore)}</p>` : ''}${outcome.numbers?.length ? `<ul role="status" data-live-numbers>${outcome.numbers.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>` : ''}${seeDrawing(outcome.patchId, outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${fits}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -12287,6 +12386,30 @@ function lifecycleActionForms(
     .join('');
 }
 
+/** CHANGE-ACT: what each action that is there asks for, and what of it has to be
+ * filled in. The form says all of it, as it stands today. */
+function actionAskingForms(targets: readonly LifecycleActionTarget[]): string {
+  const box = (name: string, id: string, on: boolean, words: string) =>
+    `<label><input type="checkbox" name="${name}" value="${escapeHtml(id)}"${on ? ' checked' : ''}> ${words}</label>`;
+  return targets
+    .flatMap((t) =>
+      t.fields.length
+        ? (t.actions ?? []).map(
+            (action) =>
+              `<form method="post"><fieldset class="panel"><legend>What “${escapeHtml(action.label)}” on ${escapeHtml(t.label)} asks for</legend><p>Whoever makes the action fills it in with it. What is not ticked is asked for no more; what was filled in stays.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="extendLifecycle"><input type="hidden" name="entity" value="${escapeHtml(t.entity)}"><input type="hidden" name="actionAsking" value="${escapeHtml(action.label)}">${t.fields
+                .map(
+                  (f, at) =>
+                    `<fieldset><legend>${escapeHtml(f.label)}</legend>${box(`asks${String(at)}`, f.id, action.asks.includes(f.id), 'It asks for it')}${box(`must${String(at)}`, f.id, action.mustFill.includes(f.id), 'It has to be filled in')}</fieldset>`,
+                )
+                .join(
+                  '',
+                )}<button>Review what it asks for</button></fieldset></form>`,
+          )
+        : [],
+    )
+    .join('');
+}
+
 /** PAUSE-RENT-1: whether a role's charge can stop before the return. */
 function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
   return targets
@@ -12956,6 +13079,42 @@ export function renderChangeKindForm(
   const h = escapeHtml;
   const hidden = (key: string, value: string) =>
     `<input type="hidden" name="${h(key)}" value="${h(value)}">`;
+  const byCompany =
+    descriptor.kind === 'declareEnginePart'
+      ? (offer as OfferedPart)
+      : undefined;
+  if (byCompany?.companies?.length) {
+    const choices = byCompany.companies
+      .map(({ company, label, state }) => {
+        const selected =
+          state === 'begun' ? 'begun' : state === 'chosen' ? 'chosen' : 'away';
+        const options = [
+          ['begun', 'Have it now'],
+          ['chosen', 'Choose it for later'],
+          ['away', 'Leave it out'],
+        ]
+          .map(
+            ([value, words]) =>
+              `<option value="${value!}"${value === selected ? ' selected' : ''}>${words!}</option>`,
+          )
+          .join('');
+        return `<label>${h(label)} <select name="partCompany:${h(company)}">${options}</select></label>`;
+      })
+      .join('');
+    const alone = byCompany.byCompany
+      ? byCompany.companies
+          .map(({ company, label, state }) =>
+            companyPartButton(
+              byCompany.part,
+              company,
+              state === 'begun' ? 'ending' : 'begun',
+              `${state === 'begun' ? 'End' : 'Begin'} in ${label}`,
+            ),
+          )
+          .join('')
+      : '';
+    return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<fieldset><legend>${h(name)}</legend><p>Choose every company that will have this part. Work that is already open can still be finished where the part ends.</p>${choices}<button class="primary-action">Draft change</button></fieldset></form>${alone ? `<h2>Change just one company</h2><p>Check the open work before you decide. No new version is needed.</p>${alone}` : ''}`;
+  }
   const waiting = (field: (typeof fields)[number]) =>
     field.when
       ? ` data-show-when="${h(field.when.field)}" data-show-values="${h(JSON.stringify([field.when.value]))}"`
@@ -13040,6 +13199,19 @@ export function renderChangeKindForm(
   return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${see}${note ? `<p data-offer-note>${h(note)}</p>` : ''}${controls}<button class="primary-action">Draft change</button></form>`;
 }
 
+type OfferedPart = NonNullable<ServiceTargets['enginePartOffers']>[number];
+function companyPartButton(
+  part: string,
+  company: string,
+  becomes: 'begun' | 'ending',
+  label: string,
+  review?: string,
+) {
+  const hidden = (key: string, value: string) =>
+    `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`;
+  return `<form method="post">${hidden('action', 'companyPart')}${hidden('part', part)}${hidden('company', company)}${hidden('becomes', becomes)}${review ? hidden('review', review) : ''}<button type="submit">${escapeHtml(label)}</button></form>`;
+}
+
 /** The drafter input a submitted declarative form stands for. */
 export function changeKindSubmission(
   descriptor: AnyChangeKindDescriptor,
@@ -13052,5 +13224,32 @@ export function changeKindSubmission(
     canonicalizeAndHash(offer).contentHash !== form.source
   )
     throw new Error('The record type changed. Reopen the form.');
+  if (descriptor.kind === 'declareEnginePart') {
+    const part = offer as OfferedPart;
+    if (part.companies) {
+      const keys = new Set(
+        part.companies.map(({ company }) => 'partCompany:' + company),
+      );
+      if (
+        Object.keys(form).some(
+          (key) => key.startsWith('partCompany:') && !keys.has(key),
+        )
+      )
+        throw new Error('Choose from the current companies.');
+      const companies = part.companies.flatMap(({ company }) => {
+        const state = form['partCompany:' + company];
+        if (state === 'away') return [];
+        if (state !== 'begun' && state !== 'chosen')
+          throw new Error('Choose once for every company.');
+        return [{ company, state }];
+      });
+      return {
+        kind: descriptor.kind,
+        part: part.part,
+        show: companies.length > 0,
+        companies,
+      };
+    }
+  }
   return changeKindFormInput(descriptor, offer, form);
 }

@@ -8,6 +8,7 @@ import {
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
+import { BATCH_NOT_KNOWN } from '../../../packages/canonical-model/src/stock-numbers.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
@@ -88,6 +89,8 @@ const others = (text: string) =>
     });
 const AGAIN = 'put-back.send-again';
 const PLACE = 'put-back.place';
+/** The number goods come back under that left without one: `<this><line>`. */
+const COMES_AS = 'put-back.number.';
 const boxId = (lineId: string) => `${BOX}${lineId}` as Input['inputId'];
 const boxesOf = (action: Action) =>
   action.inputs.flatMap(({ inputId }) =>
@@ -178,7 +181,22 @@ export async function offerTakeQuantities(
   stockNumbers?: StockNumbersGateway,
 ): Promise<{ action: Action; inputs: Record<string, string> } | null> {
   const slip = await slipOf(view, read, action, company, record);
-  if (slip) return offerPutBack(action, slip, places);
+  if (slip)
+    return offerPutBack(
+      action,
+      slip,
+      places,
+      (company &&
+        slip.status === 'ready' &&
+        (await stockNumbers?.backAs?.(view as never, {
+          company,
+          slip: record,
+          lineIds: slip.lines
+            .filter((line) => decimalUnits(line.stillOut) > 0n)
+            .map((line) => line.lineId),
+        }))) ||
+        new Map(),
+    );
   const figures = await figuresOf(view, read, action, company, record);
   if (!figures) return null;
   if (figures.status === 'withheld')
@@ -292,6 +310,8 @@ async function offerPutBack(
   action: Action,
   slip: SlipStockFigures,
   places: ReadPlaces,
+  /** PARTS-2: the lines that left before their item was followed as it is now. */
+  asksNumber: ReadonlyMap<string, 'batch' | 'unit'>,
 ): Promise<{ action: Action; inputs: Record<string, string> } | null> {
   const out =
     slip.status === 'ready'
@@ -311,13 +331,32 @@ async function offerPutBack(
           ? ' The places for goods that are not to be offered again could not be read, so these goods can only go back where they were taken from. Open this again to choose a place.'
           : ''),
       inputs: [
-        ...out.map((line, index) => ({
-          inputId: boxId(line.lineId),
-          label: `${slipLineName(line)} · ${line.stillOut}${line.unit === null ? '' : ` ${line.unit}`} still out`,
-          type: 'quantity' as const,
-          required: false,
-          orderKey: (index + 1) * 10,
-        })),
+        ...out.flatMap((line, index) => {
+          const follows = asksNumber.get(line.lineId);
+          return [
+            {
+              inputId: boxId(line.lineId),
+              label: `${slipLineName(line)} · ${line.stillOut}${line.unit === null ? '' : ` ${line.unit}`} still out${follows === 'unit' ? ' · one at a time' : ''}`,
+              type: 'quantity' as const,
+              required: false,
+              orderKey: (index + 1) * 10,
+            },
+            ...(follows
+              ? [
+                  {
+                    inputId: `${COMES_AS}${line.lineId}` as Input['inputId'],
+                    label:
+                      follows === 'unit'
+                        ? `${slipLineName(line)} · its serial number (it left before pieces were followed)`
+                        : `${slipLineName(line)} · the batch it comes in as (it left before batches were followed). Nobody knows it? Write “${BATCH_NOT_KNOWN}”`,
+                    type: 'text' as const,
+                    required: false,
+                    orderKey: (index + 1) * 10 + 5,
+                  },
+                ]
+              : []),
+          ];
+        }),
         {
           inputId: AGAIN as Input['inputId'],
           label: 'Send them again?',
@@ -412,6 +451,12 @@ export async function takeQuantityProblems(
           box,
           checked.problem.charAt(0).toUpperCase() + checked.problem.slice(1),
         );
+      const comesAs = `${COMES_AS}${boxLine(box)!}`;
+      if (
+        action.inputs.some(({ inputId }) => (inputId as string) === comesAs) &&
+        !typed[comesAs]?.trim()
+      )
+        problems.set(comesAs, 'Say under which number it comes back.');
     }
     return problems;
   }
@@ -554,7 +599,8 @@ export function takeQuantities(
         quantity: other.quantity ?? '1',
         trackingNumber: other.number,
       }));
-    const trackingNumber = boxNumber(box);
+    const trackingNumber =
+      boxNumber(box) ?? (typed[`${COMES_AS}${lineId}`]?.trim() || null);
     return [
       { lineId, quantity, ...(trackingNumber !== null && { trackingNumber }) },
     ];

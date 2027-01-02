@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import {
   deriveLogicalFieldBindings,
   isCustomizableRecordType,
@@ -41,7 +42,8 @@ export function compileLogicalFields(
     if (
       !isCustomizableRecordType(entityId) ||
       !fieldId.startsWith(`${def.package.namespace}:field.custom_`) ||
-      field?.presence !== 'optional'
+      field?.presence !== 'optional' ||
+      mustBeGiven(field)
     )
       return refuse(
         fieldId,

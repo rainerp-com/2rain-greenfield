@@ -424,14 +424,31 @@ const bankMatchedFact: Answer<'bankMatched'> = async ({
   names,
 }) => {
   const link = storage.relations.find(
-    (one) => one.relationId === condition.relationId,
+    (one) =>
+      one.relationId === condition.relationId &&
+      one.sourceEntityId ===
+        (condition.here ? condition.entityId : given.entityId) &&
+      one.targetEntityId ===
+        (condition.here ? given.entityId : condition.entityId),
   );
   const own = storage.entities.find((one) => one.entityId === given.entityId);
   const other = storage.entities.find(
     (one) => one.entityId === condition.entityId,
   );
-  if (!link || !own || !other?.legalEntity)
+  if (!link || !own || !other)
     throw new Error(`move condition ${condition.relationId} has no storage`);
+  // A banked link belongs to two company-owned records. Without a
+  // selected company the fact cannot be read.
+  if (!given.company || !own.legalEntity || !other.legalEntity)
+    return hidden(
+      MOVE_CONDITION_SENTENCES.notMatched(
+        given.subject,
+        condition.label,
+        0,
+        0,
+        false,
+      ),
+    );
   const column = q(link.relationColumn.physicalName);
   const { over } = condition;
   const stage = other.columns.find(
@@ -439,23 +456,28 @@ const bankMatchedFact: Answer<'bankMatched'> = async ({
   );
   if (over && !stage)
     throw new Error(`move condition ${condition.relationId} has no storage`);
-  // Its books are those of its own company.
+  // The selected record and the one that booked the money each have a
+  // company key. A matching UUID on either side is insufficient.
   const { rows } = await client.query<{
     stands: 'matched' | 'waits' | 'void' | 'none';
     stage: string | null;
   }>(
     `SELECT north_star_internal.bank_record_matched(o.${q(other.legalEntity.column)}, $2, o.${q(other.recordIdentity.column)}) AS stands,
             ${stage ? `o.${q(stage.physicalName)}::text` : 'NULL::text'} AS stage
-       FROM north_star_module.${q(other.physicalTableName)} o
-      WHERE o.tenant_id = north_star_internal.trusted_tenant_id()
-        AND o.environment_id = north_star_internal.trusted_environment_id()
+       FROM north_star_module.${q(own.physicalTableName)} s
+       JOIN north_star_module.${q(other.physicalTableName)} o
+         ON o.tenant_id = s.tenant_id AND o.environment_id = s.environment_id
+        AND o.${q(other.legalEntity.column)} = s.${q(own.legalEntity.column)}
         AND ${
           condition.here
-            ? `o.${column} = $1 AND o.${q(other.archive.archivedAtColumn)} IS NULL`
-            : `o.${q(other.recordIdentity.column)} = (SELECT s.${column} FROM north_star_module.${q(own.physicalTableName)} s
-                 WHERE s.tenant_id = o.tenant_id AND s.environment_id = o.environment_id AND s.${q(own.recordIdentity.column)} = $1)`
-        }`,
-    [given.recordId, condition.entityId],
+            ? `o.${column} = s.${q(own.recordIdentity.column)} AND o.${q(other.archive.archivedAtColumn)} IS NULL`
+            : `o.${q(other.recordIdentity.column)} = s.${column}`
+        }
+      WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
+        AND s.environment_id = north_star_internal.trusted_environment_id()
+        AND s.${q(own.recordIdentity.column)} = $1
+        AND s.${q(own.legalEntity.column)} = $3`,
+    [given.recordId, condition.entityId, given.company],
   );
   // One that was made void and never matched is no money the bank could show; nor is one with
   // nothing in the books that no action leads back to posting: cancelled for good.
@@ -1049,17 +1071,36 @@ const countedFact: Answer<'countedInFull'> = async (asked) => {
 };
 
 /** FORM-GAPS-1: a text of this record, read from the row as the move leaves
- * it. Blanks and characters nobody sees are no text. */
+ * it. Blanks and characters nobody sees are no text. CHANGE-ACT: or any other
+ * value, or a link; what the action asked for is on the row by then. */
 const textFact: Answer<'textGiven'> = async ({
   client,
   storage,
   given,
   condition,
-}) => {
+}) =>
+  // A link that is asked for and may stay empty.
+  condition.otherwise === 'warn' ||
+  (await isGiven(client, storage, given, condition))
+    ? null
+    : tells(
+        MOVE_CONDITION_SENTENCES[condition.asked ? 'valueAsked' : 'textGiven'](
+          given.subject,
+          condition.fieldLabel,
+        ),
+        given.entityId,
+      );
+export async function isGiven(
+  client: PoolClient,
+  storage: Storage,
+  given: Pick<FactSubject, 'entityId' | 'recordId' | 'company'>,
+  condition: Extract<CompiledMoveCondition, { kind: 'textGiven' }>,
+): Promise<boolean> {
   const own = storage.entities.find((e) => e.entityId === given.entityId);
-  const column = own?.columns.find(
-    (c) => c.canonicalFieldId === condition.fieldId,
-  );
+  const column = condition.link
+    ? storage.relations.find((one) => one.relationId === condition.fieldId)
+        ?.relationColumn
+    : own?.columns.find((c) => c.canonicalFieldId === condition.fieldId);
   if (!own || !column)
     throw new Error(`move condition ${condition.fieldId} has no storage`);
   const { rows } = await client.query<{ given: string | null }>(
@@ -1067,16 +1108,13 @@ const textFact: Answer<'textGiven'> = async ({
        FROM north_star_module.${q(own.physicalTableName)} s
       WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
         AND s.environment_id = north_star_internal.trusted_environment_id()
-        AND s.${q(own.recordIdentity.column)} = $1`,
-    [given.recordId],
+        AND s.${q(own.recordIdentity.column)} = $1
+        ${own.legalEntity ? `AND s.${q(own.legalEntity.column)}=$2` : ''}`,
+    own.legalEntity ? [given.recordId, given.company] : [given.recordId],
   );
-  return showsText(rows[0]?.given)
-    ? null
-    : tells(
-        MOVE_CONDITION_SENTENCES.textGiven(given.subject, condition.fieldLabel),
-        given.entityId,
-      );
-};
+  const stands = rows.length === 1 ? rows[0]!.given : null;
+  return condition.value ? stands !== null : showsText(stands);
+}
 
 /** The reader of what remains is granted to the runtime login, not to the role
  * a record is written in; that role is taken up again before the next write. */

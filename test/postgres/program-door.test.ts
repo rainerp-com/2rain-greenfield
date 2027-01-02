@@ -575,9 +575,21 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'runs connection_call_close',
               'runs connection_call_principal',
               'runs connection_pass_take',
+              'runs item_followed',
               'runs nsm_search_key_v1',
               'runs nsm_unicode_case_fold_v1',
+              'runs part_reads',
+              'runs part_things_read',
+              'runs part_acts',
+              'runs part_press',
+              'runs part_state',
+              'runs parts_of',
               'runs pg_advisory_xact_lock',
+              // CHANGE-RULE-THEN-1 (0560): what the write of a program is held to where its
+              // record was posted. Without a live call none of them tells anything, and never an amount.
+              'runs posting_rule_standing',
+              'runs posting_rule_then',
+              'runs posting_rule_types',
               ...[
                 'answer',
                 'close',
@@ -597,6 +609,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'runs program_wishes_say',
               'runs programs_here',
               'runs read_tenant_release_artifacts',
+              'runs thing_answers',
               'runs trust_json_contains_exposed_classified_value',
               'runs trusted_environment_id',
               'runs trusted_tenant_id',
@@ -778,6 +791,53 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           connection_pass_take: {
             asks: /connection_calls/u,
             run: "platform.connection_pass_take('a',sha256('a'))",
+          },
+          // PARTS-2, reads: for the company of the call alone.
+          part_reads: {
+            asks: /part_scope\(\)/u,
+            run: "platform.part_reads(ARRAY['a.b:part.c'])",
+          },
+          part_things_read: {
+            asks: /part_scope\(\)/u,
+            run: 'platform.part_things_read()',
+          },
+          // PARTS-2: for the company of the call alone.
+          item_followed: {
+            asks: /thing_answers\(company/u,
+            run: `north_star_internal.item_followed('${companyA}',ARRAY[gen_random_uuid()],current_date)`,
+          },
+          part_acts: {
+            asks: /parts_of\(acts\)/u,
+            run: "north_star_internal.part_acts(ARRAY['a.b:operation.c'],NULL)",
+          },
+          part_press: {
+            asks: /parts_of\(acts\)/u,
+            run: "north_star_internal.part_press(ARRAY['a.b:operation.c'],NULL,false)",
+          },
+          part_state: {
+            asks: /part_scope\(\)/u,
+            run: `platform.part_state(ARRAY['${companyA}'::uuid],ARRAY['a.b:part.c'],NULL)`,
+          },
+          parts_of: {
+            asks: /part_scope\(\)/u,
+            run: "platform.parts_of(ARRAY['a.b:operation.c'])",
+          },
+          thing_answers: {
+            asks: /part_scope\(\)/u,
+            run: `north_star_internal.thing_answers('${companyA}','a.b',ARRAY[gen_random_uuid()],current_date)`,
+          },
+          // CHANGE-RULE-THEN-1: for the company of the call alone.
+          posting_rule_standing: {
+            asks: /part_scope\(\)/u,
+            run: `north_star_internal.posting_rule_standing('${companyA}',ARRAY['a.b:entity.c'],ARRAY[gen_random_uuid()])`,
+          },
+          posting_rule_then: {
+            asks: /part_scope\(\)/u,
+            run: "north_star_internal.posting_rule_then(gen_random_uuid(),'a.b:entity.c')",
+          },
+          posting_rule_types: {
+            asks: /part_scope\(\)/u,
+            run: 'north_star_internal.posting_rule_types()',
           },
           program_act_answer: {
             asks: /program_scope\(\)/u,
@@ -1179,6 +1239,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             // transaction and raises even if the void would be allowed.
             'platform.open_item_void_tried':
               'platform.open_item_approval_grants',
+            // PARTS-2: the row of a thing is locked and keeps its values.
+            'platform.part_row_add': 'platform.part_rows',
             // DOOR-2: only what the act of this very transaction names; asked in
             // program-app-do.test.ts.
             'platform.program_act_write': 'platform.connection_acts',
@@ -1564,6 +1626,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'north_star_internal.inventory_business_period':
               'its own scope: names it',
             'north_star_internal.is_not_a_person': 'names it',
+            'north_star_internal.part_scope':
+              'names it: only while its call is live, for its own company',
             'north_star_internal.program_ask_answerable':
               'for the pages’ login alone: only a person answers',
             'north_star_internal.program_call': 'for it alone',

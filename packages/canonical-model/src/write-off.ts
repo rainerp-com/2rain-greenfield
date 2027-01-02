@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import type { OpenItemTypeBinding } from './open-item.js';
 import { WRITTEN_OFF_ROLES } from './record-members.js';
 import type { DesignIndex, StepOffer } from './step-catalog.js';
@@ -110,14 +111,14 @@ export function writeOffOffers(index: DesignIndex): readonly StepOffer[] {
       [credit, line].some((type) =>
         fieldsOf(type).some(
           (one) =>
-            one.presence === 'required' &&
+            mustBeGiven(one) &&
             !filled.has(String(one.fieldId)) &&
             !String(one.fieldId).includes(':derived_state_field.'),
         ),
       ) ||
       part('relations').some(
         (one) =>
-          one.required === true &&
+          mustBeGiven(one) &&
           one.lifecycle !== 'retired' &&
           [credit, line].includes(refer(one.sourceEntity)) &&
           !filled.has(String(one.relationId)),

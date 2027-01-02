@@ -349,6 +349,10 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
             (kind === 'creditLimit' || kind === 'billsPaid') &&
             otherwise === 'warn',
         ) &&
+        // CHANGE-ACT: a link that has to be filled in has no box over rows.
+        !conditions.some(
+          ({ asks: link, otherwise }) => link && otherwise === 'refuse',
+        ) &&
         asks.every((fieldId) => TYPED.has(kinds.get(fieldId) ?? ''))
       )
         add(

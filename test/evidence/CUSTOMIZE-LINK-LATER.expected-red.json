@@ -6,7 +6,7 @@
       "name": "link-later-required-refused",
       "claim": "A required link added to a published record type is refused, so existing records are never left without a required value.",
       "file": "packages/customization/src/apply/link.ts",
-      "original": "      if (member.required) return { ...requiredLinkLaterRefusal(), ...named };",
+      "original": "      if (member.required && !member.olderRecords)\n        return { ...requiredLinkLaterRefusal(), ...named };",
       "replacement": "      if (false && member.required)\n        return { ...requiredLinkLaterRefusal(), ...named };",
       "test": {
         "files": ["test/unit/customize-link-later.test.ts"],

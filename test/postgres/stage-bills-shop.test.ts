@@ -5,10 +5,14 @@
  * stands for 214.00 of lines, parts and hours; 18.00 more when outside work
  * came in at 135.00 instead of 120.00; and "Reopen" takes the draft back.
  */
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { BILL, JOB } from '../helpers/proof-jobs.js';
+import { coveredSources } from '../../packages/postgres-provider/src/bill-rules-read.js';
+import { withBillingTwins } from '../helpers/billing-twins.js';
+import { BILL, JOB, PART_LINE } from '../helpers/proof-jobs.js';
+import { entity } from '../helpers/proof-names.js';
 import { workshop } from '../helpers/proof2-repair-shop.js';
 import { COST } from '../helpers/proof2-repair-stock-steps.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
@@ -79,8 +83,30 @@ test('a job that is completed prepares its bill', { timeout: 900_000 }, (t) =>
     await t.test('an extra on top: 150.00 and 32.00', async () => {
       const id = await b.pump('Extra');
       await b.cost(id, 'All of the job', '150', 'agreed_total');
-      await b.cost(id, 'A second visit', '32', 'extra');
+      const visit = await b.cost(id, 'A second visit', '32', 'extra');
       await b.cost(id, 'Our own rag', '5', 'ours');
+      const [part] = await w.linesOf(PART_LINE, id);
+      const same = part!.recordId;
+      await withBillingTwins(
+        w,
+        [{ type: COST, from: visit, to: same }],
+        (scope) =>
+          scope.under(async () => {
+            const covered = await coveredSources(scope, {
+              entityId: entity(JOB),
+              recordId: id,
+            });
+            assert.equal(
+              covered.has({ entityId: entity(COST), recordId: same }),
+              false,
+            );
+            assert.equal(
+              covered.has({ entityId: entity(PART_LINE), recordId: same }),
+              true,
+              'an extra with the same ID left a covered part billable',
+            );
+          }),
+      );
       const said = await b.complete(id);
       assert.deepEqual(await b.amounts(), [['150.00', '32.00']], said);
       assert.match(said, /Our own rag on Extra is marked as never billed/u);

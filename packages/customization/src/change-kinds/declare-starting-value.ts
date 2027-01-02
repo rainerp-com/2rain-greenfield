@@ -92,6 +92,23 @@ export const startingValueKind = defineChangeKind({
   takenOff: {
     holds: ['money'],
     fills: ({ fieldId }) => [fieldId],
+    // Only a value looked up on a linked record. No price list,
+    // remembered choice, mark-up or replacement of an earlier source.
+    keepsAtEnd: (p) =>
+      p.from &&
+      !p.remove &&
+      p.from !== CHOSEN_BEFORE &&
+      !p.from.startsWith(`${THIS_RECORD} `) &&
+      p.percent === undefined &&
+      !p.markUp &&
+      !p.quantityField &&
+      !p.whose &&
+      !p.day &&
+      !p.places &&
+      !p.lastPrice &&
+      !p.suggest
+        ? { table: 'resolvedValues', entity: p.entity, field: p.fieldId }
+        : null,
   },
   refusal: {
     code: 'CUSTOMIZE_STARTING_VALUE_INVALID',

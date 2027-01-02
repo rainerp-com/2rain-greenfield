@@ -87,6 +87,7 @@ const SENTENCE_CODES = [
   'MODULE_RECORD_STILL_HAS',
   // JOB-RIGHT-1: it stays as it was agreed.
   'MODULE_RECORD_KEPT',
+  'MODULE_PART_AWAY',
   // SMALL-FIXES-269: an archive of what is booked, said beside the booking.
   'MODULE_ARCHIVE_BOOKED',
   MOVE_BOOKINGS_OPEN,

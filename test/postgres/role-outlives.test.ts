@@ -1,4 +1,4 @@
-// postgres-suite: postgres-908 (estimate 120 s)
+// postgres-suite: postgres-910 (estimate 120 s)
 /**
  * ROLE-OUTLIVES-1: what becomes of the role an owner gave to a workflow once
  * the workflow is taken off the design, in the real sign-in, on types that no

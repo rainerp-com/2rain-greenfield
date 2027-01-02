@@ -746,6 +746,9 @@ function scanForBypass(
     // UPGRADE-REPAIR-1's notice of a new version, imported only by
     // customize-screen.ts; the same.
     'apps/web/src/customize-upgrade-answers.ts',
+    // CHANGE-JOIN-1's page of one live change, imported only by
+    // customize-screen.ts; the same.
+    'apps/web/src/customize-live-change.ts',
     // START-UNDO-1's form, imported only by customize-screen.ts; the same.
     'apps/web/src/customize-press-undo-form.ts',
     // STARTER-2's panel of the starter app, imported only by
@@ -822,6 +825,9 @@ function scanForBypass(
     // STAR-1: what each box of a compiled form is called and holds, for the
     // registry alone, which draws the form and its controls; no surface.
     'apps/web/src/form-boxes.ts',
+    // PARTS-2: a compiled manifest or page without what a company does not have
+    // (fewer parts, never more), for its reader and SurfaceRuntime alone.
+    'apps/web/src/part-pages.ts',
     // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
     // the composition and the entry form that draw them; no surface of its own.
     'apps/web/src/page-look.ts',

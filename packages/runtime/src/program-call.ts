@@ -53,6 +53,11 @@ export const PROGRAM_REFUSALS = {
     422,
     'One of these values cannot be saved. Nothing was changed.',
   ],
+  /** PARTS-1: of a part that the company put away; the answer names both. */
+  partAway: [
+    422,
+    'This company does not have the part that one of these belongs to. Nothing was changed.',
+  ],
   tooLarge: [413, 'This call is too large.'],
   answerTooLarge: [422, 'The answer is too large. Ask for fewer records.'],
   malformed: [400, 'This call cannot be read.'],

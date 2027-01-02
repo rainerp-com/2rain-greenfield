@@ -280,7 +280,7 @@ export async function olderNames(
   return named;
 }
 
-async function readPapers(
+export async function readPapers(
   pool: Pool,
   view: RequestRuntimeView,
   company: string,

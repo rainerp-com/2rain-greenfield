@@ -173,6 +173,8 @@ test('neither the AI nor company code can reach the limits', () => {
     );
   assert.deepEqual(named.sort(), [
     'apps/api/src/composition-root.ts',
+    // PARTS-2: the closed list of the doors, which names them and calls none.
+    'packages/canonical-model/src/part-doors.ts',
     'packages/postgres-provider/src/agent-limits.ts',
     'packages/postgres-provider/src/ai-limits-action.ts',
     'packages/postgres-provider/src/composed-application-runtime.ts',
@@ -289,6 +291,8 @@ test('ASK-PERSON-1: no tool, step, rule or company code gives an answer for a pe
       ),
   );
   assert.deepEqual(named.sort(), [
+    // PARTS-2: the closed list of the doors, which names them and calls none.
+    'packages/canonical-model/src/part-doors.ts',
     'packages/postgres-provider/src/person-asks.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
   ]);

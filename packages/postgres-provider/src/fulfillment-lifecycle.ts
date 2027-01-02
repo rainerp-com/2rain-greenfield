@@ -1,3 +1,4 @@
+import { absentColumns, requireAllowedChange } from './absent-row.js';
 import { columnOf } from './record-table.js';
 import { exactText } from './exact-quantity.js';
 import { randomUUID } from 'node:crypto';
@@ -36,6 +37,7 @@ import {
   type StorageTargetPayloadV1,
 } from '../../compiler/src/index.js';
 import { heldOffFree, refuseHeldStock } from './held-stock.js';
+import { itemFollowed } from './item-followed.js';
 import { lineStockHoldLetGo } from './line-stock-hold.js';
 import { recordTransitions } from './record-creation-occurrences.js';
 import { passOn } from './waiting-stock.js';
@@ -80,6 +82,8 @@ export async function executeFulfillmentLifecycle(
   action: 'reserve' | 'release' | 'close' | 'cancel',
 ): Promise<SemanticOperationResultEnvelope> {
   const shipping = shippingOf(binding);
+  const storage = context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+    .payload as StorageTargetPayloadV1;
   const entity =
     action === 'reserve' || action === 'release'
       ? binding.reservation
@@ -123,7 +127,7 @@ export async function executeFulfillmentLifecycle(
           action === 'release'
             ? await release(client, binding, request, prepared, context)
             : action === 'reserve'
-              ? await reserve(client, shipping!, request, prepared)
+              ? await reserve(client, shipping!, request, prepared, storage)
               : await changeOrder(client, shipping!, request, prepared, action);
         const metadata = {
           legalEntityId: {
@@ -253,6 +257,7 @@ async function reserve(
   binding: FulfillmentBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
   prepared: PreparedFulfillmentTarget,
+  storage: StorageTargetPayloadV1,
 ): Promise<TransitionResult> {
   // Relation identities are read without locks only to discover the lock set.
   // After the canonical stock identity lock held by the trust service, every
@@ -337,9 +342,8 @@ async function reserve(
   assertReleasedOrder(binding, order);
   await assertActiveCustomer(client, binding, request, order);
 
-  const before = String(
-    reservation[fulfillmentColumn(binding.reservation, 'reservation_state')],
-  );
+  const holdState = fulfillmentColumn(binding.reservation, 'reservation_state');
+  const before = String(reservation[holdState]);
   const draft = fulfillmentOption(
     binding.reservation,
     'reservation_state',
@@ -385,6 +389,8 @@ async function reserve(
     client,
     binding,
     request,
+    storage,
+    prepared.legalEntityId,
     itemId,
     locationId,
     unitId,
@@ -497,9 +503,17 @@ async function reserve(
     'reservation_state',
     'active',
   );
+  requireAllowedChange(
+    absentColumns(
+      binding.target,
+      request.view.projections.operation.payload,
+      binding.reservation.entityId,
+    ),
+    [[q(holdState), after]],
+  );
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.reservation)}
-        SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
+        SET ${q(holdState)}=$5,
             revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2
         AND ${q(binding.reservation.legalEntity!.column)}=$3
@@ -553,6 +567,10 @@ async function release(
   // line has no such move, and a person lets it go here.
   const orderLine = holdOrderLineColumn(binding);
   const hold = orderLine === null || typeof reservation[orderLine] !== 'string';
+  const holdReason = fulfillmentColumn(
+    binding.reservation,
+    'reservation_reason',
+  );
   const letGo = hold
     ? await lineStockHoldLetGo(
         client,
@@ -569,9 +587,7 @@ async function release(
           ],
         ),
         {
-          reason: reservation[
-            fulfillmentColumn(binding.reservation, 'reservation_reason')
-          ] as string | null,
+          reason: reservation[holdReason] as string | null,
           number: String(
             reservation[
               fulfillmentColumn(binding.reservation, 'reservation_number')
@@ -585,14 +601,12 @@ async function release(
       'FULFILLMENT_RESERVATION_STATE_CONFLICT',
       'A hold is released by its own record, not here',
     );
-  const before = String(
-    reservation[fulfillmentColumn(binding.reservation, 'reservation_state')],
-  );
+  const holdState = fulfillmentColumn(binding.reservation, 'reservation_state');
+  const before = String(reservation[holdState]);
   const releasable = ['active', 'partially_consumed'].map((state) =>
     fulfillmentOption(binding.reservation, 'reservation_state', state),
   );
-  const reason =
-    reservation[fulfillmentColumn(binding.reservation, 'reservation_reason')];
+  const reason = reservation[holdReason];
   if (
     !releasable.includes(before) ||
     typeof reason !== 'string' ||
@@ -619,10 +633,22 @@ async function release(
     'reservation_state',
     'released',
   );
+  const releaseReason = letGo?.allowed ? letGo.reason : reason;
+  requireAllowedChange(
+    absentColumns(
+      binding.target,
+      request.view.projections.operation.payload,
+      binding.reservation.entityId,
+    ),
+    [
+      [q(holdState), after],
+      [q(holdReason), releaseReason],
+    ],
+  );
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.reservation)}
-        SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
-            ${q(fulfillmentColumn(binding.reservation, 'reservation_reason'))}=$7,
+        SET ${q(holdState)}=$5,
+            ${q(holdReason)}=$7,
             revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2
         AND ${q(binding.reservation.legalEntity!.column)}=$3
@@ -635,7 +661,7 @@ async function release(
       prepared.recordId,
       after,
       prepared.expectedRevision,
-      letGo?.allowed ? letGo.reason : reason,
+      releaseReason,
     ],
   );
   if (updated.rows.length !== 1)
@@ -649,7 +675,7 @@ async function release(
     await recordTransitions(
       client,
       binding.reservation,
-      fulfillmentColumn(binding.reservation, 'reservation_state'),
+      holdState,
       prepared.legalEntityId,
       prepared.recordId,
       before,
@@ -797,15 +823,23 @@ async function changeOrder(
       ),
     );
     for (const reservation of reservationRows.rows) {
-      const state = String(
-        reservation[
-          fulfillmentColumn(binding.reservation, 'reservation_state')
-        ],
+      const holdState = fulfillmentColumn(
+        binding.reservation,
+        'reservation_state',
       );
+      const state = String(reservation[holdState]);
       if (!live.has(state)) continue;
+      requireAllowedChange(
+        absentColumns(
+          binding.target,
+          request.view.projections.operation.payload,
+          binding.reservation.entityId,
+        ),
+        [[q(holdState), released]],
+      );
       const changed = await client.query(
         `UPDATE ${fulfillmentTable(binding.reservation)}
-            SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
+            SET ${q(holdState)}=$5,
                 revision=revision+1
           WHERE tenant_id=$1 AND environment_id=$2
             AND ${q(binding.reservation.legalEntity!.column)}=$3
@@ -880,6 +914,14 @@ async function changeOrder(
     recordId: prepared.recordId,
     legalEntityId: prepared.legalEntityId,
   });
+  requireAllowedChange(
+    absentColumns(
+      binding.target,
+      request.view.projections.operation.payload,
+      binding.order.entityId,
+    ),
+    [[q(stateColumn), after]],
+  );
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.order)} SET ${q(stateColumn)}=$5,revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2
@@ -978,19 +1020,16 @@ async function assertItemLocation(
   client: PoolClient,
   binding: FulfillmentBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  company: string,
   itemId: string,
   locationId: string,
   unitId: string,
   reservation: FulfillmentRow,
   quantity: bigint,
 ): Promise<string | null> {
-  // LOT-SERIAL-1: the item's tracking mode, when the release declares one.
-  const tracking = binding.item.columns.find((entry) =>
-    entry.canonicalFieldId.endsWith(':field.item_tracking'),
-  );
-  const item = await client.query<{ unit: string; tracking: string | null }>(
-    `SELECT ${q(fulfillmentColumn(binding.item, 'item_base_unit'))}::text AS unit,
-            ${tracking ? q(tracking.physicalName) + '::text' : 'NULL::text'} AS tracking
+  const item = await client.query<{ unit: string }>(
+    `SELECT ${q(fulfillmentColumn(binding.item, 'item_base_unit'))}::text AS unit
        FROM ${fulfillmentTable(binding.item)}
       WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
         AND archived_at IS NULL FOR NO KEY UPDATE`,
@@ -1004,10 +1043,10 @@ async function assertItemLocation(
   // LOT-SERIAL-2: an order's hold on a followed item names the lot or serial
   // it keeps, and its shipment ships that one. One that names none is refused
   // here, where it can still be chosen, and not at the dock.
-  const mode = item.rows[0]!.tracking;
-  const unit = mode?.endsWith(':option.item_tracking_unit') === true;
-  const followed =
-    unit || mode?.endsWith(':option.item_tracking_batch') === true;
+  const followedNow = await itemFollowed(client, storage, company, [itemId]);
+  const { mode } = followedNow(itemId);
+  const unit = mode === 'unit';
+  const followed = mode !== 'none';
   const held = heldNumberOf(binding, reservation);
   if (followed && held === null)
     throw fulfillmentError(

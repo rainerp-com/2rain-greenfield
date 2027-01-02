@@ -64,6 +64,9 @@ const ADMITTED: readonly {
       'odd-source-read.ts': 2,
       'open-item-detail.ts': 2,
       'paper-read.ts': 1,
+      // PARTS-1: which records keep a part there, told to who may read every one of
+      // the type in every company and all of it (`readsEvery`); else not one name.
+      'part-away-count.ts': 1,
       'pick-sheet-read.ts': 3,
       // Who went past an open list: the same, and the company that was asked for.
       'ready-before-read.ts': 2,
@@ -142,7 +145,8 @@ const ADMITTED: readonly {
       'docgen-invoiced-guard.ts': 1,
       'docgen-open-drafts.ts': 2,
       'docgen-time.ts': 1,
-      'document-stock-custody.ts': 2,
+      // PARTS-2: the third is the number a piece comes back under, as the second.
+      'document-stock-custody.ts': 3,
       'going-out.ts': 1,
       // LOT-TRACE-1: the lot or serial number of goods, never what a record is
       // called; those names go through `readManyRecordLabels`.

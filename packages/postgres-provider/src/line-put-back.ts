@@ -37,7 +37,7 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import { standingOf } from './bill-rules-read.js';
 import { invoiceNamed, type InvoiceReader } from './docgen-invoiced-guard.js';
 import { planJournalEntries } from './entry-plan.js';
-import { followedMode } from './inventory-write-invariants.js';
+import { numbersKnown } from './item-followed.js';
 import { fulfillmentQuantity } from './fulfillment.js';
 import { itemLaterOf } from './line-item-later.js';
 import {
@@ -170,7 +170,7 @@ export async function lineBelowBilled(
     { client, storage: target, view, company },
     { entityId: binding.host.entity, recordId: line.hostId },
   );
-  if (standing.lines.get(write.recordId)?.covered)
+  if (standing.line(write.entityId, write.recordId)?.covered)
     return `${which}: the agreed total of its record stands for it, so it cannot be ${as}. Make it an extra on top, or take the agreed total off first.`;
   const { rows } = await client.query<{ id: string; issued: boolean }>(
     'SELECT line_id::text AS id, issued FROM north_star_internal.open_item_line_invoiced($1,$2)',
@@ -487,7 +487,7 @@ async function outOnSlips(
         `${place.entityId.replace(':entity.', ':field.')}_${suffix}`,
     )?.physicalName;
   const placeName = label('name') ?? label('code');
-  const numbers = followedMode(target) && issue.roles.trackingNumber;
+  const numbers = numbersKnown(target) && issue.roles.trackingNumber;
   const direct = binding.host.orderedOn?.direct?.arrivalLine;
   const { rows } = await client.query<{
     slip_line: string;

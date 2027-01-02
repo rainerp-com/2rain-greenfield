@@ -10,6 +10,10 @@ import {
 import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js';
 import type { FormulaValidationRule } from '../../packages/canonical-model/src/formula-validation-schema.js';
 import {
+  formulaVerificationBusinessDate,
+  parseFormulaValidationBindings,
+} from '../../packages/canonical-model/src/formula-validation-projection.js';
+import {
   normalizeApplicationPackage,
   parseVersionedAuthoredApplicationPackageJson,
 } from '../../packages/canonical-model/src/normalize.js';
@@ -226,6 +230,59 @@ test('a literal guard binds to the actual typed create and update operations', (
   const plan = compileLiteralFormulaRules(declared);
   assert.ok(plan.status === 'compiled', JSON.stringify(plan));
   assert.equal(plan.payload.bindings[0]?.rule.ruleId, rule.ruleId);
+  // The runtime pins the whole projection, down to every field. Its parsed
+  // bindings can be reused without a caller changing the following write.
+  const pin = <T>(value: T): T => {
+    if (value !== null && typeof value === 'object') {
+      for (const child of Object.values(value)) pin(child);
+      Object.freeze(value);
+    }
+    return value;
+  };
+  const payload = pin(structuredClone(plan.payload));
+  const once = parseFormulaValidationBindings(payload);
+  assert.equal(
+    parseFormulaValidationBindings(payload),
+    once,
+    'the frozen rules were parsed again',
+  );
+  assert.ok(
+    Object.isFrozen(once[0]!.rule.boundOperationIds),
+    'a caller could change the next trial',
+  );
+  assert.equal(
+    formulaVerificationBusinessDate(payload),
+    plan.payload.verificationBusinessDate,
+  );
+  const copy = structuredClone(plan.payload);
+  Object.freeze(copy);
+  assert.deepEqual(parseFormulaValidationBindings(copy), once);
+  Object.assign(copy.bindings[0]!, { purity: 'changed' });
+  assert.throws(
+    () => parseFormulaValidationBindings(copy),
+    /deterministic/u,
+    'a shallow freeze hid a change to a rule',
+  );
+  assert.throws(() => formulaVerificationBusinessDate(copy), /deterministic/u);
+  const invalid = pin({ ...payload, verificationBusinessDate: 'wrong' });
+  assert.throws(() => parseFormulaValidationBindings(invalid));
+  assert.throws(() => parseFormulaValidationBindings(invalid));
+  const other = pin({
+    ...payload,
+    verificationBusinessDate: '2028-09-14',
+  });
+  assert.equal(formulaVerificationBusinessDate(other), '2028-09-14');
+  assert.notEqual(parseFormulaValidationBindings(other), once);
+  let day = '2028-09-14';
+  const accessor = Object.freeze({
+    ...payload,
+    get verificationBusinessDate() {
+      return day;
+    },
+  });
+  assert.equal(formulaVerificationBusinessDate(accessor), day);
+  day = 'wrong';
+  assert.throws(() => formulaVerificationBusinessDate(accessor));
   assert.equal(plan.payload.witnesses.length, 2);
   assert.deepEqual(compileLiteralFormulaRules(revision), { status: 'absent' });
   const authoredRuleFixture = normalizeApplicationPackage({

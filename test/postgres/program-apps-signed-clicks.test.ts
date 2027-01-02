@@ -1,4 +1,4 @@
-// postgres-suite: postgres-891 (estimate 240 s)
+// postgres-suite: postgres-905 (estimate 240 s)
 /**
  * PROGRAMS-APPS-SIGNED-1, by clicking, in the deployed processes and the real
  * sign-in, with the word `programs` on in this test alone: the owner makes a role

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "OPEN-DRAFT-OLDER-1",
+  "entries": [
+    {
+      "name": "open-older-kept",
+      "claim": "Moving a billing button leaves the quantity on the previously issued bill.",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "original": "issued.some(({ id }) => !papers.has(id))",
+      "replacement": "issued.some(({ id }) => !targets.includes(papers.get(id)?.entityId ?? ''))",
+      "test": {
+        "files": ["test/postgres/bill-taken-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-drafts.test.ts",
+          "name": "what was taken shares one draft with time, and is never lost on a removed draft",
+          "expected": "moving the button lost what was billed on the first type"
+        }
+      ]
+    },
+    {
+      "name": "open-older-issued",
+      "claim": "A person who cannot read the earlier invoice type sees no quantity from an issued invoice.",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "original": "if (!targets.includes(entityId)) earlier.add(entityId);",
+      "replacement": "if (!paper && !targets.includes(entityId)) earlier.add(entityId);",
+      "test": {
+        "files": ["test/postgres/bill-taken-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-drafts.test.ts",
+          "name": "what was taken shares one draft with time, and is never lost on a removed draft",
+          "expected": "a hidden earlier bill disclosed a quantity"
+        }
+      ]
+    },
+    {
+      "name": "open-older-draft",
+      "claim": "A draft on an earlier type also needs that type’s current read permission.",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "original": "if (!targets.includes(entityId)) earlier.add(entityId);",
+      "replacement": "if (paper && !targets.includes(entityId)) earlier.add(entityId);",
+      "test": {
+        "files": ["test/postgres/bill-taken-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-drafts.test.ts",
+          "name": "what was taken shares one draft with time, and is never lost on a removed draft",
+          "expected": "a hidden earlier draft disclosed a quantity"
+        }
+      ]
+    },
+    {
+      "name": "open-older-number",
+      "claim": "An earlier invoice identifies the quantity without contributing a printed number.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "numbered && !numbered.has(entityId)",
+      "replacement": "numbered && !entityId",
+      "test": {
+        "files": ["test/postgres/taken-claims.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-claims.test.ts",
+          "name": "the bill, its credit and the next draft stay in their company",
+          "expected": "an earlier type exposed its number or lost its quantity"
+        }
+      ]
+    }
+  ]
+}

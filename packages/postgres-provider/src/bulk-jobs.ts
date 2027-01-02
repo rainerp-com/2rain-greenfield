@@ -95,6 +95,14 @@ import {
   withRecordWriterChildRequest,
 } from './record-writer-transaction.js';
 import { storageOf } from './release-payload.js';
+import { OlderFillRuns } from './older-fill-run.js';
+import type { FillApproval } from './older-fill-store.js';
+import {
+  countOlderFill,
+  NoFillPerson,
+  type OlderFill,
+  type OlderFillPreview,
+} from './older-fill.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -499,13 +507,20 @@ export class BulkJobs {
     private readonly operations: Pick<
       SemanticOperationGateway,
       | 'invoke'
+      | 'previewEligibility'
       | 'prepareIssueConfirmation'
       | 'previewMoveWarnings'
       | 'previewMoveStop'
       | 'previewWords'
       | 'previewRuleWorth'
     >,
-    private readonly queries: Pick<SemanticQueryGateway, 'invoke'>,
+    private readonly queries: Pick<
+      SemanticQueryGateway,
+      | 'invoke'
+      | 'previewEligibility'
+      | 'previewOwnRecordsOnly'
+      | 'previewWithheldFields'
+    >,
     private readonly mediation: Pick<
       SemanticOperationMediationAuthority,
       'issueInvocation' | 'issueOrdinaryGrant'
@@ -522,7 +537,44 @@ export class BulkJobs {
       view: RequestRuntimeView,
       companyId: string,
     ) => Promise<readonly AiLimit[]>,
-  ) {}
+    fillApproval?: FillApproval,
+  ) {
+    this.olderFill = new OlderFillRuns(
+      pool,
+      queries,
+      operations,
+      mediation,
+      snapshot,
+      mayGoTogether,
+      fillApproval,
+    );
+  }
+
+  /** CHANGE-FILL-2. Kept off the job queue and every user-facing route. */
+  readonly olderFill: OlderFillRuns;
+
+  /** Closed proof for CHANGE-FILL-1. This only counts. A write must be
+   * reviewed afresh, even when these numbers have not changed. */
+  async previewOlderFill(
+    view: RequestRuntimeView,
+    ask: OlderFill,
+  ): Promise<OlderFillPreview> {
+    try {
+      return await this.snapshot(() =>
+        countOlderFill(
+          this.pool,
+          view,
+          ask,
+          this.queries,
+          this.operations,
+          mayGoTogether,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof NoFillPerson) return { status: 'unavailable' };
+      throw error;
+    }
+  }
 
   #file: BulkDoer | null = null;
   /** EXCEL-IN-1: who does the jobs whose records are the rows of a file. */

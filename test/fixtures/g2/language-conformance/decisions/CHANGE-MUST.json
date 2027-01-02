@@ -1,0 +1,18 @@
+{
+  "packet": "CHANGE-MUST",
+  "rationale": {
+    "unobserved": "No first-party box or link is a must that older records may lack: a company says it of records it has. Its unit and PostgreSQL tests bind both answers on a made-up type, on a box and on a link."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.fields[].olderMayLack",
+    "authoredLanguage:$.fields[].olderMayLack.$presence",
+    "authoredLanguage:$.relations[].olderMayLack",
+    "authoredLanguage:$.relations[].olderMayLack.$presence",
+    "loweredStorage:$.entities[].asksNew.$presence",
+    "loweredStorage:$.entities[].asksNew[].every",
+    "loweredStorage:$.entities[].asksNew[].every.$presence",
+    "loweredStorage:$.entities[].asksNew[].of.$presence",
+    "loweredStorage:$.entities[].asksNew[].whenEdited",
+    "loweredStorage:$.entities[].asksNew[].whenEdited.$presence"
+  ]
+}

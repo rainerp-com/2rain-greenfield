@@ -1,4 +1,4 @@
-// postgres-suite: postgres-198 (estimate 30 s)
+// postgres-suite: postgres-669 (estimate 30 s)
 /**
  * OUTSIDE-1, piece E1: the list of tables and columns, only read. Every table and
  * every column that could carry a word has an answer, on the migrated database

@@ -39,6 +39,7 @@ import {
 import {
   type CashAccountChoice,
   CashAccountChoiceNeeded,
+  askedLinksOf,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -97,6 +98,7 @@ type Operations = Pick<
   | 'invoke'
   | 'previewRuleWorth'
   | 'previewTaskEligibility'
+  | 'mayByRight'
   | 'mayTouchRecord'
   | 'prepareIssueConfirmation'
   | 'previewMoveWarnings'
@@ -1039,7 +1041,7 @@ export function createWorkflowAnswers(options: {
             answersOf(row),
           ))
         : !definitionOf(view, row.act) ||
-          (await operations.previewTaskEligibility(
+          (await operations.mayByRight(
             own,
             [row.act],
             // Of a list that all companies share: by whoever may change it for all.
@@ -1814,7 +1816,12 @@ export function createWorkflowAnswers(options: {
         (await rowsOf(view, only, 1))[0] ?? (await asksOf(view, only, 1))[0];
       const definition = row && definitionOf(view, row.act);
       const cash = row ? await cashAsk(view, definition, row) : null;
-      if (!askedFields(definition).length && !cash) return [];
+      if (
+        !askedFields(definition).length &&
+        !askedLinksOf(definition?.effect).length &&
+        !cash
+      )
+        return [];
       const found = await one(view, proposalId);
       if (!found || (await stopped(view, found.row, found.shown, found.rests)))
         return [];

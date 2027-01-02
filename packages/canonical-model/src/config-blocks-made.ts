@@ -27,6 +27,7 @@ import {
 } from './config-contract.js';
 import { operandsOf } from './config-condition.js';
 import { linksKeptAfterArchive } from './kept-records.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { rows, target, type Json } from './record-fact.js';
 
 const makes = (by: string): Nature => ({
@@ -47,7 +48,9 @@ const partOf = (design: unknown, id: string) => {
   const link = rowOf(design, 'relations', 'relationId', id);
   return {
     of: target(field?.entity ?? link?.sourceEntity),
-    must: field?.presence === 'required' || link?.required === true,
+    must: mustBeGiven(field ?? link),
+    /** CHANGE-MUST: an older one may lack what a new one must have. */
+    mayLack: (field ?? link)?.olderMayLack !== undefined,
   };
 };
 
@@ -164,14 +167,23 @@ registerConfigBlock({
         needs.push(needOf('record copy', says, want, cure, where));
       // A must of a saved line is filled in there, and the same box of the new one
       // takes it over: its box has to be there, and no more.
-      for (const { each, copies = [] } of lines)
+      for (const { each, copies = [] } of [own, ...lines])
         for (const { from } of copies)
-          if (partOf(design, from).must)
+          if (partOf(design, from).mayLack)
+            ask(
+              `each new one needs “${fieldLabel(design, from)}”, and it is copied from one that may lack it`,
+              {
+                kind: 'open',
+                why: `“${fieldLabel(design, from)}” may be empty on an older one, and the copy is refused then; which of them lack it is not followed.`,
+              },
+              `Fill in “${fieldLabel(design, from)}” there first, or leave it out of the copy.`,
+            );
+          else if (each !== undefined && partOf(design, from).must)
             ask(
               `each new line needs “${fieldLabel(design, from)}”, as the line it is copied from has it`,
               { kind: 'filled', value: from, asked: false },
               `Show “${fieldLabel(design, from)}” on the lines.`,
-              { at: 'here', relationId: each!, none: 'meets' },
+              { at: 'here', relationId: each, none: 'meets' },
             );
       // `RECORD_WITH_LINES_LIMITS`.
       if (lines.length)
@@ -218,7 +230,8 @@ registerConfigBlock({
       for (const [id] of along) {
         const link = rowOf(design, 'relations', 'relationId', id);
         if (
-          link?.required === true &&
+          link &&
+          mustBeGiven(link) &&
           (stay.has(id) || link.archiveBehavior !== 'restrict')
         )
           ask(

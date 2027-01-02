@@ -4,6 +4,21 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { parseMutationInput } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  partBoxesAway,
+  keepPartBoxes,
+  requireBoxesCurrent,
+} from '../../packages/postgres-provider/src/part-write-boxes.js';
+import { bindParts } from '../../packages/runtime/src/part-reads.js';
+import {
+  duringAct,
+  PartBusyError,
+} from '../../packages/runtime/src/part-press.js';
+import { registerEnginePart } from '../../packages/canonical-model/src/engine-parts.js';
+import { LogicBlockDefinitionSchema } from '../../packages/canonical-model/src/logic-block.js';
+import { aloneActs } from '../../packages/canonical-model/src/app-alone.js';
 
 import { layoutCommand } from '../../packages/customization/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
@@ -23,6 +38,8 @@ import {
   absentInputs,
   designInUse,
   PARTS_AWAY_OPERATION_READER,
+  PART_STATEMENT_OPERATION_READER,
+  partsAwayProblem,
   parseAbsentInputs,
   stillNamed,
   usedOf,
@@ -38,6 +55,7 @@ import { projectionPayload } from '../compiler/helpers.js';
 import {
   answer,
   back,
+  fixed,
   box,
   HELPER,
   helpedDesign,
@@ -467,5 +485,457 @@ test('a field that shows only for an answer follows the filler', () => {
       ),
     ),
     undefined,
+  );
+});
+
+// STATEMENT: members are registered only in this test process.
+test('a part for one company keeps its boxes in the release and its exact finishing acts in the design', () => {
+  const create = N + 'operation.custom_kite_stand_create';
+  const update = N + 'operation.custom_kite_stand_update';
+  const part = registerEnginePart({
+    ...kitePart('Kit', {
+      boxes: () => [{ fieldId: box('care') }, { relationId: LINK }],
+    }),
+    width: 'company',
+    acts: [create, update],
+    finishes: [update],
+    stops: ['kit.limit'],
+  });
+  const placed = without(design, part);
+  assert.deepEqual(placed.partsAway[0], {
+    partId: part.partId,
+    label: 'Kit',
+    width: 'company',
+    acts: [create, update],
+    finishes: [update],
+    stops: ['kit.limit'],
+    boxes: [
+      { fieldId: box('care'), entityId: STAND },
+      { relationId: LINK, entityId: STAND },
+    ],
+    choices: [],
+  });
+  assert.equal(designInUse(placed), placed);
+  assert.deepEqual(absentInputs(placed, STAND), []);
+  assert.deepEqual(absentFills(placed, STAND), []);
+  const released = compiled(placed);
+  assert.equal(
+    familyOf(released, 'operation-catalog').requiredRuntimeCapability
+      .minimumVersion,
+    PART_STATEMENT_OPERATION_READER,
+  );
+  assert.equal(
+    familyOf(released, 'storage-target').semanticDigest,
+    familyOf(whole, 'storage-target').semanticDigest,
+  );
+  assert.ok(J(catalogue(released, 'query-catalog')).includes(box('care')));
+  const ordinary = aloneActs(design);
+  assert.ok(
+    ordinary.get(update)?.fields.includes(box('care')),
+    JSON.stringify([ordinary.get(create), ordinary.get(update)]),
+  );
+  // In a first stage a program may fill ordinary fields on create without
+  // asking whether work later depends on them. Exercise that route too.
+  const staged = {
+    ...placed,
+    stateMachines: [
+      {
+        entity: { targetId: STAND },
+        stateField: { fieldId: box('wind') },
+        initialState: { targetId: answer('wind_calm') },
+      },
+    ],
+  };
+  const draft = aloneActs(staged).get(create);
+  assert.ok(draft, JSON.stringify(ordinary.get(create)));
+  assert.ok(draft.fields.includes(box('name')));
+  assert.ok(
+    !draft.fields.includes(box('care')),
+    'an outside writer was offered a company field',
+  );
+  const alone = aloneActs(placed);
+  for (const id of [create, update]) {
+    assert.ok(
+      !alone.get(id)?.fields.includes(box('care')),
+      'an outside writer was offered a company field',
+    );
+    assert.ok(!alone.get(id)?.links.includes(LINK));
+  }
+  const entry = placed.partsAway[0]!;
+  const changed = (more: object) => ({
+    ...placed,
+    partsAway: [{ ...entry, ...more }],
+  });
+  const reversed = [...entry.boxes].reverse();
+  assert.equal(
+    partsAwayProblem(changed({ boxes: reversed }), () => undefined),
+    null,
+    'the same boxes in release order were refused',
+  );
+  assert.match(
+    partsAwayProblem(
+      changed({ boxes: [...reversed, reversed[0]!] }),
+      () => undefined,
+    )?.rule ?? '',
+    /differs from/u,
+    'the same box was allowed twice',
+  );
+  assert.throws(() => said(changed({ stops: [] })), /CANON_SCHEMA_INVALID/u);
+  assert.match(
+    partsAwayProblem(changed({ finishes: [create] }), () => undefined)?.rule ??
+      '',
+    /differs from/u,
+    'the design promoted a starting act into a finish',
+  );
+  for (const more of [
+    { acts: [create] },
+    { finishes: [create] },
+    { boxes: [] },
+    { stops: ['another.limit'] },
+    { width: 'item' },
+  ]) {
+    assert.match(
+      said(changed(more)),
+      /differs from what its engine offers|does not offer it at this scope/u,
+    );
+  }
+  assert.match(
+    said(changed({ partId: 'made.up:part.unknown' })),
+    /its engine does not offer/u,
+  );
+});
+
+test('a shared box needs both parts or either, as both declared', () => {
+  for (const [how, names, field] of [
+    ['and', ['Paint', 'Labels'], 'notes'],
+    ['or', ['Scales', 'Sizes'], 'height'],
+  ] as const) {
+    const id = box(field);
+    const parts = names.map((name, i) =>
+      registerEnginePart(
+        kitePart(name, {
+          boxes: () => [
+            {
+              fieldId: id,
+              [how]: 'made.up:part.' + names[1 - i]!.toLowerCase(),
+            },
+          ],
+        }),
+      ),
+    );
+    for (const part of parts) {
+      const just = without(design, part);
+      assert.equal(
+        absentInputs(just, STAND).length,
+        how === 'and' ? 1 : 0,
+        'one part was put away',
+      );
+      assert.equal(others(designInUse(just)) === others(design), how === 'or');
+    }
+    const both = without(design, ...parts);
+    assert.equal(
+      absentInputs(both, STAND).length,
+      1,
+      'the writer hears of one box once',
+    );
+    assert.ok(!others(designInUse(both)).includes(id));
+    assert.equal(
+      partsAwayProblem(both, () => undefined),
+      null,
+    );
+    const stripped = {
+      ...both,
+      partsAway: [
+        { ...both.partsAway[0]!, boxes: [{ fieldId: id, entityId: STAND }] },
+      ],
+    };
+    assert.match(
+      partsAwayProblem(stripped, () => undefined)?.rule ?? '',
+      /differs from what its engine offers/u,
+    );
+    const crooked = {
+      ...both,
+      partsAway: both.partsAway.map((entry, i) =>
+        i ? { ...entry, boxes: [] } : entry,
+      ),
+    };
+    assert.match(
+      partsAwayProblem(crooked, () => undefined)?.rule ?? '',
+      /other part leaves out|differs from/u,
+    );
+  }
+});
+
+test('only a registered item answer is approved, and shared values need a company-aware reader', () => {
+  const item = registerEnginePart({
+    ...kitePart('Clips', {}),
+    width: 'item',
+    answers: { question: 'held.by', is: 'clip' },
+  });
+  const said = without(design, item);
+  assert.deepEqual(said.partsAway[0]?.answers, item.answers);
+  assert.equal(
+    partsAwayProblem(said, () => undefined),
+    null,
+  );
+  assert.match(
+    partsAwayProblem(
+      {
+        ...said,
+        partsAway: [
+          {
+            ...said.partsAway[0]!,
+            answers: { question: 'held.by', is: 'rope' },
+          },
+        ],
+      },
+      () => undefined,
+    )?.rule ?? '',
+    /differs from/u,
+  );
+  const stand = {
+    ...design,
+    entities: (design.entities as Row[]).map((row) =>
+      row.entityId === STAND ? { ...row, companyOwnership: 'shared' } : row,
+    ),
+  };
+  const shared = registerEnginePart({
+    ...kitePart('Measure', {
+      boxes: () => [{ fieldId: box('weight'), readByEngine: true }],
+    }),
+    width: 'company',
+  });
+  assert.equal(
+    partsAwayProblem(without(design, shared), () => undefined),
+    null,
+  );
+  assert.match(
+    partsAwayProblem(without(stand, shared), () => undefined)?.rule ?? '',
+    /shared value is read without asking which company/u,
+    'a shared automatic reader escaped the company check',
+  );
+  const open = registerEnginePart({
+    ...kitePart('Returns', {}),
+    width: 'company',
+    acts: [N + 'operation.custom_kite_maker_create'],
+    finishes: [N + 'operation.custom_kite_maker_create'],
+    open: 'made.up:source.unavailable',
+  });
+  assert.match(
+    partsAwayProblem(without(design, open), () => undefined)?.rule ?? '',
+    /no source lists what is open/u,
+  );
+});
+
+test('a new record keeps the company filler during an ending and a finishing press can supply its own', async () => {
+  const part = registerEnginePart({
+    ...kitePart('Material', {
+      boxes: () => [
+        { fieldId: box('weight'), fill: fixed('1') },
+        { relationId: LINK },
+      ],
+    }),
+    width: 'company',
+    acts: ['made.up:operation.finish'],
+    finishes: ['made.up:operation.finish'],
+  });
+  type Def = Parameters<typeof parseMutationInput>[0];
+  const create = (
+    catalogue(whole, 'operation-catalog').operations as Def[]
+  ).find(
+    ({ operationId }) =>
+      operationId === N + 'operation.custom_kite_stand_create',
+  )!;
+  const first = randomUUID(),
+    second = randomUUID(),
+    third = randomUUID();
+  const view = {
+    projections: { surface: { payload: catalogue(whole, 'surface-manifest') } },
+  } as never;
+  const thing = {
+    partId: part.partId,
+    label: part.label,
+    pages: [],
+    reads: [],
+    boxes: [box('weight'), LINK],
+  };
+  keepPartBoxes(
+    thing,
+    [
+      { entityId: STAND, fieldId: box('weight'), fill: fixed('1') },
+      { entityId: STAND, relationId: LINK },
+    ],
+    part.finishes!,
+  );
+  bindParts(view, {
+    seen: '5',
+    things: [thing],
+    mine: [second],
+    rows: [
+      { company: first, part: part.partId, state: 'there' },
+      { company: second, part: part.partId, state: 'ending' },
+    ],
+  });
+  const write = (
+    company: string,
+    value?: string,
+    finish = false,
+    link = false,
+  ) =>
+    duringAct(
+      {
+        view,
+        acts: finish ? part.finishes! : [create.operationId],
+        companies: [company],
+      },
+      async () =>
+        parseMutationInput(create, {
+          recordId: randomUUID(),
+          legalEntityId: company,
+          values: {
+            [box('name')]: 'Stand',
+            [box('ground')]: answer('ground_sand'),
+            [box('dry')]: true,
+            ...(value && { [box('weight')]: value }),
+          },
+          relations: link ? { [LINK]: randomUUID() } : {},
+        }),
+    );
+  assert.equal((await write(first, '3')).patch[box('weight')], '3');
+  assert.equal(
+    (await write(second)).patch[box('weight')],
+    '1',
+    'a new record while ending lost its fixed weight',
+  );
+  assert.equal((await write(third, '1.00')).patch[box('weight')], '1');
+  await assert.rejects(write(third, '3'), /Material/u);
+  await assert.rejects(write(second, '3'), /Material/u);
+  await assert.rejects(write(second, undefined, false, true), /Material/u);
+  assert.equal((await write(second, '3', true)).patch[box('weight')], '3');
+  await assert.rejects(write(third, '3', true), /Material/u);
+  await duringAct({ view, acts: [create.operationId] }, async () => {
+    const edit = (company: string | null) =>
+      partBoxesAway(STAND, company, create.inputContract!, 'edit');
+    assert.equal(edit(first).length, 0);
+    assert.equal(edit(second).length, 0);
+    assert.equal(edit(null).length, 0);
+    assert.equal(edit(third).length, 2);
+    assert.equal(
+      partBoxesAway(STAND, null, create.inputContract!, 'new').length,
+      2,
+    );
+  });
+  const at = (seen: string) =>
+    requireBoxesCurrent(
+      { query: async () => ({ rows: [{ seen }] }) } as never,
+      view,
+    );
+  await at('5');
+  await assert.rejects(
+    at('6'),
+    PartBusyError,
+    'an older picture got past the write fence',
+  );
+});
+
+test('an owned company box cannot feed or be set by a calculation', () => {
+  const part = registerEnginePart({
+    ...kitePart('Advice', {
+      boxes: () => [{ fieldId: box('care'), fill: fixed('Plain') }],
+    }),
+    width: 'company',
+  });
+  const create = (
+    catalogue(whole, 'operation-catalog').operations as Parameters<
+      typeof parseMutationInput
+    >[0][]
+  ).find(
+    ({ operationId }) =>
+      operationId === N + 'operation.custom_kite_stand_create',
+  )!;
+  const ask = (id: string) =>
+    create.inputContract?.fields.find((field) => field.fieldId === id);
+  const problem = (from: string, into: string) => {
+    const block = LogicBlockDefinitionSchema.parse({
+      logicBlockId: 'stand-text',
+      label: 'Show the text',
+      description: 'Put the text of one box in the other.',
+      inputs: [{ key: 'source', label: 'From', type: 'text' }],
+      outputs: [{ key: 'target', label: 'To', type: 'text' }],
+      body: 'return { target: input.source };',
+      examples: [
+        {
+          label: 'Keep dry',
+          input: { source: 'Dry' },
+          output: { target: 'Dry' },
+        },
+      ],
+      uses: [
+        {
+          entityId: STAND,
+          inputs: [{ port: 'source', fieldId: box(from) }],
+          sets: [{ port: 'target', fieldId: box(into), when: 'always' }],
+          guards: [],
+        },
+      ],
+    });
+    return partsAwayProblem(
+      without({ ...design, logicBlocks: [block] }, part),
+      ask,
+    )?.rule;
+  };
+  assert.equal(problem('name', 'notes'), undefined);
+  assert.match(
+    problem('name', 'care') ?? '',
+    /still needs this company box/u,
+    'a calculation was allowed to overwrite an absent filler',
+  );
+  assert.match(
+    problem('care', 'notes') ?? '',
+    /still needs this company box/u,
+    'a calculation could read a hidden value',
+  );
+  const applied = applyChain([checks('care', box('care'), 'None')], design);
+  assert.ok(applied.status === 'applied', J(applied));
+  assert.match(
+    partsAwayProblem(without(applied.authored as Row, part), ask)?.rule ?? '',
+    /still needs this company box/u,
+  );
+});
+
+test('a release accepts an engine whose boxes were declared in the other order', () => {
+  const engine = registerEnginePart({
+    ...kitePart('Packing', {
+      boxes: () => [
+        { fieldId: box('weight'), fill: fixed('1') },
+        { fieldId: box('care') },
+      ],
+    }),
+    width: 'company',
+  });
+  const placed = without(design, engine);
+  const entry = placed.partsAway[0]!;
+  const reordered = {
+    ...placed,
+    partsAway: [{ ...entry, boxes: [...entry.boxes].reverse() }],
+  };
+  assert.equal(compiled(placed).releaseRoot, compiled(reordered).releaseRoot);
+  const changed = {
+    ...placed,
+    partsAway: [
+      {
+        ...entry,
+        boxes: entry.boxes.map((one) =>
+          'fieldId' in one && one.fieldId === box('weight')
+            ? { ...one, fill: fixed('3') }
+            : one,
+        ),
+      },
+    ],
+  };
+  assert.match(
+    said(changed),
+    /differs from what its engine offers/u,
+    'a reordered declaration changed the fixed value',
   );
 });

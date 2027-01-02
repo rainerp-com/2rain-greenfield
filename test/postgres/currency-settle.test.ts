@@ -244,6 +244,129 @@ test(
       };
 
       await t.test(
+        'the settlement takes each requested line once in its own company',
+        async () => {
+          // Use the storage reader with a transaction-local copy of the
+          // relevant generated columns. These IDs deliberately collide.
+          const client = await w.pool.connect();
+          const other = randomUUID(),
+            paying = randomUUID(),
+            target = randomUUID();
+          const firstLine = randomUUID(),
+            next = randomUUID(),
+            foreign = randomUUID();
+          const item = { entityId: 'lines', balanceFieldId: 'value' };
+          const storage = {
+            entities: [
+              {
+                ...item,
+                physicalTableName: 'settlement_fixture_lines',
+                legalEntity: { column: 'legal_entity_id' },
+                columns: [
+                  { canonicalFieldId: 'value', physicalName: 'amount' },
+                ],
+              },
+            ],
+            relations: ['paying', 'target'].map((relationId) => ({
+              relationId,
+              relationColumn: { physicalName: relationId },
+            })),
+          };
+          const binding = {
+            application: {
+              entityId: item.entityId,
+              sourceRelationId: 'paying',
+              targetRelationId: 'target',
+              amountFieldId: 'value',
+            },
+          };
+          const batch = async (ids: string[], applying = true) =>
+            (
+              await client.query(
+                'SELECT * FROM north_star_internal.currency_uses_bound($1,$2,$3,$4,$5)',
+                [storage, binding, ids, paying, applying],
+              )
+            ).rows;
+          const amount = async (company: string) =>
+            (
+              await client.query<{ balance: string | null }>(
+                "SELECT north_star_internal.currency_owed($1,$2,$3,$4,'USD')::text AS balance",
+                [storage, item, company, firstLine],
+              )
+            ).rows[0]!.balance;
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+              [w.tenantId, w.environmentId],
+            );
+            await client.query(`CREATE TABLE north_star_module.settlement_fixture_lines (
+              tenant_id uuid, environment_id uuid, legal_entity_id uuid, record_id uuid,
+              paying uuid, target uuid, amount numeric, archived_at timestamptz,
+              PRIMARY KEY(tenant_id, environment_id, legal_entity_id, record_id))`);
+            await client.query(
+              `INSERT INTO north_star_module.settlement_fixture_lines VALUES
+              ($1,$2,$3,$5,$8,$9,20,NULL), ($1,$2,$4,$5,$9,$8,97,NULL),
+              ($1,$2,$3,$6,$8,$9,10,NULL), ($1,$2,$4,$7,$8,$9,68,NULL)`,
+              [
+                w.tenantId,
+                w.environmentId,
+                COMPANY,
+                other,
+                firstLine,
+                next,
+                foreign,
+                paying,
+                target,
+              ],
+            );
+            const ordered = [
+              {
+                company: COMPANY,
+                pieces: [
+                  { id: next, target, amount: 10 },
+                  { id: firstLine, target, amount: 20 },
+                ],
+              },
+            ];
+            assert.deepEqual(
+              await batch([next, firstLine]),
+              ordered,
+              'a line on another payment changed the ordered shares',
+            );
+            assert.deepEqual(
+              await batch([firstLine, foreign]),
+              [],
+              'one grant borrowed a line from another company',
+            );
+            assert.deepEqual(
+              await batch([firstLine, firstLine]),
+              [],
+              'one line counted twice for the same payment',
+            );
+            assert.deepEqual(await batch([firstLine, randomUUID()]), []);
+            assert.deepEqual(await batch([firstLine], false), []);
+            assert.equal(
+              await amount(randomUUID()),
+              null,
+              'another company supplied the balance',
+            );
+            assert.equal(await amount(COMPANY), '2000');
+            assert.equal(await amount(other), '9700');
+            await client.query(
+              'UPDATE north_star_module.settlement_fixture_lines SET archived_at = now() WHERE legal_entity_id = $1',
+              [COMPANY],
+            );
+            assert.deepEqual(await batch([next, firstLine]), []);
+            assert.deepEqual(await batch([next, firstLine], false), ordered);
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        },
+      );
+
+      await t.test(
         'paid whole at another rate: the difference is a loss, once',
         async () => {
           const rope = await bill('Rope', '1000');
@@ -345,6 +468,67 @@ test(
           assert.deepEqual(await entries(before), [
             `USD ${paidOn} settlement.exchange: 2000C0=1746 7200D0=1746`,
           ]);
+          // Keep the exact issued grant and invocation. Only the copy passed
+          // to the deferred guard changes, with one repeated ID and one gone.
+          const verify = (secondLine: string) =>
+            w.asOwner(
+              `SELECT north_star_internal.open_item_verify_legs(
+               jsonb_populate_record(g, jsonb_build_object('input',
+                jsonb_set(g.input,'{arguments,lines,1,applicationId}',to_jsonb($2::uuid)))))
+             FROM platform.open_item_settlements s
+             JOIN platform.open_item_approval_grants g USING(tenant_id, environment_id, grant_id)
+            WHERE s.application_id=$1 AND s.company_id=$3`,
+              [uses[0], secondLine, COMPANY],
+            );
+          assert.equal((await verify(uses[1]!)).length, 1);
+          const stale = await w.asOwner(
+            `SELECT b.company FROM platform.open_item_settlements s
+               JOIN platform.open_item_approval_grants g USING(tenant_id, environment_id, grant_id)
+               CROSS JOIN LATERAL north_star_internal.currency_uses_bound(
+                 north_star_internal.ledger_release_projection(g.release_id,'northstar.compiler:projection-family.storage-target'),
+                 north_star_internal.open_item_post_binding(g.release_id,g.operation_id,g.capability_id),
+                 ARRAY[s.application_id],s.source_id,true) b
+              WHERE s.application_id=$1 AND s.company_id=$2`,
+            [uses[1], COMPANY],
+          );
+          assert.deepEqual(stale, [], 'a committed line counted as fresh');
+          await assert.rejects(
+            verify(uses[0]!),
+            /ledger\.settlementMissing/u,
+            'the deferred check counted a repeated line in place of a missing one',
+          );
+
+          const ending = (
+            company: string,
+            source: string,
+            target: string,
+            amount = '200',
+          ) =>
+            w.asOwner<{ booked: string }>(
+              `SELECT u.booked::text AS booked FROM platform.open_item_settlements s
+                 JOIN platform.open_item_approval_grants g USING(tenant_id, environment_id, grant_id)
+                 CROSS JOIN LATERAL north_star_internal.currency_uses_to_end($1,
+                   north_star_internal.open_item_post_binding(g.release_id,g.operation_id,g.capability_id),
+                   $2,$3,'USD') u WHERE s.application_id=$4 AND s.company_id=$5`,
+              [
+                company,
+                source,
+                JSON.stringify([{ id: uses[1], target, amount }]),
+                uses[1],
+                COMPANY,
+              ],
+            );
+          assert.deepEqual(await ending(COMPANY, paid, bills[1]!), [
+            { booked: paidOn },
+          ]);
+          assert.deepEqual(
+            await ending(randomUUID(), paid, bills[1]!),
+            [],
+            'the reversal borrowed a date from another company',
+          );
+          assert.deepEqual(await ending(COMPANY, randomUUID(), bills[1]!), []);
+          assert.deepEqual(await ending(COMPANY, paid, bills[0]!), []);
+          assert.deepEqual(await ending(COMPANY, paid, bills[1]!, '100'), []);
           const taken = await count();
           await g.done('custom_office_allocation_archive', {
             recordId: paid,
@@ -354,6 +538,7 @@ test(
           assert.deepEqual(await entries(taken), [
             `USD ${today()} settlement.exchangeBack: 2000D0=546 7200C0=546`,
           ]);
+          assert.deepEqual(await ending(COMPANY, paid, bills[1]!), []);
           await use('custom_office_allocation', paid, 4, [bills[1]!, '200']);
           assert.equal((await atHome())['2000'], '0');
         },

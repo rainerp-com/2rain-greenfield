@@ -39,10 +39,8 @@ import {
 } from './inventory-posting-error.js';
 import { translateInventoryPostingError } from './inventory-posting-service.js';
 import { OFFERED_STATUS } from './document-stock.js';
-import {
-  followedMode,
-  itemTrackingStorage,
-} from './inventory-write-invariants.js';
+import { itemTrackingStorage } from './inventory-write-invariants.js';
+import { itemFollowed } from './item-followed.js';
 import { uuidV5 } from './linked-step-runner.js';
 import {
   InventoryPersistenceError,
@@ -139,6 +137,7 @@ interface Correction {
   readonly item: string;
   readonly place: string;
   readonly number: string | null;
+  readonly followed: Standing['followed'];
   readonly quantity: string;
   /** As it was read: the product's own. */
   readonly unit: string;
@@ -280,13 +279,11 @@ export function stockCorrectEngines(options: {
     const [things, places] = (['thing', 'place'] as const).map((kind) =>
       storage.entities.find(({ entityId }) => STOCK_PART[kind].is(entityId))!,
     );
-    const tracking = followedMode(storage);
     const read = await withModuleRuntimeRole(client, async () => {
       const { rows: found } = await client.query<{
         unit: string;
-        mode: string | null;
       }>(
-        `SELECT ${quoted(columnOf(things!, 'base_unit'))}::text AS unit,${tracking ? tracking.column : 'NULL'}::text AS mode
+        `SELECT ${quoted(columnOf(things!, 'base_unit'))}::text AS unit
            FROM ${recordTable(things!)}
           WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(things!.recordIdentity.column)}::text=$3`,
         [...scope, item ?? ''],
@@ -310,12 +307,21 @@ export function stockCorrectEngines(options: {
         [company],
       );
       const days = await readCompanyCivilDays(client, company, at, [0]);
+      const day = days.get(0)!.day;
+      const followed = await itemFollowed(
+        client,
+        storage,
+        company,
+        [item],
+        day,
+      );
       return {
         found: found[0],
+        followed: followed(item).mode,
         live,
         held,
         here: here[0]?.on === true,
-        day: days.get(0)!.day,
+        day,
       };
     });
     try {
@@ -329,7 +335,7 @@ export function stockCorrectEngines(options: {
       );
       return {
         unit: read.found?.unit ?? null,
-        followed: tracking?.modeOf(read.found?.mode) ?? 'none',
+        followed: read.followed,
         numbers: read.here,
         places: read.live.map(({ id }) => id),
         words: reasonRequirements.adjustment === 'codeAndNarrative',
@@ -631,7 +637,8 @@ export function stockCorrectEngines(options: {
         one.place,
         at,
       );
-      if (now?.unit !== one.unit) throw new Refuses(no('changed'));
+      if (now?.unit !== one.unit || now.followed !== one.followed)
+        throw new Refuses(no('changed'));
       if (one.filled.place && now.places.join() !== one.place) {
         throw new Refuses(
           await placeMoved(view, docs, one.company, one.place, now.places),
@@ -1008,6 +1015,7 @@ export function stockCorrectEngines(options: {
             item,
             place,
             number,
+            followed: now.followed,
             quantity,
             // Only what is asked is read: a value for a box that is not drawn
             // would be one the review says nothing of.

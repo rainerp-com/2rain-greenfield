@@ -261,7 +261,9 @@ export function addField(
       fieldDefinition(namespace, entityId, fieldLocal, {
         ...field,
         // Other first-party callers can keep creating records without this field.
-        ...(isTenantId(entityId) ? {} : { required: false }),
+        ...(isTenantId(entityId)
+          ? {}
+          : { required: false, olderRecords: undefined }),
         orderKey:
           Math.max(
             0,

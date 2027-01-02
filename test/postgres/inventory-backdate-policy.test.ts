@@ -691,6 +691,8 @@ async function openPostingHarness(
       releaseContentHash: fixture.inventory.releaseRoot,
       releaseId: releases[1]!,
       storageTarget: fixture.storage,
+      // PARTS-1: no part of this release is away.
+      releaseOperations: { operations: [] },
       storageTargetContentHash: fixture.storageContentHash,
     };
     const actor = await actorIssuer().issue(context);

@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { assertChangedToFitKinds } from '../helpers/changed-to-fit.js';
 import { assertLeftOutKinds } from '../helpers/left-out.js';
+import { assertLiveTable } from '../helpers/live-table.js';
 import { assertRewordedKindsGoOn } from '../helpers/reworded.js';
 
 test('a company whose live design has other words of ours saves and upgrades: kinds, part 3', () => {
@@ -16,4 +17,9 @@ test('a change left out of a newer version takes only what rests on it, and no s
 
 test('a change made to fit differs in its words only, and keeps every ID: kinds, part 3', () => {
   assertChangedToFitKinds(3);
+});
+
+// CHANGE-1: how each kind is changed, or taken off, on a live design.
+test('every form of every kind says how it is changed or taken off a live design, or why not: kinds, part 3', async () => {
+  await assertLiveTable(3);
 });

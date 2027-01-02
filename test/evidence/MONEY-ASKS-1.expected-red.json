@@ -147,7 +147,7 @@
     {
       "name": "not-billed-again-billed",
       "claim": "Work that a void left as not to be billed is billed by no button until it is taken back.",
-      "file": "db/migrations/0323_void_asks.sql",
+      "file": "db/migrations/0544_credit_freed_company.sql",
       "original": "    IF g.input#>>'{arguments,again}' = 'notBilled' THEN\n",
       "replacement": "    IF false THEN\n",
       "test": {
@@ -163,6 +163,11 @@
           "file": "test/postgres/money-asks-void.test.ts",
           "name": "two people take it back at once: one does",
           "expected": "billAgainNone"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” gives back only what stands on this very bill",
+          "expected": "the line left unbilled was not kept"
         },
         {
           "file": "test/postgres/money-asks-void.test.ts",
@@ -324,6 +329,11 @@
           "file": "test/postgres/money-asks-deposit.test.ts",
           "name": "work that a void left as not to be billed is worth nothing for a deposit",
           "expected": "waived work was worth a deposit"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a waived extra keeps its own price when two kinds of line have the same ID",
+          "expected": "a different type supplied the amount waived"
         }
       ]
     },

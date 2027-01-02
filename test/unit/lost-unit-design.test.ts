@@ -223,7 +223,7 @@ test('the page asks what an action asks, keeps what was typed, and sends a blank
   assert.match(html, /action="\/\?a=1&amp;b=2"/u);
   // A kind it cannot show leaves the page as it was.
   assert.equal(
-    askedFields(view as never, asks({ 'a:field.at': 'dateTimeFieldType' })),
+    askedFields(view as never, asks({ 'a:field.at': 'referenceFieldType' })),
     null,
   );
 });

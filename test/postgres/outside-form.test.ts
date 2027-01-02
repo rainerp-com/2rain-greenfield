@@ -1,4 +1,4 @@
-// postgres-suite: postgres-201 (estimate 25 s)
+// postgres-suite: postgres-173 (estimate 25 s)
 /**
  * OUTSIDE-1-C6, "Ask outside" (migration `outside_form`): what an owner signs
  * holds the forms of the pages whole, and one that differs waits while the pages
@@ -22,6 +22,8 @@ import {
   asks,
   askZibbet,
   companyWith,
+  entity,
+  field,
   filled,
   formOf,
   link,
@@ -137,6 +139,22 @@ formTest(
         }),
       ],
       ['a field the action asks for as well', asks(filled('reason'))],
+      [
+        'what the action asks for with its press (CHANGE-ACT)',
+        {
+          kind: 'extendLifecycle',
+          entity: entity('zibbet'),
+          states: [],
+          transitions: [],
+          asking: [
+            {
+              action: 'Take it on',
+              asks: [field('zibbet_reason')],
+              mustFill: [field('zibbet_reason')],
+            },
+          ],
+        },
+      ],
     ] as const) {
       await w.live(design(...more));
       assert.equal(await w.worker(), 1);

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "CHANGE-FORMER-SCAN-1",
+  "entries": [
+    {
+      "name": "former-scan-all",
+      "claim": "Later copies of an agreed price remain hidden while many earlier values await a read.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "const made = formulas.map(({ fieldId, from }) => ({",
+      "replacement": "const made = formulas.slice(0, 50).map(({ fieldId, from }) => ({",
+      "test": {
+        "files": ["test/unit/agreed-prices.test.ts"],
+        "namePattern": "a deferred price stays hidden"
+      },
+      "kills": [
+        {
+          "file": "test/unit/agreed-prices.test.ts",
+          "name": "a deferred price stays hidden through the last earlier copy and its calculations",
+          "expected": "a late calculation disclosed the rate"
+        }
+      ]
+    }
+  ]
+}

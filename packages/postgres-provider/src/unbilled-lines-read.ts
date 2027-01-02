@@ -66,6 +66,7 @@ import {
   firstStageOf,
   liveStagesIn,
 } from './first-stage.js';
+import { suppliedBills } from './docgen-open-drafts.js';
 import { billKeyPrefix } from './docgen-bill.js';
 import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
@@ -132,6 +133,7 @@ async function storedNow(
   client: PoolClient,
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
+  company: string,
   entityId: string,
   recordIds: readonly string[],
   keys: readonly string[],
@@ -162,8 +164,14 @@ async function storedNow(
               ARRAY[${keys.map(column).join(',')}]::text[] AS cells
          FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+          ${entity.legalEntity ? `AND ${identifier(entity.legalEntity.column)}=$4` : ''}
           AND archived_at IS NULL`,
-      [view.tenantId, view.environmentId, [...new Set(recordIds)]],
+      [
+        view.tenantId,
+        view.environmentId,
+        [...new Set(recordIds)],
+        ...(entity.legalEntity ? [company] : []),
+      ],
     ),
   );
   return new Map(
@@ -183,6 +191,7 @@ async function hasTypedLine(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   lines: { readonly entityId: string; readonly relationId: string },
+  company: string,
   invoiceId: string,
   supplied: readonly string[],
 ): Promise<boolean> {
@@ -191,14 +200,16 @@ async function hasTypedLine(
     (x) =>
       x.relationId === lines.relationId && x.sourceEntityId === lines.entityId,
   );
-  if (!entity || !parent) throw new Error('The release has no such lines');
+  if (!entity?.legalEntity || !parent)
+    throw new Error('The release has no such lines');
+  const owner = identifier(entity.legalEntity.column);
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ typed: boolean }>(
       `SELECT EXISTS (SELECT FROM ${fulfillmentTable(entity)}
          WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
            AND ${identifier(parent.relationColumn.physicalName)}=$3
-           AND record_id<>ALL($4::uuid[])) AS typed`,
-      [view.tenantId, view.environmentId, invoiceId, [...supplied]],
+           AND record_id<>ALL($4::uuid[]) AND ${owner}=$5) AS typed`,
+      [view.tenantId, view.environmentId, invoiceId, [...supplied], company],
     ),
   );
   return rows[0]!.typed;
@@ -239,7 +250,7 @@ async function billedNow(
        FROM items i
       CROSS JOIN LATERAL platform.open_item_supplied_of(i.item_id) o
       CROSS JOIN LATERAL platform.open_item_supplied_fences(i.item_id) f
-      WHERE f.line_id = o.line_id AND NOT o.released
+      WHERE f.line_id = o.line_id AND NOT o.released AND o.legal_entity_id=$2
         AND o.line_id IN (SELECT line_id FROM mine)
       ORDER BY 2, 1`,
     [
@@ -320,6 +331,7 @@ async function asDrafted(
       suppliedClaims(view, drafted),
     ))
       if (
+        now.company === company &&
         now.documentDraft &&
         !now.documentArchived &&
         !now.archived &&
@@ -343,20 +355,23 @@ async function asDrafted(
   for (const [entityId, { ids, keys }] of asked)
     now.set(
       entityId,
-      await storedNow(client, view, storage, entityId, ids, [...keys]),
+      await storedNow(client, view, storage, company, entityId, ids, [...keys]),
     );
   // TIME-PRICE-1: what ended an amount that repeats is no field of a record.
   const endedNow = await endCellsNow(
     client,
     storage,
-    [view.tenantId, view.environmentId],
+    [view.tenantId, view.environmentId, company],
     drafted.flatMap((row) => row.header_fence ?? []),
   );
   // Goods that came back since: Issue refuses the line, and a press drafts it
   // again for what is still out.
   const moved = new Set<string>();
   for (const record of new Map(
-    drafted.map((row) => [billedFrom(row).recordId, billedFrom(row)]),
+    drafted.map((row) => {
+      const record = billedFrom(row);
+      return [`${record.entityId} ${record.recordId}`, record] as const;
+    }),
   ).values())
     for (const [lineId, { same }] of await takenClaims(
       client,
@@ -693,11 +708,13 @@ const withoutItem = (
       source.recordId,
     );
     if (!found.length) return found;
-    const { lines } = await standingOf(
+    const standing = await standingOf(
       { client, storage, view, company },
       source,
     );
-    return found.filter(({ id }) => !needsNoItem(lines.get(id)));
+    return found.filter(
+      ({ id }) => !needsNoItem(standing.line(lineEntityId, id)),
+    );
   });
 
 /** Their amount at the prices this person may read. */
@@ -1073,17 +1090,18 @@ export function unbilledLinesRead(
           standing &&
           (standing.totals.length > 1 ||
             standing.totals.some(
-              ({ id }) => !standing.lines.get(id)?.amount?.trim(),
+              ({ id, entityId }) =>
+                !standing.line(entityId, id)?.amount?.trim(),
             ))
         )
           return { status: 'withheld' };
         const lines = every.filter((line) => {
-          const is = standing?.lines.get(line.recordId);
+          const is = standing?.line(lineEntityId, line.recordId);
           return !is || (!is.covered && is.mark !== 'never');
         });
         const waitsOf = (ids: ReadonlySet<string>) =>
           lines.flatMap((line) => {
-            const is = standing?.lines.get(line.recordId);
+            const is = standing?.line(lineEntityId, line.recordId);
             return is?.waits && !ids.has(line.recordId)
               ? [BILL_RULE_WORDS.waits(is.name, null, is.waits)]
               : [];
@@ -1098,7 +1116,7 @@ export function unbilledLinesRead(
               // Of a line the rules leave out nothing is owed; one that is
               // gone is still not known.
               units.filter(({ lineId }) => {
-                const is = standing?.lines.get(lineId);
+                const is = standing?.line(lineEntityId, lineId);
                 return !is || (!is.covered && is.mark !== 'never');
               }),
             ),
@@ -1210,7 +1228,7 @@ export function unbilledLinesRead(
           if (
             !difference ||
             unchosen.has(line.recordId) ||
-            standing?.lines.get(line.recordId)?.waits
+            standing?.line(lineEntityId, line.recordId)?.waits
           )
             return sum;
           const of = (id: string) => {
@@ -1219,7 +1237,8 @@ export function unbilledLinesRead(
           };
           const typed = of(difference.actualFieldId);
           const cost = costs?.get(line.recordId);
-          const agreed = standing?.lines.get(line.recordId)?.mark === 'agreed';
+          const agreed =
+            standing?.line(lineEntityId, line.recordId)?.mark === 'agreed';
           const came = differenceOf(difference, {
             price: of(amountFieldId),
             expected: of(difference.expectedFieldId),
@@ -1558,7 +1577,10 @@ export function unbilledLinesRead(
           if (
             [...now.values()].some(
               (line) =>
-                line.documentDraft && !line.documentArchived && !line.archived,
+                line.company === company &&
+                line.documentDraft &&
+                !line.documentArchived &&
+                !line.archived,
             )
           )
             found.push(operationId);
@@ -1675,14 +1697,33 @@ export function unbilledLinesRead(
                   o.counterparty_id::text, o.currency
              FROM platform.open_item_supplied_of($1) o
              JOIN platform.open_item_supplied_fences($1) f USING (line_id)
-            WHERE NOT o.released`,
-          [invoice.recordId],
+            WHERE NOT o.released AND o.legal_entity_id=$2`,
+          [invoice.recordId, company],
         );
-        if (!rows.length)
-          return { records: [], typed: false, readdressed: false };
-        const item = invoiceTypes(view).find(
+        const types = invoiceTypes(view);
+        const item = types.find(
           (issue) => issue.item.entityId === invoice.entityId,
         )?.item;
+        if (!rows.length || !item)
+          return { records: [], typed: false, readdressed: false };
+        // Earlier claims did not store their document type. A matching ID
+        // on another kind of bill must not show that bill's sources here.
+        const bills = await withModuleRuntimeRole(client, () =>
+          suppliedBills(
+            client,
+            storage,
+            types,
+            company,
+            rows.map(({ line_id }) => line_id),
+          ),
+        );
+        if (
+          rows.some(
+            ({ line_id }) =>
+              bills.get(line_id)?.binding.item.entityId !== invoice.entityId,
+          )
+        )
+          return { records: [], typed: false, readdressed: false };
         const changed = new Set(
           (refused ? await asDrafted(client, view, storage, company, rows) : [])
             .filter((row) => !row.on)
@@ -1694,12 +1735,13 @@ export function unbilledLinesRead(
         >();
         for (const row of rows) {
           const { entityId, recordId } = billedFrom(row);
-          const of = records.get(recordId) ?? {
+          const key = `${entityId} ${recordId}`;
+          const of = records.get(key) ?? {
             entityId,
             recordId,
             lines: new Map<string, SuppliedHold | null>(),
           };
-          records.set(recordId, of);
+          records.set(key, of);
           of.lines.set(row.line_id, row.hold);
         }
         const clocks = parsePinnedOperationCatalog(
@@ -1767,6 +1809,7 @@ export function unbilledLinesRead(
                     client,
                     view,
                     storage,
+                    company,
                     entityId,
                     [recordId],
                     [stageField],
@@ -1785,6 +1828,7 @@ export function unbilledLinesRead(
                   client,
                   view,
                   storage,
+                  company,
                   item.entityId,
                   [invoice.recordId],
                   [item.counterpartyRelationId, item.currencyFieldId],
@@ -1800,6 +1844,7 @@ export function unbilledLinesRead(
               view,
               storage,
               item.lines,
+              company,
               invoice.recordId,
               rows.map((row) => row.line_id),
             )),

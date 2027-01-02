@@ -1415,6 +1415,7 @@ export async function executeCollect(
         const documentId = apart ? others.get(days) : invoiceId;
         const written = await writeSuppliedDraft(client, {
           storage,
+          catalog: r.view.projections.operation.payload,
           issue,
           ...tenantScope,
           company,

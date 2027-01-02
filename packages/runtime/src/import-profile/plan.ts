@@ -3,6 +3,13 @@
 // for the columns that have no place, and (2) each cell in the one spelling the
 // ordinary create reads. Pure: no database, no model, no write. A person
 // changes or accepts every proposal; nothing here applies one.
+import {
+  absentAnswer,
+  boxAway,
+  notThere,
+  sameValue,
+} from '../../../canonical-model/src/absent-values.js';
+import type { AbsentInput } from '../../../canonical-model/src/parts-away-schema.js';
 import type { CUSTOM_FIELD_TYPES } from '../../../canonical-model/src/record-members.js';
 import {
   add,
@@ -174,6 +181,8 @@ function newField(column: ColumnProfile): ColumnProposal {
 export function proposeColumns(
   columns: readonly ColumnProfile[],
   fields: readonly ImportField[],
+  /** PARTS-1: no second box of the name of one that was put away. */
+  absent: readonly AbsentInput[] = [],
 ): ColumnProposal[] {
   return columns.map((column) => {
     if (column.secret) return { kind: 'none', reason: 'secret' };
@@ -191,9 +200,43 @@ export function proposeColumns(
       };
     const proposed = newField(column);
     // A field of this name exists: adding a second would be refused.
-    return named.length && proposed.kind === 'newField'
+    return (named.length || awayColumn(absent, column.name)) &&
+      proposed.kind === 'newField'
       ? { kind: 'none', reason: 'noName' }
       : proposed;
+  });
+}
+
+/** PARTS-1: the box or the link that a heading names, and that is not there. */
+const awayColumn = (absent: readonly AbsentInput[], header: string) =>
+  absent.find((one) => boxAway(one) && key(one.label) === key(header));
+/** What such a column says that the program would not write by itself: it is
+ * told by name and stops the list, for nothing of a file is passed over. */
+function awayStops(
+  headers: readonly string[],
+  rows: readonly { readonly row: number; readonly cells: readonly string[] }[],
+  choices: readonly (ImportField | null)[],
+  absent: readonly AbsentInput[],
+): string[] {
+  return headers.flatMap((header, column) => {
+    const away = choices[column] ? undefined : awayColumn(absent, header);
+    if (!away) return [];
+    const fill = 'fill' in away ? away.fill?.value : undefined;
+    const said = rows.find(({ cells }) => {
+      const text = cells[column]!.trim();
+      return (
+        text !== '' &&
+        (fill === undefined ||
+          !(typeof fill === 'boolean'
+            ? (fill ? /^(?:true|yes)$/iu : /^(?:false|no)$/iu).test(text)
+            : sameValue(away, text, fill)))
+      );
+    });
+    return said
+      ? [
+          `Row ${String(said.row)} says "${shown(said.cells[column]!.trim())}" under "${shown(header)}". ${notThere(away.label, away.part)} Take that column out of the file.`,
+        ]
+      : [];
   });
 }
 
@@ -435,6 +478,8 @@ export function readRows(
   /** IMPORT-BOOKS-1: the currency fields that take what the person said, when
    * no column names the currency of each row. */
   filled: ReadonlySet<string> = new Set(),
+  /** PARTS-1: what is not there on these records and their lines. */
+  absent: readonly AbsentInput[] = [],
 ): ReadRows {
   const refused: CellRefusal[] = [];
   const amountColumns = [...choices.keys()].filter((i) =>
@@ -463,6 +508,16 @@ export function readRows(
   const currencyColumns = currencyColumnsOf(headers, source, choices);
   const numbered = numberedRows(source, excluded);
   const rows: { row: number; cells: string[] }[] = [];
+  stops.push(
+    ...awayStops(
+      headers,
+      source.flatMap((cells, index) =>
+        excluded.has(index + 2) ? [] : [{ row: index + 2, cells }],
+      ),
+      choices,
+      absent,
+    ),
+  );
   for (const [index, cells] of source.entries()) {
     const row = index + 2;
     const kind = excluded.get(row);
@@ -511,6 +566,11 @@ export function readRows(
     const read = choices.map((field, column) => {
       const text = cells[column]!;
       if (!field || text.trim() === '') return '';
+      const away = absentAnswer(absent, field.fieldId, text);
+      if (away) {
+        refuse(column, away);
+        return '';
+      }
       const answer = readCell(field, text, profile.columns[column]);
       if (typeof answer === 'string') return answer;
       refuse(column, answer.reason);
