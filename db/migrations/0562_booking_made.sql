@@ -21,6 +21,12 @@ DO $$ DECLARE one record; said text; BEGIN FOR one IN SELECT * FROM (VALUES
     ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',1,
       $a$  released_binding := op->'booking'; command := released_binding->>'operation';$a$,
       $a$  released_binding := op->'booking'; command := released_binding->>'operation';
+  IF released_binding->>'bindingVersion'='booking.commitment/v1' AND command='hold' THEN
+    IF released_binding#>>'{makes,begins}'='now' AND (input#>>'{interval,kind}' IS DISTINCT FROM 'now'
+      OR (input->'interval') ?| ARRAY['start','startOffsetSeconds']) THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;
+    IF released_binding#>>'{makes,amount}'='one' AND (input->>'quantity')::numeric IS DISTINCT FROM 1
+      THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;
+  END IF;
   IF coalesce((input->'interval') ? 'length',false) OR released_binding#>'{makes,length}' IS NOT NULL THEN
     IF released_binding->>'bindingVersion' IS DISTINCT FROM 'booking.commitment/v1'
       OR command IS DISTINCT FROM 'hold' OR released_binding#>'{makes,length}' IS NULL

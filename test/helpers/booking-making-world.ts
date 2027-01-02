@@ -35,6 +35,69 @@ export async function bookedOf(pool: pg.Pool, recordId: string) {
   return rows;
 }
 
+/** The runtime role's direct SQL writer, under exactly the view of the person
+ * pressing Hold. The production gateway must not be the only choice boundary. */
+export async function rawHold(
+  pool: pg.Pool,
+  world: AgentWorld,
+  owner: string,
+  recordId: string,
+  resourceId: string,
+  kind: boolean,
+  interval: Record<string, unknown>,
+  quantity = '1',
+) {
+  const local = `custom_${owner}`;
+  const expectedOwnerRevision = (await world.read(local, recordId)).revision;
+  return world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    async (view) => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL ROLE north_star_runtime');
+        await client.query(
+          "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true),set_config('north_star.request_id',$4,true)",
+          [view.tenantId, view.environmentId, view.principalId, view.requestId],
+        );
+        const result = await client.query<{ result: Record<string, unknown> }>(
+          'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
+          [
+            view.release.releaseId,
+            view.pointer.fence,
+            `${NS}:operation.${local}_lamp${kind ? '_kind' : ''}_hold`,
+            randomUUID(),
+            {
+              recordId,
+              resourceId,
+              expectedOwnerRevision,
+              expectedRevision: 0,
+              quantity,
+              interval,
+            },
+            {
+              executionPrincipal: {
+                kind: 'HUMAN',
+                principalId: view.principalId,
+              },
+              requestId: view.requestId,
+              channel: 'UI',
+              policyVersion: view.entryPolicyVersion,
+            },
+          ],
+        );
+        await client.query('COMMIT');
+        return result.rows[0]!.result;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+  );
+}
+
 export const boxesIn = (html: string) =>
   [...html.matchAll(/<(?:input|select|textarea)[^>]* name="([^"]+)"/gu)]
     .map(([, name]) => name!)

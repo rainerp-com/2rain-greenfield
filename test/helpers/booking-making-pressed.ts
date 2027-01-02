@@ -10,7 +10,13 @@ import pg from 'pg';
 
 import { withAgentWorlds } from '../agent/agent-world.js';
 import { everyWay, LENGTH, ownerOf, WAYS } from './booking-making-designs.js';
-import { at, bookedOf, boxesIn, desk } from './booking-making-world.js';
+import {
+  at,
+  bookedOf,
+  boxesIn,
+  desk,
+  rawHold,
+} from './booking-making-world.js';
 import { hireRelease } from './company-rule-fixture.js';
 
 const HOUR = 3_600_000;
@@ -139,6 +145,23 @@ export const everyWayPressed = (t: TestContext, one: boolean) =>
                 { ...args, quantity: '2' },
                 /booking\.notAskedHere/u,
               );
+            // The raw writer must not change the number that the company chose.
+            if (kind && n === 0 && one) {
+              await assert.rejects(
+                rawHold(
+                  pool,
+                  world,
+                  owner,
+                  other.recordId,
+                  make.recordId,
+                  true,
+                  { kind: 'time', start: at('09:00'), end: at('12:00') },
+                  '2',
+                ),
+                /booking\.notAskedHere/u,
+                'PICK-1 SQL Hold ignored its one-only choice',
+              );
+            }
             assert.deepEqual(await bookedOf(pool, other.recordId), []);
             // The same press twice is one booking, also where it begins now.
             const key = randomUUID();

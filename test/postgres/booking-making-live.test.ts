@@ -11,13 +11,14 @@ import test from 'node:test';
 import type pg from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { choose } from '../helpers/booking-making-designs.js';
 import {
   at,
   bookedOf,
   boxesIn,
   desk,
+  rawHold,
 } from '../helpers/booking-making-world.js';
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import { slotMakingMember } from '../../packages/customization/src/index.js';
@@ -60,50 +61,10 @@ test(
         const first = await desk(w.world, 'watch');
         assert.deepEqual(boxesIn(await first.open(false)).sort(), asked);
         // The directly granted SQL entry must enforce the same released choice.
-        const rawHold = async (
-          recordId: string,
-          interval: Record<string, unknown>,
-        ) =>
-          w.runtime.entry.run(
-            { headers: { cookie: 'northstar-demo-actor=manager' } },
-            async (view) =>
-              trusted(
-                w.pool,
-                ['SET LOCAL ROLE north_star_runtime', []],
-                [
-                  "SELECT set_config('north_star.principal_id',$1,true),set_config('north_star.request_id',$2,true)",
-                  [view.principalId, view.requestId],
-                ],
-                [
-                  'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6)',
-                  [
-                    view.release.releaseId,
-                    view.pointer.fence,
-                    `${NS}:operation.${SAME}`,
-                    randomUUID(),
-                    {
-                      recordId,
-                      resourceId: lamp,
-                      expectedOwnerRevision: 1,
-                      expectedRevision: 0,
-                      quantity: '1',
-                      interval,
-                    },
-                    {
-                      executionPrincipal: {
-                        kind: 'HUMAN',
-                        principalId: view.principalId,
-                      },
-                      requestId: view.requestId,
-                      channel: 'UI',
-                      policyVersion: view.entryPolicyVersion,
-                    },
-                  ],
-                ],
-              ),
-          );
+        const raw = (recordId: string, interval: Record<string, unknown>) =>
+          rawHold(w.pool, w.world, 'watch', recordId, lamp, false, interval);
         await assert.rejects(
-          rawHold(first.recordId, {
+          raw(first.recordId, {
             kind: 'time',
             start: at('09:00'),
             length: { count: 2, unit: 'hours' },
@@ -136,6 +97,16 @@ test(
             interval: typed,
           });
           assert.match(String(given.code), /booking\.notAskedHere/u);
+          await assert.rejects(
+            raw(next.recordId, {
+              kind: 'time',
+              start: at('10:00'),
+              length: { count: 2, unit: 'days' },
+            }),
+            /booking\.notAskedHere/u,
+            'PICK-1 SQL Hold ignored its right-away choice',
+          );
+          assert.deepEqual(await bookedOf(w.pool, next.recordId), []);
           // What was held before is confirmed as it was made.
           const [old] = await bookedOf(w.pool, first.recordId);
           const firm = await first.press(
@@ -213,7 +184,7 @@ test(
                 },
               ]) {
                 await assert.rejects(
-                  rawHold(d.recordId, interval),
+                  raw(d.recordId, interval),
                   /booking\.notAskedHere/u,
                   'PICK-1 SQL Hold ignored its selected length',
                 );
