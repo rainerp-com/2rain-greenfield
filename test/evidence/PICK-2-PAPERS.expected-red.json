@@ -840,8 +840,7 @@
       "original": "? { [line.accountId]: source.role.roleId }",
       "replacement": "? { [line.accountId]: source.role.roleId.replace('other_income', 'revenue') }",
       "test": {
-        "files": ["test/postgres/paper-gather-equals.test.ts"],
-        "namePattern": "PG"
+        "files": ["test/postgres/paper-gather-equals.test.ts"]
       },
       "kills": [
         {
@@ -888,8 +887,7 @@
       "original": "(row.company === undefined || row.company === company)",
       "replacement": "(row.company === undefined || row.company !== '')",
       "test": {
-        "files": ["test/postgres/paper-gather-equals.test.ts"],
-        "namePattern": "PG"
+        "files": ["test/postgres/paper-gather-equals.test.ts"]
       },
       "kills": [
         {
