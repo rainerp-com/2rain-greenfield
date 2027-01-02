@@ -204,7 +204,7 @@ ${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i 
       viewport: { width: 1440, height: 900 },
     });
     await layout.setContent(
-      `<!doctype html><html><head><meta charset="utf-8"><style>${DESIGN_TOKENS}${LEDGER_STYLES}</style></head><body><main style="width:min(1144px,100%);"><dl class="composition-header-facts"><div><dt>Resource</dt><dd>Unit 72 <span class="booking-fact-state">In use</span></dd></div><div><dt>Currency</dt><dd>CAD</dd></div><div><dt>Method</dt><dd>Delivery</dd></div><div><dt>Destination</dt><dd>Example works site, Calgary</dd></div><div><dt>Start</dt><dd>Jan 2, 02:24</dd></div><div><dt>End</dt><dd>Jan 4, 02:21</dd></div></dl></main></body></html>`,
+      `<!doctype html><html><head><meta charset="utf-8"><style>${DESIGN_TOKENS}${LEDGER_STYLES}</style></head><body><main class="surface-grid" style="display:block;width:min(1144px,100%);"><dl class="composition-header-facts"><div><dt>Resource</dt><dd>Unit 72 <span class="booking-fact-state">In use</span></dd></div><div><dt>Currency</dt><dd>CAD</dd></div><div><dt>Method</dt><dd>Delivery</dd></div><div><dt>Destination</dt><dd>Example works site, Calgary</dd></div><div><dt>Start</dt><dd>Jan 2, 02:24</dd></div><div><dt>End</dt><dd>Jan 4, 02:21</dd></div></dl></main></body></html>`,
     );
     assert.ok(
       !(await pageQuality(layout)).brokenValues.includes(
@@ -216,6 +216,81 @@ ${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i 
         .locator('.composition-header-facts')
         .evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
     assert.ok(await noOverflow());
+    const facts = layout.locator('.composition-header-facts');
+    const display = () => facts.evaluate((el) => getComputedStyle(el).display);
+    assert.equal(
+      await display(),
+      'flex',
+      'unarranged facts use intrinsic widths',
+    );
+    // The company's actual marks override the default and keep the preexisting
+    // 12-column arrangement; verify widths in the browser, not just selector text.
+    await facts.locator(':scope > div').evaluateAll((fields) => {
+      for (const [i, span] of ['full', 'half', 'third', 'quarter'].entries())
+        fields[i]?.setAttribute('data-span', span);
+    });
+    assert.equal(await display(), 'grid');
+    const spans = await facts.evaluate((el) => {
+      const width = el.getBoundingClientRect().width;
+      return [...el.children].slice(0, 4).map((child) => {
+        const css = getComputedStyle(child);
+        return {
+          fraction: child.getBoundingClientRect().width / width,
+          start: css.gridColumnStart,
+          end: css.gridColumnEnd,
+        };
+      });
+    });
+    assert.deepEqual(
+      spans.map(({ start, end }) => [start, end]),
+      [
+        ['1', '-1'],
+        ['span 6', 'auto'],
+        ['span 4', 'auto'],
+        ['span 3', 'auto'],
+      ],
+    );
+    assert.ok(
+      spans[0]!.fraction > 0.95 &&
+        spans[1]!.fraction > 0.44 &&
+        spans[1]!.fraction < 0.55,
+    );
+    assert.ok(spans[2]!.fraction > 0.27 && spans[2]!.fraction < 0.38);
+    assert.ok(spans[3]!.fraction > 0.2 && spans[3]!.fraction < 0.3);
+    await facts.locator(':scope > div').evaluateAll((fields) => {
+      for (const field of fields) field.removeAttribute('data-span');
+    });
+    const main = layout.locator('main');
+    await main.evaluate((el) => el.setAttribute('data-labels', 'beside'));
+    assert.equal(
+      await display(),
+      'grid',
+      'company beside labels retain the arranged grid',
+    );
+    assert.ok(
+      await facts
+        .locator(':scope > div')
+        .first()
+        .evaluate((el) => {
+          const label = el.querySelector('dt')!.getBoundingClientRect();
+          const value = el.querySelector('dd')!.getBoundingClientRect();
+          return label.x < value.x && Math.abs(label.y - value.y) < 12;
+        }),
+      'the label is physically beside the value',
+    );
+    // A workspace-wide preference is honored, but the company's local Above
+    // revision may override it, as it did before intrinsic fact sizing.
+    await main.evaluate((el) => el.removeAttribute('data-labels'));
+    await layout
+      .locator('html')
+      .evaluate((el) => el.setAttribute('data-labels', 'beside'));
+    assert.equal(await display(), 'grid');
+    await main.evaluate((el) => el.setAttribute('data-labels', 'above'));
+    assert.equal(await display(), 'flex');
+    await main.evaluate((el) => el.removeAttribute('data-labels'));
+    await layout
+      .locator('html')
+      .evaluate((el) => el.removeAttribute('data-labels'));
     await layout.setViewportSize({ width: 390, height: 844 });
     assert.ok(
       await noOverflow(),

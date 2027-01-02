@@ -18,6 +18,10 @@ const SHEET_PART =
  * or the page's own over it. */
 const BESIDE =
   ':is(:root[data-labels=beside] .surface-grid:not([data-labels=above]),.surface-grid[data-labels=beside])';
+/** Default facts may share intrinsic room only where the company's look
+ * did not declare field spans or labels beside their values. */
+const INTRINSIC_FACTS = `.composition-header-facts:not(:has(>[data-span])):not(${BESIDE} *)`;
+
 export const LEDGER_STYLES = `
 .surface-grid:has(> .map-canvas){display:flex;flex-direction:column;reading-flow:flex-visual;gap:1rem}
 .surface-grid:has(> .map-canvas)>.surface-slot{display:block}
@@ -734,8 +738,8 @@ a.known-tree__turn{border:1px solid var(--rule-2);border-radius:var(--r-sm);back
    width is shared. A longer destination need not wrap just because a short
    currency occupies an equal track. Long facts can wrap, never be clipped. */
 @container ledger (min-width:901px){
-.composition-header-facts{display:flex;flex-wrap:wrap;gap:12px 18px}
-.composition-header-facts>div{flex:1 1 auto;min-width:min(7rem,100%);max-width:100%}
+${INTRINSIC_FACTS}{display:flex;flex-wrap:wrap;gap:12px 18px}
+${INTRINSIC_FACTS}>div{flex:1 1 auto;min-width:min(7rem,100%);max-width:100%}
 }
 .booking-fact-state{font-size:var(--t-caption);color:var(--muted);white-space:nowrap}
 .composition-header-facts dt,.composition-cell-label{color:var(--muted);font-size:var(--t-caption);font-weight:500}
