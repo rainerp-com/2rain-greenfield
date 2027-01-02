@@ -1,6 +1,6 @@
 # STOP-1: a proven fault does not go live
 
-Status: WORK IN PROGRESS, stopped on 2027-01-02, not read and not wholly tested at its newest commit (closed: the switch is off)
+Status: WORK IN PROGRESS, recovered on 2027-01-02; fresh independent read and database/control evidence still owed (closed: the switch is off)
 CI tier: pull request
 **For the owner.** Rain already finds on the review of a change what in it will not fit. With this switch on it also holds such a change back until it is put right.
 - **An example:** *This change did not go live, because it brings something that does not fit.* Under "Does it fit together?" stands: *"Trim": "Lamp" has to be filled in, because the action also does something there. Let "Trim" ask for it itself, or make it a must*, with the page where that is done. There is no Approve until then.
@@ -28,19 +28,25 @@ CI tier: pull request
 
 - **Two people at once:** the two designs are read on the locks of that transaction. The check takes seconds, so it never runs inside them: where the answer for these very two designs is not there, the transaction ends with nothing done, the check runs, and the transaction starts again (`askingSetUp`).
 - **The company's publishing lock** is held while the check runs, as it is for every other check of a change today. An answer is kept by the two designs, so after a review it is there at once; the longest wait is 90 s, and then the yes stays usable and it is asked again.
+- **What nobody knew before storage was changed** is remembered only for the same approved activation attempt, tenant, environment and pair of designs; a staff yes or another attempt still asks. No extra rights or stored rows.
 - **What is kept names nothing.** A refusal is stored and read by people who may not see all of the design, so it only says that something does not fit. The page says what, by the measure of who reads, and counts what it leaves out.
 
 ## Claims and what proves them
 - **Each known design has its answer with the switch on and off** (`test/unit/setup-stop.test.ts`): all 29 on the list of the first reader (12 stop, 15 go, 2 Customize itself refuses), the faults on purpose (six do not stop: they hang on who works there or are only good to know), the ten that work, and the fourth reader's pairs.
-- **On PostgreSQL:** `setup-stop` (the yes, before the storage, the go-live by itself, two people, a live fault, steps back), `staff-setup-stop` (each step of the real sign-in, and the same yes goes live with the switch off), `setup-stop-upgrade`.
+- **On PostgreSQL:** `setup-stop` (the yes, before the storage, the go-live by itself, two people, a live fault, steps back), `staff-setup-stop` (each step of the real sign-in, and the same yes goes live with the switch off), `setup-stop-upgrade` and `setup-stop-answers` (what each version and answer of it says).
 - Of two people at once one is always late by the older rules, and has to send the change again: that is what the PostgreSQL test shows. That the transaction asks again of another live design is shown in the unit test.
-- **20 deliberate breaks** (two of them new, and two changed; those four have not run yet): `test/evidence/STOP-1.expected-red.json`.
+- **21 deliberate breaks**: the original 20 and one for the exact activation-attempt exception. Two old breaks had drifted from source, now rebound without dropping their claims; actual red/restore runs remain owed. `test/evidence/STOP-1.expected-red.json`.
 - **Off means off:** no `ask` is handed in, so no statement is sent; a unit test reads that, and GATE-1's tests are unchanged.
 
 ## What was read where
 - **First reader, REVISE**, at `1aed5fb36e`'s parent `e7b8dde2ab` (on branch `packet/STOP-FIXES-1`, both halves together). Three musts: ask before the storage is altered, keep no names, no statement with the switch off. All cured, and the first half was then moved here onto main.
 - **Second reader, REVISE**, at `6789d49e1b`. The three cures hold; no road to live is left unasked, and off is off. Two musts: the page of a new version could show what another version brings, and two breaks were not red as declared. Both are cured in the newest commit.
-- **A third read is still owed**, at the commit that is to land.
+- **A third independent read is still owed**, at the commit that is to land. Recovery found the unknown-at-storage exception was shared by all matching designs and even staff approval; it is now bound to the exact activation attempt.
+
+## Gates on the recovered code
+- At `a7184679f4`, `test/unit/setup-stop.test.ts`: **117 of 117 passed** on pinned Node 22.22.2. Includes another attempt, tenant, environment and staff approval staying refused.
+- Static expected-red validation: 21 of 21 STOP-1 entries and all 10,964 entries in 960 repository manifests name live source. This is not the red/restore run.
+- Still owed: type/lint on the recovered code, four named PostgreSQL files, red/restore of the 21 controls, fresh independent read and exact hosted CI. Nothing is claimed to have landed.
 
 ## Left open, for the opening
 - **The last proof waits for PICK-2:** that no described engine gives a false fault with every choice. Until then the switch stays off.
@@ -50,4 +56,4 @@ CI tier: pull request
 - A yes that is refused late in the real sign-in reads "approval refused" on Decisions; why stands on the change. Those words are a closed list of the database, and no migration was made for it.
 
 ## Test it yourself
-It is off, so nothing is seen. In a copy of your own, with the switch on: Customize, add a step to an action over a link that may stay empty, and open its review.
+It is off, so nothing is seen. With the installed dependencies: `node --import tsx --test --test-name-pattern="what nobody could check before the storage was altered" test/unit/setup-stop.test.ts`. Only the exact attempt passes; other attempts, tenants, environments and staff approval refuse. It uses the test seam, not the switch.
