@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { applyStaffDecision } from '../../apps/api/src/staff-decisions.js';
 import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
@@ -99,17 +100,35 @@ test(
           review.drafting.requestStaffReview(patchId, owner, await base());
         const said = (patchId: string) =>
           review.drafting.staffReviewRequestStatus(patchId, owner);
-        const open = async (patchId: string) =>
-          (
-            await visit(
+        // GATE-1 may finish the check after this review page's three-second
+        // budget. Reopen exactly this saved review only while it reports that
+        // documented pending state. The policy and visibility assertions below
+        // still require a genuinely checked answer.
+        const open = async (patchId: string) => {
+          const until = performance.now() + 35_000;
+          for (;;) {
+            const { status, html } = await visit(
               '/?customize',
               new URLSearchParams({
                 _csrf: csrf(handle),
                 action: 'reviewChange',
                 patchId,
               }),
-            )
-          ).html;
+            );
+            assert.equal(status, 200, 'the review page is unavailable');
+            assert.ok(performance.now() < until, 'the check takes too long');
+            const state = /<section[^>]*data-setup-findings="([^"]+)"/u.exec(
+              html,
+            )?.[1];
+            if (state === 'checked') return html;
+            assert.equal(
+              state,
+              'notInTime',
+              'the review has no temporary check timeout',
+            );
+            await sleep(200);
+          }
+        };
         const pass = () => review.activations({ seams: { setUpStop: stop } });
         const count = async (table: string) =>
           Number(
@@ -123,11 +142,7 @@ test(
 
         // On the author's own page, and by a press all the same.
         const first = await draft();
-        let html = await open(first);
-        for (let tries = 0; html.includes('="notInTime"'); tries += 1) {
-          assert.ok(tries < 30, 'the check takes too long');
-          html = await open(first);
-        }
+        const html = await open(first);
         assert.match(html, /data-setup-stops="1"/u, html.slice(0, 3_000));
         assert.match(html, /“Leave”.*“Cast off”/u);
         assert.match(html, /data-review-withheld/u);
