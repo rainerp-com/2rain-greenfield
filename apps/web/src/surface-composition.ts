@@ -3267,7 +3267,7 @@ function rowCapture(row: Row, column: Column): string | null {
 
 function compositionCell(
   surface: CompiledSurfaceDefinition,
-  data: CompositionData,
+  data: Pick<CompositionData, 'fields'>,
   id: string,
 ): string {
   const column = surface.composition?.fields.find((one) => one.columnId === id);
@@ -3295,6 +3295,21 @@ function unarrangedComposition(surface: CompiledSurfaceDefinition): boolean {
   );
 }
 
+/** A composed block, printed total, or line total keeps its own placement. */
+function compositionPlacedIds(
+  surface: CompiledSurfaceDefinition,
+): readonly string[] {
+  const composition = surface.composition;
+  if (!composition) return [];
+  return [
+    ...(composition.presentation?.print?.totals ?? []),
+    ...(composition.presentation?.blocks ?? []).flatMap(
+      (block) => block.columns,
+    ),
+    ...composition.children.flatMap((child) => child.totals ?? []),
+  ];
+}
+
 /** What stands under a record's name: the design's own subtitle, else the
  * first two named reference fields. A hidden field is not a source of context. */
 function compositionSubtitleIds(
@@ -3310,10 +3325,12 @@ function compositionSubtitleIds(
       columns.find((column) => column.columnId === id)?.field ?? '',
     );
   if (header.subtitle.length) return header.subtitle.filter(shown);
+  const placed = new Set(compositionPlacedIds(surface));
   return ordered(columns)
     .filter(
       ({ reference, columnId }) =>
         reference &&
+        !placed.has(columnId) &&
         shown(columnId) &&
         !isQuietFigure(data.fields.cells[columnId]),
     )
@@ -3367,11 +3384,7 @@ export function compositionFactIds(
     header.title,
     header.status,
     ...compositionSubtitleIds(surface, data),
-    ...(composition.presentation?.print?.totals ?? []),
-    ...(composition.presentation?.blocks ?? []).flatMap(
-      (block) => block.columns,
-    ),
-    ...composition.children.flatMap((child) => child.totals ?? []),
+    ...compositionPlacedIds(surface),
   ]);
   const look = pageLook(surface, data.record);
   return ordered(composition.fields)
@@ -4651,11 +4664,32 @@ export function renderCompositionPrintDocument(
   };
 }
 
+type CompositionFieldData = Pick<CompositionData, 'fields' | 'fieldsFailed'> &
+  Partial<CompositionData>;
+
+/** Standalone consumers of a field section (e.g. an isolated form/read) do not
+ * have the complete page context. In those callers, keep the old field
+ * placement rather than moving a value into a header or rail they don't draw. */
+function hasCompositionPage(
+  data: CompositionFieldData,
+): data is CompositionData {
+  return (
+    data.record !== undefined &&
+    data.children !== undefined &&
+    data.selections !== undefined &&
+    data.selected !== undefined &&
+    data.selectedDatasetId !== undefined &&
+    data.scope !== undefined &&
+    typeof data.url === 'string' &&
+    data.offeredActionIds !== undefined
+  );
+}
+
 export function renderCompositionFields(
   surface: CompiledSurfaceDefinition,
-  data: Pick<CompositionData, 'fields' | 'fieldsFailed'> &
-    Partial<Pick<CompositionData, 'record'>>,
+  data: CompositionFieldData,
 ): string {
+  const full = hasCompositionPage(data) ? data : null;
   const look = pageLook(surface, data.record);
   if (data.fieldsFailed)
     return compositionMessage('COMPOSITION_CHILD_FAILED', 'alert');
@@ -4663,13 +4697,15 @@ export function renderCompositionFields(
   const assigned = header
     ? [
         header.title,
-        ...(unarrangedComposition(surface)
-          ? compositionSubtitleIds(surface, data)
+        ...(full && unarrangedComposition(surface)
+          ? compositionSubtitleIds(surface, full)
           : header.subtitle),
-        ...compositionFactIds(surface, data),
-        ...relatedReferenceActions(surface, data).map(
-          ({ column }) => column.columnId,
-        ),
+        ...(full ? compositionFactIds(surface, full) : header.facts),
+        ...(full
+          ? relatedReferenceActions(surface, full).map(
+              ({ column }) => column.columnId,
+            )
+          : []),
         ...(header.status ? [header.status] : []),
         // The totals block shows these under the lines (LOOK-1 round 2).
         ...(surface.composition!.presentation?.print?.totals ?? []),
@@ -4968,6 +5004,7 @@ export function relatedReferenceActions(
     header.status,
     ...compositionSubtitleIds(surface, data),
     ...compositionFactIds(surface, data),
+    ...compositionPlacedIds(surface),
   ]);
   const look = pageLook(surface, data.record);
   const links: { action: Action; column: Column; name: string }[] = [];

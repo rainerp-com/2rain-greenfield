@@ -330,20 +330,21 @@ export function bookedRoleFacts(
     const lost = bookings.lost?.find((one) => one.slotId === slotId);
     if (live) {
       if (live.unitLost) return { label, state: 'Unit lost' };
-      if (live.groupId) return { label, state: 'Booked in a group' };
+      const state = { hold: 'Held', confirmed: 'Booked', inUse: 'In use' }[
+        live.state
+      ];
+      if (live.groupId) return { label, state: `${state} in a group` };
       const name = bookings.titles.get(live.bookingId);
       if (byKind.has(slotId))
         return {
           label,
           ...(name ? { name } : {}),
-          state: `${live.quantity ?? '1'} requested by kind`,
+          state: `${state} · ${live.quantity ?? '1'} requested by kind`,
         };
       return {
         label,
         ...(name ? { name } : {}),
-        state:
-          { hold: 'Held', confirmed: 'Booked', inUse: 'In use' }[live.state] +
-          (name ? '' : ' · Name not shown'),
+        state: state + (name ? '' : ' · Name not shown'),
       };
     }
     if (lapsed) {

@@ -487,6 +487,10 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
     fields: { record, cells },
     fieldsFailed: false,
     children: [],
+    selections: {},
+    selected: null,
+    selectedDatasetId: null,
+    scope: null,
     offeredActionIds: new Set(),
     url: '/',
   } as unknown as CompositionData;
@@ -508,6 +512,14 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
   const details = renderCompositionFields(surface, data);
   assert.match(details, /long text/u);
   assert.doesNotMatch(details, /Example customer|Named vendor|<dt>zero<\/dt>/u);
+  const partial = renderCompositionFields(surface, {
+    fields: data.fields,
+    fieldsFailed: false,
+    record: data.record,
+  });
+  assert.match(partial, /Named vendor/u);
+  assert.match(partial, /<dt>zero<\/dt><dd>0<\/dd>/u);
+
   // The explicit field remains in details even if repeated in a company-authored
   // layout; no runtime guess moves it, and the original navigation stays.
   const authored = {
@@ -530,6 +542,28 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
     },
   };
   assert.deepEqual(compositionFactIds(declared, data), ['total']);
+  const blocked = {
+    ...surface,
+    composition: {
+      ...surface.composition!,
+      presentation: {
+        ...surface.composition!.presentation!,
+        header: { ...surface.composition!.presentation!.header!, subtitle: [] },
+        blocks: [{ label: 'Declared supplier', columns: ['vendor'] }],
+      },
+    },
+  } as unknown as CompiledSurfaceDefinition;
+  assert.ok(
+    !relatedReferenceActions(blocked, data).some(
+      ({ action }) => action.actionId === 'open-vendor',
+    ),
+  );
+  assert.doesNotMatch(renderCompositionHeader(blocked, data), /Named vendor/u);
+  assert.match(
+    renderCompositionFields(blocked, data),
+    /<dt>Declared supplier<\/dt><dd>Named vendor<\/dd>/u,
+  );
+
   const booked = {
     ...data,
     bookings: {

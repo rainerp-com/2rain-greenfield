@@ -570,13 +570,25 @@ test('APP-QUALITY-1: booking role facts distinguish assignment, withheld name, k
   assert.deepEqual(bookedRoleFacts(roles, ready(live('confirmed', null))), [
     { label: 'Equipment', state: 'Booked · Name not shown' },
   ]);
-  assert.deepEqual(bookedRoleFacts(roles, ready(live('hold', 'U-7', 'g'))), [
-    { label: 'Equipment', state: 'Booked in a group' },
-  ]);
-  assert.deepEqual(
-    bookedRoleFacts(roles, ready(live('hold')), new Set([SLOT])),
-    [{ label: 'Equipment', name: 'U-7', state: '1 requested by kind' }],
-  );
+  for (const [stage, word] of [
+    ['hold', 'Held'],
+    ['confirmed', 'Booked'],
+    ['inUse', 'In use'],
+  ] as const) {
+    assert.deepEqual(bookedRoleFacts(roles, ready(live(stage, 'U-7', 'g'))), [
+      { label: 'Equipment', state: `${word} in a group` },
+    ]);
+    assert.deepEqual(
+      bookedRoleFacts(roles, ready(live(stage)), new Set([SLOT])),
+      [
+        {
+          label: 'Equipment',
+          name: 'U-7',
+          state: `${word} · 1 requested by kind`,
+        },
+      ],
+    );
+  }
   const previous = ready(live('confirmed'));
   assert.deepEqual(
     bookedRoleFacts(roles, {
