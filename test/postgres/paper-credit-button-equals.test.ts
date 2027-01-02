@@ -166,8 +166,13 @@ const work = async (desk: Desk) => {
       }
       bills.push({
         ...{ paper: record, stage, credits, used: [] },
-        lines: await query<Record<'id' | 'of' | 'quantity' | 'amount', string>>(
-          `SELECT b.record_id::text AS id, d.record_id::text AS of, d.${column(`${DEALS}_lines_asked`)}::text AS quantity, b.${column(`${BILLS}_lines_amount`)}::text AS amount
+        lines: await query<{
+          id: string;
+          of: string;
+          quantity: string | null;
+          amount: string;
+        }>(
+          `SELECT b.record_id::text AS id, d.record_id::text AS of, CASE WHEN x->>'revision' = d.revision::text THEN d.${column(`${DEALS}_lines_asked`)}::text ELSE NULL END AS quantity, b.${column(`${BILLS}_lines_amount`)}::text AS amount
              FROM ${table(`${BILLS}_lines`)} b JOIN platform.open_item_supplied_lines s ON s.line_id = b.record_id AND s.released_at IS NULL, jsonb_array_elements(s.sources) x
              JOIN ${table(`${DEALS}_lines`)} d ON d.record_id::text = x->>'recordId'
             WHERE b.${link(`${BILLS}_lines_parent`)} = $1 AND b.archived_at IS NULL`,
@@ -228,6 +233,7 @@ const work = async (desk: Desk) => {
     want: string | null | undefined,
     who: Run = driver.owner(),
     mayRead = true,
+    mustSay?: string,
   ): Promise<readonly string[]> => {
     let plan: readonly DraftedCredit[] = [];
     let no: BehaviorRefusal | undefined;
@@ -251,6 +257,7 @@ const work = async (desk: Desk) => {
       (id) => !before.includes(id),
     );
     assert.equal(codeOf(said), no?.code ?? null, said);
+    if (mustSay) assert.ok(said.includes(mustSay), said);
     if (no) {
       assert.ok(
         WORDS[no.value]!.some((one) => said.includes(one)),
@@ -406,6 +413,51 @@ const work = async (desk: Desk) => {
   await button(second.deal, 'left');
   await home(again, ['1']);
   await button(second.deal, null);
+
+  // A line whose original billed quantity is no longer known: no guessed
+  // amount. The installed design freezes open lines; a test-only fixture
+  // alteration represents an owner design which permits changing them.
+  const unknown = await out([['4', '100']]);
+  await billed(unknown.deal);
+  await home(unknown.slip, ['1']);
+  const changedAfterBilling = async (line: string) =>
+    query(
+      `UPDATE ${table(`${DEALS}_lines`)} SET ${column(`${DEALS}_lines_asked`)} = 9, revision = revision + 1 WHERE record_id = $1`,
+      line,
+    );
+  await changedAfterBilling(unknown.ids[0]!);
+  assert.equal(
+    (await read(unknown.deal, true)).bills[0]!.lines[0]!.quantity,
+    null,
+  );
+  await button(
+    unknown.deal,
+    'left',
+    driver.owner(),
+    true,
+    'how many were billed is not known',
+  );
+
+  const mixed = await out([
+    ['4', '100'],
+    ['2', '10'],
+  ]);
+  await billed(mixed.deal);
+  await home(mixed.slip, ['1', '1']);
+  await changedAfterBilling(mixed.ids[0]!);
+  const readMixed = (await read(mixed.deal, true)).bills[0]!.lines;
+  assert.equal(
+    readMixed.find((line) => line.of === mixed.ids[0])!.quantity,
+    null,
+  );
+  const sound = readMixed.find((line) => line.of === mixed.ids[1])!;
+  assert.equal(sound.quantity, '2');
+  const [its] = await button(mixed.deal, null);
+  const credit = await drafted(its!);
+  assert.deepEqual(
+    credit.lines.map((row) => row[terms.credit.takesBack!.line]),
+    [sound.id],
+  );
 
   // ------------------------------------------------------ made void, and again
   for (const says of ['bill', 'notBilled'] as const) {

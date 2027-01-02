@@ -1382,6 +1382,42 @@
           "expected": "goods that were credited"
         }
       ]
+    },
+    {
+      "name": "pick-credit-unknown-quantity",
+      "claim": "A changed source without billed quantity is not guessed.",
+      "file": "packages/canonical-model/src/paper-undo-behavior.ts",
+      "original": "if (its.quantity === null || exact(its.quantity).n <= 0n) continue;",
+      "replacement": "if (its.quantity !== null && exact(its.quantity).n <= 0n) continue;",
+      "test": {
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "an unknown billed quantity earns no draft, without holding up other lines"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "an unknown billed quantity earns no draft, without holding up other lines",
+          "expected": "null is no written number"
+        }
+      ]
+    },
+    {
+      "name": "pick-credit-positive-quantity",
+      "claim": "A billed quantity of zero or less is unknown, even with a credit draft.",
+      "file": "packages/canonical-model/src/paper-undo-behavior.ts",
+      "original": "if (its.quantity === null || exact(its.quantity).n <= 0n) continue;",
+      "replacement": "if (its.quantity === null) continue;",
+      "test": {
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "an unknown billed quantity earns no draft, without holding up other lines"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "an unknown billed quantity earns no draft, without holding up other lines",
+          "expected": "validation function is expected to return"
+        }
+      ]
     }
   ]
 }

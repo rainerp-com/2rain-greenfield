@@ -660,9 +660,11 @@ export interface ReadForCredit {
     readonly stage: string;
     readonly lines: readonly {
       readonly id: string;
-      /** The line of the record that it bills, and how many of it. */
+      /** The line of the record that it bills. */
       readonly of: string;
-      readonly quantity: string;
+      /** How many were billed, from the bill's own quantity or the still
+       * unchanged source. Null if that quantity cannot be known. */
+      readonly quantity: string | null;
       readonly amount: string;
     }[];
     /** Its credits that are a draft, or that stand. */
@@ -778,6 +780,9 @@ export async function draftCredit(
       continue;
     }
     const { bill, its } = one;
+    // A changed source without a quantity snapshot does not say how many
+    // were billed. Leave it to a person; do not guess or stop the other lines.
+    if (its.quantity === null || exact(its.quantity).n <= 0n) continue;
     // A draft that takes goods of it back already is told, whatever is left.
     const drafted = bill.credits.filter(({ draft }) => draft);
     if (drafted.some((each) => each.lines.some((of) => of.line === its.id)))

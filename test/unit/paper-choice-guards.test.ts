@@ -266,6 +266,39 @@ test('goods of one source line on several bills are not described', async () => 
   );
 });
 
+test('an unknown billed quantity earns no draft, without holding up other lines', async () => {
+  for (const quantity of [null, '0', '-1']) {
+    const unknown = { id: 'bill line one', of: 'one', quantity, amount: '10' };
+    await noCredit({ bills: [bill('bill', DAY, [unknown])] }, 'left');
+    await noCredit(
+      {
+        bills: [
+          bill('bill', DAY, [unknown], {
+            credits: [
+              { draft: true, lines: [{ line: unknown.id, amount: '1' }] },
+            ],
+          }),
+        ],
+      },
+      'left',
+    );
+    const [made] = await credit({
+      back: [back('one'), back('two')],
+      bills: [
+        bill('bill', DAY, [
+          unknown,
+          { id: 'bill line two', of: 'two', quantity: '3', amount: '10' },
+        ]),
+      ],
+    });
+    assert.deepEqual(
+      made!.lines.map((line) => line['invoice line']),
+      ['bill line two'],
+      'only the line with known billed quantity is credited',
+    );
+  }
+});
+
 test('a single press cannot draft a credit beyond the line cap', async () => {
   const lines = Array.from(
     { length: DOCGEN_LINE_CAP + 1 },
