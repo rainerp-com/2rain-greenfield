@@ -24,6 +24,7 @@ import { BehaviorRefusal } from '../../packages/canonical-model/src/act-behavior
 import {
   makeRecord,
   recordMakingOf,
+  type MadeRecord,
   type ReadRecord,
 } from '../../packages/canonical-model/src/record-make-behavior.js';
 import {
@@ -60,8 +61,8 @@ const short = (id: string) => id.replace('northstar.app:', '');
 
 const fits = (patch: unknown) =>
   preparePatchForRecording(CustomizationPatchSchema.parse(patch));
-const types = [fromSourceTypes(), dropShipField()].map(fits);
-const before = designOf(types, ordersDesign());
+const types = [...fromSourceTypes().patches, dropShipField()];
+const before = designOf(types.map(fits), ordersDesign());
 const buttons = [
   raiseShortParts(),
   raiseContractOrder(),
@@ -69,10 +70,57 @@ const buttons = [
     customizationTargets(before as never).documentGenerations!,
     dropShipChoice(),
   ),
-].map(fits);
-const design = designOf(buttons, before);
+];
+const design = designOf(buttons.map(fits), before);
 const rowsOf = (section: string) => design[section] as readonly Row[];
 const target = (value: unknown) => (value as { targetId: string }).targetId;
+
+/** What the create of the type puts in beside the boxes of the button. */
+const ORDERED = {
+  record: [
+    'derived_state_field.machine.purchase_order_lifecycle: state.purchase_order_draft',
+    'field.purchase_order_number',
+  ],
+  line: ['field.purchase_order_line_line_number'],
+};
+const SOLD = {
+  record: [
+    'derived_state_field.machine.sales_order_lifecycle: state.sales_order_draft',
+    'field.sales_order_number',
+    'field.sales_order_pricing_date',
+  ],
+  // Its number, and where the list price of its ware comes from.
+  line: [
+    'field.sales_order_line_line_number',
+    'field.sales_order_line_list_price: 10',
+    'field.sales_order_line_price_basis: item',
+    'field.sales_order_line_price_source_revision',
+    'field.sales_order_line_price_source_row_id',
+  ],
+};
+/** How many boxes the blocks say, of the record and of each line, and exactly
+ * what stands beside them. */
+const besideOf = (
+  seen: {
+    readonly all: MadeRecord;
+    readonly record: readonly string[];
+    readonly lines: readonly (readonly string[])[];
+  },
+  [boxes, each]: readonly [number, number],
+  { record, line: [number, ...line] }: typeof ORDERED,
+) => {
+  assert.equal(Object.keys(seen.all.values).length, boxes);
+  assert.deepEqual(
+    seen.all.lines.map(({ values }) => Object.keys(values).length),
+    seen.all.lines.map(() => each),
+  );
+  assert.equal(seen.all.lines.length, 2);
+  assert.deepEqual(seen.record, record);
+  assert.deepEqual(
+    seen.lines,
+    seen.lines.map((_one, k) => [`${number!}: ${String(k + 1)}`, ...line]),
+  );
+};
 
 test(
   'a record of the program itself, made by the blocks, is the record that the button makes',
@@ -185,7 +233,8 @@ test(
                 ) as [number, number];
                 assert.equal(value, new Date(said).toISOString());
                 assert.ok(stands >= said && stands - said < 60_000, key);
-              } else assert.equal(plain(key, made[key]), value, key);
+              } else
+                assert.equal(plain(key, made[key]), plain(key, value), key);
             }
             return Object.entries(made)
               .filter(
@@ -197,7 +246,7 @@ test(
               )
               .map(([key, value]) =>
                 // What is new in every record is named, and not its value.
-                /_number$|revision$|row_id$/u.test(key) &&
+                /_number$|revision$|row_id$|pricing_date$/u.test(key) &&
                 !/_line_number$/u.test(key)
                   ? short(key)
                   : `${short(key)}: ${short(String(plain(key, value)))}`,
@@ -354,7 +403,7 @@ test(
                 ['GASKET-2', '4'],
               ],
             );
-            console.log(JSON.stringify([seen.record, seen.lines], null, 1));
+            besideOf(seen, [4, 2], ORDERED);
             await refused(
               S.poOperation,
               await job([['SEAL-4', '2', '2']]),
@@ -385,7 +434,7 @@ test(
                 { [S.contractLinesParent]: made },
               );
             const seen = await same(S.soOperation, made);
-            console.log(JSON.stringify([seen.record, seen.lines], null, 1));
+            besideOf(seen, [4, 4], SOLD);
           });
           await t.test('lines in the unit of their item', async () => {
             const seen = await same(
@@ -395,7 +444,7 @@ test(
                 ['2.5', 'EA'],
               ]),
             );
-            console.log(JSON.stringify([seen.record, seen.lines], null, 1));
+            besideOf(seen, [4, 2], ORDERED);
             await refused(
               DROP.operation,
               await order([

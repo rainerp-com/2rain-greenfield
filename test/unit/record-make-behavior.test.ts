@@ -330,12 +330,12 @@ test('a written number less another, exactly', () => {
       `${String(one)} - ${String(other)}`,
     );
   for (const no of ['five', '1,5', '1.', '.5', '1e3', '+1', ' 1', '--1', '0x1'])
-    for (const pair of [
+    for (const [one, other] of [
       [no, '1'],
       ['1', no],
     ] as const)
       assert.throws(
-        () => lessWritten(...pair),
+        () => lessWritten(one, other),
         new TypeError(`${no} is no written number`),
       );
 });
