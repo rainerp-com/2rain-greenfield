@@ -128,7 +128,7 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
         );
         assert.equal(
           await outcome(
-            w.world.invoke('bookkeeping_map_put', {
+            w.world.invoke('bookkeeping_account_name', {
               recordId: COMPANY,
               expectedRevision: revision,
               arguments: {

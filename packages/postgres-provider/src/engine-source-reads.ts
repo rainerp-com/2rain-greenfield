@@ -117,6 +117,9 @@ interface Said {
   /** It could not tell all: a part of it goes by what is not this person's to
    * see. That is said, never what. */
   readonly partly?: true;
+  /** It looked at all there is, also under the parts this person has not, and
+   * nothing of it is left out here. */
+  readonly whole?: true;
 }
 
 export type EngineRelation =
@@ -342,6 +345,13 @@ export interface EngineSourceReader {
     ask: EngineShownAt & { readonly sourceId: string },
     partId: string,
   ): Promise<number | null>;
+  /** Whether a source has any row in this company, also one this person may not see,
+   * for whoever goes by its being empty: it costs less than the rows. Null: that
+   * cannot be told. Without it the rows are read. */
+  any?(
+    at: Pick<EngineReadAt, 'client' | 'view'> & { readonly company: string },
+    sourceId: string,
+  ): Promise<boolean | null>;
   /** BANK-LINK-1: the rows of a source that this person is told of now, for one that
    * says so (`registerTellingSource`), asked as this person. Null: not theirs. */
   tells?(

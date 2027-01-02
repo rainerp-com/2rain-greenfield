@@ -212,7 +212,14 @@ async function settle(
     issue,
     { tenantId: view.tenantId, environmentId: view.environmentId },
     all.map((row) => row.line_id),
-    suppliedClaims(view, all),
+    {
+      ...suppliedClaims(view, all),
+      written: added.map(({ lineId, itemId, legalEntityId }) => ({
+        line_id: lineId,
+        item_id: itemId,
+        legal_entity_id: legalEntityId,
+      })),
+    },
   );
   const live = all.filter((row) => {
     const now = states.get(row.line_id);
@@ -225,16 +232,22 @@ async function settle(
       (
         await client.query<{ id: string; amount: string }>(
           `SELECT record_id::text AS id, ${columnOf(storage, lineEntity, docLines.amountFieldId)}::text AS amount
-             FROM ${recordTable(lineEntity)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
-          [live.map((row) => row.line_id)],
+             FROM ${recordTable(lineEntity)} WHERE ${HERE} AND legal_entity_id = $1
+             AND (record_id, ${columnOf(storage, lineEntity, docLines.relationId)})
+                 IN (SELECT * FROM unnest($2::uuid[], $3::uuid[]))`,
+          [
+            company,
+            live.map((row) => row.line_id),
+            live.map((row) => row.item_id),
+          ],
         )
       ).rows.map(({ id, amount }) => [id, cents(amount)]),
     );
     const cellOf = async (fieldId: string): Promise<string | null> => {
       const { rows } = await client.query<{ value: string | null }>(
         `SELECT ${columnOf(storage, owner, fieldId)}::text AS value FROM ${recordTable(owner)}
-          WHERE ${HERE} AND record_id = $1`,
-        [record.recordId],
+          WHERE ${HERE} AND record_id = $1 ${owner.legalEntity ? 'AND legal_entity_id=$2' : ''}`,
+        [record.recordId, ...(owner.legalEntity ? [company] : [])],
       );
       return rows[0]?.value?.trim() || null;
     };
@@ -270,8 +283,13 @@ async function settle(
             `SELECT FROM ${recordTable(tableOf(line.unless.relationId))}
               WHERE ${HERE} AND archived_at IS NULL
                 AND ${columnOf(storage, tableOf(line.unless.relationId), line.unless.relationId)} = $1
-                AND ${columnOf(storage, tableOf(line.unless.relationId), line.unless.fieldId)}::text = ANY($2::text[]) LIMIT 1`,
-            [record.recordId, [...line.unless.optionIds]],
+                AND ${columnOf(storage, tableOf(line.unless.relationId), line.unless.fieldId)}::text = ANY($2::text[])
+                ${tableOf(line.unless.relationId).legalEntity ? 'AND legal_entity_id=$3' : ''} LIMIT 1`,
+            [
+              record.recordId,
+              [...line.unless.optionIds],
+              ...(tableOf(line.unless.relationId).legalEntity ? [company] : []),
+            ],
           )
         ).rowCount;
       // The lines each kind counts, by the draft they stand on.
@@ -299,8 +317,14 @@ async function settle(
             `SELECT record_id::text AS id,
                     ${kind.only ? `${columnOf(storage, table, kind.only.fieldId)}::text` : 'NULL'} AS option,
                     ${kind.hoursFieldId ? `${columnOf(storage, table, kind.hoursFieldId)}::text` : 'NULL'} AS hours
-               FROM ${recordTable(table)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
-            [own.map(from)],
+               FROM ${recordTable(table)} WHERE ${HERE} AND record_id = ANY($1::uuid[])
+                 AND ${columnOf(storage, table, kind.relationId)}=$2
+                 ${table.legalEntity ? 'AND legal_entity_id=$3' : ''}`,
+            [
+              own.map(from),
+              record.recordId,
+              ...(table.legalEntity ? [company] : []),
+            ],
           );
           for (const { id, ...cell } of rows) cells.set(id, cell);
         }

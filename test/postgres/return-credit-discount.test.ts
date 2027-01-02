@@ -8,6 +8,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { NO_CALENDAR } from '../../packages/canonical-model/src/calendar-words.js';
+import { saidOf } from '../helpers/page-says.js';
+import { withoutCalendar } from '../helpers/without-calendar.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   LINES,
@@ -101,6 +104,11 @@ test('a discount entered as a discount is credited with the goods', async () => 
         ['1', '36', '144'],
       ] as const) {
         await w.back(order.id, slip, [[line, back]]);
+        // WORDS-PLAIN: without a time zone nobody knows the day of a credit.
+        assert.equal(
+          await withoutCalendar(f.pool, () => saidOf(w.draftCredit(order.id))),
+          NO_CALENDAR,
+        );
         await w.done(w.draftCredit(order.id));
         const [draft] = (await w.credits()).filter((c) => c.state === 'draft');
         assert.deepEqual(

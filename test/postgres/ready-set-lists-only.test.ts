@@ -83,14 +83,23 @@ test(
             away.text.slice(0, 1500),
           );
           assert.match(away.text, /or an owner of the business does/u);
-          // And the database lets it through for nobody.
-          await assert.rejects(
-            w.pool
-              .query(`INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,needs,principal_id)
-              SELECT tenant_id,environment_id,run_id,revision+1,'away',answers,needs,principal_id
-                FROM platform.ready_set_versions ORDER BY kept_at DESC LIMIT 1`),
-            /readySet\.listUnderWay/u,
-          );
+          // Roll back even a successful insert. A missing database refusal
+          // must leave this same run available to the later checks.
+          const client = await w.pool.connect();
+          let refusal: unknown;
+          try {
+            await client.query('BEGIN');
+            try {
+              await client.query(`INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,needs,principal_id)
+                SELECT tenant_id,environment_id,run_id,revision+1,'away',answers,needs,principal_id
+                  FROM platform.ready_set_versions ORDER BY kept_at DESC LIMIT 1`);
+            } catch (error) {
+              refusal = error;
+            }
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
           const done = await w.toEnd(
             at,
             await at.press((await at.open()).form('goOn')),
@@ -101,6 +110,11 @@ test(
             done.text.slice(0, 900),
           );
           assert.deepEqual(await w.net(), OPENED);
+          assert.ok(
+            refusal instanceof Error,
+            'the database accepted putting away a list under way',
+          );
+          assert.match(refusal.message, /readySet\.listUnderWay/u);
         });
 
         await t.test('without an entry of its own it goes back', async () => {

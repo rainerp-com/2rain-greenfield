@@ -104,7 +104,10 @@ import {
 import type { FollowHost } from '../../runtime/src/record-follows-press.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
-import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  totalsRead,
+  type DiaryAnswer,
+} from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
   TIME_ENTRIES_READ_CAPABILITY,
@@ -750,6 +753,13 @@ import {
 import { linkRestsNow } from './link-rests.js';
 import { ownClockOuts } from './record-finish.js';
 import {
+  CLOCK_RUNS,
+  clockedIn,
+  clockRunsOnPiece,
+  clockRunsSentence,
+  timeRight,
+} from './running-clocks.js';
+import {
   asRuntime,
   factCatalogs,
   outagesOfRecord,
@@ -775,6 +785,7 @@ import {
   ownRecordsFor,
   type OwnRecords,
 } from '../../runtime/src/role-reads.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   opensRecords,
   totalsBehind,
@@ -4298,6 +4309,7 @@ export class PostgresModuleRuntimeInterpreter
                 context,
                 own.entityId,
                 own.recordId,
+                company,
               )
             : none;
           await client.query('SELECT platform.lock_record_allocations($1,$2)', [
@@ -4520,20 +4532,31 @@ export class PostgresModuleRuntimeInterpreter
         try {
           await withModuleRuntimeRole(client, () =>
             client.query(
-              'SELECT north_star_internal.require_record_archivable($1,$2)',
-              [piece.entityId, piece.recordId],
+              'SELECT north_star_internal.require_record_archivable($1,$2,$3)',
+              [piece.entityId, piece.recordId, company ?? null],
             ),
           );
           await client.query('RELEASE SAVEPOINT piece_bookings');
         } catch (error) {
-          if (
-            !(error instanceof Error) ||
-            error.message !== 'booking.activeAllocation'
-          )
+          const why = error instanceof Error ? error.message : '';
+          if (why !== 'booking.activeAllocation' && why !== CLOCK_RUNS)
             throw error;
           await client.query('ROLLBACK TO SAVEPOINT piece_bookings');
           refuse(
-            `${words!} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
+            why === CLOCK_RUNS
+              ? clockRunsOnPiece(
+                  view,
+                  piece.entityId,
+                  await clockedIn(
+                    client,
+                    view,
+                    piece.entityId,
+                    piece.recordId,
+                    company ?? null,
+                  ),
+                  words!,
+                )
+              : `${words!} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
           );
         }
         made.push({ ...piece, archive: archive.operationId, words: words! });
@@ -4769,11 +4792,13 @@ export class PostgresModuleRuntimeInterpreter
       // says it, or why the books would refuse it.
       const worth =
         request.booksByRule &&
+        request.company &&
         (await ruleWorthWords(
           client,
           request.view.release.releaseId,
           request.definition.operationId,
           request.recordId,
+          request.company,
           request.booksByRule.amount,
           await this.#asAnswered(
             client,
@@ -4781,6 +4806,9 @@ export class PostgresModuleRuntimeInterpreter
             storage,
             request.booksByRule.answers,
           ),
+          // RULE-ACCOUNT-1: in the money of the books it is no warning, which would
+          // hold back a door with nobody at it: `previewRuleWorth` tells it.
+          true,
         ));
       if (worth) warnings.push(worth);
       const operations = parsePinnedOperationCatalog(
@@ -4984,8 +5012,8 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
-  /** CURRENCY-1: what a posting rule books at home on this step, by itself, for the
-   * input of the yes; null in home money. */
+  /** CURRENCY-1, RULE-ACCOUNT-1: what a posting rule books on this step, by itself, for
+   * the input of the yes. */
   previewRuleWorth(
     request: Parameters<
       NonNullable<SemanticOperationExecutor['previewRuleWorth']>
@@ -4998,8 +5026,10 @@ export class PostgresModuleRuntimeInterpreter
         request.view.release.releaseId,
         request.definition.operationId,
         request.recordId,
+        request.company,
         request.amount,
         await this.#asAnswered(client, request, null, request.answers),
+        request.abroad,
       ),
     );
   }
@@ -5016,19 +5046,28 @@ export class PostgresModuleRuntimeInterpreter
       readonly context: TrustedRequestContext;
       readonly definition: SemanticOperationExecutionRequest['definition'];
       readonly recordId: string;
+      readonly company: string | null;
     },
     known: StorageTargetPayloadV1 | null,
     answers: Readonly<Record<string, ImmutableJsonValue>> | undefined,
   ): Promise<Readonly<Record<string, ImmutableJsonValue>> | null> {
-    const { view, recordId } = request;
-    if (!answers || !Object.keys(answers).length) return null;
+    const { view, recordId, company } = request;
+    if (!company || !answers || !Object.keys(answers).length) return null;
     const definition =
       request.definition as RegisteredTransitionOperationDefinition;
     const storage =
       known ?? (await this.#loadPinnedStorageTarget(client, request));
     const entity = requiredEntity(storage, definition.effect.entity.targetId);
     return withModuleRuntimeRole(client, async () => {
-      const prior = await loadRawRecord(client, entity, recordId, false, []);
+      const prior = await loadRawRecord(
+        client,
+        entity,
+        recordId,
+        false,
+        [],
+        false,
+        company,
+      );
       if (!prior) return null;
       try {
         const { input } = await deriveStoredDecimals(
@@ -5037,11 +5076,18 @@ export class PostgresModuleRuntimeInterpreter
           entity,
           definition,
           view,
-          parseMutationInput(
-            definition,
-            { recordId, expectedRevision: prior.revision, arguments: answers },
-            view.projections.surface.payload,
-          ),
+          {
+            ...parseMutationInput(
+              definition,
+              {
+                recordId,
+                expectedRevision: prior.revision,
+                arguments: answers,
+              },
+              view.projections.surface.payload,
+            ),
+            editCompany: company,
+          },
           prior,
         );
         return input.patch;
@@ -6125,9 +6171,23 @@ export class PostgresModuleRuntimeInterpreter
               entityId: currentEntity.entityId,
               recordId: parsedInput.recordId,
               companyOwned: Boolean(currentEntity.legalEntity),
+              company:
+                parsedInput.editCompany ??
+                writerCompany(currentEntity, parsedInput),
               verifying: verifier,
               ...((request.channel === 'UI' || request.channel === 'AGENT') && {
-                read: { worth: ruleWorthSeenIn(request.input) },
+                read: {
+                  worth: ruleWorthSeenIn(request.input),
+                  mayReadAmount: (company: string) =>
+                    withRecordCompanyPolicyClient(
+                      this.pool,
+                      client,
+                      request.context,
+                      () =>
+                        request.mayReadRuleAmount?.(company) ??
+                        Promise.resolve(false),
+                    ),
+                },
               }),
             });
             assertOperationSystemInputStorageContract(
@@ -7376,6 +7436,7 @@ export class PostgresModuleRuntimeInterpreter
                     request.context,
                     currentEntity.entityId,
                     parsedInput.recordId,
+                    parsedInput.editCompany,
                     {
                       operationId: request.definition.operationId,
                       requestKey: request.idempotencyKey,
@@ -7465,6 +7526,7 @@ export class PostgresModuleRuntimeInterpreter
                     request.context,
                     request.definition.effect.entity.targetId,
                     parsedInput.recordId,
+                    request.recordCompanyId,
                   );
                 await client.query(
                   'SELECT platform.lock_record_allocations($1,$2)',
@@ -8694,6 +8756,7 @@ export class PostgresModuleRuntimeInterpreter
       entityId: entity.entityId,
       recordId,
       companyOwned: Boolean(entity.legalEntity),
+      company,
       verifying: this.#documentNumbers === 'verificationSentinel',
     });
     assertOperationSystemInputStorageContract(
@@ -14154,6 +14217,75 @@ async function readDeclaredAmount(
   return { amount: text(values[declared.fieldId]), currency };
 }
 
+/**
+ * COPY-LEFT-1: one figure of several records of a type as this transaction
+ * sees it, worked out as their own page works it out: a total, or one made of
+ * totals and of their own numbers. Null where it has no value; a record that is
+ * not there, or is of another company, is not in the answer. Nobody's right to
+ * see the figure is asked here. Runs under the module role.
+ */
+export async function readFigureOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  entityId: string,
+  fieldId: string,
+  recordIds: readonly string[],
+  company: string,
+): Promise<ReadonlyMap<string, string | null>> {
+  if (!recordIds.length) return new Map();
+  const entity = requiredEntity(storage, entityId);
+  const query = pinnedRecordReadQuery(view, entityId);
+  const totals = query ? totalsBehind(query, fieldId) : [];
+  const made = new Set(totalsRead(query ?? {}, [fieldId]));
+  const derived = (query?.derivedTotals ?? []).filter((one) =>
+    made.has(one.fieldId),
+  );
+  if (
+    !query ||
+    ![...totals, ...derived].some((one) => one.fieldId === fieldId) ||
+    !totals.every(opensRecords)
+  )
+    throw failure(
+      'MODULE_QUERY_CONTRACT_INVALID',
+      'a button reads a figure that the record does not have',
+      fieldId,
+    );
+  const plans = totals.map((total) =>
+    resolveAggregatePlan(storage, entity, rollupSpec(total)),
+  );
+  const values: unknown[] = [];
+  const predicates = archivePredicate(entity, false);
+  predicates.push(
+    `${quoted(entity.recordIdentity.column)} = ANY(${parameter(values, [...recordIds])}::uuid[])`,
+  );
+  const scope = approvalCompanyPredicate(entity, company, values);
+  if (scope) predicates.push(scope.slice(5));
+  const expressions = plans.map((plan, index) =>
+    rollupExpression(entity, plan, index, undefined, values),
+  );
+  const { rows } = await client.query<QueryResultRow>(
+    selectSql(entity, predicates, '', [], expressions),
+    values,
+  );
+  return new Map(
+    rows.map((row) => {
+      const record = withRollupValues(rawRecord(entity, row), plans, row);
+      const shown = withRollups(
+        {
+          ...toDto(entity, record, query.selections),
+          values: record.values,
+        },
+        record,
+        { authorized: totals.map((one) => one.fieldId), withheld: [] },
+        derived,
+      );
+      const value = shown.values[fieldId];
+      return [record.recordId, typeof value === 'string' ? value : null];
+    }),
+  );
+}
+
 /** What the live lines of a record add up to; null while one has no amount, or
  * there is none: nothing is a small amount because it is not filled in. */
 async function sumOfLines(
@@ -16719,6 +16851,7 @@ async function prepareMutationOnClient(
         storage,
         entity,
         {
+          company: writtenIn,
           effectKind: as?.effectKind ?? effect.kind,
           transitionId:
             effect.kind === 'transitionStateEffect'
@@ -17438,12 +17571,39 @@ async function prepareMutationBody(
     const own = verifying
       ? []
       : await recordHours(client, entity.entityId, input.recordId, null);
+    // WORDS-PLAIN: whose clock runs is read after the refusal, where people
+    // clock in at all.
+    const clocked =
+      !verifying && timeRight(request.view, entity.entityId) !== undefined;
+    if (clocked) await client.query('SAVEPOINT archive_asked');
     await client
-      .query('SELECT north_star_internal.require_record_archivable($1,$2)', [
+      .query('SELECT north_star_internal.require_record_archivable($1,$2,$3)', [
         entity.entityId,
         input.recordId,
+        input.editCompany ?? null,
       ])
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
+        if (error instanceof Error && error.message === CLOCK_RUNS) {
+          if (clocked)
+            await client.query('ROLLBACK TO SAVEPOINT archive_asked');
+          throw failure(
+            'MODULE_ARCHIVE_BOOKED',
+            clockRunsSentence(
+              request.view,
+              entity.entityId,
+              clocked
+                ? await clockedIn(
+                    client,
+                    request.view,
+                    entity.entityId,
+                    input.recordId,
+                    input.editCompany ?? null,
+                  )
+                : null,
+            ),
+            entity.entityId,
+          );
+        }
         // KIND-COUNT-1: a kind and its things belong together until they are parted.
         const ofKind =
           error instanceof Error &&
@@ -17476,6 +17636,7 @@ async function prepareMutationBody(
           entity.entityId,
         );
       });
+    if (clocked) await client.query('RELEASE SAVEPOINT archive_asked');
   }
   if (prior.revision !== input.expectedRevision) {
     throw failure(
@@ -31450,6 +31611,41 @@ async function isOwnRecord(
   return rows[0]?.own === true;
 }
 
+/** ADOPT-1: `isOwnRecord` of many records of one type at once: those of them that
+ * meet the condition. A record that is not there is not among them. */
+export async function areOwnRecords(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  company: string,
+  entityId: string,
+  recordIds: readonly string[],
+  plans: readonly OwnRecordsPlan[],
+): Promise<ReadonlySet<string>> {
+  if (!plans.length || plans.some((one) => one.entityId !== entityId))
+    return new Set();
+  const entity = requiredEntity(storage, entityId);
+  if (!entity.legalEntity) return new Set();
+  const values: unknown[] = [recordIds, company];
+  const own: string[] = [];
+  appendQueryFilterPredicates(
+    entity,
+    plans.map((plan) => resolveOwnRecords(storage, plan)),
+    values,
+    own,
+  );
+  const id = quoted(entity.recordIdentity.column);
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT ${id}::text AS id FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${id} = ANY($1::uuid[])
+        AND ${quoted(entity.legalEntity.column)} = $2::uuid
+      GROUP BY 1 HAVING bool_and((${own.join(' AND ')}) IS TRUE)`,
+    values,
+  );
+  return new Set(rows.map((row) => row.id));
+}
+
 /** READ-SCOPE-1: an `OwnRecordsPlan` with the columns of this release. */
 interface ResolvedOwnRecords extends OwnRecordsPlan {
   /** The column that names the person, on the record itself or its parent;
@@ -34256,6 +34452,7 @@ async function pinnedLogicBlockDefinition(
   ) as {
     logicBlocks?: LogicBlockDefinition[];
     fields?: LogicBlockFieldShape[];
+    entities?: { entityId: string; label?: string }[];
     relations?: { relationId?: unknown; label?: unknown }[];
   };
   const fieldLabels = new Map<string, string>();
@@ -34282,6 +34479,11 @@ async function pinnedLogicBlockDefinition(
           fields: (parsed.fields ?? []).filter((field) =>
             used.has(field.entity.targetId),
           ),
+          ...(blocks.some(({ ring }) => ring) && {
+            entities: (parsed.entities ?? []).filter(({ entityId }) =>
+              used.has(entityId),
+            ),
+          }),
         })
       : NO_BLOCKS,
     fieldLabels,
@@ -34822,6 +35024,9 @@ function validateMutationInput(
       if (
         field.required &&
         !Object.hasOwn(input.patch, field.fieldId) &&
+        // RING-1: a box that only a program needs is asked for where the
+        // program runs, on the final values and in words (`code-ring-held.ts`).
+        field.neededBy === undefined &&
         !contract.quantityEntries?.some(
           (b) =>
             b.fieldId === field.fieldId &&
@@ -34841,6 +35046,7 @@ function validateMutationInput(
       const value = input.patch[field.fieldId];
       if (
         field.required &&
+        field.neededBy === undefined &&
         field.fieldKind === 'textFieldType' &&
         typeof value === 'string' &&
         value.trim() === ''

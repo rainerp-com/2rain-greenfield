@@ -30,6 +30,10 @@ import {
   readDeclaration,
   type WorkflowReads,
 } from './workflow-engine-reads.js';
+import {
+  workflowStatesProblem,
+  type WorkflowStates,
+} from '../../canonical-model/src/workflow-ring.js';
 import type { PaperFill } from '../../canonical-model/src/paper-fill.js';
 import type { WorkflowTrigger } from '../../canonical-model/src/schemas.js';
 import {
@@ -60,6 +64,8 @@ export interface WorkflowGrants {
   readonly reads?: readonly string[] | undefined;
   /** BILL-IN-1: the record types a paper may be read into. */
   readonly papers?: readonly PaperFill[] | undefined;
+  /** RING-1: what it fills in and waits for; every call is held to it. */
+  readonly states?: WorkflowStates | undefined;
 }
 
 /** Generated per member from WORKFLOW_TRIGGER_EVENT_FIELDS (ADR-0073 A1). */
@@ -299,7 +305,7 @@ export function generateWorkflowSdk(
       ${[...operations.values()].map(operationDeclaration).join('\n')}
     ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...[...proposed.values()].map(proposeDeclaration), ...[...engineActs].map(([id, entry]) => engineDeclaration(id, entry))].join('\n')}${FLOW_METHODS}\n    ` : ''}${papers.size ? readPaperDeclaration([...papers].sort(), startedBy === 'file') : ''}}
   `;
-  return Object.freeze({
+  const sdk: WorkflowSdk = Object.freeze({
     release: Object.freeze({
       ...view.release,
       tenantId: view.tenantId,
@@ -460,6 +466,18 @@ export function generateWorkflowSdk(
         default:
           throw new Error('Unknown workflow call');
       }
+    },
+  });
+  const { states } = grants;
+  if (!states) return sdk;
+  // RING-1: a call that is granted is held to what the workflow states.
+  return Object.freeze({
+    ...sdk,
+    admitCall(value: unknown): WorkflowCall {
+      const call = sdk.admitCall(value);
+      const problem = workflowStatesProblem(states, call);
+      if (problem) throw new Error(`Workflow ${call.kind}: ${problem}`);
+      return call;
     },
   });
 }

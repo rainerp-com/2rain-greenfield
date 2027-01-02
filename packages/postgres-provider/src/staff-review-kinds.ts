@@ -303,6 +303,8 @@ export const REVIEWED_PARTS: Readonly<
 export const PARTS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   // CURRENCY-1 came after the review: it books gains and losses.
   'northstar.ledger:part.other_currencies',
+  // RULE-ACCOUNT-1 too: it says where papers and rules book from then on.
+  'northstar.ledger:part.which_account',
 ]);
 /** Whether a part is one that was reviewed, with nothing in it that came since. */
 export function isReviewedPart(partId: string): boolean {
@@ -1316,7 +1318,8 @@ export function everyKindOpened(
       !isOpenedAct(member, opened) &&
       !isTreeOnPage(member, opened) &&
       !isTotalFromBelow(member, opened) &&
-      !isSetOfTrips(member, opened),
+      // Alone, as `staff_part_waits` says it: inside a set its times wait.
+      (change.kind === 'changeSet' || !isSetOfTrips(member, opened)),
   );
   return (
     all.length > 0 &&

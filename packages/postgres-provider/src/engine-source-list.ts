@@ -141,6 +141,9 @@ export type SourceRowsOfRecord = (
   readonly more: boolean;
   /** A part of the source is kept from this person: that is said, never what. */
   readonly leftOut: boolean;
+  /** There is something of it in this company that this person may not see; how
+   * much stands in `beside`. */
+  readonly untold?: true;
   /** BOOKS-EASE-1: what the engine says of these rows. */
   readonly said?: readonly string[];
   /** SOURCES-MORE-1: how far back the rows go, where the source grows for good:
@@ -152,6 +155,13 @@ export type SourceRowsOfRecord = (
   /** CODE-READ-1: a company's program gave the rows. It stays beside them. */
   readonly workedOut?: WorkedOutMark;
 } | null>;
+
+/** Whether a source has any row in a company, also one this person may not see.
+ * Null: that cannot be told, for they may not ask or a part of it is kept. */
+export type SourceAny = (
+  view: RequestRuntimeView,
+  asked: { readonly sourceId: string; readonly company: string },
+) => Promise<boolean | null>;
 
 /** The first of so many days, today with them. */
 const firstDay = (today: string, days: number): string =>
@@ -173,6 +183,18 @@ interface AllowedSource {
     readonly elsewhere: number;
   }>;
 }
+
+/** Whether something of a source is not told to this person, as far as its parts
+ * and its engine know. A part they have not may hold something, unless the engine
+ * looked there and says that it does not. */
+const leavesOut = (
+  relation: EngineRelation,
+  { partIds, source }: Pick<AllowedSource, 'partIds' | 'source'>,
+): boolean =>
+  relation.kind === 'rows' && relation.whole
+    ? false
+    : partIds.length < source.parts.length ||
+      (relation.kind === 'rows' && relation.partly === true);
 
 export function createSourceListReader(options: {
   readonly pool: Pool;
@@ -206,7 +228,10 @@ export function createSourceListReader(options: {
   readonly acts?: EngineShownAt['acts'];
   /** The monotonic clock the read is held to. */
   readonly now?: () => number;
-}): SourceListReader & { readonly rowsOfRecord: SourceRowsOfRecord } {
+}): SourceListReader & {
+  readonly rowsOfRecord: SourceRowsOfRecord;
+  readonly anyOf: SourceAny;
+} {
   const {
     pool,
     queryGateway,
@@ -368,8 +393,7 @@ export function createSourceListReader(options: {
         asked.entityId === undefined
           ? undefined
           : narrowsTo(source, asked.entityId);
-      /** The engine itself could not tell a part of it. */
-      let untold = false as boolean;
+      let leftOut = false as boolean;
       let said: readonly string[] | undefined;
       const storage = await options.storage(view.release.releaseId);
       if ((!by && asked.entityId !== undefined) || !storage)
@@ -464,11 +488,11 @@ export function createSourceListReader(options: {
               throw new SourceListRefusal('SOURCE_LIST_REFUSED', relation.why);
             }
             said = relation.said;
-            untold =
-              relation.kind === 'rows' &&
-              (relation.partly === true ||
-                relation.onlyNewest === true ||
-                !!relation.unread?.length);
+            leftOut =
+              leavesOut(relation, may) ||
+              // The engine itself could not tell a part of it.
+              (relation.kind === 'rows' &&
+                (relation.onlyNewest === true || !!relation.unread?.length));
             const values: unknown[] = [];
             const bind = (value: unknown) => `$${String(values.push(value))}`;
             const { text, columnName } = engineRelationSql(
@@ -554,8 +578,8 @@ export function createSourceListReader(options: {
           values: { ...one.values, ...late.get(one.rowId) },
         })),
         more: rows.length > most,
-        leftOut: partIds.length < source.parts.length,
-        ...(untold && { leftOut: true }),
+        leftOut,
+        ...(outside && outside.untold > 0 && { untold: true as const }),
         ...(said?.length && { said }),
         ...(reaches && { reaches }),
         ...(beside.length && { beside }),
@@ -564,8 +588,42 @@ export function createSourceListReader(options: {
       };
     });
 
+  const anyOf: SourceAny = (view, { sourceId, company }) =>
+    withoutReadSnapshot(async () => {
+      const remaining = clock();
+      const may = await allowed(view, sourceId, company, remaining);
+      if (!may) return null;
+      const reader = engineSourceReader(may.source.provider);
+      if (reader.any) {
+        const there = await withReportReadSnapshot(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          async (client, held) => {
+            if (
+              currentPolicyVersionOf(held.policyVersion) !==
+              view.entryPolicyVersion
+            )
+              throw new SourceListRefusal('SOURCE_LIST_CHANGED');
+            await client.query(
+              "SELECT set_config('statement_timeout',$1,true)",
+              [String(Math.min(REPORT_READER_POLICY.statementMs, remaining()))],
+            );
+            return withModuleRuntimeRole(client, () =>
+              reader.any!({ client, view, company }, sourceId),
+            );
+          },
+        );
+        if (there !== null) return there;
+      }
+      const read = await rowsOfRecord(view, { sourceId, company, most: 1 });
+      // That something is there is known, also where this person may not see it.
+      if (read?.rows.length || read?.untold) return true;
+      return !read || read.leftOut ? null : false;
+    });
+
   return {
     rowsOfRecord,
+    anyOf,
     ...(mayDo && { mayDo }),
     mayFigure: (view, { figureId, provider }, company) =>
       withoutReadSnapshot(
@@ -1245,9 +1303,7 @@ async function listRows(
     ...(Number(count.elsewhere)
       ? { notCompared: Number(count.elsewhere) }
       : {}),
-    ...(partIds.length < source.parts.length ||
-    under?.partly ||
-    (relation.kind === 'rows' && relation.partly)
+    ...(leavesOut(relation, { partIds, source }) || under?.partly
       ? { partly: true as const }
       : {}),
     ...(relation.kind === 'rows' && relation.onlyNewest

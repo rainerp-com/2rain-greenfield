@@ -17,7 +17,7 @@ import {
   openComposedApplicationRuntime,
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
-import { NS, worldOver } from '../agent/agent-world.js';
+import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -232,39 +232,95 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
           'What a correction added to the time of 3 Feb 2025 on Corrected was on another draft invoice that was removed, so it is free to bill again.',
         ]);
 
-        // Its line, or then the whole draft, was removed: the hours are free.
-        for (const { draft: removed } of [line!, draft!]) {
-          const [old] = await w.world.list(`${NS}:query.${BILL}_lines_list`, {
-            parentScope: {
-              recordId: removed,
-              relationId: `${NS}:relation.${BILL}_lines_parent`,
-            },
-          });
-          await archive(`${BILL}_lines`, old!.recordId);
-        }
-        await archive(BILL, draft!.draft);
-        for (const [name, { visit }] of [
-          ['Line removed', line!],
-          ['Draft removed', draft!],
-        ] as const) {
-          const again = await press(visit, SERVICE_INVOICE).catch(
-            (error: unknown) =>
-              assert.fail(`hours were lost: ${String(error)}`),
+        // Another draft in the new type has a line with exactly the old ID.
+        // Its own words, charge and running clock belong to that draft alone.
+        const [first] = await s.lineRecords(line!.draft);
+        assert.ok(first);
+        const otherType = `${SERVICE_INVOICE}_lines`;
+        const otherDraft = moved.documentId!;
+        await s.invoke(`${otherType}_create`, {
+          recordId: first.recordId,
+          legalEntityId: COMPANY,
+          values: {
+            [`${NS}:field.${otherType}_line_number`]: '2',
+            [`${NS}:field.${otherType}_item`]: 'Separate service',
+            [`${NS}:field.${otherType}_amount`]: '17',
+          },
+          relations: { [`${NS}:relation.${otherType}_parent`]: otherDraft },
+        });
+        const before = await s.lines(otherDraft, SERVICE_INVOICE);
+        assert.ok(before.some(([text]) => text === 'Separate service'));
+        const work = await s.visit('Still working', '80');
+        const clock = await w.clockIn(w.ana, VISIT, work);
+        const point = (type: string, id: string) =>
+          w.admin.query(
+            `UPDATE platform.time_entry_heads SET entity_id=$1,record_id=$2
+             WHERE (tenant_id,environment_id,entry_id)=($3,$4,$5)`,
+            [
+              `${NS}:entity.${type}`,
+              id,
+              w.tenant,
+              w.environment,
+              clock.entryId,
+            ],
           );
-          assert.equal(again.drafted, 1);
-          assert.deepEqual(again.notes, [
-            `2 h of ${name} was on another draft invoice that was removed, so it is free to bill again.`,
-          ]);
-          assert.deepEqual(await s.lines(again.documentId!, SERVICE_INVOICE), [
-            [LINE, '180.00'],
-          ]);
+        try {
+          await point(otherType, first.recordId);
           assert.match(
-            await refused(visit, SERVICE_INVOICE),
-            /No new time to bill/u,
+            await refused(line!.visit, SERVICE_INVOICE),
+            /already on the draft customer bill of CAD 180\.00/u,
+            'the other draft took the place of the original',
           );
-          assert.deepEqual(await totals(visit), drafted('180.00'));
-        }
+          // Its line, or then the whole draft, was removed: the hours are free.
+          for (const { draft: removed } of [line!, draft!]) {
+            const [old] = await w.world.list(`${NS}:query.${BILL}_lines_list`, {
+              parentScope: {
+                recordId: removed,
+                relationId: `${NS}:relation.${BILL}_lines_parent`,
+              },
+            });
+            await archive(`${BILL}_lines`, old!.recordId);
+          }
+          await archive(BILL, draft!.draft);
+          for (const [name, { visit }] of [
+            ['Line removed', line!],
+            ['Draft removed', draft!],
+          ] as const) {
+            const again = await press(visit, SERVICE_INVOICE).catch(
+              (error: unknown) =>
+                assert.fail(`hours were lost: ${String(error)}`),
+            );
+            assert.equal(again.drafted, 1);
+            assert.deepEqual(again.notes, [
+              `2 h of ${name} was on another draft invoice that was removed, so it is free to bill again.`,
+            ]);
+            assert.deepEqual(
+              await s.lines(again.documentId!, SERVICE_INVOICE),
+              [[LINE, '180.00']],
+            );
+            assert.match(
+              await refused(visit, SERVICE_INVOICE),
+              /No new time to bill/u,
+            );
+            assert.deepEqual(await totals(visit), drafted('180.00'));
+          }
 
+          assert.deepEqual(
+            await s.lines(otherDraft, SERVICE_INVOICE),
+            before,
+            'a withdrawal changed another draft with the same line ID',
+          );
+          const head = await w.admin.query(
+            `SELECT 1 FROM platform.time_entry_heads WHERE entry_id=$1 AND state='open'
+               AND entity_id=$2 AND record_id=$3`,
+            [clock.entryId, `${NS}:entity.${otherType}`, first.recordId],
+          );
+          assert.equal(head.rowCount, 1);
+        } finally {
+          await point(VISIT, work);
+          await w.clock('2025-02-04T18:15:00Z');
+          await w.clockOut(w.ana, VISIT, work, String(clock.entryId), 1);
+        }
         // Issued there: billed until it is voided, then billed here.
         assert.match(
           await refused(issued!.visit, SERVICE_INVOICE),

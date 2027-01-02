@@ -1,4 +1,4 @@
-// postgres-suite: postgres-620 (estimate 150 s)
+// postgres-suite: postgres-635 (estimate 150 s)
 /**
  * ONE-SHOP-ROLE-1: every door of the application, over the wire, with the session
  * of a person who may read the result of North alone. Whoever keeps the books walks

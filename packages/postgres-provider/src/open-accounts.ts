@@ -425,8 +425,10 @@ async function readControl(
   request: OpenAccountsRequest,
   day: string,
 ) {
-  // BOOKS-WORDS-1: a company without books is told nothing about a ledger.
-  if (!(await firstDayOf(client, request.company)).begun) return null;
+  // BOOKS-WORDS-1: a company without books is told nothing about a ledger. On the
+  // day before the first day old bills stand in it, and are held against it.
+  const books = await firstDayOf(client, request.company);
+  if (!books.begun && !books.eve) return null;
   const access = [
     request.company,
     view.release.releaseId,

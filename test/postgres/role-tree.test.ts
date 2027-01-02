@@ -479,6 +479,7 @@ test('a move takes all that stands under it along, and the mover reads so first'
   assert.match(
     (into as { sentence?: string }).sentence!,
     /You may not open the record you chose, or there is none\./u,
+    'a hidden destination lost the same refusal as a missing one',
   );
   assert.doesNotMatch(JSON.stringify(into), /"other"/u, 'it names the cabin');
   const none = await look(ids[NOOK]['in kept'], 'in_cabin', randomUUID());

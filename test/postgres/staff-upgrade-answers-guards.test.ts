@@ -1,4 +1,4 @@
-// postgres-suite: postgres-680 (estimate 220 s)
+// postgres-suite: postgres-909 (estimate 220 s)
 /**
  * ROAD-SIGNED-2, past the pages: what the login of the pages makes up is refused,
  * also while answering is shut; the worker cannot put up other answers than were
@@ -308,16 +308,25 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
         },
       });
       assert.equal((await answersRequest(pool)).status, 'REQUESTED');
-      const versions = async () =>
-        (
-          await pool.query<{ n: number }>(
-            'SELECT count(*)::int AS n FROM platform.customization_upgrades WHERE authored_by=$1',
-            [owner.principalId],
-          )
-        ).rows[0]!.n;
-      assert.equal(await versions(), 1);
+      // One version carries the answers, and its maker is the person who sent them.
+      const madeByThem = async () => {
+        const { rows } = await pool.query<{ by: string }>(
+          "SELECT authored_by::text AS by FROM platform.customization_upgrades WHERE convert_from(payload,'UTF8')::jsonb ? 'answers'",
+        );
+        assert.equal(
+          rows.length,
+          1,
+          'the version with the answers is not there once',
+        );
+        assert.equal(
+          rows[0]!.by,
+          owner.principalId,
+          'the worker answered as itself',
+        );
+      };
+      await madeByThem();
       await pass();
-      assert.equal(await versions(), 1);
+      await madeByThem();
       const asked = await answersRequest(pool);
       assert.deepEqual(
         [asked.status, asked.refusal, asked.detail],

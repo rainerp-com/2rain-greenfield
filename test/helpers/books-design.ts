@@ -1,6 +1,6 @@
 /**
  * BOOKS-PARTS-1: the application of a company that added every part of every
- * engine to the page of its company, by the ordinary change and by nothing else.
+ * engine there is room for to the page of its company, by the ordinary change and by nothing else.
  */
 import { engineParts } from '../../packages/canonical-model/src/engine-parts.js';
 import '../../packages/canonical-model/src/books-acts.js';
@@ -17,17 +17,22 @@ export const NO_OTHER_CURRENCIES = {
   page: COMPANY_PAGE,
   show: false,
 } as const;
+/** RULE-ACCOUNT-1: so the one after that has no room there; its tests put its
+ * button on a page of their own. */
+const NO_ROOM: readonly string[] = ['northstar.ledger:part.which_account'];
 export const withAllParts = (design: Design): Design => ({
-  ...engineParts().reduce<Design>(
-    (now, { partId }) =>
-      asSaved(now, {
-        kind: 'declareEnginePart',
-        part: partId,
-        page: COMPANY_PAGE,
-        show: true,
-      }),
-    design,
-  ),
+  ...engineParts()
+    .filter(({ partId }) => !NO_ROOM.includes(partId))
+    .reduce<Design>(
+      (now, { partId }) =>
+        asSaved(now, {
+          kind: 'declareEnginePart',
+          part: partId,
+          page: COMPANY_PAGE,
+          show: true,
+        }),
+      design,
+    ),
   // Still ours: the tests boot it as the application itself.
   package: design.package,
 });

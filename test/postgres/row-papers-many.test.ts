@@ -1,4 +1,4 @@
-// postgres-suite: postgres-242 (estimate 90 s)
+// postgres-suite: postgres-797 (estimate 90 s)
 /**
  * YEAR-SLIPS-1 on PostgreSQL: 2,000 records by twelve months and two figures,
  * 48,000 groups. The page of the report may say that this is too long to show;

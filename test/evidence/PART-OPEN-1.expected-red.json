@@ -23,8 +23,8 @@
       "name": "part-open-set-of-parts-alone",
       "claim": "A set is open on the signed-in page only once the kind of its parts is opened.",
       "file": "apps/api/src/staff-customize.ts",
-      "original": "[\n      'declareEnginePart',\n      ...STAFF_ACTS_OPENABLE,\n      'declareBookableResource',\n      'declareBookingSlot',\n      ...NEW_TYPE,\n    ].filter((kind) => opened.has(kind))",
-      "replacement": "['declareEnginePart', ...STAFF_ACTS_OPENABLE.filter((kind) => opened.has(kind))]",
+      "original": "[\n      'declareEnginePart',\n      ...STAFF_ACTS_OPENABLE,\n      'declareBookableResource',\n      'declareBookingSlot',\n      'addCalendarResourceRowsRevision',\n      'declareBookingSet',\n      ...NEW_TYPE,\n    ].filter((kind) => opened.has(kind))",
+      "replacement": "['declareEnginePart', ...[\n      ...STAFF_ACTS_OPENABLE,\n      'declareBookableResource',\n      'declareBookingSlot',\n      'addCalendarResourceRowsRevision',\n      'declareBookingSet',\n      ...NEW_TYPE,\n    ].filter((kind) => opened.has(kind))]",
       "test": {
         "files": ["test/unit/staff-customize.test.ts"]
       },

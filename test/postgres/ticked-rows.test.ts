@@ -1,4 +1,4 @@
-// postgres-suite: postgres-623 (estimate 90 s)
+// postgres-suite: postgres-310 (estimate 90 s)
 /**
  * TICK-ACT-1 on PostgreSQL: rows done each by itself. Three drafts of 100.00,
  * 50.00 and 25.00 are issued with one yes, each an entry of its own; one that

@@ -1856,6 +1856,7 @@ export class BulkJobs {
             one.recordId,
             job.companyId,
             job.description.arguments as never,
+            true,
           )
         : null;
       if (worth !== null)

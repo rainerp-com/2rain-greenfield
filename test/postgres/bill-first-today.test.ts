@@ -8,6 +8,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { NO_CALENDAR } from '../../packages/canonical-model/src/calendar-words.js';
+import { saidOf } from '../helpers/page-says.js';
+import { withoutCalendar } from '../helpers/without-calendar.js';
 import {
   billFirstDesign,
   D,
@@ -70,6 +73,54 @@ test('BILL-FIRST-1: what stands today', async (t) => {
             if (words) await assert.rejects(confirmed, words);
             else await confirmed;
           }
+        },
+      );
+
+      await t.test(
+        'WORDS-PLAIN: a day before the books, and a moment without a time zone, say so',
+        async () => {
+          const order = async () => {
+            const paper = await w.paper(await w.item(`DAY${w.key()}`));
+            const made = await w.make(R.paper, paper, R.order);
+            await w.move(R.order, made, 'open');
+            return made;
+          };
+          const start = (day: string) =>
+            w.pool.query(
+              `UPDATE platform.ledger_companies SET books_start=$1::date WHERE company_id=$2`,
+              [day, w.company],
+            );
+          const arrival = await w.make(R.order, await order(), R.arrival);
+          await w.edit(R.arrival, arrival, { received_at: instantOf(ago(3)) });
+          await w.move(R.arrival, arrival, 'mark_ready');
+          const before = await w.journal();
+          await w.pool.query(
+            'ALTER TABLE platform.ledger_companies DISABLE TRIGGER USER',
+          );
+          let refused = '';
+          try {
+            await start(dayOf(ago(1)));
+            refused = await saidOf(w.confirm(arrival, w.operation.receive));
+          } finally {
+            await start('2020-01-01');
+            await w.pool.query(
+              'ALTER TABLE platform.ledger_companies ENABLE TRIGGER USER',
+            );
+          }
+          t.diagnostic(refused);
+          assert.equal(
+            refused,
+            "That day is before the day this company's books start, so its stock cannot move then. Nothing was changed. Choose the day the books start, or a later one.",
+          );
+          assert.deepEqual(await w.journal(), before);
+
+          const open = await order();
+          const stamped = await withoutCalendar(w.pool, () =>
+            saidOf(w.make(R.order, open, R.arrival)),
+          );
+          t.diagnostic(stamped);
+          assert.ok(stamped.endsWith(`: ${NO_CALENDAR}`), stamped);
+          await w.make(R.order, open, R.arrival);
         },
       );
 

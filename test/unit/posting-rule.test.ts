@@ -1343,6 +1343,45 @@ test('a rule never resolves another company’s account', () => {
   );
 });
 
+test('without a name the only account in use stands for its kind, and two are never chosen between', () => {
+  const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
+  const held = designation('other_current_liability', '2300');
+  const income = designation('other_income', '4900');
+  const other = designation('other_income', '4910');
+  const plan = (
+    accounts: readonly AccountDesignation[],
+    named: readonly AccountDesignation[] = [],
+  ) =>
+    planPostingRuleEntry(
+      rule,
+      depositDoc(),
+      { ...books(named), accounts },
+      NOTHING_HELD,
+      'post',
+    );
+  const codes = (planned: ReturnType<typeof plan>) => {
+    assert.ok(planned.status === 'post', JSON.stringify(planned));
+    return planned.request.lines.map(({ accountCode }) => accountCode);
+  };
+  assert.deepEqual(codes(plan([held, income])), ['2300', '4900']);
+  assert.equal(
+    refusedAs(plan([held, income, other])),
+    'postingRule.roleAmbiguous:' + role('other_income'),
+  );
+  assert.deepEqual(codes(plan([held, income, other], [other])), [
+    '2300',
+    '4910',
+  ]);
+  assert.deepEqual(codes(plan([held, income, { ...other, active: false }])), [
+    '2300',
+    '4900',
+  ]);
+  assert.equal(
+    refusedAs(plan([held, designation('other_income', '4900', OTHER)])),
+    'postingRule.roleUnmapped:' + role('other_income'),
+  );
+});
+
 test('a posting refuses without a mapped role, in a closed period, for a fraction of a cent or a negative amount', () => {
   const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
   const doc = depositDoc();
@@ -1743,5 +1782,94 @@ test('no member renames or removes the step or state a rule names, or removes th
     source,
     /postingRules\.filter|\.filter\(/u,
     'a posting-rule member removes a rule',
+  );
+});
+
+test('RULE-ACCOUNT-1: a change of before makes the rule it always made, and only a new yes switches it on', () => {
+  const { switchedOn, ...ofBefore } = forfeitMember;
+  assert.equal(switchedOn, true);
+  // Stored before, and applied again by an upgrade or in a copy of the design.
+  const still = ruleOf(customized([ofBefore]).authored, DEPOSIT);
+  assert.equal(
+    Object.hasOwn(still, 'switchedOn'),
+    false,
+    'a change of before switched its rule on',
+  );
+  const catalogOf = (...chain: unknown[]) =>
+    postingRuleCatalog(normalized(customized(chain).authored))!.rules[0]!;
+  assert.equal(
+    Object.hasOwn(catalogOf(ofBefore), 'switchedOn'),
+    false,
+    'a change of before switched its rule on',
+  );
+  const { switchedOn: made, ...rest } = ruleOf(
+    customized([forfeitMember]).authored,
+    DEPOSIT,
+  );
+  assert.equal(made, 'made');
+  assert.deepEqual(rest, still);
+  // Said once, where a change is drafted: alone or in a set.
+  const change = customization.CustomizationPatchSchema.parse(ofBefore);
+  const drafted = customization.withRulesSwitchedOn(change);
+  assert.deepEqual(drafted, { ...change, switchedOn: true });
+  const set = customization.withRulesSwitchedOn({
+    kind: 'changeSet',
+    patches: [change, change],
+  } as never) as unknown as { patches: { switchedOn?: true }[] };
+  assert.deepEqual(
+    set.patches.map((one) => one.switchedOn),
+    [true, true],
+  );
+  // Over a rule of before, in force or ended, and ever after: from its own day.
+  const again = { ...forfeitMember, replace: true };
+  const end = { kind: 'endPostingRule', schemaVersion: 'v6', entity: DEPOSIT };
+  for (const chain of [
+    [ofBefore, again],
+    [ofBefore, again, again],
+    [ofBefore, end, forfeitMember],
+    [ofBefore, again, end, forfeitMember],
+  ])
+    assert.equal(
+      catalogOf(...chain).switchedOn,
+      'later',
+      'a rule of before books an earlier day',
+    );
+  assert.equal(catalogOf(forfeitMember, again).switchedOn, 'made');
+  assert.equal(catalogOf(forfeitMember, end, forfeitMember).switchedOn, 'made');
+});
+
+test('RULE-ACCOUNT-1: a still rule plans nothing, and one switched on later nothing of an earlier day', () => {
+  const made = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
+  const { switchedOn, ...still } = made;
+  assert.equal(switchedOn, 'made');
+  const later = { ...still, switchedOn: 'later' as const };
+  const planned = (rule: PostingRuleDeclaration, since?: string) =>
+    planPostingRuleEntry(
+      rule,
+      depositDoc(),
+      {
+        ...depositBooks,
+        ...(since && { rulesSince: { [rule.ruleId]: since } }),
+      },
+      NOTHING_HELD,
+      'post',
+    );
+  assert.equal(refusedAs(planned(still)), 'postingRule.still');
+  assert.equal(refusedAs(planned(later)), 'postingRule.still');
+  assert.equal(
+    refusedAs(planned(later, '2026-12-11')),
+    'postingRule.beforeSwitchedOn',
+  );
+  assert.equal(planned(later, '2026-12-10').status, 'post');
+  // Nothing to book is no refusal, as before.
+  assert.equal(
+    planPostingRuleEntry(
+      still,
+      depositDoc('0.00'),
+      depositBooks,
+      NOTHING_HELD,
+      'post',
+    ).status,
+    'nothing',
   );
 });

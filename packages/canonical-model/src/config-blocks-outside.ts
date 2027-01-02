@@ -16,13 +16,16 @@ const shown = (kind: string): Nature => ({
  * An owner opens the pages with a key of their own (`outside-door.ts`); until
  * then, in another stage, or without the asked yes, nothing is shown.
  */
+// `outside-seek-sql.ts`: what people search, choose or read it by only narrows
+// what they see; nothing there writes.
 asksNothing(
   'outsideViews',
   'shows chosen records in chosen stages; nobody can press or write there',
   `viewId entityId audience(kind=customer|everyone relationId) title
     parts(kind=field|linked|lines|picture fieldId relationId
       parts(kind=field|linked fieldId relationId))
-    stateIds only(kind=yes fieldId)`,
+    stateIds only(kind=yes fieldId) narrowBy search
+    order(fieldId direction=ascending|descending)`,
   shown('declareOutsideView'),
 );
 asksNothing(

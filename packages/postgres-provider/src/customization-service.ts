@@ -51,15 +51,18 @@ import { engineTransitionMoves } from '../../canonical-model/src/engine-transiti
 import { countedAtZero, emptiedBy, emptiedNote } from './credit-limit-zero.js';
 import { askedOfLastSentence } from './asked-of-last.js';
 import { issuedBeforeSentence } from './issued-before.js';
+import { setupFindingsOf, type SetupFindings } from './setup-findings.js';
+import { SETUP_WAIT_MS } from '../../canonical-model/src/config-told.js';
+import { withinTime } from '../../runtime/src/request-deadline.js';
 import { partClockSentence } from './part-clock-due.js';
 import {
   leadWithVerificationSentence,
-  type LeftoverFindings,
   ownLeftoverRecordIds,
   recordName,
   unfinishedChecks,
   VERIFICATION_REFUSAL_SENTENCES,
 } from './verification-leftovers.js';
+import { existingTrialContext } from './trial-environment.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
 import { customizeChangeTitleFromPayload } from './change-title.js';
@@ -231,6 +234,7 @@ import {
   type ReplayAnswers,
   type UpgradeAnswer,
   type UpgradeAsk,
+  withRulesSwitchedOn,
 } from '@north-star/customization';
 import {
   changedNumberings,
@@ -271,6 +275,11 @@ import { newTickedButtonProblem } from '../../customization/src/ticked-button.js
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { clockViewTargets } from '../../canonical-model/src/clock-start.js';
+import { proposedStates } from '../../canonical-model/src/workflow-ring.js';
+import {
+  questionedBlock,
+  statedProposal,
+} from '../../customization/src/logic-block-draft.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
 import {
   givesOldStart,
@@ -322,6 +331,7 @@ import {
 } from './composed-application-runtime.js';
 import {
   assertStoredComputationsOnEmptyTables,
+  recordsUnderChangedRules,
   StoredComputationOnRowsRefusal,
 } from './derived-value-admission.js';
 import {
@@ -2219,6 +2229,8 @@ export class PostgresCustomizationService {
   #asked:
     | { readonly key: string; readonly asks: readonly UpgradeAsk[] | null }
     | undefined;
+  /** GATE-1: the check of a set-up, with the answers it has worked out. */
+  #findings: SetupFindings | undefined;
   /** What is worked out while nobody waits for it. */
   #behind: Promise<void> = Promise.resolve();
   readonly #stopping = new AbortController();
@@ -2230,12 +2242,15 @@ export class PostgresCustomizationService {
   /** UPGRADE-REPAIR-1: the last try to prepare a waiting upgrade once more. */
   #again: { at: string; tries: number; retryAt: number } | undefined;
   readonly #touchedTold = new Set<string>();
-  /** From where unfinished checks are looked for, and when again after a failure. */
-  #unfinished: { since: string | null; tries: number; retryAt: number } = {
-    since: null,
-    tries: 0,
-    retryAt: 0,
-  };
+  /**
+   * From where unfinished checks are looked for, in each environment, and when
+   * again after a failure.
+   */
+  #unfinished: {
+    since: Readonly<Record<string, string>>;
+    tries: number;
+    retryAt: number;
+  } = { since: {}, tries: 0, retryAt: 0 };
 
   /** STAFF-DRAFTS-1: the installer-level pools; a drafting-only service has none. */
   #full(): CustomizationConnection {
@@ -2288,7 +2303,9 @@ export class PostgresCustomizationService {
    * archived here with no next check to wait for: when the program starts, and
    * at each pass of the worker. Under the release scope lock, so never those of a
    * check that runs; by the same proof as the next check's, so never a record
-   * that a person made or changed. Null when there was nothing to do. What could
+   * that a person made or changed. Both in the trial place, where checks run, and
+   * in the company's own environment, where they ran before there was one. Null
+   * when there was nothing to do. What could
    * not be archived is told, stays for a later look, and refuses nothing.
    */
   async clearUnfinishedChecks(
@@ -2301,28 +2318,51 @@ export class PostgresCustomizationService {
     const now = options.now ?? performance.now();
     if (now < this.#unfinished.retryAt) return null;
     const context = await this.#context();
+    const trial = await existingTrialContext(this.#full().adminPool, context);
+    const places = trial ? [context, trial] : [context];
     const look = () =>
-      withTrustedRequestTransaction(
-        this.connection.runtimePool,
-        context,
-        (client) => unfinishedChecks(client, context, this.#unfinished.since),
+      Promise.all(
+        places.map(async (place) => ({
+          place,
+          ...(await withTrustedRequestTransaction(
+            this.connection.runtimePool,
+            place,
+            (client) =>
+              unfinishedChecks(
+                client,
+                place,
+                this.#unfinished.since[place.environmentId] ?? null,
+                context,
+              ),
+          )),
+        })),
       );
-    const clean = (next: string) => {
-      this.#unfinished = { since: next, tries: 0, retryAt: 0 };
+    type Looked = Awaited<ReturnType<typeof look>>;
+    const leftIn = (looked: Looked) =>
+      looked.flatMap(({ findings }) => findings.leftovers);
+    const clean = (looked: Looked) => {
+      this.#unfinished = {
+        since: Object.fromEntries(
+          looked.map(({ place, next }) => [place.environmentId, next]),
+        ),
+        tries: 0,
+        retryAt: 0,
+      };
     };
     // Each one is told once: it is a person's now and stays as it is.
-    const told = (findings: LeftoverFindings) => {
-      const fresh = findings.touched.filter(
-        (record) => !this.#touchedTold.has(recordName(record)),
-      );
+    const told = (looked: Looked) => {
+      const fresh = looked
+        .flatMap(({ findings }) => findings.touched)
+        .filter((record) => !this.#touchedTold.has(recordName(record)));
       for (const record of fresh) this.#touchedTold.add(recordName(record));
       return fresh.map((record) => `${recordName(record)} (${record.reason})`);
     };
     const seen = await look();
-    if (seen.held && !options.waits) return null;
-    if (!seen.held && !seen.findings.leftovers.length) {
-      clean(seen.next);
-      const touched = told(seen.findings);
+    const held = seen.some((place) => place.held);
+    if (held && !options.waits) return null;
+    if (!held && !leftIn(seen).length) {
+      clean(seen);
+      const touched = told(seen);
       return touched.length
         ? { archived: 0, left: [], touched, reasons: {} }
         : null;
@@ -2331,22 +2371,28 @@ export class PostgresCustomizationService {
       this.#full().adminPool,
       this.connection.identities.runtime,
       async () => {
-        const before = (await look()).findings.leftovers;
+        const found = await look();
+        const before = leftIn(found);
         const reasons: Record<string, string> = {};
-        for (const releaseId of new Set(
-          before.map((record) => record.releaseId as MintedUuid),
+        for (const { place, releaseId } of found.flatMap(
+          ({ place, findings }) =>
+            [
+              ...new Set(findings.leftovers.map((record) => record.releaseId)),
+            ].map((id) => ({ place, releaseId: id as MintedUuid })),
         ))
           // Twice, where somebody changed one of them in the middle: that one
           // is theirs from then on, and the others still go.
           for (const last of [false, true]) {
-            const { findings } = await look();
+            const { findings } = (await look()).find(
+              (looked) => looked.place === place,
+            )!;
             const records = findings.leftovers.filter(
               (record) => record.releaseId === releaseId,
             );
             if (!records.length) break;
             try {
               // The version they were written with knows all their types.
-              const release = await this.#loadRelease(context, releaseId);
+              const release = await this.#loadRelease(place, releaseId);
               await new PostgresReleaseVerificationService(
                 this.connection.runtimePool,
                 this.options.providerErrorMappings ?? [],
@@ -2354,10 +2400,11 @@ export class PostgresCustomizationService {
                 undefined,
                 this.options.writeInvariants,
               ).archiveUnfinishedCheck(
-                context,
+                place,
                 { compiledRelease: release.compiled, releaseId },
                 findings,
                 records,
+                place !== context,
               );
               delete reasons[releaseId];
               break;
@@ -2372,8 +2419,8 @@ export class PostgresCustomizationService {
             }
           }
         const after = await look();
-        const left = after.findings.leftovers;
-        const touched = told(after.findings);
+        const left = leftIn(after);
+        const touched = told(after);
         if (left.length) {
           const tries = this.#unfinished.tries + 1;
           this.#unfinished = {
@@ -2381,9 +2428,11 @@ export class PostgresCustomizationService {
             tries,
             retryAt: now + upgradeStagingRetryDelay(tries, false),
           };
-        } else clean(after.next);
+        } else clean(after);
         const still = new Set(
-          [...left, ...after.findings.touched].map(recordName),
+          [...left, ...after.flatMap(({ findings }) => findings.touched)].map(
+            recordName,
+          ),
         );
         return before.length || touched.length
           ? {
@@ -5332,6 +5381,14 @@ export class PostgresCustomizationService {
     return (await this.#targetsAndDefinition(actor)).targets;
   }
 
+  /** BOOKING-SET-FORM-1: works a change out of the live design. */
+  async outOfDesign<T>(
+    work: (design: Readonly<Record<string, unknown>>) => T,
+    actor?: TrustedRequestContext,
+  ): Promise<T> {
+    return work((await this.#targetsAndDefinition(actor)).definition);
+  }
+
   /** FORMULAS-1: the company's day, as a record page and a rule have it. */
   async today(actor?: TrustedRequestContext): Promise<string | undefined> {
     const context = await this.#context(actor);
@@ -5811,6 +5868,29 @@ export class PostgresCustomizationService {
     );
   }
 
+  /** GATE-1: what in the set-up does not fit, of a recorded change or, with none,
+   * of the live design. It warns, and stops nothing. */
+  async setupFindings(
+    patchId: string | null,
+    actor?: TrustedRequestContext,
+    pin?: Parameters<SetupFindings>[2],
+  ): ReturnType<SetupFindings> {
+    if (patchId !== null && !/^[0-9a-f-]{36}$/u.test(patchId)) return null;
+    try {
+      const found = await withinTime(SETUP_WAIT_MS, async () => {
+        const context = await this.#context(actor);
+        this.#findings ??= setupFindingsOf(this.connection.runtimePool);
+        return { said: await this.#findings(context, patchId, pin) };
+      });
+      return found === null ? { state: 'notInTime' } : found.said;
+    } catch (error) {
+      console.error('SETUP_CHECK_FAILED', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      return { state: 'notChecked' };
+    }
+  }
+
   /**
    * BANK-RULES-1: the rules for rows that a recorded change makes or changes,
    * beside all of its design, for whoever is asked to agree to it to try on their
@@ -5869,6 +5949,77 @@ export class PostgresCustomizationService {
       (one) => !before.has(canonicalize(one as never)),
     );
     return beside(now, all, changed);
+  }
+
+  /**
+   * RING-1: what a program could state about itself, out of its type, the boxes
+   * it fills and what it gives to its own examples and to drawn inputs. It is
+   * shown in the form for a person to read and to save; nothing is recorded.
+   */
+  async proposeCodeRing(
+    input: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<ReturnType<typeof statedProposal>> {
+    const parsed = LogicBlockDefinitionSchema.safeParse(input);
+    if (!parsed.success)
+      return parsed.error.issues
+        .slice(0, 3)
+        .map((issue) => `${issue.path.join(' ')}: ${issue.message}`)
+        .join(' ');
+    const { definition } = await this.#targetsAndDefinition(actor);
+    const check = await this.checkLogicBlock(
+      questionedBlock(parsed.data),
+      actor,
+    );
+    if (check.status === 'refused') return check.message;
+    return statedProposal(
+      parsed.data,
+      (definition.fields ?? []) as unknown as Parameters<
+        typeof statedProposal
+      >[1],
+      check.examples.flatMap(({ actual }) =>
+        'values' in actual ? [actual.values] : [],
+      ),
+    );
+  }
+
+  /**
+   * RING-1: one press drafts the workflow as it is, with what it did in its own
+   * examples as its statement: the code stays the same to the byte, and a person
+   * reads the change and approves it like any other.
+   */
+  async proposeWorkflowStates(
+    workflowId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome> {
+    const context = await this.#context(actor);
+    const { definition } = await this.#targetsAndDefinition(actor);
+    const workflow = (
+      (definition.workflows ?? []) as readonly WorkflowDefinition[]
+    ).find((one) => one.workflowId === workflowId);
+    if (!workflow)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+        message: `There is no workflow ${workflowId}.`,
+      };
+    const { fixtures } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => readWorkflowBundle(client, context, workflow.bodyDigest),
+    );
+    const states = proposedStates(
+      fixtures.map(({ effects }) => effects.map(({ call }) => call)),
+    );
+    return this.draft(
+      {
+        kind: 'saveWorkflow',
+        workflow: { ...workflow, grants: { ...workflow.grants, states } },
+      },
+      'visualBuilder',
+      undefined,
+      actor,
+    );
   }
 
   /**
@@ -5997,6 +6148,28 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_FILL_INVALID',
         message: fillLeavesOut,
+      };
+    // COPY-LEFT-1: a value that is worked out when a record is saved cannot be
+    // put on records that are there; said now, not when somebody approves it.
+    const onRecords = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => recordsUnderChangedRules(client, live, candidate),
+    );
+    if (onRecords.length)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+        message: onRecordsSentence(
+          onRecords.map(
+            (id) =>
+              normalized.entities.find((one) => one.entityId === id)?.label ??
+              parseNormalizedApplicationPackageJson(
+                live.normalizedDefinitionBytes,
+              ).entities.find((one) => one.entityId === id)?.label ??
+              id,
+          ),
+        ),
       };
     const queryIssues = companyQueryIssues(
       normalized,
@@ -6133,6 +6306,11 @@ export class PostgresCustomizationService {
     // NUMBER-OWN-1: a count is made below, never taken from a change.
     // SMART-LIST-1, BUTTON-ACTS-1: nor what it takes over of an engine, nor the
     // buttons an engine brings.
+    // RULE-ACCOUNT-1: that a rule drafted now books is said in the change.
+    parsed = {
+      ...parsed,
+      patch: withRulesSwitchedOn(parsed.patch),
+    };
     parsed = {
       ...parsed,
       patch: withoutEngineButtons(
@@ -8233,6 +8411,7 @@ export class PostgresCustomizationService {
         await (
           request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere
         )(
+          admin,
           pool,
           context,
           identity,
@@ -9255,6 +9434,7 @@ export class PostgresCustomizationService {
       // 32 calculations, each example through two fresh workers in turn.
       const admit = () =>
         ensureReleaseAdmitted(
+          admin,
           this.connection.runtimePool,
           context,
           identity,
@@ -9411,6 +9591,7 @@ export class PostgresCustomizationService {
           });
         const admitHere = () =>
           admitReleaseVerifiedHere(
+            admin,
             this.connection.runtimePool,
             context,
             identity,
@@ -12540,6 +12721,10 @@ export function stockUnitsOut(
     ? stockUnitsOutRefusal(detail, then)
     : null;
 }
+
+/** COPY-LEFT-1: what a person reads who drafts such a change. */
+const onRecordsSentence = (types: readonly string[]): string =>
+  `${types.map((one) => `“${one}”`).join(' and ')} ${types.length === 1 ? 'has' : 'have'} records already. This change brings, changes or takes off a value that is worked out and written when a record is saved, and what is saved already would stay as it was worked out before. So nothing is drafted. Take a total or a formula that is worked out when it is looked at: it counts for the records that are there too. Or, for a field that people typed until now, choose that saved records keep what they have.`;
 
 /** ADR-0094 gaps b and c: the named refusal, from any of its three sites; and
  * UNIT-STOCK-2's, raised by the database inside the pointer write. */

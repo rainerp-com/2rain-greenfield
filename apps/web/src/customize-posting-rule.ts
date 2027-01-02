@@ -1,5 +1,8 @@
 import {
   POSTING_RULE_ROLES,
+  POSTING_RULE_STILL_QUESTION,
+  POSTING_RULE_SWITCHES_ON_SENTENCE,
+  postingRuleAccountsSentence,
   postingRuleBalances,
   postingRuleKeepsStepsSentence,
   postingRuleSentence,
@@ -88,11 +91,15 @@ export function postingRuleForms(
               : ''
           }`
         : '';
-      const add = `<form method="post"><fieldset class="panel" data-posting-rule-form="${escapeHtml(t.entityId)}"><legend>When ${escapeHtml(t.label)} posts to the books</legend><p>On the step you choose, the books get one journal entry from the lines below; the step that reverses it writes the exact opposite. Each line names an account role: the company's account for that role is used. Debits and credits must balance for every amount.${t.hasRule ? ` ${escapeHtml(t.label)} already has a posting rule: this one replaces it.` : ''}</p>${keeps}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPostingRule"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>The step that posts ${select('postStep', t.steps, { empty: 'Choose a step', ...(t.rule ? { selected: t.rule.postStep } : {}) })}</label><label>The step that reverses it ${select('reverseStep', t.steps, { empty: 'No step reverses it', ...(t.rule?.reverseStep === undefined ? {} : { selected: t.rule.reverseStep }) })}</label><label>Accounting date ${select('dateField', t.dates)}</label><label>Currency ${select('currencyField', t.currencies)}</label>${lines}<button>Review posting rule</button></fieldset></form>`;
+      const add = `<form method="post"><fieldset class="panel" data-posting-rule-form="${escapeHtml(t.entityId)}"><legend>When ${escapeHtml(t.label)} posts to the books</legend><p>On the step you choose, the books get one journal entry from the lines below; the step that reverses it writes the exact opposite. Each line names an account role. ${escapeHtml(postingRuleAccountsSentence())} Debits and credits must balance for every amount.${t.hasRule ? ` ${escapeHtml(t.label)} already has a posting rule: this one replaces it.` : ''}</p>${keeps}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPostingRule"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>The step that posts ${select('postStep', t.steps, { empty: 'Choose a step', ...(t.rule ? { selected: t.rule.postStep } : {}) })}</label><label>The step that reverses it ${select('reverseStep', t.steps, { empty: 'No step reverses it', ...(t.rule?.reverseStep === undefined ? {} : { selected: t.rule.reverseStep }) })}</label><label>Accounting date ${select('dateField', t.dates)}</label><label>Currency ${select('currencyField', t.currencies)}</label>${lines}<button>Review posting rule</button></fieldset></form>`;
       const end = t.hasRule
         ? `<form method="post"><fieldset class="panel" data-posting-rule-end="${escapeHtml(t.entityId)}"><legend>End the posting rule of ${escapeHtml(t.label)}</legend><p>Its step stops posting. Its reverse step still writes the exact opposite of what it posted. Records that take its step from then on are not posted, also not later.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="endPostingRule"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><button>Review ending the posting rule</button></fieldset></form>`
         : '';
-      return add + end;
+      // RULE-ACCOUNT-1: a rule of before books from the day somebody says so here.
+      const still = t.rule?.still
+        ? `<form method="post"><fieldset class="panel" data-posting-rule-still="${escapeHtml(t.entityId)}"><legend>The posting rule of ${escapeHtml(t.label)}</legend><p><strong>${escapeHtml(POSTING_RULE_STILL_QUESTION)}</strong></p><p>${escapeHtml(switchOnPreview(t))}</p><p>${escapeHtml(postingRuleAccountsSentence())}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPostingRule"><input type="hidden" name="switchOn" value="true"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><button>Review switching it on</button></fieldset></form>`
+        : '';
+      return still + add + end;
     })
     .join('');
 }
@@ -116,7 +123,7 @@ export interface AddPostingRuleMember {
   readonly entity: string;
   readonly lineRelation?: string;
   readonly postStep: string;
-  readonly reverseStep?: string;
+  readonly reverseStep?: string | undefined;
   readonly dateField: string;
   readonly currencyField: string;
   readonly replace?: true;
@@ -270,7 +277,7 @@ export function postingRuleSubmission(
 /** The rule in words, before it is saved: the review card's sentence. */
 export function postingRulePreview(
   t: PostingRuleFormTarget,
-  member: AddPostingRuleMember,
+  member: Pick<AddPostingRuleMember, 'postStep' | 'reverseStep' | 'legs'>,
 ): string {
   const step = (id: string) =>
     t.steps.find((choice) => choice.value === id)?.label ?? id;
@@ -283,6 +290,11 @@ export function postingRulePreview(
     },
     (id) => t.labels[id] ?? id,
   );
+}
+
+/** RULE-ACCOUNT-1: the rule of before as it stands, and what switching it on does. */
+export function switchOnPreview(t: PostingRuleFormTarget): string {
+  return `${postingRulePreview(t, t.rule!.still!)} ${POSTING_RULE_SWITCHES_ON_SENTENCE}`;
 }
 
 function stepLabel(t: PostingRuleFormTarget, id: string): string {

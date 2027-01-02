@@ -5,9 +5,11 @@
  */
 import { z } from 'zod';
 
+import { APPROVALS_WAITING_SOURCE } from './step-catalog.js';
+import { BOOKS_ACTS } from './books-acts.js';
 import {
+  doneOn,
   effectOf,
-  entityOfOp,
   fieldLabel,
   keptFields,
   labelOf,
@@ -18,6 +20,9 @@ import {
   rowOf,
 } from './config-blocks.js';
 import {
+  CLOCK_ROW,
+  MINE_BY,
+  STANDS_BY,
   registerConfigBlock,
   type Act,
   type Gives,
@@ -41,9 +46,26 @@ const maker = (design: unknown, entityId: string) =>
       target(effectOf(op).entity) === entityId,
   );
 
-/** Acts of the catalogue that state themselves here, whichever button starts
- * them. Every other one is “not known”, and so is a new one. */
-const SAID = ['changeLink', 'fillLines', 'markSent', 'takeBackSent'];
+/** Acts of the catalogue that state themselves, here or beside their own block
+ * (a copy: `config-blocks-made.ts`), whichever button starts them. Every other one
+ * is “not known”, and so is a new one. */
+const SAID = [
+  ...['changeLink', 'copyRecord', 'fillLines', 'markSent', 'takeBackSent'],
+];
+/** KIND-2: an act of the books is an operation of the design, and a button of it
+ * names that one (`operationIds`) and asks what the catalogue of those acts says.
+ * The act states what it needs (`config-blocks-books.ts`), or is “not known” as an
+ * act of an engine, by its own name: the button is one more way to it. */
+const OF_THE_BOOKS: readonly string[] = BOOKS_ACTS.map(({ kind }) => kind);
+/** KIND-2: an answer to what waits for a yes (`approval-answers.ts` of the provider):
+ * the approval engine's own rule decides, and the block `approval` states it. The
+ * button gives the same yes from a list, one request at a time. */
+const ANSWERS = ['approveRequest', 'sendBackRequest'] as const;
+/** As `tick-actions.ts` names an act that rests on no operation. */
+const ANSWERED = ANSWERS.map(
+  (kind) =>
+    `${APPROVALS_WAITING_SOURCE.split(':')[0]!}:act.${kind.replace(/[A-Z]/gu, (one) => `_${one.toLowerCase()}`)}`,
+);
 const POPUP = 'surfaces.popupActions';
 registerConfigBlock({
   block: 'page button',
@@ -56,7 +78,7 @@ registerConfigBlock({
   reads: {
     surfaces: `dataSource@ref lifecycle=active|retired
       popupActions(status=active|retired label(text)
-      target:engineAction(action))`,
+      target:engineAction(action) target:tickedRows(operationId asks(fieldId)))`,
     openItems: `entityId lifecycle issue(operationId)
       states(open partiallySettled settled)`,
   },
@@ -70,14 +92,16 @@ registerConfigBlock({
         target:operation(operationId taskId contractVersion)
         target:update(operationId contractVersion)
         target:engineAction(operationIds needs=any contractVersion)
+        target:tickedRows(contractVersion together=each figureFieldId
+          asks(per=press|row))
         inputs(binding contractVersion source:userEntry() label(text) asked))`,
     },
   },
   open: {
     [`${POPUP}.target:workflowStart`]:
       'a workflow that a person starts: what it needs',
-    [`${POPUP}.target:tickedRows`]:
-      'engine: what an act on several rows at once asks for',
+    [`${POPUP}.target:tickedRows.together=all`]:
+      'engine: one act that takes several rows together',
     [`${POPUP}.inputs.source:constant`]:
       'a value that the button fills in, and whether it is taken',
     [`${POPUP}.inputs.source:recordField`]:
@@ -88,7 +112,8 @@ registerConfigBlock({
       Object.entries(STEP_CATALOG)
         .filter(
           ([kind, { button }]) =>
-            typeof button !== 'string' && !SAID.includes(kind),
+            typeof button !== 'string' &&
+            ![...SAID, ...ANSWERS, ...OF_THE_BOOKS].includes(kind),
         )
         .map(([kind]) => [
           `${POPUP}.target:engineAction.action=${kind}`,
@@ -102,7 +127,26 @@ registerConfigBlock({
     const seen = new Set<string>();
     for (const surface of live(design, 'surfaces'))
       for (const button of rows(surface, 'popupActions')) {
-        const action = text((button.target as Json).action);
+        const { action: does, kind, operationId } = button.target as Json;
+        const action = text(does);
+        // Each ticked row takes what its own button takes (`tick-actions.ts`), and
+        // an act of the design states that. One that asks with boxes of an
+        // engine's own (`ask.…`) is another act, which only rests on that one.
+        if (
+          button.status === 'active' &&
+          kind === 'tickedRows' &&
+          !ANSWERED.includes(text(operationId)) &&
+          (!rowOf(design, 'operations', 'operationId', text(operationId)) ||
+            rows(button.target, 'asks').some(({ fieldId }) =>
+              text(fieldId).startsWith('ask.'),
+            ))
+        )
+          open.push({
+            block: 'page button',
+            entityId: entityOfQuery(design, target(surface.dataSource)),
+            subject: `ticked ${text(operationId)}`,
+            why: `“${text((button.label as Json).text)}” does something of an engine to each ticked row; what that asks for is stated by no declaration yet.`,
+          });
         if (
           button.status !== 'active' ||
           !['markSent', 'takeBackSent'].includes(action)
@@ -190,6 +234,18 @@ const heldBy = (
     ? same('equal')
     : { ...NODE, kind: 'any', terms: [not, same('notEqual')] };
 };
+/** The row beside the stages that a condition looks at; null: none. */
+const rowOfCondition = ({ value, operator, compare }: Json): string | null => {
+  const { source, slotId } = value as Json;
+  return ['equals', 'notEquals'].includes(text(operator)) &&
+    (compare === null || typeof compare === 'string')
+    ? source === 'booking'
+      ? text(slotId)
+      : source === 'timeClock'
+        ? CLOCK_ROW
+        : null
+    : null;
+};
 const joined = (kind: 'all' | 'any', terms: readonly unknown[]) =>
   terms.length === 1 ? terms[0] : { ...NODE, kind, terms };
 
@@ -198,6 +254,10 @@ const joined = (kind: 'all' | 'any', terms: readonly unknown[]) =>
 const PLACE_STANDS = Object.entries(compositionStockImpact.shape).find(
   ([, part]) => part instanceof z.ZodObject && 'usable' in part.shape,
 )![0];
+/** A stop of the charge that somebody planned: a page finds it, and no stage of
+ * the row that a booking states stands for it. */
+const isPlanned = ({ value, compare }: Json): boolean =>
+  (value as Json).field === 'stopState' && compare === 'planned';
 const ACTIONS = 'surfaces.composition.actions';
 registerConfigBlock({
   block: 'task of a page',
@@ -210,6 +270,8 @@ registerConfigBlock({
     surfaces: `dataSource@ref surfaceRole=form|list|record
       lifecycle=active|retired composition(actions(
         conditions(value:record(field) value:selected(field)
+          value:booking(slotId field=${STANDS_BY.join('|')})
+          value:timeClock(field=${MINE_BY.join('|')})
           operator=equals|notEquals compare)
         inputs(label eligibility(queryId))
         steps(operation@ref each)))`,
@@ -245,12 +307,30 @@ registerConfigBlock({
     [`${ACTIONS}.conditions.operator=positive`]:
       'a button that is there while a figure is above zero',
     ...Object.fromEntries(
-      [
-        ...['literal', 'input', 'step', 'generated', 'viewer', 'booking'],
-        'timeClock',
-      ].map((source) => [
+      ['literal', 'input', 'step', 'generated', 'viewer'].map((source) => [
         `${ACTIONS}.conditions.value:${source}`,
-        'a button that is there for some people, or while something is booked',
+        'a button that is there for some people alone',
+      ]),
+    ),
+    ...Object.fromEntries(
+      [
+        ...['bookingId', 'revision', 'resource', 'start', 'end', 'holdUntil'],
+        ...['recordedBookingId', 'recordedRevision', 'evidenceId'],
+        ...['evidenceRevision', 'pausedBookingId', 'pausedRevision'],
+        ...['lastPauseRevision', 'stopId', 'stopRevision', 'collectedId'],
+        ...['collectedRevision', 'momentRevision'],
+      ].map((field) => [
+        `${ACTIONS}.conditions.value:booking.field=${field}`,
+        'a button that looks at which booking stands there, or at its hours',
+      ]),
+    ),
+    ...Object.fromEntries(
+      [
+        ...['myName', 'myOpenElsewhere', 'myOpenElsewhereStale'],
+        'myBreakSince',
+      ].map((field) => [
+        `${ACTIONS}.conditions.value:timeClock.field=${field}`,
+        'a button that looks at whose clock it is, at one elsewhere, or a break',
       ]),
     ),
   },
@@ -316,6 +396,49 @@ registerConfigBlock({
         if (pages.has(target(entity))) continue;
       const label = text(op.label) || actId;
       const own = target(entity);
+      // Where what is booked, or a clock, stands is a row beside the stages of
+      // the record, and whoever books or clocks states it. With several buttons
+      // it is read where nothing else decides about any of them.
+      const conditions = (all as { conditions: Json[] }[]).map(
+        (one) => one.conditions,
+      );
+      const beside = new Set(conditions.flat().map(rowOfCondition));
+      if (all.length === 1 || (beside.size === 1 && !beside.has(null))) {
+        for (const row of beside)
+          if (row !== null)
+            needs.push({
+              actId,
+              need: needOf(
+                'task of a page',
+                'the button for it is there only when its own condition holds',
+                conditions.flat().some(isPlanned)
+                  ? {
+                      kind: 'open',
+                      why: 'It asks for a stop that is only planned, and no row says that.',
+                    }
+                  : {
+                      ...{ kind: 'reads', row },
+                      any: conditions.map((some) =>
+                        some
+                          .filter((one) => rowOfCondition(one) === row)
+                          .map(({ value, operator, compare }) => ({
+                            name: text((value as Json).field),
+                            is: operator === 'equals',
+                            value: compare as string | null,
+                          })),
+                      ),
+                    },
+                'Change when the button is there.',
+              ),
+            });
+        if (!beside.has(null)) continue;
+        all[0] = {
+          ...all[0]!,
+          conditions: conditions[0]!.filter(
+            (one) => rowOfCondition(one) === null,
+          ),
+        };
+      }
       const some = (all as Json[]).map(({ page, conditions }) =>
         (conditions as Json[]).map((one) => {
           const { value } = one as { value: Json };
@@ -348,7 +471,10 @@ registerConfigBlock({
               },
           'Change when the button is there, or let the record get those values.',
         );
-      needs.push({ actId, need: needOn(entityOfOp(design, op)) });
+      const does = doneOn(design, op);
+      needs.push({ actId, need: needOn(does.entityId) });
+      // Asked at the press; what it does with its own documents asks no more.
+      if (!does.moves) continue;
       // An engine makes these moves with it, on whichever record has them.
       for (const move of rows(effectOf(op), 'transitions').map(target))
         needs.push({

@@ -11,7 +11,15 @@
  */
 import { ACCOUNT_KINDS } from './account-kinds.js';
 import type { ActContract, ActValue, Behavior } from './act-behavior.js';
-import { billGap, isShown, keptTo } from './config-blocks-bills.js';
+import {
+  aboveNothing,
+  billGap,
+  isGiven,
+  isShown,
+  keptTo,
+  notBelowNothing,
+} from './config-blocks-bills.js';
+import { statedCredit } from './config-blocks-back.js';
 import { STOCK_CHOICE } from './config-blocks-goods.js';
 import {
   CALENDAR,
@@ -121,12 +129,13 @@ const gapOf = (design: unknown, item: Json): string | null => {
     if (item[key] !== undefined) return key;
   const credited = creditedBy(design, item);
   if (item.credits !== undefined) {
-    // One that takes back a paper whose lines say their kind goes back to each.
+    // One that takes back a paper whose lines say their kind goes back to each,
+    // and takes the shop that each was booked for (`openItemPost.creditMarkUnknown`).
     const its = credited && postingOf(design, credited)?.counterRole;
     if (
       !its ||
       gapOf(design, credited) !== null ||
-      ['lineRoleFieldId', 'lineAccountFieldId'].some(
+      ['lineRoleFieldId', 'lineAccountFieldId', 'dimensionLinks'].some(
         (key) => (its as Json)[key] !== undefined,
       )
     )
@@ -159,7 +168,9 @@ const gapOf = (design: unknown, item: Json): string | null => {
     live(design, 'documentGenerations').some(
       (one) =>
         (one.target as Json).documentEntityId === item.entityId &&
-        billGap(design, one) !== null,
+        billGap(design, one) !== null &&
+        // The credit for what came back stands there (`config-blocks-back.ts`).
+        statedCredit(design, one) === null,
     )
   )
     return 'a button of an engine writes its lines';
@@ -172,6 +183,8 @@ const gapOf = (design: unknown, item: Json): string | null => {
         ![
           ...['defaultRoleId', 'allowedRoleIds'],
           ...['lineRoleFieldId', 'lineAccountFieldId', 'stockLines'],
+          // `config-blocks-marks.ts`.
+          ...['costObjectLink', 'dimensionLinks'],
         ].includes(key),
     );
   if (more) return more;
@@ -729,8 +742,19 @@ function needsOfCredit(
     ask(
       `openItemPost.${refusal}`,
       says,
-      keptTo(design, boxes, { kind: 'limit', values: [...values] }),
+      keptTo(
+        design,
+        boxes,
+        { kind: 'limit', values: [...values] },
+        refusal === 'creditAmountMissing' ? aboveNothing : undefined,
+      ),
       cure,
+      refusal === 'creditAmountMissing'
+        ? {
+            ...{ at: 'here', none: 'meets' },
+            relationId: String((item.lines as Json).relationId),
+          }
+        : OWN,
     );
 }
 
@@ -780,8 +804,6 @@ registerConfigBlock({
     ...Object.fromEntries(
       Object.entries({
         stockLineFieldId: 'engine: a line for goods where stock is booked',
-        costObjectLink: 'engine: the record that a cost is booked on',
-        dimensionLinks: 'engine: the shop or place that a line is booked for',
         recognition: 'engine: a line that is booked over several months',
       }).map(([key, why]) => [`openItemPostings.counterRole.${key}`, why]),
     ),
@@ -836,13 +858,22 @@ registerConfigBlock({
           'Let lines be added while it is a draft.',
           at,
         );
-        const inLines = (refusal: string, says: string, cure: string) =>
+        const inLines = (
+          refusal: string,
+          says: string,
+          cure: string,
+          passes: (box: string) => unknown,
+        ) =>
           ask(
             ...([refusal, says] as const),
-            keptTo(design, [String(lines.amountFieldId)], {
-              ...{ kind: 'limit', values: [] },
-            }),
+            keptTo(
+              design,
+              [String(lines.amountFieldId)],
+              { kind: 'limit', values: [] },
+              passes,
+            ),
             cure,
+            { ...at, none: 'meets' },
           );
         // It may stay empty until then: a line is open as long as its paper is,
         // and whoever is refused fills it in there.
@@ -860,11 +891,13 @@ registerConfigBlock({
           'openItem.lineAmountMissing',
           `“${name}” has to be filled in on every line`,
           `Make “${name}” a must on the lines.`,
+          isGiven,
         );
         inLines(
           'openItem.lineNegative',
           `“${name}” of a line may not be below nothing`,
           'Type an amount of nothing or more.',
+          notBelowNothing,
         );
       }
       // X:2349.
@@ -872,9 +905,12 @@ registerConfigBlock({
         ask(
           'openItem.amountNegative',
           `“${nameOf(design, item.amountFieldId)}” may not be below nothing`,
-          keptTo(design, [String(item.amountFieldId)], {
-            ...{ kind: 'limit', values: [String(item.amountFieldId)] },
-          }),
+          keptTo(
+            design,
+            [String(item.amountFieldId)],
+            { kind: 'limit', values: [String(item.amountFieldId)] },
+            notBelowNothing,
+          ),
           'Type an amount of nothing or more.',
         );
       const back = creditedBy(design, item);

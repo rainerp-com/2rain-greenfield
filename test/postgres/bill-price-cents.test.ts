@@ -1,4 +1,4 @@
-// postgres-suite: postgres-674 (estimate 170 s)
+// postgres-suite: postgres-789 (estimate 170 s)
 /**
  * BILL-PRICE-1, to the cent: differences of one and two cents over three pieces
  * of which one is gone, both ways; two bills of one arrival at two prices;

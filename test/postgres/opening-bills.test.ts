@@ -51,15 +51,44 @@ test(
             ['birch  & co', 'INV-82', '2026-01-10', '', '300'],
           ];
 
-          await t.test('before the books start the page says so', async () => {
-            const list = await w.list(INVOICE);
-            assert.match(list.text, /Open bills at the start day/u);
-            const page = await w.open(INVOICE);
-            assert.equal(page.status, 200, page.text.slice(-600));
-            assert.match(page.text, /books of this company have not started/u);
-            const pressed = await w.read(INVOICE, TWO);
-            assert.match(pressed.text, /have not started/u);
-          });
+          await t.test(
+            'ADOPT-4: without books they come in too, and nothing is said of books',
+            async () => {
+              const list = await w.list(INVOICE);
+              assert.match(list.text, /Open bills at the start day/u);
+              const page = await w.open(INVOICE);
+              assert.equal(page.status, 200, page.text.slice(-600));
+              const review = await w.read(INVOICE, TWO, '1,500.00');
+              assert.match(
+                review.text,
+                /Comes onto what customers owe: CAD 1,500\.00/u,
+              );
+              assert.match(review.text, /with its old number/u);
+              const done = await w.confirm(INVOICE, review);
+              assert.equal(done.status, 200, done.text.slice(0, 900));
+              const after = await w.open(INVOICE);
+              assert.match(
+                after.text,
+                /Brought in so far: CAD 1,500\.00 on 2 documents/u,
+              );
+              for (const { text } of [page, review, done, after])
+                assert.doesNotMatch(
+                  // The name of the act is the design's (step-catalog.ts).
+                  text.replaceAll('Bring in as open when the books start', ''),
+                  /\b(?:books?|accounts?|journal|ledger|entry)\b/iu,
+                );
+              const again = await w.read(INVOICE, TWO);
+              assert.match(again.text, /Nothing to add/u);
+              assert.deepEqual(await w.net(), {});
+              const back = await w.takeBack(INVOICE, done);
+              assert.equal(back.status, 200, back.text.slice(0, 900));
+              assert.doesNotMatch(
+                (await w.open(INVOICE)).text,
+                /Brought in so far/u,
+              );
+              assert.deepEqual(await w.net(), {});
+            },
+          );
           await w.books();
 
           await t.test('every row that cannot be read is named', async () => {

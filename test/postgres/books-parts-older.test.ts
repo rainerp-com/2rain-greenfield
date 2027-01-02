@@ -350,9 +350,12 @@ for (const [name, changed] of [
   );
 
 test('the acts and statements looked at are all there are', () => {
-  // CURRENCY-1 came after that version: no older page had a Task for its acts.
+  // CURRENCY-1 and RULE-ACCOUNT-1 came after that version: no older page had a
+  // Task for their acts.
   const since = new Set(
-    enginePart('northstar.ledger:part.other_currencies')!.acts,
+    ['other_currencies', 'which_account'].flatMap(
+      (part) => enginePart(`northstar.ledger:part.${part}`)!.acts ?? [],
+    ),
   );
   assert.ok(since.size > 0);
   assert.deepEqual(

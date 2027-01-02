@@ -46,11 +46,16 @@ export interface RecordMoveWritten {
   readonly recordId: string;
   /** A shared record type is never posted. */
   readonly companyOwned: boolean;
+  /** The locked record's company, or the company admitted for a create. */
+  readonly company: string | null;
   /** Release verification arranges records only: it posts nothing. */
   readonly verifying: boolean;
   /** CURRENCY-1: a person presses it, or the assistant for them: what they read of the
    * worth of its entry. Absent for an automation, which nobody reads. */
-  readonly read?: { readonly worth: string | undefined };
+  readonly read?: {
+    readonly worth: string | undefined;
+    readonly mayReadAmount: (company: string) => Promise<boolean>;
+  };
 }
 
 /** The stored values that follow the write, each a no-op when nothing reads it. */
@@ -210,6 +215,8 @@ export function recordMoveAfter(move: RecordMoveWritten): RecordMoveAfter {
     transition: string | null,
     kind: NonNullable<typeof write>,
   ) => {
+    if (!move.company)
+      throw new Error('a posting rule needs the company of its write');
     try {
       await postRuleStep(
         client,
@@ -217,6 +224,7 @@ export function recordMoveAfter(move: RecordMoveWritten): RecordMoveAfter {
         move.entityId,
         transition,
         move.recordId,
+        move.company,
         kind,
       );
       if (kind === 'post' && move.read)
@@ -225,7 +233,10 @@ export function recordMoveAfter(move: RecordMoveWritten): RecordMoveAfter {
           move.view.release.releaseId,
           definition.operationId,
           move.recordId,
+          move.company,
           move.read.worth,
+          move.read.worth !== undefined &&
+            (await move.read.mayReadAmount(move.company)),
         );
     } catch (error) {
       throw error instanceof PostingRuleRefusal

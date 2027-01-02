@@ -346,7 +346,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                           : `,${column(NOTE_ORIGINAL_GROSS)}=$7::numeric`
                       }`
                     : ''
-                } WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 RETURNING revision::text`,
+                } WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL RETURNING revision::text`,
                 [
                   ...active.scope,
                   recordId,
@@ -1071,6 +1071,41 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
         );
 
         await t.test(
+          'lines of a retired draft do not block a local bill of the same ID',
+          async () => {
+            const retired = await draft('fee_note', { company: second });
+            assert.match(
+              await refused({
+                company: second,
+                recordId: retired,
+                line: true,
+                amount: '5.00',
+              }),
+              /linesRefused/u,
+            );
+            const local = await draft('fee_note');
+            const t = escapeIdentifier(layout(NOTE, CARRY_IN_NOTE).table);
+            // Leave the other company's old line on its retired parent.
+            await pool.query(
+              `UPDATE north_star_module.${t} SET archived_at=clock_timestamp() WHERE legal_entity_id=$1 AND record_id=$2`,
+              [second, retired],
+            );
+            await pool.query(
+              `UPDATE north_star_module.${t} SET record_id=$1 WHERE legal_entity_id=$2 AND record_id=$3`,
+              [retired, COMPANY, local],
+            );
+            const record = await carry({
+              recordId: retired,
+              legacy: 'LOCAL-ALONE',
+              amount: '7.00',
+            });
+            const posted = await lines(record, 'openItem.carryIn');
+            assert.equal(posted.length, 2);
+            assert.ok(posted.every((l) => l.company === COMPANY));
+          },
+        );
+
+        await t.test(
           'concurrent carry-ins of one source key make one item and one entry',
           async () => {
             const before = await entryCount();
@@ -1173,14 +1208,17 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           'after the seal no opening entry posts and nothing dated C posts; a void is dated on or after books start',
           async () => {
             const carried = await carry({ legacy: 'INV-S', amount: '15.00' });
-            // Amendment 9: no carry-in before the cut-over day has come.
+            // Amendment 9: no entry before the cut-over day has come. ADOPT-4: the
+            // bill comes in as in a company without books, with a note.
+            const entries = await entryCount();
             await pool.query(
               "UPDATE platform.ledger_companies SET books_start='2099-01-15' WHERE company_id=$1",
               [second],
             );
-            assert.match(
-              await refused({ company: second, legacy: 'X-2', amount: '1.00' }),
-              /openItemCarryIn\.cutoverNotReached/u,
+            await carry({ company: second, legacy: 'X-2', amount: '1.00' });
+            assert.equal(
+              await entryCount(),
+              entries,
               'a carry-in posted on a cut-over day still to come',
             );
             await pool.query(

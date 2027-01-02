@@ -1631,7 +1631,10 @@ test('a required relation renders a complete target list as a native picker', as
       'u',
     ),
   );
-  assert.match(rendered.html, /<span>Parent<\/span><select/u);
+  assert.match(
+    rendered.html,
+    /<span>Parent<span class="form-field__required" aria-hidden="true"><\/span><\/span><select/u,
+  );
   assert.doesNotMatch(
     rendered.html,
     /Master role parent|RFQ R&amp;D assignment parent/u,

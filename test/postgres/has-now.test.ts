@@ -293,18 +293,28 @@ test('an archived hire lets go of what its step took, and never stops a clock', 
   const hire = await w.hire(unit);
   await w.step(hire, 'lend');
   const entry = await time.clockIn(time.ana, HIRE, hire);
-  await w.world.invoke(`${HIRE}_archive`, {
-    recordId: hire,
-    expectedRevision: (await w.world.read(HIRE, hire)).revision,
-  });
-  assert.deepEqual(holders(await w.now(TRAILER, unit)), []);
+  const held = holders(await w.now(TRAILER, unit));
+  const archive = async () =>
+    w.world.invoke(`${HIRE}_archive`, {
+      recordId: hire,
+      expectedRevision: (await w.world.read(HIRE, hire)).revision,
+    });
+  // WORDS-PLAIN: while somebody is clocked in on it, it is not put away.
+  await assert.rejects(
+    archive(),
+    /^ModuleRuntimeInterpreterError: Ana Ruiz is still clocked in on this record\./u,
+  );
+  assert.deepEqual(holders(await w.now(TRAILER, unit)), held);
+  assert.notDeepEqual(held, [], 'its step took nothing');
   assert.deepEqual(
     holders(await w.now('party', time.ana.worker)),
     [['clock', hire]],
-    'the archive ended a hold whose clock still runs',
+    'a refused archive ended the clock',
   );
   await time.clockOut(time.ana, HIRE, hire, String(entry.entryId), 1);
   assert.deepEqual(holders(await w.now('party', time.ana.worker)), []);
+  await archive();
+  assert.deepEqual(holders(await w.now(TRAILER, unit)), []);
 });
 
 test('the pages say who has it; somebody who may not see the bookings learns only that it is held', async () => {

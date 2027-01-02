@@ -1,9 +1,8 @@
 // postgres-suite: postgres-873 (estimate 150 s)
 /**
  * OWNER-WHEN-STUCK-1: the owner's own answers to a new version of ours go by the
- * same exception. Answering is closed in the real sign-in (0490); here its two
- * triggers are taken off, as the migration that opens it will, so that the
- * approval is tried before anybody can come to it.
+ * same exception. Use the migrated database as it stands. The closed case
+ * recreates both stops in staff-sole-owner-upgrade.test.ts.
  */
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -72,7 +71,13 @@ test('the owner approves the answers they gave, where everybody else who can app
         await ownPart(opened);
         return publish(opened, text('Crate count'));
       });
-      // Answered while the company has no staff accounts, as today.
+      const { rows: stops } = await pool.query(`
+        SELECT tgrelid::regclass::text AS relation FROM pg_catalog.pg_trigger
+        WHERE tgname = 'upgrade_answers_closed'
+          AND tgrelid IN ('platform.customization_upgrades'::regclass,
+                          'platform.release_approvals'::regclass)`);
+      assert.deepEqual(stops, [], 'the migration must open both answer steps');
+      // Answered before the company has staff accounts.
       const { upgradeId, scope } = await on(next, async (opened, identity) => {
         const questions = await opened.service.upgradeQuestions();
         assert.ok(questions);
@@ -140,9 +145,6 @@ test('the owner approves the answers they gave, where everybody else who can app
         }[];
         const preparation = staged[0]?.preparationId;
         assert.ok(preparation, JSON.stringify(staged));
-        await pool.query(`
-          DROP TRIGGER upgrade_answers_closed ON platform.customization_upgrades;
-          DROP TRIGGER upgrade_answers_closed ON platform.release_approvals`);
         // The people of the example leave, and it is a store of the sign-in.
         await aside(
           pool,

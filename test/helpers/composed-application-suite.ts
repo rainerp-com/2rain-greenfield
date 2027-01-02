@@ -2596,7 +2596,7 @@ export async function assertExactSwapTriggerEnabled(
 export async function assertDurableProductEvidence(
   pool: pg.Pool,
   runtime: ComposedApplicationRuntime,
-): Promise<void> {
+): Promise<string> {
   const result = await pool.query<{
     executed_environment_id: string;
     executed_evidence_id: string;
@@ -2639,16 +2639,24 @@ export async function assertDurableProductEvidence(
   assert.ok(evidence, 'the active product release has a durable admission');
   assert.equal(evidence.release_root, runtime.releaseRoot);
   assert.equal(evidence.executed_tenant_id, runtime.identity.tenantId);
-  assert.equal(
+  // PUBLISH-CLEAN-1: it was tried beside the company's environment, not in it.
+  const place = await pool.query<{ trial_of: string | null }>(
+    `SELECT trial_of FROM platform.environments WHERE (tenant_id, id) = ($1, $2)`,
+    [evidence.executed_tenant_id, evidence.executed_environment_id],
+  );
+  assert.equal(place.rows[0]?.trial_of, runtime.identity.environmentId);
+  assert.notEqual(
     evidence.executed_environment_id,
     runtime.identity.environmentId,
   );
-  assert.equal(
+  assert.notEqual(
     evidence.executed_evidence_id,
     evidence.verification_evidence_id,
   );
   assert.ok(Number(evidence.result_count) > 0);
   assert.equal(evidence.result_rows, evidence.result_count);
+  // Inspect probes only in the trial place attested by this admission.
+  return evidence.executed_environment_id;
 }
 
 export async function assertBoundedFreshTenantInstallEvidence(
@@ -3182,6 +3190,7 @@ export async function assertConstrainedDomainVerificationCompleted(
   connection: pg.PoolConfig,
   runtime: ComposedApplicationRuntime,
   compiledApplication: unknown,
+  trialEnvironmentId: string,
 ): Promise<void> {
   const compiled =
     parseCompiledApplication(compiledApplication).application.compiled;
@@ -3284,18 +3293,30 @@ export async function assertConstrainedDomainVerificationCompleted(
   const rows = await pool.query<{
     active_constrained_rows: string;
     archived_unconstrained_probes: string;
+    archived_in_company: string;
   }>(
     `SELECT count(*) FILTER (
-              WHERE ${constrainedColumn.physicalName} IS TRUE
+              WHERE environment_id = $2
+                AND ${constrainedColumn.physicalName} IS TRUE
                 AND ${entity.archive.archivedAtColumn} IS NULL
             )::text AS active_constrained_rows,
             count(*) FILTER (
-              WHERE ${constrainedColumn.physicalName} IS FALSE
+              WHERE environment_id = $3
+                AND ${constrainedColumn.physicalName} IS FALSE
                 AND ${entity.archive.archivedAtColumn} IS NOT NULL
-            )::text AS archived_unconstrained_probes
+            )::text AS archived_unconstrained_probes,
+            count(*) FILTER (
+              WHERE environment_id = $2
+                AND ${constrainedColumn.physicalName} IS FALSE
+                AND ${entity.archive.archivedAtColumn} IS NOT NULL
+            )::text AS archived_in_company
        FROM north_star_module.${entity.physicalTableName}
-      WHERE tenant_id = $1 AND environment_id = $2`,
-    [runtime.identity.tenantId, runtime.identity.environmentId],
+      WHERE tenant_id = $1 AND environment_id IN ($2, $3)`,
+    [
+      runtime.identity.tenantId,
+      runtime.identity.environmentId,
+      trialEnvironmentId,
+    ],
   );
   assert.equal(
     rows.rows[0]?.active_constrained_rows,
@@ -3305,6 +3326,11 @@ export async function assertConstrainedDomainVerificationCompleted(
   assert.ok(
     Number(rows.rows[0]?.archived_unconstrained_probes) > 0,
     'semantic verification generated and archived a boolean probe outside the partial-unique predicate',
+  );
+  assert.equal(
+    rows.rows[0]?.archived_in_company,
+    '0',
+    'a verification probe was archived in the company',
   );
   const result = await pool.query<{ positive_probe_digest: string }>(
     `SELECT result.positive_probe_digest
@@ -4782,6 +4808,7 @@ export async function assertVerificationFieldOriginCreates(
   pool: pg.Pool,
   runtime: ComposedApplicationRuntime,
   compiledApplication: unknown,
+  trialEnvironmentId: string,
 ): Promise<void> {
   const compiled =
     parseCompiledApplication(compiledApplication).application.compiled;
@@ -4816,23 +4843,33 @@ export async function assertVerificationFieldOriginCreates(
       )
       .join(' AND ');
     const rows = await pool.query<{
+      environment_id: string;
       reference_id: string;
       target_id: string | null;
     }>(
-      `SELECT source.${quoted(relation.relationColumn.physicalName)}::text AS reference_id,
+      `SELECT source.environment_id,
+              source.${quoted(relation.relationColumn.physicalName)}::text AS reference_id,
               target.${quoted(target.recordIdentity.column)}::text AS target_id
          FROM north_star_module.${quoted(source.physicalTableName)} AS source
          LEFT JOIN north_star_module.${quoted(target.physicalTableName)} AS target
            ON ${join}
         WHERE source.tenant_id = $1
-          AND source.environment_id = $2
+          AND source.environment_id IN ($2, $3)
           AND source.${quoted(source.archive.archivedAtColumn)} IS NOT NULL
           AND source.${quoted(relation.relationColumn.physicalName)} IS NOT NULL`,
-      [runtime.identity.tenantId, runtime.identity.environmentId],
+      [
+        runtime.identity.tenantId,
+        runtime.identity.environmentId,
+        trialEnvironmentId,
+      ],
     );
     assert.ok(
       rows.rows.length > 0,
       `${relation.sourceEntityId} produced no archived verification record`,
+    );
+    assert.ok(
+      rows.rows.every((row) => row.environment_id === trialEnvironmentId),
+      `${relation.sourceEntityId} left an archived verification record in the company`,
     );
     assert.equal(
       rows.rows.every((row) => row.reference_id === row.target_id),
@@ -4853,11 +4890,15 @@ export async function assertVerificationFieldOriginCreates(
       relation.relationColumn.nullable,
   );
   assert.equal(optionalFieldRelations.length, 2);
-  const unset = await pool.query<{ count: string }>(
-    `SELECT count(*)::text AS count
+  const unset = await pool.query<{
+    count: string;
+    archived_in_company: string;
+  }>(
+    `SELECT count(*) FILTER (WHERE environment_id = $3)::text AS count,
+            count(*) FILTER (WHERE environment_id = $2)::text AS archived_in_company
        FROM north_star_module.${quoted(transactionLine.physicalTableName)}
       WHERE tenant_id = $1
-        AND environment_id = $2
+        AND environment_id IN ($2, $3)
         AND ${quoted(transactionLine.archive.archivedAtColumn)} IS NOT NULL
         AND ${optionalFieldRelations
           .map(
@@ -4865,11 +4906,20 @@ export async function assertVerificationFieldOriginCreates(
               `${quoted(relation.relationColumn.physicalName)} IS NULL`,
           )
           .join(' AND ')}`,
-    [runtime.identity.tenantId, runtime.identity.environmentId],
+    [
+      runtime.identity.tenantId,
+      runtime.identity.environmentId,
+      trialEnvironmentId,
+    ],
   );
   assert.ok(
     Number(unset.rows[0]?.count ?? 0) > 0,
     'ordinary verification creates must persist optional field-origin references as NULL',
+  );
+  assert.equal(
+    unset.rows[0]?.archived_in_company,
+    '0',
+    'a verification record with unset references was archived in the company',
   );
 }
 

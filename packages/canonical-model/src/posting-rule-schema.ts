@@ -53,6 +53,15 @@ export interface PostingRuleDeclaration {
    * reverse step still mirrors what it posted before.
    */
   readonly retired?: true | undefined;
+  /**
+   * RULE-ACCOUNT-1: whether the rule books, and from when. `made`: from the
+   * release that made it. `later`: over a rule of before, from the day the
+   * release that says so went live, and nothing dated earlier. Left out: a rule
+   * of before RULE-ACCOUNT-1, which could never book; it stays still until
+   * somebody who may change it says yes. Stored rules keep their bytes, so a
+   * copy, an upgrade or an older release never switches one on.
+   */
+  readonly switchedOn?: 'made' | 'later' | undefined;
   /** The accounting date (a calendar date field of the document). */
   readonly dateFieldId: string;
   /** The ISO 4217 currency code (a 3-character text field of the document). */
@@ -101,6 +110,7 @@ export function postingRuleSchemas(canonicalId: z.ZodType<string>) {
     postStepId: canonicalId,
     reverseStepId: canonicalId.optional(),
     retired: z.literal(true).optional(),
+    switchedOn: z.enum(['made', 'later']).optional(),
     dateFieldId: canonicalId,
     currencyFieldId: canonicalId,
     legs: z.array(leg).min(2).max(32),

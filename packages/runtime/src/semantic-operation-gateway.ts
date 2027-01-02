@@ -626,6 +626,9 @@ export interface RegisteredOperationInputContract {
     readonly classification: 'INTERNAL' | 'PUBLIC';
     readonly enumOptionIds: readonly string[];
     /** CUSTOMIZE-6: a text field's declared allowed values, when it has them. */
+    /** RING-1: the program of the company that has to have it; the design
+     * itself lets it be empty. */
+    readonly neededBy?: string;
     readonly allowedTexts?: readonly string[];
     readonly fieldId: string;
     readonly fieldKind:
@@ -735,6 +738,8 @@ export type AuthorizeRecordCompany = (
 ) => Promise<string>;
 
 export interface SemanticOperationExecutionRequest {
+  /** Recheck the right to see the figures for the company locked by the write. */
+  readonly mayReadRuleAmount?: (company: string) => Promise<boolean>;
   readonly authorizeResolvedOverride?: (
     permissionId: string,
     company: string | null,
@@ -1118,17 +1123,20 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
-  /** CURRENCY-1: what a posting rule books at home on this step, in the sentence that
-   * `previewMoveWarnings` says; null where there is none. */
+  /** CURRENCY-1, RULE-ACCOUNT-1: what a posting rule books on this step, in the sentence
+   * that `previewMoveWarnings` says; null where there is none. */
   previewRuleWorth?(request: {
     readonly view: IssuedRequestRuntimeView;
     readonly context: TrustedRequestContext;
     readonly definition: SemanticOperationExecutionRequest['definition'];
     readonly recordId: string;
+    readonly company: string;
     /** False for who may not see one of the figures it adds up. */
     readonly amount: boolean;
     /** What the step itself fills in, by field. */
     readonly answers?: StepAnswersGiven;
+    /** Only what nobody may book unread: an amount in another currency. */
+    readonly abroad?: boolean;
   }): Promise<string | null>;
   /** CREDIT-LIMIT-2: the figures of a move that lets a record through. */
   previewCreditFigures?(request: {
@@ -3772,10 +3780,12 @@ export class SemanticOperationGateway {
   }
 
   /**
-   * CURRENCY-1: what a posting rule books at home on this step, or why the books would refuse
-   * it: the sentence of `previewMoveWarnings`, by itself. A door that asks for a yes shows it
-   * and sends it back as `RULE_WORTH_SEEN`; the writer books nothing else. Null where no rule
-   * posts on it, or in the money of the books. `answers`: what the step fills in; it is in the
+   * CURRENCY-1, RULE-ACCOUNT-1: what a posting rule books on this step, by day, account and
+   * amount, and its worth at home, or why the books would refuse it: the sentence of
+   * `previewMoveWarnings`, by itself. A door that asks for a yes shows it and sends it back as
+   * `RULE_WORTH_SEEN`; the writer books nothing else. Null where no rule posts on it, or it
+   * has nothing to book. With `abroad` also null in the money of the books: for a door with
+   * nobody at it, where only a rate that somebody has to read keeps the step back. `answers`: what the step fills in; it is in the
    * record when the entry is written, so the worth is that of the record with it.
    */
   async previewRuleWorth(
@@ -3784,6 +3794,7 @@ export class SemanticOperationGateway {
     recordId: string,
     company: string | null,
     answers?: StepAnswersGiven,
+    abroad = false,
   ): Promise<string | null> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -3800,6 +3811,7 @@ export class SemanticOperationGateway {
           )
         : null;
     if (
+      !company ||
       !reads ||
       !this.executor?.previewRuleWorth ||
       (await this.previewTaskEligibility(view, [operationId], company)) !==
@@ -3811,10 +3823,12 @@ export class SemanticOperationGateway {
       context: trustedContextForRequestRuntimeView(view),
       definition: definition as SemanticOperationExecutionRequest['definition'],
       recordId,
+      company,
       amount: !(
-        await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company!])
+        await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company])
       ).length,
       ...(answers && { answers }),
+      ...(abroad && { abroad }),
     });
   }
 
@@ -9884,6 +9898,22 @@ export class SemanticOperationGateway {
       );
       const commonExecution = {
         ...(unseen.size ? { emptiedUnseen: unseen } : {}),
+        mayReadRuleAmount: async (company: string) => {
+          if (definition.effect.kind !== 'transitionStateEffect') return false;
+          const reads = readsOfPostingStep(
+            view.projections.query.payload,
+            definition.effect.entity.targetId,
+            definition.effect.transition.targetId,
+          );
+          return (
+            !!reads &&
+            !(
+              await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [
+                company,
+              ])
+            ).length
+          );
+        },
         authorizeResolvedOverride: async (
           permissionId: string,
           company: string | null,
@@ -12095,6 +12125,7 @@ function assertOperationInputContract(
       field,
       [
         ...(Object.hasOwn(field, 'allowedTexts') ? ['allowedTexts'] : []),
+        ...(Object.hasOwn(field, 'neededBy') ? ['neededBy'] : []),
         'bounds',
         'classification',
         'enumOptionIds',
@@ -12117,6 +12148,13 @@ function assertOperationInputContract(
         ))
     )
       throw invalid('pinned field allowed values have an invalid shape');
+    if (
+      Object.hasOwn(field, 'neededBy') &&
+      (typeof field.neededBy !== 'string' ||
+        field.neededBy === '' ||
+        field.required !== true)
+    )
+      throw invalid('pinned field needed by a program has an invalid shape');
     assertCanonicalId(field.fieldId, 'inputContract.fields.fieldId', invalid);
     if (
       !isRecord(field.bounds) ||

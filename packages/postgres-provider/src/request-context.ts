@@ -1757,6 +1757,13 @@ export async function verifyHeldStaffSession(
     await setTrustedIdentity(client, context, 'read');
 }
 
+/**
+ * Says for this transaction whose it is. It also turns the compiling of
+ * queries (`jit`) off: what a page or a press asks is many short steps over few
+ * rows, and compiling them first took up to eight seconds where the answer took
+ * forty milliseconds. Whether it did hung on an estimate, so the same press
+ * went through one time and ran out of its time the next.
+ */
 export async function setTrustedIdentity(
   client: PoolClient,
   context: TrustedRequestContext,
@@ -1768,7 +1775,7 @@ export async function setTrustedIdentity(
     const result = await client.query(
       `SELECT set_config('north_star.tenant_id',$1,true),
       set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',verified::text,true),
-      set_config('north_star.request_id',$4,true)
+      set_config('north_star.request_id',$4,true),set_config('jit','off',true)
       FROM platform.staff_session_principal($1::text::uuid,$2::text::uuid,$5,$6,$7) AS verified
       WHERE verified=$3::uuid`,
       [
@@ -1805,7 +1812,8 @@ export async function setTrustedIdentity(
               set_config('north_star.ai_issuance_id', $5, true),
               set_config('north_star.standing_authority_id', $6, true),
               set_config('north_star.standing_work', $7, true),
-              set_config('north_star.standing_lease', $8, true)`,
+              set_config('north_star.standing_lease', $8, true),
+              set_config('jit', 'off', true)`,
     [
       context.tenantId,
       context.environmentId,
@@ -1839,7 +1847,8 @@ async function setProgramIdentity(
       set_config('north_star.principal_id',verified::text,true),
       set_config('north_star.request_id',$4,true),
       set_config('north_star.program_call',$5,true),
-      set_config('north_star.program_request',$6,true)
+      set_config('north_star.program_request',$6,true),
+      set_config('jit','off',true)
       FROM platform.connection_call_principal($1::text::uuid,$2::text::uuid,$5,$6,$7) AS verified
       WHERE verified=$3::uuid`,
     [

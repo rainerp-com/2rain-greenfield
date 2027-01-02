@@ -192,6 +192,7 @@ export const reachabilityProducers = [
     'test/unit/config-check.test.ts',
     'test/unit/config-papers.test.ts',
     'test/unit/parts-away.test.ts',
+    'test/unit/form-musts.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -260,6 +261,11 @@ export const reachabilityProducers = [
     'test/unit/code-ring.test.ts',
     'test/unit/config-machine.test.ts',
     'test/unit/setup-check.test.ts',
+    'test/unit/stage-and-button.test.ts',
+    'test/unit/config-flow-cure.test.ts',
+    'test/unit/config-later.test.ts',
+    'test/unit/config-stock-guards.test.ts',
+    'test/unit/staff-people-check.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -339,6 +345,9 @@ export const reachabilityProducers = [
     'test/unit/act-behavior.test.ts',
     'test/unit/config-closed.test.ts',
     'test/unit/config-roads.test.ts',
+    'test/unit/copy-left.test.ts',
+    'test/unit/config-ledger-guards.test.ts',
+    'test/unit/config-taken.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -497,6 +506,12 @@ export const reachabilityProducers = [
     'test/unit/parts-away-places.test.ts',
     'test/unit/billed-arrivals.test.ts',
     'test/unit/standing-wish.test.ts',
+    'test/unit/config-booking-guards.test.ts',
+    'test/unit/config-booking.test.ts',
+    'test/unit/config-clock.test.ts',
+    'test/unit/config-flow.test.ts',
+    'test/unit/config-ledger.test.ts',
+    'test/unit/code-ring-states.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -739,6 +754,8 @@ export const reachabilityProducers = [
     'test/unit/record-tree-stays.test.ts',
     'test/unit/config-ordinary.test.ts',
     'test/unit/parts-away-read.test.ts',
+    'test/unit/config-rows.test.ts',
+    'test/unit/setup-findings.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -906,6 +923,7 @@ export const reachabilityProducers = [
     'test/unit/publish-set.test.ts',
     'test/unit/starter-complete-own.test.ts',
     'test/unit/starter-complete.test.ts',
+    'test/unit/words-at-end.test.ts',
   ]),
   // The guest has the same four-second deadline as a live render.
   nodeProducer('unit-13', 'unit', 'test:unit:core:13', [

@@ -4,7 +4,7 @@ import {
   postingRuleBalances,
   postingRuleKeepsStepsSentence,
 } from '@north-star/canonical-model';
-import type { SingleCustomizationPatch } from '../patch.js';
+import type { CustomizationPatch, SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
   type Outcome,
@@ -132,12 +132,37 @@ export function addPostingRule(
     }),
     dateFieldId: patch.dateField,
     currencyFieldId: patch.currencyField,
+    // RULE-ACCOUNT-1: only what the change itself says, so that a change of
+    // before makes the rule it always made. Over a rule that was still, the new
+    // one books from its own day on and nothing of before.
+    ...(patch.switchedOn && {
+      switchedOn: existing && existing.switchedOn !== 'made' ? 'later' : 'made',
+    }),
     legs: patch.legs.map((leg) => ({ ...leg, amount: { ...leg.amount } })),
   };
   authored.postingRules = existing
     ? rules.map((r) => (r === existing ? rule : r))
     : [...rules, rule];
   return null;
+}
+
+/**
+ * RULE-ACCOUNT-1: a change that is drafted now says that its rule books. It is
+ * written here, once, before the change is stored: what was stored without it
+ * is applied again without it, by an upgrade, a step back or a copy.
+ */
+export function withRulesSwitchedOn(
+  change: CustomizationPatch,
+): CustomizationPatch {
+  if (change.kind === 'addPostingRule') return { ...change, switchedOn: true };
+  return change.kind === 'changeSet'
+    ? {
+        ...change,
+        patches: change.patches.map((one) =>
+          one.kind === 'addPostingRule' ? { ...one, switchedOn: true } : one,
+        ),
+      }
+    : change;
 }
 
 /**

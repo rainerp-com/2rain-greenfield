@@ -955,3 +955,43 @@ test('BOOKING-TIMES-1: only a refusal of a stated time returns to the field', ()
   }
   assert.equal(of('booking.capacityTaken', true).besideTime, undefined);
 });
+
+test('WORDS-PLAIN: a hand-over at another hour names the hour and what comes first, only where the page read the booking', () => {
+  const said = (
+    more: Partial<Parameters<typeof bookingRefusal>[2]>,
+  ): string | undefined =>
+    bookingRefusal(
+      'booking.invalidStart',
+      'start',
+      {
+        unit: 'Lamp 3',
+        owner: 'visit',
+        role: 'lamp',
+        zone: 'UTC',
+        pinnedDeadline: null,
+        verb: 'hand over',
+        ...more,
+      },
+      Date.now(),
+    )?.sentence;
+  const booked = {
+    from: '2030-05-02T09:00:00Z',
+    until: '2030-05-03T09:00:00Z',
+    confirmed: true,
+  };
+  assert.equal(
+    said({ booked, startsAt: '2030-05-02T08:00:00Z' }),
+    'Lamp 3 is booked from 2030-05-02 09:00, so it cannot be handed over before that. Nothing was changed. To hand it over earlier, change the hours of the booking first, then hand it over.',
+  );
+  assert.equal(
+    said({ booked, startsAt: '2030-05-03T09:00:00Z' }),
+    'Lamp 3 was booked until 2030-05-03 09:00, so it cannot be handed over for those hours any more. Nothing was changed. Give it a new end where the hand-over asks for one, or book it again for the hours it is needed.',
+  );
+  assert.equal(
+    said({ booked: { ...booked, confirmed: false } }),
+    'Lamp 3 can be handed over once its booking is confirmed. Nothing was changed. Confirm it first.',
+  );
+  const general = said({ startsAt: '2030-05-02T08:00:00Z' })!;
+  assert.match(general, /change the hours of the booking first/u);
+  assert.doesNotMatch(general, /2030/u);
+});

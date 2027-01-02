@@ -53,6 +53,7 @@ export function killChild(input: {
   readonly patchId?: string;
   readonly killAt: KillAt;
   readonly combined?: number;
+  readonly beforeTrialPlaces?: boolean;
 }): Promise<{ signal: string | null; code: number | null; output: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(

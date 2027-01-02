@@ -37,6 +37,9 @@ import {
   visitWorld,
   type World,
 } from '../helpers/booking-slot-ui-world.js';
+import { NO_CALENDAR } from '../../packages/canonical-model/src/calendar-words.js';
+import { saidOf } from '../helpers/page-says.js';
+import { withoutCalendar } from '../helpers/without-calendar.js';
 import {
   unitStockDefinition,
   unitStockRelease,
@@ -272,6 +275,36 @@ test(
 );
 
 test(
+  'WORDS-PLAIN: hours are booked nowhere without a time zone, and the page says that',
+  inWorld('booking-times-zone', async () => {
+    const [from, out] = [await u.location('Yard'), await u.location('Out')];
+    const unit = await u.unitOf(from, out);
+    await openingStock(world, u.item, from, '1');
+    const visit = (await world.create('custom_visit', { name: 'Visit' }))
+      .recordId;
+    const hold = async () =>
+      world.invoke('custom_visit_rental_hold', {
+        recordId: visit,
+        expectedRevision: (await world.read('custom_visit', visit)).revision,
+        arguments: {
+          resourceId: unit,
+          quantity: '1',
+          interval: {
+            kind: 'time',
+            start: dayBefore(-2) + 'T09:00',
+            end: dayBefore(-3) + 'T09:00',
+          },
+        } as never,
+      });
+    assert.equal(
+      await withoutCalendar(admin, () => saidOf(hold())),
+      NO_CALENDAR,
+    );
+    assert.equal((await hold()).outcome, 'succeeded');
+  }),
+);
+
+test(
   'every refusal of a stated time is a sentence beside the field, keeps what was typed and moves nothing',
   inWorld('booking-times-3', async () => {
     const b = await booked();
@@ -307,7 +340,10 @@ test(
     await refused(
       start,
       YESTERDAY() + 'T08:30',
-      /only during its booked hours/u,
+      new RegExp(
+        `is booked from ${YESTERDAY()} 09:00, so it cannot be handed over before that\\. Nothing was changed\\. To hand it over earlier, change the hours of the booking first, then hand it over\\.`,
+        'u',
+      ),
     );
     // A closed stock period.
     const lock = u.storage.entities.find((e) =>
@@ -439,7 +475,7 @@ test(
         await page.waitForTimeout(1_500);
         assert.match(
           (await sentence.count()) ? await sentence.innerText() : 'wiped',
-          /only during its booked hours/u,
+          /is booked from .* 09:00, so it cannot be handed over before that/u,
           'the page wiped the refusal of the stated time',
         );
         assert.equal(await confirm.count(), 0, 'the refused time is offered');

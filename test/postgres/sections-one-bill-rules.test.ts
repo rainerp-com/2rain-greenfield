@@ -219,6 +219,27 @@ test('what one press and one draft never do', { timeout: 1_200_000 }, (t) =>
             'the press for all went further than the button of a section',
           );
           assert.deepEqual(await names(o, 'Right '), []);
+          // WORDS-PLAIN: who may not see the section either learns that there
+          // is one, and nothing of it.
+          const read = `${N}permission.${SECTION}_read`;
+          await w.pool.query(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
+            [read],
+          );
+          try {
+            const unseen = await refused(o.makeWorks(deal.id));
+            t.diagnostic(unseen);
+            assert.match(
+              unseen,
+              /there is nothing to make\. It looks for each “[^”]+” linked to this record that is .* yet\. There are some that you may not see, and nothing can be made for those now\. Ask somebody who may see them\.$/u,
+            );
+            assert.doesNotMatch(unseen, /North/u);
+          } finally {
+            await w.pool.query(
+              'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
+              [read],
+            );
+          }
         } finally {
           await w.pool.query(
             'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',

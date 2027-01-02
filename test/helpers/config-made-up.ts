@@ -170,7 +170,7 @@ export interface MadeUp {
   readonly types: readonly string[];
   readonly patches: () => readonly unknown[];
 }
-const choice = (label: string, ...options: string[]) => ({
+export const choice = (label: string, ...options: string[]) => ({
   label,
   type: 'choice',
   options,

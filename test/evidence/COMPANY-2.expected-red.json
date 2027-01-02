@@ -50,11 +50,6 @@
           "file": "test/postgres/company-set-up-together.test.ts",
           "name": "a company that is made just after a switch stands on the new version",
           "expected": "it stands on a version that is gone"
-        },
-        {
-          "file": "test/postgres/company-set-up-together.test.ts",
-          "name": "an older company gets its stock at the next start; an archived one and one that has it stay as they are",
-          "expected": "contract_release_root"
         }
       ]
     },

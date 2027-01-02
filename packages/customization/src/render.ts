@@ -212,6 +212,8 @@ import type {
   PostingRuleDeclaration,
 } from '@north-star/canonical-model';
 import {
+  POSTING_RULE_SWITCHES_ON_SENTENCE,
+  postingRuleAccountsSentence,
   postingRuleLegRows,
   postingRuleSentence,
 } from '@north-star/canonical-model';
@@ -409,6 +411,7 @@ import {
   workflowRestsLine,
 } from '../../canonical-model/src/workflow-rests.js';
 import { readName } from '../../canonical-model/src/company-query.js';
+import { statesWords } from '../../canonical-model/src/workflow-ring.js';
 import { unshownFlowTypes } from '../../canonical-model/src/workflow-sources.js';
 
 /**
@@ -1748,6 +1751,10 @@ export function renderReleaseDiff(input: {
       ),
     );
     lines.push(
+      ...(rule.switchedOn === 'later' && prior?.switchedOn !== 'later'
+        ? [POSTING_RULE_SWITCHES_ON_SENTENCE]
+        : []),
+      postingRuleAccountsSentence(),
       `${prior ? 'Replaces the posting rule of' : 'Posts'} ${type} to the books on “${transitionLabel(rule.postStepId)}”, dated by “${fieldLabel(to, rule.dateFieldId)}”:`,
       ...legs.rows.map((row) => `  ${row.side} ${row.role}: ${row.amount}`),
       rule.reverseStepId
@@ -2352,6 +2359,21 @@ export function renderReleaseDiff(input: {
               .join(
                 '; ',
               )}. It does none of these itself: each waits until a person who may do it reads it and says yes, unless an owner signed beforehand that it may.`,
+          ]
+        : []),
+      ...(workflow.grants.states
+        ? [
+            statesWords(workflow.grants.states, (id) =>
+              String(
+                [
+                  ...to.fields.map((one) => [one.fieldId, one.label]),
+                  ...(to.operations ?? []).map((one) => [
+                    one.operationId,
+                    one.label,
+                  ]),
+                ].find(([key]) => key === id)?.[1] ?? id,
+              ),
+            ),
           ]
         : []),
       ...unshownFlowTypes(to, workflow).map((typeId) => {
@@ -6309,9 +6331,15 @@ function documentGenerationSentence(
     String(rows?.find((row) => row[key] === id)?.label ?? id);
   const entity = (id: string) => `“${label(to.entities, 'entityId', id)}”`;
   const linkLabel = relationLabels(to);
+  const figure = (id: string) =>
+    [...(to.rollups ?? []), ...(to.derivedTotals ?? [])].find(
+      (one) => one.fieldId === id,
+    );
   const named = (id: string) => {
     const field = to.fields.find((f) => f.fieldId === id);
     if (field) return `“${String(field.label)}”`;
+    const total = figure(id);
+    if (total) return `“${String(total.label)}”`;
     const relation = to.relations?.find((r) => r.relationId === id);
     // A copied link is named by its own label, not its record type's.
     return relation ? `“${linkLabel(id)}”` : `“${id}”`;
@@ -6686,7 +6714,12 @@ function documentGenerationSentence(
         : ''
     } into ${lineTable(list.toRelationId)}${list.map.length ? ` (copying ${and(list.map.map(says))})` : ''}${
       list.shortfall
-        ? `, with the difference copied into ${named(list.shortfall.toFieldId)}; if no line is short the button refuses`
+        ? `, with the difference copied into ${named(list.shortfall.toFieldId)}; ${
+            // COPY-LEFT-1: what is left, and who may be told.
+            figure(list.shortfall.haveFieldId)
+              ? `${named(list.shortfall.haveFieldId)} is worked out at the moment of the press, and two presses at once never both take the rest; if nothing is left the button says so, and whoever may not see all that it counts is refused`
+              : 'if no line is short the button refuses'
+          }`
         : ''
     }`;
   // More than one link on the new record points back at the source type:

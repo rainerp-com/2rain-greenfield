@@ -10,8 +10,9 @@
  *              was. The work may be done: look for its receipt first.
  *
  * Layers that replace an error drop its cause on purpose, because its text may quote
- * a record. They carry only this class across (`carryFault`). It is kept beside the
- * error, never on it, so no answer a person gets changes by a byte.
+ * a record. They carry only this class across (`carryFault`), and the name of the
+ * refusal (`carriedRefusal`): a name of the program's own, never the text behind it.
+ * Both are kept beside the error, never on it.
  */
 export type OperationFault = 'passing' | 'unknown';
 
@@ -135,9 +136,34 @@ export function operationFaultOf(error: unknown): OperationFault | null {
   return found === 'refused' ? null : found;
 }
 
+/** `family.name` or `CAPITALS_WITH_A_LINE`, at the head of a message. */
+const REFUSAL_NAME =
+  /^((?:[a-z][A-Za-z_]*(?:\.[A-Za-z]+)+)|(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+))(?=$|[: ])/u;
+const names = new WeakMap<object, string>();
+
+/**
+ * WORDS-PLAIN: the name of the refusal this error stands in for, where a layer
+ * replaced it. The page has a sentence for the name; without it a person read
+ * only that "an internal check" had stopped them. Undefined for a refusal that
+ * was never replaced, and for a fault, which has no name of its own.
+ */
+export const carriedRefusal = (error: unknown): string | undefined =>
+  typeof error === 'object' && error !== null ? names.get(error) : undefined;
+
+function refusalNameOf(from: unknown): string | undefined {
+  const carried = carriedRefusal(from);
+  if (carried !== undefined) return carried;
+  const { message } = (from ?? {}) as { readonly message?: unknown };
+  return typeof message === 'string' && classify(from) !== 'passing'
+    ? REFUSAL_NAME.exec(message)?.[1]
+    : undefined;
+}
+
 /** `to` stands in for `from` from here on: it keeps what `from` said. */
 export function carryFault<E extends object>(from: unknown, to: E): E {
   if (from !== to && !marks.has(to)) {
+    const name = refusalNameOf(from);
+    if (name !== undefined) names.set(to, name);
     marks.set(to, classify(from));
     const why = causeOf(from);
     if (why !== undefined) causes.set(to, why);

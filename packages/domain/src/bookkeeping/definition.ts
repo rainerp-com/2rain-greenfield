@@ -19,6 +19,7 @@ import {
 import { BANK_CAPABILITY_IDS, bookkeepingBankIds } from './bank.js';
 import { FIXED_ASSET_CAPABILITY_IDS } from '../../../canonical-model/src/fixed-asset-capabilities.js';
 import { bookkeepingFixedAssetIds } from './fixed-assets.js';
+import { LEDGER_MAP_PUT_CAPABILITY } from '../../../canonical-model/src/open-item.js';
 import { CURRENCY_CAPABILITY_IDS } from '../../../canonical-model/src/currency-capabilities.js';
 import { bookkeepingCurrencyIds } from './currency.js';
 // It hands its table of wear to whatever lists one.
@@ -62,6 +63,7 @@ function ids(namespace: string) {
     moduleId: `${namespace}:module.bookkeeping_books`,
     namespace,
     operationIds: {
+      accountName: `${namespace}:operation.bookkeeping_account_name`,
       accountPut: `${namespace}:operation.bookkeeping_account_put`,
       booksStart: `${namespace}:operation.bookkeeping_books_start_set`,
       chartSetup: `${namespace}:operation.bookkeeping_chart_setup`,
@@ -176,6 +178,7 @@ export function bookkeepingModuleDefinition(
       ...[
         LEDGER_BOOKS_START_CAPABILITY_ID,
         LEDGER_ACCOUNT_PUT_CAPABILITY_ID,
+        LEDGER_MAP_PUT_CAPABILITY,
         LEDGER_CHART_SETUP_CAPABILITY_ID,
         LEDGER_STOCK_SETUP_CAPABILITY_ID,
         LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
@@ -225,6 +228,13 @@ export function bookkeepingModuleDefinition(
         definitionIds.operationIds.accountPut,
         'Put account',
         LEDGER_ACCOUNT_PUT_CAPABILITY_ID,
+        definitionIds.permissionIds.accountPut,
+      ),
+      // RULE-ACCOUNT-1: under the right to put an account, no new one.
+      ledgerOperation(
+        definitionIds.operationIds.accountName,
+        'Say which account is used',
+        LEDGER_MAP_PUT_CAPABILITY,
         definitionIds.permissionIds.accountPut,
       ),
       ledgerOperation(

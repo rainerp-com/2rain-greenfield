@@ -1176,10 +1176,13 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         goesOut.done();
         return press();
       })
-      .catch((error: unknown) => {
-        throw short(error);
+      .catch(async (error: unknown) => {
+        throw short(await this.#withoutCalendar(request, command, error));
       });
-    if (result.refused) throw short(refusal(result.refused));
+    if (result.refused)
+      throw short(
+        await this.#withoutCalendar(request, command, refusal(result.refused)),
+      );
     const missing = await this.#missingNow(request, command);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {
@@ -2675,6 +2678,30 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           marked: booked === live && live.revision !== state.live?.revision,
         }
       : null;
+  }
+
+  /** WORDS-PLAIN: hours were refused, and the business has no time zone to read
+   * them in. The engine's own word for it is that of a dozen other causes. */
+  async #withoutCalendar(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+    error: unknown,
+  ): Promise<unknown> {
+    if (
+      !(error instanceof Error) ||
+      error.message !== 'booking.endpointUnavailable' ||
+      !(object(command.interval) || Array.isArray(command.members))
+    )
+      return error;
+    const { rowCount } = await withTrustedRequestRead(
+      this.service.pool,
+      request.context,
+      (client) =>
+        client.query(
+          'SELECT 1 FROM platform.business_calendar_of(transaction_timestamp())',
+        ),
+    );
+    return rowCount === 0 ? refusal('booking.noCalendar') : error;
   }
 
   /** The booking engine's own state read (0132), by a role's Hand over or

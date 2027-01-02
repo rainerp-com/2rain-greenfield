@@ -45,6 +45,7 @@ import {
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
+import { accountNameReview } from './account-name-review.js';
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { booksActAsks, type BooksAsked } from './books-act-asks.js';
 import {
@@ -281,6 +282,7 @@ export function companyActEngines(options: {
     intercompanyTaskInputReview(pool),
     fixedAssetTaskInputReview(pool),
     currencyTaskInputReview(pool),
+    accountNameReview(pool),
   );
 
   const operationOf = (
@@ -527,6 +529,8 @@ export function companyActEngines(options: {
         inputs = { ...inputs, ...seen.carried };
       }
     }
+    for (const { id, follows } of asks)
+      if (follows && inputs[id]) notices.push(follows);
     // CURRENCY-1: what it books is worth this at home, before the yes and bound by it.
     const worth = books ? await worthAtHome(pool, view, books) : null;
     if (books) notices.push(...wordsAtHome(books.currency, worth));

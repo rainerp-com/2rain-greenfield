@@ -67,7 +67,7 @@ export async function billingPageFacts(
     client,
     storage,
     issued,
-    scope,
+    { ...scope, company: page.company },
     [...new Set(rows.flatMap((r) => r.drafts.map((d) => d.documentId)))],
     lock,
   );
@@ -95,7 +95,14 @@ export async function billingPageFacts(
         const now = current(d);
         return now === undefined
           ? []
-          : [{ lineId: d.lineId, claimed: d.lineRevision, current: now }];
+          : [
+              {
+                lineId: d.lineId,
+                company: page.company,
+                claimed: d.lineRevision,
+                current: now,
+              },
+            ];
       }),
     ),
   );
@@ -103,6 +110,7 @@ export async function billingPageFacts(
     issued.item.entityId,
     [...documents].map(([documentId, { revision }]) => ({
       lineId: documentId,
+      company: page.company,
       claimed: 1,
       current: revision,
     })),

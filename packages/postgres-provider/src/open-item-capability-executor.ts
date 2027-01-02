@@ -92,7 +92,10 @@ import {
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { withWarnings } from '../../runtime/src/review-warnings.js';
-import { firstDayWords } from '../../canonical-model/src/first-day-words.js';
+import {
+  beforeTheFirstDay,
+  firstDayWords,
+} from '../../canonical-model/src/first-day-words.js';
 import { firstDayOf } from './first-day.js';
 import { HELD_ABOVE_WORTH, heldWorth, heldWorthPlan } from './held-worth.js';
 import { writeOwnMove } from './record-holds.js';
@@ -426,7 +429,7 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
   creditInvoiceTaxed:
     'The invoice was issued with sales tax, and this kind of credit has none now, so it would not give the tax back. Turn sales tax on for the invoice and its credits again in Customize, or correct the invoice with a journal entry.',
   creditInvoiceNotPosted:
-    'The invoice has no entry in the books to take back. It may have been issued before the books started, so correct it with a journal entry instead.',
+    'The invoice was issued before the books began, so they do not say which account each of its lines stands on, and a credit cannot take lines of it back. Make a credit that names no invoice, a credit that stands by itself, and use it on this invoice.',
 };
 /** SHOP-RESULT-1A: the lines of a reviewed entry, and what waits for months. */
 interface MarkedReview {
@@ -1033,8 +1036,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let readBackEntityId: string;
     if (isOpenItemCarryIn(binding)) {
       // MOVE-IN-1: a draft made for it becomes the open bill, for what is left
-      // of it. The mode that takes over an item issued before the books
-      // started is the kernel's (0155) and has no door yet.
+      // of it. ADOPT-4: where no books have begun it is kept with its old
+      // number and no entry; the kernel decides which.
       if (
         Object.keys(args).some(
           (key) => !['mode', 'number', 'outstanding'].includes(key),
@@ -1954,9 +1957,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<Row> {
     const result = await client.query<Row>(
       `SELECT * FROM ${item.table}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4
         FOR NO KEY UPDATE`,
-      [request.context.tenantId, request.context.environmentId, recordId],
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        recordId,
+        company,
+      ],
     );
     const row = result.rows[0];
     if (!row || row.archived_at !== null)
@@ -1982,15 +1990,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       state: string;
     }>(
       `UPDATE ${item.table}
-          SET ${values.map(([column], index) => `${column}=$${String(index + 5)}`).join(',')},
+          SET ${values.map(([column], index) => `${column}=$${String(index + 6)}`).join(',')},
               revision=revision+1
         WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND revision=$4
+          AND ${item.company}=$5
         RETURNING revision, ${item.company} AS company, ${stateColumn} AS state`,
       [
         request.context.tenantId,
         request.context.environmentId,
         recordId,
         Number(before.revision),
+        before[unquote(item.company)],
         ...values.map(([, value]) => value),
       ],
     );
@@ -2047,8 +2057,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const scope = [request.context.tenantId, request.context.environmentId];
     const party = await client.query<{ party: string | null }>(
       `SELECT ${item.counterparty}::text AS party FROM ${item.table}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-      [...scope, prepared.recordId],
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
+      [...scope, prepared.recordId, prepared.company],
     );
     const counterparty = party.rows[0]?.party;
     if (typeof counterparty !== 'string')
@@ -2300,6 +2310,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ) {
     const { scale } = binding.item;
     const tax = binding.tax;
+    // The caller locked the header in one company. The same header ID can
+    // name another company's draft and cannot identify this set of lines.
+    const company = String(row[unquote(item.company)]);
     let total: bigint;
     let taxLines: TaxLine[] = [];
     let lineRows: readonly { record_id: string; revision: string }[] = [];
@@ -2335,9 +2348,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   ${lineText(tax?.lineExemptComponentsFieldId)} AS exempt_components
              FROM ${item.lines.table}
             WHERE tenant_id=$1 AND environment_id=$2 AND ${item.lines.parent}=$3
-              AND archived_at IS NULL
+              AND ${this.#storage.company(lineEntity)}=$4 AND archived_at IS NULL
             ORDER BY record_id`,
-        [context.tenantId, context.environmentId, recordId],
+        [context.tenantId, context.environmentId, recordId, company],
       );
       lineSetDigest = openItemLineSetDigest(
         lines.rows.map((line) => ({
@@ -2419,8 +2432,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                       ${tax.taxPointFieldId ? `${item.column(tax.taxPointFieldId)}::text` : 'NULL'} AS tax_point,
                       ${item.column(binding.item.currencyFieldId)}::text AS currency
                  FROM ${item.table}
-                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-            [context.tenantId, context.environmentId, recordId],
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4`,
+            [context.tenantId, context.environmentId, recordId, company],
           )
         ).rows[0]
       : undefined;
@@ -3183,6 +3196,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                FROM (SELECT *, ${lineNameExpression(view, entity)} AS name FROM ${item.lines!.table}) l
                JOIN ${item.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.${item.lines!.parent})
               WHERE l.tenant_id=$1 AND l.environment_id=$2 AND h.record_id=$3 AND h.${item.company}=$4
+                AND l.${this.#storage.company(entity)}=$4
                 AND h.${item.column(type.stateFieldId)}=$5 AND h.archived_at IS NULL AND l.archived_at IS NULL`,
             [
               context.tenantId,
@@ -3662,6 +3676,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return refused('openItem.postingRequired');
           if (plan.disposition === 'zeroTotal')
             detail = 'Zero total. No journal entry.';
+          // ADOPT-4: who sets up the books reads what waits for this paper.
+          if (plan.disposition === 'booksNotStarted')
+            detail += beforeTheFirstDay(books, binding.tax !== undefined);
           for (const { name, printed, computed } of plan.printedTax ?? [])
             if (printed === computed)
               detail += ` ${name} is ${currency} ${printed}, as printed.`;
@@ -5230,14 +5247,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       issued: boolean;
       released: boolean;
     }>(
-      'SELECT line_id::text, line_revision::text, counterparty_id::text, currency, sources, use_fences, issued, released FROM platform.open_item_supplied_of($1)',
-      [String(header.record_id)],
+      'SELECT line_id::text, line_revision::text, counterparty_id::text, currency, sources, use_fences, issued, released FROM platform.open_item_supplied_of($1) WHERE legal_entity_id=$2',
+      [String(header.record_id), company],
     );
     if (!rows.rows.length) return [];
     const lineEntity = this.#storage.entity(binding.lines!.entityId);
     const names = await namesOfLines(
       client,
       request,
+      company,
       lineEntity,
       lines.map((line) => line.record_id),
     );
@@ -5288,6 +5306,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ? [
               {
                 lineId: row.line_id,
+                company,
                 claimed: Number(row.line_revision),
                 current: Number(line.revision),
               },
@@ -5343,11 +5362,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             `SELECT revision::text, archived_at IS NOT NULL AS archived
                FROM north_star_module.${quote(entity.physicalTableName)}
               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+                ${entity.legalEntity ? `AND ${quote(entity.legalEntity.column)}=$4` : ''}
               FOR SHARE`,
             [
               request.context.tenantId,
               request.context.environmentId,
               source.recordId,
+              ...(entity.legalEntity ? [company] : []),
             ],
           ),
         );
@@ -5401,15 +5422,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       header_fence: SuppliedHeaderCell[];
       hold: SuppliedHold | null;
     }>(
-      'SELECT line_id::text, header_fence, hold FROM platform.open_item_supplied_fences($1)',
-      [String(header.record_id)],
+      // The supplied-line key is unique in this environment (0082). Only
+      // the live claims checked in this company can contribute a condition.
+      'SELECT line_id::text, header_fence, hold FROM platform.open_item_supplied_fences($1) WHERE line_id=ANY($2::uuid[])',
+      [String(header.record_id), billing.map((row) => row.line_id)],
     );
     for (const row of fenced.rows) {
       for (const cell of row.header_fence)
-        if ((await this.#sourceCell(client, request, cell)) !== cell.value)
+        if (
+          (await this.#sourceCell(client, request, company, cell)) !==
+          cell.value
+        )
           changed(row, { kind: 'source' });
       if (row.hold) {
-        const state = await this.#sourceCell(client, request, {
+        const state = await this.#sourceCell(client, request, company, {
           entityId: row.hold.entityId,
           recordId: row.hold.recordId,
           key: row.hold.fieldId,
@@ -5432,7 +5458,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       const record =
         row.header_fence.find(({ key }) => !isEndCell(key)) ?? row.hold;
       if (!record || !live.has(row.line_id)) continue;
-      const key = `${record.recordId} ${row.hold ? 'held' : ''}`;
+      const key = `${keyOf(record)} ${row.hold ? 'held' : ''}`;
       if (!off.has(key)) {
         const scope = {
           client,
@@ -5442,7 +5468,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         };
         const fieldId = stageFieldOf(request.view, record.entityId);
         const state = fieldId
-          ? await this.#sourceCell(client, request, {
+          ? await this.#sourceCell(client, request, company, {
               entityId: record.entityId,
               recordId: record.recordId,
               key: fieldId,
@@ -5506,13 +5532,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ...row.sources,
       ]) {
         if (!record) continue;
-        if (!totals.has(record.recordId)) {
+        const key = keyOf(record);
+        if (!totals.has(key)) {
           const total = await withModuleRuntimeRole(client, () =>
             agreedTotalOf(totalScope, record),
           );
-          totals.set(record.recordId, total && { record, total, sources: [] });
+          totals.set(key, total && { record, total, sources: [] });
         }
-        const found = totals.get(record.recordId);
+        const found = totals.get(key);
         if (!found) continue;
         found.sources.push({
           line_id: row.line_id,
@@ -5673,7 +5700,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             client,
             this.#storage.target,
             [type],
-            request.context,
+            { ...request.context, company },
             [item],
           )
         ).get(item);
@@ -5688,6 +5715,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   async #sourceCell(
     client: PoolClient,
     request: Execution,
+    company: string,
     cell: Pick<SuppliedHeaderCell, 'entityId' | 'recordId' | 'key'>,
   ): Promise<string | null | undefined> {
     // TIME-PRICE-1: what ended an amount that repeats is no field of a record.
@@ -5707,11 +5735,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       client.query<{ value: string | null }>(
         `SELECT ${column}::text AS value FROM north_star_module.${quote(entity.physicalTableName)}
           WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL
+            AND ${this.#storage.company(entity)}=$4
           FOR SHARE`,
         [
           request.context.tenantId,
           request.context.environmentId,
           cell.recordId,
+          company,
         ],
       ),
     );
@@ -5970,6 +6000,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
    * old number and what is left of it as its whole amount, opens, and the
    * kernel (0155) books that once, against opening balance equity, on the day
    * before the books start. No line, no tax, no number of the type's series.
+   * ADOPT-4: where no books have begun it keeps the old number and books nothing.
    */
   async #carryIn(
     client: PoolClient,
@@ -6752,6 +6783,69 @@ export function keepTaxChoices(
   return { lines, dropped };
 }
 
+/** A line was supplied to one particular draft. A button may have changed
+ * which kind of draft it makes since then. The line ID alone does not say
+ * which table to read or which record to put away. */
+interface SuppliedPlace {
+  readonly line_id: string;
+  readonly item_id: string;
+  readonly legal_entity_id: string;
+}
+
+interface SuppliedOrigin extends SuppliedPlace {
+  readonly sources: readonly {
+    readonly recordId?: string;
+    readonly revision?: number;
+    readonly said?: Readonly<Record<string, string>>;
+  }[];
+}
+
+async function suppliedOrigins(
+  client: PoolClient,
+  ids: readonly string[],
+  withWords: boolean,
+): Promise<readonly SuppliedOrigin[]> {
+  return (
+    await client.query<SuppliedOrigin>(
+      `SELECT line_id::text, item_id::text, legal_entity_id::text,
+              CASE WHEN $2 THEN sources ELSE '[]'::jsonb END AS sources
+         FROM platform.open_item_supplied_state($1::uuid[])`,
+      [ids, withWords],
+    )
+  ).rows;
+}
+
+const placesOf = (rows: readonly SuppliedPlace[]) =>
+  JSON.stringify(
+    rows.map(({ line_id, item_id, legal_entity_id }) => ({
+      line_id,
+      item_id,
+      legal_entity_id,
+    })),
+  );
+
+const suppliedAt = (parent: string) =>
+  `JOIN jsonb_to_recordset($3::jsonb) k(line_id uuid, item_id uuid, legal_entity_id uuid)
+     ON (k.line_id,k.item_id,k.legal_entity_id)=(l.record_id,l.${parent},l.legal_entity_id)`;
+
+/** Older claims do not store the line type. If even the parent, company and
+ * line together match two types, neither is safe to use. */
+function anotherLineType(
+  storage: Storage,
+  view: SuppliedClaims['view'],
+  entityId: string,
+): string {
+  const others = invoiceTypesOf(view.projections.operation.payload, entityId)
+    .filter(({ item }) => item.entityId !== entityId)
+    .map(({ item }) => {
+      const { table, parent } = storage.item(item).lines!;
+      return `EXISTS (SELECT FROM ${table} other
+        WHERE (other.tenant_id,other.environment_id,other.legal_entity_id,other.${parent},other.record_id)
+          =(l.tenant_id,l.environment_id,k.legal_entity_id,k.item_id,k.line_id))`;
+    });
+  return others.join(' OR ') || 'false';
+}
+
 /**
  * INVOICE-WORDS-1, for every supplier: the lines to write, each with the words
  * a person typed on the line it replaces, while the button would still say
@@ -6770,6 +6864,7 @@ async function keepTypedWords(
   storage: Storage,
 ): Promise<{
   readonly lines: readonly SuppliedLine[];
+  readonly locked: readonly SuppliedPlace[];
   /** Typed words that go with a line taken off: said, never lost unsaid. */
   readonly dropped: DroppedWords;
   readonly said: SaidByButton;
@@ -6783,11 +6878,21 @@ async function keepTypedWords(
     ]),
   ].filter((lineId) => at.has(lineId));
   if (!old.length || !binding.lines)
-    return { lines: supply.lines, dropped: NOTHING_DROPPED, said: new Map() };
+    return {
+      lines: supply.lines,
+      dropped: NOTHING_DROPPED,
+      said: new Map(),
+      locked: [],
+    };
+  const origins = (await suppliedOrigins(client, old, true)).filter(
+    (row) => row.legal_entity_id === supply.company,
+  );
+  const declared = storage.item(binding).lines!;
   const lineEntity = storage.entity(binding.lines.entityId);
   const scope = {
     tenantId: supply.tenantId,
     environmentId: supply.environmentId,
+    company: supply.company,
   };
   const words = lineWordFields(view, lineEntity);
   const read = new Set([
@@ -6804,27 +6909,32 @@ async function keepTypedWords(
       record_id: string;
       revision: string;
       cells: Record<string, string | null>;
+      ambiguous: boolean;
     }>(
-      `SELECT record_id::text, revision::text,
+      `SELECT l.record_id::text, l.revision::text,
+              (${anotherLineType(storage, view, binding.entityId)}) AS ambiguous,
               jsonb_build_object(${[...read]
                 .map(
                   (fieldId) =>
-                    `'${fieldId}', ${storage.column(lineEntity, fieldId)}::text`,
+                    `'${fieldId}', l.${storage.column(lineEntity, fieldId)}::text`,
                 )
                 .join(', ')}) AS cells
-         FROM ${storage.item(binding).lines!.table}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
-          AND archived_at IS NULL
-        ORDER BY record_id FOR UPDATE`,
-      [scope.tenantId, scope.environmentId, old],
+         FROM ${declared.table} l
+         ${suppliedAt(declared.parent)}
+        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.archived_at IS NULL
+        ORDER BY l.record_id FOR UPDATE OF l`,
+      [scope.tenantId, scope.environmentId, placesOf(origins)],
     ),
   );
+  if (stored.rows.some((row) => row.ambiguous))
+    return refused('openItem.supplyTargetChanged');
   const rows = new Map(stored.rows.map((row) => [row.record_id, row]));
   const edits = await editsSinceClaim(
     client,
     { view, line: lineEntity, ...scope },
     stored.rows.map((row) => ({
       lineId: row.record_id,
+      company: supply.company,
       claimed: at.get(row.record_id)!,
       current: Number(row.revision),
     })),
@@ -6839,21 +6949,8 @@ async function keepTypedWords(
   );
   // The claim as it was recorded: the records it bills, and, on a line that
   // took typed words over from an earlier one, what the button said there.
-  const claims = new Map(
-    (
-      await client.query<{
-        line_id: string;
-        sources: readonly {
-          readonly recordId?: string;
-          readonly revision?: number;
-          readonly said?: Readonly<Record<string, string>>;
-        }[];
-      }>(
-        'SELECT line_id::text, sources FROM platform.open_item_supplied_state($1::uuid[])',
-        [old],
-      )
-    ).rows.map((row) => [row.line_id, row.sources]),
-  );
+  const locked = origins.filter((row) => rows.has(row.line_id));
+  const claims = new Map(locked.map((row) => [row.line_id, row.sources]));
   /** Of those, the words that are still not the button's own. */
   const saidOn = (lineId: string) =>
     Object.entries(claims.get(lineId)?.[0]?.said ?? {}).filter(
@@ -7033,7 +7130,7 @@ async function keepTypedWords(
         ),
       ]),
   );
-  return { lines, dropped, said };
+  return { lines, dropped, said, locked };
 }
 
 export async function writeSuppliedDraft(
@@ -7058,6 +7155,8 @@ export async function writeSuppliedDraft(
     return refused('openItem.supplyUnbound');
   const lines = item.lines;
   const kept = await keepTypedWords(client, asked, storage);
+  const withdrawing = new Set(asked.withdraw);
+  const withdrawn = kept.locked.filter((row) => withdrawing.has(row.line_id));
   const supply: SuppliedDraft = { ...asked, lines: kept.lines };
   const lineEntity = storage.entity(binding.lines.entityId);
   // Every classification is checked before anything is written.
@@ -7101,7 +7200,7 @@ export async function writeSuppliedDraft(
   return withModuleRuntimeRole(client, async () => {
     if (!supply.lines.length) {
       // Only withdrawn lines: no draft is created or locked.
-      await withdrawLines(client, lines.table, scope, supply.withdraw);
+      await withdrawLines(client, lines, scope, withdrawn);
       return {
         documentId: null,
         created: false,
@@ -7134,8 +7233,8 @@ export async function writeSuppliedDraft(
     } else {
       const held = await client.query<Row>(
         `SELECT * FROM ${item.table}
-          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE`,
-        [...scope, documentId],
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND legal_entity_id=$4 FOR SHARE`,
+        [...scope, documentId, supply.company],
       );
       const row = held.rows[0];
       if (
@@ -7148,7 +7247,7 @@ export async function writeSuppliedDraft(
       )
         return refused('openItem.supplyTargetChanged');
     }
-    await withdrawLines(client, lines.table, scope, supply.withdraw);
+    await withdrawLines(client, lines, scope, withdrawn);
     const factor = 10n ** BigInt(binding.scale - 2);
     for (const [index, line] of supply.lines.entries())
       await client.query(
@@ -7209,9 +7308,15 @@ async function requireLiveNames(client: PoolClient, supply: SuppliedDraft) {
     const { rowCount } = await client.query(
       `SELECT ${id} FROM north_star_module.${quote(entity.physicalTableName)}
         WHERE tenant_id=$1 AND environment_id=$2 AND ${id}=ANY($3::uuid[])
+          ${entity.legalEntity ? `AND ${quote(entity.legalEntity.column)}=$4` : ''}
           AND ${quote(entity.archive.archivedAtColumn)} IS NULL
         ORDER BY ${id} FOR SHARE`,
-      [supply.tenantId, supply.environmentId, [...ids]],
+      [
+        supply.tenantId,
+        supply.environmentId,
+        [...ids],
+        ...(entity.legalEntity ? [supply.company] : []),
+      ],
     );
     if (rowCount !== ids.size)
       return refused(
@@ -7223,17 +7328,20 @@ async function requireLiveNames(client: PoolClient, supply: SuppliedDraft) {
 /** Withdrawn supplied lines are archived (kept, never deleted). */
 async function withdrawLines(
   client: PoolClient,
-  table: string,
+  lines: NonNullable<ItemStorage['lines']>,
   scope: readonly string[],
-  withdraw: readonly string[],
+  withdraw: readonly SuppliedPlace[],
 ) {
-  if (withdraw.length)
-    await client.query(
-      `UPDATE ${table} SET archived_at=clock_timestamp(), revision=revision+1
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
-          AND archived_at IS NULL`,
-      [...scope, [...withdraw]],
-    );
+  if (!withdraw.length) return;
+  const changed = await client.query(
+    `UPDATE ${lines.table} l SET archived_at=clock_timestamp(), revision=l.revision+1
+       FROM jsonb_to_recordset($3::jsonb) k(line_id uuid, item_id uuid, legal_entity_id uuid)
+      WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.archived_at IS NULL
+        AND (l.record_id,l.${lines.parent},l.legal_entity_id)=(k.line_id,k.item_id,k.legal_entity_id)`,
+    [...scope, placesOf(withdraw)],
+  );
+  if (changed.rowCount !== withdraw.length)
+    return refused('openItem.supplyTargetChanged');
 }
 
 export async function recordSuppliedLines(
@@ -7323,6 +7431,8 @@ export async function recordSuppliedLines(
 export interface SuppliedClaims {
   readonly view: Pick<Execution['view'], 'projections'>;
   readonly at: ReadonlyMap<string, number>;
+  /** Only rows this transaction just inserted, before recording its claims. */
+  readonly written?: readonly SuppliedPlace[];
 }
 /** The claims of stored supplied rows, as the core's readers return them. */
 export const suppliedClaims = (
@@ -7378,6 +7488,12 @@ export async function suppliedLineStates(
     fieldId === undefined
       ? 'NULL'
       : `l.${storageOf.column(lineEntity, fieldId)}::text`;
+  const origins = await suppliedOrigins(client, lineIds, false);
+  const places: readonly SuppliedPlace[] = [
+    ...origins,
+    ...(claims.written ?? []),
+  ];
+  if (!places.length) return new Map();
   const result = await withModuleRuntimeRole(client, () =>
     client.query<{
       record_id: string;
@@ -7388,6 +7504,7 @@ export async function suppliedLineStates(
       tax_reason: string | null;
       archived: boolean;
       document_archived: boolean;
+      ambiguous: boolean;
       state: string | null;
       party: string | null;
       currency: string | null;
@@ -7398,17 +7515,21 @@ export async function suppliedLineStates(
               ${lineText(issue.tax?.lineTaxCodeFieldId)} AS tax_code,
               ${lineText(issue.tax?.rules?.lineKindFieldId)} AS tax_kind,
               ${lineText(issue.tax?.rules?.lineReasonFieldId)} AS tax_reason,
+              (${anotherLineType(storageOf, claims.view, item.entityId)}) AS ambiguous,
               h.archived_at IS NOT NULL AS document_archived,
               h.${target.column(item.stateFieldId)}::text AS state,
               h.${target.counterparty}::text AS party,
               h.${target.column(item.currencyFieldId)}::text AS currency,
               h.${target.company}::text AS company
          FROM ${target.lines!.table} l
-         JOIN ${target.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.${target.lines!.parent})
-        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.record_id = ANY($3::uuid[])`,
-      [scope.tenantId, scope.environmentId, [...lineIds]],
+         ${suppliedAt(target.lines!.parent)}
+         JOIN ${target.table} h ON (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=(l.tenant_id,l.environment_id,l.legal_entity_id,l.${target.lines!.parent})
+        WHERE l.tenant_id=$1 AND l.environment_id=$2`,
+      [scope.tenantId, scope.environmentId, placesOf(places)],
     ),
   );
+  if (result.rows.some((row) => row.ambiguous))
+    return refused('openItem.supplyTargetChanged');
   const edits = await editsSinceClaim(
     client,
     { view: claims.view, line: lineEntity, ...scope },
@@ -7419,6 +7540,7 @@ export async function suppliedLineStates(
         : [
             {
               lineId: row.record_id,
+              company: row.company,
               claimed,
               current: Number(row.revision),
             },
@@ -7454,7 +7576,11 @@ export async function draftDocumentStates(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   issue: OpenItemIssueBinding,
-  scope: { readonly tenantId: string; readonly environmentId: string },
+  scope: {
+    readonly tenantId: string;
+    readonly environmentId: string;
+    readonly company: string;
+  },
   documentIds: readonly string[],
   lock: boolean,
 ): Promise<
@@ -7476,7 +7602,12 @@ export async function draftDocumentStates(
   const target = new Storage(storage).item(issue.item);
   if (!target.lines) return refused('openItem.supplyUnbound');
   const lines = target.lines;
-  const at = [scope.tenantId, scope.environmentId, [...documentIds]];
+  const at = [
+    scope.tenantId,
+    scope.environmentId,
+    [...documentIds],
+    scope.company,
+  ];
   return withModuleRuntimeRole(client, async () => {
     const headers = await client.query<{
       id: string;
@@ -7487,7 +7618,7 @@ export async function draftDocumentStates(
       `SELECT h.record_id::text AS id, h.revision::text, h.archived_at IS NOT NULL AS archived,
               h.${target.column(issue.item.stateFieldId)}::text AS state
          FROM ${target.table} h
-        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id = ANY($3::uuid[])
+        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id = ANY($3::uuid[]) AND h.${target.company}=$4
         ORDER BY h.record_id${lock ? ' FOR SHARE' : ''}`,
       at,
     );
@@ -7499,7 +7630,7 @@ export async function draftDocumentStates(
     }>(
       `SELECT l.${lines.parent}::text AS item, l.record_id::text AS id, l.revision::text, l.archived_at IS NOT NULL AS archived
          FROM ${lines.table} l
-        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.${lines.parent} = ANY($3::uuid[])`,
+        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.${lines.parent} = ANY($3::uuid[]) AND l.legal_entity_id=$4`,
       at,
     );
     return new Map(

@@ -101,7 +101,7 @@ const HISTORY: Answers = {
     fixed_asset_run_lines fixed_asset_wear_changes inventory_document_grants ledger_entries
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_freed_lines open_item_issued_numbers
-    open_item_line_accounts
+    open_item_line_accounts open_item_old_numbers
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources open_item_void_undos open_item_voids
     report_papers
@@ -321,7 +321,7 @@ const NO_RECORD = [
     outside_sessions outside_sites
     erasing_counters erasing_nights erasing_notes erasing_outside erasing_rules
     erasing_settings erasing_told
-    paper_openings pick_list_sources
+    paper_openings pick_list_sources posting_rule_switches
     open_item_number_counters progress_chain_releases ready_before_boundaries
     receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
@@ -415,6 +415,22 @@ test('every table has an answer to what a merge does with it', () => {
   assert.deepEqual(gained, [
     'module_storage_backfill_checkpoints.last_record_id',
   ]);
+});
+
+test('WORDS-PLAIN: whatever puts a record away asks for its running clock', () => {
+  const asks = 'PERFORM north_star_internal.require_clocks_stopped(';
+  // The archive and the merge ask in one function, before the line that only a
+  // merge passes; the lines a bill lets go are asked by the bill.
+  const archive = lastFunctionText(
+    'north_star_internal.require_record_archivable',
+  );
+  assert.ok(
+    archive.indexOf(asks) > 0 &&
+      archive.indexOf(asks) < archive.indexOf('IS DISTINCT FROM record::text'),
+  );
+  const lines = lastFunctionText('platform.open_item_supply_lines');
+  assert.ok(lines.indexOf(asks) > 0);
+  assert.ok(lines.indexOf(asks) < lines.indexOf('SET released_at'));
 });
 
 test('what says it is asked is named where it is read', () => {

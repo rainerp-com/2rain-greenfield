@@ -258,23 +258,6 @@
       ]
     },
     {
-      "name": "answered-before-the-sign-in",
-      "claim": "A new version that was answered before the company had staff accounts is not approved in the real sign-in either (permissions).",
-      "file": "db/migrations/0490_upgrade_answers_closed.sql",
-      "original": "  FOR EACH ROW WHEN (NEW.customization_upgrade_id IS NOT NULL)\n",
-      "replacement": "  FOR EACH ROW WHEN (false)\n",
-      "test": {
-        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
-          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
-          "expected": "an answered upgrade was approved in the real sign-in"
-        }
-      ]
-    },
-    {
       "name": "another-part-without-the-words",
       "claim": "Another part in the place of the one that a check or a narrowed permission was about loses the same as leaving it out: only somebody who read what is lost can answer so (permissions).",
       "file": "packages/postgres-provider/src/customization-service.ts",

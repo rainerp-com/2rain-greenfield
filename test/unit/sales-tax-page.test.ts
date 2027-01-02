@@ -479,7 +479,12 @@ test('the yes for an account comes from a person', async () => {
           readSettings: () => Promise.resolve(settings()),
           putAccount: () => 'example.app:operation.put_account',
           firstDay: () =>
-            Promise.resolve({ begun: true, setsUp: true, readsJournal: true }),
+            Promise.resolve({
+              begun: true,
+              setsUp: true,
+              readsJournal: true,
+              daySet: true,
+            }),
           requirePerson: () => {
             if (!person)
               throw Object.assign(new Error('tax.personRequired'), {
@@ -531,7 +536,12 @@ test('without the button “Put account” the page stands, and says where the a
           Promise.resolve({ customerTypes: [], count: 0, proofs: [] }),
         putAccount: () => null,
         firstDay: () =>
-          Promise.resolve({ begun: true, setsUp: true, readsJournal: true }),
+          Promise.resolve({
+            begun: true,
+            setsUp: true,
+            readsJournal: true,
+            daySet: true,
+          }),
       } as never,
     },
     null,
@@ -567,7 +577,12 @@ test('BOOKS-WORDS-1: without a first day the accounts are for who sets up the bo
             Promise.resolve({ customerTypes: [], count: 0, proofs: [] }),
           putAccount: () => 'example.app:operation.put_account',
           firstDay: () =>
-            Promise.resolve({ begun: false, setsUp, readsJournal: false }),
+            Promise.resolve({
+              begun: false,
+              setsUp,
+              readsJournal: false,
+              daySet: false,
+            }),
         } as never,
       },
       null,

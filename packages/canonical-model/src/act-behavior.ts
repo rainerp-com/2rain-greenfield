@@ -1172,3 +1172,37 @@ export async function completeAct(
   }
   return values;
 }
+
+/**
+ * WIRE-1. Compare a single press with its selected answers, including what
+ * they fill in. In an omission probe the caller knows which value was left
+ * out, even when the engine uses one refusal code for several boxes.
+ * A successful press supplies null. Unexpected errors are never refusals.
+ * Used off the live path, with inert fillers and no authority to press again.
+ */
+export async function assertActPress(
+  contract: ActContract,
+  chosen: ChosenBehaviors,
+  given: BehaviorValues,
+  observed: { readonly value: string; readonly code: string } | null,
+  fillers: Parameters<typeof completeAct>[3] = {},
+  own: readonly Behavior[] = [],
+): Promise<void> {
+  let expected: BehaviorRefusal | undefined;
+  try {
+    await completeAct(contract, chosen, given, fillers, own);
+  } catch (error) {
+    if (!(error instanceof BehaviorRefusal)) throw error;
+    expected = error;
+  }
+  if (observed) {
+    if (expected?.value !== observed.value || expected.code !== observed.code)
+      throw new Error(
+        `${contract.act} refused ${observed.value} without a matching declaration`,
+      );
+  } else if (expected) {
+    throw new Error(
+      `${contract.act} accepted a press it declares it refuses for ${expected.value}`,
+    );
+  }
+}

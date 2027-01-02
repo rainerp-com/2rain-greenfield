@@ -1121,7 +1121,7 @@ export async function executeBill(
         client,
         storage,
         toldCredits,
-        tenantScope,
+        { ...tenantScope, company },
         supplied.flatMap((row) => row.credits),
       );
       /** Source line -> a claim on it that is more than its slip has out. */
@@ -2840,6 +2840,7 @@ export async function executeBill(
           partyTypeOf &&
           documentId === undefined && {
             name: await draftName(client, {
+              company,
               nameFieldId: bill.draftNameFieldId,
               ...tenantScope,
               document: entityOf(item.entityId),

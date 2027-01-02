@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
+import { CodeRingSchema, codeRingProblem } from './code-ring.js';
 import {
   CLOSES_A_QUOTATION,
   LooksUpSchema,
@@ -263,12 +264,16 @@ const EVERY_PART = {
   /** CODE-SCREEN-1: the saved view it draws; then it has no `uses`. */
   draws: LogicBlockDrawsSchema.optional(),
   looksUp: LooksUpSchema.optional(),
+  /** RING-1: what it states about itself (`code-ring.ts`). Absent: what it may
+   * do is not known, and it runs as it always did. */
+  ring: CodeRingSchema.optional(),
 };
 /** The lists of a calculation alone, as the assistant knows them. */
 const plainRowsPort = rowsPortOf(scalarPort);
 const CALCULATION_PARTS = {
   inputs: portList(z.union([inputScalarPort, plainRowsPort])),
   outputs: portList(z.union([scalarPort, plainRowsPort])),
+  ring: CodeRingSchema.optional(),
 };
 
 const blockSchema = (
@@ -338,6 +343,9 @@ const blockSchema = (
           path: ['looksUp'],
           message: lookUp,
         });
+      const ring = block.ring && codeRingProblem(block, block.ring);
+      if (ring)
+        context.addIssue({ code: 'custom', path: ['ring'], message: ring });
       for (const port of block.inputs)
         if (
           port.type !== 'rows' &&

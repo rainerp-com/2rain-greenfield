@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import {
   BOOKING_SET_TIMES_OPERATION_READER,
   hasBookingSetTimes,
@@ -40,6 +41,7 @@ import {
   NORP,
   QUAX,
   SET,
+  setAct,
   setNow,
 } from '../helpers/place-plan-bookings.js';
 
@@ -231,6 +233,95 @@ test('the form and the assistant propose the same member', () => {
   assert.deepEqual(byForm(/times of all it books/u), [
     changeTimes(true)(plain),
   ]);
+});
+
+// BOOKING-SET-FORM-1: one press makes the set, and the calendar it chooses on.
+test('a new set is made by its form, with the calendar that shows it', () => {
+  const untilRoles = bookedSet.slice(0, 6);
+  const roles = placed(base, [...placeTypes(MADE_UP), ...untilRoles]);
+  const made = (design: Json, form: Record<string, string>) => {
+    const targets = customization.customizationTargets(design as never);
+    const at = targets.bookingSets!.findIndex(({ roles: has }) =>
+      has.some(({ slotId }) => slotId === QUAX),
+    );
+    const html = renderChangeKindForm(bookingSet, targets as never, at);
+    const offer = targets.bookingSets![at];
+    return {
+      html,
+      members: () =>
+        customization.changeKindMembers(
+          bookingSet,
+          customization.changeKindFormInput(bookingSet, offer, {
+            say: 'new',
+            ...form,
+          }),
+          targets,
+          () => design,
+        ) as Json[],
+    };
+  };
+  const two = { setName: 'Whole', 'roles:1': NORP, 'roles:2': QUAX };
+  const first = made(roles, two);
+  // As many places as there are roles, and no more.
+  assert.match(first.html, /name="roles:3"/u);
+  assert.doesNotMatch(first.html, /name="roles:4"/u);
+  const members = first.members();
+  assert.deepEqual(
+    members.map(({ kind }) => kind),
+    ['addCalendarResourceRowsRevision', 'declareBookingSet'],
+  );
+  // The set is the one that the assistant proposes, its roles in their order.
+  const declare = {
+    action: 'declare',
+    ownerEntityId: names(MADE_UP).tripType,
+    setKey: 'whole',
+    setLabel: 'Whole',
+    slotIds: [NORP, QUAX],
+  };
+  assert.deepEqual(members[1], setAct(declare)(roles));
+  const live = placed(roles, members);
+  assert.deepEqual(verbs(live), ['hold', 'confirm', 'cancel']);
+  assert.deepEqual(booking(roots(live)[0]!).slots, [NORP, QUAX]);
+  // Where a calendar shows all of them already no other one is made.
+  const more = made(live, { ...two, setName: 'Both' });
+  assert.deepEqual(
+    more.members().map(({ kind }) => kind),
+    ['declareBookingSet'],
+  );
+  assert.equal(
+    made(live, { ...two, setName: 'All', 'roles:3': DRELL }).members().length,
+    2,
+  );
+  // A name in letters that give no key of their own gets one all the same.
+  const other = made(roles, { ...two, setName: 'الكل' }).members();
+  assert.match(String(other[1]!.setId), /_set_[0-9a-f]{12}$/u);
+  const both = placed(roles, other);
+  placed(both, made(both, { ...two, setName: 'معا' }).members());
+  placed(both, made(both, { ...two, setName: '2 at once' }).members());
+  for (const [form, why] of [
+    [{ ...two, setName: ' ' }, /Give the set a name/u],
+    [{ setName: 'x', 'roles:1': NORP }, /two or more/u],
+    [{ ...two, 'roles:2': 'northstar.app:slot.another' }, /listed roles/u],
+    [{ ...two, 'roles:2': NORP }, /listed twice/u],
+  ] as const)
+    assert.match(says(made(roles, form).members), why);
+  // Another act, written into the form by hand, never reaches the design.
+  const setId = String(members[1]!.setId);
+  for (const act of [
+    declare,
+    { ...declare, ownerEntityId: 'northstar.app:entity.location' },
+    { action: 'retire', setId },
+    { action: 'addRoles', setId, slotIds: [DRELL] },
+  ])
+    assert.match(
+      says(made(live, { say: JSON.stringify(act) }).members),
+      /Choose one of the listed changes/u,
+    );
+  const again = customization.applyCustomizationPatches(
+    live as never,
+    made(live, two).members() as never,
+  );
+  assert.match(JSON.stringify(again), /choose a new name/u);
 });
 
 test('a role joins later and what was said stays; retired, only Cancel is left', () => {

@@ -91,12 +91,51 @@ export function logicBlockSummary(
       '  each value is checked against its field before it is saved, with the rest of the save, and the platform recalculates its own formulas that read it;',
       `  ${named(use.entityId, labels)} records already stored keep their values until each is next written.`,
     ]),
+    ...ringLines(block, labels),
     'It cannot read other records, post, approve or call anything; it only returns these values, and every example must pass again at approval.',
     ...block.examples.map(
       (example) =>
         `Example “${visible(example.label)}”: ${values(example.input)} gives ${values(example.output)}.`,
     ),
     ...codeLines(block),
+  ];
+}
+
+/** RING-1: what it states, and what it is held to at every run. */
+function ringLines(
+  { ring, outputs }: LogicBlockDefinition,
+  labels: LogicBlockLabels,
+): string[] {
+  // One without a statement is shown to the byte as it always was.
+  if (!ring) return [];
+  const may = (key: string) => {
+    const answer = ring.answers[key];
+    switch (answer?.kind) {
+      case 'oneOf':
+        return `one of ${answer.values.map((one) => `“${visible(one)}”`).join(', ')}`;
+      case 'between':
+        return `from ${String(answer.least)} to ${String(answer.most)}`;
+      case 'yesNo':
+        return 'yes or no';
+      case 'day':
+        return 'a day';
+      case 'text':
+        return `any text of at most ${String(answer.most)} letters${answer.empty ? ', or none' : ''}`;
+      default:
+        return 'the reason of a no';
+    }
+  };
+  return [
+    'It states, and is held to it at every run; anything else is not taken, and nothing is saved then:',
+    `  it cannot do without ${ring.needs.length ? ring.needs.map((id) => named(id, labels)).join(', ') : 'nothing'}${ring.needs.length ? ' (marked as needed on every form; a record from before keeps an empty box until it is next changed)' : ''};`,
+    ...outputs
+      .filter(({ type }) => type !== 'rows' && type !== 'picture')
+      .map(({ key, label }) => `  ${visible(label)} is ${may(key)};`),
+    ...ring.refuses.map(
+      ({ says, helps }) =>
+        `  it may say no: “${visible(says)}”; what helps is ${helps.kind === 'act' ? `to do ${named(helps.actId, labels)}` : `to change ${helps.fieldIds.map((id) => named(id, labels)).join(' or ')}`};`,
+    ),
+    `  it ${ring.asksYes ? 'asks a person for a yes' : 'asks nobody for a yes'}.`,
   ];
 }
 

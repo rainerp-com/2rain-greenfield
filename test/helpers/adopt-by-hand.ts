@@ -85,7 +85,7 @@ export async function adoptByHand(
     `WITH listed AS (SELECT g.n AS at, p.n AS place, p.one->>'entity' AS entity, (p.one->>'record')::uuid AS record
           FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY g(one, n), jsonb_array_elements(g.one) WITH ORDINALITY p(one, n)),
        facts AS (SELECT r.*, l.at, l.place FROM listed l JOIN north_star_internal.open_item_adopt_read($1,
-          (SELECT jsonb_agg(jsonb_build_object('entity', entity, 'record', record)) FROM listed)) r USING (entity, record)),
+          (SELECT jsonb_agg(jsonb_build_object('entity', entity, 'record', record)) FROM listed), $3) r USING (entity, record)),
        kinds AS (SELECT DISTINCT item->>'direction' AS direction, currency FROM facts)
      SELECT jsonb_build_object('booksStart', (SELECT to_char(books_start, 'YYYY-MM-DD') FROM platform.ledger_companies WHERE company_id = $3),
        'accounts', (SELECT jsonb_agg(jsonb_build_object('direction', direction, 'currency', currency,

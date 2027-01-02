@@ -76,7 +76,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { readySetSentence } from '../../runtime/src/ready-set-words.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
-import type { SourceRowsOfRecord } from './engine-source-list.js';
+import type { SourceAny, SourceRowsOfRecord } from './engine-source-list.js';
 import type {
   FileListDone,
   FileListGiven,
@@ -473,6 +473,7 @@ export function createReadySetGateway(options: {
   readonly engines: StepEngines;
   readonly queryGateway: SemanticQueryGateway;
   readonly rowsOfSource: SourceRowsOfRecord;
+  readonly anyOfSource: SourceAny;
   /** Null where no file is brought in as a job. */
   readonly lists?: () => FileLists | null;
   readonly filePages?: FilePages;
@@ -2129,14 +2130,15 @@ export function createReadySetGateway(options: {
     const unless = offered?.unless;
     if (!unless) return null;
     if (!unless.in.includes(':entity.')) {
-      const read = await options.rowsOfSource(view, {
+      const there = await options.anyOfSource(view, {
         sourceId: unless.in,
         company,
-        most: 1,
       });
-      if (!read || read.leftOut)
-        return 'It cannot be told just now whether this may be begun here. Look again in a moment.';
-      return read.rows.length ? unless.says : null;
+      return there === null
+        ? 'It cannot be told just now whether this may be begun here. Look again in a moment.'
+        : there
+          ? unless.says
+          : null;
     }
     return (await hasNone(view, company, unless.in)) ? null : unless.says;
   }
@@ -2226,13 +2228,7 @@ export function createReadySetGateway(options: {
     try {
       if (id.includes(':entity.'))
         return await anyRecord(queryGateway, view, id, company);
-      const rows = await options.rowsOfSource(view, {
-        sourceId: id,
-        company,
-        most: 1,
-      });
-      if (rows?.rows.length) return true;
-      return !rows || rows.leftOut ? null : false;
+      return await options.anyOfSource(view, { sourceId: id, company });
     } catch (error) {
       if (error instanceof SemanticQueryPolicyDeniedError) return null;
       throw error;

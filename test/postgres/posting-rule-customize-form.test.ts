@@ -8,8 +8,8 @@
  * earlier changes would be). The rule is then chosen on the rendered
  * Customize screen: its own form's hidden inputs and offered options, the
  * values picked by their labels, submitted through the screen. Approval and
- * activation are the service's. Books, accounts and designations are rows
- * written here (the designation step is another lane's).
+ * activation are the service's. Books and accounts are rows written here; no
+ * account is named for its kind, as no company could name one (RULE-ACCOUNT-1).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -202,10 +202,6 @@ test(
             await trusted(
               'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
               [COMPANY, id, code, role(kind), `Account ${code}`],
-            );
-            await pool.query(
-              'INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id) VALUES ($1,$2,$3,$4,$5)',
-              [tenant, environment, COMPANY, role(kind), id],
             );
           }
 

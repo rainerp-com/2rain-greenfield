@@ -122,6 +122,8 @@ import type { PermissionByNameOffer } from './change-kinds/declare-permission-by
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { drawnListOf } from '../../canonical-model/src/drawing-design.js';
+import type { PostingRuleDeclaration } from '../../canonical-model/src/posting-rule-schema.js';
+import type { SingleCustomizationPatch } from './patch.js';
 import {
   CHANGE_KINDS,
   changeKindTargets,
@@ -1584,6 +1586,7 @@ export function customizationTargets(
           readonly postStepId?: string | undefined;
           readonly reverseStepId?: string | undefined;
           readonly retired?: true | undefined;
+          readonly switchedOn?: 'made' | 'later' | undefined;
         }[]
       | undefined;
     readonly documentTaxes?:
@@ -3329,6 +3332,12 @@ export interface PostingRuleFormTarget {
     readonly postStep: string;
     readonly reverseStep?: string;
     readonly ended: boolean;
+    /** RULE-ACCOUNT-1: a rule of before, which has never booked: the change that
+     * switches it on, which makes the same rule again. */
+    readonly still?: Extract<
+      SingleCustomizationPatch,
+      { kind: 'addPostingRule' }
+    >;
   };
   readonly steps: readonly PostingRuleFormChoice[];
   readonly dates: readonly PostingRuleFormChoice[];
@@ -3339,6 +3348,23 @@ export interface PostingRuleFormTarget {
   /** Each field and link ID the choices name, by its label (the sentence's words). */
   readonly labels: Readonly<Record<string, string>>;
 }
+
+const sameRuleAgain = (
+  rule: PostingRuleDeclaration,
+): Extract<SingleCustomizationPatch, { kind: 'addPostingRule' }> => ({
+  kind: 'addPostingRule',
+  schemaVersion: 'v6',
+  entity: rule.sourceTypeId,
+  ...(rule.lineRelationId !== undefined && {
+    lineRelation: rule.lineRelationId,
+  }),
+  postStep: rule.postStepId,
+  ...(rule.reverseStepId !== undefined && { reverseStep: rule.reverseStepId }),
+  dateField: rule.dateFieldId,
+  currencyField: rule.currencyFieldId,
+  replace: true,
+  legs: rule.legs.map((leg) => ({ ...leg, amount: { ...leg.amount } })),
+});
 
 function postingRuleFormsOf(
   definition: Parameters<typeof customizationTargets>[0],
@@ -3406,6 +3432,10 @@ function postingRuleFormsOf(
                 ? {}
                 : { reverseStep: rule.reverseStepId }),
               ended: rule.retired === true,
+              ...(!rule.switchedOn &&
+                rule.retired !== true && {
+                  still: sameRuleAgain(rule as PostingRuleDeclaration),
+                }),
             },
           }),
       steps: target.steps.map((step) => ({

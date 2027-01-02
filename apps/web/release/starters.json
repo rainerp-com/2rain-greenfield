@@ -170,7 +170,8 @@
                   "ref": "field",
                   "name": "Currency",
                   "step": "sales-orders"
-                }
+                },
+                "savedRecords": "keep"
               }
             }
           },
@@ -423,7 +424,8 @@
                   "ref": "field",
                   "name": "Currency",
                   "step": "sales-orders"
-                }
+                },
+                "savedRecords": "keep"
               }
             }
           },

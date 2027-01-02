@@ -123,7 +123,7 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
         company: string = COMPANY,
       ) =>
         outcome(
-          world.invoke('bookkeeping_map_put', {
+          world.invoke('bookkeeping_account_name', {
             recordId: company,
             expectedRevision: Number(
               (

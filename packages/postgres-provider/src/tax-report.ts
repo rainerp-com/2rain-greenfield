@@ -236,6 +236,8 @@ export type TaxReportAnswer =
       readonly kind:
         | 'unavailable'
         | 'booksNotStarted'
+        /** They have a first day, and it is still to come. */
+        | 'booksToCome'
         /** The same, told to who may not set up the books. */
         | 'notYet'
         | 'badDate'
@@ -408,7 +410,13 @@ export function createTaxReportGateway({
       const day = await firstDayOf(client, company);
       if (!day.begun)
         return {
-          report: { kind: day.setsUp ? 'booksNotStarted' : 'notYet' },
+          report: {
+            kind: !day.setsUp
+              ? 'notYet'
+              : day.daySet
+                ? 'booksToCome'
+                : 'booksNotStarted',
+          },
           parsed: null,
           coverage: null,
         };
@@ -451,7 +459,14 @@ export function createTaxReportGateway({
         .safeParse(raw.report);
       if (narrow.success) return narrow.data;
       const refused = z
-        .object({ kind: z.enum(['booksNotStarted', 'notYet', 'wrongDays']) })
+        .object({
+          kind: z.enum([
+            'booksNotStarted',
+            'booksToCome',
+            'notYet',
+            'wrongDays',
+          ]),
+        })
         .safeParse(raw.report);
       if (refused.success) return { kind: refused.data.kind };
       return { kind: raw.report === null ? 'unavailable' : 'failed' };

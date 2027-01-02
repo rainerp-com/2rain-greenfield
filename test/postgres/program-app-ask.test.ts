@@ -378,19 +378,27 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             record: made,
             revision: 4,
           });
-          // Without it there is a form, and nothing to say yes to.
-          const open = await list.review('sayYes', id);
-          assert.match(
-            open.says,
-            /Neither a workflow nor an app fills it in/u,
-            'BATCH-303 the person is not asked',
-          );
-          const review = await list.review('sayYes', id, {
-            value1: 'Alder, away',
-          });
-          assert.match(await review.yes(), /Done: /u);
-          assert.equal((await zibbet(made))[field('name')], 'Alder, away');
-          assert.equal((await stands(id)).stands, 'done');
+          try {
+            // Without it there is a form, and nothing to say yes to.
+            const open = await list.review('sayYes', id);
+            assert.match(
+              open.says,
+              /Neither a workflow nor an app fills it in/u,
+              'BATCH-303 the person is not asked',
+            );
+            const review = await list.review('sayYes', id, {
+              value1: 'Alder, away',
+            });
+            assert.match(await review.yes(), /Done: /u);
+            assert.equal((await zibbet(made))[field('name')], 'Alder, away');
+            assert.equal((await zibbet(made)).revision, 5);
+            assert.equal((await stands(id)).stands, 'done');
+          } finally {
+            // Later tests inspect the whole inbox. Withdraw this question
+            // if it still waits, even when the form above was missing.
+            if ((await stands(id)).stands === 'waits')
+              await send('withdraw', { ask: id, key: randomUUID() });
+          }
         },
       );
 
@@ -598,6 +606,12 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
       );
 
       await t.test('whoever may not do it is told nothing', async () => {
+        // This refusal is about permission. Give it an open record of its
+        // own, independent of whether the earlier person answered an app.
+        const open = await signed.create('custom_zibbet', {
+          name: 'Quietly waiting',
+          rate: '3000',
+        });
         const id = await ask({
           act: act('create'),
           values: { [field('name')]: 'Quiet' },
@@ -638,8 +652,8 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
         const nobody = await send('ask', {
           act: act('action_finish'),
           key: 'who-can-do-this',
-          record: made,
-          revision: 5,
+          record: open.recordId,
+          revision: 1,
         });
         assert.equal(nobody.status, 409);
         assert.match(nobody.body.error!, /Nobody in this company may do this/u);
@@ -665,11 +679,22 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             await client.query('ROLLBACK');
             return rows[0]!.answer;
           });
-        assert.equal(await take('north_star.ai_issuance_id'), 'refused');
-        assert.equal(await take('north_star.standing_authority_id'), 'refused');
-        assert.equal(await take(), 'taken');
+        const assistant = await take('north_star.ai_issuance_id');
+        const automatic = await take('north_star.standing_authority_id');
+        const human = await take();
         const back = await send('withdraw', { ask: id, key: 'back-quiet-01' });
         assert.deepEqual(back.body, { ask: id, stands: 'withdrawn' });
+        assert.equal(
+          assistant,
+          'refused',
+          'an assistant answered for a person',
+        );
+        assert.equal(
+          automatic,
+          'refused',
+          'an unsigned run answered for a person',
+        );
+        assert.equal(human, 'taken');
         assert.deepEqual(
           await send('withdraw', { ask: id, key: 'back-quiet-01' }),
           back,

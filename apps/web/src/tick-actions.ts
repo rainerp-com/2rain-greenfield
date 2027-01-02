@@ -74,6 +74,7 @@ import {
   type AskWidth,
 } from './ask-fields.js';
 import { farDatesSaid } from './far-dates.js';
+import { mustMark } from './form-musts.js';
 import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
@@ -816,7 +817,7 @@ export async function tickPages(
                           ),
                           under: html,
                         })
-                      : `<fieldset class="form-field ask-choices" id="${h(name)}"><legend>${h(one.label)}<span class="form-field__required" aria-hidden="true"></span></legend>${(one.choices ?? []).map((c) => `<label><input type="radio" name="${h(name)}" value="${h(c.value)}"${c.value === value ? ' checked' : ''} required> ${h(c.label)}</label>`).join('')}${html}</fieldset>`;
+                      : `<fieldset class="form-field ask-choices" id="${h(name)}"><legend>${h(one.label)}${mustMark()}</legend>${(one.choices ?? []).map((c) => `<label><input type="radio" name="${h(name)}" value="${h(c.value)}"${c.value === value ? ' checked' : ''} required> ${h(c.label)}</label>`).join('')}${html}</fieldset>`;
                   })
                   .join('')}`,
                 all.length > 0 ||
@@ -828,7 +829,7 @@ export async function tickPages(
         inRow.length
           ? panel(
               'In each row',
-              `<table class="review-pairs" role="table" data-asks><thead role="rowgroup"><tr role="row">${['Row', ...inRow.map((one) => one.ask.label)].map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+              `<table class="review-pairs" role="table" data-asks><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Row</th>${inRow.map((one) => `<th scope="col" role="columnheader">${h(one.ask.label)}${one.ask.own?.required !== false ? mustMark() : ''}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
                 .map(
                   (row) =>
                     `<tr role="row"><td role="cell" data-column-label="Row">${rowLink(row.recordId)}${(startAt(row.recordId)?.facts ?? []).map((fact) => `<br><small>${h(fact)}</small>`).join('')}</td>${inRow

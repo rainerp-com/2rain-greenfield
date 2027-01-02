@@ -1685,6 +1685,7 @@ part(
 );
 const orderPosts = {
   kind: 'addPostingRule',
+  switchedOn: true,
   schemaVersion: v,
   entity: entity(ORDER),
   postStep: transition(`${ORDER}_agree`),

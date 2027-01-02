@@ -57,6 +57,8 @@ export interface DocumentGenerationCreateLines {
    * quantity is more than what they have, writing the difference
    * (needed less have) into a target line field. Both are stored
    * decimals of the source line; an empty cell counts as zero.
+   * COPY-LEFT-1: `haveFieldId` may name a total of the line instead
+   * (`shortfall-total.ts`), worked out at the press.
    */
   readonly shortfall?:
     | {

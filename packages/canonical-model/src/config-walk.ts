@@ -16,7 +16,14 @@
  */
 import { operandKeyOf } from './config-condition.js';
 import type { Walk } from './config-check.js';
-import type { Act, Makes, Need, Want } from './config-contract.js';
+import {
+  isMove,
+  type Act,
+  type Makes,
+  type Need,
+  type Stages,
+  type Want,
+} from './config-contract.js';
 import type { ResolvedOperand } from './formula-validation.js';
 
 type Json = Readonly<Record<string, unknown>>;
@@ -85,6 +92,8 @@ interface Place {
   /** Neither: whether a button that works once was pressed here (its act), or
    * has made this record. */
   readonly pressed?: Act;
+  /** Nor that, but where a row beside its stages stands. */
+  readonly row?: Stages;
 }
 interface Slot {
   readonly n: number;
@@ -165,6 +174,18 @@ const shows = (act: Act | undefined, id: string) =>
   act?.shows.some(({ value }) => value === id) === true;
 const fills = (act: Act, id: string) =>
   act.fills.some(({ value, mayFail }) => value === id && !mayFail);
+const rowPlace = (row: string) => `~row ${row}`;
+const pressedBy = (actId: string) => `~pressed ${actId}`;
+// A return visit can itself request another visit. Its own button and the
+// button that made it are independent, even when both have the same ID.
+const occupiedBy = (act: Act) => `~occupied ${act.actId}`;
+/** The same by the act: it is asked at each try. */
+const MARKS = new WeakMap<Act, string>();
+const markOf = (act: Act): string => {
+  const mark = MARKS.get(act) ?? pressedBy(act.actId);
+  MARKS.set(act, mark);
+  return mark;
+};
 /** Who made a record, where that decides who may change it: a value of it. */
 const MAKER = '~maker';
 const isSlot = (one: Found | undefined): one is Slot => typeof one === 'object';
@@ -230,6 +251,41 @@ export class World {
     this.#places.push(one);
     (one.to ? slot.links : slot.vals).set(id, one);
     return one;
+  }
+  /** A row beside its stages is followed too. */
+  #row(slot: Slot, row: string): void {
+    const stages = this.ground
+      .rows(slot.entityId)
+      .find((one) => one.row === row);
+    if (!stages || slot.vals.has(rowPlace(row))) return;
+    slot.staged = true;
+    this.#place(slot, rowPlace(row), {
+      ...{ agree: [], must: true, row: stages },
+      cases: stages.states.map(({ stateId }) => text(stateId)),
+    });
+  }
+  /** Where such a row stands in a state; nothing: nobody states that row. */
+  #standsIn(slot: Slot, row: string, state: State): string | undefined {
+    const place = slot.vals.get(rowPlace(row));
+    return place?.row!.states[state[place.at]! - 1]?.stateId;
+  }
+  /** Whether the rows beside its stages let an act begin. */
+  #fits(slot: Slot, { beside = [] }: Act, state: State): boolean {
+    return beside.every(({ row, from }) => {
+      const stands = this.#standsIn(slot, row, state);
+      return !from || stands === undefined || from.includes(stands);
+    });
+  }
+  /** What an act does in those rows. */
+  #moves(slot: Slot, { label, beside = [] }: Act): void {
+    for (const { row, to } of beside) {
+      const place = slot.vals.get(rowPlace(row));
+      if (!place)
+        this.#why ??= `Where “${label}” begins and leads to is stated by nobody.`;
+      else if (to !== undefined)
+        this.#now[place.at] =
+          place.row!.states.findIndex(({ stateId }) => stateId === to) + 1;
+    }
   }
   /** The record this link leads to; made where it is followed. */
   #over(slot: Slot | undefined, id: string, follow = true): Slot | undefined {
@@ -316,6 +372,7 @@ export class World {
   /** Everything an act looks at or changes stands in the world. */
   #reads(slot: Slot, act: Act): void {
     const { ground } = this;
+    for (const { row } of act.beside ?? []) this.#row(slot, row);
     for (const need of act.needs) {
       if (need.otherwise === 'warn' || need.sometimes) continue;
       const { want, where, same } = need;
@@ -345,6 +402,13 @@ export class World {
       }
       if (want.kind === 'holds')
         this.#operands(slot, ground.operands(need as Rule));
+      if (want.kind === 'made')
+        for (const one of want.by) {
+          const by = ground.acts.get(one);
+          if (by) this.#marked(slot, by);
+        }
+      const row = want.kind === 'stage' ? want.row : undefined;
+      if (row !== undefined && where.at === 'own') this.#row(slot, row);
       const id =
         want.kind === 'filled' || want.kind === 'answer' ? want.value : '';
       if (where.at === 'own') this.#ask(slot, id);
@@ -355,6 +419,7 @@ export class World {
         if (want.kind === 'some' && (!link || this.#plain(link.to))) continue;
         const to = this.#over(slot, where.relationId);
         if (!to) continue;
+        if (row !== undefined) this.#row(to, row);
         if (want.kind === 'stage') to.staged = true;
         this.#ask(to, id);
         if (want.kind === 'line')
@@ -366,21 +431,36 @@ export class World {
         for (const one of this.#here(
           slot,
           where.relationId,
-          want.kind !== 'some' && !(want.kind === 'stage' && want.one),
+          want.kind !== 'some' && !('one' in want && want.one),
         )) {
-          if (want.kind === 'stage') one.staged = true;
+          if (row !== undefined) this.#row(one, row);
+          if (want.kind === 'stage') {
+            one.staged = true;
+            for (const actId of want.madeBy ?? []) {
+              const by = ground.acts.get(actId);
+              if (by) this.#marked(one, by);
+            }
+          }
           this.#ask(one, id);
+          if (want.kind === 'line')
+            for (const line of this.#here(one, want.relationId, true))
+              for (const { fieldId } of want.answers) this.#ask(line, fieldId);
         }
     }
     for (const { actId, madeBy, where, mayStay, sets } of act.also ?? []) {
       const other = ground.acts.get(actId);
+      // What an earlier step made is looked at as well.
+      if (other && madeBy)
+        for (const [made, by] of this.#buttons)
+          if (by.some((one) => one.act.actId === madeBy && one.on === slot))
+            this.#reads(made, other);
       if (!other || madeBy || where.at !== 'linked') continue;
       // What may stay undone matters only where that record is there anyhow.
       const there = slot.links.get(where.relationId)?.to![0] ?? -1;
       const to =
         mayStay && there < 0 ? undefined : this.#over(slot, where.relationId);
       if (to && other.from) to.staged = true;
-      if (to && (other.to ?? sets) !== undefined) this.#reads(to, other);
+      if (to && (isMove(other) || sets !== undefined)) this.#reads(to, other);
     }
   }
   /** Another record of the same type. */
@@ -419,9 +499,20 @@ export class World {
     this.#given.set(entityId, known);
     return known;
   }
+  /** Beginnings in a later stage of which nobody says from which record. */
+  readonly #beginsAt = new Map<Act, string>();
+  #begun(slot: Slot, stage: string): void {
+    const actId = `comes ${slot.entityId} ${stage}`;
+    if (this.#given.has(actId)) return;
+    const act = { ...this.#comes(slot.entityId), actId };
+    this.#given.set(actId, act);
+    this.#beginsAt.set(act, stage);
+  }
   /** The acts that matter, and what they look at, until nothing is new. */
   #look() {
     const { ground } = this;
+    for (const { row } of ground.rows(this.entityId))
+      this.#row(this.slots[0]!, row!);
     const size = () =>
       this.#places.length +
       this.slots.reduce((all, { acts }) => all + acts.length, 0);
@@ -435,19 +526,26 @@ export class World {
               act.makes ||
               (act.unasked && slot.over !== undefined) ||
               (act.to !== undefined && slot.staged) ||
-              (act.to === undefined &&
+              act.beside?.some(({ row }) => slot.vals.has(rowPlace(row))) ||
+              (!isMove(act) &&
                 act.shows.some(({ value }) => slot.links.has(value)))),
         );
         slot.acts =
           own.some(({ makes }) => makes) || this.#buttons.get(slot)
             ? own
             : [...own, this.#comes(slot.entityId)];
+        slot.acts = [
+          ...slot.acts,
+          ...[...this.#beginsAt.keys()].filter(
+            ({ entityId }) => entityId === slot.entityId,
+          ),
+        ];
         for (const act of slot.acts) this.#reads(slot, act);
         for (const act of slot.n === 0 ? slot.acts : [])
           for (const made of act.alsoMakes ?? [])
             if (
               made.back !== undefined &&
-              (this.#once(act) || this.#checked(made))
+              (this.#once(act) || this.#checked(made) || this.#movedOn(act))
             )
               this.#here(slot, made.back, false);
         // And whatever closes a box: a stage, a check at its save, or who made it.
@@ -492,9 +590,7 @@ export class World {
   /** Whether another act presses a button too that works only once. */
   #once(act: Act): boolean {
     return (
-      act.alsoMakes?.some(
-        ({ once, entityId }) => once && entityId !== act.entityId,
-      ) === true &&
+      act.alsoMakes?.some(({ once }) => once) === true &&
       (this.ground.of.get(act.entityId) ?? []).some(({ also }) =>
         also?.some(
           ({ actId, where, mayStay }) =>
@@ -503,8 +599,13 @@ export class World {
       )
     );
   }
-  #marked(slot: Slot, act: Act): Place {
-    const id = `~pressed ${act.actId}`;
+  /** Whether an action presses it, and then does something with what it made. */
+  #movedOn(act: Act): boolean {
+    return (this.ground.of.get(act.entityId) ?? []).some(({ also }) =>
+      also?.some(({ madeBy }) => madeBy === act.actId),
+    );
+  }
+  #marked(slot: Slot, act: Act, id = markOf(act)): Place {
     const cases = [NONE, text('yes')];
     return (
       slot.vals.get(id) ??
@@ -533,10 +634,19 @@ export class World {
     const { ground } = this;
     const hand = ground.maker(slot.entityId);
     if (slot.twin !== undefined) return;
+    for (const one of this.#buttons.get(slot) ?? [])
+      this.#asksCopies(slot, one);
     for (const act of ground.acts.values())
       for (const made of act.alsoMakes ?? []) {
         const known = this.#buttons.get(slot) ?? [];
         const { copies, each, back = made.eachBack } = made;
+        // It begins there, and from what is not said.
+        if (
+          made.entityId === slot.entityId &&
+          made.stage !== undefined &&
+          (!copies || back === undefined)
+        )
+          this.#begun(slot, made.stage);
         if (
           made.entityId !== slot.entityId ||
           !copies ||
@@ -548,6 +658,9 @@ export class World {
         const once = this.#once(act);
         if (
           !once &&
+          made.stage === undefined &&
+          !this.#movedOn(act) &&
+          !slot.vals.has(markOf(act)) &&
           !(act.entityId === this.entityId && this.#checked(made)) &&
           hand &&
           !ground.shut(hand, null) &&
@@ -555,21 +668,32 @@ export class World {
           [...slot.vals.values()].every(({ id, agree }) => agree || puts(id))
         )
           continue;
-        const of = each === undefined ? undefined : this.#over(slot, back);
-        const on =
-          each === undefined ? this.#over(slot, back) : this.#over(of, each);
+        // One for each line names the record of those lines, and not the line.
+        const through =
+          each !== undefined && ground.link(back)?.to !== act.entityId;
+        const of = through ? this.#over(slot, back) : undefined;
+        const on = through ? this.#over(of, each) : this.#over(slot, back);
         this.short ||= on === undefined;
         if (on?.entityId !== act.entityId) continue;
         if (of) of.staged = true;
-        if (once) for (const one of [on, slot]) this.#marked(one, act);
+        if (once || slot.vals.has(markOf(act))) {
+          // Undo asks who made this one. A line button may still make the next one.
+          this.#marked(slot, act);
+          if (made.once && !each) this.#marked(on, act, occupiedBy(act));
+        }
         this.#buttons.set(slot, [...known, { act, made, on, of }]);
         this.#reads(on, act);
-        if (act.from) on.staged = true;
-        for (const { from, to } of copies)
-          if (slot.vals.has(to) || slot.links.has(to))
-            for (const one of of ? [on, of] : [on])
-              if (ground.stands(from) === one.entityId) this.#ask(one, from);
+        if (act.from || this.#movedOn(act)) on.staged = true;
+        this.#asksCopies(slot, { act, made, on, of });
       }
+  }
+  /** What stands in a value that a button copies is asked where it is copied
+   * from, whenever something looks at it here. */
+  #asksCopies(slot: Slot, { made, on, of }: Button) {
+    for (const { from, to } of made.copies ?? [])
+      if (slot.vals.has(to) || slot.links.has(to))
+        for (const one of of ? [on, of] : [on])
+          if (this.ground.stands(from) === one.entityId) this.#ask(one, from);
   }
   readonly #edits = new Map<Place, readonly Act[]>();
   #editors(val: Place): readonly Act[] {
@@ -578,7 +702,7 @@ export class World {
       (this.ground.of.get(val.slot.entityId) ?? []).filter(
         (act) =>
           !act.makes &&
-          act.to === undefined &&
+          !isMove(act) &&
           (val.agree ?? [val.id]).some((id) => shows(act, id)),
       );
     this.#edits.set(val, known);
@@ -596,6 +720,8 @@ export class World {
   /** What the act itself asks for, and has to be given. */
   readonly #musts = new Set<number>();
   #new: Fresh | undefined;
+  /** What a button of this very press made, by its act. */
+  readonly #justMade = new Map<string, Slot>();
   /** A record that is not followed any more: the button made another one. */
   #again: number | undefined;
 
@@ -607,6 +733,7 @@ export class World {
     this.#new = undefined;
     this.#again = undefined;
     this.#musts.clear();
+    this.#justMade.clear();
     return this.#now;
   }
   #there(slot: Slot): boolean {
@@ -615,8 +742,13 @@ export class World {
   #stage(slot: Slot, state: State = this.#now): string {
     return slot.stages[state[slot.at]! - 1] ?? '';
   }
+  /** Something was read that is chosen for this one try. */
+  #chosen = false;
   #read({ at }: Place): number {
-    const known = this.#now[at]! || this.#picks.get(at);
+    const stands = this.#now[at]!;
+    if (stands) return stands;
+    this.#chosen = true;
+    const known = this.#picks.get(at);
     if (known === undefined && this.#missing < 0) this.#missing = at;
     return known ?? EMPTY;
   }
@@ -655,14 +787,43 @@ export class World {
         (!values || values.includes(String(one.scalar.value))),
     );
   }
+  /** Whether one of these acts made this record. */
+  #madeBy(slot: Slot, by: readonly string[]): Answer {
+    const made = by.some((actId) => {
+      const mark = slot.vals.get(pressedBy(actId));
+      return mark !== undefined && this.#now[mark.at]! > EMPTY;
+    });
+    if (made) return YES;
+    // One that makes them in a way that the walk does not go may have done it.
+    const loose = by.find(
+      (actId) =>
+        this.ground.acts
+          .get(actId)
+          ?.alsoMakes?.some(({ entityId }) => entityId === slot.entityId) &&
+        !this.#buttons.get(slot)?.some(({ act }) => act.actId === actId),
+    );
+    return loose === undefined
+      ? yesIf(false)
+      : perhaps(
+          `What “${this.ground.name(loose)}” makes is not followed here.`,
+        );
+  }
   /** Whether one need holds as things stand. */
   #holds(slot: Slot, act: Act, need: Need): Answer {
+    const said = this.#met(slot, act, need);
+    return said.is === 'no' && need.untold !== undefined
+      ? perhaps(`${need.says}, with some answers to ${need.untold}.`)
+      : said;
+  }
+  #met(slot: Slot, act: Act, need: Need): Answer {
     const { ground } = this;
     const { want, where, same } = need;
     if (same) return this.#agrees(slot, same);
     switch (want.kind) {
       case 'open':
         return perhaps(want.why);
+      case 'reads':
+        return perhaps('Nobody has stated what stands there.');
       case 'never':
         return NO;
       case 'settled':
@@ -689,6 +850,8 @@ export class World {
             return known.is === 'worked' ? [known.says()] : [];
           }),
         );
+      case 'made':
+        return this.#madeBy(slot, want.by);
       case 'met':
       case 'yes':
       case 'refused':
@@ -698,7 +861,7 @@ export class World {
     if (where.at === 'own')
       return (want.kind === 'filled' &&
         (want.asked === false ||
-          (shows(act, want.value) && (act.to || act.makes)) ||
+          (shows(act, want.value) && (isMove(act) || act.makes)) ||
           fills(act, want.value))) ||
         want.kind === 'some'
         ? YES
@@ -723,13 +886,13 @@ export class World {
     if (want.kind === 'none') return yesIf(!there.length);
     if (want.kind === 'some' && there.length) return YES;
     const all = there.map((one) => this.#asks(one, want));
-    const one = want.kind === 'some' || (want.kind === 'stage' && want.one);
+    const one = want.kind === 'some' || ('one' in want && want.one);
     const said = one
       ? oneOf(all)
       : allOf(all, yesIf(there.length > 0 || where.none === 'meets'));
     // More of them could be there than are followed.
     return (said.is === (one ? 'no' : 'yes') || !there.length) &&
-      (this.#few.has(`${String(slot.n)} ${id}`) ||
+      ((this.#few.size > 0 && this.#few.has(`${String(slot.n)} ${id}`)) ||
         !this.slots.some(({ links }) => links.has(id)))
       ? this.#beyond('Not every record that links to it is followed.')
       : said;
@@ -755,8 +918,16 @@ export class World {
   /** What is asked of a record that is there. */
   #asks(to: Slot, want: Want): Answer {
     switch (want.kind) {
-      case 'stage':
-        return yesIf(want.stateIds.includes(this.#stage(to)));
+      case 'stage': {
+        const { row, stateIds, madeBy } = want;
+        const made = madeBy ? this.#madeBy(to, madeBy) : YES;
+        if (made.is !== 'yes') return made;
+        if (row === undefined) return yesIf(stateIds.includes(this.#stage(to)));
+        const stands = this.#standsIn(to, row, this.#now);
+        return stands === undefined
+          ? perhaps('Where that stands is stated by nobody.')
+          : yesIf(stateIds.includes(stands));
+      }
       case 'filled':
         return this.#is(to, want.value);
       case 'answer':
@@ -787,12 +958,24 @@ export class World {
       ? this.#beyond('Whether the two links name the same one is not followed.')
       : yesIf(this.#to(through, theirs) === mine);
   }
+  /** What some checks read, by its name in them. */
+  readonly #reading = new WeakMap<
+    readonly Rule[],
+    readonly (readonly [string, Json])[]
+  >();
   /** What stands for each value a condition reads. What is still open can be
    * anything that fits: nobody has to choose. */
   #values(slot: Slot, rules: readonly Rule[]) {
     const given = new Map<string, ResolvedOperand>();
-    for (const one of rules.flatMap((rule) => this.ground.operands(rule))) {
-      const key = operandKeyOf(one);
+    const all =
+      this.#reading.get(rules) ??
+      rules.flatMap((rule) =>
+        this.ground
+          .operands(rule)
+          .map((one) => [operandKeyOf(one), one] as const),
+      );
+    this.#reading.set(rules, all);
+    for (const [key, one] of all) {
       const at = this.#along(slot, one);
       if (at === 'none') given.set(key, NONE);
       if (!isSlot(at) || given.has(key)) continue;
@@ -818,6 +1001,13 @@ export class World {
   /** While a way is written down: values with which the checks on it pass. */
   #heard: Map<Slot, Map<string, string | true>> | undefined;
   readonly #asked = new Map<string, Answer>();
+  /** A short name for what such a key holds, from 1. */
+  readonly #shorts = new Map<unknown, number>();
+  #short(one: unknown): number {
+    const known = this.#shorts.get(one) ?? this.#shorts.size + 1;
+    if (known > this.#shorts.size) this.#shorts.set(one, known);
+    return known;
+  }
   #conditions(
     slot: Slot,
     act: Act,
@@ -851,7 +1041,14 @@ export class World {
     const stage = act.makes ? null : this.#stage(slot);
     // Those of one act: all of them, or one alone.
     const heard = asks ? undefined : this.#heard;
-    const key = `${act.actId} ${String(asks)} ${String(rules.length)} ${rules.at(-1)!.says} ${stage ?? ''} ${[...given].map(([id, one]) => `${id}=${one.status === 'present' ? String(one.scalar.value) : ''}`).join(' ')}`;
+    const parts = [this.#short(act), asks ? 1 : 0, rules.length];
+    parts.push(this.#short(rules.at(-1)), this.#short(stage));
+    for (const [id, one] of given)
+      parts.push(
+        this.#short(id),
+        one.status === 'present' ? this.#short(String(one.scalar.value)) : 0,
+      );
+    const key = String.fromCharCode(...parts);
     const known = this.#asked.get(key);
     if (known && !heard) return known;
     const can = this.ground.ask(act, stage, rules, given);
@@ -930,12 +1127,12 @@ export class World {
    * or not, on a record. */
   #changes(slot: Slot, { id, agree }: Place, acts: readonly Act[]): Answer {
     if (!acts.length) return NO;
-    const at = this.#now[slot.at]!;
-    const known = this.#boxes.get(acts) ?? [];
-    this.#boxes.set(acts, known);
-    known[at] ??= this.#boxesAt(slot, agree ?? [id], acts);
     const all: Answer[] = [];
-    for (const [act, needs, rules] of known[at]) {
+    for (const [act, needs, rules] of this.#boxesNow(
+      slot,
+      agree ?? [id],
+      acts,
+    )) {
       const said = allOf([
         this.#mine(slot, act),
         ...needs.map((need) => this.#holds(slot, act, need)),
@@ -955,6 +1152,37 @@ export class World {
       (id) => shows(act, id) && !this.#stays(act.needs, id, stage),
     );
   }
+  #boxesNow(slot: Slot, ids: readonly string[], acts: readonly Act[]) {
+    const at = this.#now[slot.at]!;
+    const known = this.#boxes.get(acts) ?? [];
+    this.#boxes.set(acts, known);
+    return (known[at] ??= this.#boxesAt(slot, ids, acts));
+  }
+  /** Whether a box is open where the stage alone says it; otherwise the first
+   * value of the record that hangs on the same acts there: one answer for all. */
+  readonly #plainly = new Map<Place, (Answer | Place)[]>();
+  readonly #alike = new Map<string, Place>();
+  #openPlainly(val: Place): Answer | Place {
+    const at = this.#now[val.slot.at]!;
+    const known = this.#plainly.get(val) ?? [];
+    this.#plainly.set(val, known);
+    return (known[at] ??= this.#stageSays(val));
+  }
+  #stageSays(val: Place): Answer | Place {
+    const { slot, id, agree } = val;
+    if (agree?.length) return val;
+    const acts = this.#editors(val);
+    if (!acts.length) return NO;
+    const all = this.#boxesNow(slot, agree ?? [id], acts);
+    if (!all.length) return NO;
+    const [act, needs, rules] = all[0]!;
+    const does = this.ground.madeBy(slot.entityId).does.get(act.actId);
+    if (!needs.length && !rules.length && !does) return YES;
+    const key = `${String(slot.n)} ${this.#stage(slot)} ${all.map(([one]) => one.actId).join(' ')}`;
+    const first = this.#alike.get(key) ?? val;
+    this.#alike.set(key, first);
+    return first;
+  }
   #boxesAt(slot: Slot, ids: readonly string[], acts: readonly Act[]) {
     const stage = this.#stage(slot);
     return acts.flatMap((act) => {
@@ -973,7 +1201,8 @@ export class World {
               act,
               needs.filter(
                 ({ want, where }) =>
-                  where.at !== 'own' && !['none', 'some'].includes(want.kind),
+                  (want.kind === 'stage' && want.row !== undefined) ||
+                  (where.at !== 'own' && !['none', 'some'].includes(want.kind)),
               ),
               this.#standing(slot, act),
             ] as const,
@@ -1083,7 +1312,9 @@ export class World {
     if (
       state[slot.at] === 0
         ? !act.makes
-        : act.makes || act.from?.includes(stage!) === false
+        : act.makes ||
+          act.from?.includes(stage!) === false ||
+          !this.#fits(slot, act, state)
     )
       return undefined;
     // Something not followed may keep it there: then that is no way out.
@@ -1098,12 +1329,15 @@ export class World {
     /** It changes nothing here: one way to do it is enough. */
     const still = !(
       act.to ??
+      act.beside ??
       act.makes ??
       act.unasked ??
       act.alsoMakes ??
       act.shows.some(({ value }) => slot.links.has(value))
     );
-    const go = (picks: ReadonlyMap<number, number>) => {
+    /** What is chosen on the way to one try; the next one takes it back. */
+    const picks = new Map<number, number>();
+    const go = () => {
       if (still && seen.size && !blocked) return;
       if (--left < 0) {
         this.cut = true;
@@ -1120,7 +1354,11 @@ export class World {
           options = this.#options(at);
         }
         const { id } = this.#places[at]!;
-        for (const one of options) go(new Map(picks).set(at, one));
+        for (const one of options) {
+          picks.set(at, one);
+          go();
+        }
+        picks.delete(at);
         // There is no such record to choose.
         if (!options.length)
           blocked ??= stop(
@@ -1141,14 +1379,14 @@ export class World {
         seen.add(key);
         each({
           ...made,
-          picks,
+          picks: new Map(picks),
           act,
           slot: n,
           ...(why === undefined ? {} : { why }),
         });
       }
     };
-    go(new Map());
+    go();
     return seen.size ? undefined : blocked;
   }
   /** One try, with what was chosen so far. */
@@ -1161,7 +1399,7 @@ export class World {
     const next = this.#begin(state, picks);
     if (act.makes) this.#makes(slot, act);
     const link =
-      act.makes || act.unasked || act.to !== undefined
+      act.makes || act.unasked || isMove(act)
         ? undefined
         : act.shows.map(({ value }) => slot.links.get(value)).find(Boolean);
     const closed =
@@ -1175,13 +1413,14 @@ export class World {
     if (closed) return closed;
     let anew: number | undefined;
     // What the act asks for is filled in now, not as it stood.
-    if (act.to !== undefined) {
+    if (isMove(act)) {
       for (const { value, must } of act.shows) {
         const val = slot.vals.get(value);
         if (val) next[val.at] = OPEN;
         if (val && must) this.#musts.add(val.at);
       }
-      next[slot.at] = slot.stages.indexOf(act.to) + 1;
+      if (act.to !== undefined) this.#changeStage(slot, act.to);
+      this.#moves(slot, act);
     } else if (act.unasked) {
       this.#clear(slot);
       return { state: next };
@@ -1211,26 +1450,30 @@ export class World {
   /** What a button makes, where that is followed. */
   #presses(slot: Slot, act: Act): Block | undefined {
     const next = this.#now;
-    const mark = slot.vals.get(`~pressed ${act.actId}`);
+    const mark = slot.vals.get(occupiedBy(act));
     if (mark) {
       if (next[mark.at] !== EMPTY)
         return stop(
           act,
           act.needs.find(({ want }) => want.kind === 'limit'),
         );
-      next[mark.at] = EMPTY + 1;
     }
     let made = false;
+    let perLine = false;
     for (const [at, all] of this.#buttons)
       for (const one of all.filter((one) => one.act === act))
-        if (one.on === slot && this.#forOne(one) && this.#room(at, one)) {
+        if (one.on === slot && this.#forOne(one)) {
+          perLine ||= one.made.each !== undefined;
+          if (!this.#room(at, one)) continue;
           if (next[at.at]) {
             this.#again = at.n;
             this.#clear(at);
           }
           this.#makes(at, act, one);
           made = true;
-          if (mark) next[this.#marked(at, act).at] = EMPTY + 1;
+          this.#justMade.set(act.actId, at);
+          const by = at.vals.get(markOf(act));
+          if (by) next[by.at] = EMPTY + 1;
           // What it copies stands in it before its checks are asked.
           for (const place of [...at.links.values(), ...at.vals.values()])
             if (!place.agree) next[place.at] = this.#read(place);
@@ -1244,32 +1487,55 @@ export class World {
               this.#ruled(at, bare));
           if (no) return { ...no, act };
         }
-    if (mark && !made) {
+    // Replacing a cancelled record cleared its old claim. Only a button limited
+    // to one per source can now occupy that source. No room for another line
+    // is a limit of this walk, not evidence that the source is exhausted.
+    if (mark) next[mark.at] = EMPTY + 1;
+    const sameType = act.alsoMakes?.some(
+      (one) => one.once && one.entityId === slot.entityId,
+    );
+    if ((mark || perLine || sameType) && !made) {
       this.hangs = true;
       this.#why ??= `The one that “${act.label}” makes is not followed here.`;
     }
     return undefined;
   }
-  /** Its place is free, or one that somebody made by hand stands there and
-   * nothing asks for all that link here: then the new one is followed. */
+  /** Its place is free, or one that somebody made by hand, or that was called off,
+   * stands there and nothing asks for it: then the new one is followed. */
   #room(slot: Slot, { act, made }: Button): boolean {
-    const mark = slot.vals.get(`~pressed ${act.actId}`);
+    const mark = slot.vals.get(markOf(act));
     return (
       !this.#now[slot.at] ||
       (slot.n !== 0 &&
-        mark !== undefined &&
-        this.#now[mark.at] === EMPTY &&
-        !this.slots.some(({ acts }) =>
-          acts.some(({ needs }) =>
-            needs.some(
-              ({ want, where }) =>
-                want.kind !== 'none' &&
-                where.at === 'here' &&
-                where.relationId === made.back,
-            ),
-          ),
+        (mark
+          ? this.#now[mark.at] === EMPTY ||
+            this.ground.calledOff(slot.entityId, this.#stage(slot))
+          : this.#movedOn(act)) &&
+        // What asks for one that stands so is not asking for one that does not.
+        this.#askedHere(made.back).every(
+          (want) =>
+            'one' in want && want.one && this.#asks(slot, want).is === 'no',
         ))
     );
+  }
+  readonly #wantsHere = new Map<string | undefined, readonly Want[]>();
+  /** What is asked of those that link here over this. */
+  #askedHere(back: string | undefined): readonly Want[] {
+    const known =
+      this.#wantsHere.get(back) ??
+      this.slots.flatMap(({ acts }) =>
+        acts.flatMap(({ needs }) =>
+          needs.flatMap(({ want, where }) =>
+            want.kind !== 'none' &&
+            where.at === 'here' &&
+            where.relationId === back
+              ? [want]
+              : [],
+          ),
+        ),
+      );
+    this.#wantsHere.set(back, known);
+    return known;
   }
   /** Where one is made for each that links there: whether this one counts. */
   #forOne({ made: { each, eachIn }, on, of }: Button): boolean {
@@ -1282,12 +1548,24 @@ export class World {
   }
   #makes(slot: Slot, by: Act, button?: Button) {
     this.#now[slot.at] =
-      slot.stages.indexOf(this.ground.first(slot.entityId)) + 1;
-    for (const { at, pressed } of slot.vals.values())
+      slot.stages.indexOf(
+        button?.made.stage ??
+          this.#beginsAt.get(by) ??
+          this.ground.first(slot.entityId),
+      ) + 1;
+    for (const { at, pressed, row } of slot.vals.values())
       if (pressed) this.#now[at] = EMPTY;
+      else if (row)
+        this.#now[at] =
+          row.states.findIndex(({ stateId }) => stateId === row.initial) + 1;
     this.#new = { slot, by, ...button };
     if (button && slot.vals.has(MAKER))
       this.#why ??= `Who may change what “${by.label}” makes is not followed.`;
+  }
+  /** A plain no, with nothing left to choose; why it is a “perhaps” is kept. */
+  #isNo(said: Answer): boolean {
+    if (said.is === 'perhaps') this.#why ??= said.why;
+    return said.is === 'no' && this.#missing < 0;
   }
   #blocked(
     slot: Slot,
@@ -1295,10 +1573,6 @@ export class World {
     counts: (need: Need) => boolean = () => true,
   ): Block | undefined {
     const stage = act.makes ? undefined : this.#stage(slot);
-    const no = (said: Answer) => {
-      if (said.is === 'perhaps') this.#why ??= said.why;
-      return said.is === 'no' && this.#missing < 0;
-    };
     if (act.by.kind === 'step')
       this.#why ??= `“${act.label}” is done by an engine, and by nobody here.`;
     for (const [near, need] of act.needs.entries()) {
@@ -1310,7 +1584,7 @@ export class World {
         (whileIn && !whileIn.includes(stage ?? ''))
       )
         continue;
-      if (no(this.#holds(slot, act, need)))
+      if (this.#isNo(this.#holds(slot, act, need)))
         return stop(act, need, { near, waitsFor: this.#wrong(slot, need) });
       if (this.#missing >= 0) return undefined;
     }
@@ -1318,15 +1592,12 @@ export class World {
   }
   /** Which of its checks does not pass. */
   #ruled(slot: Slot, act: Act): Block | undefined {
-    const no = (said: Answer) => {
-      if (said.is === 'perhaps') this.#why ??= said.why;
-      return said.is === 'no' && this.#missing < 0;
-    };
     const rules = this.ground.rules(act);
-    if (!no(this.#conditions(slot, act, this.ground.tied(act))))
+    if (!this.#isNo(this.#conditions(slot, act, this.ground.tied(act))))
       return undefined;
     const need =
-      rules.find((one) => no(this.#conditions(slot, act, [one]))) ?? rules[0]!;
+      rules.find((one) => this.#isNo(this.#conditions(slot, act, [one]))) ??
+      rules[0]!;
     return stop(act, need, { waitsFor: this.#wrong(slot, need) });
   }
   /** The other records a need looks at. */
@@ -1373,14 +1644,24 @@ export class World {
       ? ` Archive does not help once ${[...new Set(all)].join(' or ')}.`
       : '';
   }
-  #clear(slot: Slot) {
-    // The button that made it can be pressed again.
-    for (const { at, pressed } of slot.vals.values())
-      if (pressed && pressed.entityId !== slot.entityId && this.#now[at]! > 1)
+  /** Entering a cancelled stage frees a press. Leaving it occupies the source
+   * again. Neither change erases who made the record. */
+  #changeStage(slot: Slot, stage: string) {
+    this.#now[slot.at] = slot.stages.indexOf(stage) + 1;
+    this.#holdSource(slot, !this.ground.calledOff(slot.entityId, stage));
+  }
+  #holdSource(slot: Slot, held: boolean) {
+    for (const { at, pressed, id } of slot.vals.values())
+      if (pressed && id === markOf(pressed) && this.#now[at]! > EMPTY) {
         for (const { back } of pressed.alsoMakes!) {
           const on = back === undefined ? 'none' : this.#to(slot, back);
-          if (isSlot(on)) this.#now[this.#marked(on, pressed).at] = EMPTY;
+          const theirs = isSlot(on) && on.vals.get(occupiedBy(pressed));
+          if (theirs) this.#now[theirs.at] = held ? EMPTY + 1 : EMPTY;
         }
+      }
+  }
+  #clear(slot: Slot) {
+    this.#holdSource(slot, false);
     this.#now[slot.at] = 0;
     for (const { at } of [...slot.links.values(), ...slot.vals.values()])
       this.#now[at] = 0;
@@ -1433,17 +1714,29 @@ export class World {
   ): Block | undefined {
     const { ground } = this;
     const other = ground.acts.get(step.actId);
-    if (!other || step.madeBy) return undefined;
+    if (!other) return undefined;
     const label = `“${act.label}” also does “${other.label}”`;
     const { where, mayStay } = step;
-    const own = where.at === 'own';
-    const to: Found = own
-      ? other.entityId === slot.entityId
-        ? slot
-        : 'beyond'
-      : where.at === 'linked'
-        ? this.#to(slot, where.relationId)
-        : 'beyond';
+    // What it writes there is held against the checks before (`#fitsMade`).
+    if (step.madeBy && step.sets !== undefined) return undefined;
+    const fresh = step.madeBy ? this.#justMade.get(step.madeBy) : undefined;
+    if (step.madeBy && !fresh) {
+      const need = other.needs.find(({ otherwise }) => otherwise === 'refuse');
+      if (need && !mayStay)
+        this.#why ??= `${label} on what it has just made, and that is not followed here.`;
+      return undefined;
+    }
+    // What was just made stands as it stands now, and not as before the press.
+    const own = where.at === 'own' || fresh !== undefined;
+    const to: Found = fresh
+      ? fresh
+      : own
+        ? other.entityId === slot.entityId
+          ? slot
+          : 'beyond'
+        : where.at === 'linked'
+          ? this.#to(slot, where.relationId)
+          : 'beyond';
     if (!isSlot(to)) {
       if (to === 'none' || mayStay) return undefined;
       if (!own) this.hangs = true;
@@ -1452,7 +1745,7 @@ export class World {
     }
     // A program says whether; both are gone on with.
     if (step.ifSaid !== undefined) {
-      if (other.to && to.staged)
+      if (isMove(other) && to.staged)
         this.#why ??= `Whether ${label} is said by a program.`;
       return undefined;
     }
@@ -1464,11 +1757,15 @@ export class World {
             waitsFor: [to.n, ...(block?.waitsFor ?? [])],
           });
     const stood = this.#stage(to, own ? this.#now : start);
+    const fits =
+      this.#fits(to, other, own ? this.#now : start) ||
+      (own && !fresh && this.#fits(to, other, start));
     const begins =
-      !other.from ||
-      other.from.includes(stood) ||
-      (own && other.from.includes(this.#stage(slot, start)));
-    if (this.ground.madeBy(to.entityId).does.has(other.actId))
+      fits &&
+      (!other.from ||
+        other.from.includes(stood) ||
+        (own && !fresh && other.from.includes(this.#stage(slot, start))));
+    if (!fresh && this.ground.madeBy(to.entityId).does.has(other.actId))
       this.#why ??= `${label}, and only whoever made that one may.`;
     if (begins && this.#needsYes(other, stood)) {
       this.yesOf.set(act, (this.yesOf.get(act) ?? new Set()).add(other));
@@ -1506,15 +1803,20 @@ export class World {
       if (val) this.#now[val.at] = was!;
       return no('.', ruled);
     }
-    const moves = other.to !== undefined;
-    if (moves && !own && stood === other.to) return undefined;
-    if (moves && moved.has(to))
+    const moves = isMove(other);
+    if (!other.beside && moves && !own && stood === other.to) return undefined;
+    // What was just made is moved step by step, each from where it is by then.
+    if (moves && !fresh && moved.has(to))
       return no(' on a record that an earlier step has moved already.');
     // Whoever has it lets it go, or goes on with it, wherever it stands.
     if (!begins && step.holds) {
       this.#why ??= `${label}, and what comes of one that is held is not followed.`;
       return undefined;
     }
+    if (!fits)
+      return no(
+        `, which begins at ${this.#begins(other)}, and ${this.#rowWords(to, start)} then.`,
+      );
     if (!begins)
       return no(
         `, which begins at ${other.from!.map((one) => ground.name(one)).join(' or ')}, and ${ground.name(to.entityId)} is ${ground.name(stood)} then.`,
@@ -1529,29 +1831,82 @@ export class World {
     const twice = moves ? undefined : this.#presses(to, other);
     if (twice) return no('.', twice);
     if (moves) {
-      this.#now[to.at] = to.stages.indexOf(other.to!) + 1;
+      if (other.to !== undefined) this.#changeStage(to, other.to);
+      this.#moves(to, other);
       moved.add(to);
     }
     return undefined;
+  }
+  /** Whether a box is open hangs on how all stands, and many tries lead there:
+   * it is worked out once, where nothing of one try alone decides it. */
+  readonly #opens = new Map<string, Map<Place, Answer>>();
+  #opensAt(state: string): Map<Place, Answer> {
+    const all = this.#opens.get(state) ?? new Map<Place, Answer>();
+    this.#opens.set(state, all);
+    return all;
+  }
+  #openAt(val: Place, all: Map<Place, Answer>): Answer {
+    const known = all.get(val);
+    if (known) return known;
+    const chosen = this.#chosen;
+    this.#chosen = false;
+    const said = this.#open(val);
+    if (!this.#chosen) all.set(val, said);
+    this.#chosen ||= chosen;
+    return said;
+  }
+  readonly #settling = new Map<
+    Slot,
+    {
+      readonly stood: readonly Place[];
+      readonly fresh: readonly Place[];
+      readonly same: readonly (readonly [Act, Need])[];
+    }
+  >();
+  #settles(slot: Slot) {
+    const known = this.#settling.get(slot) ?? this.#toSettle(slot);
+    this.#settling.set(slot, known);
+    return known;
+  }
+  /** What is settled on a record, just made or not, and which of its links have
+   * to name the same one. */
+  #toSettle({ entityId, links, vals }: Slot) {
+    const stood = [...vals.values()].filter((one) => !one.pressed && !one.row);
+    return {
+      ...{ stood, fresh: [...links.values(), ...stood] },
+      same: (this.ground.of.get(entityId) ?? []).flatMap((act) =>
+        act.needs
+          .filter(({ same, want }) => same && want.kind === 'filled')
+          .map((need) => [act, need] as const),
+      ),
+    };
   }
   /** Which boxes are open now, and what stands in those that are not. */
   #settle(before: State): Block | undefined {
     const next = this.#now;
     const again: number[] = [];
+    let stands: Map<Place, Answer> | undefined;
     for (const slot of this.slots) {
       if (!next[slot.at]) continue;
       const fresh = !before[slot.at] || this.#new?.slot === slot;
       let tied = false;
-      for (const place of [
-        ...(fresh ? slot.links.values() : []),
-        ...slot.vals.values(),
-      ]) {
-        if (place.pressed) continue;
+      const settles = this.#settles(slot);
+      for (const place of fresh ? settles.fresh : settles.stood) {
         const was = next[place.at];
-        const open = place.to ? NO : this.#open(place);
+        const plain = place.to ? NO : this.#openPlainly(place);
+        const open =
+          'is' in plain
+            ? plain
+            : this.#openAt(
+                plain,
+                (stands ??= this.#opensAt(String.fromCharCode(...next))),
+              );
         // It is looked at as it was chosen, and is open again after that.
         if (open.is !== 'no') again.push(place.at);
-        else if (was === OPEN) next[place.at] = this.#read(place);
+        else if (was === OPEN) {
+          next[place.at] = this.#read(place);
+          stands = undefined;
+        }
         if (this.#missing >= 0) return undefined;
         // What stood there before the press was saved long ago.
         const chosen =
@@ -1576,15 +1931,9 @@ export class World {
         if (said.is === 'no') return stop(maker, saved[0]);
       }
       // Both links of a record that is made have to name the same one.
-      for (const act of fresh ? (this.ground.of.get(slot.entityId) ?? []) : [])
-        for (const need of act.needs)
-          if (
-            need.same &&
-            need.want.kind === 'filled' &&
-            this.#agrees(slot, need.same).is === 'no' &&
-            this.#missing < 0
-          )
-            return stop(act, need);
+      for (const [act, need] of fresh ? settles.same : [])
+        if (this.#agrees(slot, need.same!).is === 'no' && this.#missing < 0)
+          return stop(act, need);
       if (this.#missing >= 0) return undefined;
     }
     for (const at of again) next[at] = OPEN;
@@ -1624,7 +1973,25 @@ export class World {
           ];
     });
   }
-  run(): this {
+  /** All that a walk of it goes by, in words: the records, what is followed of
+   * each, and what is done there. */
+  get look(): string {
+    return JSON.stringify([
+      this.slots.map(({ entityId, twin, over, staged, acts, links, vals }) => [
+        ...[entityId, twin, over, staged, acts.map(({ actId }) => actId)],
+        [...links.values()].map(({ id, to }) => [id, to]),
+        [...vals.keys()],
+      ]),
+      [...this.#buttons].map(([slot, all]) => [
+        slot.n,
+        all.map(({ act, on, of }) => [act.actId, on.n, of?.n]),
+      ]),
+      [...this.#few],
+      this.short,
+    ]);
+  }
+  /** `whole`: otherwise it ends once it has more states than are followed. */
+  run(whole = true): this {
     const known = new Map<string, number>();
     const queues = { sure: [] as number[], later: [] as number[] };
     const twins = this.#twins();
@@ -1676,8 +2043,10 @@ export class World {
         if (!on.acts.includes(act)) doing(on, act, false);
     };
     add(-1, true, new Array<number>(this.#places.length).fill(0));
-    for (const at of queues.sure) walk(at);
-    for (const at of queues.later) if (!this.reached[at]!.sure) walk(at);
+    const on = () => whole || !this.cut;
+    for (const at of queues.sure) if (on()) walk(at);
+    for (const at of queues.later)
+      if (on() && !this.reached[at]!.sure) walk(at);
     return this;
   }
 
@@ -1701,17 +2070,32 @@ export class World {
     const stages = this.reached.map(({ state }) =>
       state[slot.at] ? this.#stage(slot, state) : null,
     );
+    const rows = this.#rowsOf(slot);
+    /** What stands open beside its stages has come to an end as well. */
+    const rests = (at: number) =>
+      rows.every(({ place, ends }) =>
+        ends.has(this.#standsAt(place, this.reached[at]!.state)),
+      );
+    /** One more move of a row that goes round for ever is a way on, too. */
+    const round = (from: number, at: number) =>
+      rows.some(({ place, toEnd }) => {
+        const [was, is] = [from, at].map((one) =>
+          this.#standsAt(place, this.reached[one]!.state),
+        );
+        return was !== is && !toEnd.has(was!);
+      });
     const live = (
       counts: (one: { sure: boolean; away: boolean }) => boolean,
     ) => {
       const good = new Set<number>();
       stages.forEach((stage, at) => {
-        if (stage === null || ends.includes(stage)) good.add(at);
+        if (stage === null || (ends.includes(stage) && rests(at))) good.add(at);
         // Where the design goes round for ever, one more move is a way on.
         for (const { from, ...one } of this.#back[at]!) {
           const was = stages[from] ?? null;
-          if (was !== null && was !== stage && !toEnd.has(was))
-            if (counts(one)) good.add(from);
+          if (was === null || !counts(one)) continue;
+          if (was !== stage && !toEnd.has(was) && rests(from)) good.add(from);
+          if (round(from, at)) good.add(from);
         }
       });
       for (const at of good)
@@ -1724,7 +2108,7 @@ export class World {
       live(() => true),
       live(({ away }) => !away),
     ];
-    const all = moves.length ? [...stages.keys()] : [];
+    const all = moves.length || rows.length ? [...stages.keys()] : [];
     const never = all.filter((at) => !any.has(at) && this.reached[at]!.sure);
     return {
       never,
@@ -1738,6 +2122,55 @@ export class World {
           !sure.has(at),
       ),
     };
+  }
+  #standsAt = ({ row, at }: Place, state: State): string =>
+    row!.states[state[at]! - 1]?.stateId ?? '';
+  /** Of each row beside the stages where it may end, and from where it can. */
+  #rowsOf(slot: Slot) {
+    return [...slot.vals.values()].flatMap((place) => {
+      if (!place.row) return [];
+      const { row } = place;
+      const moves = slot.acts.flatMap(({ beside = [] }) =>
+        beside.flatMap((one) =>
+          one.row !== row.row || one.to === undefined
+            ? []
+            : (one.from ?? row.states.map(({ stateId }) => stateId)).map(
+                (from) => [from, one.to!] as const,
+              ),
+        ),
+      );
+      const ends = new Set(
+        row.states
+          .filter(
+            ({ stateId, end }) =>
+              end || !moves.some(([from]) => from === stateId),
+          )
+          .map(({ stateId }) => stateId),
+      );
+      const toEnd = new Set(ends);
+      for (const one of toEnd)
+        for (const [from, to] of moves) if (to === one) toEnd.add(from);
+      return [{ place, ends, toEnd }];
+    });
+  }
+  /** Acts that would lead on from where the rows beside its stages stand, and
+   * that the stage of the record itself shuts out. */
+  shutOut(at: number): readonly Act[] {
+    const slot = this.slots[0]!;
+    const { state } = this.reached[at]!;
+    const open = this.#rowsOf(slot).filter(
+      ({ place, ends }) => !ends.has(this.#standsAt(place, state)),
+    );
+    return slot.acts.filter(
+      (act) =>
+        act.from?.includes(this.#stage(slot, state)) === false &&
+        this.#fits(slot, act, state) &&
+        act.beside?.some(
+          ({ row, to }) =>
+            to !== undefined &&
+            open.some(({ place }) => place.row!.row === row),
+        ),
+    );
   }
   /** Of states with no way on those that can come to no other stage any more:
    * there it stops, and not before. All, where it goes round among them. */
@@ -2020,7 +2453,7 @@ export class World {
         const maker = other && !pressed && ground.maker(other.entityId);
         if (maker) begin(other, maker);
         const values = [...(wanted.get(slot) ?? [])];
-        const asked = act.to === undefined ? [] : act.shows;
+        const asked = isMove(act) ? act.shows : [];
         const given = asked.flatMap(({ value: id, must }) =>
           must && !values.some(([of, is]) => of === id && is !== 'empty')
             ? [[id, true] as const]
@@ -2028,10 +2461,10 @@ export class World {
         );
         // Tied to another one, and not to the one it names already.
         const link = [...slot.links.values()].find(
-          ({ id }) => act.to === undefined && !act.unasked && shows(act, id),
+          ({ id }) => !isMove(act) && !act.unasked && shows(act, id),
         );
         // A link that nothing looks at is changed all the same.
-        const [only] = act.to === undefined && !link ? act.shows : [];
+        const [only] = !isMove(act) && !link ? act.shows : [];
         const loose = only && act.shows.length === 1 && ground.link(only.value);
         const to = loose || (link && ground.link(link.id));
         if (to) plain.delete(to.to);
@@ -2057,6 +2490,26 @@ export class World {
     if (more) press(more, this.reached[at]!.state);
     return steps;
   }
+  /** The stages of the rows beside in which an act begins, in words. */
+  #begins({ beside = [] }: Act): string {
+    return beside
+      .flatMap(({ from = [] }) => from)
+      .map((one) => this.ground.name(one))
+      .join(' or ');
+  }
+  /** Where the rows beside the stages of a record stand, in words. */
+  #rowWords(slot: Slot, state: State): string {
+    return [...slot.vals.values()]
+      .flatMap(({ row, at }) => {
+        const stands = row?.states[state[at]! - 1];
+        return stands
+          ? [
+              `${row!.label ?? this.ground.name(slot.entityId)} is ${stands.label}`,
+            ]
+          : [];
+      })
+      .join(' and ');
+  }
   /** Whether an act needs a yes in this stage. */
   #needsYes({ needs }: Act, stage: string | null): boolean {
     return needs.some(
@@ -2071,7 +2524,7 @@ export class World {
     for (const by of this.done.values())
       for (const [stage, { at, edge, sure }] of by) {
         const key = `${edge.act.actId} ${String(this.#needsYes(edge.act, stage))}`;
-        if (sure && !((first.get(key)?.at ?? Infinity) <= at))
+        if (sure && !edge.act.runs && !((first.get(key)?.at ?? Infinity) <= at))
           first.set(key, { at, edge });
       }
     const on = new Set<string>();
@@ -2108,6 +2561,7 @@ export class World {
         const stands = `${ground.name(slot.entityId)} is ${ground.name(this.#stage(slot, state))}`;
         return [
           ...(n && state[slot.at] && slot.stages.length > 1 ? [stands] : []),
+          ...[this.#rowWords(slot, state)].filter(Boolean),
           ...[...slot.vals.values()].flatMap(({ id, at, cases, agree }) => {
             const one = agree ? undefined : cases[state[at]! - 1];
             return !one || (one.status === 'present' && cases.length < 3)
@@ -2122,14 +2576,17 @@ export class World {
   }
 }
 /** The world of a record type, as large as its answer needs, and no larger. */
-export function worldOf(ground: Ground, entityId: string, far = 1): World {
-  const world = new World(ground, entityId, far).run();
-  if (
-    far === MAX_WALK_FAR ||
-    world.cut ||
-    (!world.short && (!world.hangs || world.settled()))
-  )
-    return world;
-  const larger = worldOf(ground, entityId, far + 1);
-  return larger.cut ? world : larger;
+export function worldOf(ground: Ground, entityId: string): World {
+  let world = new World(ground, entityId, 1).run();
+  for (let far = 2; far <= MAX_WALK_FAR; far += 1) {
+    if (world.cut || (!world.short && (!world.hangs || world.settled()))) break;
+    const larger = new World(ground, entityId, far);
+    // Nothing stands farther away: it would be the very same walk.
+    if (larger.look === world.look) continue;
+    // One that is too large is no answer, and what is known already stays.
+    larger.run(false);
+    if (larger.cut) break;
+    world = larger;
+  }
+  return world;
 }

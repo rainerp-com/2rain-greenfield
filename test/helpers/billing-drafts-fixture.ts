@@ -740,34 +740,15 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   return withPostingMap(authored, bindings, options);
 }
 
-/** The posted fixture's ledger map operation (outside the binding). */
+/** The posted fixture says which account is used by our own operation
+ * (RULE-ACCOUNT-1). It has a button nowhere here, and a design of before the
+ * parts, which names no placed thing, has every act of the books. */
 function withPostingMap(
   authored: Authored,
   bindings: { action: string; permissionId: string; resource: string }[],
   options: BillingDraftsOptions,
 ) {
-  if (options.tax && options.posting) {
-    const base = authored.operations.find((op: Authored) =>
-      op.operationId.endsWith(':operation.bookkeeping_account_put'),
-    );
-    assert.ok(base);
-    const capability = 'northstar.ledger:capability.ledger_map_put';
-    authored.capabilityRequirements.push({
-      ...authored.capabilityRequirements.find(
-        (c: Authored) => c.capabilityId === base.effect.capability.targetId,
-      ),
-      capabilityId: capability,
-    });
-    authored.operations.push({
-      ...base,
-      operationId: NS + ':operation.bookkeeping_map_put',
-      label: 'Bind account',
-      effect: {
-        ...base.effect,
-        capability: ref('capabilityReference', capability),
-      },
-    });
-  }
+  if (options.tax && options.posting) delete authored.placedThings;
   return { authored, bindings };
 }
 

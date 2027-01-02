@@ -50,8 +50,16 @@ test(
       await t.test(
         'the check of a version leaves no row of the stock engine',
         async () => {
+          // It tries the version in a place of its own (0523), with companies
+          // of its own; here stands the one there was, and nothing archived.
+          const { rows } = await pool.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM ${await w.table()} WHERE (tenant_id,environment_id) IN
+               (SELECT tenant_id,id FROM platform.environments WHERE (tenant_id,trial_of)=($1,$2))`,
+            [...w.scope],
+          );
+          assert.ok(rows[0]!.n > 0, 'the check made no company');
           const { all, live } = await w.companies();
-          assert.ok(all > live.length, 'the check made no company here');
+          assert.equal(all, 1, 'a company of the check stands here');
           assert.deepEqual(live, [COMPANY]);
           assert.deepEqual(await companies(), [COMPANY]);
         },

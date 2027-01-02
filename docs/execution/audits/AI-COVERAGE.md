@@ -83,6 +83,7 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_fixed_asset_register | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_fixed_asset_run | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_recognition_run | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_account_name | registeredCapability | o1/humanRequired | yes | no | no | no | a person says where money is booked (RULE-ACCOUNT-1); placed by a company, not in the design this audit reads |
 | bookkeeping_currency_account | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | bookkeeping_currency_exchange | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | bookkeeping_currency_exchange_void | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |

@@ -5,6 +5,7 @@ import {
   type Picture,
 } from '@north-star/canonical-model';
 
+import { exampleRingProblem } from './code-ring-held.js';
 import {
   compileLogicBlock,
   LogicBlockCompileRefusal,
@@ -117,14 +118,20 @@ export async function checkLogicBlock(
       example.input,
       options,
     );
+    const problem =
+      evaluation.status === 'evaluated'
+        ? exampleRingProblem(block, evaluation.values)
+        : null;
     examples.push(
       evaluation.status === 'evaluated'
         ? {
             label: example.label,
-            passed: logicBlockExamplePassed(block, example, evaluation.values),
+            passed:
+              !problem &&
+              logicBlockExamplePassed(block, example, evaluation.values),
             expected: example.output,
             // The picture itself: the parent judges it, and draws it.
-            actual: { values: evaluation.values },
+            actual: problem ?? { values: evaluation.values },
           }
         : {
             label: example.label,

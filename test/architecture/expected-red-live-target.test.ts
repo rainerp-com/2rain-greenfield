@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3363;
+const CLASSIFIED = 3386;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -826,6 +826,7 @@ const PINNED_UNCLASSIFIED = [
   'a6-files-closed-in-sets', // DO block (0473, the same for staff_part_waits)
   'a6-store-not-counted', // DO block (0484, what carry_record_files asks of the room; nothing later restates it)
   'a6-undo-over-added-file', // DO block (0473 changes press_touched in place; nothing later restates it)
+  'adopt-rule-once-for-a-group', // DO block (0522 puts the check into ledger_adopts_complete; nothing later restates it)
   'answers-row-asks-again', // DO block (0511 changes staff_upgrade_maker in place; run red, nothing later restates it)
   'answers-sender-approves', // DO block (0511, the same for staff_release_target)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
@@ -865,6 +866,7 @@ const PINNED_UNCLASSIFIED = [
   'door-1b-member-of-nothing', // GRANT (0469: the answering login; the control makes it a member of the pages' login)
   'door-1b-no-rule-for-everybody', // GRANT (0469; the control adds a row rule for everybody after it)
   'door-1c-no-report-without-a-line', // GRANT (0469; the control gives the answering login one function more)
+  'door-2-an-unsigned-run-says-yes', // 0498 changes program_ask_answerable in place. No later migration replaces this guard.
   'erasing-cost-object', // INSERT seed (0486: the answer for the dimension sets of the books; nothing later rewrites the row)
   'erasing-no-login-more', // DO-block REVOKE (0486: every function of the rules is taken from everybody, then given by name)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
@@ -874,11 +876,11 @@ const PINNED_UNCLASSIFIED = [
   'file-room-ends', // text a DO puts into document_publish_stage (0484, nothing later restates it); read by hand, and run red
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
-  'goods-odd-put-away', // DO block (0493, the question it puts into require_record_archivable; nothing later restates it)
   'goods-odd-refused-in-real-sign-in', // DO block (0493, the row it puts into staff_member_closed_part; nothing later restates it)
   'history-order-given-by-the-database', // ADD COLUMN identity (0298 stored_order; nothing later alters it)
   'intercompany-binding-storage-own-company', // unnamed FOREIGN KEY (0185 ledger_intercompany_accounts; no later migration drops or replaces it)
   'intercompany-explicit-only', // DO-block UPDATE (0201 intercompany engine grant rows explicit-only; nothing later rewrites them)
+  'issued-into-books-that-began', // DO-block clause (0521, put into open_item_post_account_plan; read by hand: nothing later restates it)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)
@@ -890,6 +892,7 @@ const PINNED_UNCLASSIFIED = [
   'lh-set-in-the-database', // DO block (the same to staff_part_waits; nothing later rewrites it)
   'mc-wear-before-the-way-back', // DO-block clause (0436 own_equipment_plan; the text that stands, nothing later restates it)
   'moving-over-machine-not-twice', // DO-block phrase of fixed_asset_entry_stands (0444; read by hand: nothing later says that function anew)
+  'old-bill-past-an-approval', // DO-block clause (0521, put into open_item_carry_in; read by hand: nothing later restates it)
   // Its migration puts one line into the live staff_part_waits, as the door for a
   // company's own apps does before it.
   'outside-b1-closed-set',
@@ -912,6 +915,8 @@ const PINNED_UNCLASSIFIED = [
   'ps1-no-waiting-start-begins', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-program-is-read-before-it-is-signed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-word-is-off', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'purchase-author-reviews-own-design', // DO block (0511, the same text as answers-sender-approves; nothing later restates it)
+  'role-outlives-reads-after-the-drop', // DO block (0527 changes workflow_role_put in place; run red, nothing later restates it)
   'role-outlives-says-it-runs-on', // DO block (0513 changes workflow_role_terms in place; run red, nothing later restates it)
   'role-tree-open-in-the-database', // DO block (0495, the row it puts into staff_member_closed_part; nothing later restates it)
   'rt-closed-in-sign-in', // DO block (0477, the row it puts into staff_member_closed_part; nothing later restates it)
@@ -941,6 +946,8 @@ const PINNED_UNCLASSIFIED = [
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
   'upgrade-inserter-verifier-only', // GRANT (0207 upgrade inserter, pre-check and evidence witness to the verifier only; nothing later grants them)
+  'void-of-an-entry-before-the-day', // DO-block clause (0521, put into open_item_post_v1; read by hand: nothing later restates it)
+  'void-outside-with-tax', // DO-block clause (0521, put into open_item_post_v1; read by hand: nothing later restates it)
   'wa-closed-in-a-set-sql', // DO block (it adds the words a person agrees to to staff_part_waits; nothing later rewrites it)
   'wa-closed-sql', // DO block (0476, the same to staff_member_closed_part; nothing later rewrites it)
   'wear-own-equipment-as-read', // DO-block clause (0436 own_equipment_plan; nothing later restates it)

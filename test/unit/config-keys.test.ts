@@ -20,6 +20,37 @@ import {
 import { rows } from '../../packages/canonical-model/src/record-fact.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import {
+  beaconVoyage,
+  bookingDesign,
+  datedWatch,
+  errands,
+  fullWatch,
+  ratedShifts,
+  shifts,
+} from '../helpers/config-booking.js';
+import {
+  eachLine,
+  eachLinked,
+  gathered,
+  movedLines,
+  oneOfItsOwn,
+  stamped,
+  undone,
+  whatIsShort,
+} from '../helpers/config-flow.js';
+import { inWords } from '../helpers/config-flow-cure.js';
+import {
+  asksFor,
+  comesTo,
+  COOL,
+  created,
+  isDue,
+  isHot,
+  notes,
+  saved,
+  stoves,
+} from '../helpers/config-flow-runs.js';
+import {
   designOf,
   entity,
   field,
@@ -31,12 +62,29 @@ import {
   relation,
   V,
 } from '../helpers/config-made-up.js';
+import { readerDesign } from '../helpers/config-booking-reader.js';
 import { oilCredits, oilPapers } from '../helpers/config-papers.js';
 import { ALONE, everyStart } from '../helpers/config-alone.js';
 import { ORDINARY, withButtons } from '../helpers/config-ordinary.js';
+import {
+  dealsDesign,
+  listDesign,
+  takenDesign,
+} from '../helpers/config-taken.js';
+import { marked } from '../helpers/config-marks.js';
+import { REST } from '../helpers/config-rest.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
+import { errand, outing } from '../helpers/config-rows.js';
 import { silentIn, sweep } from '../helpers/config-sweep.js';
+import {
+  ended,
+  ledgerDesign,
+  repeating,
+  splits,
+  wages,
+} from '../helpers/config-ledger.js';
+import { flowRelease } from '../helpers/workflow-flow-world.js';
 
 test('the sweep: every key and every answer the schema has is read, asks nothing for a reason, or is said to be not known', (t) => {
   const swept = sweep();
@@ -80,7 +128,7 @@ test('what came since and nobody stated is “not known” by its own name, and 
   const swept = sweep();
   const all = new Map([...swept.keys, ...swept.answers]);
   for (const place of [
-    ...['askedShort', 'readyBefore', 'recordTrees', 'outsideForms'],
+    ...['askedShort', 'readyBefore', 'rowRules', 'outsideForms'],
     ...['outsideViews.basket', 'outsidePages.parts.kind=form'],
     'surfaces.calendarResourceRows.body.sources.passing',
     'staffRoles.choices=useBeyond',
@@ -381,7 +429,7 @@ function everyKey(): Row {
   put('documentGenerations', {
     ...{ operationId: operation('boat_create'), label: 'Bill it' },
     sourceEntityId: entity('boat'),
-    target: { kind: 'collect', documentEntityId: entity('trip') },
+    target: { kind: 'credit', documentEntityId: entity('trip') },
   });
   put(
     'workflows',
@@ -531,13 +579,26 @@ function everyKey(): Row {
       })),
     },
   });
-  put('codeRings', {
-    ...{ logicBlockId: 'another', refuses: [] },
-    answers: { length: { kind: 'oneOf', values: ['a'] } },
+  const readsOf = (block: Row) => {
+    const [use] = rows(block, 'uses');
+    const reads = rows(use, 'inputs').map(({ fieldId }) => String(fieldId));
+    return { ...{ reads, needs: reads }, asksYes: false };
+  };
+  rows(other, 'outputs').push({ key: 'note', label: 'Note', type: 'text' });
+  rows(rows(other, 'uses')[0], 'sets').push({
+    ...{ port: 'note', fieldId: field('wick_name'), when: 'always' },
   });
+  other.ring = {
+    ...{ ...readsOf(other), refuses: [] },
+    answers: {
+      length: { kind: 'oneOf', values: ['a'] },
+      note: { kind: 'text', most: 9, empty: true },
+    },
+  };
   rows(rows(wick, 'uses')[0], 'sets')[0]!.decimals = 2;
-  put('codeRings', {
-    ...{ logicBlockId: wick!.logicBlockId, reasonPort: 'why' },
+  rows(wick, 'outputs').push({ key: 'why', label: 'Why not', type: 'text' });
+  wick!.ring = {
+    ...{ ...readsOf(wick!), reasonPort: 'why' },
     answers: {
       length: { kind: 'between', least: 0, most: 9 },
     },
@@ -551,6 +612,18 @@ function everyKey(): Row {
         helps: { kind: 'change', fieldIds: [field('wick_hours')] },
       },
     ],
+  };
+  // RING-1: a workflow that states what it fills in, and for what it waits.
+  const starts = operation('wick_create');
+  put('workflows', {
+    ...{ workflowId: 'states-itself', trigger: 'goodsReceiptPosted' },
+    grants: {
+      ...{ operations: [starts], proposes: [] },
+      states: {
+        fills: [{ act: starts, always: [], perhaps: [field('wick_hours')] }],
+        waits: [{ for: 'answer', atMostDays: 3, untilDay: true }],
+      },
+    },
   });
   return design;
 }
@@ -558,26 +631,91 @@ function everyKey(): Row {
  * action's own (`mergedSteps`), and read there. */
 const COPIED = /^\.logicBlocks\.uses\.proposes\.steps\.step\./u;
 
+/** SAY-FLOW: buttons that make records in every way, each list with all that a
+ * list can say. */
+const lamps = (): Row => {
+  const design = structuredClone(
+    designOf([
+      ...[...stamped(), ...eachLine(), ...whatIsShort(), ...oneOfItsOwn()],
+      ...[...eachLinked(true), ...undone(), ...movedLines()],
+      ...gathered(true, {
+        copy: [
+          {
+            from: field('wick_trip_name'),
+            to: field('trip_bills_lines_item'),
+          },
+        ],
+        words: undefined,
+      }),
+    ]),
+  );
+  const list = (one: string) => relation(`lamp_list_${one}`);
+  const plan = rows(design, 'documentGenerations')
+    .map((one) => one.target as Row)
+    .find(({ moreLines }) => moreLines !== undefined)!;
+  const more = rows(plan, 'moreLines')[0]!;
+  const who = rows(more, 'map')[0]!;
+  const answers = () => [{ from: 'one', to: 'other' }];
+  Object.assign(rows(plan.lines, 'map')[0]!, { options: answers() });
+  Object.assign(who, { options: answers() });
+  Object.assign(more, {
+    backLinkRelationId: list('hands_parent'),
+    shortfall: {
+      ...{ neededFieldId: who.from, haveFieldId: who.from },
+      toFieldId: who.to,
+    },
+  });
+  return design;
+};
+
+/** Workflows by every start that is stated. */
+const started = (): Row => {
+  const design = flowRelease(stoves()).authored;
+  return {
+    ...design,
+    workflows: [
+      ...[
+        ...[created, comesTo('cold'), isDue, isHot],
+        // A date with its time tells its unit too.
+        { ...isDue, fieldContract: { logicalType: 'dateTime' } },
+      ].map((trigger, at) => saved(notes(`note-${String(at)}`, trigger, true))),
+      saved(asksFor('cool-it', COOL, { read: true })),
+    ],
+  };
+};
+
 test('what is read is named, and what is named as read is read', () => {
   const tree = namedKeys();
   const read = new Set<unknown>();
   const unnamed = new Set<string>();
   for (const design of [
-    ...[
-      everyKey(),
-      madeUpDesign(),
-      designOf([...oilPapers(), ...oilCredits()]),
-    ],
+    ...[everyKey(), madeUpDesign(), takenDesign(), dealsDesign(), listDesign()],
+    // SAY-LEDGER: rules that book, one that ended, and a journal that repeats.
+    ...[ledgerDesign(wages(), splits(), ended()), repeating()],
+    designOf([...oilPapers(), ...oilCredits()]),
+    ...[lamps(), started()],
+    designOf(gathered()),
+    designOf(inWords('link')),
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),
     PAIRS.find(({ key }) => key.startsWith('08'))!.right()[0],
-    ...ORDINARY.map(({ right }) => right()[0]),
+    ...[...ORDINARY, ...REST].map(({ right }) => right()[0]),
     withButtons(),
+    marked(),
     ...[ALONE.buttonLines, ALONE.fillTable].map(({ wrong }) =>
       designOf(wrong.patches()),
     ),
     everyStart(),
+    // CHECK-JOIN-1: buttons that look at what is lent, and at a clock.
+    ...[outing(), errand()],
+    // What is booked is written by its own changes, all of them together.
+    ...[
+      ...[beaconVoyage({ release: true }), datedWatch()],
+      ...[shifts(), errands(), fullWatch(), ratedShifts()],
+    ].map(bookingDesign),
+    // Records that end while somebody is clocked in, or that move what they have.
+    ...[readerDesign('ending'), readerDesign('moved')],
   ]) {
     const { design: seen, reading } = watched(design, tree);
     // The walk reads too: whatever a block hands on, and what is its own.

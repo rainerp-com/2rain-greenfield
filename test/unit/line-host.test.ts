@@ -141,6 +141,7 @@ import {
   MAIL_TRIGGER_SURFACE_READER,
   WORKFLOW_PAPERS_SURFACE_READER,
   WORKFLOW_PROPOSES_SURFACE_READER,
+  WORKFLOW_STATES_SURFACE_READER,
 } from '../../packages/canonical-model/src/workflows.js';
 import {
   LAYOUT_PARTS_SURFACE_READER,
@@ -159,6 +160,7 @@ import {
   ROLE_APPS_OPERATION_READER,
   ROLE_GOODS_ODD_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
+import { CODE_RING_OPERATION_READER } from '../../packages/canonical-model/src/code-ring.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
@@ -770,6 +772,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FIRST_GUESS_OPERATION_READER,
     // GOODS-ODD-1: two rights beside the stock.
     ROLE_GOODS_ODD_OPERATION_READER,
+    // RING-1: one in the family of operations, one in that of pages.
+    CODE_RING_OPERATION_READER,
+    WORKFLOW_STATES_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

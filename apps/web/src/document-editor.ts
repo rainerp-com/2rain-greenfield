@@ -24,7 +24,8 @@ import {
   LEFT_EMPTY_INPUT,
   PROPOSED_INPUT,
 } from '../../../packages/canonical-model/src/starting-value-schema.js';
-import { ruleNotes } from './rule-notes.js';
+import { ruleNote, ruleNotes } from './rule-notes.js';
+import { draftMarks, loadFormAsks } from './form-musts.js';
 import {
   lineCountField,
   oneMore,
@@ -5740,6 +5741,30 @@ async function editorResponse(
     };
     const required = (surfaceId: string, fieldId: string) =>
       shape(surfaceId).inputs.get(fieldId)?.required ? ' *' : '';
+    // STAR-1: what the save of this header and of these lines asks besides.
+    const asking = (surfaceId: string) =>
+      readCompiledSurfaceDataBinding(view, surfaceFor(surfaces, surfaceId))
+        .operations;
+    const [headerAsking, lineAsking] = [
+      asking(definition.headerFormSurfaceId),
+      asking(definition.lineFormSurfaceId),
+    ];
+    await loadFormAsks(view, gateways, [...headerAsking, ...lineAsking], scope);
+    const marksIn = (
+      draft: DraftRow,
+      field: SurfaceDocumentEditor['headerFields'][number],
+    ) => {
+      const header = draft === buffer.header;
+      return draftMarks(
+        view,
+        header ? headerAsking : lineAsking,
+        draft,
+        header ? headerFields : lineInputFields,
+        field,
+        (id) => inputName(draft, id),
+        !header,
+      );
+    };
     const layout = recordRead.layouts?.find(
       (l) => l.body.mode === (buffer.header.record ? 'edit' : 'create'),
     )?.body;
@@ -5770,7 +5795,9 @@ async function editorResponse(
           off === undefined
             ? plain
             : `<span class="field-off" inert>${plain}</span><p class="form-field__hint" data-field-off>Greyed out: ${h(off)}</p>`;
-        const marks = look?.fieldMarks(field.fieldId) ?? '';
+        const asks = marksIn(buffer.header, field);
+        const why = asks.why(ruleNote(view, field.fieldId));
+        const marks = (look?.fieldMarks(field.fieldId) ?? '') + asks.holder;
         const label = `${h(field.label)}${
           field.presentation?.kind !== 'derived' &&
           !field.dateOnly &&
@@ -5779,14 +5806,14 @@ async function editorResponse(
             ?.temporal?.timezoneSemantics === 'utcInstant'
             ? ' (UTC)'
             : ''
-        }${required(definition.headerFormSurfaceId, field.fieldId)}${tone ? tonePill(tone) : ''}`;
+        }${required(definition.headerFormSurfaceId, field.fieldId) || asks.mark}${tone ? tonePill(tone) : ''}`;
         const wide =
           field.presentation?.kind === 'multiline' ? ' form-field--wide' : '';
         return field.reference || unseenIn(buffer.header, field.fieldId)
-          ? `<div class="form-field form-field--reference${wide}"${marks} role="group" aria-labelledby="${h(controlId(buffer.header.id, field.fieldId))}-label"><span class="form-field__label" id="${h(controlId(buffer.header.id, field.fieldId))}-label">${label}</span>${html}</div>`
+          ? `<div class="form-field form-field--reference${wide}"${marks} role="group" aria-labelledby="${h(controlId(buffer.header.id, field.fieldId))}-label"><span class="form-field__label" id="${h(controlId(buffer.header.id, field.fieldId))}-label">${label}</span>${html}${why}</div>`
           : // The label names only its control; a problem shown after the
             // control describes it (aria-describedby) without renaming it.
-            `<div class="form-field${wide}"${marks}><label class="form-field__label" for="${h(controlId(buffer.header.id, field.fieldId))}">${label}</label>${html}</div>`;
+            `<div class="form-field${wide}"${marks}><label class="form-field__label" for="${h(controlId(buffer.header.id, field.fieldId))}">${label}</label>${html}${why}</div>`;
       }),
     );
     // The fields the job needs first, then the rest behind "More details",
@@ -5936,14 +5963,19 @@ async function editorResponse(
         );
         const cells = rendered
           .filter(({ field }) => !waits(field))
-          .map(
-            ({ field, html }) =>
-              `<td data-label="${h(field.label)}"${figure(field.fieldId)} class="draft-line__cell draft-line__cell--${field.reference ? 'reference' : field.presentation?.kind === 'derived' ? 'derived' : 'value'}">${html}</td>`,
-          );
+          .map(({ field, html }) => {
+            const asks = marksIn(line, field);
+            return `<td data-label="${h(field.label)}"${figure(field.fieldId)} class="draft-line__cell draft-line__cell--${field.reference ? 'reference' : field.presentation?.kind === 'derived' ? 'derived' : 'value'}"${asks.holder}>${asks.mark}${html}${asks.why(ruleNote(view, field.fieldId))}</td>`;
+          });
         const moreFields = rendered.filter(({ field }) => waits(field));
         const moreHtml = moreFields.map(({ html }) => html).join('');
         const more = lineMore
-          ? `<td class="draft-line__cell draft-line__cell--more"><details class="draft-line-more"${moreHtml.includes('aria-invalid="true"') ? ' open' : ''}><summary aria-label="${h(`More for line ${String(number)}`)}">More</summary><div class="draft-line-more__fields">${moreFields.map(({ field, html }) => `<div class="draft-line-more__field"><span aria-hidden="true">${h(field.label)}</span>${html}</div>`).join('')}</div></details></td>`
+          ? `<td class="draft-line__cell draft-line__cell--more"><details class="draft-line-more"${moreHtml.includes('aria-invalid="true"') ? ' open' : ''}><summary aria-label="${h(`More for line ${String(number)}`)}">More</summary><div class="draft-line-more__fields">${moreFields
+              .map(({ field, html }) => {
+                const asks = marksIn(line, field);
+                return `<div class="draft-line-more__field"${asks.holder}><span aria-hidden="true">${h(field.label)}${asks.mark}</span>${html}${asks.why(ruleNote(view, field.fieldId))}</div>`;
+              })
+              .join('')}</div></details></td>`
           : '';
         const remove = frozen
           ? ''

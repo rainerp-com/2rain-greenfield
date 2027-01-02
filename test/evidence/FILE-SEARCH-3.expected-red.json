@@ -17,6 +17,11 @@
           "file": "test/postgres/file-search.test.ts",
           "name": "FILE-SEARCH-3: who may not open the files learns nothing of them, not even a number",
           "expected": "a file on somebody else’s record is counted"
+        },
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "an AI employee tells only what the person who asks may open too",
+          "expected": "an AI employee counts a file on a record its person may not see"
         }
       ]
     },

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "packet": "ADOPT-JOIN-1",
+  "entries": [
+    {
+      "name": "adopt-balances-typed-since-the-yes",
+      "claim": "Older papers never enter beside balances that were typed after the yes, for they may be the same debt.",
+      "file": "packages/postgres-provider/src/older-papers-step.ts",
+      "original": "const late = kept.beside.filter((one) => one.late);",
+      "replacement": "const late = kept.beside.filter(() => false);",
+      "test": { "files": ["test/postgres/adopt-in-the-middle.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-in-the-middle.test.ts",
+          "name": "balances that hold the same debt are typed between the yes and the next press",
+          "expected": "it goes on beside them"
+        }
+      ]
+    }
+  ]
+}

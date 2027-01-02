@@ -218,18 +218,22 @@ test(
               `SELECT FROM platform.inventory_posting_configurations WHERE legal_entity_id='${COMPANY}' FOR UPDATE`,
               async (letGo) => {
                 const live = goLive();
-                await waiting(pool, /^\s*WITH generation AS/u);
-                const now = await w.liveRoot();
-                assert.notEqual(now, before);
-                assert.equal((await create(input)).outcome, 'succeeded');
-                assert.equal(
-                  await rootOf(input.recordId),
-                  now,
-                  'it stands on a version that is gone',
-                );
-                assert.equal(await w.takeIn(input.recordId), 10);
-                await letGo();
-                await live;
+                try {
+                  await waiting(pool, /^\s*WITH generation AS/u);
+                  const now = await w.liveRoot();
+                  assert.notEqual(now, before);
+                  assert.equal(await rootOf(COMPANY), before);
+                  assert.equal((await create(input)).outcome, 'succeeded');
+                  assert.equal(
+                    await rootOf(input.recordId),
+                    now,
+                    'it stands on a version that is gone',
+                  );
+                  assert.equal(await w.takeIn(input.recordId), 10);
+                } finally {
+                  await letGo();
+                  await live;
+                }
               },
             );
             assert.equal(await w.takeIn(input.recordId, '1'), 11);
@@ -399,6 +403,7 @@ test(
             before,
           );
           assert.equal(after.length, before.length + 1);
+          assert.equal(await rootOf(older), await w.liveRoot());
           assert.equal(await w.takeIn(older), 10);
           const { live } = await w.companies();
           assert.deepEqual(

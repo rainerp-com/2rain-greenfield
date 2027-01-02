@@ -75,15 +75,18 @@ test('the form offers only the catalog choices and drafts the member the assista
 
   const member = postingRuleSubmission(target, forfeitForm);
   assert.ok(!('field' in member), JSON.stringify(member));
-  // The assistant's member, but for the leg keys the form names by line.
+  // The assistant's member, but for the leg keys the form names by line, and
+  // for `switchedOn`, which the platform writes where a change is drafted.
+  const { switchedOn, ...drafted } = forfeitMember;
+  assert.equal(switchedOn, true);
   assert.deepEqual(
     {
       ...member,
       legs: member.legs.map((leg) => ({ ...leg, legId: '' })),
     },
     {
-      ...forfeitMember,
-      legs: forfeitMember.legs.map((leg) => ({ ...leg, legId: '' })),
+      ...drafted,
+      legs: drafted.legs.map((leg) => ({ ...leg, legId: '' })),
     },
   );
   assert.equal(postingRulePreview(target, member), SENTENCE);

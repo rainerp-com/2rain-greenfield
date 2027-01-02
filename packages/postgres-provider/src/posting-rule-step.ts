@@ -1,10 +1,16 @@
 import type { PoolClient } from 'pg';
 import {
+  booksOtherwise,
   currencySentence,
+  dayInWords,
+  ruleBooksWords,
   worthChanged,
   worthWords,
   type CurrencyWorth,
+  type RuleBooks,
 } from '../../canonical-model/src/currency-words.js';
+import { accountKindLabel } from '../../canonical-model/src/account-kinds.js';
+import { buttonNamed } from '../../canonical-model/src/button-words.js';
 import {
   booksUnsaid,
   firstDayWords,
@@ -115,14 +121,14 @@ export class PostingRuleRefusal extends Error {
   }
 }
 
-const roleName = (id: string) =>
-  (id.split('.').at(-1) ?? id).replaceAll('_', ' ');
+const kindName = (roleId: string) =>
+  accountKindLabel(roleId.split('.').at(-1) ?? roleId);
 
 /** The plain sentence for a kernel refusal (never a code alone). */
 export function postingRuleRefusalMessage(
   raw: string,
   write: PostingRuleWrite = 'post',
-  person: Pick<FirstDay, 'setsUp'> | null = null,
+  person: Pick<FirstDay, 'begun' | 'setsUp' | 'daySet'> | null = null,
 ): string {
   const colon = raw.indexOf(':');
   const reason = colon < 0 ? raw : raw.slice(0, colon);
@@ -144,8 +150,31 @@ export function postingRuleRefusalMessage(
       return 'The application changed while this step was taken. Read the record again and retry.';
     case 'postingRule.negativeAmount':
       return `An amount this step posts is negative (${detail}). Correct it: a posting rule never moves a negative amount to the other side.`;
-    case 'postingRule.roleUnmapped':
-      return `The company has no account designated for ${roleName(detail)}. Designate one in the books before taking this step.`;
+    // RULE-ACCOUNT-1: what is missing, or which there are to choose between.
+    case 'postingRule.roleUnmapped': {
+      const [kind = '', currency] = detail.split('|');
+      return `The company has no active account for “${kindName(kind)}”${currency ? ` that takes ${currency}` : ''}. Add one in the books, or switch one on, then take this step again. Nothing was booked.`;
+    }
+    case 'postingRule.roleAmbiguous': {
+      const [kind = '', many = '', ...which] = detail.split('|');
+      const more =
+        Number(many) > 5 ? ` and ${String(Number(many) - 5)} more` : '';
+      return `The company has ${many} active accounts for “${kindName(kind)}”: ${which.join('|')}${more}. Say which one is used with ${buttonNamed('nameAccount')}, or switch off the others, then take this step again. Nothing was booked.`;
+    }
+    case 'postingRule.roleSetAside':
+      return `The only account for “${kindName(detail)}” is set aside for amounts between your own companies, so this step does not take it by itself. Say that it is used with ${buttonNamed('nameAccount')}, or add another and say that one. Nothing was booked.`;
+    case 'postingRule.namedOff': {
+      const [kind = '', ...account] = detail.split('|');
+      return `Account ${account.join('|')} is the one that is used for “${kindName(kind)}”, and it is switched off. Switch it on again, or say another with ${buttonNamed('nameAccount')}, then take this step again. Nothing was booked.`;
+    }
+    // RULE-ACCOUNT-1: a rule of before, which nobody switched on; or a record
+    // from before somebody did.
+    case 'postingRule.still':
+      return 'This step books by a rule that has never booked, and nobody has switched it on yet. Whoever may change that rule can do it in Customize, where the record type posts to the books: “This rule has never booked. Switch it on?”. Nothing was booked.';
+    case 'postingRule.beforeSwitchedOn': {
+      const [since = '', dated = ''] = detail.split('|');
+      return `This record is dated ${dayInWords(dated)}, and the rule of this step was switched on on ${dayInWords(since)}. It never books an earlier day. Nothing was booked.`;
+    }
     case 'postingRule.forwardDate':
       return 'The date is after today: the books do not post a future date.';
     case 'postingRule.dateChanged':
@@ -163,7 +192,10 @@ export function postingRuleRefusalMessage(
     case 'ledger.booksNotStarted':
       return firstDayWords('firstDay.step', person);
     case 'ledger.beforeBooksStart':
-      return 'The date is before the books start.';
+      // ADOPT-4: before their first day no date will do.
+      return person && !person.begun
+        ? firstDayWords('firstDay.step', person)
+        : 'The date is before the books start.';
     case 'ledger.accountInactive':
       return 'An account designated for this posting is inactive.';
     case 'ledger.previewChanged':
@@ -171,6 +203,8 @@ export function postingRuleRefusalMessage(
       return 'An account designated for this posting is not of its role. Correct the designation in the books.';
     case 'ledger.controlRoleRefused':
       return 'A posting rule may not post a customer or supplier account.';
+    case 'ledger.originClaimRequired':
+      return 'An account of this posting is written by the stock of the company alone, so a step cannot book on it. Somebody who sets up the books has to say which other account is used. Nothing was booked.';
     case 'ledger.costObjectUnavailable':
     case 'ledger.dimensionUnavailable':
       return 'A line names a cost object or dimension this company cannot post to.';
@@ -207,114 +241,169 @@ export async function postRuleStep(
   entityId: string,
   transitionId: string | null,
   recordId: string,
+  company: string,
   write: PostingRuleWrite = 'post',
 ): Promise<void> {
   // BOOKS-WORDS-1: asked first, because nothing can be read after a refusal.
   const day =
     write === 'post'
-      ? await firstDayOfRecord(client, releaseId, entityId, recordId)
+      ? await firstDayOfRecord(client, releaseId, entityId, recordId, company)
       : null;
   try {
-    await client.query('SELECT platform.posting_rule_step($1,$2,$3,$4)', [
+    await client.query('SELECT platform.posting_rule_step($1,$2,$3,$4,$5)', [
       releaseId,
       entityId,
       transitionId,
       recordId,
+      company,
     ]);
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (/^(postingRule|ledger|bank|fixedAsset)\.[A-Za-z]+/u.test(message))
       throw new PostingRuleRefusal(
         message.split(':')[0]!,
-        // Without a first day it cannot be done, whatever else is missing: an
-        // account, a rate or a date. Only a stale page is worth another try.
-        day &&
-          booksUnsaid(day) &&
-          !/^(?:ledger\.staleRelease|postingRule\.recordChanged)/u.test(message)
-          ? firstDayWords('firstDay.step', day)
-          : postingRuleRefusalMessage(message, write, day),
+        refusalWords(message, write, day),
       );
     throw error;
   }
 }
 
+/** A refusal in words, for this person. Without a first day it cannot be done,
+ * whatever else is missing: an account, a rate or a date. Only a stale page is
+ * worth another try. */
+const refusalWords = (
+  message: string,
+  write: PostingRuleWrite,
+  day: FirstDay | null,
+): string =>
+  day &&
+  booksUnsaid(day) &&
+  !/^(?:ledger\.staleRelease|postingRule\.recordChanged)/u.test(message)
+    ? firstDayWords('firstDay.step', day)
+    : postingRuleRefusalMessage(message, write, day);
+
 /** What the step fills in, by field; null once it stands in the record. */
 export type StepAnswered = Readonly<Record<string, unknown>> | null;
 
-/** CURRENCY-1: read before the yes to a step a rule posts on: the rate and what
- * it books at home, or the refusal the step would meet; null in home money.
- * `amount` is false for who may not see a figure the rule adds up. */
+/** CURRENCY-1, RULE-ACCOUNT-1: read before the yes to a step a rule posts on: the day, the
+ * accounts and the amounts it books, and in another currency the rate and the worth at home;
+ * or the refusal the step would meet. Null where it has nothing to book. `amount` is false for
+ * who may not see a figure the rule adds up. `abroad`: only what is in another currency. */
 export async function ruleWorthWords(
   client: PoolClient,
   releaseId: string,
   operationId: string,
   recordId: string,
+  company: string,
   amount: boolean,
   answers: StepAnswered = null,
+  abroad = false,
 ): Promise<string | null> {
   const told = await ruleWorthOf(
     client,
     releaseId,
     operationId,
     recordId,
+    company,
     answers,
   );
-  return told && told[amount ? 0 : 1]!;
+  return told && !(abroad && told.home) ? told.said[amount ? 0 : 1] : null;
 }
-/** The same sentence with its amount, and as it is said to who may not see it. */
+type RuleTold = RuleBooks &
+  Partial<Omit<CurrencyWorth, 'rateId'>> & { readonly rateId?: string };
+/** The same sentence with its amounts, and as it is said to who may not see them. */
 async function ruleWorthOf(
   client: PoolClient,
   releaseId: string,
   operationId: string,
   recordId: string,
+  company: string,
   answers: StepAnswered = null,
-): Promise<readonly [string, string] | null> {
+): Promise<{
+  readonly said: readonly [string, string];
+  readonly home: boolean;
+} | null> {
   const told = (
     await client.query<{
       told:
-        | (CurrencyWorth & { readonly paper: string })
-        | { readonly refused: string }
+        | RuleTold
+        | {
+            readonly refused: string;
+            readonly home: boolean;
+            readonly type: string;
+          }
         | null;
-    }>('SELECT platform.posting_rule_worth_read($1,$2,$3,$4) AS told', [
+    }>('SELECT platform.posting_rule_worth_read($1,$2,$3,$4,$5) AS told', [
       releaseId,
       operationId,
       recordId,
+      company,
       answers && JSON.stringify(answers),
     ])
   ).rows[0]!.told;
   if (!told) return null;
   if ('refused' in told) {
-    const why = postingRuleRefusalMessage(told.refused);
-    return [why, why];
+    const why = refusalWords(
+      told.refused,
+      'post',
+      await firstDayOfRecord(client, releaseId, told.type, recordId, company),
+    );
+    return { said: [why, why], home: told.home };
   }
-  return [
-    `Booked as ${worthWords(told.paper, told)}`,
-    `This is booked in ${told.paper} at ${told.rate} of ${told.day}, and in ${told.currency} beside it.`,
-  ];
+  const books = ruleBooksWords(told);
+  return told.rateId === undefined
+    ? { said: books, home: true }
+    : {
+        said: [
+          `Booked as ${worthWords(told.paper, told as RuleTold & CurrencyWorth)} ${books[0]}`,
+          `This is booked in ${told.paper} at ${told.rate!} of ${told.day!}, and in ${told.currency!} beside it. ${books[1]}`,
+        ],
+        home: false,
+      };
 }
 
-/** CURRENCY-1: after the entry is written, in its transaction, where its writer keeps every
- * rate of the company as it is until the end: a person's yes holds for the sentence they
- * read and for no other, and without one nobody read it. */
+/** CURRENCY-1, RULE-ACCOUNT-1: after the entry is written, in its transaction, where its
+ * writer keeps every rate and account of the company as it is until the end. What is compared
+ * is told from the lines of that entry: a person's yes holds for the sentence they read and
+ * for no other. In another currency somebody has to have read it; in the money of the books a
+ * door with nobody at it goes on as before. */
 export async function requireRuleWorthRead(
   client: PoolClient,
   releaseId: string,
   operationId: string,
   recordId: string,
+  company: string,
   seen: string | undefined,
+  mayReadAmount: boolean,
 ): Promise<void> {
-  const booked = await ruleWorthOf(client, releaseId, operationId, recordId);
-  if (!booked || booked.includes(seen ?? '')) return;
-  throw seen === undefined
-    ? new PostingRuleRefusal(
-        'postingRule.worthUnread',
-        'This step books an amount in another currency, and nobody read its rate and what it is worth. Open the record, press the step there and read it first. Nothing was booked.',
-      )
-    : new PostingRuleRefusal(
-        'postingRule.worthChanged',
-        // The amount only to who read one before.
-        worthChanged([booked[seen.startsWith('Booked as') ? 0 : 1]]),
-      );
+  const booked = await ruleWorthOf(
+    client,
+    releaseId,
+    operationId,
+    recordId,
+    company,
+  );
+  if (seen === undefined) {
+    if (!booked || booked.home) return;
+    throw new PostingRuleRefusal(
+      'postingRule.worthUnread',
+      'This step books an amount in another currency, and nobody read its rate and what it is worth. Open the record, press the step there and read it first. Nothing was booked.',
+    );
+  }
+  if (!booked)
+    throw new PostingRuleRefusal(
+      'postingRule.worthChanged',
+      'What this step books changed since you read it, so nothing was booked. Look again.',
+    );
+  if (booked.said[1] === seen) return;
+  // The sentence submitted with the press may be stale or invented. Only the
+  // person's current rights for the company of the write choose the figures.
+  const now = booked.said[mayReadAmount ? 0 : 1];
+  if (mayReadAmount && now === seen) return;
+  throw new PostingRuleRefusal(
+    'postingRule.worthChanged',
+    booked.home ? booksOtherwise(now) : worthChanged([now]),
+  );
 }
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
@@ -322,6 +411,7 @@ type StorageEntity = StorageTargetPayloadV1['entities'][number];
 /** The write the shared mutation preparation is about to make, as it will be written. */
 export interface PostingRuleLockWrite {
   readonly effectKind: string;
+  readonly company: () => Promise<string | null>;
   /** The step a move takes (null for every other write). */
   readonly transitionId: string | null;
   readonly recordId: string;
@@ -426,12 +516,17 @@ export async function requirePostingRuleUnlocked(
       )
       .map((relation) => relation.relationId),
   );
-  // Fourth review F6: by tenant, environment and record id, without the
-  // company. It reads only the written record's own row and state (and, for a
-  // line, its document by the stored parent link); the press has already
-  // scoped the write to the authorized company.
-  const scope =
-    'tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()';
+  // The row and its parent are in the same locked company. A record ID
+  // alone can name another company's document, even when it names a line.
+  const company = await write.company();
+  if (!company)
+    throw new Error('a posting rule needs the company of its write');
+  const scope = (source: StorageEntity) => {
+    if (!source.legalEntity)
+      throw new Error('a posting rule needs company-owned storage');
+    return `tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()
+             AND ${quote(source.legalEntity.column)} = $2`;
+  };
   let documentId: string | null = write.recordId;
   let changed = false;
   if (kind === 'createRecordEffect')
@@ -439,7 +534,7 @@ export async function requirePostingRuleUnlocked(
   else {
     // The written values against the stored row, compared in the column's
     // own type (a parameter takes the type of the column it is compared to).
-    const values: unknown[] = [write.recordId];
+    const values: unknown[] = [write.recordId, company];
     const distinct: string[] = [];
     const links: Record<string, string | null> = { ...write.relations };
     if (write.linkSet) links[write.linkSet.relationId] = write.linkSet.target;
@@ -460,7 +555,7 @@ export async function requirePostingRuleUnlocked(
                 ${quote(entity.archive.archivedAtColumn)} IS NOT NULL AS archived,
                 ${distinct.length ? distinct.join(' OR ') : 'false'} AS changed
            FROM north_star_module.${quote(entity.physicalTableName)}
-          WHERE ${scope} AND ${quote(entity.recordIdentity.column)} = $1 FOR NO KEY UPDATE`,
+          WHERE ${scope(entity)} AND ${quote(entity.recordIdentity.column)} = $1 FOR NO KEY UPDATE`,
         values,
       )
     ).rows[0];
@@ -484,8 +579,8 @@ export async function requirePostingRuleUnlocked(
       `SELECT ${quote(columnOf(documentEntity, rule.stateFieldId))}::text AS state,
               ${quote(documentEntity.archive.archivedAtColumn)} IS NOT NULL AS archived
          FROM north_star_module.${quote(documentEntity.physicalTableName)}
-        WHERE ${scope} AND ${quote(documentEntity.recordIdentity.column)} = $1${header ? '' : ' FOR SHARE'}`,
-      [documentId],
+        WHERE ${scope(documentEntity)} AND ${quote(documentEntity.recordIdentity.column)} = $1${header ? '' : ' FOR SHARE'}`,
+      [documentId, company],
     )
   ).rows[0];
   if (!document || document.archived || document.state !== rule.post?.toStateId)

@@ -99,6 +99,10 @@ import { wayFor } from './send-ways.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
 import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
+import {
+  booksStartOperation,
+  ISSUED_BEFORE_SOURCE,
+} from './older-papers-place.js';
 import { ACCOUNT_KIND_CHOICES } from './account-kinds.js';
 import {
   PAY_SOURCE,
@@ -274,6 +278,7 @@ export type StepEngineKind =
   | 'answerNoBillYet'
   | 'sayNoBillYet'
   | 'chooseWear'
+  | 'bringOlderPapersIn'
   | BooksActKind;
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
@@ -1983,6 +1988,18 @@ const looksAfter = ({ part }: DesignIndex): readonly StepOffer[] =>
   part('workflows').length
     ? [{ sourceId: CLOCK_SOURCE, operationIds: [], needs: 'any' }]
     : [];
+/** ROLE-OUTLIVES-2: a role is taken away on the list also after the last workflow
+ * is gone, so its button is there as long as the list is. */
+const givesRole = (index: DesignIndex): readonly StepOffer[] =>
+  index
+    .part('surfaces')
+    .some(
+      (surface) =>
+        (surface as { list?: { source?: { sourceId?: string } } }).list?.source
+          ?.sourceId === CLOCK_SOURCE,
+    )
+    ? [{ sourceId: CLOCK_SOURCE, operationIds: [], needs: 'any' }]
+    : looksAfter(index);
 const CLOCK_REFUSALS = {
   ...BUTTON_REFUSALS,
   notFound: 'This workflow is not here for you to look after.',
@@ -4836,7 +4853,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
       ],
       whoMay: OWNER_CONNECTS,
-      offered: { byDesign: looksAfter },
+      offered: { byDesign: givesRole },
       keys: 'derived',
       reads: [
         'which role the workflow has now, what it needs, and what the role lets it read and do',
@@ -7732,6 +7749,69 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       undo: 'For an asset: “As before the last change”, while no month is booked under it. For an account: choose what it had.',
       compared: 'underLocks',
       keys: 'form',
+    },
+  }),
+  // ADOPT-1: it names no kind of paper: the list says which there are, and the
+  // design of each how it is booked. One yes, and then a part at a time.
+  bringOlderPapersIn: engine('bringOlderPapersIn', ['record', 'figures'], {
+    notAStep:
+      'it goes over all older papers of a company, a part at a time, under one yes',
+    onlyByYes: 'posts',
+    neverAlone:
+      'a person reads which papers come in and which stay out, and answers for both',
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Bring older papers into the books',
+      does: 'It brings the papers that were issued before the books began into them: each whole, on the day before they begin, against “Opening balances”, together with the papers that hold its money. No income, cost or tax is counted again.',
+      asks: [
+        {
+          id: 'tax',
+          label:
+            'Was sales tax typed as an ordinary line on one of these papers',
+          type: 'yesNo',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'same',
+          label:
+            'Is one of the accounts named under “Balances that were typed” the same debt as one of these papers',
+          type: 'yesNo',
+          required: true,
+          starts: 'empty',
+        },
+      ],
+      offered: {
+        byDesign: ({ part }) => {
+          const start = booksStartOperation(part('operations'));
+          return start
+            ? [{ sourceId: ISSUED_BEFORE_SOURCE, operationIds: [start] }]
+            : [];
+        },
+      },
+      reads: [
+        'every paper that comes in, and every one that stays out with its reason',
+        'what customers owe and suppliers are owed on the papers and on the accounts, before and after',
+        'what typed balances hold beside them',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You do not have the right to set the first day of the books, or to issue these papers, so nothing was brought in now. Ask whoever gives out access. A yes you gave goes on once you have the right again, until its day is over.',
+        changed:
+          'Something changed since you read this. Read the list again. What is in the books stays there.',
+        refused: 'The books refused it. Nothing more was brought in.',
+        tax: 'The program cannot tell such a line from any other. Ask your accountant first how that tax comes into the books. Nothing was brought in.',
+        same: 'That debt would stand in the books twice. Take the balances back first, and leave that account out when you type them again. Nothing was brought in.',
+        none: 'None of these papers can come into the books now.',
+      },
+      again:
+        'A paper that is in the books is not brought in again: a second press goes on with those that are not.',
+      undo: 'Make a paper void: the exact opposite is booked on the same day. The first day of the books then stays where it is.',
+      compared: 'underLocks',
+      inParts: true,
+      keys: 'derived',
     },
   }),
   ...(Object.fromEntries(

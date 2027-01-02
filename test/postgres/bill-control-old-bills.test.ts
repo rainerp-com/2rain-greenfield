@@ -145,6 +145,58 @@ test(
         );
 
         await t.test(
+          'ADOPT-4: without books nothing tells an old bill from a new one, so none comes in past the approval',
+          async () => {
+            const firstDay = (day: string) =>
+              w.pool.query(
+                'UPDATE platform.ledger_companies SET books_start=$2 WHERE company_id=$1',
+                [COMPANY, day],
+              );
+            const [{ start }] = (await w.asOwner<{ start: string }>(
+              'SELECT books_start::text AS start FROM platform.ledger_companies WHERE company_id=$1',
+              [COMPANY],
+            )) as [{ start: string }];
+            await firstDay('2999-01-01');
+            try {
+              const page = await bring([
+                'Supplier A',
+                'NEW-3',
+                old,
+                '',
+                '9.00',
+              ]);
+              assert.doesNotMatch(page.html, /confirmToken/u);
+              assert.match(page.text, /waits for an approval in this company/u);
+              const draft = await w.draft({
+                name: 'Past it',
+                supplier,
+                lines: [],
+              });
+              const said = await w.world
+                .invoke(carryIn(), {
+                  recordId: draft,
+                  expectedRevision: 1,
+                  arguments: {
+                    mode: 'create',
+                    number: 'NEW-4',
+                    outstanding: '2000.00',
+                  },
+                } as never)
+                .then((done) => JSON.stringify(done))
+                .catch((error: unknown) => String(error));
+              assert.match(
+                said,
+                /openItemCarryIn\.approvalAsked/u,
+                'a bill came in past the approval of its type',
+              );
+              assert.equal(await w.stateOf(draft), 'none draft');
+            } finally {
+              await firstDay(start);
+            }
+          },
+        );
+
+        await t.test(
           'ten boxes at 12.00 billed as 120 pieces at 1.50 are not compared and ask, with both units',
           async () => {
             const boxes = await w.agreement(

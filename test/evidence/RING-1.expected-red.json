@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "RING-1",
+  "entries": [
+    {
+      "name": "ring-reason-clears-grade",
+      "file": "packages/postgres-provider/src/code-ring-held.ts",
+      "claim": "A stored calculation cannot use the empty reason of a successful run to clear an optional value. The host refuses that edit even if the definition slipped through admission.",
+      "original": "  if (ring.reasonPort && reasonIsAnswer(ring, [use]))\n",
+      "replacement": "  if (ring.reasonPort && false)\n",
+      "test": {
+        "files": ["test/unit/code-ring.test.ts"],
+        "namePattern": "a refusal output can neither"
+      },
+      "kills": [
+        {
+          "file": "test/unit/code-ring.test.ts",
+          "name": "a refusal output can neither promise a value nor clear a grade",
+          "expected": "the refusal output was accepted as a value on an edit"
+        }
+      ]
+    },
+    {
+      "name": "ring-amount-without-places",
+      "file": "packages/canonical-model/src/code-ring.ts",
+      "claim": "Two calculations promising fixed but different amounts for the same field are reported even when their raw integers agree. Ignoring the decimal places hides the conflict between 100 and 1.",
+      "original": "          !same(mine, set.decimals ?? 0, answer, theirs.decimals ?? 0)\n",
+      "replacement": "          !same(mine, 0, answer, 0)\n",
+      "test": {
+        "files": ["test/unit/code-ring-states.test.ts"],
+        "namePattern": "two fixed amounts agree"
+      },
+      "kills": [
+        {
+          "file": "test/unit/code-ring-states.test.ts",
+          "name": "two fixed amounts agree only at their stored decimal places",
+          "expected": "two different stored amounts were treated as the same"
+        }
+      ]
+    }
+  ]
+}

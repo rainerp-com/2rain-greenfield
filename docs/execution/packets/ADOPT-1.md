@@ -3,7 +3,7 @@
 **For the owner.** You bill for a year without books, then your books begin on 1 November. An invoice of 100.00 has 40.00 paid on it.
 It now can enter the books on 31 October as what it is: the invoice with 100.00 and the payment with 40.00, both or neither, so customers owe you 60.00 there too.
 Take that old payment off later and make the invoice void: papers and account still agree. The way that lay ready before was wrong by 40.00 then, and nobody was told.
-You say yes once to an exact list. That yes ends after a day, and at once when the list, the first day or an account is another. No customer's paper changes.
+You say yes once to an exact list. That yes ends after a day. While a right is taken away, or the first day or an account is another, it sleeps; put back within the day, it wakes. No customer's paper changes.
 **Nothing of this can be seen yet**: this is the inside of it (slice 1 of 5). The button and the list come next. A paper with sales tax in it stays out until an accountant has said how it comes in.
 
 Status: CODE FINAL (slice 1 of 5; two independent reads follow)
@@ -15,7 +15,7 @@ Slice 1 of `ADOPT-1-design.md` (corrected after its read, 170 lines; section 11 
 1. An older paper enters with its total on the day before the books begin, against Opening balances, and only with every paper that holds its money. After each later act (new money, older money, a use taken off, each paper void) papers and account are equal to the cent.
 2. Side, direction, fields and rule come from the type's **issue**. No type declares old bills: a payment and a credit that names an invoice enter too.
 3. One stored yes holds the exact list. Inside the transaction of a group it becomes one grant for each paper, used up at once, so **both tables keep their key of one grant for one paper**. Nothing was loosened.
-4. The yes is one person's, for one company, first day, list, revisions, accounts and design. It ends after 24 hours. The right to set up the books and to issue **each** kind is asked in the database at the yes and at every press. No right is new.
+4. The yes is one person's, for one company, first day, list, revisions, accounts and design. It ends after 24 hours; until then it sleeps while a right, the first day, an account or the design is another, and wakes when that is put back. The right to set up the books and to issue **each** kind is asked in the database at the yes and at every press. No right is new.
 5. The rule of the group stands on the row of the note and is asked at commit for every way in.
 6. The plan of the transaction names its papers. At commit each has its one entry, whole, and the entries come to what is open on the papers. Nothing else is booked beside them.
 7. Refused by name, and nothing of the group stands: sales tax on a paper; tax the company owes itself; an older use in another currency; a date inside the books; a closed month; a first day still to come; a void, a draft, 0.00; an archived name; a paper of another company.

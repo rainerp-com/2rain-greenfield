@@ -1578,6 +1578,27 @@ export const NEW_END = 'bookingNewEnd';
 export const NEW_END_OFFSET = 'bookingNewEndOffset';
 
 /** The booking a Task's first step acts on, from the live release. */
+/** WORDS-PLAIN: the hours a hand-over was refused for, as the page read them
+ * for this person; nothing where it may not read the bookings. */
+export const startWords = (
+  bookings: LiveBookings | null | undefined,
+  slot: string | null,
+  startsAt: number,
+) => {
+  const live =
+    bookings?.status === 'ready' && slot ? bookings.slots.get(slot) : undefined;
+  return (
+    live && {
+      booked: {
+        from: live.agreed.start,
+        until: live.agreed.end,
+        confirmed: live.state !== 'hold',
+      },
+      startsAt: new Date(startsAt).toISOString(),
+    }
+  );
+};
+
 export interface StepBooking {
   readonly bindingVersion?: string;
   readonly kind?: string;

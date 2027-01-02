@@ -1,0 +1,17 @@
+{
+  "packet": "RING-1",
+  "rationale": {
+    "unobserved": "What a company's own program states about itself (logicBlocks[].ring: what it reads and needs, all it may answer, each reason for a no with what helps, whether it asks for a yes) and what a workflow states that it fills in and waits for (workflows[].grants.states) are opt-in tenant members saved through Customize; the first-party release declares none. test/unit/code-ring.test.ts and test/unit/code-ring-states.test.ts refuse each statement that does not fit and hold programs and workflows to theirs, test/integration/workflow-flow.test.ts holds a workflow's examples and runs to it, and test/postgres/code-ring.test.ts and test/postgres/code-ring-customize.test.ts do it at every save and through Customize."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.logicBlocks[].ring.$presence",
+    "authoredLanguage:$.logicBlocks[].ring.asksYes",
+    "authoredLanguage:$.logicBlocks[].ring.reasonPort.$presence",
+    "authoredLanguage:$.logicBlocks[].ring.refuses[].helps.kind",
+    "authoredLanguage:$.workflows[].grants.states.$presence",
+    "authoredLanguage:$.workflows[].grants.states.waits[].atMostDays.$presence",
+    "authoredLanguage:$.workflows[].grants.states.waits[].for",
+    "authoredLanguage:$.workflows[].grants.states.waits[].untilDay",
+    "authoredLanguage:$.workflows[].grants.states.waits[].untilDay.$presence"
+  ]
+}

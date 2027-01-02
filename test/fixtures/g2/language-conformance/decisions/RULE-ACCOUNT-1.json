@@ -1,0 +1,10 @@
+{
+  "packet": "RULE-ACCOUNT-1",
+  "rationale": {
+    "unobserved": "Whether a posting rule books and from when (postingRules switchedOn). No first-party package declares a posting rule, so the coverage packages do not observe it. Left out means a rule stored before RULE-ACCOUNT-1, which stays still; test/unit/posting-rule.test.ts takes each value through apply, normalization and the catalogue, and test/postgres/rule-account-still.test.ts what it does on PostgreSQL. Observe it here when a first-party package declares a posting rule."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.postingRules[].switchedOn",
+    "authoredLanguage:$.postingRules[].switchedOn.$presence"
+  ]
+}

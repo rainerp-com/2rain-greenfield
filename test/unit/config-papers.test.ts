@@ -19,6 +19,7 @@ import {
   CURRENCY_NONE,
   CURRENCY_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-papers.js';
+import { stockActOn } from '../../packages/canonical-model/src/config-blocks-stock-books.js';
 import {
   NUMBERS_SETTING,
   STOCK_OUTSIDE,
@@ -26,7 +27,13 @@ import {
 } from '../../packages/canonical-model/src/config-blocks-goods.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
-import { entity, field, operation } from '../helpers/config-made-up.js';
+import {
+  entity,
+  field,
+  operation,
+  permission,
+} from '../helpers/config-made-up.js';
+import { marked, markedClerks } from '../helpers/config-marks.js';
 import { goodsBillsDesign } from '../helpers/config-goods-bills.js';
 import {
   eachLineSays,
@@ -71,6 +78,116 @@ const changed = (work: (design: Row) => void, from = plain): Row => {
   return design;
 };
 
+test('a line that has to name a record uses the ledger class of every offered role', () => {
+  for (const [invoice, kinds] of [
+    [false, ['other_expense', 'bank_fees']],
+    [true, ['discounts_given', 'other_income']],
+  ] as const) {
+    const design = marked({ invoice, sure: true, kinds });
+    const issue = invoice ? operation('wick_bills_action_issue') : ISSUE;
+    const declared = together(design).acts.get(issue)!;
+    assert.ok(
+      declared.needs.some(
+        ({ refusal }) => refusal === 'ledger.costObjectUnavailable',
+      ),
+    );
+    assert.ok(
+      !declared.needs.some(
+        ({ refusal }) =>
+          refusal === 'openItemPost.costObjectRole' ||
+          refusal === 'openItemPost.dimensionRole',
+      ),
+    );
+    assert.deepEqual(
+      told(design, ALL, issue).filter(({ answer }) => answer === 'doesNotHold'),
+      [],
+    );
+  }
+  const unknown = marked({
+    sure: true,
+    kinds: ['fixed_asset', 'prepaid_expense'],
+  });
+  const rule = (unknown.openItemPostings as Row[]).find(
+    ({ openItemEntityId }) => openItemEntityId === entity('oil_bills'),
+  )!;
+  (rule.counterRole as Row).allowedRoleIds = [
+    'fixed_asset',
+    'unclassified',
+  ].map(kindOfAccount);
+  const answers = told(unknown, ALL).filter(
+    ({ block }) => block === 'named on a line',
+  );
+  assert.ok(
+    answers.some(
+      ({ answer, story }) =>
+        answer === 'notKnown' && story.includes('kind of account'),
+    ),
+  );
+  assert.ok(!answers.some(({ answer }) => answer === 'doesNotHold'));
+});
+
+test('only booking a positive amount asks whoever issues the paper to read the named record', () => {
+  const { by } = together(marked({ sure: true })).acts.get(ISSUE)!;
+  assert.ok(by.kind === 'person');
+  const read = permission('lighthouse_read');
+  assert.ok(!by.rights.some(({ permissionId }) => permissionId === read));
+  const design = markedClerks([
+    ...by.rights.map(({ permissionId }) => permissionId),
+    read,
+  ]);
+  // Somebody else makes the lines and can read the lighthouse, but cannot
+  // issue the paper. The clerk must not borrow that person's rights.
+  const issues = new Set(
+    by.rights
+      .filter(({ to }) => to === 'press')
+      .map(({ permissionId }) => permissionId),
+  );
+  const makes = (design.permissions as Row[])
+    .map(({ permissionId }) => String(permissionId))
+    .filter((id) => !issues.has(id));
+  (design.staffRoles as Row[]).push(
+    withRightsOnly('maker', 'maker', makes).role,
+  );
+  const as = (roleKey: string, books?: string) => {
+    const findings = told(design, {
+      people: [roleKey, 'maker'].map((name) => ({
+        name,
+        roles: [{ roleKey: name, companies: 'all' }],
+      })),
+      companies: [
+        {
+          ...ALL.companies![0]!,
+          settings: {
+            [CURRENCY_SETTING]: CURRENCY_NONE,
+            ...(books ? { [BOOKS_SETTING]: books } : {}),
+          },
+        },
+      ],
+    });
+    assert.ok(
+      !findings.some(
+        ({ answer, question }) =>
+          answer === 'doesNotHold' && question === 'who',
+      ),
+      JSON.stringify(findings),
+    );
+    return findings.filter(({ block }) => block === 'named on a line');
+  };
+  assert.deepEqual(as('nohouse', 'notBegun'), []);
+  assert.deepEqual(as('clerk', BOOKS_BEGUN), []);
+  for (const setting of [BOOKS_BEGUN, undefined]) {
+    const findings = as('nohouse', setting);
+    assert.ok(
+      findings.some(
+        ({ answer, story }) =>
+          answer === 'notKnown' && story.includes('positive amount'),
+      ),
+      JSON.stringify(findings),
+    );
+    assert.ok(!findings.some(({ cure }) => /Give|Let .* read/u.test(cure)));
+  }
+});
+
 test('Issue: nothing is found where the company has said what it set up', () => {
   assert.deepEqual(told(plain, ALL), []);
   assert.deepEqual(
@@ -101,6 +218,17 @@ test('Issue: what nobody said of the company is “not known”, with where it i
     /business calendar/u,
   ])
     assert.match(words, one);
+});
+
+test('Issue: a company that told what it set up, and not whether its books have begun, is “not known” and no fault', () => {
+  // Before they begin no account is asked for, and it goes (pressed).
+  const [company] = begun().companies!;
+  const { [BOOKS_SETTING]: books, ...settings } = company!.settings!;
+  assert.ok(books);
+  const findings = told(plain, { companies: [{ ...company!, settings }] });
+  assert.ok(findings.length > 0);
+  for (const { answer, story } of findings)
+    assert.equal(answer, 'notKnown', story);
 });
 
 test('Issue, a planted fault: no account for a kind it books on', () => {
@@ -372,16 +500,23 @@ test('goods that come in: only the check of a line is not followed; stock in the
   const [only, ...more] = told(goods, stock(STOCK_OUTSIDE), RECEIVE);
   // What is left is of the line's own check, which an ordinary block states.
   assert.deepEqual([only?.answer, more.length], ['notKnown', 0]);
-  assert.match(only!.story, /compares two stored values/u);
-  for (const said of [undefined, 'yes']) {
-    const findings = told(goods, stock(said), RECEIVE);
-    assert.ok(findings.length > 0);
-    assert.ok(findings.every(({ answer }) => answer === 'notKnown'));
-    assert.match(
-      findings.map(({ story }) => story).join('\n'),
-      said === undefined ? /stock of the company in its books/u : /inside/u,
-    );
-  }
+  // Its limit is held against that check, and what the two leave is not known.
+  assert.match(only!.story, /What the save of that record lets in/u);
+  // Nobody said whether the stock is in the books: what it needs there is open.
+  const unsaid = told(goods, stock(undefined), RECEIVE);
+  assert.ok(unsaid.length > 0);
+  assert.ok(unsaid.every(({ answer }) => answer === 'notKnown'));
+  assert.match(
+    unsaid.map(({ story }) => story).join('\n'),
+    /stock of the company in its books/u,
+  );
+  // It is there, and this act was never switched on for it (SAY-2).
+  assert.deepEqual(
+    told(goods, stock('yes'), RECEIVE).flatMap(({ answer, of }) =>
+      answer === 'notKnown' ? [] : [of],
+    ),
+    [stockActOn(RECEIVE)],
+  );
 });
 
 test('goods that come in, planted faults: no box for a value, nobody may, no calendar', () => {
@@ -560,10 +695,27 @@ test('a limit beside a check or a program of the company is “not known”; bes
     assert.ok(found.every(({ answer }) => answer === 'notKnown'));
     assert.match(says(design, input, act), /has a say in “Amount”/u);
   };
-  // W3E and W4 of the reader.
-  open(below('wick_jobs_lines', 'amount', wickJobs(true)), BILL, SOLD);
+  // W3E and W4 of the reader: the check asks for the opposite of what the act
+  // takes, and that is a fault by the names of both (CHECK-JOIN-1).
+  const never = (design: Row, act: string, input: CheckInput) => {
+    const found = told(design, input, act).filter(
+      ({ answer }) => answer === 'doesNotHold',
+    );
+    assert.ok(found.length > 0, act);
+    for (const { question, story } of found) {
+      assert.equal(question, 'what');
+      assert.match(story, /Two checks can never both pass: .*Amount/u);
+    }
+  };
+  never(below('wick_jobs_lines', 'amount', wickJobs(true)), BILL, SOLD);
   const paid = below('oil_paid', 'amount', oilPapers());
-  open(paid, ISSUED, ALL);
+  never(paid, ISSUED, ALL);
+  // One that asks for the same as the act leaves nothing to say.
+  const same = papersDesign([
+    ...oilPapers(),
+    signOf('oil_paid', 'amount', 'greaterThanOrEqual'),
+  ]);
+  assert.deepEqual(told(same, ALL, ISSUED), []);
   assert.deepEqual(told(paid, ALL), []);
   open(
     below('oil_uses', 'amount', oilPapers()),

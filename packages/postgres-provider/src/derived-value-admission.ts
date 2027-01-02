@@ -12,8 +12,12 @@ import { MODULE_STORAGE_MIGRATION_LOCK } from '../../platform-runtime/src/module
  * value, a total, a create-only field -- that a change adds, alters or
  * removes is refused while the record type it governs already holds rows in
  * this tenant environment: those rows were written under the old rule and
- * nothing recomputes them (no derived backfill before s5). A derived total is
- * computed on read, so it never needs this check.
+ * nothing recomputes them (no derived backfill before s5).
+ *
+ * COPY-LEFT-1: a total that is worked out when it is looked at is not such a
+ * computation: no record holds it, and the first look after the change goes
+ * live counts the records that were there before it. It is asked for only where
+ * a stored rule reads it, by itself or through another figure.
  *
  * Returns the entity IDs whose stored rules change, sorted.
  */
@@ -60,7 +64,15 @@ export function changedStoredComputations(
       const old = before.get(fieldId);
       const next = after.get(fieldId);
       if (old && next && JSON.stringify(old) === JSON.stringify(next)) continue;
-      if (key === 'rollups' && old && next && sameTotal(old, next)) continue;
+      if (
+        key === 'rollups' &&
+        ((old && next && sameTotal(old, next)) ||
+          !(
+            (old && heldByARecord(parentDefinition, old)) ||
+            (next && heldByARecord(candidateDefinition, next))
+          ))
+      )
+        continue;
       if (
         (!old && keepsWhatWasTyped(key, next!, parentDefinition)) ||
         (!next && keepsWhatWasTyped(key, old!, candidateDefinition))
@@ -81,6 +93,34 @@ export function changedStoredComputations(
     }
   }
   return [...entities].sort();
+}
+
+/**
+ * COPY-LEFT-1: whether a saved record holds something made of this total: the
+ * total itself, or a value that is worked out when a record is saved and reads
+ * it, through as many figures as there are between them.
+ */
+function heldByARecord(
+  definition: unknown,
+  total: Readonly<Record<string, unknown>>,
+): boolean {
+  if (total.materialize !== 'onRead') return true;
+  const rowsOf = (key: string) => {
+    const rows = (definition as Record<string, unknown> | null)?.[key];
+    return (Array.isArray(rows) ? rows : []) as readonly Readonly<
+      Record<string, unknown>
+    >[];
+  };
+  const reads = (rule: Readonly<Record<string, unknown>>, id: unknown) =>
+    JSON.stringify({ ...rule, fieldId: null }).includes(JSON.stringify(id));
+  const figures = [...rowsOf('rollups'), ...rowsOf('derivedTotals')];
+  const made = new Set<unknown>([total.fieldId]);
+  for (const id of made)
+    for (const figure of figures)
+      if (reads(figure, id)) made.add(figure.fieldId);
+  return ['derivedDecimals', 'resolvedValues', 'createOnlyFields'].some((key) =>
+    rowsOf(key).some((rule) => [...made].some((id) => reads(rule, id))),
+  );
 }
 
 /**
@@ -210,6 +250,31 @@ export class StoredComputationOnRowsRefusal extends Error {
       `A stored computed value cannot be added or changed on a record type that already has records (${entityId}).`,
     );
   }
+}
+
+/**
+ * COPY-LEFT-1: the record types of the live release that hold records now and
+ * whose stored rules this candidate changes. Asked while a change is drafted,
+ * so that nobody builds on one that could not go live; approval and the swap
+ * ask again. The function the swap asks, in the person's own scope.
+ */
+export async function recordsUnderChangedRules(
+  client: Pick<PoolClient, 'query'>,
+  live: ParsedRelease,
+  candidate: ParsedRelease,
+): Promise<readonly string[]> {
+  const stored = physicalTables(releaseStorageView(live));
+  const held: string[] = [];
+  for (const entityId of changedStoredComputationEntities(live, candidate)) {
+    const at = stored.get(entityId);
+    if (!at) continue;
+    const { rows } = await client.query<{ held: boolean | null }>(
+      'SELECT north_star_internal.module_table_holds_live_rows($1, $2) AS held',
+      [at.table, at.archivedAt],
+    );
+    if (rows[0]?.held === true) held.push(entityId);
+  }
+  return held;
 }
 
 /** A changed stored computation's table: what its rows are checked in. */

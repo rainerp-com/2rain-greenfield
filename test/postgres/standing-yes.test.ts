@@ -43,7 +43,7 @@ test(
             await w.asOwner('SELECT platform.standing_authority_end($1)', [
               written,
             ]);
-            assert.equal(looked, 0);
+            assert.equal(looked, 0, 'an unsigned preparation took a proposal');
             assert.equal(await w.status(at), 'open');
           });
 
@@ -88,18 +88,6 @@ test(
             assert.deepEqual([at?.state, at?.figure], ['done', '20000']);
             await waits(await agreed('200.01'), /200\.01 is above 200\.00/u);
           });
-
-          await t.test(
-            'no amount, one below nothing and another currency are a person’s',
-            async () => {
-              await waits(await agreed(null), /no amount that can be counted/u);
-              await waits(await agreed('-5'), /below nothing/u);
-              await waits(
-                await agreed('5', { currency: 'EUR' }),
-                /another currency/u,
-              );
-            },
-          );
 
           await t.test(
             'the figure is the record’s: changed since it was prepared, a person reads it',
@@ -204,6 +192,46 @@ test(
               );
               assert.equal(await w.done(at), 1);
               assert.equal(await w.done(next), 0);
+            },
+          );
+
+          // Probe refusals after the fixed totals and the race. A wrongly counted
+          // proposal must be caught here, without changing their starting amount.
+          const counted = async () =>
+            (
+              await pool.query(`
+              SELECT d.day, d.n, s.counted_in, s.sum
+                FROM platform.standing_yes_days d
+                LEFT JOIN platform.standing_yes_sums s
+                  USING (tenant_id, environment_id, company_id, asker, act, record_type, day)
+                ORDER BY d.day, d.asker, d.act, d.record_type, s.counted_in`)
+            ).rows;
+          const before = await counted();
+          assert.ok(before.length > 0);
+          await t.test(
+            'no amount, one below nothing and another currency are a person’s',
+            async () => {
+              await waits(await agreed(null), /no amount that can be counted/u);
+              await waits(await agreed('-5'), /below nothing/u);
+              const at = await agreed('5', { currency: 'EUR' });
+              const seen = await done(at);
+              assert.equal(
+                seen?.state,
+                'waits',
+                'a CAD signature took a EUR amount',
+              );
+              assert.match(seen.why!, /another currency/u);
+              assert.equal(await w.status(at), 'open');
+            },
+          );
+          await t.test(
+            'refused amounts leave the daily count and sums alone',
+            async () => {
+              assert.deepEqual(
+                await counted(),
+                before,
+                'a refused amount changed the daily counters',
+              );
             },
           );
 

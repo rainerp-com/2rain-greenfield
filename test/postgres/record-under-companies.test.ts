@@ -213,13 +213,20 @@ test('sums from below, for each company its own', async (t) => {
     await t.test('one company never counts what is another’s', async () => {
       // The other company has a crate under the ID of one here.
       await crate('Twin', ['700', 'CAD', '7'], {}, there, box);
-      assert.deepEqual(await list(COMPANY, COST), {
-        Big: '15.25 CAD',
-        Box: '5.25 CAD',
-      });
+      // Capture this read before adding a second matching ID, but finish
+      // both companies before checking it. The page needs both branches.
+      const withTwin = await list(COMPANY, COST);
       // And one that holds another, where this company has a whole branch.
       await crate('Big', ['700', 'USD', '70'], { on_site: pier }, there, big);
       await crate('Bin', ['33', 'USD', '3'], { in_crate: big }, there);
+      assert.deepEqual(
+        withTwin,
+        {
+          Big: '15.25 CAD',
+          Box: '5.25 CAD',
+        },
+        'the list counted a namesake from another company',
+      );
       assert.deepEqual(await list(COMPANY, COST), {
         Big: '15.25 CAD',
         Box: '5.25 CAD',
@@ -349,11 +356,11 @@ test('sums from below, for each company its own', async (t) => {
           );
         };
         const told = await shows(north, w.ana.actor);
-        assert.deepEqual(told[COMPANY]?.slice(1), [
-          'CAD 15.25',
-          '1.125',
-          '12.5',
-        ]);
+        assert.deepEqual(
+          told[COMPANY]?.slice(1),
+          ['CAD 15.25', '1.125', '12.5'],
+          'the shared page lost the first company’s own figures',
+        );
         assert.deepEqual(told[there], [
           'Company B',
           'USD 733.00',

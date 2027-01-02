@@ -1,4 +1,4 @@
-// postgres-suite: postgres-800 (estimate 110 s)
+// postgres-suite: postgres-818 (estimate 110 s)
 /**
  * BOOKS-GAPS-1, point 1 on PostgreSQL: a posted journal turned back by a button
  * its company put on the journal's page. Rent of 350.00 posted twice: one of

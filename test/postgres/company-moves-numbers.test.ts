@@ -1,4 +1,4 @@
-// postgres-suite: postgres-789 (estimate 110 s)
+// postgres-suite: postgres-242 (estimate 110 s)
 /**
  * INTERCO-STOCK-1: lots, serial numbers and companies that keep no stock in
  * their books. A number that went over is found once, in the company that has

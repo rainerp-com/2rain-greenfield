@@ -171,6 +171,21 @@
           "expected": "after “More”"
         }
       ]
+    },
+    {
+      "name": "request-never-compiles",
+      "claim": "A page or a press never compiles its questions first (the same press went through one time and ran out of its time the next).",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "              set_config('jit', 'off', true)`,",
+      "replacement": "              set_config('jit', 'on', true)`,",
+      "test": { "files": ["test/postgres/read-snapshot.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/read-snapshot.test.ts",
+          "name": "SPEED-1 read snapshot: one transaction per page, writes apart, policy changes discard the page",
+          "expected": "compiled: 'on'"
+        }
+      ]
     }
   ]
 }

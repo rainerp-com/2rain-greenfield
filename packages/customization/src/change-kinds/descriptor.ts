@@ -149,6 +149,8 @@ export interface ChangeKindBuilderField {
   /** For ordered, texts and groups: how many places; for `places`: what stands
    * where. */
   readonly places?: number | ((offer: unknown) => PlacesOffer);
+  /** For ordered: no more places than there are choices, up to `places`. */
+  readonly asMany?: true;
   /** For ordered, texts and checkboxes: what stands in them, or is ticked, now. */
   readonly chosen?: (offer: unknown) => readonly string[];
   /** For groups: the boxes of each. A group counts once its first box says
@@ -280,6 +282,9 @@ export interface ChangeKindDescriptor<
     readonly listed?: true;
     /** With `listed`: offers there is something to say of; else all. */
     readonly offered?: (offer: unknown) => boolean;
+    /** With `fields`: what is drafted needs more than the offers hold; the form
+     * hands the live design on (`definitionAfter`), as the drafter does. */
+    readonly fromDesign?: true;
   };
 }
 

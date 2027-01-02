@@ -166,6 +166,7 @@ test('a box that is fixed once goes live, whatever kind it is', async (t) => {
           assert.match(
             await refusalOf(edit(gift, { [box('kind')]: option('sold') })),
             /MODULE_FIELD_UNSUPPORTED/u,
+            'the check allowed a change to the fixed choice',
           );
           w.succeeded(await edit(sold, { [box('price')]: '7' }));
         });

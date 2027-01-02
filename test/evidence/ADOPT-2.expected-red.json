@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "packet": "ADOPT-2",
+  "entries": [
+    {
+      "name": "adopt-changed-since-the-yes",
+      "claim": "A paper that changed after the yes stays out: the yes was said to other figures.",
+      "file": "db/migrations/0506_adopt_older_papers.sql",
+      "original": "WHEN (f.revision, f.total, f.balance) IS DISTINCT FROM (p.revision, p.total, p.left) THEN 'openItemAdopt.paperChanged'",
+      "replacement": "WHEN false THEN 'openItemAdopt.paperChanged'",
+      "test": {
+        "files": ["test/postgres/adopt-yes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-yes.test.ts",
+          "name": "many presses, one bad group: the others are in, and each once",
+          "expected": "a paper that changed since the yes entered"
+        }
+      ]
+    },
+    {
+      "name": "adopt-needs-a-person",
+      "claim": "The yes that stands for a day is said by the person it is of.",
+      "file": "db/migrations/0506_adopt_older_papers.sql",
+      "original": "a.principal_id = a.human_id",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/adopt-yes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-yes.test.ts",
+          "name": "a yes is of its person, said by that person, and of nobody else",
+          "expected": "somebody else confirmed a yes that stands for a day"
+        }
+      ]
+    },
+    {
+      "name": "adopt-without-the-right",
+      "claim": "What the papers and the accounts of a company come to is told to nobody who may not set up its books.",
+      "file": "db/migrations/0522_bring_older_papers.sql",
+      "original": "  PERFORM north_star_internal.ledger_operation_access(of_company, released, expected_fence, false);\n",
+      "replacement": "  PERFORM 1;\n",
+      "test": {
+        "files": ["test/postgres/adopt-seen.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "without the right to set up the books nothing is told, and of the yes of another neither",
+          "expected": "the ties was told to somebody without the right"
+        }
+      ]
+    },
+    {
+      "name": "adopt-unseen-paper",
+      "claim": "A paper this person may not see is told by a number alone and does not enter by their yes.",
+      "file": "packages/postgres-provider/src/older-papers.ts",
+      "original": "for (const id of mine)\n      seen.add(olderPaperKey(company, { entity: entityId, record: id }));",
+      "replacement": "for (const id of [...mine, ...ids])\n      seen.add(olderPaperKey(company, { entity: entityId, record: id }));",
+      "test": {
+        "files": ["test/postgres/adopt-seen.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "who sees only their own is told of the others by their number alone",
+          "expected": "the list shows a paper this person may not see"
+        },
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "a right that goes between two presses: the paper is a number again",
+          "expected": "an unseen paper was entered"
+        },
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "the same record ID in another company gives no ownership here",
+          "expected": "the ownership read matched the wrong company"
+        }
+      ]
+    },
+    {
+      "name": "adopt-ownership-another-company",
+      "claim": "The read of a person's own records checks the company of the paper.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "AND ${quoted(entity.legalEntity.column)} = $2::uuid\n      GROUP BY 1 HAVING bool_and",
+      "replacement": "AND $2::uuid IS NOT NULL\n      GROUP BY 1 HAVING bool_and",
+      "test": { "files": ["test/postgres/adopt-seen.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "the same record ID in another company gives no ownership here",
+          "expected": "the ownership read matched the wrong company"
+        }
+      ]
+    },
+    {
+      "name": "adopt-party-id-another-type",
+      "claim": "A name is returned only to the papers that use its own type of party.",
+      "file": "packages/postgres-provider/src/older-papers.ts",
+      "original": "for (const paper of sourcePapers) {",
+      "replacement": "for (const paper of papers) {",
+      "test": { "files": ["test/postgres/adopt-seen.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "an equal party ID on a different type carries no label across",
+          "expected": "the label of a party crossed record types"
+        }
+      ]
+    },
+    {
+      "name": "adopt-shared-record-type",
+      "claim": "A visible invoice cannot reveal a payment with the same ID.",
+      "file": "packages/postgres-provider/src/older-papers.ts",
+      "original": "JSON.stringify([company, entity, record]);",
+      "replacement": "JSON.stringify([company, record]);",
+      "test": { "files": ["test/unit/open-item-carry-in.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "older papers with the same ID cannot share visibility or the reason a payment waits",
+          "expected": "a different kind shared the number"
+        }
+      ]
+    },
+    {
+      "name": "adopt-ambiguous-paper-id",
+      "claim": "When a stored reason or use could refer to either of two papers, the plan is refused.",
+      "file": "packages/postgres-provider/src/older-papers.ts",
+      "original": "if (keys.has(paper.record)) return null;",
+      "replacement": "if (false && keys.has(paper.record)) return null;",
+      "test": { "files": ["test/unit/open-item-carry-in.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "older papers with the same ID cannot share visibility or the reason a payment waits",
+          "expected": "ambiguous stored paper IDs were accepted"
+        }
+      ]
+    },
+    {
+      "name": "adopt-unseen-at-a-later-press",
+      "claim": "Whether a person may see a paper is asked again at every press, not only at the yes.",
+      "file": "packages/postgres-provider/src/older-papers-step.ts",
+      "original": "if (hidden(at + 1)) {",
+      "replacement": "if (hidden(at + 1) && at < 0) {",
+      "test": {
+        "files": ["test/postgres/adopt-seen.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-seen.test.ts",
+          "name": "a right that goes between two presses: the paper is a number again",
+          "expected": "an unseen paper was entered"
+        }
+      ]
+    },
+    {
+      "name": "adopt-difference-not-told",
+      "claim": "Where papers and account differ, both figures are said and nothing enters.",
+      "file": "packages/postgres-provider/src/older-papers-step.ts",
+      "original": "const wrong = apart(plan.ties);",
+      "replacement": "const wrong = apart(plan.ties).slice(0, 0);",
+      "test": {
+        "files": ["test/postgres/adopt-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-beside.test.ts",
+          "name": "the account holds something else than the papers: both figures, and nothing enters",
+          "expected": "\"kind\":\"review\""
+        }
+      ]
+    },
+    {
+      "name": "adopt-savepoint",
+      "claim": "An entry written inside a savepoint is this transaction's own, for all three plans.",
+      "file": "db/migrations/0522_bring_older_papers.sql",
+      "original": "IS NOT DISTINCT FROM 'in progress'",
+      "replacement": "IS NOT DISTINCT FROM 'aborted'",
+      "test": {
+        "files": ["test/postgres/adopt-savepoint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-savepoint.test.ts",
+          "name": "an entry inside a savepoint counts, for all three plans, by the login itself",
+          "expected": "older papers came in beside a journal of a savepoint"
+        },
+        {
+          "file": "test/postgres/adopt-savepoint.test.ts",
+          "name": "a row of another transaction is never its own",
+          "expected": "inside the savepoint"
+        }
+      ]
+    },
+    {
+      "name": "adopt-rule-once-for-a-group",
+      "claim": "What is asked once for a whole plan is asked: no use leads from a paper of it to one outside the books.",
+      "file": "db/migrations/0522_bring_older_papers.sql",
+      "original": "  IF EXISTS (SELECT FROM north_star_internal.open_item_uses_of(released, NEW.company_id, papers) u",
+      "replacement": "  IF false AND EXISTS (SELECT FROM north_star_internal.open_item_uses_of(released, NEW.company_id, papers) u",
+      "test": {
+        "files": ["test/postgres/adopt-savepoint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-savepoint.test.ts",
+          "name": "a plan is held to the papers it names: none missing, none beside, the sum of them",
+          "expected": "half a group stood under a plan that names it"
+        }
+      ]
+    }
+  ]
+}

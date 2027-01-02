@@ -63,7 +63,10 @@ test('by name first, then all of them, then the missing ones', async () => {
   );
   assert.deepEqual(await names([planned]), []);
   const again = /Make jobs: there is nothing to make/u;
-  assert.match(await w.refusal(w.pressOn('project', id)), again);
+  assert.equal(
+    await w.refusal(w.pressOn('project', id)),
+    'Make jobs: there is nothing to make. It looks for each “Phase” linked to this record that is Approved and has no “Job” yet. There is none here.',
+  );
   assert.match(JSON.stringify(await w.review(id)), again);
   // One added, one job made by hand: only the missing one is made.
   const later = await w.phase('Stairs', id);

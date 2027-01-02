@@ -1,4 +1,4 @@
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
@@ -20,10 +20,21 @@ import {
   recordConditionHolds,
   type RecordCondition,
 } from '../../canonical-model/src/record-condition.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { withTrustedRequestTransaction } from './request-context.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { LinkedMaking } from './docgen-per-linked.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  readFigureOf,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 
 /**
  * The lines a Raise button copies, read for one source record or for many.
@@ -136,16 +147,133 @@ export function madeLists(
   return lists;
 }
 
+/** What each line of these records has, where that is worked out. */
+async function figuresOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  { fromRelationId, shortfall }: Pick<Lines, 'fromRelationId' | 'shortfall'>,
+  scope: Scope,
+  company: string,
+  sourceIds: readonly string[],
+): Promise<
+  ReadonlyMap<string, ReadonlyMap<string, string | null>> | undefined
+> {
+  const { entity, table, parent, ofCompany } = linesOf(storage, fromRelationId);
+  if (!shortfall || isStored(entity, shortfall.haveFieldId)) return undefined;
+  const { rows } = await client.query<{ source: string; id: string }>(
+    `SELECT ${parent}::text AS source, record_id::text AS id
+       FROM ${table}
+      WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])
+        AND ${ofCompany}=$4 AND archived_at IS NULL
+      ORDER BY record_id`,
+    [...scope, [...sourceIds], company],
+  );
+  const have = await readFigureOf(
+    client,
+    storage,
+    view,
+    entity.entityId,
+    shortfall.haveFieldId,
+    rows.map(({ id }) => id),
+    company,
+  );
+  const found = new Map(
+    sourceIds.map((id) => [id, new Map<string, string | null>()]),
+  );
+  for (const { source, id } of rows)
+    found.get(source)!.set(id, have.get(id) ?? null);
+  return found;
+}
+const isStored = (entity: Entity, fieldId: string) =>
+  entity.columns.some((c) => c.canonicalFieldId === fieldId);
+
+/**
+ * COPY-LEFT-1: whether this person sees, whole, every figure by which these
+ * lists leave lines out. What a button copies says what the figure is; and one
+ * that counts only the person's own records would copy too much. Asked as the
+ * person, through one line of these records. Not inside a press's transaction.
+ */
+export async function seesWhatIsLeft(
+  pool: Pool,
+  context: TrustedRequestContext,
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  lists: readonly Lines[],
+  company: string,
+  sourceIds: readonly string[],
+): Promise<boolean> {
+  for (const { fromRelationId, shortfall } of lists) {
+    const { entity, table, parent, ofCompany } = linesOf(
+      storage,
+      fromRelationId,
+    );
+    if (!shortfall || isStored(entity, shortfall.haveFieldId)) continue;
+    const line = await withTrustedRequestTransaction(pool, context, (client) =>
+      withModuleRuntimeRole(client, () =>
+        client.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM ${table}
+            WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])
+              AND ${ofCompany}=$4 AND archived_at IS NULL LIMIT 1`,
+          [context.tenantId, context.environmentId, [...sourceIds], company],
+        ),
+      ),
+    );
+    const id = line.rows[0]?.id;
+    if (id === undefined) continue;
+    const query = pinnedRecordReadQuery(view, entity.entityId);
+    const row =
+      query && (await readAsPerson(queries, view, query, id, company));
+    if (
+      !row ||
+      !Object.hasOwn(row.values, shortfall.haveFieldId) ||
+      row.withheldFieldIds?.includes(shortfall.haveFieldId) ||
+      row.ownTotalFieldIds?.includes(shortfall.haveFieldId)
+    )
+      return false;
+  }
+  return true;
+}
+export const LEFT_UNSEEN =
+  'what is left goes by a figure of each line, and you may not see all that it counts. Ask somebody who may. Nothing was made.';
+/** One record as this person reads it; none where it may not be read. */
+async function readAsPerson(
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  view: RequestRuntimeView,
+  query: NonNullable<ReturnType<typeof pinnedRecordReadQuery>>,
+  recordId: string,
+  company: string,
+) {
+  const scope = query.legalEntityScope;
+  try {
+    const read = await queries.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId,
+        ...(scope && { [scope.operand.parameterId]: company }),
+      },
+    });
+    return read.records.find((one) => one.recordId === recordId);
+  } catch (error) {
+    if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+    throw error;
+  }
+}
+
 /**
  * OUTSIDE-1-A5: how all lines of these lists stand now, in one text for each
  * source record. The press reads it before the lines and once more under its
  * lock: a line changed, added or gone in between is never copied half, nor
- * into two lists. Runs under the module role.
+ * into two lists. COPY-LEFT-1: with what each has, where that is worked out: two
+ * presses at once never both take the rest. Runs under the module role.
  */
 export async function linesAsTheyStand(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
-  lists: readonly Pick<Lines, 'fromRelationId'>[],
+  view: RequestRuntimeView,
+  lists: readonly Pick<Lines, 'fromRelationId' | 'shortfall'>[],
   scope: Scope,
   company: string,
   sourceIds: readonly string[],
@@ -165,6 +293,19 @@ export async function linesAsTheyStand(
     const at = new Map(rows.map((row) => [row.source, row.stand]));
     for (const source of sourceIds)
       found.set(source, `${found.get(source)!}|${at.get(source) ?? ''}`);
+  }
+  for (const list of lists) {
+    const have = await figuresOf(
+      client,
+      storage,
+      view,
+      list,
+      scope,
+      company,
+      sourceIds,
+    );
+    for (const [source, lines] of have ?? [])
+      found.set(source, `${found.get(source)!}|${JSON.stringify([...lines])}`);
   }
   return found;
 }
@@ -325,6 +466,7 @@ async function unitProblem(
 export async function copiedLines(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
   lines: Lines,
   scope: Scope,
   company: string,
@@ -350,7 +492,20 @@ export async function copiedLines(
   // copied with the difference (an empty cell is 0).
   const short = lines.shortfall;
   const needed = short && columnOf(entity, short.neededFieldId);
-  const have = short && columnOf(entity, short.haveFieldId);
+  // COPY-LEFT-1: or what it has, worked out now from what links to it.
+  const figures = await figuresOf(
+    client,
+    storage,
+    view,
+    lines,
+    scope,
+    company,
+    sourceIds,
+  );
+  const { only } = lines;
+  const workedOut = `($${only ? 6 : 5}::jsonb ->> record_id::text)::numeric`;
+  const have =
+    short && (figures ? workedOut : columnOf(entity, short.haveFieldId));
   if (needed && have)
     cells.push(`(COALESCE(${needed},0) - COALESCE(${have},0))`);
   // SUPPLIER-CREDIT-1: the new line's link to the line it came from.
@@ -369,8 +524,9 @@ export async function copiedLines(
       columnOf(entity, unit.itemFieldId),
       number ?? 'NULL',
     );
+  const known = cells.length;
+  if (figures) cells.push(workedOut);
   // The largest cap plus one of each, so a source over its cap is named, not cut.
-  const { only } = lines;
   const { rows } = await client.query<{
     source: string;
     spoken: string;
@@ -390,7 +546,19 @@ export async function copiedLines(
           ${only ? `AND ${columnOf(entity, only.fieldId)}::text = ANY($5::text[])` : ''}
           ${needed && have ? `AND COALESCE(${needed},0) > COALESCE(${have},0)` : ''}) l
       WHERE place <= ${String(DOCGEN_BACK_LINE_CAP + 1)} ORDER BY source, place`,
-    [...scope, [...sourceIds], company, ...(only ? [[...only.optionIds]] : [])],
+    [
+      ...scope,
+      [...sourceIds],
+      company,
+      ...(only ? [[...only.optionIds]] : []),
+      ...(figures
+        ? [
+            JSON.stringify(
+              Object.fromEntries([...figures.values()].flatMap((m) => [...m])),
+            ),
+          ]
+        : []),
+    ],
   );
   const bySource = new Map<string, (string | null)[][]>();
   const from = new Map<string, string[]>();
@@ -399,6 +567,12 @@ export async function copiedLines(
     const mine = bySource.get(source) ?? [];
     bySource.set(source, mine);
     from.set(source, [...(from.get(source) ?? []), id]);
+    // Never taken for nothing: it would copy more than is left.
+    if (figures && asks && values[known] === null && !strange.has(source))
+      strange.set(
+        source,
+        `Line ${spoken}: what it has cannot be worked out, because something it counts is empty. Nothing was made.`,
+      );
     lines.map.forEach((pair, k) => {
       const value = becomes(pair, values[k] ?? null, !asks);
       if (value === undefined && !strange.has(source))
@@ -546,6 +720,7 @@ export async function withCopies<
 >(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
   own: OwnButton | undefined,
   scope: Scope,
   company: string,
@@ -588,6 +763,7 @@ export async function withCopies<
         copiedLines(
           client,
           storage,
+          view,
           lines,
           scope,
           company,

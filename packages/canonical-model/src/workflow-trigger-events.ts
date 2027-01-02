@@ -19,6 +19,7 @@ import {
   SCHEDULED_FIELD_TRIGGER_READER,
   WORKFLOW_PAPERS_SURFACE_READER,
   WORKFLOW_PROPOSES_SURFACE_READER,
+  WORKFLOW_STATES_SURFACE_READER,
 } from './workflows.js';
 import type { ClockViewTarget } from './clock-start.js';
 import { BANK_MATCHED_FACT } from './bank-matched.js';
@@ -183,14 +184,17 @@ export const workflowGrantReaderFloor = (
       readonly proposes?: readonly string[] | undefined;
       readonly reads?: readonly string[] | undefined;
       readonly papers?: readonly unknown[] | undefined;
+      readonly states?: unknown;
     };
   }[],
 ): number =>
-  workflows.some(({ grants }) => grants.papers)
-    ? WORKFLOW_PAPERS_SURFACE_READER
-    : workflows.some(({ grants }) => grants.proposes ?? grants.reads)
-      ? WORKFLOW_PROPOSES_SURFACE_READER
-      : 0;
+  workflows.some(({ grants }) => grants.states)
+    ? WORKFLOW_STATES_SURFACE_READER
+    : workflows.some(({ grants }) => grants.papers)
+      ? WORKFLOW_PAPERS_SURFACE_READER
+      : workflows.some(({ grants }) => grants.proposes ?? grants.reads)
+        ? WORKFLOW_PROPOSES_SURFACE_READER
+        : 0;
 
 /** The TypeScript name the body's `event` parameter has for each member. */
 export function workflowEventTypeName(trigger: WorkflowTrigger): string {

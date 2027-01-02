@@ -559,7 +559,7 @@ export interface StepEngine {
     view: RequestRuntimeView,
     thing: StepThing,
     means: (day: string) => boolean,
-  ): Promise<readonly StepAlike[]>;
+  ): Promise<readonly StepAlike[] | 'tooMany'>;
   /** What it acts on is called, where the record it was pressed on has no name of
    * its own (goods that came in are their item and number). */
   called?(view: RequestRuntimeView, thing: StepThing): Promise<string | null>;

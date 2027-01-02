@@ -236,7 +236,7 @@
         {
           "file": "test/postgres/role-tree.test.ts",
           "name": "a move takes all that stands under it along, and the mover reads so first",
-          "expected": "strictly equal|refused"
+          "expected": "a hidden destination lost the same refusal as a missing one"
         }
       ]
     },

@@ -72,6 +72,21 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "switched off in the middle of a page: the page is not sent",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login waits briefly, and holds nobody up for long",
+          "expected": "it reads on without a key"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "no pass"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login reads for its live call alone, whatever its settings say",
+          "expected": "no pass"
         }
       ]
     },
@@ -89,6 +104,26 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "switching off waits for a write that is under way",
           "expected": "it did not wait"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login waits briefly, and holds nobody up for long",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "no pass"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login reads for its live call alone, whatever its settings say",
+          "expected": "no pass"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "only the owner makes and ends a key, and sees what was refused",
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -384,6 +419,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "only the owner makes and ends a key, and sees what was refused",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a column that an engine works out is named as not given, never blank or zero",
+          "expected": "reading 'length'"
         }
       ]
     },
@@ -401,6 +441,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login reads for its live call alone, whatever its settings say",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "no report runs past the live call and the tick: a function with rights of its own asks first",
+          "expected": "program_type"
         }
       ]
     },
@@ -423,6 +468,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "whatever asks for a login by name asks the answering one no less",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "no report runs past the live call and the tick: a function with rights of its own asks first",
+          "expected": "read_tenant_release_artifacts"
         }
       ]
     },
@@ -831,7 +881,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "a column that an engine works out is named as not given, never blank or zero",
-          "expected": "Open,Ordered"
+          "expected": "reading 'includes'"
         }
       ]
     },
@@ -1438,10 +1488,10 @@
     },
     {
       "name": "door-2-an-assistant-says-yes",
-      "claim": "Only a person by hand says yes to an app, never an assistant or a scheduled run.",
+      "claim": "An assistant may never answer an app for a person.",
       "file": "db/migrations/0469_program_door.sql",
-      "original": "coalesce(current_setting('north_star.ai_issuance_id', true), '') <> '' OR coalesce(current_setting('north_star.standing_authority_id', true), '') <> '' THEN RETURN 'refused'",
-      "replacement": "false THEN RETURN 'refused'",
+      "original": "coalesce(current_setting('north_star.ai_issuance_id', true), '') <> '' OR coalesce(current_setting('north_star.standing_authority_id', true), '')",
+      "replacement": "false OR coalesce(current_setting('north_star.standing_authority_id', true), '')",
       "test": {
         "files": ["test/postgres/program-app-ask.test.ts"]
       },
@@ -1449,7 +1499,24 @@
         {
           "file": "test/postgres/program-app-ask.test.ts",
           "name": "whoever may not do it is told nothing",
-          "expected": "Expected values to be strictly equal"
+          "expected": "an assistant answered for a person"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-unsigned-run-says-yes",
+      "claim": "A scheduled run with no matching signed authority cannot answer an app for a person.",
+      "file": "db/migrations/0498_standing_yes.sql",
+      "original": "OR (coalesce(current_setting(''north_star.standing_authority_id'', true), '''') <> '''' AND NOT north_star_internal.standing_yes_answers(asked.proposal_id)) THEN",
+      "replacement": "OR false THEN",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "whoever may not do it is told nothing",
+          "expected": "an unsigned run answered for a person"
         }
       ]
     },

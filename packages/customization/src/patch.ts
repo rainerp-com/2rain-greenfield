@@ -886,6 +886,12 @@ export const AddPostingRuleSchema = z.strictObject({
     .describe(
       "Replace the type's existing rule (a new version of the same rule).",
     ),
+  switchedOn: z
+    .literal(true)
+    .optional()
+    .describe(
+      'Written by the platform when the change is drafted; leave it out. A change that was saved without it makes a rule that stays still.',
+    ),
   legs: z.array(postingRuleLegSchema(canonicalId)).min(2).max(32),
 });
 // POSTING-RULES-1: end a type's posting rule through the same approval path.

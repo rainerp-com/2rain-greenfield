@@ -355,6 +355,13 @@ function extendLifecycleShape(
       stateId: stateIdOf.get(newSlugs[index]!)!,
       terminal: true,
     });
+  // COPY-LEFT-1: a live design that is read as it runs carries the field the
+  // stage is kept in, with the stages of before. It is made from the lifecycle
+  // each time; left here, it would contradict the stage that is new.
+  if (patch.states.length)
+    authored.fields = list(authored, 'fields').filter(
+      ({ fieldId }) => fieldId !== stateFieldId,
+    );
   let transitionOrder = Math.max(
     0,
     ...transitions.map((transition) => Number(transition.orderKey)),

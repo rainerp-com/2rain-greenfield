@@ -1,4 +1,4 @@
-// postgres-suite: postgres-650 (estimate 80 s)
+// postgres-suite: postgres-825 (estimate 80 s)
 /**
  * PARTS-1, slice 1, on PostgreSQL: one company, three releases, on record types
  * that no code names. A box that a role may not see and a link go with a part and
@@ -121,7 +121,8 @@ test(
           await pool.query<{ all: string }>(
             `SELECT md5(string_agg(g::text, ',' ORDER BY g::text)) AS all
                FROM (SELECT role_id, permission_id, resource_id, revoked_at
-                       FROM platform.current_policy_permission_grants) g`,
+                       FROM platform.current_policy_permission_grants
+                      WHERE environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL)) g`,
           )
         ).rows[0]!.all;
       const page = async (who: Actor, recordId: string) => {

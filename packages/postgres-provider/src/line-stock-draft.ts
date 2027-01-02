@@ -105,7 +105,10 @@ import {
 } from './line-stock-hold.js';
 import { setWithoutParts } from './set-parts.js';
 import { requireHeldBackPlace } from './document-stock.js';
-import { InventoryPostingError } from './inventory-posting-error.js';
+import {
+  InventoryPostingError,
+  postingWords,
+} from './inventory-posting-error.js';
 import { stageFieldOf } from '../../runtime/src/bill-stages.js';
 import { cancelledStagesIn } from './first-stage.js';
 import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
@@ -1351,7 +1354,8 @@ async function draftPutBack(
       await requireHeldBackPlace(client, input, company, entity, place);
     } catch (error) {
       if (!(error instanceof InventoryPostingError)) throw error;
-      return refuse(error.message);
+      // The refusal stands behind its code: a person reads the words alone.
+      return refuse(postingWords(error));
     }
   }
   // Columns only a design with part returns has, with the person's answers.

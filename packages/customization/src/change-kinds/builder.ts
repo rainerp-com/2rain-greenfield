@@ -5,8 +5,15 @@ import type {
 } from './descriptor.js';
 
 /** How many places a field has that is asked so many times. */
-export const placesOf = ({ places }: ChangeKindBuilderField): number =>
-  typeof places === 'number' ? places : 0;
+export const placesOf = (
+  { places, asMany, options }: ChangeKindBuilderField,
+  offer: unknown,
+): number =>
+  typeof places !== 'number'
+    ? 0
+    : asMany
+      ? Math.min(places, options?.(offer).length ?? 0)
+      : places;
 
 /**
  * CHANGE-KIND-SCAFFOLD-1: what the visual builder and the AI drafter share.
@@ -15,10 +22,10 @@ export const placesOf = ({ places }: ChangeKindBuilderField): number =>
  * `toMembers`, exactly as the drafter's convertMember does, so the builder
  * can only propose what the AI could and the reverse.
  *
- * The declarative Customize form (`customize-screen.ts`) passes no
- * `definitionAfter`, so a kind whose `toMembers` drafts against the catalog
- * after earlier members (as the calendar, resource-row and board kinds do)
- * cannot use the declarative form; it keeps a bespoke form.
+ * The declarative Customize form (`customize-screen.ts`) passes
+ * `definitionAfter` to a kind that says `fromDesign` (BOOKING-SET-FORM-1), so
+ * that one whose `toMembers` drafts against the catalog can have such a form
+ * too. Any other kind gets its offers alone.
  */
 export function changeKindMembers(
   descriptor: AnyChangeKindDescriptor,
@@ -87,14 +94,14 @@ export function changeKindFormInput(
     if (field.control === 'ordered') {
       // An empty place is left out; the others keep their order.
       values[field.name] = Array.from(
-        { length: placesOf(field) },
+        { length: placesOf(field, offer) },
         (_, at) => form[`${field.name}:${String(at + 1)}`] ?? '',
       ).filter((value) => value !== '');
       continue;
     }
     if (field.control === 'texts') {
       if (field.shown?.(offer) === false) continue;
-      const texts = Array.from({ length: placesOf(field) }, (_, at) =>
+      const texts = Array.from({ length: placesOf(field, offer) }, (_, at) =>
         (form[`${field.name}:${String(at + 1)}`] ?? '')
           .replaceAll('\r\n', '\n')
           .trim(),
@@ -107,7 +114,7 @@ export function changeKindFormInput(
     if (field.control === 'groups') {
       const [first, ...rest] = field.of ?? [];
       // One that is empty keeps its place, so that the others keep their number.
-      const groups = Array.from({ length: placesOf(field) }, (_, at) => {
+      const groups = Array.from({ length: placesOf(field, offer) }, (_, at) => {
         const said = (name: string) =>
           (form[`${field.name}:${String(at + 1)}:${name}`] ?? '').trim();
         if (!first || !said(first.name)) return null;

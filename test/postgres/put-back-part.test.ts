@@ -204,12 +204,16 @@ test('RETURN-PART-2: part of a slip comes back, is sent again or not, and may be
                 /Unavailable/u,
               ],
             ];
-            for (const [input, sentence] of cases)
+            for (const [input, sentence] of cases) {
+              const said = await rejected(draftBack(slip, input));
               assert.match(
-                await rejected(draftBack(slip, input)),
+                said,
                 sentence,
                 `not refused in these words: ${JSON.stringify(input)}`,
               );
+              // WORDS-PLAIN: the words alone, without the code behind them.
+              assert.doesNotMatch(said, /INVENTORY_/u);
+            }
             assert.deepEqual(
               await slipRow(slip),
               [

@@ -119,6 +119,13 @@ export class InventoryPostingError extends Error {
   }
 }
 
+/** The words of a posting refusal, without the code they stand behind. */
+export const postingWords = ({
+  code,
+  message,
+}: InventoryPostingError): string =>
+  message.startsWith(`${code}: `) ? message.slice(code.length + 2) : message;
+
 /** Names no account, amount, person or record: it is shown to anyone who may
  * press the action. */
 export const STOCK_ACTION_NOT_ENABLED_SENTENCE = `Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to use ${buttonNamed('setUpStockBooks')}. ${whereButton('setUpStockBooks')}`;
@@ -133,5 +140,4 @@ export const itemMergedSentence = (inBooks: boolean, sendsBack = false) =>
       : 'This company keeps its stock in the books, which accept no stock adjustment, so these goods cannot be recorded in stock again here.'
     : 'Open the old item to see which one stayed, and record these goods on that one with a stock adjustment. What they cost before is not restored.');
 
-/** The refusal of goods that are held for somebody else's line, by what it says. */
-export const HELD_FOR_SOMEBODY = 'FULFILLMENT_RESERVATION_SHORTAGE' as const;
+export { HELD_FOR_SOMEBODY } from '../../canonical-model/src/held-goods.js';

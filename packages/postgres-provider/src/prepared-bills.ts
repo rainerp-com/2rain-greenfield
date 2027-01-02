@@ -758,7 +758,11 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
             client,
             storage,
             invoice,
-            { tenantId: view.tenantId, environmentId: view.environmentId },
+            {
+              tenantId: view.tenantId,
+              environmentId: view.environmentId,
+              company,
+            },
             [...new Set(rows.map((row) => row.document))],
             false,
           );

@@ -133,7 +133,8 @@ interface Desk {
   /** Whether the check lets an act go in a company with this set up. */
   readonly goes: (
     type: string,
-    does: string,
+    /** None: the button that bills the job. */
+    does: string | null,
     begun: string,
     ...kinds: readonly Kind[]
   ) => boolean;
@@ -245,7 +246,10 @@ const at = (
         goes: (type, does, begun, ...kinds) =>
           !checkConfig(made, company(begun, kinds)).findings.some(
             ({ subject, answer }) =>
-              subject === operation(`${type}_action_${does}`) &&
+              subject ===
+                (does === null
+                  ? operation('wick_jobs_job_bills_generate')
+                  : operation(`${type}_action_${does}`)) &&
               answer === 'doesNotHold',
           ),
         use: async (what, type, money, paper, amount, code) => {
@@ -1206,7 +1210,7 @@ const named = async (desk: Desk) => {
   }
 };
 /** W3E and W4: a check of the company's own that asks for the opposite. */
-const opposed = async ({ papers, books, press, met, open }: Desk) => {
+const opposed = async ({ papers, books, press, met, goes }: Desk) => {
   await books.start('2026-01-01');
   for (const one of ['revenue', 'receivable', 'expense', 'payable', 'cash'])
     await books.account(one);
@@ -1228,8 +1232,12 @@ const opposed = async ({ papers, books, press, met, open }: Desk) => {
     ...(['oil_paid', 'issue', out, 'openItem.amountNegative'] as const),
   );
   await assert.rejects(papers.paper('oil_paid', PAID));
-  for (const act of [JOB, operation('oil_paid_action_issue')])
-    assert.ok(open(act), act);
+  // The check said so before: no amount passes both.
+  for (const act of ['wick_jobs', 'oil_paid'] as const)
+    assert.ok(
+      !goes(act, act === 'oil_paid' ? 'issue' : null, BOOKS_BEGUN, ...KINDS),
+      act,
+    );
 };
 /** Other currencies, a statement of the bank, an account that is kept for
  * another company, and books that are closed: of each act that books. */

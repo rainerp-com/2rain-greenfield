@@ -322,6 +322,13 @@ export function withButtons(): Row {
       ...{ status: 'active', label: { text: 'Sent' } },
       target: { kind: 'engineAction', action: 'markSent' },
     },
+    {
+      ...{ status: 'active', label: { text: 'Load the ticked ones' } },
+      target: {
+        ...{ kind: 'tickedRows', together: 'each', operationId: load },
+        asks: [{ fieldId: field('load_kind'), per: 'press' }],
+      },
+    },
   ];
   all('openItems').push({
     entityId: entity('load'),
