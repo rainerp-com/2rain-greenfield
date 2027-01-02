@@ -31,6 +31,7 @@ import {
   type,
 } from '../helpers/record-follows-fixture.js';
 import { DESIGN } from '../helpers/live-chance.js';
+import { forfeitMember } from '../helpers/posting-rule-fixture.js';
 
 const ZORBLE = entity('zorble');
 const NOTE = id('field', 'zorble_note');
@@ -219,6 +220,94 @@ test('the page of a live change: each part that stands, and its boxes the other 
     [1],
   );
   assert.match(liveChangePage(null), /nothing of it to end/u);
+});
+
+const changePage = (change: Json, replacement?: Json) => {
+  const patchId = 'de12608d-2f80-470d-a31b-985abcb15c83';
+  return liveChangePage(
+    liveChangeShown(
+      patchId,
+      [CustomizationPatchSchema.parse(change)],
+      [patchId],
+      replacement
+        ? [
+            {
+              patchId,
+              member: 0,
+              findings: [{ code: 'CHANGED', subject: patchId }],
+              from: 'a'.repeat(64),
+              answer: { do: 'change', to: replacement },
+            },
+          ]
+        : [],
+    ),
+  );
+};
+
+test('the live change page promises no reverse step where the rule has none', () => {
+  const { reverseStep, ...without } = forfeitMember;
+  const both = changePage(forfeitMember);
+  assert.match(both, /Only this rule’s reverse step can reverse an entry/u);
+  assert.doesNotMatch(both, /endPostingRule|no reverse step/u);
+  assert.equal(both.includes(reverseStep), false);
+  const one = changePage(without);
+  assert.match(one, /This rule has no reverse step\./u);
+  assert.doesNotMatch(
+    one,
+    /Only this rule’s reverse step/u,
+    'an absent reverse step was offered',
+  );
+  for (const html of [both, one]) {
+    assert.match(html, /Posted records, their locked lines/u);
+    assert.match(html, /posted records that haven’t been reversed/u);
+    assert.match(html, /This page does not count that work\./u);
+    assert.equal(html.match(/data-live-press=/gu)?.length, 1);
+  }
+});
+
+test('the live change page separates amounts applied from balances on the right part', () => {
+  const html = changePage({
+    kind: 'changeSet',
+    patches: [
+      field('Zorble note'),
+      {
+        kind: 'declareOpenItemApplication',
+        entity: ZORBLE,
+        source: id('relation', 'zorble_credit'),
+        target: id('relation', 'zorble_debit'),
+        amountField: id('field', 'zorble_amount'),
+      },
+    ],
+  });
+  const [first, second, whole] = html.split('</section>');
+  assert.doesNotMatch(first! + whole!, /What must stay/u);
+  assert.match(second!, /Both documents and the amounts applied between them/u);
+  assert.match(second!, /even when both balances are zero/u);
+  assert.match(
+    second!,
+    /payments or credits still applied \(even on settled documents\)/u,
+  );
+  assert.match(second!, /documents with an open balance/u);
+  assert.match(second!, /This page does not count that work\./u);
+  assert.doesNotMatch(second!, /\b0\b|no work|nothing to check/iu);
+});
+
+test('the live change page follows the guard that stands after an upgrade', () => {
+  const guard = (kind: string) => ({
+    kind: 'guardMove',
+    entity: ZORBLE,
+    action: 'Close',
+    requires: { kind },
+  });
+  const billed = guard('partsBilled');
+  const taken = guard('partsTaken');
+  assert.doesNotMatch(changePage(taken), /What must stay/u);
+  assert.doesNotMatch(changePage(billed, taken), /What must stay/u);
+  const words = changePage(taken, billed);
+  assert.match(words, /Record returns against the original line/u);
+  assert.match(words, /lines with goods still out/u);
+  assert.match(words, /outstanding charges or claims/u);
+  assert.match(words, /pending requests or approvals still in force/u);
 });
 
 test('an ending cannot take a company rule along or bring it back unnoticed', () => {

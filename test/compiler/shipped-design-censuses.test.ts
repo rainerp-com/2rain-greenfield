@@ -1,9 +1,9 @@
 /**
  * BUILT-IN-OUT-1: the two censuses a person reviews, of the application as it
- * SHIPS, with every part of its engines on a page (BOOKS-PARTS-1). The same questions about the frozen design of before the built-in
+ * SHIPS, with every engine part that fits on the company page (BOOKS-PARTS-1). The same questions about the frozen design of before the built-in
  * orders went are in `reversibility-census` and `g2-module-conformance`.
  */
-// With every part of the engines placed: what a company can have, all of it.
+// The same layout as the books fixture. One engine action needs another page.
 import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -115,9 +115,35 @@ test('census: what the shipped application lets act at once, by the derivation a
     new Set(agent.confirmationRequiredFor ?? []),
   );
   assert.deepEqual(parseReversibilityDeclaration(declaration), declaration);
+  // RULE-ACCOUNT-1: the company page in books-design has no room for
+  // Which account. Its action is still a capability with financial effects,
+  // but nothing on this design offers it to the assistant.
+  const accountName = `${NS}:operation.bookkeeping_account_name`;
+  assert.deepEqual(
+    declaration.operations.filter((one) => one.operationId === accountName),
+    [
+      {
+        operationId: accountName,
+        basis: 'derived',
+        because: [
+          'capabilityUndeclared',
+          'movesStockOrMoney',
+          'confirmationRequired',
+        ],
+        inverse: 'none',
+        reach: 'outward',
+        undo: 'none',
+      },
+    ],
+  );
   assert.deepEqual(
     agent.reversibility,
-    declaration,
+    {
+      ...declaration,
+      operations: declaration.operations.filter(
+        (one) => one.operationId !== accountName,
+      ),
+    },
     'the release does not carry what is derived from it',
   );
   assert.deepEqual(
@@ -127,8 +153,8 @@ test('census: what the shipped application lets act at once, by the derivation a
     {
       'exact/internal': 21,
       'exact/record': 37,
-      // BATCH-299: the six acts of currencies book in the ledger.
-      'none/outward': 38,
+      // BATCH-299: six currency actions. RULE-ACCOUNT-1 adds the account name.
+      'none/outward': 39,
       'residue/record': 18,
     },
   );

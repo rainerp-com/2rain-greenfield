@@ -1,4 +1,4 @@
-// postgres-suite: postgres-914 (estimate 150 s)
+// postgres-suite: postgres-695 (estimate 150 s)
 /**
  * PARTS-1, slice 2: each way in, pressed while the parts are there, while they are
  * away and when they are back: the form (also one that was open before), a file, a
@@ -23,6 +23,7 @@ import {
   answerOf,
   doorsDesign,
   goLiveOn,
+  goLiveOverOlder,
   item,
   ITEM,
   threeReleases,
@@ -357,7 +358,7 @@ test(
         },
       );
 
-      await goLive(away);
+      await goLiveOverOlder(pool)(away);
 
       await t.test(
         'away: no page, catalogue or word of the assistant has them',

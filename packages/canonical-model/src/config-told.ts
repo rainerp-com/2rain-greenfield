@@ -10,6 +10,7 @@
 import { configChange, checkConfig, type CheckInput } from './config-check.js';
 import { HINT_KINDS, type Finding, type HintKind } from './config-check.js';
 import { configBlocks, natureOf } from './config-contract.js';
+import { designInUse } from './parts-away.js';
 import { active, rows } from './record-fact.js';
 
 /** One fault, for people. */
@@ -133,10 +134,12 @@ const told = (one: Finding): ToldFault => ({
  * other people and compares the two with `toldChange`.
  */
 export function checkedSetUp(
-  design: unknown,
+  stored: unknown,
   people?: CheckInput['people'],
   companies?: CheckInput['companies'],
 ): CheckedSetUp {
+  // Project both the check and the words it reports from the same live design.
+  const design = designInUse(stored);
   const report = checkConfig(design, {
     ...(people && { people }),
     ...(companies && { companies }),

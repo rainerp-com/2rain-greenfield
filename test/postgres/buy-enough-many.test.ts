@@ -1,4 +1,4 @@
-// postgres-suite: postgres-810 (estimate 200 s)
+// postgres-suite: postgres-241 (estimate 200 s)
 /**
  * BUY-ENOUGH-1 on PostgreSQL, for a company with 10,000 items of which 5,000
  * were used in the days that count: the list of what to order and the plan for

@@ -47,10 +47,10 @@ can describe an unknown input without predicting a certain refusal.
 
 ## Database and access
 
-- 0525 looks for running clocks by company, type and record. It also checks
+- 0526 looks for running clocks by company, type and record. It also checks
   the lines withdrawn from a bill. Two internal helpers are private. The
   archive check takes the locked company on its existing module login.
-- 0526 reads the last signed workflow role after waiting for an earlier
+- 0527 reads the last signed workflow role after waiting for an earlier
   decision and explains what removing the role will do. Both routines
   retain their existing callers. No new login or role is created.
 
@@ -60,3 +60,35 @@ Run 53123975151 replayed both database snapshots at 878562eb36. Both
 matched byte for byte. The subsequent default repair changes no migration.
 The checks of the pieces and their limits are recorded in their own packets.
 The build, type checks, all unit groups and architecture precede the full run.
+
+At the join with 310 the clock and role changes move to 0526 and 0527.
+The form and the setup check read the design in use. An independent read
+covered the setup panel in Customize, the two named readers of the stored
+design, the approval history query and the renewal example. The check with
+a part put away and brought back ran alongside the staff examples. All 84
+passed. Kept the ledger examples that need a database separate from the
+unit tests. The seven document previews retain their rendered pages and
+pin the reviewed form script.
+
+The first whole run, 53201062355 at e387eb2664, was red in 22 tests. All but
+one of their causes lie in the tests. Since 0523 a version is tried in a place
+of its own, so tests that read any row of a table met the trial's rows, or missed
+what the check used to leave behind. They now name the company's own place. Since
+0521 a bill from before the books can be made void, so the cases of a bill that
+cannot be are set up as a type without a rule. The list of 5,000 older papers
+passed its time once and passed when repeated.
+Runs 53204708216 and 53210085319 show most of the cured files green; the last three
+passed on a cloud computer and are in the next whole run.
+
+The second whole run, 53213495672 at cf30f61ba4, was red twice. One test looked
+for 777 and found it inside a random ID. The other was a fault of the product,
+on main too: changing where a machine is kept sometimes ran out of time. The
+database compiled the questions of a press before it asked them. That took up
+to 8.2 seconds, and the answer itself took 0.04. Whether it compiled hung on an
+estimate. Every page and every press now ask without compiling
+(`setTrustedIdentity`). `read-snapshot.test.ts` and the control
+`request-never-compiles` hold it. Reports already did so.
+
+Six controls of `program-door.test.ts` were written before later batches grew
+that test. Each broken variant also stops cases that its entry did not name.
+They were run here one by one, and each entry now names every case that falls.

@@ -10,6 +10,7 @@ import {
   formContracts,
   type FormContract,
 } from '../../canonical-model/src/form-musts.js';
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import { CALENDAR } from '../../canonical-model/src/config-contract.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -66,7 +67,9 @@ export function formAsksRead(pool: Pool): FormAsksRead {
         ),
     ).then(({ rows }) => {
       if (!rows[0]) throw new Error('the design of this release is not here');
-      return formContracts(JSON.parse(rows[0].design.toString('utf8')));
+      return formContracts(
+        designInUse(JSON.parse(rows[0].design.toString('utf8'))),
+      );
     });
     if (known.size >= MOST_KEPT) known.delete([...known.keys()][0]!);
     known.set(root, made);

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-686 (estimate 90 s)
+// postgres-suite: postgres-902 (estimate 90 s)
 /**
  * CHANGE-1: a posting rule ends from today by the general change, after
  * a record was posted under it. What it posted keeps its record as it was, and
@@ -13,10 +13,19 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import {
+  commitRecordWrites,
+  withRecordWriterChildRequest,
+} from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
+  basePatches,
+  deposit,
   endedTotalPatches,
   endedTotalRule,
+  forfeitMember,
 } from '../helpers/posting-rule-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -42,10 +51,21 @@ test(
         try {
           const { service } = opened;
           const world = worldOver(app.runtime, String(connection.database));
+          const setUpMembers = [
+            ...endedTotalPatches,
+            endedTotalRule()[0],
+            ...basePatches.filter(
+              (p) =>
+                (p.kind === 'addRecordType' && p.label === 'Deposit') ||
+                (p.kind === 'declareLifecycle' &&
+                  p.entity === forfeitMember.entity),
+            ),
+            forfeitMember,
+          ];
           const setUp = await service.draft(
             {
               kind: 'changeSet',
-              patches: [...endedTotalPatches, endedTotalRule()[0]],
+              patches: setUpMembers,
             } as never,
             'declarativeEditor',
           );
@@ -68,8 +88,11 @@ test(
                 "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
                 [tenant, environment],
               );
-              await db.query(sql, [...params]);
+              const result = await db.query<Record<string, unknown>>(sql, [
+                ...params,
+              ]);
               await db.query('COMMIT');
+              return result.rows;
             } catch (error) {
               await db.query('ROLLBACK');
               throw error;
@@ -227,6 +250,343 @@ test(
             assert.equal(await ticketStep('post'), 'succeeded');
             assert.equal((await ticketJournal()).length, 2);
           });
+          await t.test(
+            'the ended rule holds only the company that actually posted',
+            async () => {
+              const recordId = randomUUID();
+              const other = randomUUID();
+              const unbooked = randomUUID();
+              const reversible = randomUUID();
+              const run = async (
+                company: string,
+                operation: string,
+                body: Record<string, Parameters<typeof world.invoke>[1]>,
+                id: string = recordId,
+              ) =>
+                world
+                  .invoke(
+                    'custom_deposit_' + operation,
+                    { ...body, recordId: id },
+                    { recordCompanyId: company },
+                  )
+                  .then(
+                    (result) =>
+                      result.outcome === 'succeeded'
+                        ? 'succeeded'
+                        : JSON.stringify(result),
+                    (error: unknown) => String((error as Error).message),
+                  );
+              const create = async (company: string, id: string = recordId) =>
+                assert.equal(
+                  await run(
+                    company,
+                    'create',
+                    {
+                      legalEntityId: company,
+                      relations: {},
+                      values: {
+                        [deposit('name')]: 'Security',
+                        [deposit('currency')]: 'CAD',
+                        [deposit('received_on')]: '2026-12-12',
+                        [deposit('kept')]: '30',
+                        [deposit('amount')]: '30',
+                      },
+                    },
+                    id,
+                  ),
+                  'succeeded',
+                );
+              // Give the reversal its own ID. Ordinary actions cannot select
+              // between namesakes from a company supplied by the caller.
+              for (const id of [recordId, reversible]) {
+                await create(COMPANY, id);
+                assert.equal(
+                  await run(
+                    COMPANY,
+                    'action_forfeit',
+                    { expectedRevision: 1 },
+                    id,
+                  ),
+                  'succeeded',
+                );
+              }
+              const end = await service.draft(
+                {
+                  kind: 'declareLiveChange',
+                  of: setUp.patchId,
+                  member: setUpMembers.length - 1,
+                } as never,
+                'declarativeEditor',
+              );
+              assert.ok(end.status === 'drafted', JSON.stringify(end));
+              await service.approve(end.patchId);
+              assert.equal(
+                (await service.activate(end.patchId)).status,
+                'activated',
+              );
+
+              const made = await world.invoke('legal_entity_create', {
+                recordId: other,
+                relations: {},
+                values: {
+                  [`${ns}field.legal_entity_name`]: 'Second company',
+                  [`${ns}field.legal_entity_code`]: 'HOLD2',
+                  [`${ns}field.legal_entity_is_default`]: false,
+                  [`${ns}field.legal_entity_status`]: `${ns}option.legal_entity_status_active`,
+                },
+              });
+              assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+              await trusted(
+                'SELECT north_star_internal.ledger_provision_company($1)',
+                [other],
+              );
+              await trusted(
+                'SELECT north_star_internal.ledger_set_books_start($1,$2)',
+                [other, '2026-01-01'],
+              );
+              // After the end the step can still change the stage but
+              // records nothing. Give it a namesake only after that step.
+              await create(other, unbooked);
+              assert.equal(
+                await run(
+                  other,
+                  'action_forfeit',
+                  { expectedRevision: 1 },
+                  unbooked,
+                ),
+                'succeeded',
+              );
+              await create(COMPANY, unbooked);
+              await create(other);
+              assert.match(
+                await run(other, 'action_forfeit', { expectedRevision: 1 }),
+                /module record was not found/u,
+                'a free company name picked a record for a transition',
+              );
+
+              // Use the reviewed single-row writer for edits, as an
+              // approved fill does. The two pairs put the selected owner
+              // at the posted stage with and without an actual entry.
+              const runtime = app.runtime;
+              const operationId = ns + 'operation.custom_deposit_update';
+              const edit = (
+                company: string,
+                id: string = recordId,
+                expectedRevision = 2,
+                patch = { [deposit('kept')]: '31' },
+              ) =>
+                runtime.entry
+                  .run(
+                    { headers: { cookie: 'northstar-demo-actor=manager' } },
+                    (view) =>
+                      commitRecordWrites(
+                        runtime.bulkJobs!['pool'],
+                        trustedContextForRequestRuntimeView(view),
+                        randomUUID(),
+                        () =>
+                          withRecordWriterChildRequest(
+                            view,
+                            (child) =>
+                              runtime.operationGateway.invoke(
+                                child as never,
+                                {
+                                  schemaVersion:
+                                    SEMANTIC_OPERATION_REQUEST_VERSION,
+                                  operationId,
+                                  input: {
+                                    recordId: id,
+                                    expectedRevision,
+                                    patch,
+                                  },
+                                  idempotencyKey: randomUUID(),
+                                  confirmationGrant: null,
+                                },
+                                runtime.operationMediation.issueInvocation(
+                                  child as never,
+                                  'UI',
+                                  company,
+                                ),
+                              ),
+                            'each',
+                            { company, operationId, recordId: id },
+                          ),
+                      ),
+                  )
+                  .then(
+                    (result) =>
+                      result.outcome === 'succeeded'
+                        ? 'succeeded'
+                        : JSON.stringify(result),
+                    (error: unknown) => String((error as Error).message),
+                  );
+              assert.equal(
+                await edit(other, unbooked),
+                'succeeded',
+                'a valid edit lost its selected company after the rule ended',
+              );
+              // A real revision 2 receipt for the same ID but a different
+              // company must not displace the first company's posting.
+              assert.equal(
+                await edit(other, recordId, 1),
+                'succeeded',
+                'an entry of one company held its namesake in another',
+              );
+              assert.match(
+                await edit(COMPANY),
+                /Kept.*is read by its posting rule/u,
+                'the posted owner lost its field hold',
+              );
+              assert.deepEqual(
+                (
+                  await pool.query(
+                    'SELECT company_id,reason_code FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
+                    [tenant, environment, recordId],
+                  )
+                ).rows,
+                [{ company_id: COMPANY, reason_code: 'postingRule.post' }],
+              );
+
+              // The two amounts happen to agree. If the edit is checked
+              // against the replacement it can silently rewrite Kept, even
+              // though that is what this entry actually booked.
+              const replacement = await service.draft(
+                {
+                  ...forfeitMember,
+                  legs: forfeitMember.legs.map((leg) => ({
+                    ...leg,
+                    amount: { kind: 'field', fieldId: deposit('amount') },
+                  })),
+                } as never,
+                'declarativeEditor',
+              );
+              assert.ok(
+                replacement.status === 'drafted',
+                JSON.stringify(replacement),
+              );
+              await service.approve(replacement.patchId);
+              assert.equal(
+                (await service.activate(replacement.patchId)).status,
+                'activated',
+              );
+              assert.match(
+                await edit(COMPANY),
+                /This record is posted\. Take its reverse step before changing it\./u,
+                'a replacement let its equal amount cover a change to the old source',
+              );
+              assert.equal(
+                await edit(COMPANY, recordId, 2, {
+                  [deposit('name')]: 'Renamed',
+                }),
+                'succeeded',
+                'a different transaction with the same record and revision stopped an unrelated edit',
+              );
+              // Ask as the test owner with deliberately incomplete evidence.
+              // No entry or receipt is changed and neither login can ask.
+              const proof = await trusted(
+                `WITH proof AS (
+                   SELECT x AS entry, rule AS candidate
+                     FROM platform.ledger_entries x
+                     JOIN platform.active_release_pointers p USING (tenant_id,environment_id)
+                     CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(
+                       p.release_id,'northstar.compiler:projection-family.query-catalog')#>'{postingRules,rules}') rule
+                    WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id)=($1,$2,$3,$4)
+                      AND rule->>'ruleId'=x.rule_id
+                 ) SELECT
+                    north_star_internal.posting_rule_source(entry, candidate)#>>'{legs,0,amount,fieldId}' AS amount,
+                    north_star_internal.posting_rule_source(
+                      jsonb_populate_record(entry,'{"written_xact":"0"}'), candidate) IS NULL AS missing,
+                    north_star_internal.posting_rule_source(
+                      jsonb_populate_record(entry,jsonb_build_object('rule_version',(entry).rule_version+1)), candidate) IS NULL AS crossed,
+                    north_star_internal.posting_rule_source(
+                      entry, jsonb_set(candidate,'{post,toStateId}','"elsewhere"')) IS NULL AS moved,
+                    has_function_privilege('north_star_module_runtime',
+                      'north_star_internal.posting_rule_source(platform.ledger_entries,jsonb)','EXECUTE') AS module,
+                    has_function_privilege('north_star_runtime',
+                      'north_star_internal.posting_rule_source(platform.ledger_entries,jsonb)','EXECUTE') AS app
+                   FROM proof`,
+                [tenant, environment, COMPANY, recordId],
+              );
+              // The kernel's own check, behind the guard that refuses first.
+              assert.equal(
+                proof[0]?.amount,
+                deposit('kept'),
+                'the earlier entry was checked against the rule of today',
+              );
+              assert.deepEqual(
+                proof,
+                [
+                  {
+                    amount: deposit('kept'),
+                    missing: true,
+                    crossed: true,
+                    moved: true,
+                    module: false,
+                    app: false,
+                  },
+                ],
+                'the old declaration was available without the transaction, version and stages of its entry',
+              );
+
+              // The original reversal is still usable. The replacement's
+              // own next post now reads Amount and leaves Kept free.
+              assert.equal(
+                await run(
+                  COMPANY,
+                  'action_restore',
+                  { expectedRevision: 2 },
+                  reversible,
+                ),
+                'succeeded',
+              );
+              assert.equal(
+                await run(
+                  COMPANY,
+                  'action_forfeit',
+                  { expectedRevision: 3 },
+                  reversible,
+                ),
+                'succeeded',
+              );
+              assert.equal(
+                await run(
+                  COMPANY,
+                  'update',
+                  {
+                    expectedRevision: 4,
+                    patch: { [deposit('kept')]: '31' },
+                  },
+                  reversible,
+                ),
+                'succeeded',
+                'the previous rule still guarded a reversed entry',
+              );
+              assert.match(
+                await run(
+                  COMPANY,
+                  'update',
+                  {
+                    expectedRevision: 5,
+                    patch: { [deposit('amount')]: '31' },
+                  },
+                  reversible,
+                ),
+                /Amount.*is read by its posting rule/u,
+              );
+              assert.deepEqual(
+                (
+                  await pool.query(
+                    'SELECT reason_code FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 AND record_id=$4 ORDER BY source_line_set_version',
+                    [tenant, environment, COMPANY, reversible],
+                  )
+                ).rows,
+                [
+                  { reason_code: 'postingRule.post' },
+                  { reason_code: 'postingRule.reverse' },
+                  { reason_code: 'postingRule.post' },
+                ],
+              );
+            },
+          );
         } finally {
           await opened.close();
           await app.close();

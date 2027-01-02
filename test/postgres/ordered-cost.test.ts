@@ -313,7 +313,8 @@ test(
                 principal: string;
               }>(
                 `SELECT tenant_id::text AS tenant, environment_id::text AS environment, principal_id::text AS principal
-               FROM platform.current_policy_memberships WHERE principal_id = $1 LIMIT 1`,
+               FROM platform.current_policy_memberships WHERE principal_id = $1
+                AND environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL) LIMIT 1`,
                 [
                   await w.runtime.entry.run(
                     { headers: { cookie: 'northstar-demo-actor=buyer' } },

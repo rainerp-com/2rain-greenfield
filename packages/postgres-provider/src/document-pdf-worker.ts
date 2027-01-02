@@ -230,10 +230,26 @@ function renderSource(
         function height(values) {
           return Math.max(...values.map((value) => pdf.heightOfString(value, { width: column })));
         }
+        // Body cells in one table have one font, size and column width.
+        // Ask the renderer once per recurring value. Bound the cache per
+        // table and never reuse a measurement for the bold headings.
+        const measured = new Map();
+        function bodyHeight(value) {
+          const known = measured.get(value);
+          if (known !== undefined) return known;
+          const tall = pdf.heightOfString(value, { width: column });
+          if (measured.size < 256) measured.set(value, tall);
+          return tall;
+        }
         function cells(values, height, bold) {
           font(10, bold, bold ? input.accent : input.ink);
           values.forEach((value, index) => {
-            pdf.text(value, 46 + index * (column + gap), y, { width: column });
+            // One measured line of ordinary text needs no second wrap.
+            // Draw all other cells with the original line breaker.
+            const one = !bold && measured.has(value) &&
+              measured.get(value) < pdf.currentLineHeight(true) + 0.001 &&
+              /^[ -~]+$/.test(value);
+            pdf.text(value, 46 + index * (column + gap), y, one ? { lineBreak: false } : { width: column });
           });
           y += height + 6;
         }
@@ -245,7 +261,7 @@ function renderSource(
         if (block.under || block.total) return grouped(block);
         for (const row of block.rows) {
           font(10, false, input.ink);
-          const rowHeight = height(row);
+          const rowHeight = Math.max(...row.map(bodyHeight));
           if (rowHeight + headerHeight + 12 > bottom - 46) throw new Error('Table row exceeds a page');
           if (y + rowHeight > bottom) {
             page();

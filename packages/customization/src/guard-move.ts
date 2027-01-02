@@ -71,6 +71,7 @@ import {
   keptByPeople,
   stagesBehind,
 } from '../../canonical-model/src/record-stays.js';
+import { orAsAnd } from '../../canonical-model/src/words-at-end.js';
 import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import { guardableMachineIds } from '../../compiler/src/workflows.js';
 import {
@@ -2083,7 +2084,7 @@ function wholeGuardSentence(
       ? whenThenSentence(definition, rule.targetId, rule.predicate)
       : null;
     return words
-      ? `${stagesInWords(actions).replace(/ or ([^,]*)$/u, ' and $1')} on ${entityLabel(definition, rule.targetId)} is refused unless this holds: ${words}`
+      ? `${orAsAnd(stagesInWords(actions))} on ${entityLabel(definition, rule.targetId)} is refused unless this holds: ${words}`
       : null;
   }
   if (!shape) {

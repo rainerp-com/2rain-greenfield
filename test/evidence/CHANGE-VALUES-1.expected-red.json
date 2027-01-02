@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "CHANGE-VALUES-1",
+  "entries": [
+    {
+      "name": "change-value-hidden",
+      "claim": "A stored answer cannot outlive the protection of its hidden input.",
+      "file": "packages/customization/src/live-change.ts",
+      "original": "may.kept && !remainsHidden(may.kept, live, again)",
+      "replacement": "may.kept && false",
+      "test": {
+        "files": ["test/unit/live-change.test.ts"],
+        "namePattern": "ending a rule cannot expose"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-change.test.ts",
+          "name": "ending a rule cannot expose a saved answer from a hidden input",
+          "expected": "a hidden calculation became visible"
+        }
+      ]
+    },
+    {
+      "name": "change-value-writers",
+      "claim": "Every writer needs permission across the workspace before a field becomes editable.",
+      "file": "packages/customization/src/live-rights.ts",
+      "original": "requireGrant(permission, entity, false, true);",
+      "replacement": "requireGrant(permission, entity);",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"],
+        "namePattern": "the end of a formula needs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "the end of a formula needs the owner and all writers across companies",
+          "expected": "a company grant was enough for every company"
+        }
+      ]
+    },
+    {
+      "name": "change-value-scope",
+      "claim": "Permission in a single company cannot authorize manual entry across the workspace.",
+      "file": "packages/postgres-provider/src/live-change-rights.ts",
+      "original": "AND (n.global IS NOT TRUE OR h.company IS NULL)",
+      "replacement": "AND TRUE",
+      "test": {
+        "files": ["test/postgres/live-change-delegation.test.ts"],
+        "namePattern": "a returning role is checked"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/live-change-delegation.test.ts",
+          "name": "a returning role is checked for the author at draft, approval and activation",
+          "expected": "one company restored manual entry everywhere"
+        }
+      ]
+    },
+    {
+      "name": "change-value-link",
+      "claim": "An older draft remains linked to the same type of source record.",
+      "file": "packages/customization/src/live-kept.ts",
+      "original": "(r.targetEntity as Json | undefined)?.targetId === entity",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"],
+        "namePattern": "a removed button cannot"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "a removed button cannot leave drafts without their original back link",
+          "expected": "the saved link pointed to another type"
+        }
+      ]
+    },
+    {
+      "name": "change-value-history",
+      "claim": "Older formulas protect their answers even without a copied field in the design.",
+      "file": "packages/postgres-provider/src/former-starting-values.ts",
+      "original": "one?.copies.length || one?.formulas.length",
+      "replacement": "one?.copies.length",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"],
+        "namePattern": "a former formula still hides"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "a former formula still hides the answer without any copy, even when a new formula reuses the field",
+          "expected": "the only old formula disappeared"
+        }
+      ]
+    },
+    {
+      "name": "change-value-changed",
+      "claim": "Replacing a formula on the same field protects the former inputs as well.",
+      "file": "packages/postgres-provider/src/former-starting-values.ts",
+      "original": "!worked.has(one.fieldId) || !current.has(one)",
+      "replacement": "!worked.has(one.fieldId)",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"],
+        "namePattern": "a former formula still hides"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "a former formula still hides the answer without any copy, even when a new formula reuses the field",
+          "expected": "the only old formula disappeared"
+        }
+      ]
+    },
+    {
+      "name": "change-value-unread",
+      "claim": "Older text copies stay withheld while earlier revisions are being read.",
+      "file": "packages/postgres-provider/src/former-starting-values.ts",
+      "original": ".filter(({ fieldId }) => fieldId.includes(':field.custom_'))\n        .map(({ fieldId, entity })",
+      "replacement": ".filter(({ fieldId }) => fieldId === '')\n        .map(({ fieldId, entity })",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"],
+        "namePattern": "a former unread copy"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "a former unread copy can still hold words, dates and numbers",
+          "expected": "a copied name could be shown while its source was unread"
+        }
+      ]
+    },
+    {
+      "name": "change-value-missing",
+      "claim": "Incomplete revision history must stop the read, even if earlier designs are deferred.",
+      "file": "packages/postgres-provider/src/former-starting-values.ts",
+      "original": "if (!returned.has(id))",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/live-read-s1.test.ts"],
+        "namePattern": "a missing current design"
+      },
+      "kills": [
+        {
+          "file": "test/unit/live-read-s1.test.ts",
+          "name": "a missing current design is not an empty list of potentially hidden values",
+          "expected": "a missing design disclosed unread fields"
+        }
+      ]
+    }
+  ]
+}

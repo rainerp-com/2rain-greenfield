@@ -318,7 +318,7 @@ test(
               const afterEnd = await adjust();
               assert.match(
                 afterEnd,
-                /This record is posted\. Take its reverse step before changing it\./u,
+                /This record is posted\. Take its reverse step before changing it\. \(“[^”]+” is read by its posting rule\.\)/u,
                 `a line move rewrote the stored total of a ticket posted under a rule ended later (review R2): ${afterEnd}`,
               );
               assert.equal(await total(), '30.00');
@@ -672,7 +672,11 @@ test(
               db.release();
             }
           };
-          assert.equal(await holds(COMPANY, recordId), true);
+          assert.equal(
+            await holds(COMPANY, recordId),
+            true,
+            'the database forgot that a record posted under an ended rule',
+          );
           assert.equal(await holds(COMPANY, reversedFirst.id), false);
           assert.equal(await holds(COMPANY, zero.id), false);
           assert.equal(

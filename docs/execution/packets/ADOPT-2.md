@@ -21,7 +21,7 @@ Slice 2 of `ADOPT-1-design.md`, on slice 1 at bdef2f2612. Critical: money, right
 6. **An entry written inside a savepoint is the transaction's own** for all three plans (0272, 0273, 0498): a counter row that this transaction sees, whose writer is still in progress. Pressed as the login of the program.
 7. The tax report, Close, an online payment and the bills of another program know an entered paper as posted.
 
-## The new functions, and who may call each (`0521_bring_older_papers.sql`, its number is given at the join)
+## The new functions, and who may call each (`0522_bring_older_papers.sql`, its number is given at the join)
 | Function | Called by | What it does |
 |---|---|---|
 | `platform.open_item_adopt_plan`, `_ties` | login `north_star_runtime`, with the right to set up the books | Reads all older papers with their reasons; papers against account |

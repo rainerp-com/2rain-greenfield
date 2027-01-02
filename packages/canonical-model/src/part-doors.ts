@@ -271,6 +271,9 @@ const OPERATION = /^[a-z][a-z0-9.]*:operation\.[a-z][a-z0-9_.]*$/u;
 export type SqlDoor =
   'inSql' | 'inTransaction' | 'noAct' | 'noPart' | 'notAsked';
 
+/** One name for the writer and the catalogue of doors that must account for it. */
+export const NAME_OWN_COMPANY = 'intercompany_party_name' as const;
+
 /** Every function of the database that writes and that a login of ours may call,
  * by its name. */
 export const PART_SQL_DOORS: readonly {
@@ -327,7 +330,7 @@ export const PART_SQL_DOORS: readonly {
       'goods_beyond_settle',
       'goods_work_cost_say',
       'intercompany_bill_link',
-      'intercompany_party_name',
+      NAME_OWN_COMPANY,
       'inventory_finish_document',
       'inventory_lock_document_grant',
       'labour_rate_apply',
@@ -430,6 +433,11 @@ export const PART_SQL_DOORS: readonly {
   },
   {
     door: 'inTransaction',
+    why: 'One answer for older records takes and counts one record at a time. The edit between the two comes in by the gateway, in the same transaction, and is asked as a press.',
+    functions: ['older_fill_mark', 'older_fill_take'],
+  },
+  {
+    door: 'inTransaction',
     why: 'The button for older papers agrees to one list and enters groups under the same act. Its writing transactions check the part.',
     functions: [
       'open_item_adopt_agree',
@@ -501,6 +509,7 @@ export const PART_SQL_DOORS: readonly {
       'begin_record_writer_attempt',
       'confirmation_grant_read',
       'credit_limit_begin',
+      'older_fill_start',
       'staff_activation_settings_set',
       'staff_propose_customization',
       'staff_request_customize_review',

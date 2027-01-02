@@ -1,4 +1,4 @@
-// postgres-suite: postgres-749 (estimate 150 s)
+// postgres-suite: postgres-841 (estimate 150 s)
 /**
  * CLOCKS-1 on PostgreSQL, a repair shop: the day starts with the first clock
  * on a job, End the day asks about a job's clock, a person names work that is

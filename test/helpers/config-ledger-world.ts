@@ -10,15 +10,7 @@ import {
   checkConfig,
   together,
 } from '../../packages/canonical-model/src/config-check.js';
-import { namedAccount } from '../../packages/canonical-model/src/config-blocks-ledger.js';
-import {
-  BOOKS_BEGUN,
-  BOOKS_SETTING,
-} from '../../packages/canonical-model/src/config-blocks-papers.js';
-import {
-  CALENDAR,
-  type Company,
-} from '../../packages/canonical-model/src/config-contract.js';
+import type { Company } from '../../packages/canonical-model/src/config-contract.js';
 import { RULE_WORTH_SEEN } from '../../packages/canonical-model/src/currency-words.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -34,19 +26,6 @@ import {
 } from './config-world.js';
 
 type Values = Record<string, ImmutableJsonValue>;
-/** A company whose books have begun, with an account named for these kinds. */
-export const bookkeeping = (
-  kinds: readonly string[],
-  more: Company = { name: 'north' },
-): Company => ({
-  ...more,
-  settings: { [BOOKS_SETTING]: BOOKS_BEGUN, ...more.settings },
-  setUp: [
-    CALENDAR.id,
-    ...kinds.map((one) => namedAccount(kindOfAccount(one))),
-    ...(more.setUp ?? []),
-  ],
-});
 
 export interface LedgerDesk {
   readonly at: ConfigWorld;

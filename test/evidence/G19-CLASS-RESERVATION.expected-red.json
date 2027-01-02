@@ -71,7 +71,7 @@
     {
       "name": "booking-class-archive-member",
       "claim": "F2: a current class member, pinned or not, cannot be archived out from under the class's promises.",
-      "file": "db/migrations/0525_clock_keeps_record.sql",
+      "file": "db/migrations/0526_clock_keeps_record.sql",
       "original": "    THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
       "replacement": "    AND false THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
       "test": {

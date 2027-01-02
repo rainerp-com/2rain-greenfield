@@ -1079,6 +1079,7 @@ function docgenExecutor(
           linked
             ? read.each.filter((x) => x.own === true).map(({ id }) => id)
             : [sourceId],
+          linked?.entity.entityId,
         ))
       )
         refused(`${generation.label}: ${LEFT_UNSEEN}`);
@@ -1707,6 +1708,7 @@ async function previewLinked(
       own?.buttons.map(({ lines }) => lines) ?? [],
       company,
       rows.filter((x) => x.own).map(({ id }) => id),
+      making.entity.entityId,
     ))
   )
     return {

@@ -3508,16 +3508,14 @@ export class PostgresInventoryPostingService {
             'goods_receipt_state',
             'posted',
           );
+          const statusColumn = quoteReceiptIdentifier(
+            receiptColumn(b.receipt, 'goods_receipt_state'),
+          );
           requireAllowedChange(this.#binding.absent(b.receipt), [
-            [
-              quoteReceiptIdentifier(
-                receiptColumn(b.receipt, 'goods_receipt_state'),
-              ),
-              posted,
-            ],
+            [statusColumn, posted],
           ]);
           const updated = await client.query(
-            `UPDATE ${receiptTable(b.receipt)} SET ${quoteReceiptIdentifier(receiptColumn(b.receipt, 'goods_receipt_state'))}=$5,revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${quoteReceiptIdentifier(b.receipt.legalEntity!.column)}=$3 AND record_id=$4 AND revision=$6`,
+            `UPDATE ${receiptTable(b.receipt)} SET ${statusColumn}=$5,revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${quoteReceiptIdentifier(b.receipt.legalEntity!.column)}=$3 AND record_id=$4 AND revision=$6`,
             [
               context.tenantId,
               context.environmentId,
@@ -8806,25 +8804,18 @@ async function writeShipmentConsequences(
 ): Promise<number> {
   const fulfillment = binding.fulfillment!;
   const command = posting.command;
-  const posted = fulfillmentOption(
-    fulfillment.shipment,
-    'shipment_state',
-    'posted',
+  const header = fulfillment.shipment;
+  const posted = fulfillmentOption(header, 'shipment_state', 'posted');
+  const statusColumn = quoteFulfillmentIdentifier(
+    fulfillmentColumn(header, 'shipment_state'),
   );
-  requireAllowedChange(binding.absent(fulfillment.shipment), [
-    [
-      quoteFulfillmentIdentifier(
-        fulfillmentColumn(fulfillment.shipment, 'shipment_state'),
-      ),
-      posted,
-    ],
-  ]);
+  requireAllowedChange(binding.absent(header), [[statusColumn, posted]]);
   const changed = await client.query<{ revision: number }>(
-    `UPDATE ${fulfillmentTable(fulfillment.shipment)}
-        SET ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipment, 'shipment_state'))}=$5,
+    `UPDATE ${fulfillmentTable(header)}
+        SET ${statusColumn}=$5,
             revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2
-        AND ${quoteFulfillmentIdentifier(fulfillment.shipment.legalEntity!.column)}=$3
+        AND ${quoteFulfillmentIdentifier(header.legalEntity!.column)}=$3
         AND record_id=$4 AND revision=$6 RETURNING revision`,
     [
       context.tenantId,
@@ -8883,15 +8874,9 @@ async function writeShipmentConsequences(
     [shippedQuantity, shippedUnit],
   );
 
-  const stateColumn = fulfillmentColumn(
-    fulfillment.reservation,
-    'reservation_state',
-  );
-  const released = fulfillmentOption(
-    fulfillment.reservation,
-    'reservation_state',
-    'released',
-  );
+  const holds = fulfillment.reservation;
+  const stateColumn = fulfillmentColumn(holds, 'reservation_state');
+  const released = fulfillmentOption(holds, 'reservation_state', 'released');
   const live = [...locked.reservations.values()].filter(
     (reservation) => String(reservation[stateColumn]) !== released,
   );
@@ -8904,11 +8889,7 @@ async function writeShipmentConsequences(
   );
   const changes = live.map((reservation) => {
     const original = fulfillmentQuantity(
-      String(
-        reservation[
-          fulfillmentColumn(fulfillment.reservation, 'reservation_quantity')
-        ],
-      ),
+      String(reservation[fulfillmentColumn(holds, 'reservation_quantity')]),
     );
     const remaining = remainingOf(reservation);
     if (remaining < 0n || remaining > original)
@@ -8921,7 +8902,7 @@ async function writeShipmentConsequences(
       reservationId: String(reservation.record_id),
       revision: String(reservation.revision),
       state: fulfillmentOption(
-        fulfillment.reservation,
+        holds,
         'reservation_state',
         remaining === 0n
           ? 'consumed'
@@ -8931,26 +8912,24 @@ async function writeShipmentConsequences(
       ),
       remaining: fulfillmentDecimal(remaining),
       unitId: String(
-        reservation[
-          fulfillmentColumn(fulfillment.reservation, 'reservation_unit_id')
-        ],
+        reservation[fulfillmentColumn(holds, 'reservation_unit_id')],
       ),
     };
   });
   if (changes.length) {
     requireAllowedChange(
-      binding.absent(fulfillment.reservation),
+      binding.absent(holds),
       changes.map(
         ({ state }) =>
           [quoteFulfillmentIdentifier(stateColumn), state] as const,
       ),
     );
     const updated = await client.query(
-      `UPDATE ${fulfillmentTable(fulfillment.reservation)}
+      `UPDATE ${fulfillmentTable(holds)}
           SET ${quoteFulfillmentIdentifier(stateColumn)}=$5::jsonb->>record_id::text,
               revision=revision+1
         WHERE tenant_id=$1 AND environment_id=$2
-          AND ${quoteFulfillmentIdentifier(fulfillment.reservation.legalEntity!.column)}=$3
+          AND ${quoteFulfillmentIdentifier(holds.legalEntity!.column)}=$3
           AND record_id=ANY($4::uuid[])
           AND revision=($6::jsonb->>record_id::text)::bigint`,
       [
@@ -10341,6 +10320,10 @@ async function writeCompanionLineIdentities(
   posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
 ): Promise<ReadonlyMap<string, number>> {
   const { command } = posting;
+  const lineType = binding.stockCountLine;
+  const linkColumn = quoted(
+    binding.stockCountLineRelationToTransactionLineColumn,
+  );
   const written = new Map<string, number>();
   const ids = command.lines.map((line) => line.stockCountLineId);
   // The source lines are READ first so the advance can be observed rather than
@@ -10351,13 +10334,13 @@ async function writeCompanionLineIdentities(
   const prior = revisions(
     (
       await client.query<{ id: string; revision: number }>(
-        `SELECT ${quoted(binding.stockCountLine.recordIdColumn)}::text AS id,
-                ${quoted(binding.stockCountLine.revisionColumn)}::integer AS revision
-           FROM ${table(binding, binding.stockCountLine)}
+        `SELECT ${quoted(lineType.recordIdColumn)}::text AS id,
+                ${quoted(lineType.revisionColumn)}::integer AS revision
+           FROM ${table(binding, lineType)}
           WHERE tenant_id = $1 AND environment_id = $2
-            AND ${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
-            AND ${quoted(binding.stockCountLine.recordIdColumn)} = ANY($4::uuid[])
-            AND ${quoted(binding.stockCountLine.archiveColumn)} IS NULL`,
+            AND ${quoted(lineType.legalEntityColumn!)} = $3
+            AND ${quoted(lineType.recordIdColumn)} = ANY($4::uuid[])
+            AND ${quoted(lineType.archiveColumn)} IS NULL`,
         [context.tenantId, context.environmentId, command.legalEntityId, ids],
       )
     ).rows,
@@ -10374,30 +10357,24 @@ async function writeCompanionLineIdentities(
   // while the revision stood still, which makes the mutation invisible to
   // any later operation holding a pre-posting expected revision.
   requireAllowedChange(
-    binding.absent(binding.stockCountLine),
-    command.lines.map(
-      (line) =>
-        [
-          quoted(binding.stockCountLineRelationToTransactionLineColumn),
-          line.transactionLineId,
-        ] as const,
-    ),
+    binding.absent(lineType),
+    command.lines.map((line) => [linkColumn, line.transactionLineId] as const),
   );
   const updated = revisions(
     (
       await client.query<{ id: string; revision: number }>(
-        `UPDATE ${table(binding, binding.stockCountLine)}
-            SET ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} =
-                  ($5::jsonb ->> ${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid,
-                ${quoted(binding.stockCountLine.revisionColumn)} = ${quoted(binding.stockCountLine.revisionColumn)} + 1
+        `UPDATE ${table(binding, lineType)}
+            SET ${linkColumn} =
+                  ($5::jsonb ->> ${quoted(lineType.recordIdColumn)}::text)::uuid,
+                ${quoted(lineType.revisionColumn)} = ${quoted(lineType.revisionColumn)} + 1
           WHERE tenant_id = $1 AND environment_id = $2
-            AND ${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
-            AND ${quoted(binding.stockCountLine.recordIdColumn)} = ANY($4::uuid[])
+            AND ${quoted(lineType.legalEntityColumn!)} = $3
+            AND ${quoted(lineType.recordIdColumn)} = ANY($4::uuid[])
             AND ${quoted(binding.counts.line.count)} = $6
-            AND ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} IS NULL
-            AND ${quoted(binding.stockCountLine.archiveColumn)} IS NULL
-          RETURNING ${quoted(binding.stockCountLine.recordIdColumn)}::text AS id,
-                    ${quoted(binding.stockCountLine.revisionColumn)}::integer AS revision`,
+            AND ${linkColumn} IS NULL
+            AND ${quoted(lineType.archiveColumn)} IS NULL
+          RETURNING ${quoted(lineType.recordIdColumn)}::text AS id,
+                    ${quoted(lineType.revisionColumn)}::integer AS revision`,
         [
           context.tenantId,
           context.environmentId,
@@ -11807,43 +11784,42 @@ async function transitionStockCountToPosted(
   recordedAt: string,
 ): Promise<number> {
   const { command } = posting;
+  const source = binding.stockCount;
+  const timeColumn = quoted(binding.stockCountRecordedAtColumn);
+  const actorColumn = quoted(binding.stockCountActorColumn);
+  const linkColumn = quoted(binding.stockCountRelationToTransactionColumn);
+  const statusColumn = quoted(binding.counts.state);
   // PUR-2a. The companion transaction identity is written HERE, in the same
   // compare-and-set that posts the source. The guard is `IS NULL`, so this
   // statement can only ever fill an unwritten companion identity, and the
   // evidence digest in the WHERE clause is computed from the pre-statement
   // snapshot -- it still measures the reviewed row, not the row this statement
   // is producing.
-  requireAllowedChange(binding.absent(binding.stockCount), [
-    [quoted(binding.counts.state), binding.counts.posted],
-    [quoted(binding.stockCountRecordedAtColumn), recordedAt],
-    [
-      quoted(binding.stockCountActorColumn),
-      actorEnvelope.actor.executionPrincipal.principalId,
-    ],
-    [
-      quoted(binding.stockCountRelationToTransactionColumn),
-      command.transactionId,
-    ],
+  requireAllowedChange(binding.absent(source), [
+    [statusColumn, binding.counts.posted],
+    [timeColumn, recordedAt],
+    [actorColumn, actorEnvelope.actor.executionPrincipal.principalId],
+    [linkColumn, command.transactionId],
   ]);
   const result = await client.query<{ revision: number }>(
-    `UPDATE ${table(binding, binding.stockCount)}
-        SET ${quoted(binding.counts.state)} = $5,
-            ${quoted(binding.stockCountRecordedAtColumn)} = $6::timestamptz,
-            ${quoted(binding.stockCountActorColumn)} = $7,
-            ${quoted(binding.stockCountRelationToTransactionColumn)} = $11::uuid,
-            ${quoted(binding.stockCount.revisionColumn)} = ${quoted(binding.stockCount.revisionColumn)} + 1
+    `UPDATE ${table(binding, source)}
+        SET ${statusColumn} = $5,
+            ${timeColumn} = $6::timestamptz,
+            ${actorColumn} = $7,
+            ${linkColumn} = $11::uuid,
+            ${quoted(source.revisionColumn)} = ${quoted(source.revisionColumn)} + 1
       WHERE tenant_id = $1 AND environment_id = $2
-        AND ${quoted(binding.stockCount.legalEntityColumn!)} = $3
-        AND ${quoted(binding.stockCount.recordIdColumn)} = $4
-        AND ${quoted(binding.counts.state)} = $8
+        AND ${quoted(source.legalEntityColumn!)} = $3
+        AND ${quoted(source.recordIdColumn)} = $4
+        AND ${statusColumn} = $8
         AND ${quoted(binding.counts.kind)} = $9
         AND ${quoted(binding.counts.place)} = $10
-        AND ${quoted(binding.stockCountRelationToTransactionColumn)} IS NULL
+        AND ${linkColumn} IS NULL
         AND ${quoted(binding.stockCountSupersedesColumn)} IS NOT DISTINCT FROM $12::uuid
-        AND ${quoted(binding.stockCount.revisionColumn)} = $13
-        AND ${quoted(binding.stockCount.archiveColumn)} IS NULL
+        AND ${quoted(source.revisionColumn)} = $13
+        AND ${quoted(source.archiveColumn)} IS NULL
         AND ${stockCountEvidenceDigestSql(binding, '$1', '$2', '$3', '$4')} = $14
-      RETURNING ${quoted(binding.stockCount.revisionColumn)}::integer AS revision`,
+      RETURNING ${quoted(source.revisionColumn)}::integer AS revision`,
     [
       context.tenantId,
       context.environmentId,

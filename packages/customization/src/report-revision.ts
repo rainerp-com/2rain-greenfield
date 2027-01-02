@@ -237,12 +237,19 @@ export function offeredWords(
   target: Pick<ReportTarget, 'fields' | 'links' | 'measures'>,
   problem: string,
 ): string {
-  // A path of IDs, alone or before a sentence about it.
-  const [, path = '', rest = ''] =
-    /^((?:[a-z][a-z0-9.]*:[a-z][a-z0-9._-]*(?: › |(?= |$)))+)(.*)$/u.exec(
-      problem,
-    ) ?? [];
-  if (!path) return problem;
+  // A path of IDs, alone or before a sentence about it, read one ID at a time.
+  let end = 0;
+  const parts = problem.split(' › ');
+  for (const [index, part] of parts.entries()) {
+    const id = /^[a-z][a-z0-9.]*:[a-z][a-z0-9._-]*(?= |$)/u.exec(part)?.[0];
+    if (!id) break;
+    end += id.length;
+    if (id !== part || index === parts.length - 1) break;
+    end += ' › '.length;
+  }
+  const path = problem.slice(0, end);
+  const rest = problem.slice(end);
+  if (!path || /[\n\r\u2028\u2029]/u.test(rest)) return problem;
   const field = [
     ...target.fields,
     ...target.links.flatMap((l) => l.fields),

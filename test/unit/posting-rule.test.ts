@@ -54,6 +54,7 @@ import {
   depositAction,
   TRANSFER,
   TRANSFER_LINES,
+  TRANSFER_LINES_PARENT,
   deposit,
   endedTotalPatches,
   endedTotalRule,
@@ -61,6 +62,7 @@ import {
   handoffPatches,
   JOB_TICKET,
   JOB_TICKET_LINES,
+  JOB_TICKET_LINES_PARENT,
   jobTicket,
   jobTicketLine,
   handoffStep,
@@ -857,6 +859,57 @@ test('the drafter keeps its posting-rule sentences (POSTING-RULES-2, review M3)'
   assert.match(
     kinds.endPostingRule!.guidance,
     /its reverse step still reverses what it posted/u,
+  );
+});
+
+test('a replacement keeps the line table that earlier entries read', () => {
+  const [total, end] = endedTotalRule();
+  const byLine = {
+    ...total,
+    lineRelation: JOB_TICKET_LINES_PARENT,
+    legs: total!.legs!.map((leg) => ({
+      ...leg,
+      amount: { kind: 'lineSum', fieldId: jobTicketLine('amount') },
+    })),
+  };
+  const parse = (value: unknown) =>
+    customization.CustomizationPatchSchema.parse(value);
+  const apply = (design: Authored, patch: unknown) =>
+    customization.applyCustomizationPatches(design, [parse(patch)]);
+  const { authored } = customized([...endedTotalPatches, byLine]);
+  assert.equal(postingRuleProblem(normalized(authored), permissive), undefined);
+  const changing = (patch: unknown) =>
+    assert.equal(
+      apply(authored, patch).status,
+      'refused',
+      'a replacement left earlier entries without their line table',
+    );
+  // The header Total can equal the sum of Amount on the old lines.
+  // The old entry still needs those lines, including their parent link.
+  changing({ ...total, replace: true });
+  changing({ ...byLine, replace: true, lineRelation: TRANSFER_LINES_PARENT });
+  changing({ ...total, replace: true, lineRelation: JOB_TICKET_LINES_PARENT });
+  const ended = apply(authored, end);
+  assert.ok(ended.status === 'applied');
+  assert.equal(
+    apply(ended.authored as Authored, total).status,
+    'refused',
+    'a rule added after an ending lost the earlier lines',
+  );
+  // The same table remains usable with header sums or individual legs.
+  assert.equal(apply(authored, { ...byLine, replace: true }).status, 'applied');
+  assert.equal(apply(ended.authored as Authored, byLine).status, 'applied');
+  const sameLines = { ...transferMember, replace: true };
+  const current = customized([transferMember]);
+  assert.equal(apply(current.authored, sameLines).status, 'applied');
+  // Rules made before companies could turn posting on have no entries.
+  const old = customized([
+    ...endedTotalPatches,
+    { ...byLine, switchedOn: undefined },
+  ]);
+  assert.equal(
+    apply(old.authored, { ...total, replace: true }).status,
+    'applied',
   );
 });
 

@@ -30,9 +30,9 @@ import {
 } from '../../canonical-model/src/open-item.js';
 import { billsACustomer } from '../../canonical-model/src/open-item-void.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
-import { columnOf, entityOf, HERE } from './billed-stands.js';
+import { billedRowsIn, columnOf, entityOf, HERE } from './billed-stands.js';
 import type { CreditAnswer } from './credit-limit-fact.js';
-import { invoiceTypesOf } from './docgen-open-drafts.js';
+import { invoiceTypesOf, suppliedBills } from './docgen-open-drafts.js';
 import { paidAmountAnswer, readAmount } from './paid-amount-fact.js';
 import { recordTable, quotedIdentifier as identifier } from './record-table.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
@@ -96,6 +96,8 @@ export interface Bill {
   readonly loose: bigint;
   /** Its lines that were made from the record, and what kind they are. */
   readonly own: readonly string[];
+  /** All the active supplies of this same type of bill in its company. */
+  readonly supplied: readonly { readonly line: string }[];
   readonly customer: string | null;
   readonly lines: OpenItemTypeBinding['lines'];
 }
@@ -131,15 +133,17 @@ export async function readPaid(
       !link.relationId.endsWith('_parent')
     )
       continue;
+    const child = entityOf(storage, link.sourceEntityId);
+    const scope = billedRowsIn(child, company, recordId);
     const { rows } = await client.query<{ id: string }>(
-      `SELECT record_id::text AS id FROM ${recordTable(entityOf(storage, link.sourceEntityId))}
-        WHERE ${HERE} AND ${identifier(link.relationColumn.physicalName)} = $1`,
-      [recordId],
+      `SELECT record_id::text AS id FROM ${recordTable(child)}
+        WHERE ${scope.where} AND ${identifier(link.relationColumn.physicalName)} = $1`,
+      scope.values,
     );
     for (const { id } of rows)
       sources.push({ entityId: link.sourceEntityId, recordId: id });
   }
-  const items = await asRuntime(client, async () => {
+  const candidates = await asRuntime(client, async () => {
     const found = new Map<string, Set<string>>();
     for (const source of sources) {
       const { rows } = await client.query<{ itemId: string; lineId: string }>(
@@ -150,6 +154,59 @@ export async function readPaid(
     }
     return found;
   });
+  // An old supply has a line and a header but no type. Its source lookup
+  // predates company selection too. Resolve the pair before naming a bill
+  // and keep all its other lines on exactly that same paper.
+  const types = candidates.size ? invoiceTypesOf(catalog, '') : [];
+  const supplies = candidates.size
+    ? await asRuntime(
+        client,
+        async () =>
+          (
+            await client.query<{ id: string; line: string; issued: boolean }>(
+              `SELECT b.id::text AS id, s.line_id::text AS line, s.issued
+               FROM unnest($1::uuid[]) b(id)
+              CROSS JOIN LATERAL platform.open_item_supplied_of(b.id) s
+              WHERE s.legal_entity_id=$2 AND NOT s.released`,
+              [[...candidates.keys()], company],
+            )
+          ).rows,
+      )
+    : [];
+  const local = new Set(
+    supplies
+      .filter(({ id, line }) => candidates.get(id)?.has(line))
+      .map(({ id }) => id),
+  );
+  const relevant = supplies.filter(({ id }) => local.has(id));
+  const resolved = await suppliedBills(
+    client,
+    storage,
+    types,
+    company,
+    relevant.map(({ line }) => line),
+  );
+  type Lines = { own: string[]; supplied: { line: string }[] };
+  const items = new Map<string, Map<string, Lines>>();
+  for (const { id, line, issued } of relevant) {
+    const paper = resolved.get(line);
+    if (!paper || !paper.live || paper.itemId !== id) {
+      // A removed draft is not a bill. Never guess the owner of an issued
+      // supply or choose between two types with the same pair of IDs.
+      if (!issued && paper !== null) continue;
+      throw new ModuleRuntimeInterpreterError(
+        'MODULE_TRANSITION_GUARD_REFUSED',
+        'A bill for this record could not be identified. Check its lines before trying again. Nothing was changed.',
+      );
+    }
+    const type = paper.binding.item.entityId;
+    const inType = items.get(type) ?? new Map<string, Lines>();
+    const lines: Lines = inType.get(id) ?? { own: [], supplied: [] };
+    lines.supplied.push({ line });
+    if (candidates.get(id)?.has(line)) lines.own.push(line);
+    inType.set(id, lines);
+    items.set(type, inType);
+  }
   const lock = hold ? ' FOR SHARE NOWAIT' : '';
   const rowsOf = async (
     item: OpenItemTypeBinding,
@@ -200,14 +257,44 @@ export async function readPaid(
     for (const { application, source } of applies.values()) {
       const kind = isMoneyReceived(source) ? 'money' : 'loose';
       const used = entityOf(storage, application.entityId);
-      const to = columnOf(storage, used, application.targetRelationId);
+      const link = (entity: string, relation: string, target: string) => {
+        const [one, more] = storage.relations.filter(
+          (r) =>
+            r.sourceEntityId === entity &&
+            r.relationId === relation &&
+            r.targetEntityId === target,
+        );
+        if (!one || more)
+          throw new Error('bills paid: a payment has no matching link');
+        return identifier(one.relationColumn.physicalName);
+      };
+      const to = link(
+        used.entityId,
+        application.targetRelationId,
+        item.entityId,
+      );
+      const from = link(
+        used.entityId,
+        application.sourceRelationId,
+        source.entityId,
+      );
+      const note = entityOf(storage, source.entityId);
+      // A settled payment can no longer be spent, but its applications
+      // still count. Read the three issued states of this source's type.
+      const { open, partiallySettled, settled } = source.states;
+      const state = columnOf(storage, note, source.stateFieldId);
+      const active = `FROM ${recordTable(note)} note
+          WHERE ${HERE} AND note.legal_entity_id=$2 AND note.archived_at IS NULL
+            AND note.${state}::text = ANY($3::text[])
+            AND note.record_id = used.${from}`;
       let ofItsLines = 'false';
-      if (source.credits) {
-        const note = entityOf(storage, source.entityId);
-        const from = columnOf(storage, used, application.sourceRelationId);
-        const bill = columnOf(storage, note, source.credits.invoiceRelationId);
-        ofItsLines = `EXISTS (SELECT 1 FROM ${recordTable(note)} note
-            WHERE ${HERE} AND note.record_id = used.${from} AND note.${bill} = used.${to})`;
+      if (source.credits?.invoice.entityId === item.entityId) {
+        const bill = link(
+          note.entityId,
+          source.credits.invoiceRelationId,
+          item.entityId,
+        );
+        ofItsLines = `EXISTS (SELECT 1 ${active} AND note.${bill} = used.${to})`;
       }
       const { rows: uses } = await client.query<{
         id: string;
@@ -218,8 +305,9 @@ export async function readPaid(
                 sum(${columnOf(storage, used, application.amountFieldId)})::text AS sum
            FROM ${recordTable(used)} used
           WHERE ${HERE} AND archived_at IS NULL AND ${to} = ANY($1::uuid[])
+            AND used.legal_entity_id=$2 AND EXISTS (SELECT 1 ${active})
           GROUP BY 1, 2`,
-        [ids],
+        [ids, company, [open, partiallySettled, settled]],
       );
       for (const { id, own, sum } of uses) {
         const key = `${own ? 'byLine' : kind} ${id}`;
@@ -230,10 +318,16 @@ export async function readPaid(
       found.get(`${kind} ${id}`) ?? 0n;
   };
   const bills: Bill[] = [];
-  for (const { item } of items.size ? invoiceTypesOf(catalog, '') : []) {
+  for (const { item } of types) {
     if (!billsACustomer(item) || item.credits) continue;
+    const byId = items.get(item.entityId);
+    if (!byId) continue;
+    const ids = [...byId].flatMap(([id, lines]) =>
+      lines.own.length ? [id] : [],
+    );
+    if (!ids.length) continue;
     const rows = (
-      await rowsOf(item, 'record_id = ANY($2::uuid[])', [[...items.keys()]])
+      await rowsOf(item, 'record_id = ANY($2::uuid[])', [ids])
     ).filter(({ state }) => state !== item.states.void);
     if (!rows.length) continue;
     const uses = await usesOn(
@@ -253,7 +347,7 @@ export async function readPaid(
         received: uses('money', row.id),
         loose: uses('loose', row.id),
         customer: row.customer,
-        own: [...(items.get(row.id) ?? [])],
+        ...byId.get(row.id)!,
         lines: item.lines,
       });
   }
@@ -264,6 +358,7 @@ export async function readPaid(
     isHeldMoney(one.issue.item) &&
     storage.relations.some(
       (r) =>
+        r.sourceEntityId === one.issue.item.entityId &&
         r.relationId === heldForRelationId(one.issue.item.entityId) &&
         r.targetEntityId === entityId,
     )

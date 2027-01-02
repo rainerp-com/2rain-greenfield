@@ -20,6 +20,7 @@ import {
   type Nature,
   type Statement,
 } from './config-contract.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { rows, target, type Json } from './record-fact.js';
 
 const shows = (by: string): Nature => ({
@@ -136,15 +137,14 @@ registerConfigBlock({
           .filter(
             (one) =>
               target(one.entity) === entityId &&
-              one.presence === 'required' &&
+              mustBeGiven(one) &&
               one.defaultValue === undefined &&
               !kept.has(text(one.fieldId)),
           )
           .map(({ fieldId }) => text(fieldId)),
         ...live(design, 'relations')
           .filter(
-            (one) =>
-              target(one.sourceEntity) === entityId && one.required === true,
+            (one) => target(one.sourceEntity) === entityId && mustBeGiven(one),
           )
           .map(({ relationId }) => text(relationId)),
       ].find((id) => !gives.includes(id));

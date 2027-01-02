@@ -202,6 +202,12 @@ import {
   requirePostingRuleUnlocked,
   ruleWorthWords,
 } from './posting-rule-step.js';
+import {
+  changesWhatWasPosted,
+  reversedByKernel,
+  standsPosted,
+  type Document,
+} from './posting-rule-then.js';
 import { mergeFieldChanges, recordMoveAfter } from './record-move-after.js';
 import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import {
@@ -1257,6 +1263,9 @@ interface MutationInput {
   /** JOB-RIGHT-1: a line that reads its header, written again after the
    * header's own write was judged. Set only by `rederiveLine`. */
   rederived?: true;
+  /** CHANGE-RULE-THEN-1: the document whose reverse step works this line, or
+   * its own totals, out again. Set by the platform alone (`reversingBy`). */
+  reversing?: Document;
   /** SETS-1: the platform writes this line as a part of a set. Set only by
    * `#keepSetParts`; never parsed from a caller. */
   ofSet?: true;
@@ -9175,6 +9184,8 @@ export class PostgresModuleRuntimeInterpreter
     prepare: PrepareMutation,
     line: StorageEntity,
     write: Omit<SetLineWrite, 'entityId'>,
+    /** CHANGE-RULE-THEN-1: a reverse step that works the parts out again. */
+    reversing: Pick<MutationInput, 'reversing'> = {},
   ): Promise<{
     readonly changes: readonly BusinessFieldChangeInput[];
     /** The parts that were written. */
@@ -9285,6 +9296,7 @@ export class PostgresModuleRuntimeInterpreter
                   view.projections.surface.payload,
                 ),
                 ofSet: true,
+                ...reversing,
               }
             : {
                 recordId: partId,
@@ -9294,6 +9306,7 @@ export class PostgresModuleRuntimeInterpreter
                 systemInput: null,
                 editCompany: company,
                 ofSet: true,
+                ...reversing,
               };
         checkPartEdit(part.entityId, definition, seed);
         const filled =
@@ -9445,11 +9458,15 @@ export class PostgresModuleRuntimeInterpreter
         });
         changes.push(
           ...(
-            await this.#keepSetParts(client, request, storage, prepare, line, {
-              recordId,
-              creates: false,
-              asks: true,
-            })
+            await this.#keepSetParts(
+              client,
+              request,
+              storage,
+              prepare,
+              line,
+              { recordId, creates: false, asks: true },
+              reversingBy(request, header, headerId),
+            )
           ).changes,
         );
       }
@@ -13168,6 +13185,14 @@ async function refillRecord(
     definition: update,
     input: { recordId, patch: {} },
   };
+  // A note of a rule that is off and says it already leaves nothing to write.
+  if (
+    !Object.keys(derived.input.patch).length &&
+    !Object.keys(
+      await evidenceOfMoved(client, asEdit, entity, derived.input, prior),
+    ).length
+  )
+    return null;
   const prepared = await prepare(
     client,
     asEdit,
@@ -13845,14 +13870,22 @@ async function deriveStoredDecimals(
   // UNIVERSAL-CALCULATIONS-2 (d): a posted or issued document (or a line of
   // one) never has a stored amount recalculated; a write that would change
   // one is refused by name after the write's own checks.
-  const postedBy = await postedRuleOf(
-    client,
-    storage,
-    entity,
-    input,
-    prior,
-    postedRulesFor(view, entity.entityId),
-  );
+  // CHANGE-RULE-THEN-1: nor while an entry of an earlier rule stands over it.
+  const postedBy =
+    (await postedRuleOf(
+      client,
+      storage,
+      entity,
+      input,
+      prior,
+      postedRulesFor(view, entity.entityId),
+    )) ??
+    ((await standsPosted(
+      client,
+      ...askedOfEntries({ view, definition }, storage, entity, input, prior),
+    ))
+      ? POSTED_BEFORE
+      : undefined);
   const posted = postedBy !== undefined;
   // X12: the pinned order is the evaluation order; each derived value reads
   // the values before it as this write leaves them, never their prior value.
@@ -14714,6 +14747,7 @@ async function refreshOwnTotals(
     input.editCompany ?? writerCompany(header, input),
     verifying,
     writeInvariants,
+    reversingBy(request, header, input.recordId),
   );
 }
 
@@ -14735,6 +14769,7 @@ async function refreshStoredTotals(
   company: string | null,
   verifying: boolean,
   writeInvariants: BoundWriteInvariants,
+  reversing: Pick<MutationInput, 'reversing'> = {},
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
     client,
@@ -14758,6 +14793,7 @@ async function refreshStoredTotals(
       patch: {},
       relations: {},
       systemInput: null,
+      ...reversing,
       ...(company ? { editCompany: company } : {}),
     },
     prior,
@@ -14838,6 +14874,11 @@ async function documentIsPosted(
  * posting rule holds stays as it was posted; the refusal speaks of the
  * posting rule, not of a posted or issued document.
  */
+const POSTED_BEFORE: PostedAmountRule = Object.freeze({
+  relationId: null,
+  stateFieldId: '',
+  postingRule: true,
+});
 const POSTING_RULE_FORMULA_SENTENCE =
   'This record is posted. Take its reverse step before changing it. (Its posting rule keeps its stored formulas as they were when it posted.)';
 
@@ -14855,7 +14896,13 @@ async function postedRuleOf(
       if (
         prior &&
         isPostedState(rule, prior.values[rule.stateFieldId]) &&
-        (await endedRuleHolds(client, rule, entity, prior.recordId, null))
+        (await endedRuleHolds(
+          client,
+          rule,
+          entity,
+          prior.recordId,
+          input.editCompany ?? writerCompany(entity, input),
+        ))
       )
         return rule;
       continue;
@@ -14890,9 +14937,11 @@ async function postedRuleOf(
           WHERE tenant_id = north_star_internal.trusted_tenant_id()
             AND environment_id = north_star_internal.trusted_environment_id()
             AND ${quoted(entity.recordIdentity.column)} = $1
-            ${editCompanyClause(entity, lineValues, input.editCompany)}`,
+            ${editCompanyClause(entity, lineValues, company ?? undefined)}`,
         lineValues,
       );
+      if (row.rows.length > 1)
+        throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
       const value = row.rows[0]?.document_id;
       documentId = typeof value === 'string' ? value : null;
       const owner = row.rows[0]?.owner;
@@ -14950,18 +14999,14 @@ async function endedRuleHolds(
 ): Promise<boolean> {
   if (rule.postingRule !== true || rule.retired !== true) return true;
   if (rule.ruleId === undefined || !document.legalEntity) return false;
-  // The stored row's company when the caller has not read it (the header).
+  // Prefer the owner selected by the write. An unpinned internal read
+  // must still identify exactly one owner before asking the ledger.
+  const owner =
+    company ??
+    (await readRecordCompany(client, document, recordId, { unlocked: true }));
   const found = await client.query<QueryResultRow>(
-    company === null
-      ? `SELECT north_star_internal.posting_rule_holds(${quoted(document.legalEntity.column)}, $2, $1, $3) AS holds
-           FROM north_star_module.${quoted(document.physicalTableName)}
-          WHERE tenant_id = north_star_internal.trusted_tenant_id()
-            AND environment_id = north_star_internal.trusted_environment_id()
-            AND ${quoted(document.recordIdentity.column)} = $1`
-      : 'SELECT north_star_internal.posting_rule_holds($4::uuid, $2, $1::uuid, $3) AS holds',
-    company === null
-      ? [recordId, document.entityId, rule.ruleId]
-      : [recordId, document.entityId, rule.ruleId, company],
+    'SELECT north_star_internal.posting_rule_holds($4::uuid, $2, $1::uuid, $3) AS holds',
+    [recordId, document.entityId, rule.ruleId, owner],
   );
   return found.rows[0]?.holds === true;
 }
@@ -14978,6 +15023,124 @@ async function endedRuleHolds(
  * as editable as before.
  */
 async function refuseFrozenValueWrite(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+): Promise<void> {
+  await refuseFrozenToday(client, request, storage, entity, input, prior);
+  await refuseWhatWasPosted(client, request, storage, entity, input, prior);
+}
+
+/** CHANGE-RULE-THEN-1: what a write is to the entries that stand. */
+function askedOfEntries(
+  {
+    view,
+    definition,
+  }: {
+    readonly view: SemanticOperationExecutionRequest['view'];
+    readonly definition: { readonly effect: { readonly kind: string } };
+  },
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+) {
+  const effect = definition.effect as {
+    readonly kind: string;
+    readonly stateFieldId?: string;
+    readonly fromStateId?: string;
+  };
+  // LINES-MOVE-1: the parent a line goes to stands beside its edit.
+  const move = activeLineMoving({
+    entityId: entity.entityId,
+    recordId: input.recordId,
+    effectKind: effect.kind,
+  });
+  const linkSet = move
+    ? { relationId: move.relationId, target: move.to }
+    : input.linkSet;
+  return [
+    {
+      tenantId: view.tenantId,
+      environmentId: view.environmentId,
+      releaseId: view.release.releaseId,
+      fence: view.pointer.fence,
+      rules: pinnedPostingRules(view).rules,
+    },
+    storage,
+    entity,
+    {
+      kind: effect.kind,
+      ...(effect.kind === 'transitionStateEffect' && {
+        ...(effect.stateFieldId && { stateFieldId: effect.stateFieldId }),
+        ...(effect.fromStateId && { fromStateId: effect.fromStateId }),
+      }),
+      recordId: input.recordId,
+      patch: input.patch,
+      // LINK-START-1: a link that follows another one changes beside it.
+      relations: {
+        ...input.relations,
+        ...Object.fromEntries(
+          Object.entries(input.startedLinks ?? {})
+            .filter(({ 1: link }) => link.target !== link.before)
+            .map(([relationId, { target }]) => [relationId, target]),
+        ),
+      },
+      ...(linkSet && { linkSet }),
+      prior: prior?.values ?? null,
+      company: input.editCompany ?? writerCompany(entity, input),
+      reversing: input.reversing,
+    },
+  ] as const;
+}
+
+/** CHANGE-RULE-THEN-1: this record, while a step takes it out of the stage it
+ * was posted in and the kernel reverses that right after. */
+function reversingBy(
+  { view, definition }: SemanticOperationExecutionRequest,
+  header: StorageEntity,
+  id: string,
+): { readonly reversing?: Document } {
+  const { effect } = definition;
+  return effect.kind === 'transitionStateEffect' &&
+    effect.entity.targetId === header.entityId &&
+    reversedByKernel(pinnedPostingRules(view).rules, header.entityId, effect)
+    ? { reversing: { type: header.entityId, id } }
+    : {};
+}
+
+/** CHANGE-RULE-THEN-1: by what the release that posted had frozen. */
+async function refuseWhatWasPosted(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+): Promise<void> {
+  const then = await changesWhatWasPosted(
+    client,
+    ...askedOfEntries(request, storage, entity, input, prior),
+  );
+  if (!then) return;
+  throw failure(
+    'MODULE_POSTING_RULE_REFUSED',
+    then.leaves
+      ? 'This record is posted, and the rule that posted it is not in your application now, so this step would leave the books as they are. Bring the rule back first, then take the reverse step.'
+      : `This record is posted. Take its reverse step before changing it. (${
+          then.proved
+            ? `“${frozenFieldLabel(storage, then.subject)}” was read when it was posted.`
+            : 'How it was posted cannot be read, so all of it is kept.'
+        })`,
+    then.subject,
+  );
+}
+
+/** The same by the design in force: its posted stages, and what it reads. */
+async function refuseFrozenToday(
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   storage: StorageTargetPayloadV1,
@@ -16080,6 +16243,7 @@ async function rederiveHeaderLines(
           writeInvariants,
           true,
           written,
+          reversingBy(request, header, headerRecordId),
         )),
       );
     await settleHeldLines(client, storage, line, request, written);
@@ -16189,6 +16353,7 @@ async function rederiveLine(
   onHeader = true,
   /** Takes the written line; its caller settles its stock with the others'. */
   written?: MutationInput[],
+  reversing: Pick<MutationInput, 'reversing'> = {},
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
     client,
@@ -16207,6 +16372,7 @@ async function rederiveLine(
     relations: {},
     systemInput: null,
     rederived: true,
+    ...reversing,
     ...(company ? { editCompany: company } : {}),
   };
   const derived = await deriveStoredDecimals(
@@ -21984,6 +22150,7 @@ async function prepareLinkSet(
   // as unavailable), a set to the stored value writes nothing.
   if ((priorLink?.toLowerCase() ?? null) === (target?.toLowerCase() ?? null))
     throw linkSetRefusal('unchanged', relation.relationId);
+  await refuseWhatWasPosted(client, request, storage, entity, input, prior);
   // LINK-SET-LATER S3: does something really stand on it? Asked with the
   // record's row held, so nothing is made, billed, shipped or booked beside it.
   if (later && change) {

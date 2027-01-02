@@ -52,8 +52,8 @@
       "name": "source-companion-column-never-written",
       "claim": "The posted transition is where the source's companion transaction identity is written. Writing null there instead of the derived identity leaves a posted stock count whose companion column is still empty -- the source posts, the movements land, and nothing records which transaction they belong to. That is the silent-until-reconciled failure this packet's Band A declaration is about. The mutation writes `NULLIF($11, $11)` rather than deleting the assignment, because deleting it leaves the bound parameter unreferenced and PostgreSQL then refuses the statement with 42P18 -- a red, but not this red, and an entry whose kill dies for the wrong reason certifies nothing.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "            ${quoted(binding.stockCountRelationToTransactionColumn)} = $11::uuid,",
-      "replacement": "            ${quoted(binding.stockCountRelationToTransactionColumn)} = NULLIF($11::uuid, $11::uuid),",
+      "original": "            ${linkColumn} = $11::uuid,",
+      "replacement": "            ${linkColumn} = NULLIF($11::uuid, $11::uuid),",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"
@@ -75,8 +75,8 @@
       "name": "source-line-companion-column-never-written",
       "claim": "Line-level companion identity is written per source line, not implied by the header. Writing null instead still satisfies the update's own row count -- the guard is `IS NULL` and the row stays null -- so only the read-back catches it. This is the vacuity vector where a write reports success and the fact does not hold. `NULLIF($5, $5)` keeps the bound parameter referenced, for the reason recorded on `source-companion-column-never-written`.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "($5::jsonb ->> ${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid,\n",
-      "replacement": "NULLIF(($5::jsonb ->> ${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid, ($5::jsonb ->> ${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid),\n",
+      "original": "($5::jsonb ->> ${quoted(lineType.recordIdColumn)}::text)::uuid,\n",
+      "replacement": "NULLIF(($5::jsonb ->> ${quoted(lineType.recordIdColumn)}::text)::uuid, ($5::jsonb ->> ${quoted(lineType.recordIdColumn)}::text)::uuid),\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"
@@ -216,7 +216,7 @@
       "name": "source-line-revision-does-not-advance",
       "claim": "Writing the derived companion relation MUTATES the source stock-count line, so its optimistic revision must advance. Round 2 found the relation being written while the revision stood still, which makes the mutation invisible to optimistic concurrency: `stock_count_line` receives ordinary generated operations, and a later one holding a pre-posting expected revision could not tell that posting had changed the row. This mutation restores that behaviour. NARROWED ON REVIEW: the kill is observed at the writer's IMMEDIATE `RETURNING` guard, which throws before `assertCompanionIdentitiesPersisted` is ever called, so this entry holds THAT guard and nothing else. An earlier version claimed the persisted comparison refuses it too; it is never reached. `source-line-revision-recorded-wrongly-for-comparison` is the entry that holds the persisted comparison.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "::uuid,\n                ${quoted(binding.stockCountLine.revisionColumn)} = ${quoted(binding.stockCountLine.revisionColumn)} + 1\n",
+      "original": "::uuid,\n                ${quoted(lineType.revisionColumn)} = ${quoted(lineType.revisionColumn)} + 1\n",
       "replacement": "::uuid\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
@@ -239,8 +239,8 @@
       "name": "source-recorded-at-not-the-posting-instant",
       "claim": "`transitionStockCountToPosted` writes FIVE facts to the source in one compare-and-set, and round 3 found only three of them read back. This mutation shifts the source's recorded instant by one second: the companion header still carries the correct instant, the companion id, revision and state all still match, the later evidence read-back still passes, and the trust documents are still built from the expected in-memory value -- so the posting reports success while the business row and its own evidence disagree about when it happened. Only reading the instant off the row the statement wrote catches it.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "            ${quoted(binding.stockCountRecordedAtColumn)} = $6::timestamptz,",
-      "replacement": "            ${quoted(binding.stockCountRecordedAtColumn)} = $6::timestamptz + interval '1 second',",
+      "original": "            ${timeColumn} = $6::timestamptz,",
+      "replacement": "            ${timeColumn} = $6::timestamptz + interval '1 second',",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"
@@ -262,8 +262,8 @@
       "name": "source-actor-not-the-posting-principal",
       "claim": "The same compare-and-set writes the source's actor, and it had the same observation gap as the instant. This mutation appends one character to the posting principal: a well-formed, database-valid value the text column accepts, so nothing structural refuses it. The companion header's actor is correct, every identity and revision matches, and the trust evidence records the expected principal -- leaving the source attributing the posting to a DIFFERENT actor identifier than its own trust record names (the mutation shows difference, not nonexistence -- no existence check is part of it). Attribution disagreeing with its own trust record is the silent-until-reconciled class this packet declares Band A for. The mutation keeps `$7` referenced and stays within the column's type: dropping the reference reds with 42P18 and substituting a uuid-inferred parameter reds with 42804, and neither is this entry's declared reason.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "            ${quoted(binding.stockCountActorColumn)} = $7,",
-      "replacement": "            ${quoted(binding.stockCountActorColumn)} = $7 || 'x',",
+      "original": "            ${actorColumn} = $7,",
+      "replacement": "            ${actorColumn} = $7 || 'x',",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"

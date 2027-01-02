@@ -1,4 +1,4 @@
-// postgres-suite: postgres-730 (estimate 90 s)
+// postgres-suite: postgres-591 (estimate 90 s)
 /**
  * The whole ledger as a file, behind a company's own button on a record type no
  * line of the program knows: an allotment club notes its yearly meetings and

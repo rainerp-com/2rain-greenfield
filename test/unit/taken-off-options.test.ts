@@ -8,6 +8,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { takenOffOf } from '../../packages/customization/src/change-kinds/index.js';
+import { GuardMovePatch } from '../../packages/customization/src/guard-move.js';
+import {
+  MONEY_EFFECTS,
+  MONEY_UNDER_WAY,
+  moneyEffectOf,
+} from '../../packages/customization/src/live-money.js';
 import {
   CUSTOMIZATION_PATCH_KINDS,
   CustomizationPatchSchema,
@@ -335,4 +341,123 @@ test('what a change holds is worked out from it', () => {
   ];
   for (const [change, says] of cases)
     assert.deepEqual(held(change), says, JSON.stringify(change));
+});
+
+// CHANGE-COUNT-1. Drive every descriptor, not just the keys in the table.
+// Here as above only the discriminants its holds() reads are needed.
+test('each financial form names what stays, the work under way and its own way back', () => {
+  const guards = GuardMovePatch.shape.requires.options.map((schema) => {
+    const [kind] = sorts(def(schema)?.shape?.kind);
+    assert.ok(kind, 'an action guard has no discriminant');
+    return { requires: { kind } };
+  });
+  const variants: Partial<Record<Kind, readonly object[]>> = {
+    addUploadCategory: [{ required: true }, {}],
+    addLayoutRevision: [
+      { edits: [] },
+      { edits: [{ kind: 'sameName', asked: true }] },
+    ],
+    saveListView: [{}, { fileOnce: true }],
+    addRecordTemplateBindingRevision: [{}, { predecessor: 'before' }],
+    guardMove: guards,
+    declareLifecycle: [{}, { receiveStock: true }, { sendStockBack: true }],
+    extendLifecycle: [{}, { stock: {} }],
+    saveLogicBlock: [
+      { block: {} },
+      { block: { uses: [{ sets: [] }] } },
+      { block: { uses: [{ sets: [{ fieldId: 'weight' }] }] } },
+    ],
+    declareCostPlan: [{}, { keeping: 'byLine' }],
+    declareChangeHistory: [{ show: true }, { show: false }],
+    declareFileImport: [{}, { mustTotal: true }, { same: ['one'] }],
+    declareTimeCorrections: [{}, { credit: 'credit-note' }],
+  };
+  const money = new Set<string>();
+  const moneyGuards = new Set<string>();
+  for (const kind of CUSTOMIZATION_PATCH_KINDS) {
+    if (kind === 'changeSet') continue;
+    const stated = takenOffOf(kind);
+    const options = variants[kind];
+    assert.equal(
+      !!options,
+      'holds' in stated && typeof stated.holds === 'function',
+      `Review financial choices for ${kind}`,
+    );
+    for (const option of options ?? [{}]) {
+      const form = { kind, ...option } as SingleCustomizationPatch;
+      const counts = heldBy(stated, form).includes('money');
+      const effect = moneyEffectOf(form);
+      if (!counts) {
+        assert.equal(effect, null, `Unsupported money row for ${kind}`);
+        continue;
+      }
+      assert.ok(effect, `Missing money review for ${kind}`);
+      money.add(kind);
+      if (form.kind === 'guardMove') moneyGuards.add(form.requires.kind);
+      assert.ok(
+        effect.stays.trim() && effect.turnBack.trim(),
+        `Silent money review for ${kind}`,
+      );
+      assert.ok(effect.count.length > 0, `Nothing counted for ${kind}`);
+      assert.equal(effect.count.length, new Set(effect.count).size, kind);
+      for (const source of effect.count)
+        assert.ok(
+          Object.hasOwn(MONEY_UNDER_WAY, source),
+          `Unsupported count for ${kind}`,
+        );
+      assert.equal(Object.isFrozen(effect.count), true);
+      assert.equal(Object.isFrozen(effect), true);
+    }
+  }
+  assert.deepEqual(
+    Object.keys(MONEY_EFFECTS).sort(),
+    [...money].sort(),
+    'Missing or unsupported money kind',
+  );
+  assert.deepEqual(
+    Object.keys(MONEY_EFFECTS.guardMove).sort(),
+    [...moneyGuards].sort(),
+    'Missing or unsupported financial guard',
+  );
+});
+
+test('an opposite entry, a balance and a live application are different questions', () => {
+  assert.deepEqual(
+    MONEY_EFFECTS.addPostingRule.count,
+    ['posted'],
+    'a reversal must leave the count',
+  );
+  assert.deepEqual(
+    MONEY_EFFECTS.declareOpenItemApplication.count,
+    ['applied', 'issued'],
+    'an application still exists at zero balance',
+  );
+  assert.deepEqual(
+    MONEY_EFFECTS.guardMove.partsBilled.count,
+    ['taken', 'charge', 'issued', 'request'],
+    'unbilled returns disappeared from the review',
+  );
+  assert.equal(
+    moneyEffectOf({
+      kind: 'guardMove',
+      requires: { kind: 'partsTaken' },
+    } as SingleCustomizationPatch),
+    null,
+  );
+  assert.throws(
+    () =>
+      moneyEffectOf({
+        kind: 'constructor',
+      } as unknown as SingleCustomizationPatch),
+    /does not say what goes without it/u,
+  );
+  // Nothing here supplies an ending or changes the old posting exception.
+  for (const kind of Object.keys(MONEY_EFFECTS) as Kind[]) {
+    const stated = takenOffOf(kind);
+    assert.equal(
+      'ends' in stated && !!stated.ends,
+      kind === 'addPostingRule',
+      kind,
+    );
+  }
 });

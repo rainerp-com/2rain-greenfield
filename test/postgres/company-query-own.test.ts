@@ -1,4 +1,4 @@
-// postgres-suite: postgres-628 (estimate 120 s)
+// postgres-suite: postgres-307 (estimate 120 s)
 /**
  * CODE-READ-1 on PostgreSQL: a person kept to their own records, a field that
  * only narrows, and a link whose other end is not theirs to see.

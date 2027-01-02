@@ -9,9 +9,7 @@
       "original": "if (typed.length !== undefined && !same(typed.length, makes?.length))",
       "replacement": "if (false as boolean)",
       "test": {
-        "files": [
-          "test/unit/booking-making.test.ts"
-        ],
+        "files": ["test/unit/booking-making.test.ts"],
         "namePattern": "a role that chose nothing gives the engine the very values it was given"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "throw error instanceof BehaviorRefusal && error.code.startsWith('behavior.')\n      ? notAsked(error.value)\n      : error;",
       "replacement": "throw error;",
       "test": {
-        "files": [
-          "test/unit/booking-making.test.ts"
-        ],
+        "files": ["test/unit/booking-making.test.ts"],
         "namePattern": "every way is made from the boxes it shows alone, and is refused without one of them"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "else delete b.makes;",
       "replacement": "else void b;",
       "test": {
-        "files": [
-          "test/unit/booking-making.test.ts"
-        ],
+        "files": ["test/unit/booking-making.test.ts"],
         "namePattern": "a company chooses a way, changes it and takes it off; then the design is as it was"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "    settleKindMaking(authored, slotId);\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/booking-making.test.ts"
-        ],
+        "files": ["test/unit/booking-making.test.ts"],
         "namePattern": "the asking by kind follows the role, whichever of the two is chosen first"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "const { makes } = booking;",
       "replacement": "booking = { ...booking, makes: booking.makes ?? { begins: 'now' } };\n  const { makes } = booking;",
       "test": {
-        "files": [
-          "test/postgres/booking-making-live.test.ts"
-        ]
+        "files": ["test/postgres/booking-making-live.test.ts"]
       },
       "kills": [
         {
@@ -108,9 +98,7 @@
       "original": "      if (unasked.has(input.inputId))\n        return input.type === 'interval'",
       "replacement": "      if (false as boolean)\n        return input.type === 'interval'",
       "test": {
-        "files": [
-          "test/postgres/booking-making-one.test.ts"
-        ]
+        "files": ["test/postgres/booking-making-one.test.ts"]
       },
       "kills": [
         {
@@ -162,9 +150,7 @@
       "original": "await asMade(request.definition.booking, args),",
       "replacement": "args,",
       "test": {
-        "files": [
-          "test/postgres/booking-making-one.test.ts"
-        ]
+        "files": ["test/postgres/booking-making-one.test.ts"]
       },
       "kills": [
         {
@@ -217,13 +203,11 @@
     {
       "name": "pick-booking-days-by-calendar",
       "claim": "Days are counted by the calendar of the business, not as 24 hours each.",
-      "file": "db/migrations/0546_booking_made.sql",
+      "file": "db/migrations/0561_booking_made.sql",
       "original": "ELSE (start_at AT TIME ZONE zone_name+make_interval(days=>(entered#>>'{length,count}')::integer)) AT TIME ZONE zone_name END;",
       "replacement": "ELSE start_at+make_interval(hours=>24*(entered#>>'{length,count}')::integer) END;",
       "test": {
-        "files": [
-          "test/postgres/booking-making-live.test.ts"
-        ]
+        "files": ["test/postgres/booking-making-live.test.ts"]
       },
       "kills": [
         {
@@ -240,9 +224,7 @@
       "original": "            { value: 'happened', must: false, empty: 'nothing more is said' },",
       "replacement": "            { value: 'happened', must: true },",
       "test": {
-        "files": [
-          "test/unit/stock-correcting.test.ts"
-        ]
+        "files": ["test/unit/stock-correcting.test.ts"]
       },
       "kills": [
         {
@@ -259,9 +241,7 @@
       "original": "          shows: [must('reason'), must('happened')],",
       "replacement": "          shows: [\n            must('reason'),\n            { value: 'happened', must: false, empty: 'nothing' },\n          ],",
       "test": {
-        "files": [
-          "test/unit/stock-correcting.test.ts"
-        ]
+        "files": ["test/unit/stock-correcting.test.ts"]
       },
       "kills": [
         {
@@ -279,13 +259,11 @@
     {
       "name": "pick-stock-reason-shut",
       "claim": "The third answer cannot be chosen where nobody opened it.",
-      "file": "db/migrations/0547_stock_reason_alone.sql",
+      "file": "db/migrations/0562_stock_reason_alone.sql",
       "original": "  IF wanted='reason' AND NOT north_star_internal.stock_part_open('reasonAlone') THEN RAISE EXCEPTION 'stockReason.notOpen'; END IF;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/stock-correcting.test.ts"
-        ]
+        "files": ["test/postgres/stock-correcting.test.ts"]
       },
       "kills": [
         {
@@ -298,13 +276,11 @@
     {
       "name": "pick-stock-other-company",
       "claim": "The answer of one company is asked in that company alone.",
-      "file": "db/migrations/0547_stock_reason_alone.sql",
+      "file": "db/migrations/0562_stock_reason_alone.sql",
       "original": "      WHERE (r.tenant_id,r.environment_id,r.company_id)=(t,e,c) AND r.thing_id IS NULL\n        AND r.part IN ('northstar.stock:part.correction_reason','northstar.stock:part.correction_reason_alone')\n      ORDER BY r.change_no DESC LIMIT 1) n ON true",
       "replacement": "      WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.thing_id IS NULL AND r.state='begun'\n        AND r.part IN ('northstar.stock:part.correction_reason','northstar.stock:part.correction_reason_alone')\n      ORDER BY r.change_no DESC LIMIT 1) n ON true",
       "test": {
-        "files": [
-          "test/postgres/stock-correcting.test.ts"
-        ]
+        "files": ["test/postgres/stock-correcting.test.ts"]
       },
       "kills": [
         {
@@ -326,9 +302,7 @@
       "original": "        (now.asks !== 'nothing' && !one.reason) ||\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/stock-correcting.test.ts"
-        ]
+        "files": ["test/postgres/stock-correcting.test.ts"]
       },
       "kills": [
         {

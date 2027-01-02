@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "CHANGE-BANK-SCOPE-1",
+  "entries": [
+    {
+      "name": "change-bank-reverse",
+      "claim": "The trip in a second company has no takings even when an equal ID elsewhere does.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "AND o.${q(other.legalEntity.column)} = s.${q(own.legalEntity.column)}",
+      "replacement": "AND (${condition.here ? \"true\":\"false\"} OR o.${q(other.legalEntity.column)} = s.${q(own.legalEntity.column)})",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "the bank answers both directions in the selected company with equal record IDs",
+          "expected": "a reverse link borrowed another company’s match"
+        }
+      ]
+    },
+    {
+      "name": "change-bank-source",
+      "claim": "A check with no link cannot borrow a link from a namesake in the first company.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "AND s.${q(own.legalEntity.column)} = $3`",
+      "replacement": "AND (${condition.here ? \"false\":\"true\"} OR s.${q(own.legalEntity.column)} = $3)`",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "the bank answers both directions in the selected company with equal record IDs",
+          "expected": "a forward link read another company’s source"
+        }
+      ]
+    },
+    {
+      "name": "change-bank-target",
+      "claim": "An unmatched taking of a different company must leave the first company’s check satisfied.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "AND o.${q(other.legalEntity.column)} = s.${q(own.legalEntity.column)}",
+      "replacement": "AND (${condition.here ? \"false\":\"true\"} OR o.${q(other.legalEntity.column)} = s.${q(own.legalEntity.column)})",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "the bank answers both directions in the selected company with equal record IDs",
+          "expected": "a forward link also read the other company’s takings"
+        }
+      ]
+    },
+    {
+      "name": "change-bank-scope",
+      "claim": "Without a selected company no bank answer is available.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "if (!given.company || !own.legalEntity || !other.legalEntity)",
+      "replacement": "if (!own.legalEntity || !other.legalEntity)",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "the bank answers both directions in the selected company with equal record IDs",
+          "expected": "an absent company disclosed a bank answer"
+        }
+      ]
+    },
+    {
+      "name": "change-bank-private",
+      "claim": "An own-record reader must not learn whether there are other linked records.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "// How many there are is not told to who sees only their own.\n    may && !names.onlyTheirs(condition.entityId),",
+      "replacement": "// How many there are is not told to who sees only their own.\n    may,",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "the bank answers both directions in the selected company with equal record IDs",
+          "expected": "a restricted reader learnt the complete count"
+        }
+      ]
+    }
+  ]
+}

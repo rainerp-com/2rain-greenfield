@@ -43,7 +43,7 @@ import {
 
 const live = (design: unknown, section: string) =>
   rows(design, section).filter(active);
-const LEDGER = 'northstar.ledger:capability.ledger_';
+const LEDGER = 'northstar.ledger';
 const KIND = 'northstar.ledger:role.';
 const effectOf = (op: Json) => op.effect as Json;
 const nameOf = (design: unknown, id: string) =>
@@ -59,7 +59,8 @@ const linkName = (design: unknown, id: string) =>
 /** The operation that runs this act of the ledger; none: no page has it. */
 const operationOf = (design: unknown, act: string) =>
   live(design, 'operations').find(
-    (op) => target(effectOf(op).capability) === `${LEDGER}${act}`,
+    (op) =>
+      target(effectOf(op).capability) === `${LEDGER}:capability.ledger_${act}`,
   );
 const kindName = (roleId: string): string => {
   const names: Readonly<Record<string, string>> = ACCOUNT_KINDS;

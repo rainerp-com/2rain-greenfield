@@ -1,4 +1,4 @@
-// postgres-suite: postgres-906 (estimate 160 s)
+// postgres-suite: postgres-403 (estimate 160 s)
 /**
  * ROAD-SIGNED-1: with two people, the owner asks for a step back and the other one
  * approves it. A step back that cannot be is refused, and Customize says why.

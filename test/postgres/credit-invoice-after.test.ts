@@ -38,9 +38,16 @@ test('a credit follows what became of its invoice: paid, part paid, voided, clos
           'a line was credited beside its ' + round + ' credit',
         );
         await c.release(id);
+        const elsewhere = await b.copiesElsewhere([{ type: CREDIT, id }]);
         await c.voided(CREDIT, id);
+        if (round === 'second')
+          await elsewhere(async () => {
+            await assert.doesNotReject(
+              c.voided(BILL, twice.id),
+              'a credit in another company held the invoice open',
+            );
+          });
       }
-      await c.voided(BILL, twice.id);
       assert.deepEqual(await b.net(), start, 'the voids left a balance');
 
       // ---- closed books and another currency

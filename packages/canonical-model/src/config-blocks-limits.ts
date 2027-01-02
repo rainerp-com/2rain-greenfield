@@ -25,6 +25,7 @@ import {
   type Statement,
   type Want,
 } from './config-contract.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { rows, target, type Json } from './record-fact.js';
 
 const PLAIN = { money: false, stock: false, givesRight: false } as const;
@@ -37,7 +38,7 @@ type Needs = NonNullable<Statement['needs']>[number][];
 const text = (value: unknown) => String(value ?? '');
 const KEPT: Want = { kind: 'limit', values: [] };
 const required = (design: unknown, relationId: string) =>
-  rowOf(design, 'relations', 'relationId', relationId)?.required === true;
+  mustBeGiven(rowOf(design, 'relations', 'relationId', relationId));
 
 /** Whoever makes, changes or brings back a record of this type. */
 const savers = (design: unknown, entityId: string) =>

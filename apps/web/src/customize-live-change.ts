@@ -16,6 +16,16 @@ const change = (of: string, more: object) =>
 const press = (value: string, label: string, name: string) =>
   `<form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="suggested" value="${value}"><button class="secondary-action" data-live-press="${name}">${escapeHtml(label)}</button></form>`;
 
+const review = (words: LiveChangeShown['parts'][number]['beforeEnding']) =>
+  words.length
+    ? `<dl>${words
+        .map(
+          ([title, detail]) =>
+            `<dt>${escapeHtml(title)}</dt><dd>${escapeHtml(detail)}</dd>`,
+        )
+        .join('')}</dl>`
+    : '';
+
 /** What holds for the records that are there; none is chosen beforehand. */
 const ANSWERS = [
   ['newOnly', 'Leave them as they are'],
@@ -48,10 +58,10 @@ export function liveChangePage(shown: LiveChangeShown | null): string {
     return '<p data-live-change="none">This change is not in your live design any more, so there is nothing of it to end.</p>';
   const { patchId, parts, whole } = shown;
   return [
-    '<p>Nothing changes when you press here. You read first what it does, and somebody says yes to it.</p>',
+    '<p>Choose a change to see what it would do or why it can’t go ahead. Nothing changes until the approved design goes live.</p>',
     ...parts.map(
-      ({ member, title, ending, boxes }) =>
-        `<section class="panel" data-live-part="${String(member)}"><h2>${escapeHtml(title)}</h2>${press(
+      ({ member, title, ending, boxes, beforeEnding }) =>
+        `<section class="panel" data-live-part="${String(member)}"><h2>${escapeHtml(title)}</h2>${review(beforeEnding)}${press(
           change(patchId, whole ? { member } : {}),
           ending ? 'Take this ending or change back' : 'End this from today',
           'end',

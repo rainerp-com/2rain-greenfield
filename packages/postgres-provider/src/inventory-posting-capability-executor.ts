@@ -200,6 +200,10 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
   ) {
     this.#binding = inventoryDraftBinding(storage);
     this.#count = stockCountBinding(storage);
+    // The part check and the posting kernel use the same pinned operations.
+    const operations = context.projection(
+      PROJECTION_FAMILY_IDS.operationCatalog,
+    ).payload;
     this.#posting = new PostgresInventoryPostingService(
       context.pool,
       Object.freeze({
@@ -208,13 +212,9 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         dependencySetRoot: INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
         releaseContentHash: context.releaseContentHash,
         releaseId: context.releaseId,
-        releaseOperations: context.projection(
-          PROJECTION_FAMILY_IDS.operationCatalog,
-        ).payload,
+        releaseOperations: operations,
         storageTarget: storage,
-        operationCatalog: context.projection(
-          PROJECTION_FAMILY_IDS.operationCatalog,
-        ).payload,
+        operationCatalog: operations,
         surfaceManifest: context.projection(
           PROJECTION_FAMILY_IDS.surfaceManifest,
         ).payload,

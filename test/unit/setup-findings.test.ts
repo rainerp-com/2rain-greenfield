@@ -26,10 +26,8 @@ import {
   findingsList,
   FINDINGS_SHOWN,
 } from '../../apps/web/src/findings-list.js';
-import {
-  pageOf,
-  setupFindingsPanel,
-} from '../../apps/web/src/setup-findings-page.js';
+import { pageOf } from '../../apps/web/src/setup-findings-page.js';
+import { setupFindingsPanel } from '../../apps/web/src/customize-screen.js';
 import {
   checkedSetUp,
   isCheckedSetUp,

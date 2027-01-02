@@ -1,4 +1,4 @@
-// postgres-suite: postgres-916 (estimate 260 s)
+// postgres-suite: postgres-914 (estimate 260 s)
 /**
  * CHANGE-JOIN-1, slice 4, in a real browser: the five examples of the design,
  * clicked in Customize from the list of changes: a rule ends; a box becomes a

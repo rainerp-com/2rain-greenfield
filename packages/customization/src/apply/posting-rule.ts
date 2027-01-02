@@ -99,6 +99,22 @@ export function addPostingRule(
       ),
     );
   }
+  // CHANGE-RULE-LINES-1. The database finds the parent of an
+  // edited line through the current rule, even for an earlier entry.
+  // Naming the table without a line or sum would skip the lock on a
+  // change of parent. An ended rule keeps the same responsibility.
+  // Old, never enabled rules have no entries to protect.
+  if (
+    existing?.switchedOn !== undefined &&
+    existing.lineRelationId !== undefined &&
+    (existing.lineRelationId !== patch.lineRelation ||
+      !patch.legs.some(
+        (leg) => leg.scope === 'line' || leg.amount.kind === 'lineSum',
+      ))
+  )
+    return reject(
+      'Keep the same line table and use an amount from its lines or their sum. Earlier entries still depend on those lines.',
+    );
   if (
     list(authored, 'operations').some(
       (op) =>

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-738 (estimate 200 s)
+// postgres-suite: postgres-752 (estimate 200 s)
 /**
  * RENT-STOPS-1 on PostgreSQL: the four moments of one booking, 30.00 a day:
  * their order, each put right or taken back with a reason, before and after an

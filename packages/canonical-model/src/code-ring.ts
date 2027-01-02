@@ -17,6 +17,7 @@
 import { z } from 'zod';
 
 import type { LogicBlockDefinition } from './logic-block.js';
+import { mustBeGiven } from './older-may-lack.js';
 
 /** RING-1: a release whose programs have a ring. An older runtime would run
  * them without holding them to it, so it refuses the release. Provisional. */
@@ -500,10 +501,8 @@ export function proposedRing(
         answers[key] = { kind: 'between', least, most };
       } else {
         const choices = types.find(({ options }) => options)?.options;
-        const must = mine.some(
-          (set) =>
-            fields.find(({ fieldId }) => fieldId === set.fieldId)?.presence ===
-            'required',
+        const must = mine.some((set) =>
+          mustBeGiven(fields.find(({ fieldId }) => fieldId === set.fieldId)),
         );
         answers[key] = choices
           ? { kind: 'oneOf', values: choices.map(({ optionId }) => optionId) }

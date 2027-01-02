@@ -329,8 +329,8 @@
       "name": "acct-doc-core-lock-order",
       "claim": "A combined confirmation locks its target row before the journal writer's counter, as every other posting path.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "        await this.#lock(client, request, end.item, prepared.company, end.id);",
-      "replacement": "        await Promise.resolve(end.id);",
+      "original": "          item: this.#storage.item(binding.apply.target),\n          ids: prepared.applications.map((line) => line.target),",
+      "replacement": "          item: this.#storage.item(binding.apply.target),\n          ids: [],",
       "test": {
         "files": ["test/postgres/open-item-issue-apply.test.ts"]
       },

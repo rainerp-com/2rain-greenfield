@@ -65,7 +65,7 @@ GRANT EXECUTE ON FUNCTION north_star_internal.part_boxes_held(uuid, jsonb)
   TO north_star_runtime, north_star_activation_verifier;
 
 -- Putting boxes away, and adding them again, stays closed in the real sign-in until the first part that has some is
--- reviewed: here as well as by the list of reviewed parts in the program. One line more in staff_member_closed_part,
+-- reviewed, here as well as by the list of reviewed parts in the program. Extend staff_member_closed_part,
 -- whatever its last text is (as in 0495), so that no line of a later one is lost. STAFF_PARTS_CLOSED holds the same.
 DO $$ DECLARE said text; was constant text:='SELECT EXISTS (SELECT FROM (VALUES'; BEGIN
   said:=pg_catalog.pg_get_functiondef('north_star_internal.staff_member_closed_part(jsonb)'::regprocedure);
@@ -74,4 +74,20 @@ DO $$ DECLARE said text; was constant text:='SELECT EXISTS (SELECT FROM (VALUES'
   EXECUTE replace(said,was,was||$b$
       -- PARTS-1: boxes and answers that go with a part, or are back with it.
       ('declareEnginePart','$.**.away'),
-      ('declareEnginePart','$.**.back'),$b$); END $$;
+      ('declareEnginePart','$.**.back'),
+      -- PARTS-2. Hold every part of the statement, even in a nested member.
+      ('declareEnginePart','$.**.acts'),
+      ('declareEnginePart','$.**.and'),
+      ('declareEnginePart','$.**.answers'),
+      ('declareEnginePart','$.**.finishes'),
+      ('declareEnginePart','$.**.is'),
+      ('declareEnginePart','$.**.open'),
+      ('declareEnginePart','$.**.or'),
+      ('declareEnginePart','$.**.pages'),
+      ('declareEnginePart','$.**.question'),
+      ('declareEnginePart','$.**.reads'),
+      ('declareEnginePart','$.**.stops'),
+      ('declareEnginePart','$.**.width'),
+      ('declareEnginePart','$.**.width ? (@ == "company")'),
+      ('declareEnginePart','$.**.width ? (@ == "design")'),
+      ('declareEnginePart','$.**.width ? (@ == "item")'),$b$); END $$;

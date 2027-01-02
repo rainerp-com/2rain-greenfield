@@ -1,4 +1,4 @@
-// postgres-suite: postgres-917 (estimate 310 s)
+// postgres-suite: postgres-907 (estimate 310 s)
 /**
  * CHANGE-RIGHTS-DB-1. Two real reviews on the same role give the same
  * two normalized designs as changing the earlier role in place. Inside

@@ -85,7 +85,13 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
     rightHint: ['nobodyHere', 'diploma_create'],
   },
   U09: { wrong: ['doesNotHold when stage', 'exchange_action_swap'] },
-  U10: { hint: ['onlyArchive', 'card_action_end'] },
+  // CHECK-JOIN-2: following the card's own renewal needs one more
+  // card than this walk has. Keep the separate ending hint too.
+  U10: {
+    wrong: [`${NOT_KNOWN} button`, 'card_card_generate'],
+    right: [`${NOT_KNOWN} button`, 'card_card_generate'],
+    hint: ['onlyArchive', 'card_action_end'],
+  },
   // Right by the ruling: an order can be made without that line.
   U11: {
     wrong: ['doesNotHold when rule', 'parcel_action_arrive'],

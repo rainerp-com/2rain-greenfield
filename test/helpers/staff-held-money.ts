@@ -146,8 +146,16 @@ export async function heldMoneyBench(
     ],
     'form',
   );
-  const { entry, operationGateway, request, invoke, table, live, ledger } =
-    await staffBillingCommands(f, handle);
+  const {
+    entry,
+    operationGateway,
+    request,
+    invoke,
+    table,
+    link,
+    live,
+    ledger,
+  } = await staffBillingCommands(f, handle);
   const { create } = await staffStockCommands(f, handle);
   const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
   const column = (local: string) =>
@@ -397,6 +405,81 @@ export async function heldMoneyBench(
         arguments: { lines: [{ applicationId: randomUUID(), target, amount }] },
       }),
     );
+  /** Capture synthetic rows now and show their IDs under another company
+   * only while the test asks. No book entry or right is copied. Fixture
+   * transactions end before signed-in operations use their own connections. */
+  const copiesElsewhere = async (
+    selected: readonly {
+      type: string;
+      id: string;
+      released?: { from: string; to: string };
+    }[],
+  ) => {
+    const elsewhere = randomUUID();
+    const credit = link(HOLD_LINE + '_credit');
+    const records = await Promise.all(
+      selected.map(async ({ type, id, released }) => {
+        const name = table(type);
+
+        const { rows } = await f.pool.query<{ columns: string; copy: string }>(
+          `SELECT (SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) FROM pg_attribute
+                    WHERE attrelid=$5::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='') AS columns,
+                  (to_jsonb(r) || $6::jsonb)::text AS copy
+             FROM ${name} r
+            WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4
+              AND ${released ? `archived_at IS NOT NULL AND ${credit}=$7` : 'archived_at IS NULL'}`,
+          [
+            ...scope,
+            id,
+            name,
+            {
+              legal_entity_id: elsewhere,
+              ...(released && { [credit]: released.to }),
+            },
+            ...(released ? [released.from] : []),
+          ],
+        );
+        assert.equal(rows.length, 1);
+        return { name, id, ...rows[0]! };
+      }),
+    );
+    const change = async (add: boolean) => {
+      const client = await f.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL session_replication_role='replica'");
+        for (const { name, id, columns, copy } of add
+          ? records
+          : [...records].reverse()) {
+          const result = add
+            ? await client.query(
+                `INSERT INTO ${name} (${columns})
+             SELECT ${columns} FROM jsonb_populate_record(NULL::${name},$1::jsonb)`,
+                [copy],
+              )
+            : await client.query(
+                `DELETE FROM ${name} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4`,
+                [scope[0], scope[1], elsewhere, id],
+              );
+          assert.equal(result.rowCount, 1);
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    };
+    return async (run: () => Promise<void>) => {
+      await change(true);
+      try {
+        await run();
+      } finally {
+        await change(false);
+      }
+    };
+  };
   /** Fixture state: an account set aside as due to a second company (0185),
    * and then chosen for its kind in this company's account map. */
   const setAside = async (code: string) => {
@@ -465,6 +548,7 @@ export async function heldMoneyBench(
     invoke,
     header,
     applied,
+    copiesElsewhere,
     net,
     agree,
     ledger,

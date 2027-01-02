@@ -189,3 +189,18 @@ test('the generic unit-part step expands to one step per matrix part', () => {
 test('an unknown argument is refused and writes nothing', async () => {
   assert.equal(await main(['--chek']), 2);
 });
+
+test('the renderer keeps the runner to itself, after a new test and after a repack', () => {
+  const timed = 'test/unit/row-paper-share.test.ts';
+  const files = ['a.test.ts', timed, 'b.test.ts', 'c.test.ts'];
+  const parts = packParts(files, 3, estimates);
+  assert.deepEqual(parts[2], [timed]);
+  assert.deepEqual(partProblems(parts, files), []);
+  const next = placeNewFiles(parts, ['d.test.ts'], estimates);
+  assert.deepEqual(next[2], [timed]);
+  assert.deepEqual(partProblems(next, [...files, 'd.test.ts']), []);
+  assert.deepEqual(partProblems([files], files), [
+    'UNIT_PART_SHARED: the timed renderer must run alone',
+  ]);
+  assert.throws(() => packParts(files, 1, estimates), /no unit part beside/u);
+});

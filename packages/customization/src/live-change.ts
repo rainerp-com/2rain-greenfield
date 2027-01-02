@@ -8,6 +8,8 @@
 import {
   canonicalizeNormalized,
   normalizeApplicationPackage,
+  postingRuleCatalog,
+  type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 
 import { canonicalize } from '../../canonical-model/src/index.js';
@@ -31,7 +33,8 @@ import { relationLabels } from './relation-labels.js';
 import { plainWords, refusedWords } from './refused-words.js';
 import { authoredOfStored } from './stored-design.js';
 import { lessOf } from './live-less.js';
-import { heldBy } from './taken-off.js';
+import { heldBy, type KeptAtEnd } from './taken-off.js';
+import { documentsReadIt, keptAsPromised, remainsHidden } from './live-kept.js';
 import { membersOf, type UpgradeAnswer } from './upgrade-answers.js';
 import type { ReplayOrigin, UpgradeFinding } from './upgrade-diagnostics.js';
 import { replayCustomizationPatches } from './upgrade-replay.js';
@@ -102,7 +105,7 @@ function askable(
   patch: LiveChange,
   { chain, origins, answers }: LiveChangeInput,
   live: Json,
-): { readonly leaves: Leaves } | string {
+): { readonly leaves: Leaves; readonly kept?: KeptAtEnd } | string {
   const patchIds = origins.map(({ patchId }) => patchId);
   const at = patchIds.indexOf(patch.of);
   if (at < 0) return NOT_THERE;
@@ -144,6 +147,11 @@ function askable(
   for (const { form, member } of parts) {
     const ends = endsOf(form, live);
     if (!ends) {
+      const statement = takenOffOf(form.kind);
+      if (parts.length === 1 && 'keepsAtEnd' in statement) {
+        const kept = statement.keepsAtEnd?.(form);
+        if (kept) return { leaves: [], kept };
+      }
       const problem = silent([form].filter(holdsOnLive));
       if (problem) return problem;
       continue;
@@ -215,7 +223,7 @@ export function workOutLiveChange(
   const may = askable(patch, input, live);
   if (typeof may === 'string') return { refused: may };
   const { chain, origins, answers, base, held, tip } = input;
-  const plain = JSON.parse(new TextDecoder().decode(tip)) as Json;
+  const plain = JSON.parse(new TextDecoder().decode(tip)) as StoredDesign;
   const title = (index: number, member = 0) =>
     changeMemberTitle(
       standingMembers(
@@ -327,7 +335,29 @@ export function workOutLiveChange(
     ? next.design
     : onLive(live, edits(now.design, next.design), true)!;
 
-  const naming = namesOfGone(plain, plainOf(again));
+  // Recheck the actual result after replay and all the later changes.
+  if (may.kept && !keptAsPromised(may.kept, live, again))
+    return {
+      refused:
+        'A different rule would take its place or the records would lose a field. Check what changed before ending this.',
+    };
+  if (may.kept && documentsReadIt(may.kept, again))
+    return {
+      refused:
+        'Papers that are issued or posted take an amount from this calculation. Keep it, so that what their amounts were worked out from cannot change.',
+    };
+  if (may.kept && !remainsHidden(may.kept, live, again))
+    return {
+      refused:
+        'A saved value could reveal a hidden field. Keep the saved value hidden from the same people before ending this rule.',
+    };
+  const proposed = plainOf(again);
+  if (postingPathChanged(plain, proposed))
+    return {
+      refused:
+        'Keep the same stages for the step that posts and for any step that reverses it. Keep the line table that supplied the original amounts. Records already posted must stay at their stage until they are reversed.',
+    };
+  const naming = namesOfGone(plain, proposed);
   if (naming.length)
     return {
       refused: `Something else still names what this takes off: ${[...new Set(naming.map(({ row, table }) => String(row.label ?? row.message ?? table)))].slice(0, 5).join(', ')}. Take that off first.`,
@@ -484,7 +514,35 @@ const bytesOf = (design: Json) =>
   canonicalizeNormalized(normalizeApplicationPackage(design));
 const stored = (design: Json): Json =>
   authoredOfStored(new TextEncoder().encode(bytesOf(design)));
-const plainOf = (design: Json) => JSON.parse(bytesOf(design)) as Json;
+type StoredDesign = Json & VersionedNormalizedApplicationPackage;
+const plainOf = (design: Json) => JSON.parse(bytesOf(design)) as StoredDesign;
+
+// Action IDs follow their names. Retaining both names can still leave
+// the reverse action starting from the wrong stage. Keep the endpoints
+// the posting kernel reads, including those of an ended rule.
+function postingPathChanged(
+  before: StoredDesign,
+  after: StoredDesign,
+): boolean {
+  const prior = postingRuleCatalog(before)?.rules;
+  if (!prior?.length) return false;
+  const next = postingRuleCatalog(after)?.rules ?? [];
+  return prior.some((rule) => {
+    const kept = next.find(
+      (one) =>
+        one.ruleId === rule.ruleId && one.sourceTypeId === rule.sourceTypeId,
+    );
+    return (
+      !kept ||
+      (rule.switchedOn !== undefined &&
+        rule.lines !== null &&
+        !same(kept.lines, rule.lines)) ||
+      kept.stateFieldId !== rule.stateFieldId ||
+      !same(kept.post, rule.post) ||
+      !same(kept.reverse, rule.reverse)
+    );
+  });
+}
 
 type Standing = ReturnType<typeof standingMembers>;
 /** What stands with the change that is asked for. */

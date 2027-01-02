@@ -339,7 +339,7 @@ export interface LoadedRequestRuntimeDefinition {
   readonly formerStarts?: readonly FormerStart[];
   /** Absent when there is none. */
   readonly formerCopies?: readonly FormerCopy[];
-  /** The numbers a company added, while older releases are still being read:
+  /** The fields a company added, while older releases are still being read:
    * each may hold a copy one of them made, so it is withheld until then. */
   readonly formerUnread?: readonly FieldOfType[];
   /** SMART-LIST-1: what engines declare of its lists today; absent when none

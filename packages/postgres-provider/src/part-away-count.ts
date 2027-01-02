@@ -25,6 +25,7 @@ import {
   type BoxAway,
   type PartAway,
 } from '../../canonical-model/src/parts-away.js';
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import type { PartFill } from '../../canonical-model/src/parts-away-schema.js';
 import {
   active,
@@ -500,7 +501,7 @@ async function countedEntry(
         throw refuse(
           `“${words.box(box.fieldId)}” is empty, but a new record would get the default value. Change the default first, or keep “${away.label}”.`,
         );
-      if (fill === undefined && row?.presence === 'required')
+      if (fill === undefined && mustBeGiven(row))
         throw refuse(
           `“${words.box(box.fieldId)}” has to be filled in, and no record has anything in it yet, so there is no value to go on with. Fill it in first, or keep “${away.label}”.`,
         );
@@ -744,7 +745,11 @@ export async function partsAwayCounted(
     else if (member.writes?.back && had) {
       const musts = new Set(
         [...rows(live, 'fields'), ...rows(live, 'relations')].flatMap((one) =>
-          active(one) && (one.presence === 'required' || one.required === true)
+          active(one) &&
+          // CHANGE-MUST: an older one that may lack it is asked at its next edit.
+          (one.presence === 'required' ||
+            one.required === true ||
+            one.olderMayLack === 'whenEdited')
             ? [String(one.fieldId ?? one.relationId)]
             : [],
         ),

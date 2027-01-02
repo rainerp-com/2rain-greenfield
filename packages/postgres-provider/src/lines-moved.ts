@@ -23,6 +23,7 @@ import {
   type MovedLines,
 } from '../../canonical-model/src/line-move.js';
 import { clocksRead } from '../../canonical-model/src/record-fact.js';
+import { withoutLastWord } from '../../canonical-model/src/words-at-end.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import { readableRecordTypes } from '../../runtime/src/press-notes.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
@@ -209,7 +210,7 @@ const labelOf = (view: RequestRuntimeView, entityId: string): string => {
     ({ surfaceId }) =>
       surfaceId === `${entityId.replace(':entity.', ':surface.')}_detail`,
   );
-  return (page?.label ?? 'record').replace(/\s+(?:detail|form|list)$/iu, '');
+  return withoutLastWord(page?.label ?? 'record', /(?:detail|form|list)$/iu);
 };
 const operationOf = (
   view: RequestRuntimeView,

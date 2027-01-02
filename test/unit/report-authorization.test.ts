@@ -43,6 +43,7 @@ import {
 } from '../../packages/canonical-model/src/declared-report.js';
 import { ITEM_COST_RESULT } from '../../packages/canonical-model/src/item-costs.js';
 import { ROLE_READS_POLICY_INPUT_KIND } from '../../packages/canonical-model/src/role-reads.js';
+import { roleReadsOfView } from '../../packages/runtime/src/role-reads.js';
 import { ReportBodyV4Schema } from '../../packages/canonical-model/src/schemas.js';
 import {
   ReportGrantMissingError,
@@ -287,6 +288,13 @@ function world(
   catalog: (payload: ImmutableJsonValue) => ImmutableJsonValue = (payload) =>
     payload,
   surfaces: ImmutableJsonValue = [],
+  history?: {
+    readonly prior: Pick<
+      LoadedRequestRuntimeDefinition,
+      'formerCopies' | 'formerStarts' | 'formerUnread'
+    >;
+    readonly operations: ImmutableJsonValue;
+  },
 ) {
   const policy = new ScriptedPolicy();
   const listed: SemanticQueryExecutionRequest[] = [];
@@ -332,6 +340,7 @@ function world(
         groupedReports: [registered],
       } as unknown as ImmutableJsonValue;
       return {
+        ...history?.prior,
         environmentId: context.environmentId,
         pointer: {
           fence: 7,
@@ -364,7 +373,7 @@ function world(
             'northstar.operation-catalog-payload/v0-provisional',
             {
               kind: 'operationCatalogPayload',
-              operations: [],
+              operations: history?.operations ?? [],
               schemaVersion:
                 'northstar.operation-catalog-payload/v0-provisional',
             },
@@ -895,6 +904,238 @@ for (const [what, kept] of [
       false,
     );
   });
+
+test('a second reader of the linked site cannot reveal a bill made from a hidden value', async () => {
+  const bill = ns + 'entity.t_bill';
+  const site = ns + 'entity.t_site';
+  const secret = F('site_secret');
+  const w = world(
+    report(),
+    (payload) => {
+      const catalog = payload as { readonly queries: readonly unknown[] };
+      return {
+        ...catalog,
+        queries: [
+          ...catalog.queries,
+          {
+            ...listQuery(BILL_GET, LIST_READ, bill, [MARGIN, STATUS]),
+            queryType: 'get',
+          },
+          {
+            ...listQuery(ns + 'query.t_site_get', SITE_READ, site, [
+              SITE_AREA,
+              secret,
+            ]),
+            queryType: 'get',
+          },
+        ],
+        roleReads: [
+          {
+            roleKey: 'technician',
+            entityId: site,
+            hiddenFieldIds: [secret],
+            own: null,
+          },
+        ],
+      } as unknown as ImmutableJsonValue;
+    },
+    [],
+    {
+      prior: {
+        formerCopies: [
+          {
+            entityId: site,
+            fieldId: SITE_AREA,
+            from: { expression: { kind: 'field', fieldId: secret } },
+            by: 'a calculation',
+            prices: [],
+          },
+        ],
+      },
+      operations: [
+        {
+          effect: { kind: 'updateRecordEffect', entity: { targetId: bill } },
+          inputContract: {
+            derivedFields: [
+              {
+                fieldId: MARGIN,
+                expression: {
+                  kind: 'path',
+                  relationIds: [SITE],
+                  fieldId: SITE_AREA,
+                },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  );
+  let extra = SITE_READ;
+  const decide = w.policy.authorize.bind(w.policy);
+  w.policy.authorize = async (request) => ({
+    ...(await decide(request)),
+    ...((request.decisionInput as { kind?: string }).kind ===
+      ROLE_READS_POLICY_INPUT_KIND && {
+      heldRoleGroups: [
+        [
+          { roleKey: 'technician', legalEntityId: company },
+          ...(request.permissionId === extra
+            ? [{ roleKey: 'foreman', legalEntityId: company }]
+            : []),
+        ],
+      ],
+    }),
+  });
+  assert.equal(
+    served(await w.run()),
+    false,
+    'reading the site alone revealed the bill',
+  );
+  assert.equal(await w.listed(true), false);
+  assert.deepEqual(await w.open(), { kind: 'unavailable' });
+  assert.equal(
+    served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+    false,
+  );
+  assert.equal(w.opened.length + w.executed.length, 0);
+  const masks = await w.as(async (view) => roleReadsOfView(view));
+  assert.deepEqual(masks.find((one) => one.entityId === bill)?.hiddenFieldIds, [
+    MARGIN,
+  ]);
+  assert.deepEqual(
+    masks.find((one) => one.entityId === site)?.hiddenFieldIds,
+    [secret, SITE_AREA],
+    'a bill was also hidden under its source',
+  );
+  extra = LIST_READ;
+  assert.equal(
+    (await w.run()).kind,
+    'page',
+    'a reader of the bill itself was refused',
+  );
+  assert.equal((await w.open()).kind, 'records');
+  assert.equal(await w.listed(true), true);
+  assert.equal(
+    (await w.run({ export: { resultDigest: 'x'.repeat(64) } })).kind,
+    'csv',
+  );
+});
+
+test('earlier lookups protect their own evidence and totals on a different record type', () => {
+  const site = ns + 'entity.t_site';
+  const bill = ns + 'entity.t_bill';
+  const basis = F('basis');
+  const kept = F('kept');
+  const total = F('total');
+  const hidden = [
+    {
+      roleKey: 'technician',
+      entityId: site,
+      hiddenFieldIds: [SITE_NAME],
+      own: null,
+    },
+  ];
+  const view = {
+    projections: {
+      operation: { payload: { operations: [] } },
+      query: {
+        payload: {
+          roleReads: hidden,
+          queries: [
+            {
+              sourceEntityId: bill,
+              rollups: [{ fieldId: total, aggregandFieldId: SITE_AREA }],
+              derivedTotals: [
+                { fieldId: MARGIN, expression: { fieldId: total } },
+              ],
+            },
+          ],
+        },
+      },
+      surface: { payload: {} },
+    },
+    formerStarts: [
+      {
+        entityId: site,
+        fieldId: SITE_AREA,
+        referenceValueFieldId: kept,
+        basisFieldId: basis,
+        from: [SITE_NAME],
+        copies: [SITE_NAME],
+        prices: [],
+        markUp: [],
+        sources: [site],
+      },
+    ],
+    formerCopies: [
+      {
+        entityId: ns + 'entity.other',
+        fieldId: F('unrelated'),
+        from: F('open'),
+        by: 'a copy',
+        prices: [],
+      },
+    ],
+  };
+  const masks = roleReadsOfView(view as never);
+  assert.ok(
+    !masks.some((one) => one.entityId === ns + 'entity.other'),
+    'a release with another copy hid an unrelated record type',
+  );
+  assert.deepEqual(
+    masks.find((one) => one.entityId === bill)?.hiddenFieldIds,
+    [total, MARGIN],
+    'a total was protected as a field of the type it adds up',
+  );
+  assert.deepEqual(
+    masks.find((one) => one.entityId === site)?.hiddenFieldIds,
+    [SITE_NAME, SITE_AREA, basis, kept],
+    'the earlier value and its evidence lost their record type',
+  );
+});
+
+test('a different release must verify the owner of a protected value again', () => {
+  const site = ns + 'entity.t_site';
+  const bill = ns + 'entity.t_bill';
+  const held = [
+    {
+      entityId: site,
+      fieldId: SITE_AREA,
+      from: SITE_NAME,
+      by: 'a former lookup',
+      prices: [],
+    },
+  ];
+  const read = (type: string, fieldId: string) =>
+    roleReadsOfView({
+      formerCopies: held,
+      projections: {
+        query: {
+          payload: {
+            queries: [{ sourceEntityId: type, selections: [{ fieldId }] }],
+            roleReads: [
+              {
+                roleKey: 'technician',
+                entityId: site,
+                hiddenFieldIds: [SITE_NAME],
+                own: null,
+              },
+            ],
+          },
+        },
+        operation: { payload: { operations: [] } },
+        surface: { payload: {} },
+      },
+    } as never);
+  assert.ok(read(site, SITE_AREA)[0]!.hiddenFieldIds.includes(SITE_AREA));
+  assert.throws(
+    () => read(bill, SITE_AREA),
+    /record type of a protected field could not be verified/u,
+    'a conflicting release borrowed an earlier record type',
+  );
+  assert.ok(read(bill, MARGIN)[0]!.hiddenFieldIds.includes(SITE_AREA));
+});
 
 // A map's groups are titled by the linked record, read beside the list.
 test('a map group titled by an item’s standard cost is not titled for who may not read it', async () => {

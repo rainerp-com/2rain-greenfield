@@ -10,7 +10,7 @@ CI tier: pull request
 3. A supplied line reveals its source only for its actual bill, line and company. A different type of paper carrying the same numbers reveals nothing.
 ## Decisions
 
-The existing booking and billing readers take paired owner, type and company arrays in migration 0513 here, 0539 at the join.
+The existing booking and billing readers take paired owner, type and company arrays in migration 0513 here, 0540 at the join.
 The outstanding-bill and credit rules travel with BILLED-STANDS-COMPANY-1. No new access or automatic accounting.
 ## Controls
 

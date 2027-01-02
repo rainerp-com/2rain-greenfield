@@ -4,6 +4,7 @@
  * the two designs and says what people will notice; it names no kind of change.
  */
 import type { Json } from './apply/shared.js';
+import { keptWords } from './live-kept.js';
 import { relationLabels } from './relation-labels.js';
 import type { LiveChange } from './what-stands.js';
 
@@ -132,16 +133,21 @@ export function liveChangeWords(
     after.has(id) ? [] : [move],
   );
   const wasRetired = (rule: Row) => rule.retired === true;
+  const kept = keptWords(live, next, name);
   const booked = list(live, 'postingRules').flatMap((rule) => {
     const now = list(next, 'postingRules').find(
       ({ ruleId }) => ruleId === rule.ruleId,
     );
     if (wasRetired(rule) || !now || !wasRetired(now)) return [];
     const moves = actionsOf(next);
-    const called = (step: unknown) =>
-      `“${moves.get(String(step))?.label ?? 'its step'}”`;
+    const post = moves.get(String(rule.postStepId));
+    const reverse = moves.get(String(rule.reverseStepId));
+    const correction =
+      reverse && reverse.entityId === rule.sourceTypeId
+        ? `You can still use “${reverse.label}” to reverse an individual entry.`
+        : 'This rule has no reverse step.';
     return [
-      `${called(rule.postStepId)} on ${name(String(rule.sourceTypeId))} stops posting new entries today. Existing entries stay in the books. You can still use ${called(rule.reverseStepId)} to reverse an individual entry.`,
+      `“${post?.label ?? 'its step'}” on ${name(String(rule.sourceTypeId))} stops posting new entries today. Existing entries stay in the books. ${correction}`,
     ];
   });
   return [
@@ -155,21 +161,25 @@ export function liveChangeWords(
       ({ message, type }) =>
         `From today nobody checks “${message}” on ${type}. Records are saved as they are, and none is changed.`,
     ),
-    ...boxes.map(
-      ({ label, type }) =>
-        `“${label}” is not shown any more on ${type}. What is saved in it is kept, and comes back if you end this.`,
+    ...boxes.map(({ label, type }) =>
+      kept.length
+        ? `“${label}” is no longer shown on ${type}. Saved values stay on the record.`
+        : `“${label}” is not shown any more on ${type}. What is saved in it is kept, and comes back if you end this.`,
     ),
     ...actions.map(
       ({ label, entityId }) =>
         `Nobody can do “${label}” on ${name(entityId)} any more.`,
     ),
+    ...kept,
     ...booked,
     ...(goes ? [`With it go: ${goes}. All of it, or nothing.`] : []),
     ...(stays ? [`${capital(stays)} stays, without it.`] : []),
     booked.length
       ? 'You cannot bring this posting rule back by undoing this change.'
-      : does === 'ends'
-        ? 'You can take this back by ending this change in the list of changes.'
-        : 'You can end this too, in the list of changes.',
+      : kept.length
+        ? 'To use it again, add a new change and review it before turning it on.'
+        : does === 'ends'
+          ? 'You can take this back by ending this change in the list of changes.'
+          : 'You can end this too, in the list of changes.',
   ];
 }

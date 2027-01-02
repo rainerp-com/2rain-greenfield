@@ -1,4 +1,4 @@
-// postgres-suite: postgres-555 (estimate 130 s)
+// postgres-suite: postgres-332 (estimate 130 s)
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';

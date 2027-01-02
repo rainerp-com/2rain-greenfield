@@ -14,9 +14,9 @@ The settlement table has a stricter key. Within a tenant and environment only on
 
 ## Change
 
-Migration 0541 keeps the fresh application rows in grant order and uses their stored amounts. It requires one company, one row for every distinct requested ID and the correct source and archive state. Both balances are read in that company. A reversal checks the application, both typed ends, the amount, currency and any entry's company before using its date. A preview checks all three types. The deferred check binds the settlement to the invocation's company and compares the sorted application IDs including repetitions.
+Migration 0542 keeps the fresh application rows in grant order and uses their stored amounts. It requires one company, one row for every distinct requested ID and the correct source and archive state. Both balances are read in that company. A reversal checks the application, both typed ends, the amount, currency and any entry's company before using its date. A preview checks all three types. The deferred check binds the settlement to the invocation's company and compares the sorted application IDs including repetitions.
 
-This keeps 0540's clock check and the existing home-money path. There are no new login rights, exchange rules, tax choices or automatic actions. The private balance reader now requires a company. The existing settlement key and all historical records stay in place.
+This keeps 0541's clock check and the existing home-money path. There are no new login rights, exchange rules, tax choices or automatic actions. The private balance reader now requires a company. The existing settlement key and all historical records stay in place.
 
 ## Evidence
 

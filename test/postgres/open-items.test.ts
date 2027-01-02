@@ -35,6 +35,7 @@ import {
   type RegisteredCapabilityOperationAuthorizationRequest,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { paperCounts } from '../helpers/change-count.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import {
   APPLICATION,
@@ -1184,6 +1185,198 @@ async function run(
         ],
         ['open', '50.00'],
         'a fully unapplied credit note did not return to open',
+      );
+    },
+  );
+
+  await t.test(
+    'counts distinguish open papers from live applications in each company',
+    async () => {
+      const count = await paperCounts(pool, {
+        tenant,
+        environment,
+        company: COMPANY,
+      });
+      const owed = { what: 'issued', entity: NOTE };
+      const receiptUses = {
+        what: 'applied',
+        entity: APPLICATION,
+        giving: RECEIPT,
+        receiving: NOTE,
+      };
+      const creditUses = {
+        what: 'applied',
+        entity: CREDIT_APPLICATION,
+        giving: CREDIT,
+        receiving: NOTE,
+      };
+      for (const unsupported of [
+        { ...owed, tenant: randomUUID() },
+        { ...owed, environment: randomUUID() },
+        { ...owed, company: randomUUID() },
+        { ...owed, release: randomUUID() },
+        { ...owed, fence: '-1' },
+        { ...owed, what: 'unknown' },
+        { ...owed, entity: APPLICATION },
+        { ...owed, entity: NOTE_LINES },
+        { ...receiptUses, giving: CREDIT },
+        { ...creditUses, receiving: RECEIPT },
+        { ...receiptUses, giving: NOTE, receiving: RECEIPT },
+        { ...receiptUses, entity: CREDIT_APPLICATION },
+        { what: 'applied', entity: APPLICATION },
+      ])
+        assert.equal(
+          await count(unsupported),
+          null,
+          'an unknown scope or endpoint was counted',
+        );
+      const papers = await count(owed);
+      const payments = await count(receiptUses);
+      const credits = await count(creditUses);
+      const other = await count({ ...owed, company: companyB });
+      const otherUses = await count({ ...receiptUses, company: companyB });
+      assert.ok(
+        papers !== null &&
+          payments !== null &&
+          credits !== null &&
+          other !== null &&
+          otherUses !== null,
+        'an active type or company has no count',
+      );
+      const target = await draftNote(['120.00']);
+      assert.equal(await count(owed), papers, 'a draft was counted');
+      assert.equal(await issueNote(target, '120.00'), 'succeeded');
+      assert.equal(
+        await count(owed),
+        papers + 1n,
+        'an unpaid paper was missed',
+      );
+      // No door puts an unpaid paper away. Should one stand so, nobody can say
+      // what is still owed, and zero would be a lie.
+      const away = async (archived: 'now()' | 'NULL') => {
+        const db = await pool.connect();
+        try {
+          await db.query('BEGIN');
+          await db.query('SET LOCAL session_replication_role = replica');
+          const { rowCount } = await db.query(
+            `UPDATE ${physical(NOTE).table} SET archived_at = ${archived}
+              WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+            [tenant, environment, target],
+          );
+          assert.equal(rowCount, 1);
+          await db.query('COMMIT');
+        } finally {
+          db.release();
+        }
+      };
+      await away('now()');
+      assert.equal(
+        await count(owed),
+        null,
+        'an unpaid paper that was put away was not missed',
+      );
+      await away('NULL');
+      assert.equal(await count(owed), papers + 1n);
+      const paidBy = await issuedReceipt('30.00');
+      assert.equal(
+        await apply(paidBy, [{ target, amount: '30.00' }]),
+        'succeeded',
+      );
+      assert.equal(
+        await count(owed),
+        papers + 1n,
+        'part payment hid the balance',
+      );
+      assert.equal(
+        await count(receiptUses),
+        payments + 1n,
+        'a used payment was missed',
+      );
+      assert.equal(
+        await count({ ...receiptUses, company: companyB }),
+        otherUses,
+        'a payment reached another company',
+      );
+      const creditId = await draftCredit(['90.00']);
+      assert.equal(await issueCredit(creditId, '90.00'), 'succeeded');
+      const lineId = randomUUID();
+      assert.equal(
+        await applyLines('credit_note', creditId, [
+          { applicationId: lineId, target, amount: '90.00' },
+        ]),
+        'succeeded',
+      );
+      assert.equal(await count(owed), papers, 'a settled paper still counted');
+      assert.equal(
+        await count(creditUses),
+        credits + 1n,
+        'a credit applied in full was lost',
+      );
+      assert.equal(
+        await count(receiptUses),
+        payments + 1n,
+        'settlement lost an existing payment',
+      );
+      assert.equal(
+        await unapply('credit_note', creditId, [lineId]),
+        'succeeded',
+      );
+      assert.equal(
+        await count(creditUses),
+        credits,
+        'an undone credit was counted',
+      );
+      assert.equal(
+        await count(owed),
+        papers + 1n,
+        'taking back the credit did not restore the paper',
+      );
+      assert.equal(
+        await count({ ...owed, company: companyB }),
+        other,
+        'a balance crossed companies',
+      );
+      // Both endpoint IDs also name drafts in the other company. A join
+      // on ID without the company now reaches an invalid endpoint as well.
+      for (const [operation, recordId, values, relation] of [
+        [
+          'custom_fee_note_create',
+          target,
+          { [note('name')]: 'Other bill', [note('currency')]: 'CAD' },
+          NOTE_ACCOUNT,
+        ],
+        [
+          'custom_receipt_create',
+          paidBy,
+          {
+            [receipt('name')]: 'Other receipt',
+            [receipt('currency')]: 'CAD',
+            [receipt('amount')]: '15',
+          },
+          RECEIPT_ACCOUNT,
+        ],
+      ] as const) {
+        const twin = await world.invoke(
+          operation,
+          {
+            recordId,
+            legalEntityId: companyB,
+            values,
+            relations: { [relation]: accountA },
+          },
+          { recordCompanyId: companyB },
+        );
+        assert.equal(twin.outcome, 'succeeded', JSON.stringify(twin));
+      }
+      assert.equal(
+        await count(receiptUses),
+        payments + 1n,
+        'a same-ID draft was used as a payment endpoint',
+      );
+      assert.equal(
+        await count({ ...owed, company: companyB }),
+        other,
+        'a draft in another company acquired a balance',
       );
     },
   );

@@ -1,8 +1,8 @@
 -- PICK-1 (docs/execution/packets/PICK-1.md): a third answer to "why is stock corrected?".
 --
--- A company is asked nothing, or a reason and what happened (0514, 0527). Between the two there is now: a reason, and
+-- A company is asked nothing, or a reason and what happened (0514, 0528). Between the two there is now: a reason, and
 -- words only if somebody has any. The posting needs nothing new for it: a code is enough there, as where nothing is asked,
--- so the setting it reads stays `codeOnly` and the answer is a row of the company's own (0527), as every part has one.
+-- so the setting it reads stays `codeOnly` and the answer is a row of the company's own (0528), as every part has one.
 -- Nobody is asked anything else by this change. It can be chosen only where the installer opened it by name (`reasonAlone`).
 -- No table, role, permission or table grant. Three functions may be called, by the pages' login alone.
 

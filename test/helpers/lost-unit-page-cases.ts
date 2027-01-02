@@ -28,6 +28,7 @@ async function named(w: LostWorld): Promise<void> {
      SELECT DISTINCT ON (m.principal_id) m.tenant_id,m.environment_id,m.principal_id,decode($1,'hex')||decode(md5(m.principal_id::text),'hex'),
             CASE r.role_key WHEN 'local-demo-manager' THEN 'Mona Manager' ELSE 'Bo Buyer' END,'attended handoff','active'
        FROM platform.current_policy_memberships m JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      WHERE m.environment_id IN (SELECT id FROM platform.environments WHERE trial_of IS NULL)
       ORDER BY m.principal_id,r.role_key DESC
      ON CONFLICT (tenant_id,environment_id,principal_id) DO NOTHING`,
     [randomBytes(16).toString('hex')],

@@ -147,6 +147,9 @@ export const READ_AT_ONCE_AT_MOST = 20;
  * so a release that only such changes made is not read.
  */
 export const WRITING_KINDS = [
+  // A stored calculation may be the only change between two live designs.
+  // Its inputs still protect the last answer after the calculation ends.
+  'addDerivedValue',
   'addLineTable',
   'addLinkedStep',
   'addPopupActionRevision',
@@ -226,7 +229,7 @@ export async function formerValuesOf(
     copies: copiesGone(swaps, live),
     unread,
     mayHold: unread.length
-      ? await numbersOf(client, context, swaps.at(-1)!.id)
+      ? await possibleTargets(client, context, swaps.at(-1)!.id)
       : [],
   };
 }
@@ -255,14 +258,21 @@ async function designsAt(
   ids: readonly string[],
 ): Promise<readonly (readonly [string, StoredDefinition])[]> {
   const rows = await statesOf(client, { tenantId }, ids);
+  // Only deliberately deferred revisions may be absent. In particular a
+  // missing live design cannot mean there are no fields left to protect.
+  const returned = new Set(rows.map(({ id }) => id));
+  for (const id of ids)
+    if (!returned.has(id))
+      throw new Error(`release revision ${id} cannot be read`);
   return rows.map(({ id, desired_state: state }) => [
     id,
     JSON.parse(Buffer.from(state).toString('utf8')) as StoredDefinition,
   ]);
 }
 
-/** Every number a company added to the design that is live. */
-async function numbersOf(
+/** Copies can also carry text and dates. Until the earlier releases are
+ * read, protect every custom field that could have received one. */
+async function possibleTargets(
   client: Reader,
   context: Whose,
   live: string,
@@ -271,11 +281,7 @@ async function numbersOf(
   return Object.freeze(
     designs.flatMap(([, { fields }]) =>
       fields
-        .filter(
-          ({ fieldId, fieldType }) =>
-            fieldId.includes(':field.custom_') &&
-            fieldType?.kind === 'exactDecimalFieldType',
-        )
+        .filter(({ fieldId }) => fieldId.includes(':field.custom_'))
         .map(({ fieldId, entity }) => ({ entityId: entity.targetId, fieldId })),
     ),
   );
@@ -297,13 +303,18 @@ function copiesGone(
     return undefined;
   };
   const designs = swaps.map(({ id }) => designOf(id));
-  if (!designs.some((one) => one?.copies.length)) return [];
+  if (!designs.some((one) => one?.copies.length || one?.formulas.length))
+    return [];
   const made = new Set(
     copiesFromFields(releaseDesign(live.projections)).map(({ to, from }) =>
       JSON.stringify([to, from]),
     ),
   );
   const worked = workedOutToday(live);
+  // The same field can have a new formula while older rows still carry
+  // the original answer. Only an identical formula is covered today.
+  // formerDesign interns complete descriptions, including the inputs.
+  const current = new Set(designs.at(-1)?.formulas);
   const gone = new Map<DesignCopy, string | undefined>();
   // In the order they were live: the last one with it says until when.
   designs.forEach((design, at) => {
@@ -312,7 +323,7 @@ function copiesGone(
       if (!made.has(JSON.stringify([one.fieldId, one.from])))
         gone.set(one, until);
     for (const one of design?.formulas ?? [])
-      if (!worked.has(one.fieldId)) gone.set(one, until);
+      if (!worked.has(one.fieldId) || !current.has(one)) gone.set(one, until);
   });
   return Object.freeze(
     [...gone].map(([one, until]) =>

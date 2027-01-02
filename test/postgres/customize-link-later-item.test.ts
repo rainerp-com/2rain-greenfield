@@ -1,4 +1,4 @@
-// postgres-suite: postgres-241 (estimate 163 s)
+// postgres-suite: postgres-388 (estimate 163 s)
 /**
  * MAKE-STOCK-1: a link to an item, added later to a record type that is kept
  * per company, goes live. Before, any such link was refused by its own foreign
@@ -11,6 +11,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { beforeTrialPlaces } from '../helpers/before-trial-places.js';
 import { stockCostBase } from '../helpers/finish-world.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import { ARRIVAL, entity, JOB } from '../helpers/part-for-record-designs.js';
@@ -34,15 +35,19 @@ test(
           });
           // With a link to another type kept per company, which goes live as
           // before.
-          const w = await partForRecordService(
-            stockCostBase(),
-            {
-              kind: 'changeSet',
-              patches: [link('Came with', ARRIVAL), link('Makes', 'item')],
-            },
-            'link-later-item',
-            connection,
-            pool,
+          // The check of a program before the trial places (0523) stored its
+          // records in the company, so its link stands there to be mistaken.
+          const w = await beforeTrialPlaces(() =>
+            partForRecordService(
+              stockCostBase(),
+              {
+                kind: 'changeSet',
+                patches: [link('Came with', ARRIVAL), link('Makes', 'item')],
+              },
+              'link-later-item',
+              connection,
+              pool,
+            ),
           );
           try {
             const { rows } = await pool.query<{ valid: boolean; on: string }>(

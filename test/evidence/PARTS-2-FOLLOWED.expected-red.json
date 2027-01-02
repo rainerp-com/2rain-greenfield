@@ -21,6 +21,11 @@
           "file": "test/postgres/item-followed-day.test.ts",
           "name": "PARTS-2-FOLLOWED end: it closes the days before it as well, and nothing is left that cannot move",
           "expected": "or later, without a number"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "a shared item gives the tracking mode of the company that reads it",
+          "expected": "deep-equal"
         }
       ]
     },
@@ -76,7 +81,7 @@
     {
       "name": "pf-a-way-nobody-answers",
       "claim": "A go-live that would lose how an item is followed is refused (migration). The mutant carries the rest over and says nothing.",
-      "file": "db/migrations/0530_item_followed.sql",
+      "file": "db/migrations/0531_item_followed.sql",
       "original": "  IF other IS NOT NULL THEN RAISE EXCEPTION 'part.followedOtherwise' USING DETAIL=other::text; END IF;",
       "replacement": "  other:=NULL;",
       "test": {
@@ -107,6 +112,11 @@
           "file": "test/postgres/item-followed-day.test.ts",
           "name": "PARTS-2-FOLLOWED end: it closes the days before it as well, and nothing is left that cannot move",
           "expected": "INVENTORY_STOCK_NEGATIVE"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "a shared item gives the tracking mode of the company that reads it",
+          "expected": "deep-equal"
         }
       ]
     },
