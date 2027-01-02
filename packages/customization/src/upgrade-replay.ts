@@ -994,6 +994,7 @@ function applyRefusal(
               ]
             : patch.target.kind === 'words' ||
                 patch.target.kind === 'ready' ||
+                patch.target.kind === 'dated' ||
                 patch.target.kind === 'condition' ||
                 patch.target.kind === 'answers' ||
                 patch.target.kind === 'files' ||

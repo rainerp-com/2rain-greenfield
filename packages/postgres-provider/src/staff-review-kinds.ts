@@ -531,6 +531,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'moments',
       // SMALL-GAPS-275: what is still to bill of many records, on one list.
       'kind=ready',
+      // PICK-1: a bill that has its day by itself.
+      'kind=dated',
       // START-UNDO-1: one yes that calls off all that a press made.
       'kind=takeBack',
       // FACTS-OF-DATES-1: when a button is there.
@@ -985,6 +987,8 @@ const onNoForm = (change: unknown): boolean => {
             'kind=unusedTime',
             'kind=correctedTime',
             'kind=ready',
+            // PICK-1: a bill that has its day by itself.
+            'kind=dated',
             // START-UNDO-1: one yes that calls off all that a press made.
             'kind=takeBack',
             // FACTS-OF-DATES-1: when a button is there.

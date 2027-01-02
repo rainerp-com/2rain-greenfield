@@ -503,6 +503,9 @@ export interface DocumentGenerationBillTarget {
   readonly fenceFieldIds?: readonly string[] | undefined;
   /** N5: the states a drafted line stays issuable in (default: the gate). */
   readonly holdStateIds?: readonly string[] | undefined;
+  /** PICK-1: a new draft has the day on which it is made, as its company counts
+   * days. Absent: somebody types it before the bill is issued. */
+  readonly dated?: 'pressDay' | undefined;
   /**
    * INVOICE-WORDS-1: the field a new draft is named in. Never authored: the
    * compiler writes it from the design (`draftNameField`) for a button that
@@ -803,6 +806,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         ]),
         fenceFieldIds: z.array(canonicalId).min(1).max(4).optional(),
         holdStateIds: z.array(canonicalId).min(1).max(12).optional(),
+        dated: z.literal('pressDay').optional(),
         // Written by the compiler; an authored one is refused (`billProblem`).
         draftNameFieldId: canonicalId.optional(),
       }),

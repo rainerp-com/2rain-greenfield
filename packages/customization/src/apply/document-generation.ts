@@ -161,6 +161,7 @@ function buildGeneration(
   const target = patch.target;
   if (target.kind === 'words') return setLineWords(authored, patch, target);
   if (target.kind === 'ready') return setReadyStages(authored, patch, target);
+  if (target.kind === 'dated') return setBillDay(authored, patch, target);
   if (target.kind === 'condition')
     return setButtonCondition(authored, patch, target);
   if (target.kind === 'answers') return setAnswers(authored, patch, target);
@@ -1244,6 +1245,41 @@ function setButtonCondition(
     ...rest,
     ...(gateWhen && { gateWhen }),
   }) as unknown as Json['documentGenerations'];
+  return null;
+}
+
+/** PICK-1: who types the day of a bill. What it bills, its amounts and its right
+ * stay as they are, and so does every draft that is there. */
+function setBillDay(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'dated' }>,
+): Outcome | null {
+  const work = structuredClone(authored);
+  const button = (
+    (work.documentGenerations ??
+      []) as unknown as DocumentGenerationDeclaration[]
+  ).find(
+    (g) =>
+      g.operationId === asked.button &&
+      g.sourceEntityId === patch.source &&
+      g.label === patch.label,
+  );
+  if (button?.target.kind !== 'bill')
+    return invalid('Choose a button that drafts a bill of a record.');
+  const now = button.target as { dated?: 'pressDay' };
+  if ((now.dated !== undefined) === (asked.day !== null))
+    return invalid(
+      `“${button.label}” already does that. Choose the other one.`,
+    );
+  if (asked.day) now.dated = 'pressDay';
+  else delete now.dated;
+  const problem = documentGenerationProblem(
+    normalizeApplicationPackage(work) as VersionedNormalizedApplicationPackage,
+    button,
+  );
+  if (problem) return invalid(problem);
+  authored.documentGenerations = work.documentGenerations;
   return null;
 }
 

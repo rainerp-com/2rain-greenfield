@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { billDayAtPress } from './bill-day-at-press.js';
 import { lockCovers } from './bill-rules-read.js';
 import { inActionList } from './record-writer-transaction.js';
 import {
@@ -1332,6 +1333,11 @@ export async function executeBillTime(
         counterpartyId: party,
         currency,
         documentId: lines.length ? draft : undefined,
+        // PICK-1: a new draft has its day, where its owner chose that.
+        documentDate:
+          lines.length && draft === undefined
+            ? await billDayAtPress(client, bill, company, ctx.currentInstant())
+            : undefined,
         lines: lines.map((line): SuppliedLine => ({
           lineId: line.lineId,
           cents: line.cents.toString(),

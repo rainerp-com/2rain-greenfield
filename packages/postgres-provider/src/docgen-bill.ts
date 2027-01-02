@@ -42,6 +42,7 @@ import {
 } from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
+import { billDayAtPress } from './bill-day-at-press.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
 import {
   billedBeforeTotal,
@@ -2856,6 +2857,11 @@ export async function executeBill(
         lines,
         withdraw,
         claims: suppliedClaims(r.view, everyRow),
+        // PICK-1: and dates it, where its owner chose that.
+        documentDate:
+          documentId === undefined && lines.length
+            ? await billDayAtPress(client, bill, company, ctx.currentInstant())
+            : undefined,
         // A button whose owner chose words also names the draft it makes.
         ...(lineSays &&
           lines.length &&

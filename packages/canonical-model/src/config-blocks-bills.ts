@@ -10,6 +10,7 @@
 import { billStagesOf } from './bill-stages.js';
 import { operandsOf } from './config-condition.js';
 import {
+  CALENDAR,
   OWN,
   registerConfigBlock,
   type Makes,
@@ -190,6 +191,7 @@ const SAID = 'SEMANTIC_OPERATION_INPUT_INVALID';
 const PARTS = [
   ...['kind', 'documentEntityId', 'counterpartyRelationId', 'currency'],
   ...['lines', 'earned', 'fenceFieldIds', 'holdStateIds', 'draftNameFieldId'],
+  'dated',
 ];
 const LINE_PARTS = [
   ...['kind', 'relationId', 'amountFieldId', 'copy', 'words', 'lock'],
@@ -281,6 +283,15 @@ export function statedBill(
     ask(says, keptTo(design, values, { kind: 'limit', values }), cure);
   const currency = String((goal.currency as Json).fieldId);
   const customer = String(goal.counterpartyRelationId);
+  // PICK-1, `billDayAtPress`: nobody types the day, so a calendar says it.
+  if (goal.dated !== undefined)
+    needs.push({
+      ...{ block: 'billed lines', where: OWN, otherwise: 'refuse' },
+      refusal: 'calendar.undeclared',
+      says: 'the business calendar of the company says which day it is',
+      want: { kind: 'filled', value: CALENDAR.id },
+      cure: 'Have the business calendar of the company set up before anybody works there.',
+    });
   // B, “has no customer or currency to bill”.
   for (const value of [customer, currency])
     ask(
@@ -452,7 +463,11 @@ export function statedBill(
                 { from: customer, to: String(item.counterpartyRelationId) },
                 { from: currency, to: String(item.currencyFieldId) },
               ],
-              gives: given(goal.draftNameFieldId),
+              gives: given(
+                goal.draftNameFieldId,
+                // PICK-1: its day too, where nobody is asked for it.
+                goal.dated === undefined ? undefined : item.documentDateFieldId,
+              ),
             }),
       },
       {
@@ -588,7 +603,7 @@ registerConfigBlock({
   reads: {
     documentGenerations: `operationId label lifecycle sourceEntityId
       target:bill(documentEntityId counterpartyRelationId currency(fieldId)
-        draftNameFieldId fenceFieldIds holdStateIds
+        draftNameFieldId fenceFieldIds holdStateIds dated=pressDay
         earned:field(fieldId) earned:pressDay
         lines:relation(relationId amountFieldId copy(from to)
           words(toFieldId ownFieldId link(relationId nameFieldId codeFieldId))

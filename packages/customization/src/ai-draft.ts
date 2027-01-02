@@ -900,6 +900,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.readyButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
+    // PICK-1: who types the day of a bill.
+    ...(targets.billDays?.length
+      ? [
+          'Live billing buttons, and who types the day of their bills (declareDocumentGeneration with kind, the listed label and billDay: {button, day}; day press gives a bill the day on which it is made, null lets somebody type it again):',
+          ...targets.billDays.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     // FACTS-OF-DATES-1: what must hold of the record for a button.
     ...(targets.conditionButtons?.length
       ? [

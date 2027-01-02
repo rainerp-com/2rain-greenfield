@@ -392,6 +392,13 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       button: id,
       states: z.array(id).max(12),
     }),
+    // PICK-1: a new draft of a live billing button has the day on which it is
+    // made; null: somebody types it before the bill is issued.
+    z.strictObject({
+      kind: z.literal('dated'),
+      button: id,
+      day: z.literal('press').nullable(),
+    }),
     // FACTS-OF-DATES-1: what must hold of the record for a live button to be
     // there; none takes the condition off.
     z.strictObject({
@@ -560,6 +567,7 @@ export function recordGenerationIds(
   return patch.ids ||
     patch.target.kind === 'words' ||
     patch.target.kind === 'ready' ||
+    patch.target.kind === 'dated' ||
     patch.target.kind === 'condition' ||
     patch.target.kind === 'answers' ||
     patch.target.kind === 'rules'

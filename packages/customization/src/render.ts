@@ -350,6 +350,7 @@ import { menuSentences } from './menu-words.js';
 import { companyLookSentences } from './company-look-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { billRulesSentences } from './bill-rules-draft.js';
+import { billDaySentence } from './bill-day.js';
 import { readySentence } from './ready-to-bill-draft.js';
 import { buttonConditionSentence } from './button-condition-draft.js';
 import {
@@ -1974,6 +1975,7 @@ export function renderReleaseDiff(input: {
         ...changedWordsSentences(to, before, generation),
         ...changedDraftName(from, to, before, generation),
         ...changedReadySentences(to, before, generation),
+        ...changedBillDay(before, generation),
         ...changedConditionSentences(to, before, generation),
         ...changedAnswerSentences(from.fields, to.fields, before, generation),
         ...changedFilesSentences(to, before, generation),
@@ -6360,6 +6362,18 @@ function changedReadySentences(
       now.map((id) => `“${labels.get(id) ?? id}”`),
     ),
   ];
+}
+
+/** PICK-1: who types the day of a bill from now on. */
+function changedBillDay(
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const day = ({ target }: DocumentGenerationDeclaration) =>
+    target.kind === 'bill' ? target.dated : undefined;
+  return day(before) === day(after)
+    ? []
+    : [billDaySentence(after.label, day(after) !== undefined)];
 }
 
 /** FACTS-OF-DATES-1: when a live button is there from now on. */

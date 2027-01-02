@@ -222,6 +222,9 @@ export const DOCGEN_BOUGHT_SURFACE_READER = 284;
 /** TIME-PRICE-1: a line of a bill that is worked out from its other lines; a
  * lower runtime would leave it out. Provisional: renumbered at merge. */
 export const DOCGEN_WORKED_SURFACE_READER = 423;
+/** PICK-1: a button whose new drafts have the day of the press. An older
+ * runtime would refuse the key unnamed. */
+export const DOCGEN_DATED_SURFACE_READER = 430;
 /** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
  * shares. */
 export const DOCGEN_SHARE_SURFACE_READER = 198;
@@ -2076,6 +2079,8 @@ function billProblem(
     return 'Choose an invoice type: a receivable with lines.';
   const item = issue.item;
   const docLines = item.lines!;
+  if (bill.dated && !item.posting?.documentDateFieldId)
+    return `${document.label} has no day of its own, so nothing can fill it in.`;
   // PRICED-SUPPLY-1: a priced line type computes its own amount, so the
   // button copies what the price is made of; one that copies none of it would
   // skip the rules and is refused (BILLING-RULES-REDO-1 fix lane). Clocked time

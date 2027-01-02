@@ -210,6 +210,7 @@ import {
   type BillRuleButton,
   type StageBillTarget,
 } from './bill-rules-draft.js';
+import { billDayButtons, type BillDayButton } from './bill-day.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
 import { answerButtons, type AnswerButton } from './button-answers-draft.js';
 import { fileButtons, type FileButton } from './button-files-draft.js';
@@ -517,6 +518,8 @@ export interface CustomizationTargets {
   readonly wordedButtons?: readonly WordedButton[];
   /** SMALL-GAPS-275: live buttons that can say what is ready to bill. */
   readonly readyButtons?: readonly ReadyButton[];
+  /** PICK-1: live billing buttons, and who types the day of their bills. */
+  readonly billDays?: readonly BillDayButton[];
   readonly conditionButtons?: readonly ConditionButton[];
   readonly answerButtons?: readonly AnswerButton[];
   readonly fileButtons?: readonly FileButton[];
@@ -2947,6 +2950,7 @@ function formOffers(
   shareBilling?: readonly LineBillingTarget[];
   wordedButtons?: readonly WordedButton[];
   readyButtons?: readonly ReadyButton[];
+  billDays?: readonly BillDayButton[];
   conditionButtons?: readonly ConditionButton[];
   answerButtons?: readonly AnswerButton[];
   fileButtons?: readonly FileButton[];
@@ -3079,6 +3083,11 @@ function formOffers(
   const shareBilling = safe(
     'billing in shares',
     () => shareBillingTargets(definition),
+    [],
+  );
+  const billDays = safe(
+    'the day of a bill',
+    () => billDayButtons(definition),
     [],
   );
   const readied = safe(
@@ -3216,6 +3225,7 @@ function formOffers(
     ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(readied.length ? { readyButtons: readied } : {}),
+    ...(billDays.length ? { billDays } : {}),
     ...(conditioned.length ? { conditionButtons: conditioned } : {}),
     ...(answered.length ? { answerButtons: answered } : {}),
     ...(filed.length ? { fileButtons: filed } : {}),

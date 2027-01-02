@@ -943,6 +943,7 @@ export const reachabilityProducers = [
     'test/unit/starter-complete-own.test.ts',
     'test/unit/starter-complete.test.ts',
     'test/unit/words-at-end.test.ts',
+    'test/unit/bill-making.test.ts',
   ]),
   // The guest has the same four-second deadline as a live render.
   nodeProducer('unit-13', 'unit', 'test:unit:core:13', [

@@ -59,6 +59,11 @@ import {
   type StageBillTarget,
 } from '../../../packages/customization/src/bill-rules-draft.js';
 import {
+  billDaySentence,
+  draftBillDay,
+  type BillDayButton,
+} from '../../../packages/customization/src/bill-day.js';
+import {
   draftReadyStages,
   type ReadyButton,
 } from '../../../packages/customization/src/ready-to-bill-draft.js';
@@ -561,6 +566,7 @@ interface CustomizationTargets {
   readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly readyButtons?: ServiceTargets['readyButtons'];
+  readonly billDays?: ServiceTargets['billDays'];
   readonly conditionButtons?: ServiceTargets['conditionButtons'];
   readonly answerButtons?: ServiceTargets['answerButtons'];
   readonly fileButtons?: ServiceTargets['fileButtons'];
@@ -2275,6 +2281,19 @@ export async function renderCustomizeScreen(
                   states: Object.keys(submission)
                     .filter((name) => name.startsWith('stage:'))
                     .map((name) => name.slice('stage:'.length)),
+                }),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
+          // PICK-1: who types the day of a bill.
+          if (submission.billDayButton !== undefined)
+            return await drafted(
+              await service.draft(
+                draftBillDay((await loadTargets()).billDays ?? [], {
+                  button: String(submission.billDayButton),
+                  day: submission.billDay === 'press' ? 'press' : null,
                 }),
                 'visualBuilder',
                 undefined,
@@ -4229,6 +4248,7 @@ function overviewGroups(
         lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
         readyButtonForms(targets.readyButtons ?? []),
+        billDayForms(targets.billDays ?? []),
         conditionButtonForms(targets.conditionButtons ?? []),
         buttonAnswerForms(targets.answerButtons ?? []),
         buttonFilesForms(targets.fileButtons ?? []),
@@ -10519,6 +10539,16 @@ function readyButtonForms(buttons: readonly ReadyButton[]): string {
       (one) =>
         `<form method="post"><fieldset class="panel"><legend>Ready to bill: ${escapeHtml(one.description)}</legend><p>Tick the stages that mean the work is done. The list “Ready to bill” then holds the records in them that “${escapeHtml(one.label)}” has not billed in full, and what is still to bill. You make that list under “Save a list view”. Tick none to take them off it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="readyButton" value="${escapeHtml(one.button)}">${one.stages.map((stage) => `<label><input type="checkbox" name="stage:${escapeHtml(stage.id)}"${one.now.includes(stage.id) ? ' checked' : ''}> ${escapeHtml(stage.label)}</label>`).join(' ')}<button type="submit">Preview change</button></fieldset></form>`,
     )
+    .join('');
+}
+
+/** PICK-1: one press for each billing button: the other answer, in words. */
+function billDayForms(buttons: readonly BillDayButton[]): string {
+  return buttons
+    .map((one) => {
+      const press = one.now === 'asked';
+      return `<form method="post"><fieldset class="panel"><legend>The day of a bill: ${escapeHtml(one.description)}</legend><p>Now ${press ? 'somebody types it before the bill is issued' : 'a bill has the day on which it is made'}. ${escapeHtml(billDaySentence(one.label, press))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billDayButton" value="${escapeHtml(one.button)}"><input type="hidden" name="billDay" value="${press ? 'press' : 'asked'}"><button type="submit">Preview change</button></fieldset></form>`;
+    })
     .join('');
 }
 

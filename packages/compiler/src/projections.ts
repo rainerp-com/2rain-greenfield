@@ -247,6 +247,7 @@ import {
   customerOnLine,
   DOCGEN_LINE_CUSTOMER_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
+  DOCGEN_DATED_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_WORKED_SURFACE_READER,
@@ -2057,6 +2058,12 @@ export function lowerBaseProjectionPayloads(
         // TIME-PRICE-1: a line worked out from the others.
         generations.some((g) => g.rules?.workedOut !== undefined)
           ? DOCGEN_WORKED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // PICK-1: a bill that has the day on which it is made.
+        generations.some(
+          ({ target }) => target.kind === 'bill' && target.dated !== undefined,
+        )
+          ? DOCGEN_DATED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)

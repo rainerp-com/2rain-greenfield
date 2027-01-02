@@ -563,6 +563,11 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     return (target as { readonly states?: readonly unknown[] }).states?.length
       ? 'Says what is ready to bill with'
       : 'Takes from the list “Ready to bill” what is billed by';
+  // PICK-1: nor does saying who types the day of a bill.
+  if (target?.kind === 'dated')
+    return (target as { readonly day?: unknown }).day === null
+      ? 'Lets somebody type the day of a bill made with'
+      : 'Gives a bill the day on which it is made with';
   if (target?.kind === 'condition')
     return (target as { readonly facts?: readonly unknown[] }).facts?.length
       ? 'Says when a button is there on'

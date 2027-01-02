@@ -4,6 +4,7 @@ import {
   draftBillRules,
   type BillRuleButton,
 } from './bill-rules-draft.js';
+import { draftBillDay, type BillDayButton } from './bill-day.js';
 import { draftReadyStages, type ReadyButton } from './ready-to-bill-draft.js';
 import {
   ButtonWhen,
@@ -1964,6 +1965,17 @@ const ReadyToBill = z.strictObject({
   /** Its listed stages that mean the work is done; none takes the page off. */
   states: z.array(id).max(12),
 });
+const BillDay = z.strictObject({
+  /** A listed live button. */
+  button: id,
+  /** press: the day on which the bill is made; null: somebody types it. */
+  day: z.literal('press').nullable(),
+});
+const BillDayDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().min(1).max(60),
+  billDay: BillDay,
+});
 const ReadyDraft = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().min(1).max(60),
@@ -2090,6 +2102,7 @@ export function draftDocumentGenerationFromInput(
     readonly timeBilling?: readonly TimeBillingTarget[];
     readonly wordedButtons?: readonly WordedButton[];
     readonly readyButtons?: readonly ReadyButton[];
+    readonly billDays?: readonly BillDayButton[];
     readonly conditionButtons?: readonly ConditionButton[];
     readonly answerButtons?: readonly AnswerButton[];
     readonly fileButtons?: readonly FileButton[];
@@ -2160,6 +2173,19 @@ export function draftDocumentGenerationFromInput(
       targets.readyButtons ?? [],
       parsed.data.readyToBill,
     );
+  }
+  // PICK-1: and who types the day of its bills.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { billDay?: unknown }).billDay !== undefined
+  ) {
+    const parsed = BillDayDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'The day of a bill has only kind, label (the button’s own) and billDay (a listed button, and day: press or null).',
+      );
+    return draftBillDay(targets.billDays ?? [], parsed.data.billDay);
   }
   // FACTS-OF-DATES-1: and what must hold for a button to be there.
   if (

@@ -365,6 +365,7 @@ export * from './document-generation-draft.js';
 export * from './document-tax-draft.js';
 export * from './tax-rules-draft.js';
 export * from './line-words-draft.js';
+export * from './bill-day.js';
 export * from './time-billing-draft.js';
 export * from './booking-slot-tasks-draft.js';
 export * from './drawing-draft.js';
