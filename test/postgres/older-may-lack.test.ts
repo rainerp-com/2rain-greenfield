@@ -12,6 +12,7 @@ import pg from 'pg';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { beforeTrialPlaces } from '../helpers/before-trial-places.js';
 import { entity, id, type Json } from '../helpers/record-follows-fixture.js';
 import {
   type Company,
@@ -181,14 +182,17 @@ test(
   () =>
     oneCompany('older-edited', async (a, admin) => {
       await a.makeZorbles();
-      await a.ship(
-        {
-          kind: 'addRecordType',
-          label: 'Shelf',
-          companyOwnership: 'entityOwned',
-          fields: [{ label: 'Name', type: 'text', required: true }],
-        },
-        'shelves',
+      // A program from before the trial places: what it tried stays here.
+      await beforeTrialPlaces(() =>
+        a.ship(
+          {
+            kind: 'addRecordType',
+            label: 'Shelf',
+            companyOwnership: 'entityOwned',
+            fields: [{ label: 'Name', type: 'text', required: true }],
+          },
+          'shelves',
+        ),
       );
       const old = await a.add({ name: 'Old' });
       const second = await a.add({ name: 'Second' });
@@ -268,7 +272,9 @@ test(
       // What a go-live only tried is still there without it, and was not
       // counted; nor is it said to anybody.
       const { rows } = await admin.query(
-        `SELECT 1 FROM north_star_module.${await a.table(admin)} WHERE ${SHELF_COLUMN} IS NULL`,
+        `SELECT 1 FROM north_star_module.${await a.table(admin)}
+          WHERE environment_id = $1 AND ${SHELF_COLUMN} IS NULL`,
+        [a.runtime.identity.environmentId],
       );
       assert.ok(rows.length > 0, 'no go-live left a record it tried');
       assert.notEqual(await create({}), 'saved');

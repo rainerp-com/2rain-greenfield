@@ -49,6 +49,15 @@ No new login, role or business permission.
 - 0553 changes `staff_live_holds` and `staff_live_needs`: typing a number that was calculated needs the owner and the right in every company.
 - 0554 to 0558 add seven private functions that count what still rests on a part. Nothing calls them yet.
 - 0559 adds the private `posting_rule_source` and changes `posting_rule_step`. 0560 adds `posting_rule_types`, `posting_rule_standing` and `posting_rule_then`, run by `north_star_module_runtime` and, in a live call alone, by `north_star_program`. CHANGE-RULE-THEN-1 says what they tell.
+- 0561 writes `open_item_adopt_whys` (0522) again. It adds up the uses of money once for all older papers, not once for each. The list of 5,000 took 3.2 s of the 5 s it may take, and was refused on a slow machine; it takes 0.6 s. The answers are the same. Its own read says ACCEPT.
+
+## What the first whole run of the three batches found
+
+Run 53226757211 at e57583005e, request 410. Each is cured in the batch that made it.
+
+- **Three faults of the product.** The tables of 0552 were not closed to the login that answers an outside program; 0552 now closes them. Two columns of `stock_back_numbers` (0531) had no answer for erasing, so no rule for erasing could be signed; they have one. A button that a scan starts for some records only did not open, because its condition was asked as a part of a page with nothing in it; the page itself leaves out such parts now.
+- **One slow list**, cured by 0561 above.
+- **Tests that did not know the joined tree.** The lists of the door and of release evidence name the functions of 0528 and 0560, with an independent read for the second. Tests about records that a go-live only tried start from a program of before the trial places. A kept yes and its approval name one design. The bill of a company that is not here cannot be identified.
 
 ## Before any of it is opened
 
