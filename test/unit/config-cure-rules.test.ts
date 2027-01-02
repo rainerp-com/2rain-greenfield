@@ -125,7 +125,7 @@ test('a fix that the compiler does not take is not offered', () => {
   const { cures, refused } = curesOf(trip(), 'marked', 'trip_action_leave', {
     compiles: () => 'not today',
   });
-  assert.equal(cures.length, 0);
+  assert.equal(cures.length, 0, 'the compiler said no, and it is offered');
   assert.ok(refused.some(({ why }) => why.includes('not today')));
 });
 
@@ -454,7 +454,10 @@ test('a fix that would give a right, or take one away that is live, is not offer
     CASES.find((one) => one.road === 'live' && one.name === name)!.trial();
   const send = 'oil_order_action_send';
   const given = curesOf(of('the right to approve was taken off'), 'who', send);
-  assert.ok(!given.cures.some(({ says }) => says.includes('approve it too')));
+  assert.ok(
+    !given.cures.some(({ says }) => says.includes('approve it too')),
+    'a right is given',
+  );
   assert.ok(
     given.refused.some(({ why }) => /gives the role “Keeper”/u.test(why)),
     JSON.stringify(given.refused),
@@ -464,7 +467,10 @@ test('a fix that would give a right, or take one away that is live, is not offer
     'who',
     send,
   );
-  assert.ok(!gone.cures.some(({ says }) => says.includes('needs no approval')));
+  assert.ok(
+    !gone.cures.some(({ says }) => says.includes('needs no approval')),
+    'a right that is live goes',
+  );
   assert.ok(
     gone.refused.some(({ why }) => /is live and would be gone/u.test(why)),
     JSON.stringify(gone.refused),

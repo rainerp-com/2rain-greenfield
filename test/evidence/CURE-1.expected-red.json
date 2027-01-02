@@ -100,7 +100,7 @@
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "a fix that would give a right, or take one away that is live, is not offered",
-          "expected": "expected|assert|gives"
+          "expected": "a right is given"
         }
       ]
     },
@@ -117,7 +117,7 @@
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "a fix that would give a right, or take one away that is live, is not offered",
-          "expected": "expected|assert|gone"
+          "expected": "a right that is live goes"
         }
       ]
     },
@@ -134,7 +134,7 @@
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "a fix that the compiler does not take is not offered",
-          "expected": ""
+          "expected": "the compiler said no, and it is offered"
         }
       ]
     },
@@ -168,7 +168,7 @@
         {
           "file": "test/unit/setup-cures.test.ts",
           "name": "a fix that brings something new once it is drafted is not told",
-          "expected": ""
+          "expected": "it brings the fault, and is told"
         }
       ]
     }

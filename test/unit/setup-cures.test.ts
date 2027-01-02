@@ -154,7 +154,7 @@ test('a fix that brings something new once it is drafted is not told', async () 
   );
   const said = await ask();
   assert.ok(said.state === 'found');
-  assert.deepEqual(said.cures, []);
+  assert.deepEqual(said.cures, [], 'it brings the fault, and is told');
 });
 
 test('nobody waits longer than they said, and what broke is looked for again', async () => {
