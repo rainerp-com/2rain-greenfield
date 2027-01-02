@@ -15,6 +15,7 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 import type { StaffCustomizeSource } from './staff-customize.js';
+import type { SetUpStop } from '../../../packages/postgres-provider/src/setup-stop.js';
 import { SETUP_CHECK_TOLD } from './staff-setup-check.js';
 import type { readStaffRelease } from './staff-publisher.js';
 
@@ -120,6 +121,9 @@ export async function openStaffDraftingService(
     readonly storageReviews?: boolean;
     /** GATE-1: whether signed-in people read what does not fit in a set-up. */
     readonly setupCheck?: boolean;
+    /** STOP-1: a test alone gives its own; else the switch decides. */
+    readonly setUpStop?: SetUpStop | null;
+    readonly smallFixes?: boolean;
   } = {},
 ): Promise<{
   drafting: StaffDrafting;
@@ -146,6 +150,12 @@ export async function openStaffDraftingService(
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
         ...(options.storageReviews === false && { storageReviewsOff: true }),
+        ...(options.setUpStop !== undefined && {
+          setUpStop: options.setUpStop,
+        }),
+        ...(options.smallFixes !== undefined && {
+          smallFixes: options.smallFixes,
+        }),
       },
     );
     const queue = oneAtATime(STAFF_DRAFT_QUEUE_LIMIT);
@@ -220,6 +230,17 @@ export async function openStaffDraftingService(
             service.setupCures(patchId, fault, actor, pin, may, (task) =>
               compile(task, () => null),
             ),
+          // STOP-1: only with its own switch is a fix looked for unasked.
+          ...(service.smallFixes && {
+            smallFix: (
+              ...[patchId, fault, actor, pin, may]: Parameters<
+                NonNullable<StaffCustomizeSource['smallFix']>
+              >
+            ) =>
+              service.smallFix(patchId, fault, actor, pin, may, (task) =>
+                compile(task, () => null),
+              ),
+          }),
         }),
         reviewChange: (...args) =>
           compile<Awaited<ReturnType<StaffCustomizeSource['reviewChange']>>>(

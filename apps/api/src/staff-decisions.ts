@@ -20,6 +20,13 @@ import {
   ReleaseApprovalError,
 } from '@north-star/postgres-provider/release-approval-service';
 import { PostgresReleaseActivationService } from '@north-star/postgres-provider/release-activation-service';
+import {
+  askingSetUp,
+  SetUpFaultRefusal,
+  setUpStopNow,
+  type AskSetUp,
+  type SetUpStop,
+} from '../../../packages/postgres-provider/src/setup-stop.js';
 import { withActivationVerifierTransaction } from '@north-star/postgres-provider/request-context';
 import {
   WORKFLOW_ENGINE_BUILD,
@@ -96,12 +103,18 @@ async function assertDecisionKeepsLineage(
   pointerId: string,
   targetReleaseId: string,
   stepBack: boolean,
+  /** STOP-1: asked where a yes is recorded; the switch asks by itself. */
+  ask?: AskSetUp,
 ): Promise<void> {
   const { rows } = await client.query<{
+    live_release: string | null;
     live: Uint8Array | null;
     target: Uint8Array | null;
   }>(
-    `SELECT (SELECT revision.desired_state
+    `SELECT (SELECT pointer.release_id FROM platform.active_release_pointers AS pointer
+              WHERE pointer.tenant_id = $1 AND pointer.environment_id = $2
+                AND pointer.pointer_id = $3) AS live_release,
+            (SELECT revision.desired_state
                FROM platform.active_release_pointers AS pointer
                JOIN platform.tenant_releases AS release
                  USING (tenant_id, environment_id, release_id)
@@ -119,13 +132,15 @@ async function assertDecisionKeepsLineage(
                 AND release.release_id = $4) AS target`,
     [context.tenantId, context.environmentId, pointerId, targetReleaseId],
   );
-  const { live, target } = rows[0]!;
+  const { live, live_release: liveRelease, target } = rows[0]!;
   check(target);
   if (live)
     (stepBack ? assertStepBackLineageKept : assertActivationLineageKept)(
       { normalizedDefinitionBytes: live },
       { normalizedDefinitionBytes: target },
     );
+  if (liveRelease && !stepBack)
+    await ask?.(client, context, liveRelease, targetReleaseId);
 }
 
 // The verifier process holds this login. The service starts from a durable proof
@@ -134,15 +149,15 @@ export async function applyStaffDecision(
   pool: pg.Pool,
   realm: StaffRealm,
   pending: PendingDecision,
+  /** STOP-1: as the switch says; only a test gives its own. */
+  setUpStop: SetUpStop | null = setUpStopNow(),
 ) {
   const system = await contextFor(
     realm,
     SYSTEM_EXECUTION_PRINCIPAL.principalId,
   );
-  const outcome = await withActivationVerifierTransaction(
-    pool,
-    system,
-    async (client) => {
+  const outcome = await askingSetUp(setUpStop, (ask) =>
+    withActivationVerifierTransaction(pool, system, async (client) => {
       const { rows } = await client.query<{
         facts:
           | ReviewedDecision
@@ -207,6 +222,7 @@ export async function applyStaffDecision(
           preparation.rows[0].expected_pointer_id,
           target.candidate,
           preparation.rows[0].step_back,
+          ask,
         );
         const created = await approvals.createApprovalOnClient(client, actor, {
           approvingHumanId: actor.principalId,
@@ -226,7 +242,7 @@ export async function applyStaffDecision(
         attempts.push(created.attempt.activationAttemptId);
       }
       return attempts;
-    },
+    }),
   );
   if (outcome === 'review-required')
     throw new Error('reviewed decision changed');
@@ -246,7 +262,8 @@ function refusedForGood(error: unknown): string | null {
     return error.code === 'REVIEWED_DIFF_MISMATCH'
       ? 'reviewed text differs'
       : 'approval refused';
-  return error instanceof CustomizationServiceRefusal
+  return error instanceof CustomizationServiceRefusal ||
+    error instanceof SetUpFaultRefusal
     ? 'approval refused'
     : null;
 }
@@ -279,6 +296,7 @@ export async function activateDecisionAttempt(
   pool: pg.Pool,
   realm: ReleaseScope,
   attempt: MintedUuid,
+  setUpStop: SetUpStop | null = setUpStopNow(),
 ) {
   const system = await contextFor(
     realm,
@@ -323,6 +341,7 @@ export async function activateDecisionAttempt(
   });
   const kernel = new PostgresReleaseActivationService(pool, {
     transaction: withActivationVerifierTransaction,
+    setUpStop,
   });
   const command = { activationAttemptId: attempt };
   if (await kernel.awaitsStorage(system, command))
@@ -737,6 +756,8 @@ const WAITING_CODES = new Set([
   // UPGRADE-REPAIR-1: somebody ends what is under way, and then it goes on.
   'CUSTOMIZE_UNDER_WAY',
   'CUSTOMIZE_STOCK_UNITS_OUT',
+  // STOP-1: other set-ups are being checked just now.
+  'CUSTOMIZE_SETUP_CHECK_BUSY',
 ]);
 /** The refusals of these say who ends what: the owner reads them as they are. */
 const PEOPLE_END_IT = new Set([
@@ -819,6 +840,8 @@ export function waitingReason(code: unknown): string {
     return 'The switch is not confirmed yet. The staff worker keeps trying.';
   if (text === 'COMPANY_CODE_NO_ROOM')
     return 'Programs of a company cannot run right now, so the examples of a calculation could not be tried. The staff worker keeps trying; the approval stays usable.';
+  if (text === 'CUSTOMIZE_SETUP_CHECK_BUSY')
+    return 'Whether all of it fits together could not be checked just now. The staff worker keeps trying; the approval stays usable.';
   if (text === 'MIGRATION_LOCK_TIMEOUT')
     return "Another change's stored tables were being prepared. The staff worker keeps trying; the approval stays usable.";
   return 'The database asked the staff worker to try again. It keeps trying.';

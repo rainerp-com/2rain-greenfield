@@ -101,6 +101,8 @@ export interface StaffCustomizeSource {
   readonly setupFindings?: PostgresCustomizationService['setupFindings'];
   /** CURE-1: fixes for one of them, each tried as a draft of this person. */
   readonly setupCures?: PostgresCustomizationService['setupCures'];
+  /** STOP-1: there only with its switch on. */
+  readonly smallFix?: PostgresCustomizationService['smallFix'];
   /** The kinds the installer opened, read for this person. */
   readonly staffOpenedKinds: PostgresCustomizationService['staffOpenedKinds'];
 }
@@ -721,6 +723,16 @@ export function staffCustomize(
      * may not read; null where nothing is asked, or answering is shut. */
     const asked = async () =>
       questionsFor(await drafting.upgradeQuestions(person), read);
+    /** CURE-1: a fix that this person may draft here, by all that a draft is asked. */
+    const mayDraft = (change: unknown) => {
+      const parsed = parseCustomizationPatch(change);
+      return (
+        parsed.status === 'parsed' &&
+        changeIsOpen(parsed.patch, open, 'byPerson') &&
+        !namesUnavailable(parsed.patch, read) &&
+        treesOnlyAdded(parsed.patch, new Set(open.byPerson), read.definition)
+      );
+    };
     const describe = options.describe;
     const describable = open.byAssistant.filter((kind) =>
       DESCRIBABLE.has(kind),
@@ -899,19 +911,6 @@ export function staffCustomize(
             const author = required(actor);
             if (patchId !== null && !(await saved(patchId))) return null;
             if (namesHidden(fault, read)) return null;
-            const mayDraft = (change: unknown) => {
-              const parsed = parseCustomizationPatch(change);
-              return (
-                parsed.status === 'parsed' &&
-                changeIsOpen(parsed.patch, open, 'byPerson') &&
-                !namesUnavailable(parsed.patch, read) &&
-                treesOnlyAdded(
-                  parsed.patch,
-                  new Set(open.byPerson),
-                  read.definition,
-                )
-              );
-            };
             const said = await source.setupCures!(
               patchId,
               fault,
@@ -932,6 +931,22 @@ export function staffCustomize(
             };
           },
         }),
+      // STOP-1: the same measure, and the draft goes the same way.
+      ...(source.smallFix && {
+        smallFixes: true,
+        async smallFix(patchId, fault, actor) {
+          const author = required(actor);
+          if (!(await saved(patchId)) || namesHidden(fault, read)) return null;
+          const fix = await source.smallFix!(
+            patchId,
+            fault,
+            author,
+            generation,
+            mayDraft,
+          );
+          return fix && !namesHidden(fix, read) ? fix : null;
+        },
+      }),
       ...(describe &&
         describable.length && {
           async draftFromRequest(request, signal, actor) {

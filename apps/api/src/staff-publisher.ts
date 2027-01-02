@@ -63,6 +63,7 @@ export async function openStaffPublisher(
       | 'afterReviewStorageStaged'
       | 'afterReviewCandidateAdmitted'
       | 'releaseLockTimeoutMilliseconds'
+      | 'setUpStop'
     >;
   } = {},
 ) {
@@ -136,6 +137,9 @@ export async function openStaffPublisher(
         activationKernel: () =>
           new PostgresReleaseActivationService(verifier, {
             transaction: withActivationVerifierTransaction,
+            ...(options.seams?.setUpStop !== undefined && {
+              setUpStop: options.seams.setUpStop,
+            }),
           }),
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
         compiledApplication: release.compiled,
