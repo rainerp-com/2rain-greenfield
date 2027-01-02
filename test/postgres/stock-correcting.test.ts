@@ -379,22 +379,36 @@ test(
           // back lets the owner stand in line behind the trial.
           const owner = async () => {
             const client = await pool.connect();
-            await client.query('BEGIN');
-            await client.query('SET LOCAL ROLE north_star_runtime');
-            await client.query(
-              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
-              [tenantId, environmentId, kim],
-            );
+            let ended = false;
+            const ends = async (how: 'COMMIT' | 'ROLLBACK') => {
+              if (ended) return;
+              ended = true;
+              try {
+                await client.query(how);
+                client.release();
+              } catch (error) {
+                client.release(true);
+                throw error;
+              }
+            };
+            try {
+              await client.query('BEGIN');
+              await client.query('SET LOCAL ROLE north_star_runtime');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                [tenantId, environmentId, kim],
+              );
+            } catch (error) {
+              await ends('ROLLBACK').catch(() => undefined);
+              throw error;
+            }
             return {
               chooses: () =>
                 client.query(
                   "SELECT platform.stock_reason_choose($1,'reason')",
                   [tidewater],
                 ),
-              ends: async (how: 'COMMIT' | 'ROLLBACK') => {
-                await client.query(how);
-                client.release();
-              },
+              ends,
             };
           };
           const inLine = async (many: number) => {
@@ -407,21 +421,40 @@ test(
               await new Promise((again) => setTimeout(again, 25));
             }
           };
-          const [first, second] = [await owner(), await owner()];
-          await first.chooses();
-          const pressed = yes();
-          await inLine(1);
-          const chosen = second.chooses();
-          await inLine(2);
-          await first.ends('ROLLBACK');
-          await chosen;
-          await inLine(1);
-          await second.ends('COMMIT');
-          assert.match(
-            sentence(await pressed),
-            /wants to know now why stock is corrected/u,
-          );
-          assert.equal(await w.onHand(peas), before);
+          type Owner = Awaited<ReturnType<typeof owner>>;
+          let first: Owner | undefined;
+          let second: Owner | undefined;
+          let pressed: ReturnType<typeof yes> | undefined;
+          let chosen: ReturnType<Owner['chooses']> | undefined;
+          try {
+            first = await owner();
+            second = await owner();
+            await first.chooses();
+            pressed = yes();
+            // Keep the original promises for the assertions; observe rejection
+            // immediately while the test itself is polling the locks.
+            void pressed.catch(() => undefined);
+            await inLine(1);
+            chosen = second.chooses();
+            void chosen.catch(() => undefined);
+            await inLine(2);
+            await first.ends('ROLLBACK');
+            await chosen;
+            await inLine(1);
+            await second.ends('COMMIT');
+            assert.match(
+              sentence(await pressed),
+              /wants to know now why stock is corrected/u,
+            );
+            assert.equal(await w.onHand(peas), before);
+          } finally {
+            // If the wait check itself fails, release the first owner's lock
+            // before the other owner's queued rollback, then settle both
+            // operations before the fixture closes its pool.
+            await first?.ends('ROLLBACK').catch(() => undefined);
+            await second?.ends('ROLLBACK').catch(() => undefined);
+            await Promise.allSettled([pressed, chosen]);
+          }
         });
 
         await t.test('nobody but the owner, and shut again', async () => {

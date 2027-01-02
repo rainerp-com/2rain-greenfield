@@ -151,6 +151,21 @@ test(
             ] as const) {
               await w.publish(choose('watch', { length })(design));
               const d = await desk(w.world, 'watch');
+              if (length.unit === 'hours') {
+                // A fixed hourly length starts at one instant. Refuse an
+                // ambiguous start at the actual gateway, without holding goods.
+                for (const interval of [
+                  { kind: 'date', start: '2031-03-07' },
+                  { kind: 'now', start: at('10:00', '2031-03-07') },
+                ]) {
+                  const refused = await d.press(false, {
+                    resourceId: lamp,
+                    interval,
+                  });
+                  assert.equal(refused.code, 'booking.oneStartHere');
+                  assert.deepEqual(await bookedOf(w.pool, d.recordId), []);
+                }
+              }
               // The clocks go on in the night of 9 March 2031.
               const said = await d.press(false, {
                 resourceId: lamp,
