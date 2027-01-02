@@ -53,11 +53,17 @@ const toWare = (owner: string, required: boolean) => ({
   ...{ label: 'Ware', target: id('entity.item'), required },
 });
 
-/** The local names of one way: what is pressed, what is made, what links here. */
+/** The local names of one way: what is pressed, what is made, what links here.
+ * Each way makes a type of its own; those that are made from the same share it. */
 export const namesOf = (n: number) => ({
-  from: `kiln_${String(n)}`,
+  from:
+    n > WAYS.length
+      ? 'shelf'
+      : WAYS[n - 1]!.madeFor === 'linked'
+        ? 'hall'
+        : 'kiln',
   to: `tile_${String(n)}`,
-  linked: `clay_${String(n)}`,
+  linked: 'clay',
 });
 const label = (local: string) =>
   local.replace('_', ' ').replace(/^./u, (one) => one.toUpperCase());
@@ -122,18 +128,36 @@ const list = (from: string, to: string, short: boolean): Row => ({
     : {}),
 });
 
-/** The button of one way, with the types around it. */
-export function wayDesign(way: Way, n: number): readonly unknown[] {
+/** What is there before a button: a record with lines, and one that others link
+ * to, which have lines of their own. */
+const sources = (): readonly unknown[] => [
+  ...boxes('kiln'),
+  rowsOf('kiln'),
+  type('Hall'),
+  ...boxes('clay'),
+  rowsOf('clay'),
+  link('clay', 'Hall', 'hall'),
+  stages('clay', ['Wet', 'Dry', 'Let it dry']),
+];
+/** Every way, and the button with two lists, in one application. */
+export const everyWayDesign = (): readonly unknown[] => [
+  ...sources(),
+  ...WAYS.flatMap((way, n) => wayDesign(way, n + 1)),
+  ...twoListsDesign(WAYS.length + 1),
+  // An answer that came after the buttons: none stands beside it there.
+  ...['kiln', 'clay'].map((one) => ({
+    ...{ kind: 'addChoice', option: 'Never' },
+    enumField: field(`${one}_haste`),
+  })),
+];
+
+/** The button of one way, with the type that it makes. */
+function wayDesign(way: Way, n: number): readonly unknown[] {
   const { from, to, linked } = namesOf(n);
   const has = way.lines !== 'none';
   const own = way.lines === 'own';
   /** Where its values are copied from. */
-  const source =
-    way.madeFor === 'linked'
-      ? linked
-      : way.madeFor === 'line'
-        ? `${from}_lines`
-        : from;
+  const source = way.madeFor === 'linked' ? linked : from;
   const stamped =
     way.moment === 'asTyped' ? { stamp: field(`${to}_made_at`) } : {};
   const target = [
@@ -157,21 +181,9 @@ export function wayDesign(way: Way, n: number): readonly unknown[] {
         ]
       : []),
   ];
-  const fromLines =
-    way.madeFor === 'line' || (way.madeFor === 'record' && has && !own);
   return [
-    ...(way.madeFor === 'linked' ? [type(label(from))] : boxes(from)),
-    ...(fromLines ? [rowsOf(from)] : []),
-    ...(way.madeFor === 'linked'
-      ? [
-          ...boxes(linked),
-          link(linked, 'Kiln', from),
-          stages(linked, ['Wet', 'Dry', 'Let it dry']),
-          ...(has ? [rowsOf(linked)] : []),
-        ]
-      : []),
     ...target,
-    link(to, 'Of', way.madeFor === 'linked' ? linked : from),
+    link(to, 'Of', source),
     // The button of the linked one itself: its lines come along.
     ...(way.madeFor === 'linked' && has
       ? [
@@ -201,14 +213,14 @@ export function wayDesign(way: Way, n: number): readonly unknown[] {
       {
         repeat: way.again,
         ...stamped,
-        answers: order(way.madeFor === 'line' ? from : source, to),
+        answers: order(source, to),
         ...(way.madeFor === 'line'
           ? { perLine: { relation: relation(`${from}_lines_parent`) } }
           : {}),
         ...(way.madeFor === 'linked'
           ? {
               perLinked: {
-                link: relation(`${linked}_kiln`),
+                link: relation(`${linked}_hall`),
                 states: [state(`${linked}_dry`)],
               },
             }
@@ -239,11 +251,6 @@ export function wayDesign(way: Way, n: number): readonly unknown[] {
           : {}),
       },
     ),
-    // An answer that came after the button: none stands beside it there.
-    {
-      ...{ kind: 'addChoice', option: 'Never' },
-      enumField: field(`${way.madeFor === 'linked' ? linked : from}_haste`),
-    },
   ];
 }
 
@@ -252,7 +259,7 @@ export function wayDesign(way: Way, n: number): readonly unknown[] {
 export const TWO_LISTS: Way = {
   ...{ madeFor: 'record', again: 'once', lines: 'copied', moment: 'no' },
 };
-export function twoListsDesign(n: number): readonly unknown[] {
+function twoListsDesign(n: number): readonly unknown[] {
   const { from, to } = namesOf(n);
   const listFor = (table: string, answer: string): Row => ({
     from: relation(`${from}_lines_parent`),

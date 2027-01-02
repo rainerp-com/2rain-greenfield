@@ -35,7 +35,7 @@ import {
 } from './document-generation-schema.js';
 import { DOCGEN_PER_LINE_CAP } from './document-generation.js';
 import { mustBeGiven } from './older-may-lack.js';
-import { active, rows, target, type Json } from './record-fact.js';
+import { active, rows, target } from './record-fact.js';
 
 /** What the button says in a sentence of its own, all under one code. */
 const SAID = 'SEMANTIC_OPERATION_INPUT_INVALID';
@@ -504,6 +504,8 @@ export interface MadeRecord {
 
 const isEmpty = (value: unknown) =>
   value === undefined || value === null || value === '';
+const isBlank = (value: unknown) =>
+  typeof value === 'string' && value !== '' && value.trim() === '';
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/u;
 /** One written number less another, exactly; an empty one counts as nothing. */
 export function lessWritten(one: unknown, other: unknown): string {
@@ -538,7 +540,18 @@ async function put(
     ({ value }) => value,
   );
   const given = Object.fromEntries(boxes.map((id) => [id, from[id]]));
-  const values = await completeAct(piece.contract, {}, given, {
+  // A must takes nothing but spaces for empty, as the save does. Where the button
+  // itself asks (`ownLine`) they are something, and are copied.
+  const asked =
+    piece.parentId && !piece.list
+      ? Object.fromEntries(
+          Object.entries(given).map(([id, is]) => [
+            id,
+            isBlank(is) ? [is] : is,
+          ]),
+        )
+      : given;
+  const values = await completeAct(piece.contract, {}, asked, {
     ...fillers,
     ...Object.fromEntries(
       piece.copies.flatMap(({ from: id, to, options }) =>
@@ -555,7 +568,7 @@ async function put(
   });
   const made: Record<string, unknown> = {};
   for (const { from: id, to, options } of piece.copies) {
-    const value = values[options ? becomes(to) : id];
+    const value = options ? values[becomes(to)] : given[id];
     if (!isEmpty(value)) made[to] = value;
   }
   for (const { to, with: by } of piece.gives) {

@@ -54,7 +54,7 @@ export interface BoxAt {
   readonly label: string;
   readonly id: string;
 }
-type Plain = Readonly<Record<string, unknown>>;
+export type Plain = Readonly<Record<string, unknown>>;
 export interface Seen {
   readonly values: Plain;
   readonly lines: readonly Plain[];
@@ -150,6 +150,7 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
   };
   const table = (local: string) =>
     `north_star_module.${physicalNameFor('table', id(`entity.custom_${local}`))}`;
+  const column = (fieldId: string) => physicalNameFor('column', fieldId);
   const over = (relationId: string) =>
     physicalNameFor('column', `${relationId}/target-record-id`);
   const localOf = (entityId: string) => entityId.split('custom_')[1]!;
@@ -189,7 +190,7 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
     const found = await ids(
       `SELECT record_id::text AS id FROM ${table(local)}
         WHERE ${over(relationId)} = $1 AND archived_at IS NULL
-        ORDER BY ${physicalNameFor('column', field(`${local}_line_number`))}, record_id`,
+        ORDER BY ${column(field(`${local}_line_number`))}, record_id`,
       recordId,
     );
     return Promise.all(found.map((one) => read(local, one)));
@@ -218,7 +219,7 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
       const made = await create(
         other,
         one.head,
-        { [relation(`${other}_kiln`)]: recordId },
+        { [relation(`${other}_hall`)]: recordId },
         company,
       );
       await lines(other, made, one.rows);
@@ -235,8 +236,67 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
     return recordId;
   };
 
+  /** The tables that a press of this way writes into. */
+  const madeIn = (n: number) => {
+    const { making } = buttonOf(n);
+    return [making.record, ...making.lines].map(({ entityId }) =>
+      table(localOf(entityId)),
+    );
+  };
+  /** What a press may not touch: the record with its lines, those that link to
+   * it with theirs, each whole; and what is kept of what it made once. */
+  const around = async (n: number, recordId: string) => {
+    const { from, linked } = namesOf(n);
+    const all: unknown[] = [];
+    let ids = [recordId];
+    for (const [local, by] of [
+      [from, 'record_id'],
+      ...(from === 'hall'
+        ? [
+            [linked, over(relation(`${linked}_hall`))],
+            [`${linked}${LINES}`, over(relation(`${linked}${LINES}_parent`))],
+          ]
+        : [[`${from}${LINES}`, over(relation(`${from}${LINES}_parent`))]]),
+    ] as const) {
+      const { rows } = await at.pool.query<{ id: string; r: unknown }>(
+        `SELECT record_id::text AS id, to_jsonb(r) AS r FROM ${table(local!)} r
+          WHERE ${by!} = ANY($1::uuid[]) ORDER BY record_id`,
+        [ids],
+      );
+      all.push(rows.map((one) => one.r));
+      if (local !== from) ids = rows.map((one) => one.id);
+    }
+    return all;
+  };
+  const kept = async (made: readonly string[]) =>
+    (
+      await ids(
+        `SELECT target_record_id::text AS id FROM platform.docgen_raised_records
+          WHERE target_record_id = ANY($1::uuid[])`,
+        made,
+      )
+    ).sort();
+  const howMany = async (n: number) =>
+    Promise.all(
+      madeIn(n).map(async (one) =>
+        Number((await ids(`SELECT count(*)::text AS id FROM ${one}`))[0]!),
+      ),
+    );
+
+  /** One press of a way after another: what it made is what was not there. */
+  const turns = new Map<number, Promise<unknown>>();
+  const press = (...of: Parameters<typeof pressNow>) => {
+    const turn = (turns.get(of[0]) ?? Promise.resolve()).then(() =>
+      pressNow(...of),
+    );
+    turns.set(
+      of[0],
+      turn.catch(() => undefined),
+    );
+    return turn;
+  };
   /** A press on the page of this company. */
-  const press = async (
+  const pressNow = async (
     n: number,
     recordId: string,
     company: string = COMPANY,
@@ -249,6 +309,7 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
     ).read(`custom_${from}`, recordId);
     const all = () => ids(`SELECT record_id::text AS id FROM ${table(to)}`);
     const before = new Set(await all());
+    const [stood, had] = [await around(n, recordId), await howMany(n)];
     const { operationGateway, operationMediation } = at.runtime;
     const operationId = operation(`${from}_${to}_generate`);
     const input = { recordId, expectedRevision: revision };
@@ -282,7 +343,29 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
       (error: unknown) =>
         `${String((error as { code?: string }).code)}: ${(error as Error).message}`,
     );
-    return { said, made: (await all()).filter((one) => !before.has(one)) };
+    const made = (await all()).filter((one) => !before.has(one));
+    // What it was made from stands as it did, to the last column.
+    assert.deepEqual(await around(n, recordId), stood);
+    const now = await howMany(n);
+    if (said !== 'succeeded') assert.deepEqual(now, had, said);
+    const { again } = buttonOf(n).making.chosen;
+    assert.deepEqual(
+      await kept(made),
+      again === 'once' ? [...made].sort() : [],
+    );
+    const { rows } = await at.pool.query<{ of: string }>(
+      `SELECT DISTINCT legal_entity_id::text AS of FROM ${table(to)} WHERE record_id = ANY($1::uuid[])`,
+      [made],
+    );
+    assert.deepEqual(
+      rows.map((one) => one.of),
+      made.length ? [company] : [],
+    );
+    return {
+      ...{ said, made },
+      /** New lines, of whichever record. */
+      lines: now.slice(1).reduce((sum, one, k) => sum + one - had[k + 1]!, 0),
+    };
   };
 
   // ---------------------------------------- what is new by nature is made alike
@@ -299,17 +382,51 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
   const linkedTo = async (linked: string, recordId: string) => {
     const found = await ids(
       `SELECT record_id::text AS id FROM ${table(linked)}
-        WHERE ${over(relation(`${linked}_kiln`))} = $1 AND archived_at IS NULL
-        ORDER BY ${physicalNameFor('column', field(`${linked}_name`))}`,
+        WHERE ${over(relation(`${linked}_hall`))} = $1 AND archived_at IS NULL
+        ORDER BY ${column(field(`${linked}_name`))}`,
       recordId,
     );
     return Promise.all(found.map((one) => read(linked, one)));
   };
+  const decimals = new Set(
+    (design.fields as Row[])
+      .filter(({ fieldType }) => (fieldType as Row).kind !== 'textFieldType')
+      .map(({ fieldId }) => String(fieldId)),
+  );
+  const plain = (
+    key: string,
+    value: unknown,
+    places: ReadonlyMap<string, string>,
+  ): unknown => {
+    if (typeof value === 'string') {
+      const place = places.get(value);
+      if (place) return place;
+      // A number is the same with more noughts behind it; a text is not.
+      return decimals.has(key) && /^-?\d+\.\d+$/u.test(value)
+        ? value.replace(/\.?0+$/u, '')
+        : value;
+    }
+    // The moment of the press: two presses are never at the same one.
+    if (typeof value === 'object' && value && 'civil' in value) {
+      const { civil, offsetSeconds } = value as {
+        civil: string;
+        offsetSeconds: number;
+      };
+      const off =
+        Date.parse(`${civil.replace(/Z$/u, '')}Z`) -
+        offsetSeconds * 1000 -
+        Date.now();
+      return Math.abs(off) < 120_000
+        ? `now, ${String(offsetSeconds)} from there`
+        : value;
+    }
+    return value;
+  };
   const alike = (values: Plain, places: ReadonlyMap<string, string>): Plain =>
     Object.fromEntries(
       Object.entries(values)
-        .filter(([key, value]) => !isNature(key) && !isNothing(value))
-        .map(([key, value]) => [key, plain(value, places)] as const)
+        .filter(([, value]) => !isNothing(value))
+        .map(([key, value]) => [key, plain(key, value, places)] as const)
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
   /** By what they say: in which order records are made is the engine's. */
@@ -349,7 +466,21 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
     sorted(
       all.map(({ values, lines }) => ({
         values: alike(values, places),
-        lines: lines.map((one) => alike(one.values, places)),
+        // A new line says its place in its table.
+        lines: lines.map((one, k) =>
+          alike(
+            {
+              ...one.values,
+              [`${one.entityId.replace(':entity.', ':field.')}_line_number`]:
+                String(
+                  lines
+                    .slice(0, k + 1)
+                    .filter(({ parentId }) => parentId === one.parentId).length,
+                ),
+            },
+            places,
+          ),
+        ),
       })),
     );
 
@@ -359,10 +490,7 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
     code = said.split(':')[0]!,
   ): Outcome => ({
     ...{ said, code, made },
-    names: (box) =>
-      said.includes(`“${box.label}”`) ||
-      said.includes(box.id) ||
-      said.includes(box.label),
+    names: (box) => said.includes(box.label),
   });
   /** What the blocks are told: read as the person who presses reads it. */
   const reading = async (
@@ -424,8 +552,14 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
   const pressed = async (source: Source, recordId: string) => {
     const { making } = buttonOf(source.n);
     const places = await placesOf(source.n, source.way, recordId);
-    const { said, made } = await press(source.n, recordId);
-    return outcome(said, await seen(making, made, places));
+    const { said, made, lines } = await press(source.n, recordId);
+    const all = await seen(making, made, places);
+    // No line stands anywhere else.
+    assert.equal(
+      all.reduce((sum, one) => sum + one.lines.length, 0),
+      lines,
+    );
+    return outcome(said, all);
   };
   const today = async (source: Source): Promise<Outcome> =>
     pressed(source, await write(source));
@@ -463,18 +597,20 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
     };
   };
   /** Which box of the source a must stands for; none: nobody can empty it. */
-  const boxOf = (n: number, way: Way, value: string): BoxAt | undefined => {
-    const key = ['name', 'word', 'note', 'many', 'haste', 'part', 'mark']
-      .concat('needed', 'there', 'ware')
-      .find((one) =>
-        new RegExp(
-          `(?:field|relation)\\.custom_(?:kiln|clay)_${String(n)}(?:_lines)?_${one}$`,
-          'u',
-        ).test(value),
-      );
-    if (!key || key === 'name') return undefined;
-    const onLine = value.includes(`${LINES}_`);
+  const boxOf = (way: Way, value: string): BoxAt | undefined => {
     const linked = way.madeFor === 'linked';
+    // What an answer becomes is missing where it has none beside it.
+    if (/_order, as it becomes there$/u.test(value))
+      return {
+        ...{ on: linked ? 'linked' : 'head', key: 'haste', id: value },
+        label: 'holds an answer that has none beside it on the new record',
+      };
+    const [, onLine, key] =
+      /(?:field|relation)\.custom_(?:kiln|clay)(_lines)?_([a-z]+)$/u.exec(
+        value,
+      ) ?? [];
+    // A record of these types is never without its name.
+    if (!key || key === 'name') return undefined;
     return {
       on: linked
         ? onLine
@@ -488,21 +624,21 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
       id: value,
     };
   };
-  /** The same with this box left empty, once. */
+  /** The same with this box left empty, once; an answer gets one that came later. */
   const without = (source: Source, { on, key }: BoxAt): Source => {
+    const empty = { [key]: key === 'haste' ? 'never' : undefined };
     const less = (all: readonly Values[]) =>
-      all.map((one, k) => (k ? one : { ...one, [key]: undefined }));
+      all.map((one, k) => (k ? one : { ...one, ...empty }));
     return {
       ...source,
-      head: on === 'head' ? { ...source.head, [key]: undefined } : source.head,
+      head: on === 'head' ? { ...source.head, ...empty } : source.head,
       rows: on === 'rows' ? less(source.rows) : source.rows,
       linked: source.linked.map((one, k) =>
         k
           ? one
           : {
               ...one,
-              head:
-                on === 'linked' ? { ...one.head, [key]: undefined } : one.head,
+              head: on === 'linked' ? { ...one.head, ...empty } : one.head,
               rows: on === 'linkedRows' ? less(one.rows) : one.rows,
             },
       ),
@@ -541,37 +677,9 @@ export async function recordMakeWorld(at: ConfigWorld, design: Row) {
   };
   return {
     ...{ today, blocks, twice, full, boxOf, without, buttonOf, write, press },
-    ...{ another, standing, noCalendar: books.noCalendar },
+    ...{ another, standing, wares, noCalendar: books.noCalendar },
   };
 }
 
-/** Numbers of lines and stages are the engine's, and new in every row. */
-const isNature = (key: string) =>
-  key.endsWith('_line_number') || key.includes(':derived_state_field.');
 const isNothing = (value: unknown) =>
   value === null || value === undefined || value === '';
-const plain = (
-  value: unknown,
-  places: ReadonlyMap<string, string>,
-): unknown => {
-  if (typeof value === 'string') {
-    const at = places.get(value);
-    if (at) return at;
-    return /^-?\d+\.\d+$/u.test(value) ? value.replace(/\.?0+$/u, '') : value;
-  }
-  // The moment of the press: two presses are never at the same one.
-  if (typeof value === 'object' && value && 'civil' in value) {
-    const { civil, offsetSeconds } = value as {
-      civil: string;
-      offsetSeconds: number;
-    };
-    const off =
-      Date.parse(`${civil.replace(/Z$/u, '')}Z`) -
-      offsetSeconds * 1000 -
-      Date.now();
-    return Math.abs(off) < 120_000
-      ? `now, ${String(offsetSeconds)} from there`
-      : value;
-  }
-  return value;
-};

@@ -28,10 +28,9 @@ import {
 import type { Row } from '../helpers/company-rule-fixture.js';
 import { designOf, operation } from '../helpers/config-made-up.js';
 import {
+  everyWayDesign,
   namesOf,
   TWO_LISTS,
-  twoListsDesign,
-  wayDesign,
   WAYS,
   type Way,
 } from '../helpers/record-make-designs.js';
@@ -41,10 +40,8 @@ const MUST = 'MODULE_REQUIRED_FIELD_MISSING';
 const MUST_LINK = 'MODULE_REQUIRED_RELATION_MISSING';
 
 const TWO = WAYS.length + 1;
-const design = designOf([
-  ...WAYS.flatMap((way, n) => wayDesign(way, n + 1)),
-  ...twoListsDesign(TWO),
-]);
+const design = designOf(everyWayDesign());
+
 const buttonOf = (n: number): Row => {
   const { from, to } = namesOf(n);
   return (design.documentGenerations as Row[]).find(
@@ -165,9 +162,9 @@ const without = (all: readonly string[], others: readonly string[]) => [
 
 /** What only the statement says: what the press itself holds (`again`, how many
  * at once), and what has to be there before something can be read at all. */
-const onlyStated = ({ madeFor, again, lines }: Way): string[] =>
+const onlyStated = ({ madeFor, again, lines }: Way, on: string): string[] =>
   [
-    ...(again === 'once' ? ['“Make” can be pressed once on one Kiln'] : []),
+    ...(again === 'once' ? [`“Make” can be pressed once on one ${on}`] : []),
     ...(lines === 'copied' || lines === 'short'
       ? ['“Make” takes over at most 100 lines at once']
       : []),
@@ -208,7 +205,8 @@ test('the contract and its pieces ask for what is stated of the button, and the 
     ];
     const words = JSON.stringify(way);
     assert.deepEqual(without(held, stated), onlyHeld(way), words);
-    assert.deepEqual(without(stated, held), onlyStated(way), words);
+    const on = { kiln: 'Kiln', hall: 'Hall', shelf: 'Shelf' }[namesOf(n).from]!;
+    assert.deepEqual(without(stated, held), onlyStated(way, on), words);
     both += new Set(held.filter((one) => stated.includes(one))).size;
   }
   // Made for the record 92, for its lines 9, for linked ones 22, two lists 4.
@@ -519,6 +517,48 @@ test('a line in another unit, in none, or of an item that is not there, makes no
   const { asked, read } = reads([row('row-1', 'nut', 'kg', '2', '5')]);
   await assert.rejects(makeRecord(making, read), refusal('short'));
   assert.deepEqual(asked, ['lines relation.row_of vat-1']);
+});
+
+test('nothing but spaces: empty to a save that needs it, and something to the button itself', async () => {
+  const button = ourButton();
+  const own = recordMakingOf(ours, {
+    ...button,
+    target: {
+      ...button.target,
+      lines: undefined,
+      ownLine: {
+        toRelationId: to('pail_row_of'),
+        map: [{ from: at('vat_name'), to: at('pail_many') }],
+      },
+    },
+  });
+  const press = (making: RecordMaking, name: string | null) =>
+    makeRecord(
+      making,
+      reads([row('row-1', '  ', 'ea')], {
+        record: { recordId: 'vat-1', values: { [at('vat_name')]: name } },
+      }).read,
+    );
+  const [made] = await press(own, '  ');
+  assert.equal(made!.values[at('pail_name')], '  ');
+  assert.deepEqual(
+    made!.lines.map(({ values }) => values),
+    [{ [at('pail_many')]: '  ' }],
+  );
+  for (const none of ['', null])
+    await assert.rejects(press(own, none), refusal(at('vat_name')));
+  // A copied line has to say what it is of.
+  const lines = { ...button.target.lines, unit: undefined };
+  await assert.rejects(
+    press(
+      recordMakingOf(ours, {
+        ...button,
+        target: { ...button.target, lines },
+      }),
+      'A vat',
+    ),
+    refusal(at('row_what'), MUST),
+  );
 });
 
 test('the moment on a type of the company is the one of its clock; of ours, as it is', async () => {
