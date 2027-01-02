@@ -28,20 +28,19 @@ DO $$ DECLARE one record; said text; BEGIN FOR one IN SELECT * FROM (VALUES
     ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',1,
       $a$  PERFORM north_star_internal.booking_require_permission(t,e,principal,target_company,released_binding->>'resourceReadPermission',diary.entity_id);$a$,
       $a$  PERFORM north_star_internal.booking_require_permission(t,e,principal,target_company,released_binding->>'resourceReadPermission',diary.entity_id);
-  IF released_binding->>'bindingVersion'='booking.commitment/v1' AND command='hold' THEN
-    IF released_binding#>>'{makes,begins}'='now' AND (input#>>'{interval,kind}' IS DISTINCT FROM 'now'
+  IF released_binding->>'bindingVersion'='booking.commitment/v1' AND command='hold'
+    AND released_binding#>>'{makes,begins}'='now' AND (input#>>'{interval,kind}' IS DISTINCT FROM 'now'
       OR (input->'interval') ?| ARRAY['start','startOffsetSeconds']) THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;
-    IF released_binding#>>'{makes,amount}'='one' AND (input->>'quantity')::numeric IS DISTINCT FROM 1
+  IF released_binding->>'bindingVersion'='booking.commitment/v1' AND command='hold'
+    AND released_binding#>>'{makes,amount}'='one' AND (input->>'quantity')::numeric IS DISTINCT FROM 1
       THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;
-  END IF;
   IF coalesce((input->'interval') ? 'length',false) OR released_binding#>'{makes,length}' IS NOT NULL THEN
     IF released_binding->>'bindingVersion' IS DISTINCT FROM 'booking.commitment/v1'
       OR command IS DISTINCT FROM 'hold' OR released_binding#>'{makes,length}' IS NULL
       OR input#>'{interval,length}' IS DISTINCT FROM released_binding#>'{makes,length}'
       OR (input#>>'{interval,kind}'='date' AND released_binding#>>'{makes,length,unit}'='hours')
       OR (input#>>'{interval,kind}'='now' AND (input->'interval') ?| ARRAY['start','startOffsetSeconds'])
-      THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;
-  END IF;$a$),
+      THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF; END IF;$a$),
     ('north_star_internal.booking_apply_kit(uuid,uuid,uuid,bigint,jsonb,uuid,jsonb,jsonb)',1,
       $a$    IF NOT coalesce((binding->'memberOperations') ? (m->>'operationId'),false) THEN RAISE EXCEPTION 'booking.invalidGroup'; END IF;$a$,
       $a$    IF (m->'interval') ? 'length' THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;

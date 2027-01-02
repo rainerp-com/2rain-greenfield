@@ -462,7 +462,7 @@
       "name": "pick-booking-raw-begins-now",
       "claim": "A fixed right-away Hold cannot be moved to a typed time at the raw writer.",
       "file": "db/migrations/0562_booking_made.sql",
-      "original": "    IF released_binding#>>'{makes,begins}'='now' AND (input#>>'{interval,kind}' IS DISTINCT FROM 'now'\n      OR (input->'interval') ?| ARRAY['start','startOffsetSeconds']) THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;\n",
+      "original": "  IF released_binding->>'bindingVersion'='booking.commitment/v1' AND command='hold'\n    AND released_binding#>>'{makes,begins}'='now' AND (input#>>'{interval,kind}' IS DISTINCT FROM 'now'\n      OR (input->'interval') ?| ARRAY['start','startOffsetSeconds']) THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/booking-making-live.test.ts"]
@@ -479,7 +479,7 @@
       "name": "pick-booking-raw-one-only",
       "claim": "A fixed one-of-a-kind Hold cannot be increased at the raw writer.",
       "file": "db/migrations/0562_booking_made.sql",
-      "original": "    IF released_binding#>>'{makes,amount}'='one' AND (input->>'quantity')::numeric IS DISTINCT FROM 1\n      THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;\n",
+      "original": "  IF released_binding->>'bindingVersion'='booking.commitment/v1' AND command='hold'\n    AND released_binding#>>'{makes,amount}'='one' AND (input->>'quantity')::numeric IS DISTINCT FROM 1\n      THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/booking-making-one.test.ts"]
