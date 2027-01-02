@@ -313,6 +313,29 @@ test('APP-QUALITY-1: a fresh wide list gets an ordinary compact All view and kee
     { ...filtered, view: allView.viewId, label: 'All' },
   ]);
   assert.notEqual(misleading.status, 'applied');
+  const renamed = applyCustomizationPatches(applied.authored, [
+    { ...compact, view: allView.viewId, label: 'Wide' },
+    filtered,
+  ]);
+  assert.ok(
+    renamed.status === 'applied',
+    JSON.stringify(renamed).slice(0, 500),
+  );
+  assert.notEqual(
+    applyCustomizationPatches(renamed.authored, [{ ...filtered, label: 'All' }])
+      .status,
+    'applied',
+  );
+  const filteredView = on(renamed.authored).list.views.find(
+    (v) => v.label === 'A lantern',
+  )!;
+  assert.notEqual(
+    applyCustomizationPatches(renamed.authored, [
+      { ...filtered, view: filteredView.viewId, label: 'All' },
+    ]).status,
+    'applied',
+  );
+
   const narrowed = applyCustomizationPatches(applied.authored, [
     { ...filtered, view: allView.viewId, label: 'First lantern' },
     { ...filtered, view: fullView!.viewId, label: 'Second lantern' },

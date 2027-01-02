@@ -871,8 +871,6 @@ export function saveListView(
   if (telling) return refusal('CUSTOMIZE_LIST_VIEW_INVALID', telling);
   if (
     !overSource &&
-    changed &&
-    viewIsUnfiltered(changed) &&
     patch.label.toLowerCase() === 'all' &&
     !viewIsUnfiltered(view)
   )
