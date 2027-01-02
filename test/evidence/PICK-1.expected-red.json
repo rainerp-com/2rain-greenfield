@@ -79,15 +79,15 @@
       "claim": "The choice of one customer changes nothing for the other one.",
       "file": "packages/canonical-model/src/booking-making.ts",
       "original": "const { makes } = booking;",
-      "replacement": "booking = { ...booking, makes: booking.makes ?? { begins: 'now' } };\n  const { makes } = booking;",
+      "replacement": "const kept = globalThis as { makes?: BookingMakes };\n  kept.makes = booking.makes ?? kept.makes;\n  booking = { ...booking, makes: kept.makes };\n  const { makes } = booking;",
       "test": {
         "files": ["test/postgres/booking-making-live.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/booking-making-live.test.ts",
-          "name": "a live app, and the customer beside it",
-          "expected": "booking\\.notAskedHere"
+          "name": "the customer beside it is asked as ever",
+          "expected": "did not match the regular expression"
         }
       ]
     },
