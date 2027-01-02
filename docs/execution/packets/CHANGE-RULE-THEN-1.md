@@ -70,7 +70,7 @@ keep their calculation. Thirteen controls, one for each way it could fail.
 - No test sends a connected app to a line of a posted record.
 - An amount that nobody posted stays on a posted record though its lines change.
 - A reverse step that asks for a value is refused where the record's own formula
-  over it changes, posted or not. That is older, and so under a rule in force.
+  over it changes, where the release is proved. Older, and so under a rule in force.
 
 ## Test it yourself
 

@@ -168,12 +168,18 @@ test('the reverse step works the parts of a set out again', () =>
           { line_number: '1', words: 'Set', each_time: '1', price: '100' },
           { parent: order, quib: cart },
         );
-        const act = async (action: string, more: object = {}) =>
-          w.world.invoke(`custom_${ORDER}_action_${action}`, {
+        /** 'succeeded', or the words of the refusal. */
+        const said = async (operation: string, input: object) =>
+          w.world
+            .invoke(operation, input as never)
+            .then(({ outcome }) => outcome)
+            .catch((error: unknown) => String((error as Error).message));
+        const act = async (action: string, times?: string) =>
+          said(`custom_${ORDER}_action_${action}`, {
             recordId: order,
             expectedRevision: await w.revision(ORDER, order),
-            ...more,
-          } as never);
+            ...(times && { arguments: { [TIMES]: times } }),
+          });
         const booked = async () =>
           (
             await pool.query<{ said: string }>(
@@ -188,23 +194,32 @@ test('the reverse step works the parts of a set out again', () =>
           ).rows.map(({ said }) => said);
 
         assert.deepEqual(await w.pieces(order), [[wheel, '6', line]]);
-        w.succeeded(await act('book'));
+        assert.equal(await act('book'), 'succeeded');
         assert.deepEqual(await booked(), ['postingRule.post 1200']);
         // Any change that goes live: the list of what was posted is read anew.
         await w.ship(field(ORDER, 'Remark', { type: 'text' }));
 
-        const undone = await act('unbook', { arguments: { [TIMES]: '5' } });
+        // A person's own save of the line is refused by the stage of the order.
+        assert.match(
+          await said(`custom_${OFFERS}_update`, {
+            recordId: line,
+            expectedRevision: await w.revision(OFFERS, line),
+            patch: { [fld(`${OFFERS}_each_time`)]: '4' },
+          }),
+          /does not hold on the parent/u,
+          'a set of a posted record took another number',
+        );
         assert.equal(
-          undone.outcome,
+          await act('unbook', '5'),
           'succeeded',
-          `the parts of a set held the reverse step: ${JSON.stringify(undone)}`,
+          'the parts of a set held the reverse step',
         );
         assert.deepEqual(await booked(), [
           'postingRule.post 1200',
           'postingRule.reverse 1200',
         ]);
         assert.deepEqual(await w.pieces(order), [[wheel, '15', line]]);
-        w.succeeded(await act('book'));
+        assert.equal(await act('book'), 'succeeded');
         assert.equal((await booked()).at(-1), 'postingRule.post 3000');
 
         // An entry whose release nobody can prove holds its record whole. Its
@@ -225,11 +240,10 @@ test('the reverse step works the parts of a set out again', () =>
         } finally {
           lost.release();
         }
-        const out = await act('unbook', { arguments: { [TIMES]: '1' } });
         assert.equal(
-          out.outcome,
+          await act('unbook', '1'),
           'succeeded',
-          `an entry without its receipt could never be taken back: ${JSON.stringify(out)}`,
+          'an entry without its receipt could never be taken back',
         );
         assert.equal((await booked()).at(-1), 'postingRule.reverse 3000');
         assert.deepEqual(await w.pieces(order), [[wheel, '3', line]]);
