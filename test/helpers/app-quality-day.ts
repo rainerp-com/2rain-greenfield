@@ -95,7 +95,7 @@ function watcher(
   };
 }
 
-/** A task as a person presses it, without the way back a test takes. */
+/** A task as a person presses it, and the way back to its record. */
 async function act(
   o: OwnerClicks,
   label: string,
@@ -105,6 +105,7 @@ async function act(
   for (const [name, value] of Object.entries(fields)) await o.fill(name, value);
   await o.press('Review ' + label);
   await o.press('Confirm ' + label);
+  await o.press('Back to order');
 }
 
 export async function dayInTheShop(
@@ -183,6 +184,7 @@ export async function dayInTheShop(
     await publishRentalPrices(o);
     void priced;
     let rental = '';
+    let called = '';
     const until = wall(2 * 24 * 60);
     await job('3 rent a trailer out', async () => {
       await o.sidebar('Rental orders');
@@ -217,6 +219,7 @@ export async function dayInTheShop(
       await o.press('Edit');
       await o.fill('Document date', companyToday());
       await o.press('Save draft');
+      called = await o.heading();
       await o.press('Issue');
       await o.press('Confirm Issue');
     });
@@ -234,7 +237,10 @@ export async function dayInTheShop(
       await o.press('Issue');
       await o.press('Confirm Issue');
       await o.press('Show open balances');
-      await o.choose('Document', number, new RegExp(number, 'u'));
+      await o.fill(
+        'Document',
+        `${called === '—' ? number : `${called} · ${number}`} · CAD 50.00`,
+      );
       await o.fill('Amount to apply (CAD)', '50');
       await o.press('Review payment');
       await o.press('Confirm payment application');
@@ -254,9 +260,7 @@ export async function dayInTheShop(
       const repair = o.address();
       await o.press('Open');
       await o.press('Confirm Open');
-      await o.visit(repair);
       await act(o, 'Take work lines from stock');
-      await o.visit(repair);
       await o.press('Open work lines slip');
       await o.press('Take from stock');
       await o.press('Confirm Take from stock');
