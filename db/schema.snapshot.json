@@ -312595,6 +312595,15 @@
     },
     {
       "schema": "platform",
+      "relation": "older_fill_rows",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.older_fill_rows FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "older_fill_runs",
       "name": "fill_kept",
       "definition": "CREATE TRIGGER fill_kept BEFORE DELETE OR UPDATE ON platform.older_fill_runs FOR EACH ROW EXECUTE FUNCTION north_star_internal.older_fill_kept()",
@@ -312616,6 +312625,15 @@
       "relation": "older_fill_runs",
       "name": "fill_not_truncated",
       "definition": "CREATE TRIGGER fill_not_truncated BEFORE TRUNCATE ON platform.older_fill_runs FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.older_fill_kept()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "older_fill_runs",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.older_fill_runs FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
