@@ -17,9 +17,11 @@ export const STOCK_REASON_SETTING = Object.freeze({
     reason: 'Asks for a reason',
     nothing: 'Does not ask',
   },
+  /** It was chosen, and what opens it was shut since. */
+  shut: 'It is set to ask for a reason, which is not open here at the moment. Once that is open again, it asks again.',
   press: {
     told: (company: string) => `Ask in ${company}`,
-    reason: (company: string) => `Ask for a reason only in ${company}`,
+    reason: (company: string) => `Ask only for a reason in ${company}`,
     nothing: (company: string) => `Stop asking in ${company}`,
   },
   yes: {

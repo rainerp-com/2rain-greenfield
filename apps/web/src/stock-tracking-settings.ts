@@ -42,6 +42,7 @@ export interface StockReasonSettings {
     readonly screenText: string;
     readonly screenLimits: string;
     readonly between: string;
+    readonly shut: string;
     readonly now: Readonly<Record<StockReasonAnswer, string>>;
     readonly press: ByAnswer;
     readonly yes: ByAnswer;

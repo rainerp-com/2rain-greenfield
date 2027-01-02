@@ -291,3 +291,5 @@ REVOKE ALL ON FUNCTION platform.older_fill_mark(bytea,uuid,text,integer,uuid) FR
 GRANT EXECUTE ON FUNCTION platform.older_fill_start(bytea,text[],text[]),
   platform.older_fill_take(bytea,uuid,text,integer), platform.older_fill_mark(bytea,uuid,text,integer,uuid)
   TO north_star_runtime;
+-- 0469: the login that answers a program writes neither of these tables.
+SELECT north_star_internal.program_guard_tables();

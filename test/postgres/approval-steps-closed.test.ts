@@ -132,6 +132,8 @@ test('steps wait for their own yes in SQL, and a withdrawn request ends for good
               'move_approval_worklist',
               // Tells whoever asked that an upgrade took the request back.
               'move_approvals_taken_back',
+              // PARTS-1: takes back what still waits for a button of a part put away.
+              'part_requests_back',
               'press_touched',
               // ROAD-SIGNED-2: counts what an answer to a new version would leave
               // under way: only requests that still wait, none that was withdrawn.

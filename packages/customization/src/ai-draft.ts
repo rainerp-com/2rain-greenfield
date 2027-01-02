@@ -994,7 +994,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.bookingSlotMaking?.length
       ? [
-          'Booking roles, and what of a booking each of them asks (addBookingSlotTasks with action chooseMaking or askMaking): what is not asked today (making; left out, everything is asked), whether how many can be chosen (only where byKind is line), why its hours stay asked (hoursAsked), and why nothing can be chosen as the app is now (problem):',
+          'Booking roles, and what of a booking each of them asks (addBookingSlotTasks with action chooseMaking or askMaking): what is not asked today (making; left out, everything is asked), whether how many can be chosen (only where byKind is line), why its hours stay asked (hoursAsked), and why nothing can be chosen as the app is now (problem), or chosen or taken off (placed):',
           ...targets.bookingSlotMaking.map((o) => JSON.stringify(o)),
         ]
       : []),

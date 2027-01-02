@@ -819,7 +819,7 @@ const CLASSIFIED = 3516;
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 4 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298), 4 clauses that the DO block of 0436 puts
- * into functions that stand (WEAR-1).
+ * into functions that stand (WEAR-1), and one that the DO block of 0562 puts there (PICK-1).
  */
 const PINNED_UNCLASSIFIED = [
   'a6-files-closed', // DO block (0473 changes staff_member_closed_part in place; nothing later restates it)
@@ -930,6 +930,7 @@ const PINNED_UNCLASSIFIED = [
   'payment-id-earned', // 0545 changes the live supplied-line date check in open_item_post in place.
   'payment-id-self', // 0543 builds the typed open_item_target_shape from the original predicate in a DO block.
   'payment-line-clock-running', // 0541 inserts this in open_item_settle. The 0542 edits preserve that check.
+  'pick-booking-days-by-calendar',
   'ps1-failed-runs-hide-no-decision', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-answer-is-taken', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-clock-is-set', // DO block (0507 puts the one word into functions that stand; nothing later restates them)

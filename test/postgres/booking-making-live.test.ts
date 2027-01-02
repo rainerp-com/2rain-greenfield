@@ -222,7 +222,7 @@ test(
             ),
             /booking\.notAskedHere/u,
           );
-          // One that was made with a length goes on: confirmed, and its hours moved.
+          // One that was made with a length goes on: it is confirmed as before.
           const [one] = await bookedOf(w.pool, d.recordId);
           const firm = await d.press(
             false,

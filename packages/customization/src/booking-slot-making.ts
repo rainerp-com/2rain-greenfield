@@ -94,6 +94,8 @@ export const SLOT_MAKING_SENTENCES = Object.freeze({
     `“${role}” takes its hours from two dates of the record. Take that off first, or let the hours be asked.`,
   filled: (role: string) =>
     `“${role}” fills in by itself when a booking begins or ends. Let both be asked first, then it can take its hours from the record.`,
+  placed: (role: string, button: string) =>
+    `The button “${button}” books “${role}” as it is asked for today. Take that button off first, and make it again afterwards.`,
   together: (role: string) =>
     `“${role}” is booked together with other roles, for the same hours. So its hours are asked there.`,
 });
@@ -159,6 +161,29 @@ function makingNow(source: unknown, slotId: string): Making | null {
   return Object.keys(now).length ? now : null;
 }
 
+/** The button of the company's own that was made from a Hold of this role: it
+ * keeps the contract that the Hold has today (`booking-states.ts`). */
+const placedOn = (source: unknown, slotId: string): string | undefined => {
+  const holds = [
+    ...holdsOf(source, slotId),
+    ...holdsOf(source, kindOf(slotId)),
+  ];
+  const popup = rows(source, 'surfaces')
+    .flatMap((surface) => rows(surface, 'popupActions'))
+    .find(({ status, target: aim }) => {
+      const { kind, operationId } = (aim ?? {}) as Row;
+      return (
+        status !== 'retired' &&
+        kind !== 'tickedRows' &&
+        holds.some((hold) => hold.operationId === operationId)
+      );
+    });
+  return (
+    popup &&
+    String((popup.label as Row | undefined)?.text ?? String(popup.actionId))
+  );
+};
+
 export interface SlotMakingTarget {
   readonly slotId: string;
   readonly role: string;
@@ -172,6 +197,8 @@ export interface SlotMakingTarget {
   readonly hoursAsked?: string;
   /** Why nothing can be chosen as the app is now, in words. */
   readonly problem?: string;
+  /** Nor taken off: a button of the company's own holds to what it is today. */
+  readonly placed?: string;
 }
 
 /** The catalog the Customize form and the AI drafter share. */
@@ -188,6 +215,7 @@ export function slotMakingTargets(source: unknown): SlotMakingTarget[] {
         (confirmOf(source, slotId)
           ? null
           : SLOT_MAKING_SENTENCES.noConfirm(role));
+      const placed = placedOn(source, slotId);
       const making = makingNow(source, slotId);
       const together = all.some(
         (one) =>
@@ -218,6 +246,9 @@ export function slotMakingTargets(source: unknown): SlotMakingTarget[] {
           ...(making && { making }),
           ...(hoursAsked && { hoursAsked }),
           ...(problem && { problem }),
+          ...(placed && {
+            placed: SLOT_MAKING_SENTENCES.placed(role, placed),
+          }),
         },
       ];
     })
@@ -226,7 +257,8 @@ export function slotMakingTargets(source: unknown): SlotMakingTarget[] {
 
 /** Why this cannot be chosen for a role, in words; or null. */
 function refusalOf(t: SlotMakingTarget, making: Making | null): string | null {
-  if (!making) return t.making ? null : SLOT_MAKING_SENTENCES.absent(t.role);
+  if (!making)
+    return t.making ? (t.placed ?? null) : SLOT_MAKING_SENTENCES.absent(t.role);
   if (t.problem) return t.problem;
   if (!Object.values(making).some(Boolean)) return SLOT_MAKING_SENTENCES.none;
   if (making.amount && t.byKind !== 'line')
@@ -236,7 +268,7 @@ function refusalOf(t: SlotMakingTarget, making: Making | null): string | null {
   if ((making.begins ?? making.length) && t.hoursAsked) return t.hoursAsked;
   return canonicalize(making) === canonicalize(t.making ?? null)
     ? SLOT_MAKING_SENTENCES.present(t.role)
-    : null;
+    : (t.placed ?? null);
 }
 
 /** What the owner chooses, in full: the form and the approver read the same. */
@@ -266,7 +298,7 @@ export function slotMakingSentence(
       ? 'where some of a kind are booked it is always one; more of them are added afterwards, if anybody may do that.'
       : '',
     making.firm
-      ? 'the one yes holds and confirms it, so nobody has to confirm it a second time; if it cannot be confirmed it stays held, and can be confirmed or cancelled.'
+      ? 'the one yes on the page holds and confirms it, so nobody has to confirm it a second time; if it cannot be confirmed it stays held, and can be confirmed or cancelled.'
       : 'it is held first, and confirmed by a second press.',
     `Still asked: ${asked.length ? `which one, ${asked.join(', ')}` : 'only which one'}.`,
     'What is not asked has no box any more, and is refused when it is given in another way. What is booked already stays as it is. Nobody gets a right.',

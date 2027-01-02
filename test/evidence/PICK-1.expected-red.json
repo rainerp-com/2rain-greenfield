@@ -203,7 +203,7 @@
     {
       "name": "pick-booking-days-by-calendar",
       "claim": "Days are counted by the calendar of the business, not as 24 hours each.",
-      "file": "db/migrations/0561_booking_made.sql",
+      "file": "db/migrations/0562_booking_made.sql",
       "original": "ELSE (start_at AT TIME ZONE zone_name+make_interval(days=>(entered#>>'{length,count}')::integer)) AT TIME ZONE zone_name END;",
       "replacement": "ELSE start_at+make_interval(hours=>24*(entered#>>'{length,count}')::integer) END;",
       "test": {
@@ -259,7 +259,7 @@
     {
       "name": "pick-stock-reason-shut",
       "claim": "The third answer cannot be chosen where nobody opened it.",
-      "file": "db/migrations/0562_stock_reason_alone.sql",
+      "file": "db/migrations/0563_stock_reason_alone.sql",
       "original": "  IF wanted='reason' AND NOT north_star_internal.stock_part_open('reasonAlone') THEN RAISE EXCEPTION 'stockReason.notOpen'; END IF;\n",
       "replacement": "",
       "test": {
@@ -276,7 +276,7 @@
     {
       "name": "pick-stock-other-company",
       "claim": "The answer of one company is asked in that company alone.",
-      "file": "db/migrations/0562_stock_reason_alone.sql",
+      "file": "db/migrations/0563_stock_reason_alone.sql",
       "original": "      WHERE (r.tenant_id,r.environment_id,r.company_id)=(t,e,c) AND r.thing_id IS NULL\n        AND r.part IN ('northstar.stock:part.correction_reason','northstar.stock:part.correction_reason_alone')\n      ORDER BY r.change_no DESC LIMIT 1) n ON true",
       "replacement": "      WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.thing_id IS NULL AND r.state='begun'\n        AND r.part IN ('northstar.stock:part.correction_reason','northstar.stock:part.correction_reason_alone')\n      ORDER BY r.change_no DESC LIMIT 1) n ON true",
       "test": {
@@ -292,23 +292,46 @@
           "file": "test/postgres/stock-correcting.test.ts",
           "name": "nobody but the owner, and shut again",
           "expected": "'nothing'"
+        },
+        {
+          "file": "test/postgres/stock-correcting.test.ts",
+          "name": "asked for while the press waits for it",
+          "expected": "'ask' !== 'review'"
         }
       ]
     },
     {
-      "name": "pick-stock-after-review",
-      "claim": "A company that begins to ask after the review was read is heard behind the lock.",
+      "name": "pick-stock-under-the-lock",
+      "claim": "A company that begins to ask while a press waits for its change is heard before anything is posted.",
       "file": "packages/postgres-provider/src/stock-correct-step.ts",
-      "original": "        (now.asks !== 'nothing' && !one.reason) ||\n",
-      "replacement": "",
+      "original": "      if (!one.reason && (await aReasonAlone(client, one.company)))\n",
+      "replacement": "      if (false as boolean)\n",
       "test": {
         "files": ["test/postgres/stock-correcting.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/stock-correcting.test.ts",
-          "name": "asked for after the review was read",
+          "name": "asked for while the press waits for it",
           "expected": "'done' !== 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "pick-booking-other-shape",
+      "claim": "Hours that are given in another shape are refused, and never booked as other hours.",
+      "file": "packages/canonical-model/src/booking-making.ts",
+      "original": "  if (other !== undefined) throw notAsked(makes.begins ? 'start' : 'end');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-making.test.ts"],
+        "namePattern": "hours in another shape are refused, never passed over"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-making.test.ts",
+          "name": "hours in another shape are refused, never passed over",
+          "expected": "Missing expected rejection"
         }
       ]
     }

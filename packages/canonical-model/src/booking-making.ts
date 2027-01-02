@@ -185,6 +185,11 @@ const notAsked = (value: string) =>
     value,
     `Nobody is asked for ${nameOfValue(MAKE_BOOKING, value)} here.`,
   );
+/** All that hours are said with. */
+const PARTS: readonly string[] = [
+  ...['kind', 'start', 'end', 'length'],
+  ...['startOffsetSeconds', 'endOffsetSeconds'],
+];
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -214,6 +219,25 @@ export async function completeMaking(
     throw notAsked('end');
   if (!makes) return given;
   const { length } = makes;
+  // Whatever is given in another shape is refused, never passed over: it would be
+  // booked for hours that whoever gave it did not mean.
+  if (interval !== undefined && !object(interval))
+    throw notAsked(makes.begins ? 'start' : 'end');
+  const other = Object.keys(typed).find((part) => !PARTS.includes(part));
+  if (other !== undefined) throw notAsked(makes.begins ? 'start' : 'end');
+  if (
+    makes.begins &&
+    (typed.startOffsetSeconds !== undefined ||
+      (typed.kind !== undefined && typed.kind !== 'now'))
+  )
+    throw notAsked('start');
+  if (length && typed.endOffsetSeconds !== undefined) throw notAsked('end');
+  // “Now” beside an hour: one of the two is not meant, and nobody can say which.
+  if (
+    typed.kind === 'now' &&
+    (typed.start !== undefined || typed.startOffsetSeconds !== undefined)
+  )
+    throw notAsked('start');
   const values = await completeAct(
     MAKE_BOOKING,
     chosenMaking(booking),

@@ -365,6 +365,65 @@ test(
           assert.equal(await w.onHand(peas), before);
         });
 
+        await t.test('asked for while the press waits for it', async () => {
+          await choose('nothing');
+          const peas = things.none;
+          const before = await w.onHand(peas);
+          const { yes } = await c.look('addStock', peas, {
+            company: tidewater,
+            place: room,
+            quantity: '1',
+          });
+          // The press tries itself first. The owner's change is written between that
+          // and the press itself, and is not there for anybody yet: one that is taken
+          // back lets the owner stand in line behind the trial.
+          const owner = async () => {
+            const client = await pool.connect();
+            await client.query('BEGIN');
+            await client.query('SET LOCAL ROLE north_star_runtime');
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+              [tenantId, environmentId, kim],
+            );
+            return {
+              chooses: () =>
+                client.query(
+                  "SELECT platform.stock_reason_choose($1,'reason')",
+                  [tidewater],
+                ),
+              ends: async (how: 'COMMIT' | 'ROLLBACK') => {
+                await client.query(how);
+                client.release();
+              },
+            };
+          };
+          const inLine = async (many: number) => {
+            for (let tried = 0; ; tried += 1) {
+              const { rows: waiting } = await pool.query(
+                "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+              );
+              if (waiting.length === many) return;
+              assert.ok(tried < 400, 'nobody came to the lock');
+              await new Promise((again) => setTimeout(again, 25));
+            }
+          };
+          const [first, second] = [await owner(), await owner()];
+          await first.chooses();
+          const pressed = yes();
+          await inLine(1);
+          const chosen = second.chooses();
+          await inLine(2);
+          await first.ends('ROLLBACK');
+          await chosen;
+          await inLine(1);
+          await second.ends('COMMIT');
+          assert.match(
+            sentence(await pressed),
+            /wants to know now why stock is corrected/u,
+          );
+          assert.equal(await w.onHand(peas), before);
+        });
+
         await t.test('nobody but the owner, and shut again', async () => {
           const before = await rows();
           assert.match(

@@ -19,9 +19,17 @@ import {
   checkConfig,
   together,
 } from '../../packages/canonical-model/src/config-check.js';
-import { bookingDeclarationProblem } from '../../packages/canonical-model/src/booking.js';
+import {
+  bookingDeclarationProblem,
+  hasBookingMakes,
+} from '../../packages/canonical-model/src/booking.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
 import {
   applyCustomizationPatches,
+  customizationTargets,
   draftSlotMaking,
   draftSlotPeriod,
   slotMakingMember,
@@ -36,7 +44,14 @@ import {
   lampWatch,
   slotOf,
 } from '../helpers/config-booking.js';
-import type { Row } from '../helpers/company-rule-fixture.js';
+import {
+  bookedSet,
+  QUAX,
+  setAct,
+  SET,
+} from '../helpers/place-plan-bookings.js';
+import { MADE_UP, placed, placeTypes } from '../helpers/place-plan-fixture.js';
+import { hireBase, type Row } from '../helpers/company-rule-fixture.js';
 import { id, lines, operation, type } from '../helpers/config-made-up.js';
 import {
   byKind,
@@ -166,6 +181,42 @@ test('every way is made from the boxes it shows alone, and is refused without on
       );
   }
   assert.equal(askedWhenBooked({ kind: 'unit', operation: 'hold' }), null);
+});
+
+test('hours in another shape are refused, never passed over', async () => {
+  const day = '2031-03-04';
+  for (const booking of all) {
+    const { makes } = booking;
+    if (!makes?.begins && !makes?.length) continue;
+    const boxes = makingBoxes(booking);
+    const right = {
+      ...(boxes.start && { start: AT.start }),
+      ...(boxes.end && { end: AT.end }),
+    };
+    for (const interval of [
+      ...[day, [1], null, 7, true],
+      { ...right, from: AT.start },
+      { ...right, startDate: day },
+      { ...right, hours: 8 },
+      ...(makes.begins
+        ? [
+            { ...right, startOffsetSeconds: -25_200 },
+            { ...right, kind: 'date' },
+            { ...right, kind: 'time' },
+          ]
+        : [{ ...right, kind: 'now' }]),
+      ...(makes.length ? [{ ...right, endOffsetSeconds: -25_200 }] : []),
+    ])
+      await assert.rejects(
+        completeMaking(booking, {
+          resourceId: 'x',
+          ...(boxes.quantity && { quantity: '2' }),
+          interval,
+        }),
+        { code: 'booking.notAskedHere' },
+        JSON.stringify([booking, interval]),
+      );
+  }
 });
 
 const START = [
@@ -345,6 +396,81 @@ test('what cannot be chosen is refused in words', () => {
     changeMemberTitle(slotMakingMember('a:slot.b', { begins: 'now' })),
     /Changes what is asked/u,
   );
+});
+
+test('with a set of roles: refused in words, whichever comes first, and not for one that is over', () => {
+  const draft = (way: Way) => (design: Row) =>
+    draftSlotMaking(slotMakingTargets(design), {
+      action: 'chooseMaking',
+      slotId: QUAX,
+      ...way,
+    });
+  const roles = [...placeTypes(MADE_UP), ...bookedSet.slice(0, -1)];
+  const declare = bookedSet.at(-1) as (design: Row) => unknown;
+  const retire = setAct({ action: 'retire', setId: SET.setId });
+  const together_ = placed(hireBase(), [...roles, declare]);
+  assert.throws(
+    () => draft({ begins: 'now' })(together_),
+    /booked together with other roles/u,
+  );
+  const filled = placed(hireBase(), [...roles, draft({ begins: 'now' })]);
+  const both = applyCustomizationPatches(filled, [declare(filled)] as never);
+  assert.equal(both.status, 'refused');
+  assert.match(
+    (both as { message: string }).message,
+    /“Quax” fills in by itself when it begins or ends: let that be asked again first/u,
+  );
+  const over = placed(hireBase(), [
+    ...roles,
+    declare,
+    retire,
+    draft({ begins: 'now' }),
+  ]);
+  assert.equal(
+    bookingDeclarationProblem(normalizeApplicationPackage(over) as never) ??
+      null,
+    null,
+  );
+});
+
+test('a button of the company’s own holds to the Hold it was made from', () => {
+  const own = (design: Row) => {
+    const option = (
+      customizationTargets(normalizeApplicationPackage(design) as never)
+        .popupActions ?? []
+    ).find(
+      ({ target }) =>
+        target.kind === 'operation' &&
+        target.operationId === operation('watch_lamp_hold'),
+    )!;
+    return popupCommand([option], {
+      option: popupOptionId(option),
+      label: 'Lend it',
+      inputs: ['when', 'resource'].map((input) => ({
+        binding: id(`input.custom_watch_lamp_hold_${input}`),
+        source: 'entry' as const,
+      })),
+    } as never);
+  };
+  const made = bookingDesign([...lampWatch(), own as never]);
+  const said = /The button “Lend it” books “Lamp” as it is asked for today/u;
+  for (const way of [{ begins: 'now' }, { firm: 'atOnce' }] as const)
+    assert.throws(() => choose('watch', way)(made), said);
+  const after = bookingDesign([
+    ...lampWatch(),
+    choose('watch', { length: LENGTH }),
+    own as never,
+  ]);
+  assert.throws(() => choose('watch', null)(after), said);
+  assert.throws(() => choose('watch', { begins: 'now' })(after), said);
+});
+
+test('an older runtime is told of every way, of firm at once as well', () => {
+  const needs = (...more: readonly unknown[]) =>
+    hasBookingMakes(bookingDesign([...START, ...(more as never[])]));
+  assert.equal(needs(), false);
+  for (const way of WAYS.slice(1))
+    assert.equal(needs(choose('watch_lines', way)), true, JSON.stringify(way));
 });
 
 test('the check of a set-up states each way, and finds no more in it than before', () => {
