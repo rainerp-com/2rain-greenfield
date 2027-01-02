@@ -50,6 +50,8 @@ CI tier: pull request
 - Still owed: typecheck on the recovered code, four named PostgreSQL files, red/restore of the 21 controls, fresh independent read and exact hosted CI. Nothing is claimed to have landed.
 
 ## Left open, for the opening
+- **Recovery review (not yet cured):** the unknown-at-storage marker is presently set by the preflight callback *before* `transition_plan_digest` or the materializer result is known. It must be staged only for this call, then published only after this exact approved attempt returns `READY_TO_SWAP` (including an exact completed-claim receipt); no-storage and failed/reconciling attempts must not publish it. Test both paths on real approval rows and the deciding check, and the successful materialization retry with an unknown preflight.
+- **Restart limit, unchanged:** the marker is process-local and expires after ten minutes. Re-entry currently checks before the materializer even for a previously completed attempt, so a proven fault on retry already refuses; an unknown retry can recover the exact completed-claim receipt and publish a new marker. A direct kernel retry on a different process has no marker and may refuse at the switch. No durable exception is claimed or introduced.
 - **The last proof waits for PICK-2:** that no described engine gives a false fault with every choice. Until then the switch stays off.
 - **For the owner's question:** four designs that somebody meant to be right still read as a fault, by rulings of the earlier packets: U11, P01, 27 (approval) and 31 (rule) in `test/helpers/config-reader*.ts`. They would be stopped.
 - The check takes it that somebody works in every role. A change that only fails because of who works there is told and not stopped.
