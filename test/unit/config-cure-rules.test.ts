@@ -81,7 +81,7 @@ function curesOf(
       one.subject.includes(subject),
   );
   assert.ok(finding, JSON.stringify(asked.report.findings.map(faultKey)));
-  return cureOf(trial, finding, options, asked);
+  return cureOf(trial, finding, { stages: true, ...options }, asked);
 }
 const offered = (
   { cures }: { readonly cures: readonly Cure[] },
@@ -808,6 +808,18 @@ test('C3: what a new way opens behind the stage it leads to is said too', () => 
     );
 });
 
+test('a fix that changes the way through the stages is offered to nobody yet', () => {
+  const trial = goesRound();
+  const asked = askedOf(trial);
+  const offers = (options: CureOptions) =>
+    asked.report.findings
+      .filter(isFault)
+      .flatMap((finding) => cureOf(trial, finding, options, asked).cures);
+  assert.ok(offers({ stages: true }).some(({ says }) => /Make it/u.test(says)));
+  const more = JSON.stringify(offers({}).map(({ change }) => change));
+  assert.ok(!/"transitions":\[\{|editableIn/u.test(more), more);
+});
+
 /** The open change brings a stage “On hold”, and no way to it. */
 const onHold = (
   permit: readonly unknown[],
@@ -873,6 +885,135 @@ test('C3: what a stage that nobody could reach lets somebody write is said', () 
   );
 });
 
+test('C3: a check on a figure that is worked out holds no longer once what it is of is written', () => {
+  const few = {
+    ...check(
+      'permit',
+      'few',
+      compare(own('permit_rows_in_it'), 'greaterThan', whole(0)),
+      ['action_check'],
+    ),
+  };
+  const count = {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity('permit'),
+    value: {
+      kind: 'total',
+      label: 'Rows in it',
+      operator: 'count',
+      relationId: relation('permit_lines_parent'),
+    },
+  };
+  assert.match(
+    held(
+      'Checked',
+      [...PERMIT, ROWS, count, few],
+      { to: 'Filed' },
+      { editableIn: ['On hold'] },
+    ),
+    /can be written again while it is “On hold”, and then it goes on without this, which “Check” asks for: the check “The check few/u,
+  );
+});
+
+test('what the check cannot follow is gone round by no fix', () => {
+  const some = {
+    ...SEEN,
+    askedWhen: compare(own('permit_cost'), 'greaterThan', whole(1000)),
+  };
+  for (const [name, trial, question, subject] of [
+    [
+      'a new way',
+      onHold([...PERMIT, ROWS, some], { to: 'Filed' }),
+      'whole',
+      'permit_on_hold',
+    ],
+    [
+      'a value on the way',
+      liveTrial(
+        withHistory(() =>
+          made([
+            ...PERMIT,
+            ROWS,
+            some,
+            waits('permit', 'File', {
+              kind: 'whenThen',
+              then: {
+                kind: 'field',
+                field: field('permit_seen_by'),
+                is: 'filled',
+              },
+            }),
+          ] as Row[]),
+        ),
+      ),
+      'marked',
+      'permit_action_file',
+    ],
+  ] as const) {
+    const { refused } = curesOf(trial, question, subject);
+    assert.ok(
+      refused.some(({ why }) => why.includes('cannot follow all')),
+      `${name}: ${JSON.stringify(refused)}`,
+    );
+  }
+});
+
+test('nothing is told of a way that the fix leaves as it was, nor of one that still asks', () => {
+  const at = ['Ant', 'Bee', 'Cat', 'Dog', 'Eel', 'Fox'];
+  const ways = at
+    .slice(0, -1)
+    .flatMap((from, index) =>
+      ['a', 'b'].map(
+        (by) => [from, at[index + 1]!, `By ${by} from ${from}`] as const,
+      ),
+    );
+  const many = liveTrial(
+    withHistory(() =>
+      made([
+        type('Job', [{ label: 'Crew', type: 'text' }]),
+        stages('job', ...ways, ['Fox', 'Shut', 'Shut']),
+        ...ways.map(([, , action]) => ({
+          kind: 'requireApproval',
+          entity: entity('job'),
+          action,
+        })),
+        waits('job', 'Shut', {
+          kind: 'whenThen',
+          then: { kind: 'field', field: field('job_crew'), is: 'filled' },
+        }),
+        lines('job', 'Rows', [{ label: 'Row', type: 'text', required: true }]),
+      ] as Row[]),
+    ),
+  );
+  const must = offered(
+    curesOf(many, 'marked', 'job_action_shut'),
+    /has to be filled in on every new Job/u,
+  );
+  assert.deepEqual(must.changes.reaches, []);
+  // Whoever takes the boat off before “Go” is asked for it there.
+  const boat = liveTrial(
+    withHistory(() =>
+      made([
+        type('Boat'),
+        type('Permit'),
+        link('permit', 'Boat', 'boat'),
+        stages('permit', ['Asked', 'Given', 'Give'], ['Given', 'Gone', 'Go']),
+        waits('permit', 'Go', {
+          kind: 'whenThen',
+          then: { kind: 'link', link: relation('permit_boat'), is: 'filled' },
+        }),
+      ] as Row[]),
+    ),
+  );
+  const { reaches } = offered(
+    curesOf(boat, 'marked', 'permit_action_go'),
+    /may be filled in or changed later/u,
+  ).changes;
+  assert.equal(reaches.length, 1, JSON.stringify(reaches));
+  assert.match(reaches[0]!, /while it is “Gone”/u);
+});
+
 test('C3: of two ways on, each with its own check, a stage further on loses neither', () => {
   const given = (action: string, box: string) =>
     waits('permit', action, { kind: 'textGiven', field: field(box) });
@@ -913,6 +1054,45 @@ test('a link that is changed beside editing says what editing asks', () => {
         type('Permit'),
         link('permit', 'Boat', 'boat'),
         stages('permit', ['Asked', 'Given', 'Give'], ['Given', 'Out', 'Go']),
+        {
+          kind: 'requireApproval',
+          entity: entity('permit'),
+          changes: true,
+          whileIn: ['Given'],
+        },
+        waits('permit', 'Go', {
+          kind: 'whenThen',
+          then: { kind: 'link', link: relation('permit_boat'), is: 'filled' },
+        }),
+      ] as Row[]),
+    ),
+  );
+  assert.match(
+    ask(
+      offered(
+        curesOf(trial, 'marked', 'permit_action_go'),
+        /may be filled in or changed later/u,
+      ),
+    ),
+    /“Change Boat” on Permit writes “Boat” without this, which “Edit Permit” asks for:.*needs a yes/u,
+  );
+});
+
+test('the same where that link is changed in one stage more', () => {
+  const trial = liveTrial(
+    withHistory(() =>
+      made([
+        type('Boat'),
+        type('Permit'),
+        link('permit', 'Boat', 'boat'),
+        stages('permit', ['Asked', 'Given', 'Give'], ['Given', 'Out', 'Go']),
+        {
+          kind: 'declareLinkLater',
+          entity: entity('permit'),
+          links: [relation('permit_boat')],
+          change: 'yes',
+          stages: [id('state.custom_permit_asked')],
+        },
         {
           kind: 'requireApproval',
           entity: entity('permit'),

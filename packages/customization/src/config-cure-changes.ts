@@ -487,7 +487,7 @@ type Ways = ReadonlyMap<string, readonly ReadonlySet<string>[]>;
 /** More ways than that to one stage are not followed one by one: of old ones the
  * rest is left out, and new ones are taken together as what all of them ask. Both
  * tell rather more. */
-const MOST_WAYS = 24;
+const MOST_WAYS = 128;
 const within = (one: ReadonlySet<string>, other: ReadonlySet<string>) =>
   [...one].every((key) => other.has(key));
 function waysFrom(
@@ -557,22 +557,31 @@ interface Asked {
   readonly reads: (value: string) => boolean;
   readonly again: (act: Act) => boolean;
 }
-const askedFacts = (acts: readonly Act[]): readonly Asked[] =>
+/** `boxes`: what somebody can write. Of a figure that is worked out it is not read
+ * here from what; so whatever is written may change it. */
+const askedFacts = (
+  acts: readonly Act[],
+  fields: readonly string[],
+  boxes: ReadonlySet<string>,
+): readonly Asked[] =>
   acts.flatMap((act) => [
     ...asks(act).map((need): Asked => {
       const text = JSON.stringify([need.where, need.want]);
       const key = keyOf(need);
+      const filled =
+        need.want.kind === 'filled' && key === given(need.want.value)
+          ? need.want.value
+          : undefined;
+      // A yes is given for all of it; what nobody can follow may be as well.
+      const all =
+        ['yes', 'open'].includes(need.want.kind) ||
+        fields.some((id) => !boxes.has(id) && text.includes(`"${id}"`));
       return {
         key,
-        // A yes is given for all of it; what nobody can follow may be as well.
-        reads: (value) =>
-          ['yes', 'open'].includes(need.want.kind) ||
-          text.includes(`"${value}"`),
+        reads: (value) => all || text.includes(`"${value}"`),
         again: (by) =>
           stillAsks(by, need) ||
-          (need.want.kind === 'filled' &&
-            key === given(need.want.value) &&
-            mustGive(by, need.want.value)),
+          (filled !== undefined && leavesFilled(by, filled)),
       };
     }),
     ...act.shows
@@ -580,9 +589,12 @@ const askedFacts = (acts: readonly Act[]): readonly Asked[] =>
       .map(({ value }): Asked => ({
         key: given(value),
         reads: (one) => one === value,
-        again: (by) => mustGive(by, value),
+        again: (by) => leavesFilled(by, value),
       })),
   ]);
+/** An action empties no box that it shows: left empty there, its value stays. */
+const leavesFilled = (by: Act, value: string): boolean =>
+  by.to !== undefined || mustGive(by, value);
 /** What hangs on a record of each type, by the links over which it does. */
 function hanging(
   whole: Whole,
@@ -670,6 +682,19 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
     (whole.of.get(entityId) ?? []).filter(
       (act) => act.to !== undefined && act.by.kind === 'person' && !act.runs,
     );
+  /** Whether anything of its ways, or of who can write what where, differs. */
+  const changes = (entityId: string) => {
+    const of = (whole: Whole, hanging: typeof hung) =>
+      JSON.stringify(
+        [
+          ...(whole.of.get(entityId) ?? []),
+          ...(hanging.get(entityId) ?? []).map(({ act }) => act),
+        ].map(({ actId, from, to, needs, shows, fills, also, alsoMakes }) => [
+          ...[actId, from, to, needs, shows, fills, also, alsoMakes],
+        ]),
+      );
+    return of(before, hung) !== of(after, hangs);
+  };
   const [hung, hangs] = [hanging(before, design), hanging(after, design)];
   for (const [entityId, { states }] of after.stages) {
     const stages = before.stages.get(entityId);
@@ -697,6 +722,7 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
         ]),
       ]),
     );
+    if (!changes(entityId)) continue;
     const begin = waysFrom(stages.initial, new Set(), old, wasAsked);
     const known = new Map(old.map((act) => [act.actId, act]));
     const said = new Set<string>();
@@ -734,7 +760,17 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
               }
         }
       }
-    const facts = askedFacts(old);
+    const facts = askedFacts(
+      old,
+      rows(design, 'fields')
+        .filter((one) => target(one.entity) === entityId)
+        .map(({ fieldId }) => String(fieldId)),
+      new Set(
+        [...(before.of.get(entityId) ?? []), ...now].flatMap(({ shows }) =>
+          shows.map(({ value }) => value),
+        ),
+      ),
+    );
     const was = undoneBy(before, entityId, facts, hung.get(entityId) ?? []);
     const is = undoneBy(after, entityId, facts, hangs.get(entityId) ?? []);
     const were = waysFrom(stages.initial, new Set(), old, wasAsked, true, was);
@@ -746,11 +782,12 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
       false,
       is,
     );
-    const lost = new Map<string, string>();
+    const lost = new Map<string, Set<string>>();
     for (const [id, ways] of are)
       for (const met of ways)
         for (const key of lacks(met, were.get(id) ?? []))
-          if (!said.has(key) && !lost.has(key)) lost.set(key, id);
+          if (!said.has(key))
+            lost.set(key, (lost.get(key) ?? new Set()).add(id));
     for (const [key, at] of lost) {
       /** Who can write it, and where; in the order of the stages. */
       const who = (undone: Undone, reach: Ways, moving: readonly Act[]) =>
@@ -769,12 +806,25 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
       const could = new Set(
         who(was, were, old).map(({ act, id }) => `${act.actId} ${id}`),
       );
+      // Whoever is asked for it again on every way on has lost nothing.
+      const goesOn = (id: string) =>
+        [
+          ...waysFrom(
+            id,
+            new Set(),
+            now.filter((act) => !isAsked.get(act.actId)!.has(key)),
+            () => [],
+          ).keys(),
+        ].some((one) => at.has(one));
       const can = who(is, are, now).filter(
-        ({ act, id }) => !could.has(`${act.actId} ${id}`),
+        ({ act, id }) =>
+          !could.has(`${act.actId} ${id}`) && goesOn(act.to ?? id),
       );
       const less = words.get(key)!;
       if (!can.length)
-        told.push(`${label(design, entityId)} can get to ${stage(at)} ${less}`);
+        told.push(
+          `${label(design, entityId)} can get to ${stage([...at][0]!)} ${less}`,
+        );
       for (const { act, id, values } of can) {
         const names = [
           ...new Set(
@@ -793,17 +843,25 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
   }
   return [...new Set([...told, ...besideEditing(before, after, design)])];
 }
-/** A new way to write a saved record, beside editing it: what editing asks of it. */
+/** A new way to write a saved record beside editing it, or one that is open in more
+ * stages: what editing asks there. */
 function besideEditing(before: Whole, after: Whole, design: Design): string[] {
   return [...after.acts.values()].flatMap((act) => {
     const edit = editOf(after, design, act.entityId);
-    if (before.acts.has(act.actId) || act.to || act.makes || !pressed(act))
+    if (!edit || edit === act || act.to || act.makes || !pressed(act))
       return [];
+    const more = added(
+      before.acts.get(act.actId),
+      act,
+      after.stages.get(act.entityId)?.states ?? [],
+    );
     const values = [...writesOf(act)];
-    return asks(edit ?? act)
+    return asks(edit)
       .filter(
         (need) =>
+          more.length > 0 &&
           !stillAsks(act, need) &&
+          (!need.whileIn || more.some((id) => need.whileIn!.includes(id))) &&
           (need.want.kind === 'yes' ||
             values.some((value) =>
               JSON.stringify([need.where, need.want]).includes(`"${value}"`),
@@ -811,7 +869,7 @@ function besideEditing(before: Whole, after: Whole, design: Design): string[] {
       )
       .map(
         ({ says }) =>
-          `${nameOf(design, act)} writes ${values.map((value) => `“${thing(design, value)}”`).join(', ')} without this, which “${edit!.label}” asks for: ${says}`,
+          `${nameOf(design, act)} writes ${values.map((value) => `“${thing(design, value)}”`).join(', ')} without this, which “${edit.label}” asks for: ${says}`,
       );
   });
 }
@@ -1104,7 +1162,46 @@ export function rightProblem(asked: Design, cured: Design): string | null {
     if (!same(plain(asked), kept))
       return 'it changes what somebody may see or do';
   }
-  return givenByAnAct(asked, cured);
+  return givenByAnAct(asked, cured) ?? unseen(asked, cured);
+}
+/** A new way, or something that can be written where it could not: where a record
+ * type is asked for more than the check can follow, nobody could say what that goes
+ * round. */
+const ONLY_SHOWS: ReadonlySet<string> = new Set(['queries', 'surfaces']);
+function unseen(asked: Design, cured: Design): string | null {
+  const [before, after] = [together(asked), together(cured)];
+  const dark = new Set(
+    before.open.flatMap(({ subject, entityId, entityIds = [] }) =>
+      ONLY_SHOWS.has(subject.split('.')[0]!)
+        ? []
+        : [...(entityId === undefined ? [] : [entityId]), ...entityIds],
+    ),
+  );
+  for (const act of after.acts.values()) {
+    const states = before.stages.get(act.entityId)?.states;
+    if (!states || !dark.has(act.entityId) || !pressed(act) || act.makes)
+      continue;
+    const ways = act.to
+      ? added(before.acts.get(act.actId), act, states).length > 0
+      : false;
+    const anew = states.some(
+      ({ stateId: id }) =>
+        (!act.from || act.from.includes(id)) &&
+        [...writesOf(act)].some(
+          (value) =>
+            !(before.of.get(act.entityId) ?? []).some(
+              (one) =>
+                !one.makes &&
+                pressed(one) &&
+                (!one.from || one.from.includes(id)) &&
+                writesOf(one).has(value),
+            ),
+        ),
+    );
+    if (ways || anew)
+      return `the check cannot follow all that is asked of ${label(asked, act.entityId)}, so nobody could say what this goes round`;
+  }
+  return null;
 }
 
 /** Where a design says that a record type is about money or stock: in what a

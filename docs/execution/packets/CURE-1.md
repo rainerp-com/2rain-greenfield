@@ -1,6 +1,7 @@
 # CURE-1: a fix is offered where a set-up has a fault
 
 Status: BUILT (closed: the switch for the real sign-in is off)
+**Work in progress, stopped on Jan 2, 2027.** The last commit is not tested as a whole and not accepted. It takes the fixes that change stages out (`OF_STAGES` in `config-cure.ts`), and the text below is not brought up to that.
 CI tier: pull request
 **For the owner.** Where the review of a change, or the list of what is live, says that something will not fit, "Look for a fix" stands beside it. Each fix is asked by itself, with everything it changes. A press writes an ordinary draft; a person still reads and approves it.
 - **An example:** "Drop" needs the box "Crew", and nobody can fill it in once the trip is out. Offered: *"Leave" asks for "Crew" itself, and is refused without it.* Or: *"Crew" has to be filled in on every new Trip from now on. Those that are there already may go on without it.*

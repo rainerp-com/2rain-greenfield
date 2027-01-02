@@ -143,6 +143,8 @@ export interface CureOptions {
    * shows a fix asks the compiler itself. */
   readonly compiles?: (design: Design, change: Change) => string | null;
   readonly most?: number;
+  /** Also those of `OF_STAGES`, which nobody is offered yet: for a test. */
+  readonly stages?: true;
 }
 /** So many proposals are tried for one fault; past it the person is told. */
 export const MAX_CURE_TRIES = 24;
@@ -1020,6 +1022,14 @@ const WAYS = [
 export const stands = (one: Finding): boolean =>
   isFault(one) || one.answer === 'notKnown';
 
+/**
+ * Fixes that change how a record goes through its stages: a new action, a stage that
+ * can be edited. Each has to say all that the old ways asked, and that is not proven
+ * yet for everything that can be asked. So nobody is offered one; a test asks for
+ * them (`CureOptions.stages`).
+ */
+const OF_STAGES: ReadonlySet<unknown> = new Set([wayThere, wayOn, openStage]);
+
 const checked = (design: Design, people: Trial['people']) =>
   checkConfig(design, people ? { people } : {});
 
@@ -1051,7 +1061,7 @@ export function askedOf(trial: Trial): Asked {
 export function cureOf(
   trial: Trial,
   finding: Finding,
-  { compiles, most = MAX_CURE_TRIES }: CureOptions = {},
+  { compiles, most = MAX_CURE_TRIES, stages }: CureOptions = {},
   asked: Asked = askedOf(trial),
 ): CureAnswer {
   const { made: start, used, report: before } = asked;
@@ -1145,7 +1155,7 @@ export function cureOf(
       }
     }
   };
-  trying: for (const way of WAYS)
+  trying: for (const way of WAYS.filter((one) => stages || !OF_STAGES.has(one)))
     for (const one of way(seen)) {
       if (tried === most) {
         cut = true;
