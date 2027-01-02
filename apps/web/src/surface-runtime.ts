@@ -2546,8 +2546,13 @@ async function readKnownParts(
     children: composition?.children ?? [],
     page: pageReadsOf(at.view, gateways, at.record, at.company),
   };
-  const placed = stands ? [] : (page.parts ?? []);
-  const shows = await shownParts(own, gateways, placed);
+  // PARTS-2: a part of which nothing is here (`pageHere`) is not here either.
+  const all = stands ? [] : (page.parts ?? []);
+  const placed = all.filter(({ entries }) => entries.length > 0);
+  const shows = new Map([
+    ...all.map(({ id }) => [id, 'no'] as const),
+    ...(await shownParts(own, gateways, placed)),
+  ]);
   const parts = stands
     ? defaultPartsFor(page).filter((one) => one.stands === stands)
     : [
