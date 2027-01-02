@@ -186,7 +186,10 @@ test('an item keeps its reorder levels, Stock by item names what is short and th
     if (!(await purchasing.isVisible()))
       await navigation.getByText('Purchasing', { exact: true }).click();
     await purchasing.click();
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await pick(page, 'Vendor', 'Alpine', 'Alpine Office Supply');
     await expect(page.getByLabel('Currency *')).toHaveValue('CAD');
     await pick(page, 'Line 1 product', 'OFF-100', 'Field notebook');

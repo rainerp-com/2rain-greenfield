@@ -1671,7 +1671,7 @@ async function scopedInventoryListJourney(
   movementRow = page.locator('tr', { hasText: 'browser-posted-adjustment' });
   await expect(movementRow).toBeVisible();
   await expect(
-    page.getByRole('link', { name: 'New', exact: true }),
+    page.locator('a[data-list-create]').filter({ hasText: /^New(?:[: ]|$)/u }),
   ).toHaveCount(0);
 }
 
@@ -1749,7 +1749,9 @@ async function scopedInventoryJourney(
   // the affordance vanished and the suite recorded its absence as intended.
   //
   // The declared intent is now honoured: the link exists and points at the form.
-  const newTransaction = page.getByRole('link', { name: 'New', exact: true });
+  const newTransaction = page
+    .locator('a[data-list-create]')
+    .filter({ hasText: /^New(?:[: ]|$)/u });
   await expect(newTransaction).toHaveCount(1);
   await expect(newTransaction).toHaveAttribute(
     'href',
@@ -2647,7 +2649,10 @@ async function partyLifecycleJourney(
   baseUrl: string,
 ): Promise<void> {
   await page.goto(surfaceUrl(baseUrl, 'party_list'));
-  await page.getByRole('link', { name: 'New', exact: true }).click();
+  await page
+    .locator('a[data-list-create]')
+    .filter({ hasText: /^New(?:[: ]|$)/u })
+    .click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'New Party' }),
   ).toBeVisible();

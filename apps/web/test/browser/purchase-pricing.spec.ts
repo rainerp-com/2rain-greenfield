@@ -22,7 +22,10 @@ test('a purchase order takes its supplier defaults, is discounted and taxed per 
       day: '2-digit',
     });
     const beforeOpen = companyDay.format(new Date());
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     // Delivery starts from the order's initial company day and is displayed at midnight UTC.
     const orderDay = await page.getByLabel('Order date *').inputValue();
     expect([beforeOpen, companyDay.format(new Date())]).toContain(orderDay);
@@ -145,7 +148,10 @@ test('a partly received order shows what is still open, closes its remainder wit
     const newOrder = async () => {
       await page.goto(url);
       await openPurchaseOrders(page);
-      await page.getByRole('link', { name: 'New', exact: true }).click();
+      await page
+        .locator('a[data-list-create]')
+        .filter({ hasText: /^New(?:[: ]|$)/u })
+        .click();
       await page.getByLabel('Order date *').fill('2026-09-28');
       await pick(page, 'Vendor', 'Alpine', 'Alpine Office Supply');
       await pick(page, 'Line 1 product', 'OFF-100', 'Field notebook');

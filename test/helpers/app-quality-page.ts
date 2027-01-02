@@ -55,6 +55,10 @@ export function measureQuality(): PageQuality {
   const visible = (element: Element) => {
     const box = element.getBoundingClientRect();
     if (box.width <= 1 || box.height <= 1) return false;
+    // Closed details are not visible links even if browser style reports
+    // dimensions for the retained layout of their contents.
+    if (element.closest('details:not([open])') && !element.closest('summary'))
+      return false;
     for (let at: Element | null = element; at; at = at.parentElement)
       if (getComputedStyle(at).clipPath === 'inset(50%)') return false;
     return element.checkVisibility({
@@ -117,7 +121,10 @@ export function measureQuality(): PageQuality {
       };
     });
   const nav = document.querySelector('nav[aria-label="Release navigation"]');
-  const links = [...(nav?.querySelectorAll('a') ?? [])];
+  const links = [
+    ...(document.querySelector('nav.work-queues')?.querySelectorAll('a') ?? []),
+    ...(nav?.querySelectorAll('a') ?? []),
+  ];
   const letters: Record<string, number> = {};
   const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
   const codes = new Set<string>();

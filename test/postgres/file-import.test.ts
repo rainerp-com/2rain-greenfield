@@ -59,7 +59,7 @@ test('a file of records: good rows, wrong rows, links, money, and the way back',
       const list = (name: string) => w.get(w.listPath(name));
       assert.match((await list('custom_pump')).html, /Import from a file/u);
       const jobs = await list('custom_job');
-      assert.match(jobs.html, />New</u);
+      assert.match(jobs.html, /data-list-create[^>]*>New(?:[: ]|<)/u);
       assert.doesNotMatch(jobs.html, /Import from a file/u);
       assert.equal((await w.get(w.importPath('custom_job'))).status, 404);
       assert.equal((await w.get(w.importPath('custom_pump'))).status, 200);

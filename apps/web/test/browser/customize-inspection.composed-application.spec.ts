@@ -182,7 +182,10 @@ test('a person builds Goods Receipt Inspection with the Customize screen and use
           })
           .click();
         const listUrl = page.url();
-        await page.getByRole('link', { name: 'New', exact: true }).click();
+        await page
+          .locator('a[data-list-create]')
+          .filter({ hasText: /^New(?:[: ]|$)/u })
+          .click();
         await page
           .locator(`[name$=":field.${inspection}_name"]`)
           .fill('Incoming lot');

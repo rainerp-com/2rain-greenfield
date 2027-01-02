@@ -532,6 +532,14 @@ export function ownerClicks(
     /** OWNER-REPAIR-1: whether the main region has a button or link `name`. */
     async offers(name: string) {
       await settled();
+      if (
+        name === 'New' &&
+        (await main
+          .locator('a[data-list-create]:visible')
+          .filter({ hasText: /^New(?:[: ]|$)/u })
+          .count())
+      )
+        return true;
       return (
         (await main
           .locator('button, a')
@@ -651,9 +659,11 @@ export function ownerClicks(
       }
       // By the text a person reads on it (an aria-label such as "Next
       // action: Open" may add to what a screen reader announces).
-      const named = main
-        .locator('button, a')
-        .filter({ hasText: exactly(name) });
+      const create = main.locator('a[data-list-create]:visible');
+      const namedCreate = name === 'New' && (await create.count()) === 1;
+      const named = namedCreate
+        ? create
+        : main.locator('button, a').filter({ hasText: exactly(name) });
       // A command kept behind the page's "More" menu: open the menu first.
       if ((await named.count()) === 1 && !(await named.isVisible())) {
         const menus = main.locator('details').filter({
@@ -672,9 +682,11 @@ export function ownerClicks(
       // What stands over the page is what a person can press.
       const place = inPlace && (await over.count()) === 1 ? over : main;
       const control = await one(
-        place
-          .locator('button, a')
-          .filter({ visible: true, hasText: exactly(name) }),
+        namedCreate && place === main
+          ? create.filter({ hasText: /^New(?:[: ]|$)/u })
+          : place
+              .locator('button, a')
+              .filter({ visible: true, hasText: exactly(name) }),
         '"' + name + '"',
       );
       if (

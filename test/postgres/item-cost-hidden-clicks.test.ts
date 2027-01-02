@@ -92,7 +92,10 @@ test(
           await page.goto(
             `${f.app.baseUrl}/?surface=${encodeURIComponent(`${ns}:surface.purchase_order_list`)}`,
           );
-          await page.getByRole('link', { name: 'New', exact: true }).click();
+          await page
+            .locator('a[data-list-create]')
+            .filter({ hasText: /^New(?:[: ]|$)/u })
+            .click();
           const pick = async (name: string, term: string, label: string) => {
             const combo = page.getByRole('combobox', { name, exact: true });
             await combo.fill(term);

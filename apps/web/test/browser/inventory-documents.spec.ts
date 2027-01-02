@@ -198,7 +198,10 @@ async function openNew(page: Page) {
   await expect(
     page.getByRole('heading', { level: 1, name: 'Inventory transactions' }),
   ).toBeVisible();
-  await page.getByRole('link', { name: 'New', exact: true }).click();
+  await page
+    .locator('a[data-list-create]')
+    .filter({ hasText: /^New(?:[: ]|$)/u })
+    .click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'New Inventory transaction' }),
   ).toBeVisible();

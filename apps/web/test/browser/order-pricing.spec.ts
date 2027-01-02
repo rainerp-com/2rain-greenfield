@@ -13,7 +13,10 @@ test('an order is priced in its currency, discounted and taxed per line, with ch
   page.setDefaultTimeout(30_000);
   await fixture(async (url) => {
     await page.goto(url);
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await pick(page, 'Customer', 'Alpine', 'Alpine Office Supply');
     // Salesperson, terms and tax codes wait under More details (LOOK-1 round 2).
     await openMoreDetails(page);

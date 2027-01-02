@@ -168,7 +168,10 @@ test('a quarantined location keeps its stock on hand but neither usable nor avai
 
     // Slice 2: a bin placed inside Calgary warehouse when it is created.
     await open(more, 'More', 'Locations');
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await expect(
       page.getByRole('heading', { level: 1, name: 'New Location' }),
     ).toBeVisible();

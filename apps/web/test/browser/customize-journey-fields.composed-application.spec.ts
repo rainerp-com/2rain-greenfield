@@ -135,7 +135,10 @@ for (const target of ['purchase_order', 'party'] as const) {
             '/?surface=' +
             encodeURIComponent('northstar.app:surface.' + target + '_' + role);
           await page.goto(surface('list'));
-          await page.getByRole('link', { name: 'New', exact: true }).click();
+          await page
+            .locator('a[data-list-create]')
+            .filter({ hasText: /^New(?:[: ]|$)/u })
+            .click();
           if (target === 'purchase_order') {
             for (const [label, term, result] of [
               ['Vendor', 'Cascade', 'Cascade Fastener Works'],

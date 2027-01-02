@@ -2,6 +2,7 @@ import {
   DateTimeBindingSchema,
   SavedDateTimeSchema,
   formatRecordZone,
+  offsetLabel,
   type DateTimeBinding,
 } from '@north-star/canonical-model';
 
@@ -41,6 +42,24 @@ export function dateTimeBindings(surfacePayload: unknown): Bindings {
 export function recordZoneText(value: unknown): string | null {
   const saved = SavedDateTimeSchema.safeParse(value);
   return saved.success ? formatRecordZone(saved.data) : null;
+}
+
+/** Compact record-zone words for a dense list. Civil date, time precision,
+ * captured IANA name and captured offset are still all visible. This is not
+ * a viewer-zone conversion and is not used for exports. */
+export function compactRecordZoneText(value: unknown): string | null {
+  const saved = SavedDateTimeSchema.safeParse(value);
+  if (!saved.success) return null;
+  const { civil, offsetSeconds, zone } = saved.data;
+  const time = civil
+    .slice(11)
+    .replace(/:00\.000$/u, '')
+    .replace(/\.000$/u, '');
+  const seconds = Math.abs(offsetSeconds) % 60;
+  const offset =
+    offsetLabel(offsetSeconds) +
+    (seconds ? ':' + String(seconds).padStart(2, '0') : '');
+  return `${civil.slice(0, 10)} ${time} ${offset} ${zone}`;
 }
 
 /** Compact only a field the caller knows is date-only. Keep its full year

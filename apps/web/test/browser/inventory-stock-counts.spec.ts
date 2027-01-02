@@ -161,7 +161,10 @@ async function openCounts(page: Page) {
 /** Stock -> Stock counts -> New. */
 async function openNew(page: Page) {
   await openCounts(page);
-  await page.getByRole('link', { name: 'New', exact: true }).click();
+  await page
+    .locator('a[data-list-create]')
+    .filter({ hasText: /^New(?:[: ]|$)/u })
+    .click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'New Stock count' }),
   ).toBeVisible();

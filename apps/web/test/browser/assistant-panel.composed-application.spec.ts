@@ -562,7 +562,10 @@ test('a resized assistant follows the person onto the new PO and finishes a deta
       await panel.locator('textarea').fill('Take your time');
       await panel.getByRole('button', { name: 'Send' }).click();
       await expect(panel).toContainText('Working on the slow reply');
-      await page.getByRole('link', { name: 'New', exact: true }).click();
+      await page
+        .locator('a[data-list-create]')
+        .filter({ hasText: /^New(?:[: ]|$)/u })
+        .click();
       await expect(panel.locator('[data-live-step]')).toHaveText('Thinking');
       await expect(panel.locator('[data-live-status]')).toBeVisible();
       release();

@@ -76,7 +76,8 @@ test('a buyer saves and reopens a purchase order with a moved Vendor, totals and
           app.baseUrl + '/?surface=northstar.app%3Asurface.purchase_order_list',
         );
         await page
-          .getByRole('link', { name: 'New', exact: true })
+          .locator('a[data-list-create]')
+          .filter({ hasText: /^New(?:[: ]|$)/u })
           .first()
           .click();
         for (const width of [1280, 390]) {

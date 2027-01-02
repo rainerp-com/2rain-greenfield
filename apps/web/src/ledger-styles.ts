@@ -349,6 +349,9 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .data-table-wrap [data-figure-note]{display:inline-block;max-width:36ch;white-space:normal}
 .record-link{color:var(--accent-text);font-weight:500}
 .data-table-wrap td[data-column-priority="0"] .record-link{white-space:nowrap}
+/* A dense timed cell preserves the complete capture rather than clipping
+ * its zone or offset. The floor is the ordinary 13px caption token. */
+@media(min-width:901px){.data-table-wrap td[data-cell-moment]{font-size:var(--t-caption);font-variant-numeric:tabular-nums;white-space:nowrap;padding-inline:8px}}
 .data-panel>.data-table-wrap :is(th,td):first-child{padding-inline-start:var(--pad-x)}
 .data-panel>.data-table-wrap :is(th,td):last-child{padding-inline-end:var(--pad-x)}
 .data-panel>.data-table-wrap,.composition-collection>.data-table-wrap{margin:12px calc(-1 * var(--pad-x)) calc(-1 * (var(--row-y) + 8px));border-top:1px solid var(--rule)}
@@ -1354,6 +1357,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .list-notes{display:flex;flex-wrap:wrap;gap:4px 12px;flex:1 0 100%;order:-1}
 .list-notes>p{margin:0}
 [data-declared-list]>.panel__heading{min-height:0}
+.form-hint{font-size:var(--t-caption);color:var(--muted)}
 .form-field[hidden]{display:none}fieldset[data-layout-section]{min-width:0;margin:0;padding:0;border:0}fieldset[data-layout-section]+fieldset[data-layout-section]{margin-top:var(--s-4);padding-top:var(--s-4);border-top:1px solid var(--rule)}fieldset[data-layout-section]>legend:not(.sr-only){float:left;width:100%;margin-bottom:var(--s-2);padding:0;font-weight:600}fieldset[data-layout-section]>legend+*{clear:both}.theme-choice{display:flex;gap:4px;margin:6px 0;padding:0;border:0}.theme-choice[hidden]{display:none}.theme-choice legend{padding:0 0 4px;color:var(--muted);font-size:var(--t-small)}.theme-choice button{flex:1;min-height:32px;padding:0 10px;font-size:var(--t-small)}.theme-choice button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
 .list-tools{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-left:auto}
 .list-tools>.secondary-action,.list-display>summary{display:inline-flex;align-items:center;gap:6px;height:var(--ctl-h);min-height:var(--ctl-h)}

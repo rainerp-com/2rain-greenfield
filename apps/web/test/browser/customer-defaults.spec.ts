@@ -133,7 +133,10 @@ test('a customer workspace sets order defaults and an address book that a new sa
 
     // A new order takes every default in place when the customer is chosen.
     await page.goto(url);
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await pick(page, 'Customer', 'Whitecourt', 'Whitecourt Forestry');
     // Salesperson, terms and tax codes wait under More details (LOOK-1 round 2).
     await openMoreDetails(page);
@@ -214,7 +217,10 @@ test('without JavaScript, choosing a customer fills its defaults, and an incompl
   try {
     await fixture(async (url) => {
       await page.goto(url);
-      await page.getByRole('link', { name: 'New', exact: true }).click();
+      await page
+        .locator('a[data-list-create]')
+        .filter({ hasText: /^New(?:[: ]|$)/u })
+        .click();
       await pick(page, 'Customer', 'Chestermere', 'Chestermere Dental Group');
       // Salesperson, terms and tax codes wait under More details (LOOK-1 round 2).
       await openMoreDetails(page);

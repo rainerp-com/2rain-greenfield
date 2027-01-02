@@ -70,7 +70,10 @@ test('normal shared order workspace creates, edits, removes, saves and reopens S
     await expect(
       page.getByText('Select legal entity', { exact: true }),
     ).toHaveCount(0);
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await header(page, 'SO-ENTRY-BROWSER', 'Customer');
     await line(page, 1, 'Field notebook · OFF-100', '10', true);
     await submit(page, () =>
@@ -132,7 +135,10 @@ test('normal shared order workspace creates, edits, removes, saves and reopens S
     ).toHaveValue('3');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await openPurchaseOrders(page);
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await header(page, 'PO-ENTRY-BROWSER', 'Vendor');
     await line(page, 1, 'Field notebook · OFF-100', '10', false);
     await submit(page, () =>
@@ -436,7 +442,10 @@ test('order editor pickers answer in place: focus, type, choose, create and retu
       if (request.headers()['x-rain-fragment'] === '1') fragments += 1;
     });
     await page.goto(url);
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await page.getByLabel('Currency *').selectOption('USD');
     await openMoreDetails(page);
     await page.getByLabel('Notes').fill('Dock 4\nCall ahead');
@@ -964,7 +973,10 @@ test('order editor pickers answer in place: focus, type, choose, create and retu
     // The same control on a Purchase order creates a vendor: a party with an
     // active supplier role, selected on the order that asked for it.
     await openPurchaseOrders(page);
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await openMoreDetails(page);
     await page.getByLabel('Notes').fill('PO-PICKER');
     const vendor = page.getByRole('combobox', { name: 'Vendor', exact: true });
@@ -1001,7 +1013,10 @@ test('order editor pickers answer in place: focus, type, choose, create and retu
     const noScript = await plain.newPage();
     noScript.setDefaultTimeout(30_000);
     await noScript.goto(url);
-    await noScript.getByRole('link', { name: 'New', exact: true }).click();
+    await noScript
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await openMoreDetails(noScript);
     await noScript.getByLabel('Notes').fill('SO-NOSCRIPT');
     await pick(noScript, 'Customer', 'Alpine', 'Alpine Office Supply');

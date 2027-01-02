@@ -585,7 +585,10 @@ async function menuDestination(
 
 async function newPurchaseOrder(page: Page, base: string): Promise<string> {
   await menuDestination(page, base, 'Purchase orders');
-  await page.getByRole('link', { name: 'New', exact: true }).click();
+  await page
+    .locator('a[data-list-create]')
+    .filter({ hasText: /^New(?:[: ]|$)/u })
+    .click();
   await expect(page.locator('[data-document-editor]')).toBeVisible();
   return page.url();
 }
@@ -635,7 +638,10 @@ async function addEquipment(page: Page, base: string): Promise<string> {
   ).toBeAttached();
   // One piece of equipment, entered as an office person would (round 2):
   // its record page is the screen.
-  await page.getByRole('link', { name: 'New', exact: true }).click();
+  await page
+    .locator('a[data-list-create]')
+    .filter({ hasText: /^New(?:[: ]|$)/u })
+    .click();
   await page.getByLabel('Name', { exact: true }).fill('Forklift FL-07');
   await page
     .getByLabel('Serial number', { exact: true })

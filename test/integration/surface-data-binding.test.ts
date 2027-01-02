@@ -17810,7 +17810,10 @@ test('UX-EMPTY-WORDING: New follows create eligibility on both list renderers an
   // A list whose record type can be created and archived keeps both controls.
   const editable = await open('item_list');
   assert.equal(editable.statusCode, 200);
-  assert.match(editable.html, /class="primary-action"[^>]*>New</u);
+  assert.match(
+    editable.html,
+    /class="primary-action" data-list-create[^>]*>New item<\/a>/u,
+  );
   assert.match(editable.html, /data-archive-view="hidden"/u);
   assert.doesNotMatch(editable.html, /data-empty-create/u);
   // Archive every item: the default view is now empty.
@@ -17820,12 +17823,13 @@ test('UX-EMPTY-WORDING: New follows create eligibility on both list renderers an
   // The empty state and the heading open the same form.
   const empty = await open('item_list');
   assert.equal(empty.statusCode, 200);
-  const heading = /<a class="primary-action" href="([^"]+)">New<\/a>/u.exec(
-    empty.html,
-  );
+  const heading =
+    /<a class="primary-action" data-list-create href="([^"]+)">New(?:[: ][^<]+)?<\/a>/u.exec(
+      empty.html,
+    );
   assert.ok(heading, 'the heading offers New');
   const inEmpty =
-    /data-list-empty="view"[\s\S]*?<a class="primary-action" data-empty-create href="([^"]+)">New [^<]+<\/a>/u.exec(
+    /data-list-empty="view"[\s\S]*?<a class="secondary-action" data-empty-create href="([^"]+)">New [^<]+<\/a>/u.exec(
       empty.html,
     );
   assert.ok(inEmpty, 'the empty state offers its own New link');
@@ -17837,14 +17841,15 @@ test('UX-EMPTY-WORDING: New follows create eligibility on both list renderers an
   assert.match(denied.html, /data-list-empty="view"/u);
   assert.doesNotMatch(
     denied.html,
-    /class="primary-action"[^>]*>New<|data-empty-create/u,
+    /class="primary-action" data-list-create[^>]*>New(?:[: ]|<)|data-empty-create/u,
   );
 
   const tax = await open('tax_code_list');
   assert.equal(tax.statusCode, 200);
-  const taxFormHref = /<a class="primary-action" href="([^"]+)">New<\/a>/u.exec(
-    tax.html,
-  )?.[1];
+  const taxFormHref =
+    /<a class="primary-action" data-list-create href="([^"]+)">New(?:[: ][^<]+)?<\/a>/u.exec(
+      tax.html,
+    )?.[1];
   assert.ok(taxFormHref?.includes('tax_code_form'));
   assert.match(tax.html, /data-list-zero-input="true"/u);
   assert.equal(
@@ -17871,7 +17876,10 @@ test('UX-EMPTY-WORDING: New follows create eligibility on both list renderers an
   );
   assert.equal(readOnly.statusCode, 200);
   assert.match(readOnly.html, /data-platform-slot="list:title"/u);
-  assert.doesNotMatch(readOnly.html, /class="primary-action"[^>]*>New</u);
+  assert.doesNotMatch(
+    readOnly.html,
+    /class="primary-action" data-list-create[^>]*>New(?:[: ]|<)/u,
+  );
   const archiveHref =
     /data-archive-view="hidden" href="([^"]+)">Show archived<\/a>/u.exec(
       readOnly.html,

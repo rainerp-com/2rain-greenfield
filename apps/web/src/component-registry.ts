@@ -325,6 +325,7 @@ import { dateTimeZones } from './date-time-zones.js';
 import { addressEditor } from './address-context.js';
 import {
   dateTimeBindings,
+  compactRecordZoneText,
   quietDateOnly,
   recordZoneText,
 } from './date-time-field.js';
@@ -1812,7 +1813,7 @@ function renderListTitle(context: SurfaceComponentContext): string {
 
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${context.data?.status === 'READY' && context.data.readyToBill ? `<a class="secondary-action" href="${escapeHtml(context.data.readyToBill)}">Ready to bill</a>` : ''}${create && !create.stands ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${context.data?.status === 'READY' && context.data.readyToBill ? `<a class="secondary-action" href="${escapeHtml(context.data.readyToBill)}">Ready to bill</a>` : ''}${create && !create.stands ? `<a class="primary-action" data-list-create href="${escapeHtml(create.href)}">${escapeHtml(create.label)}</a>` : ''}</div></header>` +
       collectionSwitcher(context) +
       (context.data && 'keptFiles' in context.data
         ? (context.data.keptFiles?.made ?? '')
@@ -2030,6 +2031,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                   .filter((field) => NUMBER_KINDS.has(field.kind))
                   .map((field) => field.fieldId),
             ),
+          ),
+          dateTimeFields: new Set(
+            dateTimeBindings(context.view.projections.surface.payload).keys(),
           ),
           dateOnly: new Set(
             context.surface
@@ -9062,7 +9066,7 @@ function emptyCreateLink(create: {
   readonly href: string;
   readonly label: string;
 }): string {
-  return `<a class="primary-action" data-empty-create href="${escapeHtml(create.href)}">${escapeHtml(create.label)}</a>`;
+  return `<a class="secondary-action" data-empty-create href="${escapeHtml(create.href)}">${escapeHtml(create.label)}</a>`;
 }
 
 function narrowedListBody(unfilteredHref: string | undefined): string {
@@ -10603,6 +10607,8 @@ export interface DeclaredListRenderInput {
   readonly numbers?: ReadonlySet<string>;
   /** The declared fields that are civil days, not moments or text. */
   readonly dateOnly?: ReadonlySet<string>;
+  /** Logical timed fields with their captured civil and IANA zone. */
+  readonly dateTimeFields?: ReadonlySet<string>;
   /** SMALL-GAPS-271: what a view keeps by the records its rows link to. */
   readonly linkedWords?: (
     link: string,
@@ -11053,7 +11059,19 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const cellText = (
     column: (typeof columns)[number],
     record: SemanticRecordDto,
-  ) => declaredCellText(column, record, input.present, labelsWithheld);
+  ) => {
+    const said = declaredCellText(
+      column,
+      record,
+      input.present,
+      labelsWithheld,
+    );
+    return said !== null &&
+      !columnNameWithheld(column, labelsWithheld) &&
+      input.dateTimeFields?.has(column.field)
+      ? (compactRecordZoneText(record.values[column.field]) ?? said)
+      : said;
+  };
   const activeView = viewOf(list, state, state.viewId);
   const titleColumn =
     columns.find((column) => column.role === 'title') ?? columns[0]!;
@@ -11337,6 +11355,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // Numbers sit right-aligned in their own column (LOOK-1): money columns
   // and the List's declared sums, totals, progress and supply figures.
   const numeric = numericListFields(list);
+  const moment = (column: DeclaredListColumn) =>
+    input.dateTimeFields?.has(column.field) ? ' data-cell-moment' : '';
   const kind = (column: (typeof columns)[number]) =>
     column.format === 'money' ||
     column.total ||
@@ -11495,7 +11515,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             typed.has(column.columnId) &&
             !record.archived
           )
-            return `<td data-column-label="${escapeHtml(column.label)}"${kind(column)}${sized(column)}${role ? ` data-cell-role="${role}"` : ''} data-column-id="${escapeHtml(column.columnId)}" data-cell-typing>${typedCell(typing, column, record)}</td>`;
+            return `<td data-column-label="${escapeHtml(column.label)}"${kind(column)}${sized(column)}${moment(column)}${role ? ` data-cell-role="${role}"` : ''} data-column-id="${escapeHtml(column.columnId)}" data-cell-typing>${typedCell(typing, column, record)}</td>`;
           const card =
             list.compact === 'scrollTable'
               ? ''
@@ -11510,7 +11530,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             text !== null &&
             kind(column) !== '' &&
             /^-?0(?:\.0+)?$/u.test(text);
-          const label = `data-column-label="${escapeHtml(column.label)}"${column.format === 'date' && !list.compact ? ' data-cell-kind="date"' : kind(column)}${zero ? ' data-zero' : ''}${sized(column)}${card} data-column-priority="${String(column.priority)}" data-column-id="${escapeHtml(column.columnId)}"`;
+          const label = `data-column-label="${escapeHtml(column.label)}"${column.format === 'date' && !list.compact ? ' data-cell-kind="date"' : kind(column)}${zero ? ' data-zero' : ''}${sized(column)}${moment(column)}${card} data-column-priority="${String(column.priority)}" data-column-id="${escapeHtml(column.columnId)}"`;
           if (column === titleColumn) {
             const title = text ?? record.recordId.slice(0, 8);
             const href = input.detailHref(record);

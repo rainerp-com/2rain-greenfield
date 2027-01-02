@@ -191,7 +191,7 @@ test(
         );
         const newHref =
           list &&
-          /<a class="(?:primary|secondary)-action" href="([^"]+)">New<\/a>/u.exec(
+          /<a class="(?:primary|secondary)-action" data-list-create href="([^"]+)">New(?:[: ][^<]+)?<\/a>/u.exec(
             list,
           )?.[1];
         if (newHref)

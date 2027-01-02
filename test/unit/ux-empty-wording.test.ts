@@ -71,7 +71,7 @@ test('UX-EMPTY-WORDING: an empty list carries its own New link only when creatio
   );
   assert.match(
     offered,
-    /<a class="primary-action" data-empty-create href="\/\?surface=form">New work order<\/a>/u,
+    /<a class="secondary-action" data-empty-create href="\/\?surface=form">New work order<\/a>/u,
   );
   assert.doesNotMatch(offered, /Records appear here as soon as/u);
   // Not offered to this person: the text alone, no way forward invented.

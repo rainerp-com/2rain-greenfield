@@ -187,8 +187,25 @@ export async function dayInTheShop(
     mark(name);
   };
   try {
+    // The fresh session's menu, before the owner opens any groups. Its
+    // remembered choices during the six jobs are measured separately.
+    told.page({
+      step: 'Initial configured company menu',
+      ...(await pageQuality(page)),
+    });
+    told.draw(
+      'Initial configured company menu desk',
+      await page.screenshot({ type: 'jpeg', quality: 50, fullPage: true }),
+    );
     // ---- Set up once, not counted as a day's work.
     await setUpCompany(shop, ['job']);
+    // A fictional company name, entered on the ordinary company form;
+    // never hardwired into the renderer or used in the click count.
+    await o.sidebar('Companies');
+    await o.open('DEFAULT');
+    await o.press('Edit');
+    await o.fill('Name', 'Prairie Trailer Works');
+    await o.press('Save');
     for (const [sku, name] of [
       ['TR-714', 'Cargo trailer 7x14'],
       ['WB-35', KIT],
@@ -271,7 +288,7 @@ export async function dayInTheShop(
         'Document',
         `${called === '—' ? number : `${called} · ${number}`} · CAD 50.00`,
       );
-      await o.fill('Amount to apply (CAD)', '50');
+      await need(o, page, 'Amount to apply (CAD)', '50');
       await o.press('Review payment');
       await o.press('Confirm payment application');
     });
@@ -290,8 +307,11 @@ export async function dayInTheShop(
       const repair = o.address();
       await o.press('Open');
       await o.press('Confirm Open');
-      await act(o, page, 'Take work lines from stock');
-      await o.press('Open work lines slip');
+      await act(o, page, 'Take work lines from stock', {}, true);
+      // The completed task already links to the slip; no return trip to
+      // the job is needed. Older surfaces without this link keep their path.
+      if (!(await o.offers('Take from stock')))
+        await o.press('Open work lines slip');
       await o.press('Take from stock');
       await o.press('Confirm Take from stock');
       await o.visit(repair);

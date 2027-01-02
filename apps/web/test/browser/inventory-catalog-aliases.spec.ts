@@ -104,7 +104,10 @@ test('an item is found by its aliases, the stock Lists follow the company rule a
     if (!(await purchasing.isVisible()))
       await navigation.getByText('Purchasing', { exact: true }).click();
     await purchasing.click();
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await pick(page, 'Vendor', 'Alpine', 'Alpine Office Supply');
     // The supplier's defaults land before the line is picked, as the
     // replenishment spec waits for them: a pick made while they apply is

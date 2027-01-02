@@ -738,6 +738,15 @@ test('the web control preserves typed entry, leaves an untouched capture alone a
     ),
     web.recordZoneText(formerCalendar),
   );
+  assert.equal(
+    web.compactRecordZoneText(saved),
+    '2026-11-01 01:30:15.250 UTC\u221205:00 America/Toronto',
+  );
+  assert.equal(
+    web.compactRecordZoneText(formerCalendar),
+    '2026-07-04 09:15 UTC\u221206:00 America/Edmonton',
+  );
+  assert.equal(web.compactRecordZoneText('2026-07-04T09:15:00.000'), null);
   assert.equal(web.recordZoneText('2026-11-01T06:30:00.000Z'), null);
 });
 

@@ -1758,7 +1758,10 @@ test('fixture list and form render live DTOs and reflect a semantic create', asy
   ).toBeVisible();
   await expect(page.locator('[data-data-state="exact"]')).toBeVisible();
 
-  await page.getByRole('link', { name: 'New', exact: true }).click();
+  await page
+    .locator('a[data-list-create]')
+    .filter({ hasText: /^New(?:[: ]|$)/u })
+    .click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'New master' }),
   ).toBeVisible();

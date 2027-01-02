@@ -550,7 +550,9 @@ export async function placePurchaseOrder(card: LoopScorecard): Promise<void> {
   const f = LOOP_FIXTURE;
   card.begin(LOOP_STEPS.placePurchase);
   await openFromMenu(card, 'Purchasing', 'Purchase orders');
-  await card.click(page.getByRole('link', { name: 'New', exact: true }));
+  await card.click(
+    page.locator('a[data-list-create]').filter({ hasText: /^New(?:[: ]|$)/u }),
+  );
   await noteFormFields(card, 'New purchase order');
   await pick(card, 'Vendor', ...f.vendor);
   await pick(card, 'Receive into', ...f.location);
@@ -614,7 +616,9 @@ export async function createSale(card: LoopScorecard): Promise<void> {
   const f = LOOP_FIXTURE;
   card.begin(LOOP_STEPS.createSale);
   await openFromMenu(card, 'Sales', 'Sales orders');
-  await card.click(page.getByRole('link', { name: 'New', exact: true }));
+  await card.click(
+    page.locator('a[data-list-create]').filter({ hasText: /^New(?:[: ]|$)/u }),
+  );
   await noteFormFields(card, 'New sales order');
   await pick(card, 'Customer', ...f.customer);
   await pick(card, 'Line 1 product', ...f.item);

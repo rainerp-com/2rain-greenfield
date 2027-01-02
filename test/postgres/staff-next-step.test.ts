@@ -101,7 +101,8 @@ test(
         // 3. A round is made, leaves, and its paper is written.
         await visit(`/?surface=${surface(`${ROUND}_list`)}`);
         await page
-          .getByRole('link', { name: 'New', exact: true })
+          .locator('a[data-list-create]')
+          .filter({ hasText: /^New(?:[: ]|$)/u })
           .first()
           .click();
         await page.getByLabel('Name').first().fill('North round');

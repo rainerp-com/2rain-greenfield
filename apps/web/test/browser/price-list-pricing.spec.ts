@@ -59,7 +59,10 @@ test('a sales line is priced from its customer’s price list, by quantity break
 
     // A new order for the customer: the 1+ break of its highest-priority list.
     await page.goto(url);
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await pick(page, 'Customer', 'Alpine', 'Alpine Office Supply');
     await page.getByLabel('Order date *').fill('2026-10-05');
     await page.getByLabel('Line 1 quantity', { exact: true }).fill('1');
@@ -153,7 +156,10 @@ test('a sales line is priced from its customer’s price list, by quantity break
     });
     await waitForCustomizeStep(open);
     await open.click({ timeout: 180_000 });
-    await page.getByRole('link', { name: 'New', exact: true }).click();
+    await page
+      .locator('a[data-list-create]')
+      .filter({ hasText: /^New(?:[: ]|$)/u })
+      .click();
     await page
       .locator('[name$=":field.custom_site_visit_name"]')
       .fill('Repair');

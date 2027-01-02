@@ -250,6 +250,14 @@ export function suggestedWorklists(
     if (columns)
       make({ kind: 'arrangeLayout', surface: surface.surfaceId, ...columns });
   }
+  const priceProposals = new Set(
+    rows(authored, 'billingPlans').flatMap((plan) => {
+      const bindings = plan.bindings as Row | undefined;
+      return typeof bindings?.termsFieldId === 'string'
+        ? [bindings.termsFieldId]
+        : [];
+    }),
+  );
   // In a new setup, offer ordinary saved views for wide custom lists.
   // This is an explicit authoring choice, not a renderer trimming an existing
   // list. The first unfiltered view is compact; all columns are one tab away.
@@ -267,7 +275,15 @@ export function suggestedWorklists(
     const columns = [...rows(surface.list, 'columns')].sort(
       (a, b) => Number(a.orderKey) - Number(b.orderKey),
     );
-    if (columns.length <= APP_QUALITY_LIMITS.columns) continue;
+    const publicColumns = columns.filter(
+      (column) =>
+        column.role === 'title' || !priceProposals.has(String(column.field)),
+    );
+    if (
+      columns.length <= APP_QUALITY_LIMITS.columns &&
+      publicColumns.length === columns.length
+    )
+      continue;
     const rank = (column: Row) =>
       column.role === 'title'
         ? 0
@@ -277,7 +293,7 @@ export function suggestedWorklists(
             ? 2
             : 3;
     const keep = new Set(
-      [...columns]
+      [...publicColumns]
         .sort((a, b) => rank(a) - rank(b))
         .slice(0, APP_QUALITY_LIMITS.columns),
     );

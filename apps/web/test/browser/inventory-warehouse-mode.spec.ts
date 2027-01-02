@@ -265,7 +265,10 @@ async function openPeriodLock(page: Page) {
 /** Inventory -> Inventory transactions -> New. */
 async function openNewStockDocument(page: Page) {
   await openInventory(page, 'Inventory transactions');
-  await page.getByRole('link', { name: 'New', exact: true }).click();
+  await page
+    .locator('a[data-list-create]')
+    .filter({ hasText: /^New(?:[: ]|$)/u })
+    .click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'New Inventory transaction' }),
   ).toBeVisible();

@@ -100,7 +100,11 @@ export async function exerciseFilesDropzone(
     base,
   ).href;
   await page.goto(list);
-  await page.getByRole('link', { name: 'New', exact: true }).first().click();
+  await page
+    .locator('a[data-list-create]')
+    .filter({ hasText: /^New(?:[: ]|$)/u })
+    .first()
+    .click();
   const createUrl = page.url();
 
   const picture = pictureOf(240, 240);
