@@ -215,6 +215,14 @@ test(
           await review.drafting.staffReviewRequestLines(owner),
         );
         assert.doesNotMatch(lines, /“(?:Leave|Cast off)”/u);
+        const panel =
+          /<section[^>]*data-setup-findings="checked".*?<\/section>/su.exec(
+            await open(first),
+          )?.[0];
+        assert.ok(panel, 'the page says nothing of it');
+        assert.match(panel, /data-setup-stops="1"/u);
+        assert.match(panel, /One of the things in the way is about something/u);
+        assert.doesNotMatch(panel, /“(?:Leave|Cast off|Boat)”|custom_boat/u);
         await f.pool.query(
           `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
             WHERE tenant_id = $1 AND environment_id = $2

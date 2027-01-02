@@ -1,6 +1,6 @@
 # STOP-1: a proven fault does not go live
 
-Status: CODE FINAL (closed: the switch is off)
+Status: WORK IN PROGRESS, stopped on 2027-01-02, not read and not wholly tested at its newest commit (closed: the switch is off)
 CI tier: pull request
 **For the owner.** Rain already finds on the review of a change what in it will not fit. With this switch on it also holds such a change back until it is put right.
 - **An example:** *This change did not go live, because it brings something that does not fit.* Under "Does it fit together?" stands: *"Trim": "Lamp" has to be filled in, because the action also does something there. Let "Trim" ask for it itself, or make it a must*, with the page where that is done. There is no Approve until then.
@@ -34,11 +34,13 @@ CI tier: pull request
 - **Each known design has its answer with the switch on and off** (`test/unit/setup-stop.test.ts`): all 29 on the list of the first reader (12 stop, 15 go, 2 Customize itself refuses), the faults on purpose (six do not stop: they hang on who works there or are only good to know), the ten that work, and the fourth reader's pairs.
 - **On PostgreSQL:** `setup-stop` (the yes, before the storage, the go-live by itself, two people, a live fault, steps back), `staff-setup-stop` (each step of the real sign-in, and the same yes goes live with the switch off), `setup-stop-upgrade`.
 - Of two people at once one is always late by the older rules, and has to send the change again: that is what the PostgreSQL test shows. That the transaction asks again of another live design is shown in the unit test.
-- **18 deliberate breaks:** `test/evidence/STOP-1.expected-red.json`.
+- **20 deliberate breaks** (two of them new, and two changed; those four have not run yet): `test/evidence/STOP-1.expected-red.json`.
 - **Off means off:** no `ask` is handed in, so no statement is sent; a unit test reads that, and GATE-1's tests are unchanged.
 
 ## What was read where
-Pending.
+- **First reader, REVISE**, at `1aed5fb36e`'s parent `e7b8dde2ab` (on branch `packet/STOP-FIXES-1`, both halves together). Three musts: ask before the storage is altered, keep no names, no statement with the switch off. All cured, and the first half was then moved here onto main.
+- **Second reader, REVISE**, at `6789d49e1b`. The three cures hold; no road to live is left unasked, and off is off. Two musts: the page of a new version could show what another version brings, and two breaks were not red as declared. Both are cured in the newest commit.
+- **A third read is still owed**, at the commit that is to land.
 
 ## Left open, for the opening
 - **The last proof waits for PICK-2:** that no described engine gives a false fault with every choice. Until then the switch stays off.

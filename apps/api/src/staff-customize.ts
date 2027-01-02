@@ -896,8 +896,12 @@ export function staffCustomize(
       ...(source.versionFindings &&
         source.versionWaits && {
           versionWaits: () => source.versionWaits!(person, generation),
-          async versionFindings() {
-            const said = await source.versionFindings!(person, generation);
+          async versionFindings(_actor, _pin, upgradeId) {
+            const said = await source.versionFindings!(
+              person,
+              generation,
+              upgradeId,
+            );
             return said && toldTo(said, (one) => namesHidden(one, read));
           },
         }),

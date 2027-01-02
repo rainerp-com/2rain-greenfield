@@ -231,7 +231,7 @@
       "claim": "The transaction that makes a version live asks by itself.",
       "file": "packages/postgres-provider/src/release-activation-service.ts",
       "original": "          if (!stepBack)\n            await ask?.(",
-      "replacement": "          if (stepBack)\n            await ask?.(",
+      "replacement": "          if (!stepBack && !ask)\n            await ask?.(",
       "test": {
         "files": ["test/postgres/setup-stop.test.ts"]
       },
@@ -256,7 +256,7 @@
         {
           "file": "test/postgres/setup-stop.test.ts",
           "name": "with the switch off a fault goes live as ever; it locks nobody out, and a step back is not asked",
-          "expected": "This change cannot go live"
+          "expected": "This change did not go live"
         }
       ]
     },
@@ -325,6 +325,40 @@
           "file": "test/postgres/setup-stop-upgrade.test.ts",
           "name": "a new version of ours that does not fit with what the company made waits, and says why",
           "expected": "CUSTOMIZE_UPGRADE_STAGING_FAILED"
+        }
+      ]
+    },
+    {
+      "name": "stop-tells-of-this-very-version",
+      "claim": "The page of a new version says what that one brings, and no other.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    const which = upgradeId ?? (await this.versionWaits(actor, pin));",
+      "replacement": "    const which = await this.versionWaits(actor, pin);",
+      "test": {
+        "files": ["test/postgres/setup-stop-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/setup-stop-answers.test.ts",
+          "name": "each answer to a new version is checked by itself, and the one pressed last is the one that waits",
+          "expected": "a version that fits was held back"
+        }
+      ]
+    },
+    {
+      "name": "stop-never-finds-out-too-late",
+      "claim": "What nobody could check before the storage was altered is not found out at the switch.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "    if ((unknownAtTheStorage.get(pair) ?? 0) > performance.now()) return;",
+      "replacement": "    if ((unknownAtTheStorage.get(pair) ?? 0) < 0) return;",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "what nobody could check before the storage was altered passes the switch, and nothing else does",
+          "expected": "does not fit"
         }
       ]
     }

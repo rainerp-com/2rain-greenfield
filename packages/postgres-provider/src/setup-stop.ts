@@ -107,6 +107,23 @@ export function setUpStop(check?: SetUpChecker): SetUpStop {
 export const setUpStopNow = (): SetUpStop | null =>
   SETUP_FAULT_STOPS ? setUpStop() : null;
 
+const pairOf = (before: StoredDesign, after: StoredDesign) =>
+  `${before.digest} ${after.digest}`;
+/** What nobody could check before the storage of a change was altered, and until
+ * when. The switch comes minutes later at most, and does not find out by itself what
+ * can only be refused while the storage is as it was. */
+const unknownAtTheStorage = new Map<string, number>();
+const UNTIL_THE_SWITCH_MS = 600_000;
+export function nobodyKnewAtTheStorage(
+  before: StoredDesign,
+  after: StoredDesign,
+): void {
+  const now = performance.now();
+  for (const [pair, until] of unknownAtTheStorage)
+    if (until <= now) unknownAtTheStorage.delete(pair);
+  unknownAtTheStorage.set(pairOf(before, after), now + UNTIL_THE_SWITCH_MS);
+}
+
 /** Asked on the transaction that decides: refuses, or there is nothing in the way. */
 export type AskSetUp = (
   client: Pick<PoolClient, 'query'>,
@@ -161,7 +178,8 @@ export async function askingSetUp<T>(
     );
     if (!before || !after) throw new Error('A design to check is not there.');
     if (!after.theirs) return;
-    const pair = `${before.digest} ${after.digest}`;
+    const pair = pairOf(before, after);
+    if ((unknownAtTheStorage.get(pair) ?? 0) > performance.now()) return;
     if (!known.has(pair)) throw new NotWorkedOut(pair, before, after);
     const faults = known.get(pair);
     if (faults?.length) throw new SetUpFaultRefusal(faults);

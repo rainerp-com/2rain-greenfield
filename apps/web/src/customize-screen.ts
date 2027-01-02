@@ -3888,7 +3888,7 @@ export async function renderCustomizeScreen(
           );
         return page(
           'The new version',
-          `${pageHeading('The new version', 'Nothing is live yet')}${newVersion(ready.upgradeId, ready.renderedDiff, await versionFits(service, loadTargets, actor))}${backLink()}`,
+          `${pageHeading('The new version', 'Nothing is live yet')}${newVersion(ready.upgradeId, ready.renderedDiff, await versionFits(service, loadTargets, actor, ready.upgradeId))}${backLink()}`,
           'data-customize-result="drafted"',
         );
       }
@@ -3972,7 +3972,7 @@ export async function renderCustomizeScreen(
         setupStopWords.stopped,
         code,
         (await fits(submission.patchId)) ||
-          (await versionFits(service, loadTargets, actor)),
+          (await versionFits(service, loadTargets, actor, submission.patchId)),
       );
     // STORAGE-DEADLOCK-1: the database cancelled this because another session
     // was using the same tables. Say what that means, never its own words.
@@ -4630,13 +4630,17 @@ const versionFits = (
   service: CustomizeScreenService,
   loadTargets: LoadTargets,
   actor?: TrustedRequestContext,
+  /** Absent: the one that waits. */
+  upgradeId?: string,
 ): Promise<string> =>
   setupFindingsOn(
     service,
     '',
     loadTargets,
     actor,
-    () => service.versionFindings?.(actor) ?? Promise.resolve(null),
+    () =>
+      service.versionFindings?.(actor, undefined, upgradeId) ??
+      Promise.resolve(null),
   );
 async function versionLink(
   service: CustomizeScreenService,

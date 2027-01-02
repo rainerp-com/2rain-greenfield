@@ -325,7 +325,7 @@ export const setupStopWords = Object.freeze({
     'This stood already, so it keeps no change from going live. It is checked as if somebody works in every role.',
   /** Some of it is about what this person may not read. */
   hidden: (count: number) =>
-    `${count === 1 ? 'One of the things that are' : `${String(count)} of the things that are`} in the way is about something you may not see. Ask somebody who may see all of the application to open this change.`,
+    `${count === 1 ? 'One of the things in the way is' : `${String(count)} of the things in the way are`} about something you may not see. Ask somebody who may see all of the application to open this change.`,
   notInTime:
     'The set-up was not checked in time. It is checked again before this can be approved. Open this again in a moment to read what was found.',
   notChecked:
@@ -345,10 +345,10 @@ export const setupStopWords = Object.freeze({
   busy: 'Whether all of this fits together could not be checked just now. Nothing was approved and nothing went live. Try it again in a moment.',
   /** The same where whoever reads it may not see all of it. */
   notSent:
-    'This change was not sent, because it brings something that does not fit. Open it again: under “Does it fit together?” stands what it is and where it is put right.',
+    'This change was not sent, because it brings something that does not fit. Open it in Customize: under “Does it fit together?” stands what it is and where it is put right.',
   /** In the place of “Send for review”, where the findings stand beside it. */
   withheld:
-    'It cannot be sent for review yet, because it brings something that does not fit. Under “Does it fit together?” stands what it is and where it is put right.',
+    'It cannot be sent for review yet, because it brings something that does not fit. Open it in Customize: under “Does it fit together?” stands what it is and where it is put right.',
 });
 
 /** The same for a talk, in a few sentences: what the change brings. */

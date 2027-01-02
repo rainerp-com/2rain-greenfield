@@ -30,6 +30,7 @@ import { customizationTargets } from '../../packages/customization/src/targets.j
 import type { SetUpChecker } from '../../packages/postgres-provider/src/setup-check.js';
 import {
   askingSetUp,
+  nobodyKnewAtTheStorage,
   SETUP_FAULT_STOPS,
   setUpStop,
   setUpStopNow,
@@ -368,6 +369,20 @@ test('another design is live by the second time: it is asked of that one', async
     SetUpFaultRefusal,
   );
   assert.deepEqual(pairs, [strictBefore.digest, calm.digest]);
+});
+
+test('what nobody could check before the storage was altered passes the switch, and nothing else does', async () => {
+  const other = stored(designOf([...LAMPS, lights('Snuff')]));
+  const { client } = shelf({ live: calm, next: faulty, other });
+  const switched = (target: string) =>
+    askingSetUp(
+      stop,
+      async (ask) => await ask?.(client, SCOPE, 'live', target),
+    );
+  await assert.rejects(switched('next'), SetUpFaultRefusal);
+  nobodyKnewAtTheStorage(calm, faulty);
+  await switched('next');
+  await assert.rejects(switched('other'), SetUpFaultRefusal);
 });
 
 test('with the switch off nothing is read; what we ship is never asked', async () => {

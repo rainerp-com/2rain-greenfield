@@ -67,10 +67,12 @@ import {
   type SetupFindings,
 } from './setup-findings.js';
 import {
+  nobodyKnewAtTheStorage,
   setUpStopNow,
   SetUpFaultRefusal,
   SetUpNotAskedYet,
   type SetUpStop,
+  type StoredDesign,
 } from './setup-stop.js';
 import {
   SETUP_WAIT_MS,
@@ -2360,16 +2362,18 @@ export class PostgresCustomizationService {
     before: Uint8Array,
     after: Uint8Array,
     waitMs?: number,
+    nobodyKnows?: (was: StoredDesign, is: StoredDesign) => void,
   ): Promise<readonly ToldFault[]> {
     if (!this.#stop) return [];
     const [was, is] = [before, after].map((design) => ({
       digest: designDigestOf(design),
       design,
     }));
-    return (
-      (await this.#stop.brought(was!, is!, waitMs).catch(refuseOnLiveRows)) ??
-      []
-    );
+    const faults = await this.#stop
+      .brought(was!, is!, waitMs)
+      .catch(refuseOnLiveRows);
+    if (!faults) nobodyKnows?.(was!, is!);
+    return faults ?? [];
   }
 
   /** The same of a saved change, on the live release it was shown on. */
@@ -6070,41 +6074,52 @@ export class PostgresCustomizationService {
   }
 
   /** STOP-1: the new version of ours that waits on what is live, for whoever may
-   * change this application; null while the switch is off. */
+   * change this application; null while the switch is off. It is the one that the
+   * overview offers: of those that can be approved, the one made or pressed last. */
   async versionWaits(
     actor?: TrustedRequestContext,
     pin?: Parameters<SetupFindings>[2],
   ): Promise<string | null> {
     if (!this.#stop) return null;
     const context = await this.#context(actor);
-    return withTrustedRequestTransaction(
+    if (!(await this.#permissionRoles(context)).length) return null;
+    const { releaseId } = await readPointer(
       this.connection.runtimePool,
       context,
-      async (client) =>
-        (
-          await client.query<{ id: string }>(
-            `SELECT upgrade.upgrade_id AS id
-               FROM platform.active_release_pointers AS pointer
-               JOIN platform.customization_upgrades AS upgrade
-                 ON (upgrade.tenant_id, upgrade.environment_id, upgrade.source_release_id)
-                  = (pointer.tenant_id, pointer.environment_id, pointer.release_id)
-              WHERE pointer.tenant_id = $1 AND pointer.environment_id = $2
-                AND ($3::uuid IS NULL OR pointer.release_id = $3)
-                AND EXISTS (SELECT FROM platform.customization_permission_roles())
-              ORDER BY upgrade.created_at DESC, upgrade.upgrade_id LIMIT 1`,
-            [context.tenantId, context.environmentId, pin?.releaseId ?? null],
-          )
-        ).rows[0]?.id ?? null,
     );
+    const base = await this.#releaseIdForRoot(
+      context,
+      this.#tip.compiled.releaseRoot,
+    );
+    if (!releaseId || !base || (pin && pin.releaseId !== releaseId))
+      return null;
+    const made = (await this.#upgrades(context)).filter(
+      (one) =>
+        one.sourceReleaseId === releaseId &&
+        one.baseReleaseId === base &&
+        one.candidateReleaseId !== releaseId,
+    );
+    if (!made.length) return null;
+    const ready = await this.#canBeApproved(
+      context,
+      await this.#state(context, releaseId),
+      made,
+    );
+    return ready.at(-1)?.upgradeId ?? null;
   }
 
-  /** STOP-1: what that version brings to what the company has; null: none waits. */
+  /** STOP-1: what a new version brings to what the company has: the one by its ID,
+   * or else the one that waits; null: there is none. */
   async versionFindings(
     actor?: TrustedRequestContext,
     pin?: Parameters<SetupFindings>[2],
+    upgradeId?: string,
   ): Promise<ToldSetUp | null> {
-    const waits = await this.versionWaits(actor, pin);
-    return waits ? this.#setUpTold(versionOf(waits), actor, pin) : null;
+    if (!this.#stop) return null;
+    const which = upgradeId ?? (await this.versionWaits(actor, pin));
+    return which && /^[0-9a-f-]{36}$/u.test(which)
+      ? this.#setUpTold(versionOf(which), actor, pin)
+      : null;
   }
 
   /**
@@ -10450,6 +10465,8 @@ export class PostgresCustomizationService {
           await this.#faultsBrought(
             live.normalizedDefinitionBytes,
             candidate.normalizedDefinitionBytes,
+            undefined,
+            nobodyKnewAtTheStorage,
           )
         ).length
       )
