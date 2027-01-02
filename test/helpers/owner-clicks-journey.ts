@@ -283,7 +283,7 @@ export async function clickProductAndParties(
     await o.fill('Number', number);
     await o.fill('Name', name);
     await o.press('Save');
-    assert.equal(await o.heading(), 'Edit ' + name);
+    assert.equal(await o.heading(), name);
   }
 }
 

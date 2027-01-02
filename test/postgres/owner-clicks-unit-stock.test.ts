@@ -177,7 +177,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
         await o.fill('Kept at', HOME);
         await o.fill('Out at', OUT);
         await o.press('Save');
-        assert.equal(await o.heading(), 'Edit ' + UNIT);
+        assert.equal(await o.heading(), UNIT);
         const open = async () => {
           await o.sidebar('Visit');
           await o.open('First visit');

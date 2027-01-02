@@ -625,6 +625,16 @@ export function ownerClicks(
         (await main.locator('[data-task-result]').count()) > 0
       )
         return;
+      // A step that is not gone on with is left by its own Cancel.
+      if (inPlace && name === 'Back' && (await over.count()) === 1) {
+        const cancel = over
+          .locator('a')
+          .filter({ visible: true, hasText: /^\s*Cancel\s*$/u });
+        if ((await cancel.count()) === 1) {
+          await navigation(() => cancel.click({ timeout: limit }), limit);
+          return;
+        }
+      }
       if (
         inPlace &&
         name.startsWith('Review ') &&

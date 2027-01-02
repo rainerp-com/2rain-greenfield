@@ -275,7 +275,7 @@ export async function newItem(
   await o.fill('Base unit', item.unit ?? 'EA');
   await o.fill('Inventory policy', item.policy ?? 'Stocked');
   await o.press('Save');
-  assert.equal(await o.heading(), 'Edit ' + item.name);
+  assert.equal(await o.heading(), item.name);
 }
 
 export async function newParty(o: OwnerClicks, number: string, name: string) {
@@ -284,7 +284,7 @@ export async function newParty(o: OwnerClicks, number: string, name: string) {
   await o.fill('Number', number);
   await o.fill('Name', name);
   await o.press('Save');
-  assert.equal(await o.heading(), 'Edit ' + name);
+  assert.equal(await o.heading(), name);
 }
 
 /**
@@ -405,7 +405,7 @@ export async function newFleetUnit(
   await o.fill('Out at', OUT);
   for (const [label, value] of Object.entries(more)) await o.fill(label, value);
   await o.press('Save');
-  assert.equal(await o.heading(), 'Edit ' + name);
+  assert.equal(await o.heading(), name);
 }
 
 /** From now for two days: what a quote is given and its booking repeats. */

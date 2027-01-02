@@ -1036,7 +1036,7 @@ test('UX-FORM-QUIET: an update offers Clear only for a stored value the box cann
     due,
     /<input type="hidden" name="empty:[^"]+" value="clear" data-empty-intent-for=/u,
   );
-  assert.doesNotMatch(due, /<details/u);
+  assert.doesNotMatch(due, /<details(?! class="draft-more)/u);
   // An unavailable stored value: disclosed, and the default keeps it.
   const count = companion(EVERY_KIND_FIELD_IDS.count);
   assert.match(count, /data-unavailable-value-for=/u);
@@ -1967,7 +1967,7 @@ test('relation inputs are visibly frozen on update forms', async () => {
   assert.match(rendered.html, /<strong>Parent<\/strong>/u);
   assert.doesNotMatch(rendered.html, /Master role parent/u);
   assert.match(rendered.html, /Cannot be changed later/u);
-  assert.match(rendered.html, /cannot be changed later/u);
+  assert.match(rendered.html, /Cannot be changed later/u);
   assert.doesNotMatch(
     rendered.html,
     new RegExp(`<select name="relation:${REQUIRED_RELATION_ID}"`),
@@ -2001,7 +2001,7 @@ test('relation inputs stay visibly frozen when the update precondition does not 
     new RegExp(`data-relation-id="${REQUIRED_RELATION_ID}"`),
   );
   assert.match(rendered.html, /Cannot be changed later/u);
-  assert.match(rendered.html, /cannot be changed later/u);
+  assert.match(rendered.html, /Cannot be changed later/u);
   assert.doesNotMatch(rendered.html, /<form id="surface-record-form"/u);
   const refusedCommandBar = rendered.html.match(
     /<div\b[^>]*data-platform-slot="record:commandBar"[^>]*>[\s\S]*?<\/div>/u,

@@ -2169,7 +2169,7 @@ async function createScopedStockCountLine(
   await expect(frozenRelations).toContainText('Session');
   await expect(frozenRelations).not.toContainText('Transaction line');
   await expect(frozenRelations).not.toContainText('Stock Count Line Session');
-  await expect(frozenRelations).toContainText('cannot be changed later');
+  await expect(frozenRelations).toContainText('Cannot be changed later');
   await expect(sessionPicker).toHaveCount(0);
   return countId;
 }

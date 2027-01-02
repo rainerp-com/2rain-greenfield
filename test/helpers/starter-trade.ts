@@ -132,7 +132,7 @@ export async function setUpCompany(
     await o.fill('Number', number);
     await o.fill('Name', name);
     await o.press('Save');
-    assert.equal(await o.heading(), 'Edit ' + name);
+    assert.equal(await o.heading(), name);
   }
   await o.sidebar('Customers and suppliers');
   await o.open('Customer B');

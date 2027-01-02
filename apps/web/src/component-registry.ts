@@ -10999,12 +10999,14 @@ const COLUMNS_AT_FIRST = 7;
 /**
  * The columns of a wide list that show at first: its name, its stage, what it
  * is counted by and the others in their order, until there are seven. Every
- * other one is a tick away under "Display", and a file still holds them all.
+ * other one is a tick away under "Display", and a file still holds them all. A
+ * list that counts (what is open, short or on its way) shows every figure.
  */
 function mainColumns(
   offered: readonly DeclaredListColumn[],
+  counts: boolean,
 ): readonly DeclaredListColumn[] {
-  if (offered.length <= COLUMNS_AT_FIRST) return offered;
+  if (counts || offered.length <= COLUMNS_AT_FIRST) return offered;
   const weight = (column: DeclaredListColumn) =>
     column.role === 'title'
       ? 0
@@ -11035,7 +11037,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // SCREENS-UPGRADE-1: the columns this person chose, and what groups the rows.
   const columns = state.shown
     ? offered.filter((column) => state.shown!.includes(column.columnId))
-    : mainColumns(offered);
+    : mainColumns(
+        offered,
+        input.engine !== undefined || numericListFields(list).size > 0,
+      );
   const groupColumn = offered.find(
     (column) => column.columnId === state.group && column.sortable,
   );

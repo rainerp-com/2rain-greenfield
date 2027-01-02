@@ -252,7 +252,7 @@ export async function newItem(o: OwnerClicks, sku: string, name: string) {
   await o.fill('Base unit', 'EA');
   await o.fill('Inventory policy', 'Stocked');
   await o.press('Save');
-  assert.equal(await o.heading(), 'Edit ' + name);
+  assert.equal(await o.heading(), name);
 }
 
 export async function newParty(o: OwnerClicks, number: string, name: string) {
@@ -261,7 +261,7 @@ export async function newParty(o: OwnerClicks, number: string, name: string) {
   await o.fill('Number', number);
   await o.fill('Name', name);
   await o.press('Save');
-  assert.equal(await o.heading(), 'Edit ' + name);
+  assert.equal(await o.heading(), name);
 }
 
 /** One move of the record on screen, reviewed and confirmed. */

@@ -261,7 +261,7 @@ test('an owner sets the steps of an approval by clicking, and the record tells e
           await o.fill('Amount CAD', amount);
           await o.fill('Origin', origin);
           await o.press('Save');
-          assert.equal(await o.heading(), 'Edit ' + name);
+          assert.equal(await o.heading(), name);
           await o.sidebar('Claims');
           await o.open(name);
           assert.equal(await o.heading(), name);

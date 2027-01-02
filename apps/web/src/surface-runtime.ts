@@ -14979,6 +14979,7 @@ async function submitSurfaceRuntimeIntentInContext(
   // next stands on its page, not on the form that made it.
   const made =
     intent === 'create' &&
+    operation.confirmation !== 'humanRequired' &&
     selection.selected.surfaceRole === 'form' &&
     !selection.selected.documentEditor;
   const home =

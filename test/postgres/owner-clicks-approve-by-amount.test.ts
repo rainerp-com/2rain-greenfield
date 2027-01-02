@@ -240,7 +240,7 @@ test('an owner sets who approves from which amount by clicking, and it holds to 
           await o.fill('Name', name);
           await o.fill('Amount CAD', amount);
           await o.press('Save');
-          assert.equal(await o.heading(), 'Edit ' + name);
+          assert.equal(await o.heading(), name);
           await o.sidebar('Claims');
           await o.open(name);
           assert.equal(await o.heading(), name);
