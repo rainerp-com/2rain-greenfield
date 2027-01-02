@@ -944,6 +944,10 @@ export const reachabilityProducers = [
     'test/unit/record-line-move-behavior.test.ts',
     'test/unit/record-make-behavior.test.ts',
     'test/unit/record-make-undo-behavior.test.ts',
+    'test/unit/paper-bill-lines-behavior.test.ts',
+    'test/unit/paper-gather-behavior.test.ts',
+    'test/unit/paper-money-behavior.test.ts',
+    'test/unit/paper-undo-behavior.test.ts',
   ]),
   // The guest has the same four-second deadline as a live render.
   nodeProducer('unit-13', 'unit', 'test:unit:core:13', [

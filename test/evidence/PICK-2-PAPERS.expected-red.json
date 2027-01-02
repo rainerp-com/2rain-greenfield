@@ -898,6 +898,330 @@
           "expected": "there"
         }
       ]
+    },
+    {
+      "name": "pick-bill-line-once",
+      "claim": "An issued line that is not a share never makes another whole bill.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "if (one.share) continue;\n      covered.add(unitId);",
+      "replacement": "if (one.share) continue;\n      covered.delete(unitId);",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "a line is on one bill: what stands, what is written anew, what goes, and what waits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "a line is on one bill: what stands, what is written anew, what goes, and what waits",
+          "expected": "issued"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-fresh-revision",
+      "claim": "A draft whose source revision changed cannot be carried forward as if unchanged.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "one.revision !== line.revision ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "a line is on one bill: what stands, what is written anew, what goes, and what waits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "a line is on one bill: what stands, what is written anew, what goes, and what waits",
+          "expected": "another revision"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-draft-matches",
+      "claim": "A draft for a different customer or currency is never chosen as the bill.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": ".filter((one) => one.customer === customer && one.money === money)",
+      "replacement": ".filter((one) => one.money === money)",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "a line is on one bill: what stands, what is written anew, what goes, and what waits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "a line is on one bill: what stands, what is written anew, what goes, and what waits",
+          "expected": "theirs"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-all-or-none",
+      "claim": "One refused line prevents all successful new lines from being written.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "const lines = stopped ? [] : made;",
+      "replacement": "const lines = made;",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "a line is on one bill: what stands, what is written anew, what goes, and what waits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "a line is on one bill: what stands, what is written anew, what goes, and what waits",
+          "expected": "waits|bill of one"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-share-money",
+      "claim": "The next share cannot move a previous share into another currency.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "before.some((one) => one.money !== money)",
+      "replacement": "before.some((one) => one.money === money)",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "shares of a line come to exactly the whole of it, and of its deposit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "shares of a line come to exactly the whole of it, and of its deposit",
+          "expected": "upTo|currency|billed|BehaviorRefusal"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-share-customer",
+      "claim": "The next share cannot move to a different customer.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "before.some((one) => one.customer !== customer)",
+      "replacement": "before.some((one) => false)",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "shares of a line come to exactly the whole of it, and of its deposit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "shares of a line come to exactly the whole of it, and of its deposit",
+          "expected": "nothing was refused"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-issued-return",
+      "claim": "Goods returned after an issued bill stop a new bill of the rest of its line.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "if (returned) cameBack.add(one.recordId);",
+      "replacement": "if (!returned) cameBack.add(one.recordId);",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "what came back is not billed, and holds up the rest of its line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "what came back is not billed, and holds up the rest of its line",
+          "expected": "nothing was refused|line"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-taken-unit",
+      "claim": "A taken line with a different unit cannot be billed.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "cell(line, read.stock!.unit) !== part.unit",
+      "replacement": "cell(line, read.stock!.unit) === part.unit",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "a price is that of the ware and the unit that were taken"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "a price is that of the ware and the unit that were taken",
+          "expected": "nothing was refused|unit"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-taken-once",
+      "claim": "Each inventory slip is marked once by its own record.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "['$taken', sourceEntityId, relationId, recordId, lineId, part.recordId]",
+      "replacement": "['$taken', sourceEntityId, relationId, recordId, lineId, recordId]",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "what was taken is billed at its price, each slip by itself, a half to the even cent"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "what was taken is billed at its price, each slip by itself, a half to the even cent",
+          "expected": "billed once"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-source-revision",
+      "claim": "The mark records the source row revision it actually billed.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "...{ recordId, revision: line.revision },",
+      "replacement": "...{ recordId, revision: \"0\" },",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "a whole line is billed at its amount, on its account, with what it is marked with"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "a whole line is billed at its amount, on its account, with what it is marked with",
+          "expected": "revision"
+        }
+      ]
+    },
+    {
+      "name": "pick-credit-share-round",
+      "claim": "The share of a credited amount rounds halves up, with no accumulated cent lost.",
+      "file": "packages/canonical-model/src/paper-undo-behavior.ts",
+      "original": "return { n: (2n * n + d) / (2n * d), scale };",
+      "replacement": "return { n: n / d, scale };",
+      "test": {
+        "files": ["test/unit/paper-undo-behavior.test.ts"],
+        "namePattern": "shares of a price come to the whole of it, in any parts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-undo-behavior.test.ts",
+          "name": "shares of a price come to the whole of it, in any parts",
+          "expected": "0\\.0[23]"
+        }
+      ]
+    },
+    {
+      "name": "pick-credit-gross-room",
+      "claim": "Credit drafts cannot exceed what is still available of the whole bill.",
+      "file": "packages/canonical-model/src/paper-undo-behavior.ts",
+      "original": "const takes = least(amount, room);",
+      "replacement": "const takes = amount;",
+      "test": {
+        "files": ["test/unit/paper-undo-behavior.test.ts"],
+        "namePattern": "a credit is drafted for each bill, the newest first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-undo-behavior.test.ts",
+          "name": "a credit is drafted for each bill, the newest first",
+          "expected": "5\\.5|6"
+        }
+      ]
+    },
+    {
+      "name": "pick-credit-earliest-day",
+      "claim": "The credit day cannot precede its bill.",
+      "file": "packages/canonical-model/src/paper-undo-behavior.ts",
+      "original": "[credit.boxes.day!]: day > today! ? day : today",
+      "replacement": "[credit.boxes.day!]: today",
+      "test": {
+        "files": ["test/unit/paper-undo-behavior.test.ts"],
+        "namePattern": "a credit is drafted for each bill, the newest first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-undo-behavior.test.ts",
+          "name": "a credit is drafted for each bill, the newest first",
+          "expected": "2026-06-25"
+        }
+      ]
+    },
+    {
+      "name": "pick-credit-latest-first",
+      "claim": "Credit drafts are ordered newest first, before older bills.",
+      "file": "packages/canonical-model/src/paper-undo-behavior.ts",
+      "original": "(at(a, billTerms.boxes.day) < at(b, billTerms.boxes.day)",
+      "replacement": "(at(a, billTerms.boxes.day) > at(b, billTerms.boxes.day)",
+      "test": {
+        "files": ["test/unit/paper-undo-behavior.test.ts"],
+        "namePattern": "a credit is drafted for each bill, the newest first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-undo-behavior.test.ts",
+          "name": "a credit is drafted for each bill, the newest first",
+          "expected": "2026-06-25|2026-06-20"
+        }
+      ]
+    },
+    {
+      "name": "pick-void-opposite-side",
+      "claim": "Void makes the same entry with each line on its opposite side.",
+      "file": "packages/canonical-model/src/paper-undo-behavior.ts",
+      "original": "side: line.side === 'D' ? ('C' as const) : ('D' as const),",
+      "replacement": "side: line.side,",
+      "test": {
+        "files": ["test/unit/paper-undo-behavior.test.ts"],
+        "namePattern": "a void turns the entry round, on the later of both days"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-undo-behavior.test.ts",
+          "name": "a void turns the entry round, on the later of both days",
+          "expected": "every"
+        }
+      ]
+    },
+    {
+      "name": "pick-void-later-day",
+      "claim": "A void cannot precede the day of the original entry.",
+      "file": "packages/canonical-model/src/paper-undo-behavior.ts",
+      "original": "const day = its !== undefined && its > books.today! ? its : books.today!;",
+      "replacement": "const day = books.today!;",
+      "test": {
+        "files": ["test/unit/paper-undo-behavior.test.ts"],
+        "namePattern": "a void turns the entry round, on the later of both days"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-undo-behavior.test.ts",
+          "name": "a void turns the entry round, on the later of both days",
+          "expected": "2026-06-25"
+        }
+      ]
+    },
+    {
+      "name": "pick-void-bank-matched",
+      "claim": "A paper matched to a bank statement is not voidable.",
+      "file": "packages/canonical-model/src/paper-undo-behavior.ts",
+      "original": "if (kept.matched)\n        no('bank.entryMatched', 'kept', 'It is matched to a statement.');",
+      "replacement": "if (kept.matched && !kept.asset)\n        no('bank.entryMatched', 'kept', 'It is matched to a statement.');",
+      "test": {
+        "files": ["test/unit/paper-undo-behavior.test.ts"],
+        "namePattern": "a void is refused for what stands on the paper, the first thing first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-undo-behavior.test.ts",
+          "name": "a void is refused for what stands on the paper, the first thing first",
+          "expected": "bank.entryMatched|validation function"
+        }
+      ]
+    },
+    {
+      "name": "pick-issue-round",
+      "claim": "Tax halves round away from zero, with exact amounts.",
+      "file": "packages/canonical-model/src/paper-issue-behavior.ts",
+      "original": "const n = (2n * size + d) / (2n * d);",
+      "replacement": "const n = size / d;",
+      "test": {
+        "files": ["test/unit/paper-undo-behavior.test.ts"],
+        "namePattern": "numbers stay whole: a half goes away from nothing, or to the even one"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-undo-behavior.test.ts",
+          "name": "numbers stay whole: a half goes away from nothing, or to the even one",
+          "expected": "0\\.13"
+        }
+      ]
     }
   ]
 }

@@ -1,3 +1,4 @@
+// postgres-suite: postgres-927 (estimate 420 s)
 /**
  * PICK-2: gathering what can be billed onto a draft, as choices, held against the
  * button as it is. On PostgreSQL, through the gateway that a person presses at.

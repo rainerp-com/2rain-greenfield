@@ -1,3 +1,4 @@
+// postgres-suite: postgres-928 (estimate 410 s)
 /**
  * PICK-2: issuing a paper, as choices, held against the button as it is. On
  * PostgreSQL, through the gateway that a person presses at.

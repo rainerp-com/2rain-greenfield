@@ -1,3 +1,4 @@
+// postgres-suite: postgres-921 (estimate 230 s)
 /**
  * PICK-2: billing the lines of a record, as choices, held against the button as it
  * is, where something is missing: each box of each way left empty, and cases from

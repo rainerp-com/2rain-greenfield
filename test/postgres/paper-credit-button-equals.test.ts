@@ -1,3 +1,4 @@
+// postgres-suite: postgres-924 (estimate 330 s)
 /**
  * PICK-2: the button that drafts the credit for what came back, as choices, held
  * against it as it is; and what is free to be billed again when that bill is

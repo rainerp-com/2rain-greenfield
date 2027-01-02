@@ -1,3 +1,4 @@
+// postgres-suite: postgres-925 (estimate 380 s)
 /**
  * PICK-2: a credit that takes back lines of a paper, as choices, held against its
  * Issue and its Void as they are. On PostgreSQL, through the gateway that a

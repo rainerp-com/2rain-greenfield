@@ -1,3 +1,4 @@
+// postgres-suite: postgres-922 (estimate 420 s)
 /**
  * PICK-2: billing the lines of a record, as choices, held against the button as it
  * is. On PostgreSQL, through the gateway that a person presses at.
