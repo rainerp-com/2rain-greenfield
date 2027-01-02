@@ -948,6 +948,7 @@ export const reachabilityProducers = [
     'test/unit/paper-gather-behavior.test.ts',
     'test/unit/paper-money-behavior.test.ts',
     'test/unit/paper-undo-behavior.test.ts',
+    'test/unit/paper-choice-guards.test.ts',
   ]),
   // The guest has the same four-second deadline as a live render.
   nodeProducer('unit-13', 'unit', 'test:unit:core:13', [

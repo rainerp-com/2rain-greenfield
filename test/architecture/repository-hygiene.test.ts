@@ -561,6 +561,7 @@ const suiteDefinitions = [
       'test/unit/paid-amount.test.ts',
       'test/unit/pairs-fix.test.ts',
       'test/unit/paper-bill-lines-behavior.test.ts',
+      'test/unit/paper-choice-guards.test.ts',
       'test/unit/paper-gaps.test.ts',
       'test/unit/paper-gather-behavior.test.ts',
       'test/unit/paper-lines.test.ts',

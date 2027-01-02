@@ -1084,14 +1084,14 @@
       "original": "return { n: (2n * n + d) / (2n * d), scale };",
       "replacement": "return { n: n / d, scale };",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "shares of a price come to the whole of it, in any parts"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "a credit share is rounded once, a half upwards"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "shares of a price come to the whole of it, in any parts",
-          "expected": "0\\.0[23]"
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "a credit share is rounded once, a half upwards",
+          "expected": "0\\.03"
         }
       ]
     },
@@ -1102,14 +1102,14 @@
       "original": "const takes = least(amount, room);",
       "replacement": "const takes = amount;",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "the room of the original bill caps a credit after prior credit"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
-          "expected": "5\\.5|6"
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "the room of the original bill caps a credit after prior credit",
+          "expected": "'6' !== '5\\.5'"
         }
       ]
     },
@@ -1120,13 +1120,13 @@
       "original": "[credit.boxes.day!]: day > today! ? day : today",
       "replacement": "[credit.boxes.day!]: today",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "the new credit day is never earlier than its bill"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "the new credit day is never earlier than its bill",
           "expected": "2026-06-25"
         }
       ]
@@ -1138,14 +1138,14 @@
       "original": "(at(a, billTerms.boxes.day) < at(b, billTerms.boxes.day)",
       "replacement": "(at(a, billTerms.boxes.day) > at(b, billTerms.boxes.day)",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "credit drafts are ordered newest bill first"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
-          "expected": "2026-06-25|2026-06-20"
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "credit drafts are ordered newest bill first",
+          "expected": "newer|older"
         }
       ]
     },
@@ -1156,14 +1156,14 @@
       "original": "side: line.side === 'D' ? ('C' as const) : ('D' as const),",
       "replacement": "side: line.side,",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a void turns the entry round, on the later of both days"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "void turns every posted entry line to its other side"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a void turns the entry round, on the later of both days",
-          "expected": "every"
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "void turns every posted entry line to its other side",
+          "expected": "side"
         }
       ]
     },
@@ -1174,13 +1174,13 @@
       "original": "const day = its !== undefined && its > books.today! ? its : books.today!;",
       "replacement": "const day = books.today!;",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a void turns the entry round, on the later of both days"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "void cannot post on a day earlier than the issued entry"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a void turns the entry round, on the later of both days",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "void cannot post on a day earlier than the issued entry",
           "expected": "2026-06-25"
         }
       ]
@@ -1192,13 +1192,13 @@
       "original": "if (kept.matched)\n        no('bank.entryMatched', 'kept', 'It is matched to a statement.');",
       "replacement": "if (false)\n        no('bank.entryMatched', 'kept', 'It is matched to a statement.');",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a void is refused for what stands on the paper, the first thing first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "a matched bank entry alone refuses void"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a void is refused for what stands on the paper, the first thing first",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "a matched bank entry alone refuses void",
           "expected": "Missing expected rejection"
         }
       ]
@@ -1210,13 +1210,13 @@
       "original": "const n = (2n * size + d) / (2n * d);",
       "replacement": "const n = size / d;",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "numbers stay whole: a half goes away from nothing, or to the even one"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "paper tax halves round away from nothing"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "numbers stay whole: a half goes away from nothing, or to the even one",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "paper tax halves round away from nothing",
           "expected": "0\\.13"
         }
       ]
@@ -1228,14 +1228,14 @@
       "original": "...credits\n          .filter(({ draft }) => !draft)\n          .flatMap((one) => one.lines.map(({ amount }) => exact(amount))),\n        ...used.map(exact),",
       "replacement": "...credits\n          .filter(({ draft }) => !draft)\n          .flatMap((one) => one.lines.map(({ amount }) => exact(amount))),",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "money already used on the bill limits the new credit draft"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
-          "expected": "Expected values|5"
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "money already used on the bill limits the new credit draft",
+          "expected": "'10' !== '5'"
         }
       ]
     },
@@ -1246,13 +1246,13 @@
       "original": "ask(PAPER_CREDIT, held, 'may', there(read.mayRead));",
       "replacement": "ask(PAPER_CREDIT, held, 'may', there(true));",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "credit drafts require the right to read the invoice and its amounts"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "credit drafts require the right to read the invoice and its amounts",
           "expected": "Missing expected rejection"
         }
       ]
@@ -1264,13 +1264,13 @@
       "original": "[stages.open, stages.partiallySettled, stages.settled].includes(one)",
       "replacement": "[stages.draft, stages.open, stages.partiallySettled, stages.settled].includes(one)",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "goods on a draft or void bill cannot create a credit draft"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "goods on a draft or void bill cannot create a credit draft",
           "expected": "Missing expected rejection"
         }
       ]
@@ -1282,13 +1282,13 @@
       "original": "const now = least(least(due, room), above(less(room, exact(out))));",
       "replacement": "const now = least(due, room);",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "goods already sent again do not earn a new credit"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "goods already sent again do not earn a new credit",
           "expected": "Missing expected rejection"
         }
       ]
@@ -1300,13 +1300,13 @@
       "original": "if (drafted.length) {",
       "replacement": "if (drafted.length > 1) {",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "an open credit draft of another line prevents a second draft"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "an open credit draft of another line prevents a second draft",
           "expected": "Missing expected rejection"
         }
       ]
@@ -1318,13 +1318,13 @@
       "original": "if (on.length > 1)",
       "replacement": "if (on.length > 2)",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "goods of one source line on several bills are not described"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "goods of one source line on several bills are not described",
           "expected": "Missing expected rejection"
         }
       ]
@@ -1336,13 +1336,13 @@
       "original": "drafts.some(({ lines }) => lines.length > DOCGEN_LINE_CAP)",
       "replacement": "drafts.some(({ lines }) => lines.length > DOCGEN_LINE_CAP + 1)",
       "test": {
-        "files": ["test/unit/paper-undo-behavior.test.ts"],
-        "namePattern": "a credit is drafted for each bill, the newest first"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "a single press cannot draft a credit beyond the line cap"
       },
       "kills": [
         {
-          "file": "test/unit/paper-undo-behavior.test.ts",
-          "name": "a credit is drafted for each bill, the newest first",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "a single press cannot draft a credit beyond the line cap",
           "expected": "Missing expected rejection"
         }
       ]
@@ -1354,13 +1354,13 @@
       "original": "credit?.quantityFieldId !== undefined &&",
       "replacement": "false &&",
       "test": {
-        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
-        "namePattern": "a quantity credit is an open gap for its own taken bill, not another bill"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "the quantity credit gap is read from the canonical invoice relation"
       },
       "kills": [
         {
-          "file": "test/unit/paper-bill-lines-behavior.test.ts",
-          "name": "a quantity credit is an open gap for its own taken bill, not another bill",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "the quantity credit gap is read from the canonical invoice relation",
           "expected": "goods that were credited"
         }
       ]
@@ -1372,13 +1372,13 @@
       "original": "target(linkOf(design, credit.invoiceRelationId)?.targetEntity) === paper",
       "replacement": "true",
       "test": {
-        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
-        "namePattern": "a quantity credit is an open gap for its own taken bill, not another bill"
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "the quantity credit gap is read from the canonical invoice relation"
       },
       "kills": [
         {
-          "file": "test/unit/paper-bill-lines-behavior.test.ts",
-          "name": "a quantity credit is an open gap for its own taken bill, not another bill",
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "the quantity credit gap is read from the canonical invoice relation",
           "expected": "goods that were credited"
         }
       ]
