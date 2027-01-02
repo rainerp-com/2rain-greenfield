@@ -128,13 +128,18 @@ const loomDesign = (n: number): readonly unknown[] => {
     link(`${loom}_lines`, 'Yarn', 'loom_yarn'),
   ];
 };
-const billDesign = (paper: number): readonly unknown[] => {
-  const bill = billNamed(paper);
+/** Of the first bill the lines choose their account; of the second one they cannot
+ * do without words. */
+export const billDesign = (
+  paper: 1 | 2,
+  buyer = 'loom_buyer',
+  bill = billNamed(paper),
+): readonly unknown[] => {
   const chooses = paper === 1;
   return openDocument(
     entity(bill),
     label(bill),
-    entity('loom_buyer'),
+    entity(buyer),
     `L${String(paper)}`,
   ).map((one) => {
     const patch = one as Row;
@@ -260,7 +265,7 @@ export const loomTypes = (
 ): readonly unknown[] => [
   { ...type('Loom buyer'), companyOwnership: 'tenantShared' },
   type('Loom yarn', [text('Code')]),
-  ...[1, 2].flatMap(billDesign),
+  ...([1, 2] as const).flatMap((paper) => billDesign(paper)),
   ...ways.flatMap(loomDesign),
 ];
 export const billLinesDesign = (
