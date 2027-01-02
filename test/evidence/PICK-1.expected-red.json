@@ -34,7 +34,7 @@
         {
           "file": "test/unit/booking-making.test.ts",
           "name": "every way is made from the boxes it shows alone, and is refused without one of them",
-          "expected": "booking.notAskedHere"
+          "expected": "\"begins\":\"now\"\\}\\} start"
         }
       ]
     },
