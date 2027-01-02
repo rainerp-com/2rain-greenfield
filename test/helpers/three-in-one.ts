@@ -883,7 +883,7 @@ export async function task(
   for (const [name, value] of Object.entries(fields)) await o.fill(name, value);
   await o.press('Review ' + label);
   const reviewed = await o.text();
-  await o.press('Confirm ' + label);
+  await o.press(/^Confirm\b/iu.test(label) ? label : 'Confirm ' + label);
   assert.match(await o.text(), new RegExp(label + ': done', 'u'));
   await o.press('Back');
   return reviewed;

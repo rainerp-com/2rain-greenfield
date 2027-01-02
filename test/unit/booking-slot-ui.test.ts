@@ -598,13 +598,32 @@ test('APP-QUALITY-1: booking role facts distinguish assignment, withheld name, k
     }),
     [{ label: 'Equipment', name: 'U-7', state: 'Previous booking lapsed' }],
   );
-  const returned = {
+  const returned: Extract<LiveBookings, { status: 'ready' }> = {
     ...ready(none),
     titles: new Map([['b-1', 'U-7']]),
     recorded: [
-      { slotId: SLOT, bookingId: 'b-1', state: 'returned', exchanged: false },
+      {
+        slotId: SLOT,
+        bookingId: 'b-1',
+        revision: 4,
+        state: 'returned',
+        resourceId: 'r-7',
+        evidenceId: 'e-1',
+        evidenceRevision: 2,
+        handedOver: '2031-03-04T08:00:00.000Z',
+        returned: '2031-03-04T11:00:00.000Z',
+        exchanged: false,
+        pressed: null,
+        stop: null,
+        paused: 0,
+        others: [],
+        agreed: {
+          start: '2031-03-04T08:00:00.000Z',
+          end: '2031-03-04T11:00:00.000Z',
+        },
+      },
     ],
-  } as Extract<LiveBookings, { status: 'ready' }>;
+  };
   assert.deepEqual(bookedRoleFacts(roles, returned), [
     { label: 'Equipment', name: 'U-7', state: 'Returned' },
   ]);

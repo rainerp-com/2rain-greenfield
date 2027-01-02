@@ -216,7 +216,7 @@ export async function companyTask(
   const reviewed = await o.reviewed();
   for (const [name, value] of Object.entries(shown))
     assert.equal(reviewed[name], value, label + ' review: ' + name);
-  await o.press('Confirm ' + label);
+  await o.press(/^Confirm\b/iu.test(label) ? label : 'Confirm ' + label);
   assert.match(
     await o.text(),
     new RegExp(label + ': done', 'u'),

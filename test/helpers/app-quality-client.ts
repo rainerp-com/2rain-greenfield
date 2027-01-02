@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { chromium, type Browser } from '@playwright/test';
 import { processTzdbVersion } from '../../packages/canonical-model/src/date-time-field.js';
@@ -8,6 +9,15 @@ import {
 } from '../../apps/web/src/date-time-field.js';
 import { SURFACE_CLIENT_SCRIPT } from '../../apps/web/src/surface-client.js';
 import { pageQuality } from './app-quality-page.js';
+import { DESIGN_TOKENS } from '../../apps/web/src/design-tokens.js';
+import { LEDGER_STYLES } from '../../apps/web/src/ledger-styles.js';
+// Same installed Chrome choice as the staff browser fixture; the local
+// recovery environment has the pinned Playwright Chromium instead.
+const launchProbeBrowser = () =>
+  chromium.launch({
+    ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
+    args: ['--no-proxy-server'],
+  });
 
 /** The actual shipped browser client, over a tiny loopback fragment server.
  * No ERP state or rights are invented. The full day's browser fixture still
@@ -72,7 +82,7 @@ ${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   let browser: Browser | undefined;
   try {
-    browser = await chromium.launch({ args: ['--no-proxy-server'] });
+    browser = await launchProbeBrowser();
     const page = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -188,6 +198,30 @@ ${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i 
     );
     assert.deepEqual(failed, []);
     assert.deepEqual(errors, []);
+    // Render the shipped facts-grid styles in a browser at the actual
+    // desktop content width. Unequal intrinsic values should share the room.
+    const layout = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await layout.setContent(
+      `<!doctype html><html><head><meta charset="utf-8"><style>${DESIGN_TOKENS}${LEDGER_STYLES}</style></head><body><main style="width:min(1144px,100%);"><dl class="composition-header-facts"><div><dt>Resource</dt><dd>Unit 72 <span class="booking-fact-state">In use</span></dd></div><div><dt>Currency</dt><dd>CAD</dd></div><div><dt>Method</dt><dd>Delivery</dd></div><div><dt>Destination</dt><dd>Example works site, Calgary</dd></div><div><dt>Start</dt><dd>Jan 2, 02:24</dd></div><div><dt>End</dt><dd>Jan 4, 02:21</dd></div></dl></main></body></html>`,
+    );
+    assert.ok(
+      !(await pageQuality(layout)).brokenValues.includes(
+        'Example works site, Calgary',
+      ),
+    );
+    const noOverflow = () =>
+      layout
+        .locator('.composition-header-facts')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+    assert.ok(await noOverflow());
+    await layout.setViewportSize({ width: 390, height: 844 });
+    assert.ok(
+      await noOverflow(),
+      'a narrow facts grid wraps rather than spilling',
+    );
+    await layout.close();
   } finally {
     releaseFirst();
     await browser?.close();
@@ -237,7 +271,7 @@ export async function appQualityFallbackProbe(): Promise<void> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   let browser: Browser | undefined;
   try {
-    browser = await chromium.launch({ args: ['--no-proxy-server'] });
+    browser = await launchProbeBrowser();
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
     const failed: string[] = [];

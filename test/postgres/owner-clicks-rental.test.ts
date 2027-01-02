@@ -243,7 +243,9 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
           await o.press(label);
           for (const [name, value] of fields) await o.fill(name, value);
           await reviewed(label);
-          await o.press('Confirm ' + label);
+          await o.press(
+            /^Confirm\b/iu.test(label) ? label : 'Confirm ' + label,
+          );
           assert.match(await o.text(), new RegExp(label + ': done', 'u'));
           await o.press('Back');
         };

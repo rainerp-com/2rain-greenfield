@@ -116,7 +116,7 @@ export function capturedTimeDisclosure(
   }
   const short = `${calendarDate}, ${time}${showOffset ? ` ${capturedOffsetLabel(offsetSeconds)}` : ''}`;
   const exact = compactRecordZoneText(value)!;
-  return `<details class="captured-time"><summary>${escapeHtml(short)} <span aria-label="Recorded time details">ⓘ</span></summary><div class="captured-time__detail">${escapeHtml(exact)}</div></details>`;
+  return `<details class="captured-time"><summary aria-label="${escapeHtml(short + '. Recorded time details')}">${escapeHtml(short)} <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6.4"/><path d="M8 7v4M8 5v.6" stroke-linecap="round"/></svg></summary><div class="captured-time__detail">${escapeHtml(exact)}</div></details>`;
 }
 
 /** Compact only a field the caller knows is date-only. Keep its full year

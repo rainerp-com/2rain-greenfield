@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  CanonicalIdSchema,
   arrangedMenu,
   linkedEntries,
 } from '../../packages/canonical-model/src/index.js';
@@ -173,8 +174,10 @@ test('APP-QUALITY-1: only an unset currency in an initial form is offered a comp
     required: true,
     kind: 'textFieldType',
     logical: {
-      fieldId: 'northstar.app:field.custom_lanterns_money',
-      entityId: entity('lanterns'),
+      fieldId: CanonicalIdSchema.parse(
+        'northstar.app:field.custom_lanterns_money',
+      ),
+      entityId: CanonicalIdSchema.parse(entity('lanterns')),
       logicalType: 'currencyCode',
       currencyCodes: ['CAD', 'USD'],
     },
@@ -391,6 +394,10 @@ test('APP-QUALITY-1: a fresh wide list gets an ordinary compact All view and kee
 });
 
 test('APP-QUALITY-1: unarranged record key facts and related links are governed, compact, and never replace authored placement', () => {
+  const columnId = (id: string) =>
+    CanonicalIdSchema.parse(`test.widget:column.${id}`);
+  const fieldId = (id: string) =>
+    CanonicalIdSchema.parse(`test.widget:field.${id}`);
   const reference = {
     query: { targetId: 'q' },
     labelField: { targetId: 'title' },
@@ -410,8 +417,8 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
     'refused',
   ];
   const fields = ids.map((field, orderKey) => ({
-    field,
-    columnId: field,
+    field: fieldId(field),
+    columnId: columnId(field),
     label: field,
     orderKey,
     ...(['company', 'vendor', 'other', 'refused'].includes(field)
@@ -443,17 +450,19 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
   const record = {
     recordId: 'row',
     entityId: 'test.widget',
-    values,
-    withheldFieldIds: ['withheld', 'refused'],
+    values: Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [fieldId(key), value]),
+    ),
+    withheldFieldIds: [fieldId('withheld'), fieldId('refused')],
   };
   const surface = {
     surfaceId: 'test:surface.widget',
     surfaceRole: 'record',
     label: 'Widget',
     slots: [{ slot: 'childTables' }],
-    fields: ids.map((fieldId) => ({
-      fieldId,
-      kind: fieldId === 'start' ? 'dateFieldType' : 'textFieldType',
+    fields: ids.map((id) => ({
+      fieldId: fieldId(id),
+      kind: id === 'start' ? 'dateFieldType' : 'textFieldType',
     })),
     composition: {
       fields,
@@ -468,14 +477,14 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
         navigate: {
           surface: { targetId: 'test:surface.target' },
           query: { targetId: 'test:query.target' },
-          record: { source: 'record', field },
+          record: { source: 'record', field: fieldId(field) },
         },
       })),
       presentation: {
         header: {
-          title: 'title',
-          status: 'stage',
-          subtitle: ['company'],
+          title: columnId('title'),
+          status: columnId('stage'),
+          subtitle: [columnId('company')],
           facts: [],
         },
         recordActions: 'progressive',
@@ -484,7 +493,12 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
   } as unknown as CompiledSurfaceDefinition;
   const data = {
     record,
-    fields: { record, cells },
+    fields: {
+      record,
+      cells: Object.fromEntries(
+        Object.entries(cells).map(([key, value]) => [columnId(key), value]),
+      ),
+    },
     fieldsFailed: false,
     children: [],
     selections: {},
@@ -494,12 +508,10 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
     offeredActionIds: new Set(),
     url: '/',
   } as unknown as CompositionData;
-  assert.deepEqual(compositionFactIds(surface, data), [
-    'start',
-    'total',
-    'zero',
-    'material',
-  ]);
+  assert.deepEqual(
+    compositionFactIds(surface, data),
+    ['start', 'total', 'zero', 'material'].map(columnId),
+  );
   assert.deepEqual(
     relatedReferenceActions(surface, data).map(({ action }) => action.actionId),
     ['open-vendor', 'open-other'],
@@ -536,12 +548,12 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
         ...surface.composition!.presentation!,
         header: {
           ...surface.composition!.presentation!.header!,
-          facts: ['total'],
+          facts: [columnId('total')],
         },
       },
     },
   };
-  assert.deepEqual(compositionFactIds(declared, data), ['total']);
+  assert.deepEqual(compositionFactIds(declared, data), [columnId('total')]);
   const blocked = {
     ...surface,
     composition: {
@@ -549,7 +561,7 @@ test('APP-QUALITY-1: unarranged record key facts and related links are governed,
       presentation: {
         ...surface.composition!.presentation!,
         header: { ...surface.composition!.presentation!.header!, subtitle: [] },
-        blocks: [{ label: 'Declared supplier', columns: ['vendor'] }],
+        blocks: [{ label: 'Declared supplier', columns: [columnId('vendor')] }],
       },
     },
   } as unknown as CompiledSurfaceDefinition;

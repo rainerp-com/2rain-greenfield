@@ -214,7 +214,19 @@ test('PRICE-KIND-1: an owner sets the prices of a size, leaves the day price out
           await o.press(label);
           for (const [name, value] of fields) await o.fill(name, value);
           await o.press('Review ' + label);
-          await o.press('Confirm ' + label);
+          const confirm = /^Confirm\b/iu.test(label)
+            ? label
+            : 'Confirm ' + label;
+          // Verify that this is the actual review confirmation, not the same
+          // named command that merely opens the Task on the record.
+          const dialog = page.locator('dialog[open]');
+          const review = (await dialog.count()) ? dialog : page.locator('main');
+          const confirmation = review.locator(
+            'button[name="taskStage"][value="confirm"]:visible',
+          );
+          assert.equal(await confirmation.count(), 1);
+          assert.equal((await confirmation.innerText()).trim(), confirm);
+          await o.press(confirm);
           assert.match(await o.text(), new RegExp(label + ': done', 'u'));
         };
         try {

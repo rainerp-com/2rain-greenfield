@@ -18065,7 +18065,7 @@ test('APP-QUALITY-1: a new paper uses only its selected company business day; an
   const first = company('First company');
   const second = company('Second company');
   const asks: string[] = [];
-  const calendars = new Map([
+  const calendars = new Map<string, string>([
     [first, '2027-01-07'],
     [second, '2027-01-08'],
   ]);

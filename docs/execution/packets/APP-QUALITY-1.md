@@ -41,33 +41,33 @@ asks for real destination when transport/onsite work means it, not for every app
 
 ## Evidence, not acceptance
 
-Prior baseline 85 clicks, 30 entries. Exact 5a2af8e934: six jobs, 62 clicks,
-28 entries, 58 steps; final failed-request gate RED. Exact 6fa28d131f:
-six jobs, 64 clicks (3,3,11,12,9,26), 28 entries, 57 steps, 106 desktop/phone
-observations, 97 actual shots, zero overlaps, 12 initial menu links. Short
-timestamps and closed explanations visually proved. Both full gates RED with
-two aborted Location fragment POSTs. Above ~45 target. Robot skips redundant
-entries/navigation, so not isolated UI effect vs 85; new destination/method
-are extra real work, not identical benchmark. No final after total yet.
-
-6bc34d01fb: pinned actual Chromium reproduced net::ERR_ABORTED on the genuine
-header-response/native form fallback sequence; corrected drain body before
-native submit. Same browser proof GREEN: one fragment request finished before
-one native submit, no abort. No cleanliness exemption. Previous debounce,
-editable minor-unit payment suggestion, native disclosure and actual wrapping
-probe green. Focused unit list/layout/lifecycle/date/currency/worklist proof
-passed; modern key-fact/booking-state/explanation tests 3/3. First real browser
-sign-in failed 253.7s from inherited proxy; scoped local fixture subprocess
-proxy unsets fixed it, unchanged real sign-in and pinned Chromium 149.0.7827.55.
-Real PostgreSQL 16.16 local. `regen-shared.mjs --check` passed provisional
-shard 916; reconcile Batch 315 repacking at join, do not relax artifact gate.
+Prior baseline 85 clicks/30 entries. Exact 5a2af8e934: 62/28; 6fa28d131f:
+64/28. Both six-job days finished but strict cleanliness RED (Location POSTs).
+6bc34d01fb: pinned Chromium reproduced net::ERR_ABORTED on actual native
+fallback; draining body before navigation made the same control green; no
+exemption. Exact hosted 5991c30814 day PASS 452.8s, all six plus strict
+cleanliness: **64 clicks/29 entries/57 steps** (3/2,3/3,11/9,12/1,9/5,26/9).
+106 page observations, zero overlaps, 12 initial links, 20 wraps/24 broken
+values/8 cuts; two 12.5px minima. The actual list shows configured destination,
+fulfilment, short dates; actual post-handover record Trailer 101 In use,
+Delivery and site, compact stages/facts. Invoice actually shows Related
+Raised from. Target ~45 still unmet; robot skips redundant work, new method/
+site entries make baseline not identical. Exact hosted job was RED overall:
+two focused probes expected absent downloaded Chromium although hosted actual
+staff uses installed Chrome. Corrected probe channel; local pinned probes pass.
+Hosted types-rest reported fixture-only typing; corrected. Pricing review label
+intentionally avoids duplicated Confirm; tests now check actual confirm control.
+Local tsc 6GB OOM, no pass. Scoped local fixture-only proxy unsets fixed earlier
+sign-in, unchanged auth. Real local PG16.16 and pinned Chromium149; unit test
+focused key/date/layout/booking/permission proofs pass. Regen shared check
+passed provisional shard916; reconcile Batch315 join, no artifact relaxation.
 
 ## Open gates
 
 Both TypeScript projects, booked-record-draft, date-time-field and integration
-company-date; earlier typecheck heap/queue not a pass. Rerun full six-job real
-browser/DB gate, actual revised list/record with unit and destination after
-handover, no claim target or green until all done. Goldens, architecture,
+company-date; exact corrected hosted full run and local real browser owed.
+Actual prior hosted day passed, not full job or click target. More compact
+resource worklist and money/due facts, avoid duplicate custody prose. Goldens, architecture,
 fresh independent read, hosted and joined CI. Integrate setup checks with
 CURE's config-told without private path; real new-company setup route owed.
 Non-cost rental owner's incoming named invoice/status is still owed through

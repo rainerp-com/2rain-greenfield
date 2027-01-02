@@ -265,7 +265,7 @@ export function visitClicks(o: OwnerClicks) {
     for (const [name, value] of fields) await o.fill(name, value);
     await o.press('Review ' + label);
     const review = await o.text();
-    await o.press('Confirm ' + label);
+    await o.press(/^Confirm\b/iu.test(label) ? label : 'Confirm ' + label);
     assert.match(await o.text(), new RegExp(label + ': done', 'u'));
     return review;
   };

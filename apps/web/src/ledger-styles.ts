@@ -355,9 +355,9 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 /* A dense timed cell preserves the complete capture rather than clipping
  * its zone or offset. The floor is the ordinary 13px caption token. */
 .captured-time{display:inline-block;vertical-align:baseline;max-width:100%}
-.captured-time>summary{display:inline-flex;align-items:baseline;gap:3px;cursor:pointer;list-style:none;white-space:nowrap;font:inherit}
+.captured-time>summary{display:inline-flex;align-items:center;gap:3px;cursor:pointer;list-style:none;white-space:nowrap;font:inherit}
 .captured-time>summary::-webkit-details-marker{display:none}
-.captured-time>summary>span{color:var(--muted);font-size:inherit}
+.captured-time>summary>svg{color:var(--muted);flex:none}
 .captured-time__detail{font-size:var(--t-caption);white-space:normal;overflow-wrap:anywhere;max-width:22ch;line-height:1.4;padding-block:4px}
 .part-explanation{font-size:var(--t-caption);margin-block:4px}
 .part-explanation>summary{cursor:pointer;color:var(--muted)}
@@ -730,7 +730,13 @@ a.known-tree__turn{border:1px solid var(--rule-2);border-radius:var(--r-sm);back
 .composition-subtitle{margin:3px 0 0;color:var(--muted);font-size:var(--t-small)}
 .composition-facts{padding:calc(var(--row-y) + 8px) var(--pad-x) calc(var(--row-y) + 10px)}
 .composition-header-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 22px;margin:0}
-@container ledger (min-width:901px){.composition-header-facts{grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:12px 18px}}
+/* On a wide page each fact gets its own intrinsic room before the spare
+   width is shared. A longer destination need not wrap just because a short
+   currency occupies an equal track. Long facts can wrap, never be clipped. */
+@container ledger (min-width:901px){
+.composition-header-facts{display:flex;flex-wrap:wrap;gap:12px 18px}
+.composition-header-facts>div{flex:1 1 auto;min-width:min(7rem,100%);max-width:100%}
+}
 .booking-fact-state{font-size:var(--t-caption);color:var(--muted);white-space:nowrap}
 .composition-header-facts dt,.composition-cell-label{color:var(--muted);font-size:var(--t-caption);font-weight:500}
 .composition-header-facts dd{margin:3px 0 0;color:var(--ink);font-size:var(--t-small);overflow-wrap:anywhere}

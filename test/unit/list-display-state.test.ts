@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import type { SurfaceList } from '@north-star/canonical-model';
+import {
+  CanonicalIdSchema,
+  type SurfaceList,
+} from '@north-star/canonical-model';
 import { renderDeclaredList } from '../../apps/web/src/component-registry.js';
 import {
   incompleteQueueCoverage,
@@ -110,8 +113,10 @@ test('an open row is not carried to another page of the list', () => {
 test('APP-QUALITY-1: authored wide and saved layouts keep every header; Display can select all, title-only and reset', () => {
   const wideColumns = Array.from({ length: 10 }, (_, i) => ({
     ...title,
-    columnId: `northstar.app:column.lantern_column_${i}`,
-    field: `northstar.app:field.lantern_field_${i}`,
+    columnId: CanonicalIdSchema.parse(
+      `northstar.app:column.lantern_column_${i}`,
+    ),
+    field: CanonicalIdSchema.parse(`northstar.app:field.lantern_field_${i}`),
     label: `Lantern property ${i}`,
     orderKey: (i + 1) * 10,
     role: i === 0 ? ('title' as const) : ('value' as const),
@@ -125,7 +130,9 @@ test('APP-QUALITY-1: authored wide and saved layouts keep every header; Display 
     defaultSort: [],
     views: [
       {
-        viewId: 'northstar.app:list_view.lantern_saved',
+        viewId: CanonicalIdSchema.parse(
+          'northstar.app:list_view.lantern_saved',
+        ),
         label: 'Our view',
         orderKey: 1,
         filters: [],
