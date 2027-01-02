@@ -110,7 +110,7 @@
         {
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "the worker and SQL close the same parts, at any depth and for every one of them",
-          "expected": "orWith"
+          "expected": "staff_member_closed_part is not that text"
         }
       ]
     },

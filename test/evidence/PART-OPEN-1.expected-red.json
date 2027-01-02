@@ -59,7 +59,7 @@
         {
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "every part of an engine was reviewed for the real sign-in, act by act, or waits",
-          "expected": "a part nobody read is open"
+          "expected": "a changed registration opened width"
         }
       ]
     }
