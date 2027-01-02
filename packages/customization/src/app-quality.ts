@@ -211,6 +211,8 @@ export function appQualityFindings(
     if (uses.has(String(form.surfaceId).replace(/^.*\.|_form$/gu, '')))
       continue;
     const one = String(form.label).replace(/ form$/iu, '');
+    // A name that is the word for one already needs no other.
+    if (!/[^s]s$/iu.test(one)) continue;
     if (
       rows(design, 'surfaces').some(
         (list) =>

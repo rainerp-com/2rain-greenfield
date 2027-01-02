@@ -1003,7 +1003,8 @@ const drafted = async (authored: Row, patches: Row[]) => {
     scripted({ kind: 'changeSet', patches } as never),
     'Make the change the owner asked for',
     customizationTargets(normalizeApplicationPackage(authored) as never),
-    { definition: authored },
+    // One answer, as it is: how its screens read is asked elsewhere.
+    { definition: authored, maximumRepairs: 0 },
   );
   assert.ok(
     'status' in result && result.status === 'parsed',

@@ -15013,7 +15013,10 @@ async function submitSurfaceRuntimeIntentInContext(
       view,
       company === null
         ? surfaceHref(home, result.readBack.recordId)
-        : pageInCompany(view, home, result.readBack.recordId, company),
+        : pressed
+          ? pageInCompany(view, home, result.readBack.recordId, company)
+          : // The page reads its record in the company it was made for.
+            recordPageHref(view, selection.surfaces, result.readBack, company)!,
       gateways,
       feedback,
     );
