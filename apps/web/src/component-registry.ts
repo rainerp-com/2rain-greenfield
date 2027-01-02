@@ -8736,29 +8736,13 @@ function renderSharedListSurface(
   const lastVisible =
     view.listCoverage.pageOffset + view.listCoverage.returnedCount;
   const coverage = `${firstVisible}–${lastVisible} of ${view.listCoverage.totalCount}`;
-  const declared =
+  const columns =
     view.columns.length > 0
       ? view.columns
       : surface.fieldIds.map((columnId) => ({
           columnId,
           kind: 'field' as const,
         }));
-  // APP-QUALITY-1: nobody chose the columns of such a list, so it shows what
-  // its rows hold: no column that is empty here or repeats the name, and as
-  // many as fit beside the name and the status.
-  const columns = declared
-    .filter(({ columnId }) =>
-      view.rows.some(({ cells }) => !isBlankValue(cells[columnId])),
-    )
-    .filter(
-      ({ columnId }) =>
-        !view.rows.every(
-          (row) =>
-            row.cells[columnId] ===
-            listRecordTitle(surface, row.record, linkContext),
-        ),
-    )
-    .slice(0, COLUMNS_AT_FIRST - 2);
   const coverageRole =
     view.listCoverage.hasMore || view.listCoverage.truncatedByMaximum
       ? 'attention'
@@ -11025,9 +11009,6 @@ function listDisplayControl(
       '',
     )}</fieldset><div class="list-display__actions"><button type="submit">Show</button>${changed ? `<a class="secondary-action" data-list-display-reset href="${escapeHtml(reset)}">Reset</a>` : ''}</div></form></details>`;
 }
-
-/** How many columns a list shows until a person asks for more (APP-QUALITY-1). */
-const COLUMNS_AT_FIRST = APP_QUALITY_LIMITS.columns;
 
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;

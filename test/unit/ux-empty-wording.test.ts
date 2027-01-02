@@ -150,3 +150,76 @@ test('only declared money fields format a currency suffix in generated field lab
   assert.match(html, /<th scope="col">Charge per cup<\/th>/u);
   assert.match(html, /<th scope="col">Fee all<\/th>/u);
 });
+
+test('APP-QUALITY-1: a shared query keeps its surfaced fields even when blank or equal to the title', () => {
+  const entityId = 'example:entity.lantern';
+  const fieldIds = Array.from(
+    { length: 9 },
+    (_, i) => `example:field.lantern_property_${i}`,
+  );
+  const displayValues = Object.fromEntries(
+    fieldIds.map((id, i) => [
+      id,
+      i === 2 ? null : i < 2 ? 'Lantern A' : `Value ${i}`,
+    ]),
+  );
+  const records = [
+    {
+      entityId,
+      recordId: 'lantern-a',
+      revision: 1,
+      archived: false,
+      values: displayValues,
+      displayValues,
+    },
+  ];
+  const html = renderSurfaceDataComponent({
+    data: {
+      status: 'READY',
+      records,
+      result: {
+        kind: 'semanticQueryResult',
+        outcome: 'exact',
+        queryId: 'example:query.lanterns',
+        schemaVersion: 'northstar.semantic-query-result/v1',
+        records,
+        listCoverage: {
+          schemaVersion: 'northstar.shared-list-result/v1',
+          totalCount: 1,
+          returnedCount: 1,
+          effectivePageSize: 25,
+          requestedPageSize: 25,
+          pageOffset: 0,
+          projectedSearchValueCount: 0,
+          search: '',
+          includeArchived: false,
+          matchMode: 'none',
+          hasMore: false,
+          nextCursor: null,
+          truncatedByMaximum: false,
+          sort: [],
+          parentScope: null,
+        },
+      },
+    },
+    surface: {
+      archetype: 'list',
+      dataSourceQueryId: 'example:query.lanterns',
+      fieldIds,
+      label: 'Lanterns',
+      lifecycle: 'active',
+      slots: [],
+      statusRoles: [],
+      surfaceId: 'example:surface.lanterns',
+      surfaceRole: 'list',
+    },
+    feedback: null,
+    operations: [],
+  } as never);
+  for (const field of fieldIds)
+    assert.ok(html.includes(`data-field-id="${field}"`), field);
+  assert.equal(
+    [...html.matchAll(/<th scope="col">Property \d+<\/th>/gu)].length,
+    fieldIds.length,
+  );
+});

@@ -517,6 +517,16 @@ function fileProblem(
   );
 }
 
+function viewIsUnfiltered(view: Json): boolean {
+  return (
+    !(view.filters as unknown[]).length &&
+    !view.conditions &&
+    !(view.linked as unknown[] | undefined)?.length &&
+    !view.before &&
+    !view.file
+  );
+}
+
 export function saveListView(
   authored: Json,
   patch: Extract<CustomizationPatch, { kind: 'saveListView' }>,
@@ -612,6 +622,30 @@ export function saveListView(
       // Its last view keeps the list whole for the history of the design.
       views.push(changed!);
       surface.lifecycle = 'retired';
+    } else if (!overSource && views.length === 0) {
+      // The first explicit unfiltered view can be taken off as any other.
+      // A later first saved view must install, not duplicate, this slot.
+      surface.slots = (surface.slots as Json[]).filter(
+        (slot) => slot.slot !== 'savedViews',
+      );
+    } else if (
+      !overSource &&
+      !views.some(viewIsUnfiltered) &&
+      viewIsUnfiltered(changed!) &&
+      !views.some(
+        (view) =>
+          view.viewId === `${namespace}:list_view.${local}_all` ||
+          String(view.label).toLowerCase() === 'all',
+      )
+    ) {
+      // Keep the ordinary way to all records when only filtered tabs remain.
+      // Its implicit layout is the list itself, just as before.
+      views.push({
+        viewId: `${namespace}:list_view.${local}_all`,
+        label: 'All',
+        orderKey: changed!.orderKey,
+        filters: [],
+      });
     }
     return null;
   }

@@ -203,16 +203,21 @@ export function suggestedWorklists(
 ): readonly SingleCustomizationPatch[] {
   const changes: SingleCustomizationPatch[] = [];
   let after = structuredClone(authored) as Record<string, unknown>;
-  const make = (change: unknown) => {
-    const patch = change as SingleCustomizationPatch;
-    // A refused change may already have visited mutable members of the
-    // draft. Subsequent offers must see only the changes actually offered.
+  const makeTogether = (offered: readonly unknown[]) => {
+    const patches = offered as readonly SingleCustomizationPatch[];
+    // Refusal must not leave a half-arranged design, or a compact view with
+    // no way to the rest. Try the whole offer on one private draft first.
     const trial = structuredClone(after);
-    if (applyOne(trial, patch, changes)) return false;
+    const accepted: SingleCustomizationPatch[] = [];
+    for (const patch of patches) {
+      if (applyOne(trial, patch, [...changes, ...accepted])) return false;
+      accepted.push(patch);
+    }
     after = trial;
-    changes.push(patch);
+    changes.push(...accepted);
     return true;
   };
+  const make = (change: unknown) => makeTogether([change]);
   const surfaceOf = (entityId: string) => {
     const queries = new Set(
       rows(after, 'queries')
@@ -278,24 +283,24 @@ export function suggestedWorklists(
     );
     const ids = (all: readonly Row[]) =>
       all.map(({ columnId }) => String(columnId));
-    if (
-      make({
+    makeTogether([
+      {
         kind: 'saveListView',
         surface: surface.surfaceId,
         label: 'All',
         columns: ids(columns.filter((column) => keep.has(column))),
         sort: [],
         filters: [],
-      })
-    )
-      make({
+      },
+      {
         kind: 'saveListView',
         surface: surface.surfaceId,
         label: 'All columns',
         columns: ids(columns),
         sort: [],
         filters: [],
-      });
+      },
+    ]);
   }
   for (const { entityId, label, where, card } of worklists(authored)) {
     const surface = surfaceOf(entityId);

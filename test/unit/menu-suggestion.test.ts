@@ -242,4 +242,92 @@ test('APP-QUALITY-1: a fresh wide list gets an ordinary compact All view and kee
   // Existing explicit layouts are not trimmed or overwritten by a later offer.
   assert.equal(list.views[0]!.label, 'All');
   assert.deepEqual(list.views[0]!.layout?.columns, compact.columns);
+
+  const drop = (patch: typeof compact, viewId: string) => ({
+    ...patch,
+    view: viewId,
+    off: true as const,
+  });
+  const allView = list.views[0]!;
+  const removeBoth = [
+    drop(full, fullView!.viewId),
+    drop(compact, allView.viewId),
+  ];
+  const removed = applyCustomizationPatches(applied.authored, removeBoth);
+  assert.ok(
+    removed.status === 'applied',
+    JSON.stringify(removed).slice(0, 400),
+  );
+  const on = (authored: typeof applied.authored) =>
+    (
+      authored.surfaces as {
+        surfaceId: string;
+        list: SurfaceList;
+        slots: { slot: string }[];
+      }[]
+    ).find((one) => one.surfaceId === compact.surface)!;
+  assert.equal(on(removed.authored).list.views.length, 0);
+  assert.equal(
+    on(removed.authored).slots.filter((slot) => slot.slot === 'savedViews')
+      .length,
+    0,
+  );
+  const recreated = applyCustomizationPatches(removed.authored, [
+    compact,
+    full,
+  ]);
+  assert.ok(recreated.status === 'applied');
+  assert.equal(
+    on(recreated.authored).slots.filter((slot) => slot.slot === 'savedViews')
+      .length,
+    1,
+  );
+  assert.deepEqual(on(recreated.authored).list.views, list.views);
+
+  // If filtered tabs still stand, removing both chosen unfiltered views
+  // restores the ordinary implicit way to all records, with one slot.
+  const filtered = {
+    ...compact,
+    label: 'A lantern',
+    conditions: {
+      kind: 'comparison' as const,
+      schemaVersion: 'v6' as const,
+      operator: 'equal' as const,
+      left: {
+        kind: 'field' as const,
+        schemaVersion: 'v6' as const,
+        fieldId: list.columns.find((c) => c.role === 'title')!.field,
+        select: 'value' as const,
+      },
+      right: {
+        kind: 'literal' as const,
+        schemaVersion: 'v6' as const,
+        scalar: { kind: 'text' as const, value: 'A lantern' },
+      },
+    },
+  };
+  const withFilter = applyCustomizationPatches(applied.authored, [filtered]);
+  assert.ok(
+    withFilter.status === 'applied',
+    JSON.stringify(withFilter).slice(0, 500),
+  );
+  const remaining = applyCustomizationPatches(withFilter.authored, removeBoth);
+  assert.ok(
+    remaining.status === 'applied',
+    JSON.stringify(remaining).slice(0, 500),
+  );
+  const last = on(remaining.authored);
+  assert.equal(
+    last.slots.filter((slot) => slot.slot === 'savedViews').length,
+    1,
+  );
+  assert.equal(last.list.views.length, 2);
+  assert.ok(
+    last.list.views.some((v) => v.label === 'A lantern' && v.conditions),
+  );
+  assert.ok(
+    last.list.views.some(
+      (v) => v.label === 'All' && !v.layout && !v.conditions,
+    ),
+  );
 });
