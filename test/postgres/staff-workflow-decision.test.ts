@@ -1373,9 +1373,12 @@ test(
                 }
                 // No function they may call writes that evidence for them.
                 // Helpers are followed: a function that calls a writer is a writer.
+                // PARTS-2 (0528): one statement alone is no such writing. It counts up a
+                // number beside the live version, which keeps a go-live waiting, and can
+                // change neither which version is live nor who approved it.
                 const { rows } = await pool.query<{ door: string }>(
                   `WITH RECURSIVE code AS (
-                     SELECT p.oid,p.proname,p.prosecdef,p.pronamespace,p.prosrc FROM pg_proc p
+                     SELECT p.oid,p.proname,p.prosecdef,p.pronamespace,replace(p.prosrc,$2,'') AS prosrc FROM pg_proc p
                       WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)
                    ), writer(oid,proname) AS (
                      SELECT oid,proname FROM code WHERE prosrc ~ ('(INSERT INTO|UPDATE) platform[.](' || $1
@@ -1387,7 +1390,10 @@ test(
                      CROSS JOIN unnest(ARRAY['north_star_runtime','north_star_workflow_worker']) role
                     WHERE code.prosecdef AND has_function_privilege(role,code.oid,'EXECUTE')
                       AND has_schema_privilege(role,code.pronamespace,'USAGE') ORDER BY 1`,
-                  [evidence.join('|')],
+                  [
+                    evidence.join('|'),
+                    'UPDATE platform.active_release_pointers p SET parts_change=p.parts_change+1\n',
+                  ],
                 );
                 assert.deepEqual(rows, []);
                 // Were the right given back, the row still needs its own proof.
