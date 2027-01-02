@@ -338,7 +338,7 @@ test('mode=join runs the fixed suites in parallel on one resolved commit', () =>
   assert.deepEqual(inputUseLines(suites), []);
 
   const fixed = [
-    ...Array.from({ length: 13 }, (_, i) => `test:unit:core:${String(i + 1)}`),
+    ...Array.from({ length: 14 }, (_, i) => `test:unit:core:${String(i + 1)}`),
     'test:unit:compile-perf',
     'test:unit:upgrade',
     'test:unit:walkthroughs',

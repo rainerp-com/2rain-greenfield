@@ -75,6 +75,6 @@ check remains, and only valid ask/record UUIDs and recorded-time fields are
 excluded from the amount check. The lost-says statement was cancelled, and
 work-plan measured 3,323 ms; no timeout or performance threshold was relaxed.
 Diagnostic retry of that exact commit: shards 15, 102 and 710 passed.
-Unit part 6 timed out after 864 passing tests; divide its 82 files in two
-(estimated 1,211 and 1,207 s). All 876 unit files still run once, unchanged.
-No new check is claimed green; a full same-attempt gate is still required.
+Unit part 6 timed out after 864 passes; split 82 files (1,211/1,207 estimated s).
+Run 53287687413: 834 jobs passed; only fixed join suite assertion red (now 14,
+focus 12/12), then reachability/gate refused. All 876 unit files run unchanged.
