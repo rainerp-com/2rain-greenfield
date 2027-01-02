@@ -23,10 +23,10 @@ import {
   type CureAsked,
   type Tried,
 } from '../../packages/postgres-provider/src/setup-cures.js';
+import { curesPanel } from '../../apps/web/src/customize-screen.js';
 import {
   curesAddress,
   curesAsked,
-  curesPanel,
 } from '../../apps/web/src/setup-cures-page.js';
 import {
   designOf,
@@ -225,7 +225,7 @@ test('the page says all that a fix changes before its button, and who is asked w
     order,
     [...order].sort((a, b) => a - b),
   );
-  assert.match(html, /There are more ways than were tried/u);
+  assert.match(html, /There may be other ways, which are not shown here/u);
   assert.match(
     curesPanel(
       { state: 'found', fault: 'It sticks.', cures: [], cut: false },

@@ -975,9 +975,17 @@ import {
 import {
   curesAddress,
   curesAsked,
-  curesPanel,
+  LIVE as LIVE_CURES,
   type SetUpCuring,
 } from './setup-cures-page.js';
+import {
+  asSentence,
+  CURE_GOES,
+  CURE_TELLS,
+  cureQuestion,
+  type FoundCure,
+  type ToldCures,
+} from '../../../packages/customization/src/config-cure-told.js';
 
 /** The page shape the app server writes; the stylesheet is the runtime's own. */
 export interface CustomizeScreenResponse {
@@ -4571,6 +4579,55 @@ export function setupFindingsPanel(
         : `<p><a href="${escapeHtml(LIVE_SETUP)}">Everything of what is live, in one list</a></p>`,
     ].join(''),
   );
+}
+
+const CURES_SAID = Object.freeze({
+  looking:
+    'Fixes are being looked for. Each one is tried on a copy, so this can take a minute.',
+  notLooked:
+    'It could not be worked out whether there is a fix. That stops nothing.',
+  busy: 'Other fixes are being looked for just now. Look again in a minute.',
+  gone: 'This is not found any more in what you were reading. What is live, or the change, is another by now.',
+});
+
+const cureTells = (
+  [kind, title]: (typeof CURE_TELLS)[number],
+  cure: FoundCure,
+): string => {
+  const all = cure.changes[kind];
+  return all.length
+    ? `<h4>${escapeHtml(title)}</h4><ul data-cure-tells="${kind}">${all
+        .map(
+          (one) =>
+            `<li>${escapeHtml(kind === 'money' ? one : asSentence(one))}</li>`,
+        )
+        .join('')}</ul>`
+    : '';
+};
+
+/** `press`: the form of one button, as the page around it draws them. */
+export function curesPanel(
+  said: ToldCures,
+  asked: { readonly patchId: string | null; readonly fault: string },
+  press: (fields: Readonly<Record<string, string>>) => string,
+): string {
+  const again = `<p><a href="${escapeHtml(curesAddress(asked.patchId, asked.fault))}">Look again</a></p>`;
+  if (said.state !== 'found')
+    return `<section class="panel" data-setup-cures="${said.state}"><p role="status">${CURES_SAID[said.state]}</p>${said.state === 'gone' ? '' : again}</section>`;
+  const { fault, cures, cut } = said;
+  const cureHtml = (cure: FoundCure) =>
+    `<section class="panel" data-setup-cure="${cure.goes}"><h3>${escapeHtml(cure.says)}</h3>${CURE_TELLS.map((one) => cureTells(one, cure)).join('')}${
+      asked.patchId === null
+        ? ''
+        : `<p data-cure-goes>${escapeHtml(CURE_GOES[cure.goes])}</p>`
+    }<p data-cure-question><strong>${escapeHtml(cureQuestion(cure))}</strong></p>${press(
+      { of: asked.patchId ?? LIVE_CURES, fault: asked.fault, cure: cure.id },
+    )}</section>`;
+  return `<section class="panel" data-setup-cures="found"><p>${escapeHtml(fault)}</p>${
+    cures.length
+      ? '<p>Each of these was tried on a copy, and the check found nothing new. None of them goes in by itself: a press writes a draft, which somebody reads and approves like any other change.</p>'
+      : '<p role="status" data-no-cure>No fix is known for this.</p>'
+  }${cut ? '<p data-cures-cut>There may be other ways, which are not shown here.</p>' : ''}</section>${cures.map(cureHtml).join('')}`;
 }
 
 /** GATE-1: the findings of a change, or of the live design, each with the part of

@@ -721,5 +721,8 @@
   },
   "packages/runtime/src/semantic-query-gateway.ts": {
     "own": 1
+  },
+  "packages/customization/src/config-cure.ts": {
+    "change": 4
   }
 }

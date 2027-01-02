@@ -124,6 +124,8 @@
     "'queryRows'": "Customize: a query tried with the first rows of the person who writes it",
     "'ruleRows'": "Customize: what a drafted rule for rows, of any list, would have done with the rows of the person who is asked to agree to it; test/postgres/row-rule-look-back.test.ts, on a made-up harbour log",
     "'setup'": "Customize: everything that the check of a set-up finds in the live design, of any record type, in the general list of findings (findings-list.ts); test/postgres/setup-findings.test.ts, on made-up types",
+    "'of'": "Customize: fixes for one thing the check of a set-up found, of any record type: the saved change, or what is live, in which it was found (setup-cures-page.ts); test/postgres/setup-findings.test.ts, on made-up types",
+    "'fault'": "the same address: which of the things that were found; test/postgres/setup-findings.test.ts, on made-up types",
     "'copy'": "Customize: a calculation or query opened again as a new one",
     "CODE": "the block of codes on a record type: what a tag or a QR code says behind our address, which opens the record or the button a company lets a scan start; test/postgres/scan-starts-clicks.test.ts",
     "'code'": "the same address, read back out of a scanned text by the reader of every page",

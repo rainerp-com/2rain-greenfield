@@ -14,6 +14,8 @@ import {
 } from '../helpers/staff-browser-fixture.js';
 import { withoutSeatAuthor } from '../helpers/staff-builder-preview.js';
 import { ownerSession, transport } from '../helpers/staff-preview-client.js';
+import { hireBase, hireRelease } from '../helpers/company-rule-fixture.js';
+import { WRONG } from '../helpers/config-wrong.js';
 
 const PAGE = '/?customize';
 const LIVE = '/?customize&setup=live';
@@ -25,6 +27,8 @@ async function owner(f: BrowserStaffFixture) {
   const visit = transport(f, handle);
   return {
     open: (path: string) => visit(path),
+    press: (fields: Readonly<Record<string, string>>) =>
+      visit(PAGE, new URLSearchParams({ ...fields, _csrf: csrf(handle) })),
     draft: (label: string, entity = ITEM) =>
       visit(
         PAGE,
@@ -93,13 +97,86 @@ test(
   },
 );
 
+/** “Send” waits for the buyer where a quote is for a customer; nobody can fill the
+ * buyer in later, and nothing says so beforehand. Made up, and no code names it. */
+const quote = () =>
+  WRONG.find(({ key }) => key === 'when-then-no-star')!.design();
+
+test(
+  'CURE-1: a signed-in author is offered what they may draft here, and nothing else',
+  { timeout: 600_000 },
+  async () => {
+    const authored = { ...quote(), package: hireBase().package };
+    await withStaffBrowser(
+      async (f) => {
+        const { open, press } = await owner(f);
+        const live = await open(LIVE);
+        const href = /href="([^"]+)" data-look-for-fix/u.exec(live.html)?.[1];
+        assert.ok(href, live.html.slice(0, 3_000));
+        const url = href.replaceAll('&amp;', '&');
+        let html = (await open(url)).html;
+        for (let tries = 0; html.includes('="looking"'); tries += 1) {
+          assert.ok(tries < 60, 'no fix in time');
+          html = (await open(url)).html;
+        }
+        // A change of this kind is open to whoever may change the application.
+        assert.match(html, /may be filled in or changed later/u);
+        // The others are not, and that there are more is all that is said.
+        assert.equal(html.split('data-setup-cure=').length, 2);
+        assert.match(html, /data-cures-cut/u);
+        const fields = Object.fromEntries(
+          [
+            ...html
+              .split('data-setup-cure=')[1]!
+              .split('</form>')[0]!
+              .matchAll(
+                /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+              ),
+          ].map(([, name, value]) => [name!, value!]),
+        );
+        assert.equal(fields.action, 'draftCure');
+        const count = async () =>
+          Number(
+            (
+              await f.pool.query<{ n: string }>(
+                'SELECT count(*) AS n FROM platform.customization_patches',
+              )
+            ).rows[0]!.n,
+          );
+        assert.equal(await count(), 0, 'a look saves nothing');
+        const drafted = await press(fields);
+        assert.match(drafted.html, /data-customize-result="drafted"/u);
+        assert.match(drafted.html, /reviewToken/u, 'somebody else approves it');
+        assert.equal(await count(), 1);
+
+        await withoutSeatAuthor(f);
+        assert.equal((await open(url)).status, 403);
+        assert.equal((await press(fields)).status, 403);
+        assert.equal(await count(), 1);
+      },
+      {
+        ...{ drafts: true, customize: {}, setupCheck: true },
+        initial: { authored, compiled: hireRelease(authored) as never },
+      },
+    );
+  },
+);
+
 test(
   'with the switch off nothing of it is there',
   { timeout: 600_000 },
   async () => {
     await withStaffBrowser(
       async (f) => {
-        const { open, draft } = await owner(f);
+        const { open, press, draft } = await owner(f);
+        const fix = { of: 'live', fault: 'marked|x|y|z' };
+        for (const { html } of [
+          await open(
+            `/?${new URLSearchParams({ customize: '', setup: 'fix', ...fix }).toString()}`,
+          ),
+          await press({ action: 'draftCure', ...fix, cure: 'f'.repeat(64) }),
+        ])
+          assert.match(html, /data-customize-result="refused"/u);
         const drafted = await draft('Shelf mark');
         assert.match(drafted.html, /data-customize-result="drafted"/u);
         assert.doesNotMatch(drafted.html, /data-setup-|fit together/u);
