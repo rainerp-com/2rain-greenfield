@@ -109,7 +109,12 @@ export function journalDesk(ledger: BehaviorLedger, design: Row) {
   const onADay = async (recordId: string, day: string | undefined) => {
     const [plan] = await books.trusted([
       'SELECT digest FROM north_star_internal.ledger_turn_back_plan($1,$2,$3,$4::date)',
-      [COMPANY, id(`entity.${DRAFT}`), recordId, day ?? '2026-06-02'],
+      [
+        COMPANY,
+        id(`entity.${DRAFT}`),
+        recordId,
+        day?.trim() ? day : '2026-06-02',
+      ],
     ]);
     const input = {
       ...{ recordId, expectedRevision: await revisionOf(recordId) },

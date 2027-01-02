@@ -432,6 +432,32 @@ test(
           await papers.press('wick_bills', 'issue', paper),
           'succeeded',
         );
+        const begun = (first: string | null) =>
+          books.trusted(
+            ['SET LOCAL session_replication_role = replica', []],
+            [
+              'UPDATE platform.ledger_companies SET books_start = $2 WHERE company_id = $1',
+              [COMPANY, first],
+            ],
+          );
+        // By choices the books that have not begun are said first, whatever else is
+        // wrong, and also where they begin between the reading and the yes.
+        const JUNE = { date: '2024-06-30' };
+        for (const [kind, typed, meanwhile, is] of [
+          ['closeBooks', { date: '2024-02-31' }, null, FAILS],
+          ['closeBooks', { date: 'soon' }, null, 'ledger.invalidEntry'],
+          ['closeBooks', JUNE, () => begun('2024-01-01'), 'went'],
+        ] as const) {
+          const said = `${kind} ${JSON.stringify(typed)}, not begun`;
+          const ends: string[] = [];
+          for (const press of [w.page, w.choices]) {
+            ends.push(await endOf(press(kind, typed, meanwhile ?? undefined)));
+            await begun(null);
+            await w.unclose(null, 0);
+          }
+          assert.deepEqual(ends, [is, 'ledger.booksNotStarted'], said);
+          ways += 1;
+        }
         await books.start('2024-01-01');
 
         await press(
@@ -458,6 +484,12 @@ test(
           // A day that there is not.
           ['closeBooks', { date: '2026-02-31' }, FAILS],
           ['closeBooks', { date: '0000-01-31' }, FAILS],
+          // No paper waits, and a yes of blanks is sent.
+          [
+            'closeBooks',
+            { date: '2026-01-31', acknowledged: ' ' },
+            'ledger.invalidOperation',
+          ],
         ] as const) {
           const said = `${kind} ${JSON.stringify(typed)}`;
           const { today, blocks, back } = await both(kind, typed, said);
@@ -469,14 +501,6 @@ test(
         // opens a month: nothing is closed or opened that nobody read.
         const another = async () => {
           // A paper waits that was issued while the books had not begun.
-          const begun = (first: string | null) =>
-            books.trusted(
-              ['SET LOCAL session_replication_role = replica', []],
-              [
-                'UPDATE platform.ledger_companies SET books_start = $2 WHERE company_id = $1',
-                [COMPANY, first],
-              ],
-            );
           await begun(null);
           const one = await papers.paper('wick_bills', {
             values: { document_date: '2026-02-11' },

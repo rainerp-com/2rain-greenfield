@@ -14,10 +14,10 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314`, with `main` at 3948d4
 
 | Act | Its choices | Ways | Drawn |
 |---|---|---|---|
-| A journal by hand | have the books begun; what a line is for; whose money, and is its rate known; does the day of its opposite come after its own | 99, on two designs | 160 |
-| The opposite of a journal | does the journal name its day itself | 8 | the 51 that were posted |
+| A journal by hand | have the books begun; what a line is for; whose money, and is its rate known; does the day of its opposite come after its own | 105, on two designs | 160 |
+| The opposite of a journal | does the journal name its day itself | 10 | the 51 that were posted |
 | An account added or changed | is there one of that number, and is it in use | 43 | 50 |
-| A month or a year closed, and opened again | are papers missing; is anything closed | 30 | 90 |
+| A month or a year closed, and opened again | are papers missing; is anything closed | 34 | 90 |
 | A workflow asks for an act | does this run ask the very same already | 10 | 30 runs |
 | The yes to it | are programs open here; how it stands | 20 | with them |
 | A wait for a day | is there a calendar; is anything else waited for; has any come | 12 | with them |
@@ -31,7 +31,7 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314`, with `main` at 3948d4
 - **Opening the books where nothing was ever closed** is refused by `ledger.reopenNotBack`. The statement says `ledger.booksNotStarted`, which only a company gets that the ledger does not know at all.
 - **An account that is in use can be switched off before the books begin**; adding or renaming one cannot.
 - **Before the books begin** the pages of closing also show the two boxes that they fill in by themselves later, and refuse whatever is typed.
-- An empty box of a books page is sent as nothing (`ledger.invalidOperation`); the operation, given an empty text, says `ledger.invalidEntry`.
+- An empty box of a books page reaches its engine as nothing (`ledger.invalidOperation`); the operation, given an empty text, says `ledger.invalidEntry`. “The page” is its engine here, from the reading to the yes; what the form in the browser stops before that is not pressed.
 - Two lines of one journal may carry the same number.
 - **A name with a blank after it** can be given to an account today, and then nobody can change that account on its page: the page reads the name without the blank and is told that somebody changed it. By choices it is the same.
 - **A yes of a record that was put away since** is told to nobody any more: not “gone”, but nothing at all. “Gone” is said only of another record that the workflow had read.
@@ -41,9 +41,13 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314`, with `main` at 3948d4
 
 ## Where the choices are not as today
 - **A journal that is refused half way leaves a draft today.** By choices it is refused before anything is saved.
-- **Where more than one thing is wrong, another one may be named first:** 4 of the 160 drawn journals (an empty box and a day for the opposite, 3; an opening and money that the books do not take, 1). Both refuse.
-- **A blank that is sent for a day, a side or an amount** is called no value of its kind today, and is missing by choices.
-- **Closing without a day:** the page looks at the month that it proposes; the choices refuse the close. **Opening again without a day:** `ledger.invalidOperation` today, `ledger.invalidEntry` by choices. **Opening again where nothing is closed:** by choices that is said first, whatever else is wrong (an impossible day, a reason of more than 500 letters). **Papers that wait, and no yes:** the page asks again; the choices say `ledger.closeExceptionsChanged`.
+- **Where more than one thing is wrong, another one may be named first.** Both refuse. Of the 160 drawn journals it is 4 (an empty box and a day for the opposite, 3; an opening and money that the books do not take, 1). In the books: before they begin the choices say `ledger.booksNotStarted` whatever else is wrong (a day that there is not, a name that is too long); a company that the ledger does not know is asked for its reason first; where nothing is closed that is said before an impossible day or a reason of more than 500 letters. A journal that was turned back already is asked for a day first (today `ledger.reversalPosted`).
+- **The choices refuse by what was read, and today by what stands at the yes.** Where the books begin in between, today closes the month or adds the account and the choices say `ledger.booksNotStarted`; where the first month is closed in between, both refuse to open one again, by different names. No press was found that goes by the choices and that today refuses.
+- **Something that moved on** is told today as a sentence without a name; the choices give the ledger's name for it (`ledger.priorChanged`, `ledger.closePriorChanged`).
+- **A name that no line has** is `behavior.noSuchBox`; today the gateway refuses it by a name of its own.
+- **The year 0000 as the day of the opposite**, where no box asks for it, is no day by choices; today the database fails on it (`MODULE_PROVIDER_FAILURE`).
+- **A blank that is sent for a day, a side or an amount** is called no value of its kind today, and is missing by choices. In the books a blank that is no plain space (a tab, a hard space) is a letter for the ledger, and no name and no reason by choices.
+- **Closing without a day:** the page looks at the month that it proposes; the choices refuse the close. **Opening again without a day:** `ledger.invalidOperation` today, `ledger.invalidEntry` by choices. **Papers that wait, and no yes:** the page asks again; the choices say `ledger.closeExceptionsChanged`.
 - **The day for the opposite of a journal** has a box in the description where lines say what they are for. No page asks for it: it is taken today from whoever writes a journal another way.
 - **Journals are pressed at the gateway**, as their page presses it, and not on the page itself; its boxes are compared with the released page. Without a day the page of the opposite asks again, where the gateway says `SEMANTIC_OPERATION_CONFIRMATION_REQUIRED`.
 
@@ -54,7 +58,7 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314`, with `main` at 3948d4
 - **Less than the owner's rights:** every press of the books was the owner's. Today's page asks for more where a person may not read the accounts. **The right of whoever presses** is asked by the same gateways as today; the list of rights comes from the statement.
 
 ## Gates
-- Green: both type checks, eslint and prettier on what is touched, `regen-shared --check`, `check-expected-red.sh`, `general-blocks`, `one-copy`, `refusal-words`.
-- **An independent read of the books' part** at de5fe8ab10 said REVISE: every booking was the same, and six things were not as the record said. A second, at 14d47ee202, found four of them cured and three more: a word of the act could be overruled by who sends it, the yes to papers that wait was not bound to the list that was read, and the list of differences was not whole. All are cured here, each with a press. A close, a change of a name or a paper that comes between the reading and the yes is refused now as on the page.
+- Green: both type checks, eslint and prettier on what is touched, `regen-shared --check`, `check-expected-red.sh`, `general-blocks`, `one-copy`, `refusal-words`, `part-doors`.
+- **An independent read of the books' part** at de5fe8ab10 said REVISE: every booking was the same, and six things were not as the record said. A second, at 14d47ee202, found four of them cured and three more: a word of the act could be overruled by who sends it, the yes to papers that wait was not bound to the list that was read, and the list of differences was not whole. A third, at c20b674f33, found these cured, and two presses with blanks (a link of a line, a yes that nobody asks) that went by choices and are refused today, and more for the list. All are cured here or listed. A close, a change of a name or a paper that comes between the reading and the yes is refused now as on the page.
 - **One test is red and has to be cured at the join, not here:** “a full run leaves fewer files than GitHub lists” (`test-reachability`). `main` already stands at 960, the limit, so any packet that adds a PostgreSQL shard is over it. `pack-postgres-shards.mjs --repack`, or measured seconds, frees some; that moves the first line of many files and belongs in one hand.
 - **No whole run was sent:** the lead sends one for the landing. Named tests and breaks ran on a cloud computer with PostgreSQL 16, not on GitHub.

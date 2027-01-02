@@ -34,7 +34,7 @@ import {
   target,
   type Json,
 } from '../../canonical-model/src/record-fact.js';
-import { isDay, type ReadLedger } from './journal-by-hand-behavior.js';
+import { isBlank, isDay, type ReadLedger } from './journal-by-hand-behavior.js';
 
 export const BOOKS_ACT_KINDS = [
   'putAccount',
@@ -378,9 +378,10 @@ export async function chosenForBooksAct(
 }
 
 /** The act: what holds, what the books knew when it was read over, what is
- * missing; then the door of the ledger. Nothing is read again here: whatever
- * changed since then, a close, a name, a paper that waits, the ledger finds under
- * its own lock and refuses. */
+ * missing; then the door of the ledger. Nothing is read again here. What the
+ * reading refuses is refused, also where it would go by now. What it lets go on
+ * is judged by the ledger under its own lock: a close, a name or a paper that came
+ * since then is found there and refused. */
 export async function pressBooksAct<Done>(
   doors: Pick<BooksActDoors<Done>, 'press'>,
   design: unknown,
@@ -397,16 +398,21 @@ export async function pressBooksAct<Done>(
   const has = new Set(
     [...held.boxes, ...held.refuses].map(({ value }) => value),
   );
+  const boxes = new Set(held.boxes.map(({ value }) => value));
   const own = new Set(
     BOOKS_ACTS.find((one) => one.kind === kind)!.asks.map(({ id }) => id),
   );
   /** What the act asks for in some other way, and has no box for now, is sent on
    * when it is sent all the same, as its page does: the ledger judges it against
-   * what it knows, and a change meanwhile is told. A name that the act does not
-   * have is not looked at. */
+   * what it knows, and a change meanwhile is told. So is a blank for what it may
+   * not be told now, which is no empty box. A name that the act does not have is
+   * not looked at. */
   const sentOn = Object.entries(press.given).filter(
     ([id, one]) =>
-      own.has(id) && !has.has(`${act}${id}`) && one !== '' && one !== undefined,
+      own.has(id) &&
+      one !== '' &&
+      one !== undefined &&
+      (isBlank(one) ? !boxes.has(`${act}${id}`) : !has.has(`${act}${id}`)),
   );
   const values = await completeAct(
     contract,

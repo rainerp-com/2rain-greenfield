@@ -481,6 +481,8 @@ export interface JournalDoors<Done> {
 }
 /** What was typed in a box that may stay empty: blanks are no empty box, and the
  * record writer judges them. */
+export const isBlank = (value: unknown) =>
+  typeof value === 'string' && !value.trim();
 const typedIn = (given: BehaviorValues, filled: BehaviorValues, box: string) =>
   given[box] === undefined || given[box] === null ? filled[box] : given[box];
 const text = (value: unknown) => (value === undefined ? null : String(value));
@@ -519,7 +521,16 @@ export async function writeJournal<Done>(
       account: String(account),
       side: String(side),
       amount: String(amount),
-      bookedFor: bookedFor as Record<string, string>,
+      bookedFor: {
+        ...bookedFor,
+        ...Object.fromEntries(
+          Object.entries(one).filter(
+            ([box, typed]) =>
+              isBlank(typed) &&
+              !['number', 'account', 'side', 'amount'].includes(box),
+          ),
+        ),
+      } as Record<string, string>,
     });
   }
   return doors.post({
@@ -551,7 +562,10 @@ export async function turnJournalBack<Done>(
     theDayItNames: () => namedDay,
   });
   const [runs] = heldBehaviors(TURN_JOURNAL_BACK, chosen).runs;
-  return runs === 'onADay'
-    ? doors.onADay(String(values.journal), String(values.day))
+  // Blanks beside the day that it names are a day that somebody sent.
+  const sent = isBlank(press.given.day) ? press.given.day : undefined;
+  const day = runs === 'onADay' ? values.day : sent;
+  return day !== undefined
+    ? doors.onADay(String(values.journal), String(day))
     : doors.onItsNamedDay(String(values.journal));
 }

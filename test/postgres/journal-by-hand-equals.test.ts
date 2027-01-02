@@ -330,7 +330,7 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
       for (const blank of ['', ' ']) {
         for (const box of ['kind', 'currency', 'day', 'memo', 'reverseOn'])
           await sent({ ...USD, ...CAD, [box]: blank }, `${box} “${blank}”`);
-        for (const box of ['number', 'account', 'side', 'amount'])
+        for (const box of ['number', 'account', 'side', 'amount', UNIT_LINK])
           await sent(
             {
               ...USD,
@@ -344,16 +344,26 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
         { ...USD, ...CAD, lines: [{ ...LINES[0]!, number: '5' }, LINES[1]!] },
         'a line that says its number',
       );
+      await sent(
+        { ...USD, ...CAD, reverseOn: '0000-06-20' },
+        'its opposite in the year 0000',
+      );
       // A blank that is sent for what has to be there is no value today, and a
       // value that is missing by the choices. Both refuse.
       const EMPTY = 'MODULE_REQUIRED_FIELD_MISSING';
       assert.deepEqual(
         named,
-        ['', ' '].flatMap((blank) => [
-          `day “${blank}”: ${NO_DAY} -> ${EMPTY}`,
-          `side of a line “${blank}”: MODULE_ENUM_VALUE_INVALID -> ${EMPTY}`,
-          `amount of a line “${blank}”: ${NO_DAY} -> ${EMPTY}`,
-        ]),
+        ['', ' ']
+          .flatMap((blank) => [
+            `day “${blank}”: ${NO_DAY} -> ${EMPTY}`,
+            `side of a line “${blank}”: MODULE_ENUM_VALUE_INVALID -> ${EMPTY}`,
+            `amount of a line “${blank}”: ${NO_DAY} -> ${EMPTY}`,
+          ])
+          .concat(
+            bookedFor
+              ? []
+              : `its opposite in the year 0000: MODULE_PROVIDER_FAILURE -> ${NO_DAY}`,
+          ),
       );
       const journals = ways;
 
@@ -437,6 +447,18 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
             typed,
             refused && { value: refused, code: was },
             { thePressedJournal: () => now, theDayItNames: () => namedDay },
+          );
+          ways += 1;
+        }
+      // Blanks are a day that somebody sent, and the journal names its own.
+      if (bookedFor)
+        for (const day of ['', ' ']) {
+          await opposite(
+            { ...OWN, reverseOn: '2026-06-20' },
+            { day },
+            'yes',
+            'SEMANTIC_OPERATION_CONFIRMATION_REQUIRED',
+            `it names its day, and “${day}”`,
           );
           ways += 1;
         }
@@ -559,6 +581,7 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
           ...(stated.includes(NO_DAY) ? [] : [NO_DAY]),
           'MODULE_PROVIDER_FAILURE',
           'MODULE_ENUM_VALUE_INVALID',
+          'MODULE_INPUT_MALFORMED',
           ...(bookedFor ? ['ledger.costObjectRole'] : []),
         ],
       );

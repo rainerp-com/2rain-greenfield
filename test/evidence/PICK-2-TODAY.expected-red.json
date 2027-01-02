@@ -114,8 +114,8 @@
       "name": "today-journal-line-for",
       "claim": "What a line is booked for reaches the books.",
       "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
-      "original": "      bookedFor: bookedFor as Record<string, string>,",
-      "replacement": "      bookedFor: {},",
+      "original": "        ...bookedFor,\n",
+      "replacement": "\n",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
         "namePattern": "a journal whose lines say what they are for, by choices"
@@ -600,7 +600,7 @@
       "name": "today-opposite-on-its-day",
       "claim": "The opposite is booked on the day that somebody names.",
       "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
-      "original": "? doors.onADay(String(values.journal), String(values.day))",
+      "original": "? doors.onADay(String(values.journal), String(day))",
       "replacement": "? doors.onADay(String(values.journal), '2026-06-03')",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
@@ -755,6 +755,60 @@
           "file": "test/postgres/journal-by-hand-equals.test.ts",
           "name": "a journal by hand, by choices",
           "expected": "its opposite on no day"
+        }
+      ]
+    },
+    {
+      "name": "today-books-blank-yes",
+      "claim": "A yes of blanks, where none is asked, is sent on and refused.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "(isBlank(one) ?",
+      "replacement": "(false ?",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "a month and a year are closed and opened by choices as on their pages"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "a month and a year are closed and opened by choices as on their pages",
+          "expected": "\"acknowledged\":\" \""
+        }
+      ]
+    },
+    {
+      "name": "today-journal-blank-link",
+      "claim": "A link of a line that is sent as blanks is refused by the record writer.",
+      "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
+      "original": "              isBlank(typed) &&\n",
+      "replacement": "              false &&\n",
+      "test": {
+        "files": ["test/postgres/journal-by-hand-equals.test.ts"],
+        "namePattern": "a journal by hand, by choices"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/journal-by-hand-equals.test.ts",
+          "name": "a journal by hand, by choices",
+          "expected": "custom_unit"
+        }
+      ]
+    },
+    {
+      "name": "today-opposite-blank-day",
+      "claim": "Blanks beside the day that a journal names are a day that somebody sent.",
+      "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
+      "original": "isBlank(press.given.day) ? press.given.day : undefined",
+      "replacement": "undefined",
+      "test": {
+        "files": ["test/postgres/journal-by-hand-equals.test.ts"],
+        "namePattern": "a journal whose lines say what they are for, by choices"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/journal-by-hand-equals.test.ts",
+          "name": "a journal whose lines say what they are for, by choices",
+          "expected": "it names its day, and “”"
         }
       ]
     }
