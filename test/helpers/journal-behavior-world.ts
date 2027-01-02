@@ -6,10 +6,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import type {
-  Journal,
-  JournalDoors,
-} from '../../packages/postgres-provider/src/journal-by-hand-behavior.js';
+import type { Journal } from '../../packages/postgres-provider/src/journal-by-hand-behavior.js';
 import {
   turnJournalBack,
   writeJournal,
@@ -18,8 +15,13 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import type { Row } from './company-rule-fixture.js';
-import type { LedgerDesk } from './config-ledger-world.js';
 import { id } from './config-made-up.js';
+import {
+  codeOf,
+  Refusal,
+  refused,
+  type BehaviorLedger,
+} from './ledger-behavior-world.js';
 
 const DRAFT = 'bookkeeping_draft';
 const field = (name: string) => id(`field.${DRAFT}_${name}`);
@@ -34,33 +36,8 @@ export type TypedJournal = {
   readonly [box in 'kind' | 'currency' | 'day' | 'memo' | 'reverseOn']?: string;
 } & { readonly lines?: readonly TypedLine[] };
 
-/** A press that was refused, by the code alone. */
-export class Refusal extends Error {}
-const codeOf = (said: string) =>
-  /\b(?:ledger|noBillYet|calendar|bank|fixedAsset)\.\w+/u.exec(said)?.[0] ??
-  said.split(':')[0]!;
-const refused = (error: unknown): never => {
-  const { code, message, cause } = error as Error & { code?: string };
-  throw new Refusal(
-    codeOf(
-      `${String(code)}: ${message} ${cause instanceof Error ? cause.message : ''}`,
-    ),
-  );
-};
-/** What came of it: “went”, or the code it was refused by. */
-export const outcomeOf = (work: Promise<unknown>): Promise<string> =>
-  work.then(
-    () => 'went',
-    (error: unknown) => {
-      if (error instanceof Refusal) return error.message;
-      const { code } = error as { code?: unknown };
-      if ((error as Error).name === 'BehaviorRefusal') return String(code);
-      throw error;
-    },
-  );
-
-export function journalDesk(desk: LedgerDesk, design: Row) {
-  const { driver, at, books } = desk;
+export function journalDesk(ledger: BehaviorLedger, design: Row) {
+  const { driver, at, books, read } = ledger;
   const press = async (act: string, input: Values) => {
     const said = await driver.invoke(
       driver.owner(),
@@ -168,8 +145,6 @@ export function journalDesk(desk: LedgerDesk, design: Row) {
       recordId,
       expectedRevision: await revisionOf(recordId),
     });
-  const read: JournalDoors<void>['read'] = (sql, values) =>
-    books.trusted([sql, values]);
   return {
     read,
     today: {

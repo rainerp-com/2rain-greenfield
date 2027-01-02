@@ -10,12 +10,12 @@
       "replacement": "              refuses: [],",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal by hand, by choices"
+        "namePattern": "a journal by hand, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal by hand, by choices",
+          "name": "a journal by hand, by choices",
           "expected": "behavior.noSuchBox"
         }
       ]
@@ -28,12 +28,12 @@
       "replacement": "            north_star_internal.trusted_environment_id(), c.company_id) AND $1::uuid IS NOT NULL`,\n    [company, currency],",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal by hand, by choices"
+        "namePattern": "a journal by hand, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal by hand, by choices",
+          "name": "a journal by hand, by choices",
           "expected": "begun"
         }
       ]
@@ -46,12 +46,12 @@
       "replacement": "BOOKS_BEGUN",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal by hand, by choices"
+        "namePattern": "a journal by hand, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal by hand, by choices",
+          "name": "a journal by hand, by choices",
           "expected": "notBegun"
         }
       ]
@@ -64,12 +64,12 @@
       "replacement": "AND $4::date IS NOT NULL)",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal by hand, by choices"
+        "namePattern": "a journal by hand, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal by hand, by choices",
+          "name": "a journal by hand, by choices",
           "expected": "noRate"
         }
       ]
@@ -82,12 +82,12 @@
       "replacement": "    memo: null,",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal by hand, by choices"
+        "namePattern": "a journal by hand, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal by hand, by choices",
+          "name": "a journal by hand, by choices",
           "expected": "with its boxes"
         }
       ]
@@ -100,12 +100,12 @@
       "replacement": "'1'",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal by hand, by choices"
+        "namePattern": "a journal by hand, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal by hand, by choices",
+          "name": "a journal by hand, by choices",
           "expected": "with its boxes"
         }
       ]
@@ -118,12 +118,12 @@
       "replacement": "      bookedFor: {},",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal whose lines say what they are for, by choices"
+        "namePattern": "a journal whose lines say what they are for, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal whose lines say what they are for, by choices",
+          "name": "a journal whose lines say what they are for, by choices",
           "expected": "with its boxes"
         }
       ]
@@ -136,66 +136,66 @@
       "replacement": "    reverseOn: null,",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal whose lines say what they are for, by choices"
+        "namePattern": "a journal whose lines say what they are for, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal whose lines say what they are for, by choices",
+          "name": "a journal whose lines say what they are for, by choices",
           "expected": "with its boxes"
         }
       ]
     },
     {
       "name": "today-opposite-once",
-      "claim": "A journal that was turned back waits for no day any more: a second time is refused for that.",
+      "claim": "a journal that was turned back waits for no day any more: a second time is refused for that.",
       "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
       "original": "AND r.state <> 'posted'`",
       "replacement": "AND r.state IS NOT NULL`",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal by hand, by choices"
+        "namePattern": "a journal by hand, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal by hand, by choices",
+          "name": "a journal by hand, by choices",
           "expected": "ledger.reversalNamed"
         }
       ]
     },
     {
       "name": "today-opposite-of-its-own-day",
-      "claim": "A journal that names its day is not turned back on another one, by the name this has today.",
+      "claim": "a journal that names its day is not turned back on another one, by the name this has today.",
       "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
       "original": "          refuses: [{ value: 'day', refusal: 'ledger.reversalNamed' }],",
       "replacement": "          refuses: [],",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal whose lines say what they are for, by choices"
+        "namePattern": "a journal whose lines say what they are for, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal whose lines say what they are for, by choices",
+          "name": "a journal whose lines say what they are for, by choices",
           "expected": "behavior.noSuchBox"
         }
       ]
     },
     {
       "name": "today-opposite-by-its-own-program",
-      "claim": "A journal that names its day goes back by the program that books on that day.",
+      "claim": "a journal that names its day goes back by the program that books on that day.",
       "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
       "original": "          runs: ['onItsNamedDay'],",
       "replacement": "          runs: ['onADay'],",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
-        "namePattern": "A journal whose lines say what they are for, by choices"
+        "namePattern": "a journal whose lines say what they are for, by choices"
       },
       "kills": [
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
-          "name": "A journal whose lines say what they are for, by choices",
+          "name": "a journal whose lines say what they are for, by choices",
           "expected": "it names its day"
         }
       ]
