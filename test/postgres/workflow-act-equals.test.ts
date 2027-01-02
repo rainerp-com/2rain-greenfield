@@ -41,6 +41,7 @@ import {
   NOTE,
   REST,
   WHY,
+  withoutCompletedRetryPairs,
   type Kettle,
   type KettleDesk,
   type Step,
@@ -101,6 +102,48 @@ const bothOf =
     assert.deepEqual(await w.stands(other), await w.stands(one), said);
     return [today, choices, one, other];
   };
+
+test('only complete, ordered isolate retry telemetry is immaterial to workflow equality', () => {
+  const control = (reason: string, fence = '8', cursor = 0) => ({
+    cursor,
+    kind: 'CONTROL',
+    said: { fence, reason },
+  });
+  const cpu = control('attempt-1-cpu-limit');
+  const watchdog = control('attempt-1-host-watchdog');
+  const completed = control('attempt-2-completed');
+  const terminal = control('attempt-2-cpu-limit');
+  const status = {
+    ...control('WAITING'),
+    said: { fence: '8', reason: 'WAITING', operator: null },
+  };
+  const request = { ...cpu, kind: 'REQUEST' };
+  const result = { ...completed, kind: 'RESULT' };
+  const effects = [status, request, result];
+  for (const first of [cpu, watchdog])
+    assert.deepEqual(
+      withoutCompletedRetryPairs([first, completed, ...effects]),
+      effects,
+      'a successful host retry changes no business journal row',
+    );
+  for (const [label, rows] of [
+    ['unmatched first', [cpu]],
+    ['unmatched second', [completed]],
+    ['wrong order', [completed, cpu]],
+    ['wrong fence', [cpu, control('attempt-2-completed', '9')]],
+    ['wrong cursor', [cpu, control('attempt-2-completed', '8', 1)]],
+    ['duplicate', [cpu, completed, completed]],
+    ['failed retry', [cpu, terminal]],
+    ['unexpected telemetry', [cpu, completed, control('attempt-3-completed')]],
+    ['nonadjacent', [cpu, status, completed]],
+    [
+      'extra evidence',
+      [cpu, { ...completed, said: { ...completed.said, operator: 'someone' } }],
+    ],
+    ['business rows', effects],
+  ] as const)
+    assert.deepEqual(withoutCompletedRetryPairs(rows), rows, label);
+});
 
 test('what a workflow asks, its yes and a wait for a day, as they are described', () => {
   assert.deepEqual(checkAct(ASKS).faults, []);

@@ -182,6 +182,51 @@ export interface Kettle {
 }
 export type KettleDesk = Awaited<ReturnType<typeof kettleDesk>>;
 
+type JournalRow = { cursor: number; kind: string; said: unknown };
+
+/** A successfully retried isolate leaves timing telemetry which depends on
+ * the host. Compare all business effects and all other journal rows exactly.
+ * Only the ordered, complete pair emitted by retryWorkflowStep may disappear;
+ * a missing, duplicate, terminal or unrecognised attempt must still be seen. */
+export function withoutCompletedRetryPairs(rows: readonly JournalRow[]) {
+  const attempts = new Map<string, number[]>();
+  const details = (row: JournalRow): Record<string, unknown> | null =>
+    row.kind === 'CONTROL' && typeof row.said === 'object' && row.said !== null
+      ? (row.said as Record<string, unknown>)
+      : null;
+  for (const [at, row] of rows.entries()) {
+    const said = details(row);
+    if (
+      typeof said?.fence !== 'string' ||
+      typeof said.reason !== 'string' ||
+      !said.reason.startsWith('attempt-')
+    )
+      continue;
+    const key = J([row.cursor, said.fence]);
+    attempts.set(key, [...(attempts.get(key) ?? []), at]);
+  }
+  const omitted = new Set<number>();
+  for (const pair of attempts.values()) {
+    if (pair.length !== 2) continue;
+    const [first, second] = pair as [number, number];
+    if (second !== first + 1) continue;
+    const began = details(rows[first]!)!;
+    const ended = details(rows[second]!)!;
+    if (
+      Object.keys(began).length === 2 &&
+      Object.keys(ended).length === 2 &&
+      ['attempt-1-cpu-limit', 'attempt-1-host-watchdog'].includes(
+        String(began.reason),
+      ) &&
+      ended.reason === 'attempt-2-completed'
+    ) {
+      omitted.add(first);
+      omitted.add(second);
+    }
+  }
+  return rows.filter((_, at) => !omitted.has(at));
+}
+
 export async function kettleDesk(
   connection: Parameters<typeof flowDesk>[0],
   pool: Pool,
@@ -228,7 +273,7 @@ export async function kettleDesk(
 
   const journalOf = async ({ run }: Kettle) =>
     (
-      await pool.query<{ cursor: number; kind: string; said: unknown }>(
+      await pool.query<JournalRow>(
         `SELECT cursor, kind, convert_from(canonical_bytes,'UTF8')::jsonb AS said FROM platform.workflow_journal
           WHERE run_id=$1 ORDER BY cursor, kind, recorded_at, journal_id`,
         [run],
@@ -427,7 +472,7 @@ export async function kettleDesk(
       run: await rows(
         'SELECT status, reason, workflow_id FROM platform.workflow_runs WHERE run_id=$1',
       ),
-      journal: (await journalOf(kettle)).map(
+      journal: withoutCompletedRetryPairs(await journalOf(kettle)).map(
         ({ cursor, kind, said }) => `${String(cursor)} ${kind} ${J(said)}`,
       ),
       asked: await rows(
