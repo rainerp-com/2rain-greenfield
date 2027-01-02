@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 
+import type { StockReasonAnswer } from '../../canonical-model/src/stock-correcting.js';
 import { STOCK_REASON_SETTING } from '../../canonical-model/src/stock-reason.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -9,7 +10,8 @@ import { withTrustedRequestTransaction } from './request-context.js';
 
 /**
  * STOCK-REASON-1: whether a company asks why its stock is corrected by hand
- * (migration `stock_reason_switch`). Only the owner seat changes it, for one
+ * (migration `stock_reason_switch`), and since PICK-1 how much it asks
+ * (`stock_reason_alone`). Only the owner seat changes it, for one
  * company; the database decides that, and writes who and when.
  */
 const REFUSALS: Readonly<Record<string, string>> = {
@@ -17,6 +19,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
     'Only the owner can change this. Nothing was changed.',
   'stockReason.companyUnknown':
     'Choose one of your own active companies. Nothing was changed.',
+  'stockReason.notOpen':
+    'This answer is not open here yet. The owner can ask whoever set this system up to open it. Nothing was changed.',
   'stockReason.noStock':
     'This company cannot keep stock yet: its stock has to be set up first. Nothing was changed.',
 };
@@ -27,15 +31,17 @@ const BUSY =
 
 export interface StockReasonSettings {
   readonly owner: boolean;
+  /** Whether a reason without the words can be chosen here. */
+  readonly between: boolean;
   /** Each company the reader works in that keeps stock. */
   readonly companies: ReadonlyMap<
     string,
     {
-      readonly asks: boolean;
+      readonly answer: StockReasonAnswer;
       /** Newest first; null for whoever is not the owner. */
       readonly changes:
         | readonly {
-            readonly asks: boolean;
+            readonly answer: StockReasonAnswer;
             readonly by: string | null;
             readonly at: string;
           }[]
@@ -47,7 +53,7 @@ export interface StockReasonSettings {
 }
 export interface StockReasonChange {
   readonly company: string;
-  readonly asks: boolean;
+  readonly answer: StockReasonAnswer;
 }
 
 export async function stockReasonSettings(
@@ -60,9 +66,9 @@ export async function stockReasonSettings(
   if (change)
     try {
       await withTrustedRequestTransaction(pool, context, (client) =>
-        client.query('SELECT platform.stock_reason_set($1::uuid,$2)', [
+        client.query('SELECT platform.stock_reason_choose($1::uuid,$2)', [
           change.company,
-          change.asks,
+          change.answer,
         ]),
       );
     } catch (error) {
@@ -76,17 +82,20 @@ export async function stockReasonSettings(
     const { rows } = await client.query<{
       owner: boolean;
       company: string | null;
-      asks: boolean;
-      changes: { asks: boolean; by: string | null; at: string }[] | null;
+      answer: StockReasonAnswer;
+      between: boolean | null;
+      changes:
+        { answer: StockReasonAnswer; by: string | null; at: string }[] | null;
     }>(
-      `SELECT platform.stock_tracking_owner() AS owner,s.company::text AS company,s.asks,s.changes
-         FROM (VALUES (1)) one LEFT JOIN platform.stock_reasons_shown() s ON true`,
+      `SELECT platform.stock_tracking_owner() AS owner,s.company::text AS company,s.answer,s.alone_open AS between,s.changes
+         FROM (VALUES (1)) one LEFT JOIN platform.stock_reason_answers() s ON true`,
     );
     return {
       owner: rows[0]?.owner === true,
+      between: rows[0]?.between === true,
       companies: new Map(
-        rows.flatMap(({ company, asks, changes }) =>
-          company ? [[company, { asks, changes }] as const] : [],
+        rows.flatMap(({ company, answer, changes }) =>
+          company ? [[company, { answer, changes }] as const] : [],
         ),
       ),
       refusal,

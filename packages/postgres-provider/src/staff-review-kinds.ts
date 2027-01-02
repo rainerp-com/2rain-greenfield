@@ -763,6 +763,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and STOCK-REASON-1, two more of them (migration `stock_acts_openable`), each by itself:
  *   addStock       goods are put in by hand, by a button
  *   takeOffStock   goods are taken off by hand, by a button
+ * and PICK-1, no part of a design, asked by its own function (migration
+ * `stock_reason_alone`):
+ *   reasonAlone    a company asks for a reason for a correction, and the words are free
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -807,6 +810,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'usedBeyond',
   'workCost',
   'openPapersHome',
+  'reasonAlone',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 

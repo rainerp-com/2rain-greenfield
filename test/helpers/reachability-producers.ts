@@ -530,6 +530,7 @@ export const reachabilityProducers = [
     'test/unit/code-ring-states.test.ts',
     'test/unit/part-reads.test.ts',
     'test/unit/live-with.test.ts',
+    'test/unit/stock-correcting.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',

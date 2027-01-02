@@ -69,7 +69,10 @@ test(
           app.runtime.entry.run(
             { headers: { cookie: `northstar-demo-actor=${actor}` } },
             (view) =>
-              app.runtime.stockTracking.reasons(view, { company, asks }),
+              app.runtime.stockTracking.reasons(view, {
+                company,
+                answer: asks ? 'told' : 'nothing',
+              }),
           );
         const as = async <T>(
           principal: string,

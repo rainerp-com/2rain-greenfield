@@ -68,15 +68,23 @@ const reasons = (
   owner: boolean,
   asks: boolean,
   refusal: string | null = null,
+  between = false,
 ) => ({
   owner,
+  between,
   companies: new Map([
     [
       COMPANY,
       {
-        asks,
+        answer: asks ? ('told' as const) : ('nothing' as const),
         changes: owner
-          ? [{ asks, by: 'Kim <Specimen>', at: '2026-12-31T10:20:30.000Z' }]
+          ? [
+              {
+                answer: asks ? ('told' as const) : ('nothing' as const),
+                by: 'Kim <Specimen>',
+                at: '2026-12-31T10:20:30.000Z',
+              },
+            ]
           : null,
       },
     ],
@@ -94,13 +102,15 @@ test('STOCK-REASON-1 settings: the first press changes nothing, the yes names th
     const { html } = renderStockReasonYes(
       reasons(true, !asks),
       companies.rows[0]!,
-      asks,
+      asks ? 'told' : 'nothing',
       '',
     );
     assert.match(html, /name="stockReasonYes" value="yes"/u);
     assert.ok(
       html.includes(
-        STOCK_REASON_SETTING.yes[asks ? 'on' : 'off']('Foothills &lt;Ltd&gt;'),
+        STOCK_REASON_SETTING.yes[asks ? 'told' : 'nothing'](
+          'Foothills &lt;Ltd&gt;',
+        ),
       ),
     );
   }

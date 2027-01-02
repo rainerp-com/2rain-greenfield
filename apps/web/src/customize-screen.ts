@@ -30,6 +30,7 @@ import {
   layoutFromForm,
   layoutToForm,
 } from '../../../packages/customization/src/file-layout-text.js';
+import type { StockReasonAnswer } from '../../../packages/canonical-model/src/stock-correcting.js';
 import { LIST_FILE_DATES } from '../../../packages/canonical-model/src/list-file.js';
 import {
   PAGE_FACTS,
@@ -87,6 +88,7 @@ import {
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import {
   STOCK_SETTINGS_LINKS,
+  stockReasonSent,
   type StockReasonSettings,
   type StockTrackingSettings,
 } from './stock-tracking-settings.js';
@@ -9071,7 +9073,7 @@ export function renderStockTrackingSettings(
  * `renderStockReasonYes`, which says in words what changes and for whom.
  */
 export function stockReasonSection(
-  { owner, companies: known, refusal, words }: StockReasonSettings,
+  { owner, between, companies: known, refusal, words }: StockReasonSettings,
   companies: StaffNameList,
   changed: string | null,
 ): string {
@@ -9080,25 +9082,31 @@ export function stockReasonSection(
     const now = known.get(row.id);
     if (!now) return [];
     const press = owner
-      ? ` <form method="post"><input type="hidden" name="stockReasonCompany" value="${h(row.id)}"><input type="hidden" name="stockReasonAsks" value="${now.asks ? 'no' : 'yes'}"><button type="submit" class="secondary-action">${now.asks ? 'Stop asking' : 'Ask'} in ${h(row.name)}</button></form>`
+      ? (['told', 'reason', 'nothing'] as const)
+          .filter((one) => one !== now.answer && (one !== 'reason' || between))
+          .map(
+            (one) =>
+              ` <form method="post"><input type="hidden" name="stockReasonCompany" value="${h(row.id)}"><input type="hidden" name="stockReasonAsks" value="${stockReasonSent(one)}"><button type="submit" class="secondary-action">${h(words.press[one](row.name))}</button></form>`,
+          )
+          .join('')
       : '';
     const history = now.changes?.length
-      ? `<ul data-stock-reason-history>${now.changes.map((one) => `<li>${h(one.at.slice(0, 16).replace('T', ' '))} UTC, ${h(one.by ?? 'somebody whose name is gone')}: ${one.asks ? 'asks why' : 'does not ask'}</li>`).join('')}</ul>`
+      ? `<ul data-stock-reason-history>${now.changes.map((one) => `<li>${h(one.at.slice(0, 16).replace('T', ' '))} UTC, ${h(one.by ?? 'somebody whose name is gone')}: ${h(words.now[one.answer].toLowerCase())}</li>`).join('')}</ul>`
       : '';
     return [
-      `<li data-stock-reason-company="${h(row.id)}" data-asks="${now.asks ? 'yes' : 'no'}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${now.asks ? 'Asks why' : 'Does not ask'}${press}${history}</li>`,
+      `<li data-stock-reason-company="${h(row.id)}" data-asks="${stockReasonSent(now.answer)}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${h(words.now[now.answer])}${press}${history}</li>`,
     ];
   });
   if (!rows.length && !refusal) return '';
   const done = companies.rows.find((row) => row.id === changed);
-  return `<section class="panel" id="stock-reason" data-stock-reason><h2>${h(words.label)}</h2>${refusal ? `<p role="alert" data-stock-reason-refused>${h(refusal)}</p>` : done && known.has(done.id) ? `<p role="status" data-stock-reason-changed>${h(words.yes[known.get(done.id)!.asks ? 'on' : 'off'](done.name))}</p>` : ''}<p>${h(words.screenText)}</p><p>${h(words.screenLimits)}</p><ul>${rows.join('')}</ul>${owner ? '' : '<p>Only the owner can change this.</p>'}</section>`;
+  return `<section class="panel" id="stock-reason" data-stock-reason><h2>${h(words.label)}</h2>${refusal ? `<p role="alert" data-stock-reason-refused>${h(refusal)}</p>` : done && known.has(done.id) ? `<p role="status" data-stock-reason-changed>${h(words.yes[known.get(done.id)!.answer](done.name))}</p>` : ''}<p>${h(words.screenText)}</p>${between ? `<p>${h(words.between)}</p>` : ''}<p>${h(words.screenLimits)}</p><ul>${rows.join('')}</ul>${owner ? '' : '<p>Only the owner can change this.</p>'}</section>`;
 }
 
 /** The one yes: what changes, and for which company. */
 export function renderStockReasonYes(
   { words }: StockReasonSettings,
   company: { readonly id: string; readonly name: string },
-  asks: boolean,
+  answer: StockReasonAnswer,
   stylesheetHref: string,
 ) {
   const h = escapeHtml;
@@ -9106,7 +9114,7 @@ export function renderStockReasonYes(
     stylesheetHref,
     words.label,
     pageHeading(words.label) +
-      `<form class="panel" method="post" action="/?customize=stock-tracking#stock-reason" data-stock-reason-confirm><p>${h(words.yes[asks ? 'on' : 'off'](company.name))}</p><input type="hidden" name="stockReasonCompany" value="${h(company.id)}"><input type="hidden" name="stockReasonAsks" value="${asks ? 'yes' : 'no'}"><input type="hidden" name="stockReasonYes" value="yes"><button class="primary-action" type="submit">Yes, ${asks ? 'ask' : 'stop asking'} in ${h(company.name)}</button></form><p class="panel"><a href="/?customize=stock-tracking#stock-reason">Back without changing it</a></p>`,
+      `<form class="panel" method="post" action="/?customize=stock-tracking#stock-reason" data-stock-reason-confirm><p>${h(words.yes[answer](company.name))}</p><input type="hidden" name="stockReasonCompany" value="${h(company.id)}"><input type="hidden" name="stockReasonAsks" value="${stockReasonSent(answer)}"><input type="hidden" name="stockReasonYes" value="yes"><button class="primary-action" type="submit">Yes, ${h(words.press[answer](company.name).replace(/^./u, (first) => first.toLowerCase()))}</button></form><p class="panel"><a href="/?customize=stock-tracking#stock-reason">Back without changing it</a></p>`,
   );
 }
 

@@ -10,6 +10,11 @@ import type { Pool, PoolClient } from 'pg';
 
 import { offeredChoicesOf } from '../../canonical-model/src/form-words.js';
 import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
+import {
+  correctingBoxes,
+  type CorrectingBox,
+  type StockReasonAnswer,
+} from '../../canonical-model/src/stock-correcting.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
@@ -124,8 +129,8 @@ interface Standing {
   readonly numbers: boolean;
   /** Every place that lives, two at most: more says nothing more. */
   readonly places: readonly string[];
-  /** Whether the company wants to hear why. */
-  readonly words: boolean;
+  /** What the company wants to hear: nothing, a reason, or that and the words. */
+  readonly asks: StockReasonAnswer;
   /** The day it is in the company, which is the day of the document. */
   readonly day: string;
   /** Whether goods lie there as usual, or held back: each place by its ID. */
@@ -333,12 +338,24 @@ export function stockCorrectEngines(options: {
           legalEntityId: company,
         },
       );
+      // Only a company that is not asked for the words can be asked less.
+      const { rows: why } =
+        reasonRequirements.adjustment === 'codeAndNarrative'
+          ? { rows: [] }
+          : await client.query<{ answer: string | null }>(
+              'SELECT platform.stock_reason_answer($1::uuid) AS answer',
+              [company],
+            );
       return {
         unit: read.found?.unit ?? null,
         followed: read.followed,
         numbers: read.here,
         places: read.live.map(({ id }) => id),
-        words: reasonRequirements.adjustment === 'codeAndNarrative',
+        asks: !why.length
+          ? 'told'
+          : why[0]!.answer === 'reason'
+            ? 'reason'
+            : 'nothing',
         day: read.day,
         states: Object.fromEntries(
           read.held.map(({ id, state }) => [id, state]),
@@ -355,11 +372,11 @@ export function stockCorrectEngines(options: {
   };
 
   /**
-   * The one statement of what is asked. An ask that is named here is not drawn,
-   * and stands there in these words (none: it has nothing to say). Every other
-   * one is a must and is marked as one.
+   * What is asked, as `CORRECT_STOCK` says it. An ask that is away is not drawn,
+   * and stands there in these words (none: it has nothing to say). One that is
+   * free may stay empty; every other one is a must and is marked as one.
    */
-  const notAsked = (
+  const askedOf = (
     way: Way,
     at: {
       readonly company: string | null;
@@ -369,15 +386,27 @@ export function stockCorrectEngines(options: {
       readonly onItem: boolean;
     },
     now: Standing | null,
-  ): StepAnswers => ({
-    ...(at.company !== null && { company: at.company }),
-    ...(at.onItem && { item: at.item ?? '' }),
-    ...((!now || now.followed === 'none') && { number: '' }),
-    ...(now?.followed === 'unit' && { quantity: 'One piece' }),
-    ...(at.place !== null && { place: at.place }),
-    ...(!now?.words && { reason: '', happened: '' }),
-    ...((way === 'takeOff' || !at.costs) && { cost: '' }),
-  });
+  ): { readonly closed: StepAnswers; readonly free: readonly string[] } => {
+    const { away, free } = correctingBoxes({
+      way,
+      opened: at.onItem ? 'product' : 'elsewhere',
+      companies: at.company === null ? 'several' : 'one',
+      followed: now?.followed ?? 'none',
+      places: at.place === null ? 'several' : 'one',
+      reason: now?.asks ?? 'nothing',
+      cost: way === 'add' && at.costs ? 'unknown' : 'known',
+    });
+    const filledIn: Partial<Record<CorrectingBox, string | null>> = {
+      company: at.company,
+      item: at.item,
+      quantity: 'One piece',
+      place: at.place,
+    };
+    return {
+      closed: Object.fromEntries(away.map((id) => [id, filledIn[id] ?? ''])),
+      free,
+    };
+  };
 
   /** The reasons this design offers on its own stock document. */
   const reasonsOf = (
@@ -652,7 +681,10 @@ export function stockCorrectEngines(options: {
       // What the review said of the day and of the place is what is written.
       if (now.day !== one.day || (now.states[one.place] ?? null) !== one.state)
         throw new Refuses(no('changed'));
-      if (now.words && !(one.reason && one.happened))
+      if (
+        (now.asks !== 'nothing' && !one.reason) ||
+        (now.asks === 'told' && !one.happened)
+      )
         throw new Refuses(no('changed', `${ASKS_NOW} Nothing was changed.`));
       await press.draft({
         company: one.company,
@@ -945,16 +977,13 @@ export function stockCorrectEngines(options: {
         'This company cannot keep stock yet: its stock has to be set up first. Nothing was changed.',
       );
     if (item && now && now.unit === null) return no('notFound');
-    if (now?.words && !reasonsOf(view, docs).length)
+    const why = now !== null && now.asks !== 'nothing';
+    if (why && !reasonsOf(view, docs).length)
       return no(
         'refused',
         'There is no clear list of reasons for a correction. Enter it on the page of a stock document. Nothing was changed.',
       );
-    if (
-      now?.words &&
-      answers.reason?.trim() &&
-      !listedReason(view, docs, answers)
-    )
+    if (why && answers.reason?.trim() && !listedReason(view, docs, answers))
       return no(
         'refused',
         'Choose a reason from the list. Nothing was changed.',
@@ -1019,8 +1048,8 @@ export function stockCorrectEngines(options: {
             quantity,
             // Only what is asked is read: a value for a box that is not drawn
             // would be one the review says nothing of.
-            reason: now.words ? listedReason(view, docs, answers) : null,
-            happened: (now.words && answers.happened?.trim()) || null,
+            reason: why ? listedReason(view, docs, answers) : null,
+            happened: (why && answers.happened?.trim()) || null,
             cost: answers.cost?.trim() || null,
             day: now.day,
             state: now.states[place] ?? null,
@@ -1066,7 +1095,7 @@ export function stockCorrectEngines(options: {
       books?.kind === 'refused' ||
       (books?.kind === 'preview' && hasFoundCost(books));
     const whole = given && { ...given, cost: costs ? given.cost : null };
-    const closed = notAsked(
+    const { closed, free } = askedOf(
       way,
       {
         company: oneCompany ? oneCompany.label : null,
@@ -1107,6 +1136,7 @@ export function stockCorrectEngines(options: {
           ...(linked && { item: linked }),
         },
         closed,
+        ...(free.length && { free }),
         choices: {
           company: own,
           ...(!onItem && {
@@ -1119,7 +1149,7 @@ export function stockCorrectEngines(options: {
             ),
           }),
           ...(!onePlace && { place: offered }),
-          ...(now?.words && { reason: reasonsOf(view, docs) }),
+          ...(why && { reason: reasonsOf(view, docs) }),
         },
         hints: [
           ...(now?.unit && now.followed !== 'unit'
