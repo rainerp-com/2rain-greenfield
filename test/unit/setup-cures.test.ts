@@ -10,6 +10,7 @@ import {
   checkedSetUp,
   faultKey,
   isFault,
+  toldChange,
 } from '../../packages/canonical-model/src/config-told.js';
 import {
   CURE_GOES,
@@ -32,13 +33,16 @@ import {
 import type { Row } from '../helpers/company-rule-fixture.js';
 import { storedBytes } from '../helpers/config-cure-run.js';
 import {
+  code,
   designOf,
   entity,
+  field,
   link,
   operation,
   relation,
   stages,
   type,
+  wickPrice,
 } from '../helpers/config-made-up.js';
 
 const CALM = [
@@ -166,6 +170,65 @@ test('a fix that brings something new once it is drafted is not told', async () 
   const said = await ask();
   assert.ok(said.state === 'found');
   assert.deepEqual(said.cures, [], 'it brings the fault, and is told');
+});
+
+test('a draft that makes another type uncheckable is not offered', async () => {
+  const common = [
+    ...CALM,
+    type('Lens', [
+      { label: 'Hours', type: 'number', required: true },
+      { label: 'Length', type: 'number' },
+    ]),
+  ];
+  const before = bytes(designOf([...common, TRIM_LIGHTS]));
+  const calculation = code(
+    wickPrice(
+      { logicBlockId: 'lens-length', label: 'Lens length' },
+      {
+        entityId: entity('lens'),
+        inputs: [{ port: 'hours', fieldId: field('lens_hours') }],
+        sets: [
+          { port: 'length', fieldId: field('lens_length'), when: 'always' },
+        ],
+      },
+    ),
+  );
+  // The simulated server draft has put the original fault right, but added a
+  // calculation of its own to an unrelated record. The check cannot know it.
+  const after = bytes(designOf([...common, calculation]));
+  const compared = toldChange(read(before), read(after));
+  assert.deepEqual(compared.brings, [], 'no new proven fault');
+  assert.ok(
+    compared.cannotFollow.some(({ typeId }) => typeId === entity('lens')),
+    'the server draft really makes a previously checked type unknown',
+  );
+  assert.ok(
+    !read(after).findings.some(
+      (one) => isFault(one) && faultKey(one) === fault,
+    ),
+    'the original fault was put right',
+  );
+  const offeredFrom = (live: Uint8Array) =>
+    world([cure('one')], () => Promise.resolve({ design: after }), {
+      job: () =>
+        Promise.resolve({
+          live,
+          chain: [],
+          origins: [],
+          standing: [],
+          pending: [],
+          fault,
+        }),
+      told: () => Promise.resolve(live),
+    }).ask();
+  const said = await offeredFrom(before);
+  assert.ok(said.state === 'found');
+  assert.deepEqual(said.cures, [], 'a newly uncheckable cure was offered');
+  // A type which the check did not follow already is not a new problem.
+  const knownBefore = bytes(designOf([...common, calculation, TRIM_LIGHTS]));
+  const same = await offeredFrom(knownBefore);
+  assert.ok(same.state === 'found');
+  assert.deepEqual(namesOf(same), ['one.']);
 });
 
 test('nobody waits longer than they said, and what broke is looked for again', async () => {
