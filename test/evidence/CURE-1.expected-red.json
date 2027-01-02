@@ -54,7 +54,7 @@
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: where two ways lead to a stage, each with its own check, a new one says both",
-          "expected": "Make it Given"
+          "expected": "Make it"
         },
         {
           "file": "test/unit/config-cure-rules.test.ts",
@@ -65,6 +65,16 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: a stage in which a record can be changed again says what was asked before it",
           "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: an action on the way that asks for a value says what was asked about it before",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: what a new way opens behind the stage it leads to is said too",
+          "expected": "Make it"
         }
       ]
     },
@@ -82,12 +92,37 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: the question says which stage is reached without a check that stood before it",
           "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: where two ways lead to a stage, each with its own check, a new one says both",
+          "expected": "Make it"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: back to a stage that was left: what was asked on the way there is not asked again",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: a stage in which a record can be changed again says what was asked before it",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: an action on the way that asks for a value says what was asked about it before",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: what a new way opens behind the stage it leads to is said too",
+          "expected": "Make it"
         }
       ]
     },
     {
       "name": "cure-gives-no-right",
-      "claim": "A fix that gives a role a right is not offered.",
+      "claim": "A fix that gives a role a right, or what was taken from it, is not offered.",
       "file": "packages/customization/src/config-cure.ts",
       "original": "storedProblem(live, used, design) ?? rightProblem(used, design);",
       "replacement": "storedProblem(live, used, design);",
@@ -97,13 +132,23 @@
       "kills": [
         {
           "file": "test/unit/config-cure-rules.test.ts",
-          "name": "a link by which a role sees its own records is opened by no fix",
-          "expected": "The expression evaluated to a falsy value"
+          "name": "a fix that would give a right, or take one away that is live, is not offered",
+          "expected": "a right is given"
         },
         {
           "file": "test/unit/config-cure-rules.test.ts",
-          "name": "a fix that would give a right, or take one away that is live, is not offered",
-          "expected": "a right is given"
+          "name": "a link by which a role sees its own records is opened by no fix",
+          "expected": "falsy"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "the same of a link by which that passes down a tree",
+          "expected": "falsy"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "a role from which an action was taken gets no other way to the same stage",
+          "expected": "falsy"
         }
       ]
     },
@@ -194,10 +239,10 @@
     },
     {
       "name": "cure-says-every-way-round",
-      "claim": "C3: where a stage had two ways in, each with its own check, a new one says both.",
+      "claim": "C3: where no old way led on, a new one is held against all that lead there.",
       "file": "packages/customization/src/config-cure-changes.ts",
-      "original": "const beside = old.filter(\n        (act) =>\n",
-      "replacement": "const beside = old.filter(\n        (act) =>\n          !all.has(to) &&\n",
+      "original": "const were = on.get(id) ?? begin.get(id) ?? [];",
+      "replacement": "const were = on.get(id) ?? [];",
       "test": {
         "files": ["test/unit/config-cure-rules.test.ts"]
       },
@@ -205,16 +250,43 @@
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: where two ways lead to a stage, each with its own check, a new one says both",
-          "expected": "Make it Given"
+          "expected": "Make it"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: back to a stage that was left: what was asked on the way there is not asked again",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: what a new way opens behind the stage it leads to is said too",
+          "expected": "Make it"
         }
       ]
     },
     {
-      "name": "cure-says-what-can-be-changed-again",
-      "claim": "C3: a stage in which a record can be changed again says what was asked before it.",
+      "name": "cure-follows-the-new-way",
+      "claim": "C3: every stage behind the one that a new way leads to is looked at.",
       "file": "packages/customization/src/config-cure-changes.ts",
-      "original": "for (const id of reopened(before, after, design, entityId))",
-      "replacement": "for (const id of reopened(before, before, design, entityId))",
+      "original": "if (!were.length || were.some(",
+      "replacement": "if (id !== to || !were.length || were.some(",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: what a new way opens behind the stage it leads to is said too",
+          "expected": "Make it"
+        }
+      ]
+    },
+    {
+      "name": "cure-says-what-can-be-written-again",
+      "claim": "C3: what was asked of a value is said where that value can be written again.",
+      "file": "packages/customization/src/config-cure-changes.ts",
+      "original": "return values.size ? [{ act, id, values }] : [];",
+      "replacement": "return [];",
       "test": {
         "files": ["test/unit/config-cure-rules.test.ts"]
       },
@@ -222,6 +294,11 @@
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: a stage in which a record can be changed again says what was asked before it",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: an action on the way that asks for a value says what was asked about it before",
           "expected": "did not match"
         }
       ]

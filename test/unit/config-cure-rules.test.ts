@@ -582,6 +582,71 @@ test('a link by which a role sees its own records is opened by no fix', () => {
   );
 });
 
+test('the same of a link by which that passes down a tree', () => {
+  const show = (...more: readonly unknown[]) =>
+    curesOf(
+      liveTrial(
+        withHistory(() =>
+          made([
+            type('Cabin'),
+            {
+              kind: 'addLink',
+              entity: entity('cabin'),
+              label: 'Keeper',
+              target: id('entity.party'),
+            },
+            type('Nook'),
+            link('nook', 'Cabin', 'cabin'),
+            type('Trinket'),
+            link('trinket', 'Nook', 'nook'),
+            stages(
+              'trinket',
+              ['Kept', 'Shown', 'Show'],
+              ['Shown', 'Gone', 'Go'],
+            ),
+            ...more,
+            waits('trinket', 'Go', {
+              kind: 'whenThen',
+              then: {
+                kind: 'link',
+                link: relation('trinket_nook'),
+                is: 'filled',
+              },
+            }),
+          ] as Row[]),
+        ),
+      ),
+      'marked',
+      'trinket_action_go',
+    ).cures.some(({ says }) => says.includes('changed later'));
+  assert.ok(show(), 'without a tree it is a fix');
+  assert.ok(
+    !show(
+      {
+        kind: 'declareRecordTree',
+        stands: 'yes',
+        name: 'Where it is',
+        links: [relation('nook_cabin'), relation('trinket_nook')],
+      },
+      role('warden', 'Warden', ['cabin_read', 'nook_read', 'trinket_read']),
+      {
+        kind: 'declareRoleReads',
+        roleKey: 'warden',
+        entity: entity('cabin'),
+        hiddenFields: [],
+        ownBy: relation('cabin_keeper'),
+      },
+      {
+        kind: 'declareRoleReads',
+        roleKey: 'warden',
+        entity: entity('trinket'),
+        hiddenFields: [],
+        ownUnder: id('record_tree.custom_where_it_is'),
+      },
+    ),
+  );
+});
+
 test('C3: a stage in which a record can be changed again says what was asked before it', () => {
   const trial = liveTrial(
     withHistory(() =>
@@ -617,7 +682,156 @@ test('C3: a stage in which a record can be changed again says what was asked bef
   );
   assert.match(
     again,
-    /Trial can be changed again while it is “Done”, and nobody asks again there for this, which “Finish” asks for: the check “The check cost/u,
+    /“Cost” of Trial can be written again while it is “Done”, and nobody asks again then for this, which “Finish” asks for: the check “The check cost/u,
+  );
+});
+
+/** A trial that is locked once it is done, and is filed with a cost. */
+const TRIAL = (...more: readonly unknown[]) =>
+  liveTrial(
+    withHistory(() =>
+      made([
+        type('Trial', [
+          { label: 'Cost', type: 'number' },
+          { label: 'Seen by', type: 'text' },
+        ]),
+        lines('trial', 'Notes', [
+          { label: 'Note', type: 'text', required: true },
+        ]),
+        stages(
+          'trial',
+          ['Begun', 'Done', 'Finish'],
+          ['Done', 'Weighed', 'Weigh'],
+          ['Weighed', 'Filed', 'File'],
+        ),
+        ...more,
+        waits('trial', 'File', {
+          kind: 'whenThen',
+          then: { kind: 'field', field: field('trial_cost'), is: 'filled' },
+        }),
+      ] as Row[]),
+    ),
+  );
+test('C3: an action on the way that asks for a value says what was asked about it before', () => {
+  const weigh = (...more: readonly unknown[]) =>
+    offered(
+      curesOf(TRIAL(...more), 'marked', 'trial_action_file'),
+      /“Weigh” asks for “Cost” itself/u,
+    );
+  assert.match(
+    ask(
+      weigh({
+        ...waits('trial', 'Finish', {
+          kind: 'whenThen',
+          when: { kind: 'field', field: field('trial_cost'), is: 'filled' },
+          then: { kind: 'field', field: field('trial_seen_by'), is: 'filled' },
+        }),
+      }),
+    ),
+    /“Cost” of Trial can be written again while it is “Done”, by “Weigh”, and nobody asks again then for this, which “Finish” asks for/u,
+  );
+  assert.match(
+    ask(
+      weigh({
+        kind: 'requireApproval',
+        entity: entity('trial'),
+        action: 'Finish',
+      }),
+    ),
+    /“Cost” of Trial can be written again while it is “Done”.*“Finish” needs a yes/u,
+  );
+  // Nothing was asked of it: then there is nothing to say but that it is asked.
+  assert.match(ask(weigh()), /Write it as a draft\?$/u);
+  const clerk = weigh(
+    role('clerk', 'Clerk', [
+      'trial_read',
+      'trial_update',
+      'trial_action_weigh',
+    ]),
+    {
+      kind: 'narrowPermission',
+      target: { kind: 'operation', id: operation('trial_update') },
+      roleKey: 'clerk',
+    },
+  );
+  assert.match(
+    clerk.changes.opens.join(' '),
+    /lets the role “Clerk” write “Cost”, which may not edit Trial/u,
+  );
+});
+
+test('C3: what a new way opens behind the stage it leads to is said too', () => {
+  const given = (action: string, box: string) =>
+    waits('permit', action, { kind: 'textGiven', field: field(box) });
+  const live = withHistory(() =>
+    made([
+      type('Permit', [
+        { label: 'Seen by', type: 'text' },
+        { label: 'Haste', type: 'text' },
+      ]),
+      stages(
+        'permit',
+        ['Asked', 'Ready', 'Check'],
+        ['Asked', 'Ready', 'Hurry'],
+        ['Asked', 'Refused', 'Refuse'],
+      ),
+      given('Check', 'permit_seen_by'),
+      given('Hurry', 'permit_haste'),
+    ]),
+  );
+  const trial: Trial = {
+    ...liveTrial(live),
+    pending: [
+      {
+        kind: 'extendLifecycle',
+        entity: entity('permit'),
+        states: [{ label: 'On hold' }],
+        transitions: [{ label: 'Release', from: 'On hold', to: 'Ready' }],
+      },
+    ],
+  };
+  const round = ask(
+    offered(
+      curesOf(trial, 'whole', 'permit_on_hold'),
+      /“Make it On hold”, from Refused/u,
+    ),
+  );
+  for (const [by, what] of [
+    ['Check', 'Seen by'],
+    ['Hurry', 'Haste'],
+  ])
+    assert.ok(
+      round.includes(
+        `“Make it On hold” opens a way for Permit to “Ready” without this, which “${by!}” asks for: “${what!}”`,
+      ),
+      round,
+    );
+});
+
+test('a role from which an action was taken gets no other way to the same stage', () => {
+  const trial = liveTrial(
+    withHistory(() =>
+      made([
+        type('Permit'),
+        stages(
+          'permit',
+          ['Asked', 'Given', 'Give'],
+          ['Given', 'Revoked', 'Revoke'],
+        ),
+        {
+          kind: 'narrowPermission',
+          target: { kind: 'operation', id: operation('permit_action_give') },
+          roleKey: 'admin',
+        },
+        ...VOYAGE,
+      ] as Row[]),
+    ),
+  );
+  const { cures, refused } = curesOf(trial, 'when', 'voyage_action_sail');
+  assert.ok(!cures.some(({ says }) => says.includes('Make it Given')));
+  assert.ok(
+    refused.some(({ why }) => /“Admin” bring a record where/u.test(why)),
+    JSON.stringify(refused),
   );
 });
 

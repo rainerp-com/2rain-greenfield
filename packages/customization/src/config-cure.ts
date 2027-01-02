@@ -49,6 +49,7 @@ import { localOf, slug } from './apply/shared.js';
 import { takenOffOf } from './change-kinds/index.js';
 import { changeMemberTitle } from './change-member.js';
 import {
+  editsRecord,
   linkName,
   takenFrom,
   readChanges,
@@ -110,9 +111,9 @@ interface Proposal {
   /** What goes in behind them, in the same change. */
   readonly more?: readonly Change[];
 }
-/** `with`: the open change with its fix in it; of a live design, the fix. `instead`:
- * the fix says all that the open change says, and takes its place. `first`: a rule
- * is drafted by itself, so the fix goes live before it, and the rule is made again. */
+/** `with`: the open change with its fix in it; of a live design, the fix. `first`: a
+ * rule is drafted by itself, so the fix goes live before it, and the rule is made
+ * again. */
 export type CureGoes = 'with' | 'first';
 export interface Cure {
   readonly says: string;
@@ -491,10 +492,8 @@ function* asksItself(
  * record, and where it may be already in the same stages and in those it has to. */
 function changedLater(seen: Seen, entity: string, id: string): Change {
   const { act, design } = seen;
-  const edit = rows(design, 'operations').find(
-    ({ effect }) =>
-      (effect as Json).kind === 'updateRecordEffect' &&
-      target((effect as Json).entity) === entity,
+  const edit = rows(design, 'operations').find(({ effect }) =>
+    editsRecord(effect as Json | undefined, entity),
   );
   const stands = laterLinks(design).find((one) => one.relationId === id);
   const now = stands && seen.whole.acts.get(stands.operationId)?.from;
