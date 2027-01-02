@@ -24,8 +24,8 @@
       "name": "b273-freed-before-its-own-line",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "What one line of a record gives up serves the record's own other lines first: settled line by line, the job that waits would get a part that the same change makes this job need.",
-      "original": "          true,\n          written,\n        )),",
-      "replacement": "          true,\n        )),",
+      "original": "          true,\n          written,\n          reversingBy(request, header, headerRecordId),",
+      "replacement": "          true,\n          undefined,\n          reversingBy(request, header, headerRecordId),",
       "test": {
         "files": ["test/postgres/batch-273-waiting.test.ts"],
         "namePattern": "^BATCH-273: a saved line and the lines that wait$"

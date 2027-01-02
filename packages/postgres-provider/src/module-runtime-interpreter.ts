@@ -9184,6 +9184,8 @@ export class PostgresModuleRuntimeInterpreter
     prepare: PrepareMutation,
     line: StorageEntity,
     write: Omit<SetLineWrite, 'entityId'>,
+    /** CHANGE-RULE-THEN-1: a reverse step that works the parts out again. */
+    reversing: Pick<MutationInput, 'reversing'> = {},
   ): Promise<{
     readonly changes: readonly BusinessFieldChangeInput[];
     /** The parts that were written. */
@@ -9294,6 +9296,7 @@ export class PostgresModuleRuntimeInterpreter
                   view.projections.surface.payload,
                 ),
                 ofSet: true,
+                ...reversing,
               }
             : {
                 recordId: partId,
@@ -9303,6 +9306,7 @@ export class PostgresModuleRuntimeInterpreter
                 systemInput: null,
                 editCompany: company,
                 ofSet: true,
+                ...reversing,
               };
         checkPartEdit(part.entityId, definition, seed);
         const filled =
@@ -9454,11 +9458,15 @@ export class PostgresModuleRuntimeInterpreter
         });
         changes.push(
           ...(
-            await this.#keepSetParts(client, request, storage, prepare, line, {
-              recordId,
-              creates: false,
-              asks: true,
-            })
+            await this.#keepSetParts(
+              client,
+              request,
+              storage,
+              prepare,
+              line,
+              { recordId, creates: false, asks: true },
+              reversingBy(request, header, headerId),
+            )
           ).changes,
         );
       }
