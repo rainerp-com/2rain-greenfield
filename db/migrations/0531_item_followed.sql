@@ -22,7 +22,7 @@ ALTER TABLE platform.stock_back_numbers FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.stock_back_numbers FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 CREATE TRIGGER row_kept BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.stock_back_numbers
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.stock_part_row_kept();
-SELECT north_star_internal.erasing_answer('stock_back_numbers',NULL,false,'the number of the thing itself','','','','number');
+SELECT north_star_internal.erasing_answer('stock_back_numbers',NULL,false,'the number of the thing itself','','','','line_entity_id number return_entity_id');
 
 -- Kept in the transaction that prepares the return, by the engine that wrote it under the person's right.
 CREATE FUNCTION north_star_internal.stock_back_number_set(c uuid,return_type text,return_record uuid,original_type text,original_line uuid,given text,for_period timestamptz) RETURNS void
