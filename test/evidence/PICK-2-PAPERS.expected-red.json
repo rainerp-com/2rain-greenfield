@@ -1,0 +1,903 @@
+{
+  "version": 1,
+  "packet": "PICK-2-PAPERS",
+  "entries": [
+    {
+      "name": "pick-make-less-places",
+      "claim": "Two written numbers are taken from each other at the finer of their places.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "const scale = Math.max(...parts.map((found) => found[3]?.length ?? 0));",
+      "replacement": "const scale = Math.min(...parts.map((found) => found[3]?.length ?? 0));",
+      "test": {
+        "files": ["test/unit/record-make-behavior.test.ts"],
+        "namePattern": "a written number less another, exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-behavior.test.ts",
+          "name": "a written number less another, exactly",
+          "expected": "2\\.50 - 2\\.5"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-less-sign",
+      "claim": "A number below nothing keeps its sign when it is taken from another.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "(sign ? -1n : 1n)",
+      "replacement": "(sign ? 1n : 1n)",
+      "test": {
+        "files": ["test/unit/record-make-behavior.test.ts"],
+        "namePattern": "a written number less another, exactly"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-behavior.test.ts",
+          "name": "a written number less another, exactly",
+          "expected": "-1\\.5 - -3"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-short-below",
+      "claim": "A line that has more than it needs is not short.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "return left !== '0' && !left.startsWith('-');",
+      "replacement": "return left !== '0';",
+      "test": {
+        "files": ["test/unit/record-make-behavior.test.ts"],
+        "namePattern": "a line in another unit, in none, or of an item that is not there, makes nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-behavior.test.ts",
+          "name": "a line in another unit, in none, or of an item that is not there, makes nothing",
+          "expected": "'short'"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-other-unit",
+      "claim": "A line in another unit than its item makes nothing.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "if (isEmpty(unit) || row.values[list.unit.fromFieldId] !== unit)",
+      "replacement": "if (isEmpty(unit))",
+      "test": {
+        "files": ["test/unit/record-make-behavior.test.ts"],
+        "namePattern": "a line in another unit, in none, or of an item that is not there, makes nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-behavior.test.ts",
+          "name": "a line in another unit, in none, or of an item that is not there, makes nothing",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-moment-typed",
+      "claim": "On a type of the company the moment is the one of its clock.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "(zone ? dateTimeWriteAt(now, zone) : now)",
+      "replacement": "now",
+      "test": {
+        "files": ["test/unit/record-make-behavior.test.ts"],
+        "namePattern": "the moment on a type of the company is the one of its clock; of ours, as it is"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-behavior.test.ts",
+          "name": "the moment on a type of the company is the one of its clock; of ours, as it is",
+          "expected": "offsetSeconds"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-mark",
+      "claim": "The mark of the button stands on what it makes.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "theMark: () => goal.mark!.optionId,",
+      "replacement": "theMark: () => undefined,",
+      "test": {
+        "files": ["test/unit/record-make-behavior.test.ts"],
+        "namePattern": "a button of the program: the moment as it is, its mark, and lines in the unit of their item"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-behavior.test.ts",
+          "name": "a button of the program: the moment as it is, its mark, and lines in the unit of their item",
+          "expected": "option\\.by_hand"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-spaces",
+      "claim": "What somebody typed goes over to the letter.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "const value = options ? values[becomes(to)] : given[id];",
+      "replacement": "const value = values[options ? becomes(to) : id];",
+      "test": {
+        "files": ["test/unit/record-make-behavior.test.ts"],
+        "namePattern": "nothing but spaces: empty to a save that needs it, and something to the button itself"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-behavior.test.ts",
+          "name": "nothing but spaces: empty to a save that needs it, and something to the button itself",
+          "expected": "pail_name|!== |Expected values"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-own-line-empty",
+      "claim": "No box of the one line of its own may be empty, whatever the new line asks.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "if (whole || into)",
+      "replacement": "if (into)",
+      "test": {
+        "files": ["test/unit/record-make-behavior.test.ts"],
+        "namePattern": "the contract and its pieces ask for what is stated of the button, and the other way round"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-behavior.test.ts",
+          "name": "the contract and its pieces ask for what is stated of the button, and the other way round",
+          "expected": "kiln_many"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-linked-header-twice",
+      "claim": "What the button itself says of a box goes before what the button of the linked one says.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": ".filter(({ to }) => !mapped.has(to) && mapped.add(to)),",
+      "replacement": ".filter(({ to }) => mapped.add(to)),",
+      "test": {
+        "files": ["test/unit/record-make-behavior.test.ts"],
+        "namePattern": "what goes into a new record, and where, is what is stated of it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-behavior.test.ts",
+          "name": "what goes into a new record, and where, is what is stated of it",
+          "expected": "clay"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-cap",
+      "claim": "One press takes a hundred lines at most, and the next one the rest.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "chosen.madeFor === 'line' ? open.slice(0, DOCGEN_PER_LINE_CAP) : open;",
+      "replacement": "open;",
+      "test": {
+        "files": ["test/postgres/record-make-equals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-make-equals.test.ts",
+          "name": "of more lines than one press takes, the next one takes the rest",
+          "expected": "Expected values to be (?:strictly|loosely) deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pick-make-only",
+      "claim": "Each of two lists takes only the lines that have its answer.",
+      "file": "packages/canonical-model/src/record-make-behavior.ts",
+      "original": "(!list.only ||",
+      "replacement": "(true ||",
+      "test": {
+        "files": ["test/postgres/record-make-equals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-make-equals.test.ts",
+          "name": "two tables are filled from one, each with the lines of its answer",
+          "expected": "Expected values to be (?:strictly|loosely) deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pick-undo-part-of-another",
+      "claim": "What another action made by this button is not undone by it.",
+      "file": "packages/canonical-model/src/record-make-undo-behavior.ts",
+      "original": "(last?.partOfAnother ? undefined : 'by itself')",
+      "replacement": "'by itself'",
+      "test": {
+        "files": ["test/unit/record-make-undo-behavior.test.ts"],
+        "namePattern": "it asks in the order of the button, and never for what it does not need"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-undo-behavior.test.ts",
+          "name": "it asks in the order of the button, and never for what it does not need",
+          "expected": "alone"
+        }
+      ]
+    },
+    {
+      "name": "pick-undo-touched",
+      "claim": "Something happened with one of them: none is taken back.",
+      "file": "packages/canonical-model/src/record-make-undo-behavior.ts",
+      "original": "standing.some(({ since }) => since.length) ? undefined : 'nothing'",
+      "replacement": "'nothing'",
+      "test": {
+        "files": ["test/unit/record-make-undo-behavior.test.ts"],
+        "namePattern": "it asks in the order of the button, and never for what it does not need"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-undo-behavior.test.ts",
+          "name": "it asks in the order of the button, and never for what it does not need",
+          "expected": "untouched"
+        }
+      ]
+    },
+    {
+      "name": "pick-undo-off-already",
+      "claim": "What was called off by hand is left as it is.",
+      "file": "packages/canonical-model/src/record-make-undo-behavior.ts",
+      "original": "last?.made.filter((one) => !isOver(one)) ?? []",
+      "replacement": "last?.made ?? []",
+      "test": {
+        "files": ["test/unit/record-make-undo-behavior.test.ts"],
+        "namePattern": "the last press of which something stands, each by its own action, whoever names another first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-undo-behavior.test.ts",
+          "name": "the last press of which something stands, each by its own action, whoever names another first",
+          "expected": "nothing has happened is not filled in"
+        }
+      ]
+    },
+    {
+      "name": "pick-undo-press-before",
+      "claim": "A press of which nothing stands is passed over, and the one before it is undone.",
+      "file": "packages/canonical-model/src/record-make-undo-behavior.ts",
+      "original": "made.some((one) => !isOver(one))",
+      "replacement": "made.length > 0",
+      "test": {
+        "files": ["test/unit/record-make-undo-behavior.test.ts"],
+        "namePattern": "the last press of which something stands, each by its own action, whoever names another first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-undo-behavior.test.ts",
+          "name": "the last press of which something stands, each by its own action, whoever names another first",
+          "expected": "still stands is not filled in"
+        }
+      ]
+    },
+    {
+      "name": "pick-undo-back-elsewhere",
+      "claim": "An action leads back only to where the press came from.",
+      "file": "packages/canonical-model/src/record-make-undo-behavior.ts",
+      "original": "last.move.from === back.to",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/record-make-undo-behavior.test.ts"],
+        "namePattern": "an action is undone only from the stage that it led to, and leads back"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-undo-behavior.test.ts",
+          "name": "an action is undone only from the stage that it led to, and leads back",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-undo-later-unseen",
+      "claim": "A later press that somebody cannot open holds back the earlier one.",
+      "file": "packages/canonical-model/src/record-make-undo-behavior.ts",
+      "original": "last ? all.slice(0, found + 1) : all",
+      "replacement": "last ? [last] : all",
+      "test": {
+        "files": ["test/unit/record-make-undo-behavior.test.ts"],
+        "namePattern": "it asks in the order of the button, and never for what it does not need"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-undo-behavior.test.ts",
+          "name": "it asks in the order of the button, and never for what it does not need",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-undo-order",
+      "claim": "One that names another is called off before it.",
+      "file": "packages/canonical-model/src/record-make-undo-behavior.ts",
+      "original": "!left.some((other) => names(other.entityId, type.entityId))",
+      "replacement": "!left.some((other) => names(type.entityId, other.entityId))",
+      "test": {
+        "files": ["test/unit/record-make-undo-behavior.test.ts"],
+        "namePattern": "of two types that one action makes, the one that names the other goes first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-make-undo-behavior.test.ts",
+          "name": "of two types that one action makes, the one that names the other goes first",
+          "expected": "custom_apron"
+        }
+      ]
+    },
+    {
+      "name": "pick-move-number-again",
+      "claim": "No number of a record ever means two lines, also not one that is gone.",
+      "file": "packages/canonical-model/src/record-line-move-behavior.ts",
+      "original": "after(there?.highest[relationId]),",
+      "replacement": "after(undefined),",
+      "test": {
+        "files": ["test/unit/record-line-move-behavior.test.ts"],
+        "namePattern": "lines keep their order and get the next numbers there, each table its own"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-line-move-behavior.test.ts",
+          "name": "lines keep their order and get the next numbers there, each table its own",
+          "expected": "number: '13'"
+        }
+      ]
+    },
+    {
+      "name": "pick-move-nobody",
+      "claim": "A record without a buyer is open for no other one without a buyer.",
+      "file": "packages/canonical-model/src/record-line-move-behavior.ts",
+      "original": "!filled && isEmpty(here) && isEmpty(its)",
+      "replacement": "isEmpty(here) && isEmpty(its)",
+      "test": {
+        "files": ["test/unit/record-line-move-behavior.test.ts"],
+        "namePattern": "another record is open only where all of it is alike"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-line-move-behavior.test.ts",
+          "name": "another record is open only where all of it is alike",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-move-company",
+      "claim": "No line goes to a record of another company.",
+      "file": "packages/canonical-model/src/record-line-move-behavior.ts",
+      "original": "one.company === record.company &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/record-line-move-behavior.test.ts"],
+        "namePattern": "another record is open only where all of it is alike"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-line-move-behavior.test.ts",
+          "name": "another record is open only where all of it is alike",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pick-move-rate",
+      "claim": "A line never goes where it would come to another amount.",
+      "file": "packages/canonical-model/src/record-line-move-behavior.ts",
+      "original": "(kind === 'path' && parents.has(",
+      "replacement": "(kind === 'field' && parents.has(",
+      "test": {
+        "files": ["test/unit/record-line-move-behavior.test.ts"],
+        "namePattern": "what a button asks of both records, and what a new one takes over"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-line-move-behavior.test.ts",
+          "name": "what a button asks of both records, and what a new one takes over",
+          "expected": "custom_crate_rate"
+        }
+      ]
+    },
+    {
+      "name": "pick-move-booked",
+      "claim": "What was booked where it is, stays there.",
+      "file": "packages/canonical-model/src/record-line-move-behavior.ts",
+      "original": "const goes = concerned.filter((line) => !line.stays);",
+      "replacement": "const goes = concerned;",
+      "test": {
+        "files": ["test/unit/record-line-move-behavior.test.ts"],
+        "namePattern": "a label that was booked where it is, is left; a thing that was, stops the press"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-line-move-behavior.test.ts",
+          "name": "a label that was booked where it is, is left; a thing that was, stops the press",
+          "expected": "'l1'"
+        }
+      ]
+    },
+    {
+      "name": "pick-move-along",
+      "claim": "What belongs to a line goes along with it.",
+      "file": "packages/canonical-model/src/record-line-move-behavior.ts",
+      "original": "picked.has(String(line.by)),",
+      "replacement": "picked.has(line.recordId),",
+      "test": {
+        "files": ["test/unit/record-line-move-behavior.test.ts"],
+        "namePattern": "lines keep their order and get the next numbers there, each table its own"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-line-move-behavior.test.ts",
+          "name": "lines keep their order and get the next numbers there, each table its own",
+          "expected": "'l1'"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-half-even",
+      "claim": "A half cent at home goes to the even one, as the ledger rounds.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "whole % 2n === 1n",
+      "replacement": "whole >= 0n",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "a half goes to the even one, and the last use takes what is left"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "a half goes to the even one, and the last use takes what is left",
+          "expected": "3n"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-gain-by-who-owes",
+      "claim": "What is a gain when it is owed to us is a loss when we owe it.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "more > 0n === (owed === 'toUs')",
+      "replacement": "more > 0n",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "what is gained and what is lost, by who owes it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "what is gained and what is lost, by who owes it",
+          "expected": "lost D 1\\.50"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-credit-rate",
+      "claim": "A credit lets go of what the paper that it credits does.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "money.booked!.rateOf === one.booked!.entryId &&",
+      "replacement": "money.booked!.rateOf === one.recordId &&",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "a credit lets go of what its own paper does, and the last of it takes the rest"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "a credit lets go of what its own paper does, and the last of it takes the rest",
+          "expected": "money: '15\\.03'"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-carried",
+      "claim": "Of one money over several papers, each use leaves less to let go of.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "carried -= came;",
+      "replacement": "carried -= 0n;",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "on two papers a gain and a loss stand apart, and what is owed moves by both"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "on two papers a gain and a loss stand apart, and what is owed moves by both",
+          "expected": "money: '135\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-closed-day",
+      "claim": "A difference never goes to a day that is closed.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "books.closedThrough && dayAfter(books.closedThrough),",
+      "replacement": "books.closedThrough,",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "a difference goes to the day of the later paper, or the first that is open"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "a difference goes to the day of the later paper, or the first that is open",
+          "expected": "2026-06-30"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-credit-twice",
+      "claim": "A credit that names the paper counts whole already, not once more as it is used.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "all + (already ? 0n : moved[n]!) >",
+      "replacement": "all + (already ? moved[n]! : moved[n]!) >",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "each thing that cannot be is refused by its own code"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "each thing that cannot be is refused by its own code",
+          "expected": "Credits may not take back more than was billed"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-turned-back",
+      "claim": "Taken off, the lines of the difference are turned round.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "debit > 0n !== back",
+      "replacement": "debit > 0n",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "taken off, a use is turned back as it was written down, on the day it is"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "taken off, a use is turned back as it was written down, on the day it is",
+          "expected": "owed C 0\\.15"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-open-again",
+      "claim": "A paper of which nothing is used any more is open again.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "applied === 0n ? 'open' : balance === 0n ? 'settled'",
+      "replacement": "balance === 0n ? 'settled' : applied < 0n ? 'open'",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "taken off, a use is turned back as it was written down, on the day it is"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "taken off, a use is turned back as it was written down, on the day it is",
+          "expected": "partiallySettled"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-still-held",
+      "claim": "Money of which something is still held is used for nothing.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "if (money.stillHeld)",
+      "replacement": "if (money.stillHeld && !isLive(money))",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "what cannot be issued with its money is refused by its own code"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "what cannot be issued with its money is refused by its own code",
+          "expected": "it goes"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-rights",
+      "claim": "A difference is booked only by somebody who may post journals.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "theRights: () => read.mayPostJournals,",
+      "replacement": "theRights: () => true,",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "each thing that cannot be is refused by its own code"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "each thing that cannot be is refused by its own code",
+          "expected": "it goes"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-last-use",
+      "claim": "The last use of a paper takes all that it still carries.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "halfToEven(carried * used, open);",
+      "replacement": "(carried * used) / open;",
+      "test": {
+        "files": ["test/postgres/paper-money-equals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-money-equals.test.ts",
+          "name": "every way, in another currency: what is gained or lost is booked",
+          "expected": "26\\.83"
+        },
+        {
+          "file": "test/postgres/paper-money-equals.test.ts",
+          "name": "what the act writes is known, table by table",
+          "expected": "platform\\.ledger_balances"
+        },
+        {
+          "file": "test/postgres/paper-money-equals.test.ts",
+          "name": "each must left out, and each thing that cannot be",
+          "expected": "68\\.27"
+        },
+        {
+          "file": "test/postgres/paper-money-equals.test.ts",
+          "name": "presses from a fixed seed: the same rows, the same no",
+          "expected": "0\\.01"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-off-day",
+      "claim": "A use is turned back on the day that it is, never before what it turns back.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "later(books.today, ...off.map(({ letGo }) => letGo!.day))",
+      "replacement": "later(...off.map(({ letGo }) => letGo!.day))",
+      "test": {
+        "files": ["test/unit/paper-money-behavior.test.ts"],
+        "namePattern": "taken off, a use is turned back as it was written down, on the day it is"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-money-behavior.test.ts",
+          "name": "taken off, a use is turned back as it was written down, on the day it is",
+          "expected": "That day is closed"
+        }
+      ]
+    },
+    {
+      "name": "pick-money-joined-side",
+      "claim": "What is owed to us goes up by a debit, what we owe by a credit.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "(kind === 'control') === (use.owed === 'toUs')",
+      "replacement": "kind === 'control'",
+      "test": {
+        "files": ["test/postgres/paper-money-joined-equals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-money-joined-equals.test.ts",
+          "name": "every way, in the money of the books",
+          "expected": "side: 'D'"
+        },
+        {
+          "file": "test/postgres/paper-money-joined-equals.test.ts",
+          "name": "every way but one, in another currency",
+          "expected": "side: 'D'"
+        },
+        {
+          "file": "test/postgres/paper-money-joined-equals.test.ts",
+          "name": "presses from a fixed seed",
+          "expected": "side: 'D'"
+        }
+      ]
+    },
+    {
+      "name": "gather-last-day",
+      "claim": "The last day of a bill is of it: what was earned on it is billed.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "day > bill.last",
+      "replacement": "day >= bill.last",
+      "test": {
+        "files": ["test/unit/paper-gather-behavior.test.ts"],
+        "namePattern": "what stays off a bill, each for its reason; the first and the last day are of it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gather-behavior.test.ts",
+          "name": "what stays off a bill, each for its reason; the first and the last day are of it",
+          "expected": "last"
+        }
+      ]
+    },
+    {
+      "name": "gather-another-customer",
+      "claim": "What another customer owes is never put onto this one's bill.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "if (customer !== bill.customer) return 'anotherCustomer';",
+      "replacement": "if (customer === '') return 'anotherCustomer';",
+      "test": {
+        "files": ["test/unit/paper-gather-behavior.test.ts"],
+        "namePattern": "what stays off a bill, each for its reason; the first and the last day are of it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gather-behavior.test.ts",
+          "name": "what stays off a bill, each for its reason; the first and the last day are of it",
+          "expected": "anotherCustomer"
+        }
+      ]
+    },
+    {
+      "name": "gather-nothing",
+      "claim": "What comes to nothing gets no line, and is told.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "if (found.cents === 0n)",
+      "replacement": "if (found.cents === -1n)",
+      "test": {
+        "files": ["test/unit/paper-gather-behavior.test.ts"],
+        "namePattern": "what stays off a bill, each for its reason; the first and the last day are of it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gather-behavior.test.ts",
+          "name": "what stays off a bill, each for its reason; the first and the last day are of it",
+          "expected": "comesToNothing"
+        }
+      ]
+    },
+    {
+      "name": "gather-hours-of-a-table",
+      "claim": "A table says where a row begins in hours, and hours are counted to the microsecond.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "? times(from, AN_HOUR)",
+      "replacement": "? times(from, 1n)",
+      "test": {
+        "files": ["test/unit/paper-gather-behavior.test.ts"],
+        "namePattern": "an amount is exact to the cent"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gather-behavior.test.ts",
+          "name": "an amount is exact to the cent, and half of one goes to the even cent",
+          "expected": "\\d\\.\\d\\d"
+        }
+      ]
+    },
+    {
+      "name": "gather-twelve-places",
+      "claim": "A price that is worked out is kept to twelve places before the one rounding.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "const PRICE_PLACES = 12;",
+      "replacement": "const PRICE_PLACES = 16;",
+      "test": {
+        "files": ["test/unit/paper-gather-behavior.test.ts"],
+        "namePattern": "a price that never comes out even"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gather-behavior.test.ts",
+          "name": "a price that never comes out even has twelve places before the one rounding",
+          "expected": "90000000000000\\.02"
+        }
+      ]
+    },
+    {
+      "name": "gather-held-elsewhere",
+      "claim": "A line that somebody took off another draft gives its record back.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "one.onDraft && one.there",
+      "replacement": "one.onDraft",
+      "test": {
+        "files": ["test/unit/paper-gather-behavior.test.ts"],
+        "namePattern": "a record is on one bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gather-behavior.test.ts",
+          "name": "a record is on one bill: what holds it, what gives it back, and what it is marked with",
+          "expected": "off another draft"
+        }
+      ]
+    },
+    {
+      "name": "gather-changed-since",
+      "claim": "A line whose record changed since is written anew, whatever it comes to.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "mine.revision === record.revision",
+      "replacement": "mine.revision !== ''",
+      "test": {
+        "files": ["test/unit/paper-gather-behavior.test.ts"],
+        "namePattern": "a record is on one bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gather-behavior.test.ts",
+          "name": "a record is on one bill: what holds it, what gives it back, and what it is marked with",
+          "expected": "another revision"
+        }
+      ]
+    },
+    {
+      "name": "gather-all-or-none",
+      "claim": "While one record cannot be billed no line is written at all.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "const made = first ? [] : lines;",
+      "replacement": "const made = first === undefined ? lines : lines.slice();",
+      "test": {
+        "files": ["test/unit/paper-gather-behavior.test.ts"],
+        "namePattern": "a record is on one bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-gather-behavior.test.ts",
+          "name": "a record is on one bill: what holds it, what gives it back, and what it is marked with",
+          "expected": "two"
+        }
+      ]
+    },
+    {
+      "name": "gather-account",
+      "claim": "A line is booked where the button says, and not where another one goes.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "? { [line.accountId]: source.role.roleId }",
+      "replacement": "? { [line.accountId]: source.role.roleId.replace('other_income', 'revenue') }",
+      "test": {
+        "files": ["test/postgres/paper-gather-equals.test.ts"],
+        "namePattern": "PG"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-gather-equals.test.ts",
+          "name": "every way makes the same line from the boxes it shows, to the cent",
+          "expected": "posting_role|other_income|revenue"
+        },
+        {
+          "file": "test/postgres/paper-gather-equals.test.ts",
+          "name": "what is none of this bill stays off it, and the cent is rounded once, to the even one",
+          "expected": "posting_role|other_income|revenue"
+        },
+        {
+          "file": "test/postgres/paper-gather-equals.test.ts",
+          "name": "pressed again: what stands stays, what changed is written anew, what went away goes",
+          "expected": "posting_role|other_income|revenue"
+        },
+        {
+          "file": "test/postgres/paper-gather-equals.test.ts",
+          "name": "a draft follows the table and the linked record until it is issued",
+          "expected": "posting_role|other_income|revenue"
+        },
+        {
+          "file": "test/postgres/paper-gather-equals.test.ts",
+          "name": "once only: on another draft, on one that is put away, issued, and made void; the books are even",
+          "expected": "posting_role|other_income|revenue"
+        },
+        {
+          "file": "test/postgres/paper-gather-equals.test.ts",
+          "name": "two companies with the same names: one changes nothing for the other",
+          "expected": "posting_role|other_income|revenue"
+        },
+        {
+          "file": "test/postgres/paper-gather-equals.test.ts",
+          "name": "more than 200 are refused, and so many are gathered, without a calendar too",
+          "expected": "posting_role|other_income|revenue"
+        }
+      ]
+    },
+    {
+      "name": "gather-other-company-table",
+      "claim": "A price of another company is never read.",
+      "file": "packages/canonical-model/src/paper-gather-behavior.ts",
+      "original": "(row.company === undefined || row.company === company)",
+      "replacement": "(row.company === undefined || row.company !== '')",
+      "test": {
+        "files": ["test/postgres/paper-gather-equals.test.ts"],
+        "namePattern": "PG"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-gather-equals.test.ts",
+          "name": "two companies with the same names: one changes nothing for the other",
+          "expected": "there"
+        }
+      ]
+    }
+  ]
+}
