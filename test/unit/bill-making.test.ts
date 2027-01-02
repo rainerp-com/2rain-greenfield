@@ -21,7 +21,10 @@ import {
   parseCustomizationPatch,
   renderReleaseDiff,
 } from '../../packages/customization/src/index.js';
-import { draftDocumentGenerationFromInput } from '../../packages/customization/src/document-generation-draft.js';
+import {
+  DocumentGenerationDrafterInput,
+  draftDocumentGenerationFromInput,
+} from '../../packages/customization/src/document-generation-draft.js';
 import {
   billDayButtons,
   billDaySentence,
@@ -185,6 +188,8 @@ test('the approver, the assistant and the real sign-in', () => {
     label,
     billDay: { button, day: 'press' },
   };
+  // It can only say what its own form has a place for.
+  assert.deepEqual(DocumentGenerationDrafterInput.parse(asked), asked);
   assert.deepEqual(drafted(asked), press);
   for (const wrong of [
     { ...asked, billDay: { button, day: '2031-03-04' } },

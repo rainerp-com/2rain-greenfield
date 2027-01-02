@@ -1,9 +1,11 @@
 {
   "packet": "PICK-1",
   "rationale": {
-    "unobserved": "PICK-1: how a booking is made where a company does not want to be asked (`makes` on a Hold: right away, a fixed length, always one) is written only by addBookingSlotTasks.making in Customize, for a role a company built; no first-party package and no coverage sample writes one. test/unit/booking-making.test.ts writes, changes, refuses and takes off every way; test/postgres/booking-making.test.ts, booking-making-one.test.ts and booking-making-live.test.ts press them on real records."
+    "unobserved": "PICK-1: how a booking is made where a company does not want to be asked (`makes` on a Hold: right away, a fixed length, always one) is written only by addBookingSlotTasks.making in Customize, for a role a company built; no first-party package and no coverage sample writes one. test/unit/booking-making.test.ts writes, changes, refuses and takes off every way; test/postgres/booking-making.test.ts, booking-making-one.test.ts and booking-making-live.test.ts press them on real records. A bill that has the day on which it is made (`target.dated` of a billing button) is written only by declareDocumentGeneration with a target of kind dated, for a button that is live; test/unit/bill-making.test.ts chooses it and takes it off, and test/postgres/bill-making.test.ts presses it."
   },
   "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.dated",
+    "authoredLanguage:$.documentGenerations[].target.dated.$presence",
     "authoredLanguage:$.operations[].booking.makes.$presence",
     "authoredLanguage:$.operations[].booking.makes.amount",
     "authoredLanguage:$.operations[].booking.makes.amount.$presence",

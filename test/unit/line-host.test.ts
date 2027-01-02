@@ -124,6 +124,7 @@ import {
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import {
   BOOKING_LATE_END_OPERATION_READER,
+  BOOKING_MAKES_OPERATION_READER,
   BOOKING_SET_TIMES_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
 import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
@@ -256,6 +257,7 @@ import {
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_WORKED_SURFACE_READER,
+  DOCGEN_DATED_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
@@ -786,6 +788,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PART_STATEMENT_OPERATION_READER,
     // CHANGE-ACT, in the family of operations.
     ASKED_VALUE_OPERATION_READER,
+    // PICK-1: how a booking is made; a bill with the day of its press, in the
+    // family of pages.
+    BOOKING_MAKES_OPERATION_READER,
+    DOCGEN_DATED_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

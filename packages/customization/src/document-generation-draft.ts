@@ -2029,6 +2029,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   buttonWords: ButtonWords.optional(),
   // SMALL-GAPS-275: which stages of a live button's record are ready to bill.
   readyToBill: ReadyToBill.optional(),
+  // PICK-1: who types the day of the bills of a listed live button.
+  billDay: BillDay.optional(),
   // FACTS-OF-DATES-1: what must hold of the record for a live button.
   buttonWhen: ButtonWhen.optional(),
   // BILL-TAKEN-1: which listed amount is the line's total.
