@@ -22,6 +22,7 @@ import { withTrustedRequestTransaction } from '../../packages/postgres-provider/
 import { loadServingRelease } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { beforeTrialPlaces } from '../helpers/before-trial-places.js';
 import { linkLaterPages, reasonOf } from '../helpers/link-later-world.js';
 import { entity, id, type Json } from '../helpers/record-follows-fixture.js';
 import { field, oneCompany, ZORBLE } from '../helpers/taken-back-world.js';
@@ -187,44 +188,51 @@ test('an older record is asked for its link, and is given it', () =>
     );
   }));
 
+// A program from before the trial places left such records in the company's own
+// place, and they are there still.
 test('what every record has is asked of one that comes back', () =>
-  oneCompany('older-asked-back', async (a, admin) => {
-    await a.makeZorbles();
-    await a.ship(field('Note'), 'a free box');
-    const mine = await a.add({ name: 'Mine', note: 'has it' });
-    assert.equal(await a.archive(mine), 'saved');
-    const { activeChain } = await a.service.status();
-    const { patchId } = activeChain.findLast(({ displayLabel }) =>
-      String(displayLabel).includes('Note'),
-    )!;
-    await a.ship(
-      {
-        kind: 'declareLiveChange',
-        of: patchId,
-        instead: field('Note', { required: true }),
-        old: 'every',
-      },
-      'every record has it',
-    );
-    const table = `north_star_module.${await a.table(admin)}`;
-    const restore = async (recordId: string, revision: number) =>
-      a.invoke('custom_zorble_restore', {
-        recordId,
-        expectedRevision: revision,
-      });
-    const { rows } = await admin.query<{ record_id: string; revision: string }>(
-      `SELECT record_id, revision FROM ${table}
+  beforeTrialPlaces(() =>
+    oneCompany('older-asked-back', async (a, admin) => {
+      await a.makeZorbles();
+      await a.ship(field('Note'), 'a free box');
+      const mine = await a.add({ name: 'Mine', note: 'has it' });
+      assert.equal(await a.archive(mine), 'saved');
+      const { activeChain } = await a.service.status();
+      const { patchId } = activeChain.findLast(({ displayLabel }) =>
+        String(displayLabel).includes('Note'),
+      )!;
+      await a.ship(
+        {
+          kind: 'declareLiveChange',
+          of: patchId,
+          instead: field('Note', { required: true }),
+          old: 'every',
+        },
+        'every record has it',
+      );
+      const table = `north_star_module.${await a.table(admin)}`;
+      const restore = async (recordId: string, revision: number) =>
+        a.invoke('custom_zorble_restore', {
+          recordId,
+          expectedRevision: revision,
+        });
+      const { rows } = await admin.query<{
+        record_id: string;
+        revision: string;
+      }>(
+        `SELECT record_id, revision FROM ${table}
         WHERE archived_at IS NOT NULL AND ${a.column('note')} IS NULL`,
-    );
-    assert.ok(rows.length, 'no go-live left a record it tried');
-    assert.match(
-      await restore(rows[0]!.record_id, Number(rows[0]!.revision)),
-      /Every record has “Note” now, and this one has nothing in it/u,
-      'a live record lacks what every record has',
-    );
-    const has = await admin.query<{ revision: string }>(
-      `SELECT revision FROM ${table} WHERE record_id = $1`,
-      [mine],
-    );
-    assert.equal(await restore(mine, Number(has.rows[0]!.revision)), 'saved');
-  }));
+      );
+      assert.ok(rows.length, 'no go-live left a record it tried');
+      assert.match(
+        await restore(rows[0]!.record_id, Number(rows[0]!.revision)),
+        /Every record has “Note” now, and this one has nothing in it/u,
+        'a live record lacks what every record has',
+      );
+      const has = await admin.query<{ revision: string }>(
+        `SELECT revision FROM ${table} WHERE record_id = $1`,
+        [mine],
+      );
+      assert.equal(await restore(mine, Number(has.rows[0]!.revision)), 'saved');
+    }),
+  ));

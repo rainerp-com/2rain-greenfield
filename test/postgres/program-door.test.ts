@@ -585,6 +585,11 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'runs part_state',
               'runs parts_of',
               'runs pg_advisory_xact_lock',
+              // CHANGE-RULE-THEN-1 (0560): what the write of a program is held to where its
+              // record was posted. Without a live call none of them tells anything, and never an amount.
+              'runs posting_rule_standing',
+              'runs posting_rule_then',
+              'runs posting_rule_types',
               ...[
                 'answer',
                 'close',
@@ -820,6 +825,19 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           thing_answers: {
             asks: /part_scope\(\)/u,
             run: `north_star_internal.thing_answers('${companyA}','a.b',ARRAY[gen_random_uuid()],current_date)`,
+          },
+          // CHANGE-RULE-THEN-1: for the company of the call alone.
+          posting_rule_standing: {
+            asks: /part_scope\(\)/u,
+            run: `north_star_internal.posting_rule_standing('${companyA}',ARRAY['a.b:entity.c'],ARRAY[gen_random_uuid()])`,
+          },
+          posting_rule_then: {
+            asks: /part_scope\(\)/u,
+            run: "north_star_internal.posting_rule_then(gen_random_uuid(),'a.b:entity.c')",
+          },
+          posting_rule_types: {
+            asks: /part_scope\(\)/u,
+            run: 'north_star_internal.posting_rule_types()',
           },
           program_act_answer: {
             asks: /program_scope\(\)/u,

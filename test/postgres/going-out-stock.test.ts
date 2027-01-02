@@ -236,7 +236,11 @@ test('parts leave the shelf when the job is paid', { timeout: 900_000 }, (t) =>
             }
           };
           await move(COMPANY, other);
-          assert.match(await take(one.slip), /Nothing was taken from stock/u);
+          // Whose bill it is can no longer be told here, so nothing is said of its money.
+          assert.match(
+            await take(one.slip),
+            /A bill for this record could not be identified\..*Nothing was changed\./u,
+          );
           assert.equal(await onHand(), '12');
           await move(other, COMPANY);
           assert.equal(await take(one.slip), 'done');
