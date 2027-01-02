@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "packet": "CURE-1",
+  "entries": [
+    {
+      "name": "cure-keeps-the-reason",
+      "claim": "C1: a fix that asks an approval in another way still asks for the value it asked for.",
+      "file": "packages/customization/src/config-cure.ts",
+      "original": "...(asks.length ? { argumentFields: asks } : {}),",
+      "replacement": "...(asks.length < 0 ? { argumentFields: asks } : {}),",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C1: an approval that is asked in another way still asks for its reason",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "cure-tells-a-lost-reason",
+      "claim": "C1: a reason that is asked no more is told of the action.",
+      "file": "packages/customization/src/config-cure-changes.ts",
+      "original": "      if (!shown)\n        drops.push(",
+      "replacement": "      if (!shown && act.shows.length < 0)\n        drops.push(",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C1: an approval that is asked in another way still asks for its reason",
+          "expected": "no longer shows"
+        }
+      ]
+    },
+    {
+      "name": "cure-tells-what-is-not-known",
+      "claim": "C2: what differs in a part of the design that nobody listed as harmless is told.",
+      "file": "packages/customization/src/config-cure-changes.ts",
+      "original": "const said = SAID[section] ?? `what “${section}” holds for`;",
+      "replacement": "const said = SAID[section];\n    if (said === undefined) continue;",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C2: what differs beyond the harmless parts is told, whatever it is called",
+          "expected": "a block that was added next month"
+        }
+      ]
+    },
+    {
+      "name": "cure-tells-the-way-round",
+      "claim": "C3: a stage that is reached without a check that stood before it is found.",
+      "file": "packages/customization/src/config-cure-changes.ts",
+      "original": "    reaches: each(reached(before, after, cured)),",
+      "replacement": "    reaches: each(reached(before, before, asked)),",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: the question says which stage is reached without a check that stood before it",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "cure-asks-about-the-way-round",
+      "claim": "C3: the question itself says it.",
+      "file": "packages/customization/src/config-cure-told.ts",
+      "original": "[...changes.reaches, ...changes.drops]",
+      "replacement": "[...changes.drops]",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: the question says which stage is reached without a check that stood before it",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "cure-gives-no-right",
+      "claim": "A fix that gives a role a right is not offered.",
+      "file": "packages/customization/src/config-cure.ts",
+      "original": "storedProblem(live, used, design) ?? rightProblem(used, design);",
+      "replacement": "storedProblem(live, used, design);",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "a fix that would give a right, or take one away that is live, is not offered",
+          "expected": "expected|assert|gives"
+        }
+      ]
+    },
+    {
+      "name": "cure-keeps-what-is-live",
+      "claim": "A fix that takes away what is live is not offered.",
+      "file": "packages/customization/src/config-cure.ts",
+      "original": "storedProblem(live, used, design) ?? rightProblem(used, design);",
+      "replacement": "rightProblem(used, design);",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "a fix that would give a right, or take one away that is live, is not offered",
+          "expected": "expected|assert|gone"
+        }
+      ]
+    },
+    {
+      "name": "cure-is-compiled",
+      "claim": "A fix that the compiler does not take is not offered.",
+      "file": "packages/customization/src/config-cure.ts",
+      "original": "if (wrong !== null) return `the compiler refuses it: ${wrong}`;",
+      "replacement": "if (wrong === undefined) return `the compiler refuses it: ${String(wrong)}`;",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "a fix that the compiler does not take is not offered",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "cure-is-tried-as-a-draft",
+      "claim": "A fix that an ordinary draft would not take is not told.",
+      "file": "packages/postgres-provider/src/setup-cures.ts",
+      "original": "        broke(new Error(`A fix that was found is refused: ${made.refused}`));\n        continue;",
+      "replacement": "        broke(new Error(`A fix that was found is refused: ${made.refused}`));\n        cures.push(cure);\n        continue;",
+      "test": {
+        "files": ["test/unit/setup-cures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-cures.test.ts",
+          "name": "only what an ordinary draft would take, and what the check finds good in it, is told",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "cure-is-checked-once-more",
+      "claim": "What a draft makes of a fix is checked once more.",
+      "file": "packages/postgres-provider/src/setup-cures.ts",
+      "original": "toldChange(from, after).brings.length ||",
+      "replacement": "toldChange(after, after).brings.length ||",
+      "test": {
+        "files": ["test/unit/setup-cures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-cures.test.ts",
+          "name": "a fix that brings something new once it is drafted is not told",
+          "expected": ""
+        }
+      ]
+    }
+  ]
+}

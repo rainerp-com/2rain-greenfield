@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import ts from 'typescript';
@@ -51,6 +52,7 @@ import {
   type,
   waits,
 } from '../helpers/config-made-up.js';
+import { storedBytes } from '../helpers/config-cure-run.js';
 
 /** A wick is trimmed, and with that its lamp is lit: the lamp may be left out,
  * and nobody says that it will be needed. */
@@ -306,6 +308,7 @@ test('the built thread finds its packages, as the server is started', async (t) 
   const files = new Set([
     `${from}setup-check.ts`,
     `${from}setup-check-worker.ts`,
+    `${from}setup-cure-worker.ts`,
   ]);
   for (const file of files) {
     if (file.endsWith('.json')) {
@@ -320,7 +323,15 @@ test('the built thread finds its packages, as the server is started', async (t) 
     });
     const to = join(root, 'dist', file.replace(/\.ts$/u, '.js'));
     await mkdir(dirname(to), { recursive: true });
-    await writeFile(to, outputText);
+    // A package of ours stands behind a link here, and not where the build puts it.
+    const built = outputText.replaceAll(
+      /(['"])@north-star\/([a-z-]+)\1/gu,
+      (_, quote: string, name: string) => {
+        files.add(`packages/${name}/src/index.ts`);
+        return `${quote}${pathToFileURL(join(root, `dist/packages/${name}/src/index.js`)).href}${quote}`;
+      },
+    );
+    await writeFile(to, built);
     for (const { fileName } of ts.preProcessFile(outputText).importedFiles)
       if (fileName.startsWith('.'))
         files.add(join(dirname(file), fileName.replace(/\.js$/u, '.ts')));
@@ -330,22 +341,35 @@ test('the built thread finds its packages, as the server is started', async (t) 
     `import { readFile } from 'node:fs/promises';
      import { register } from 'node:module';
      register('./scripts/production-resolve.mjs', import.meta.url);
-     const { setUpChecker } = await import('./dist/${from}setup-check.js');
+     const { inThread, setUpChecker } = await import('./dist/${from}setup-check.js');
      const check = setUpChecker({ broke: (error) => console.error(error) });
      const design = await readFile(new URL('./design.json', import.meta.url));
-     console.log(JSON.stringify(await check('a', async () => design, 60_000)));`,
+     const live = new Uint8Array(await readFile(new URL('./stored.json', import.meta.url)));
+     const nothing = { chain: [], origins: [], standing: [], pending: [], worked: [] };
+     console.log(JSON.stringify([
+       await check('a', async () => design, 60_000),
+       await inThread({ live, ...nothing, fault: 'none' }, 60_000, 'setup-cure-worker'),
+     ]));`,
   );
   await writeFile(
     join(root, 'design.json'),
     JSON.stringify(designOf([...WICK, TRIM_LIGHTS])),
   );
+  await writeFile(
+    join(root, 'stored.json'),
+    storedBytes(designOf([...WICK, TRIM_LIGHTS])),
+  );
   const { stdout } = await promisify(execFile)(process.execPath, [
     join(root, 'ask.mjs'),
   ]);
-  assert.deepEqual(JSON.parse(stdout), {
-    is: 'checked',
-    design: JSON.parse(JSON.stringify(after)) as unknown,
-  });
+  assert.deepEqual(JSON.parse(stdout), [
+    {
+      is: 'checked',
+      design: JSON.parse(JSON.stringify(after)) as unknown,
+    },
+    // CURE-1: the thread that looks for fixes starts there as well.
+    { is: 'gone' },
+  ]);
 });
 
 test('nobody waits longer than they said; the answer is there the next time', async () => {
