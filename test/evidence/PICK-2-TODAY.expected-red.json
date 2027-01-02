@@ -25,7 +25,7 @@
       "claim": "How the books stand is read of the company that the journal is of, and of no other.",
       "file": "packages/postgres-provider/src/journal-by-hand-behavior.ts",
       "original": "            north_star_internal.trusted_environment_id(), $1)`,\n    [company, currency],",
-      "replacement": "            north_star_internal.trusted_environment_id(), c.company_id) AND $1::uuid IS NOT NULL`,\n    [company, currency],",
+      "replacement": "            north_star_internal.trusted_environment_id(), c.company_id) AND c.company_id <> $1`,\n    [company, currency],",
       "test": {
         "files": ["test/postgres/journal-by-hand-equals.test.ts"],
         "namePattern": "a journal by hand, by choices"
@@ -196,7 +196,151 @@
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
           "name": "a journal whose lines say what they are for, by choices",
-          "expected": "it names its day"
+          "expected": "invalid input syntax for type date"
+        }
+      ]
+    },
+    {
+      "name": "today-account-of-another-company",
+      "claim": "Whether an account is there is read of the company itself.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "              north_star_internal.trusted_environment_id(), $1, $2)`,",
+      "replacement": "              north_star_internal.trusted_environment_id(), a.company_id, $2) AND a.company_id <> $1`,",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "an account is added and changed by choices as on its page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "an account is added and changed by choices as on its page",
+          "expected": "inUse"
+        }
+      ]
+    },
+    {
+      "name": "today-account-off-before-the-books",
+      "claim": "An account that is in use can be switched off before the books begin, as today.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "            neededWhen: [{ value: box('active'), oneOf: ['yes'] }],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "an account is added and changed by choices as on its page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "an account is added and changed by choices as on its page",
+          "expected": "\"active\":\"no\""
+        }
+      ]
+    },
+    {
+      "name": "today-account-known-name",
+      "claim": "What its page knows of an account is filled in from that account.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "theNameItHas: String(account.label),",
+      "replacement": "theNameItHas: '',",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "an account is added and changed by choices as on its page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "an account is added and changed by choices as on its page",
+          "expected": "inUse"
+        }
+      ]
+    },
+    {
+      "name": "today-close-papers-agreed-to",
+      "claim": "The yes to papers that wait is to the very list that was read.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "      acknowledged: known.thePapersAgreedTo ?? '',",
+      "replacement": "      acknowledged: '0'.repeat(64),",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "a month and a year are closed and opened by choices as on their pages"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "a month and a year are closed and opened by choices as on their pages",
+          "expected": "\"papers\":\"missing\""
+        }
+      ]
+    },
+    {
+      "name": "today-close-papers-that-wait",
+      "claim": "A close with papers that are not in the books asks for a yes to them.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "      papers: look?.digest && look.missing ? 'missing' : 'all',",
+      "replacement": "      papers: 'all',",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "a month and a year are closed and opened by choices as on their pages"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "a month and a year are closed and opened by choices as on their pages",
+          "expected": "missing"
+        }
+      ]
+    },
+    {
+      "name": "today-close-year-is-a-year",
+      "claim": "A year is closed as a year, through its last day.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "      year: () => 'year',",
+      "replacement": "      year: () => 'period',",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "a month and a year are closed and opened by choices as on their pages"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "a month and a year are closed and opened by choices as on their pages",
+          "expected": "closeYear"
+        }
+      ]
+    },
+    {
+      "name": "today-reopen-nothing-closed",
+      "claim": "Where no month is closed there is nothing to open, by the name of today.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "{ value: 'closedMonth', refusal: 'ledger.reopenNotBack' }",
+      "replacement": "{ value: 'closedMonth', refusal: 'ledger.booksNotStarted' }",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "a month and a year are closed and opened by choices as on their pages"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "a month and a year are closed and opened by choices as on their pages",
+          "expected": "ledger.reopenNotBack"
+        }
+      ]
+    },
+    {
+      "name": "today-reopen-prior",
+      "claim": "How far the books are closed now is filled in from the books.",
+      "file": "packages/postgres-provider/src/books-act-behavior.ts",
+      "original": "  const known = { closedThroughNow: closed };",
+      "replacement": "  const known = { closedThroughNow: closed && '2020-01-31' };",
+      "test": {
+        "files": ["test/postgres/books-act-equals.test.ts"],
+        "namePattern": "a month and a year are closed and opened by choices as on their pages"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-act-equals.test.ts",
+          "name": "a month and a year are closed and opened by choices as on their pages",
+          "expected": "closePriorChanged"
         }
       ]
     }
