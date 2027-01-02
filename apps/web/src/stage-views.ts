@@ -1,14 +1,14 @@
 /**
- * APP-QUALITY-1: the chips over a list where the design says nothing of views.
- * They are the stages its record page draws, each with how many stand there.
- * Read from the compiled pages and written nowhere: the first view a company
- * saves takes their place.
+ * APP-QUALITY-1: the chips over a list of a company's own record type. They are
+ * the stages its record page draws, each with how many stand there. Read from
+ * the compiled pages and written nowhere. The views a company saves stand
+ * first, and one of them that keeps a stage takes that stage's place.
  */
 import { orderedColumns } from './list-declaration.js';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 
 /** More chips than this no longer stand on one line. */
-const MOST_STAGES = 6;
+const MOST_CHIPS = 8;
 
 interface Stage {
   readonly field: string;
@@ -35,6 +35,47 @@ function drawnStages(page: CompiledSurfaceDefinition): readonly Stage[] {
     : [];
 }
 
+/**
+ * The columns of a company's own list that nobody put in an order: what it is,
+ * whom and what it is for, its facts, where it stands, and then its amounts. In
+ * the order they were added a link stood last, and an amount anywhere.
+ */
+function usualOrder(surface: CompiledSurfaceDefinition) {
+  const { columns } = surface.list!;
+  const asAdded = columns.every(
+    ({ orderKey }, index) =>
+      index === 0 || orderKey > columns[index - 1]!.orderKey,
+  );
+  if (!asAdded) return columns;
+  const money = new Set(
+    surface.fields
+      ?.filter(({ kind }) => kind === 'moneyFieldType')
+      .map(({ fieldId }) => fieldId),
+  );
+  const place = (column: (typeof columns)[number]) =>
+    column.role === 'title'
+      ? 0
+      : column.reference
+        ? 1
+        : money.has(String(column.field))
+          ? 4
+          : column.role === 'status'
+            ? 3
+            : 2;
+  return columns
+    .map((column) => ({ column, place: place(column) }))
+    .sort(
+      (one, other) =>
+        one.place - other.place || one.column.orderKey - other.column.orderKey,
+    )
+    .map(({ column }, index) => ({
+      ...column,
+      orderKey: 10 * (index + 1),
+      priority: index,
+    }));
+}
+
+/** The pages of a release, with what a list shows where nobody said it. */
 export function withStageViews(
   surfaces: readonly CompiledSurfaceDefinition[],
   entityOf: (queryId: string) => string,
@@ -47,58 +88,90 @@ export function withStageViews(
     if (entity && stages.length > 1 && !stagesOf.has(entity))
       stagesOf.set(entity, stages);
   }
-  return surfaces.map((surface) => {
+  return surfaces.map((drawn) => {
+    const own =
+      drawn.surfaceRole === 'list' &&
+      drawn.list &&
+      !drawn.list.source &&
+      /:entity\.custom_/u.test(entityOf(drawn.dataSourceQueryId));
+    const surface = own
+      ? Object.freeze({
+          ...drawn,
+          list: Object.freeze({
+            ...drawn.list!,
+            columns: usualOrder(drawn),
+          }) as NonNullable<typeof drawn.list>,
+        })
+      : drawn;
     const { list } = surface;
     if (
       surface.surfaceRole !== 'list' ||
       !list ||
       list.source ||
-      list.views.length > 0
+      // A list that came with views of its own is as it was drawn.
+      list.views.some(
+        ({ filters, layout }) => layout === undefined && filters.length > 0,
+      )
     )
       return surface;
     const stages = stagesOf.get(entityOf(surface.dataSourceQueryId)) ?? [];
     if (!list.columns.some(({ field }) => field === stages[0]?.field))
       return surface;
+    const kept = new Set(
+      list.views.flatMap(({ conditions, filters }) =>
+        filters.length === 1 && !conditions ? [filters[0]!.value] : [],
+      ),
+    );
     const layout = {
       columns: orderedColumns(list).map(({ columnId }) => columnId),
       sort: [],
     };
     const id = surface.surfaceId.replace(':surface.', ':list_view.');
+    const saved = list.views.length
+      ? list.views
+      : [
+          {
+            viewId: `${id}_all`,
+            label: 'All',
+            orderKey: 1,
+            filters: [],
+            layout,
+          },
+        ];
+    const after = Math.max(...saved.map(({ orderKey }) => orderKey));
+    const views = [
+      ...saved,
+      ...stages
+        .map(({ field, label, value }, index) => ({
+          viewId: `${id}_stage_${String(index + 1)}`,
+          label,
+          orderKey: after + 1 + index,
+          filters: [{ field, value }],
+          layout,
+        }))
+        .filter(({ filters }) => !kept.has(filters[0]!.value))
+        .slice(0, Math.max(0, MOST_CHIPS - saved.length)),
+    ];
     const title = surface.slots.find(({ slot }) => slot === 'title');
     if (!title) return surface;
     return Object.freeze({
       ...surface,
-      slots: Object.freeze(
-        [
-          ...surface.slots,
-          {
-            ...title,
-            slot: 'savedViews',
-            slotId: `${title.slotId}_views`,
-            orderKey: title.orderKey + 1,
-          },
-        ].sort((one, other) => one.orderKey - other.orderKey),
-      ),
+      slots: list.views.length
+        ? surface.slots
+        : Object.freeze(
+            [
+              ...surface.slots,
+              {
+                ...title,
+                slot: 'savedViews',
+                slotId: `${title.slotId}_views`,
+                orderKey: title.orderKey + 1,
+              },
+            ].sort((one, other) => one.orderKey - other.orderKey),
+          ),
       list: Object.freeze({
         ...list,
-        views: Object.freeze([
-          {
-            viewId: `${id}_all`,
-            label: 'All',
-            orderKey: 10,
-            filters: [],
-            layout,
-          },
-          ...stages
-            .slice(0, MOST_STAGES)
-            .map(({ field, label, value }, index) => ({
-              viewId: `${id}_stage_${String(index + 1)}`,
-              label,
-              orderKey: 20 + index,
-              filters: [{ field, value }],
-              layout,
-            })),
-        ]),
+        views: Object.freeze(views),
       }) as unknown as typeof list,
     });
   });

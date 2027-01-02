@@ -824,6 +824,7 @@ import {
   renderScanAnswer,
   scanChoices,
   type LauncherRenderData,
+  withCardQueues,
 } from './surface-launcher.js';
 import {
   declaredListArguments,
@@ -6890,10 +6891,11 @@ async function declaredListData(
   const viewCounts = async (withheld: WithheldFigures) => {
     const counts: Record<string, number> = {};
     const manifest = readCompiledSurfaceManifest(view);
-    const launcher = landingSurface(
+    const landing = landingSurface(
       manifest.navigation,
       manifest.surfaces,
     )?.launcher;
+    const launcher = landing && withCardQueues(landing);
     const queues = queueCountsFor(view);
     const countedQueues = launcher
       ? countedQueueTileIds(launcher)
@@ -15889,7 +15891,18 @@ function renderSelectedSurface(
   const queueCounts =
     data.status === 'LAUNCHER_READY' &&
     landingSurface(navigation, surfaces)?.surfaceId === selected.surfaceId
-      ? new Map(data.launcher.tiles.map((tile) => [tile.tileId, tile.count]))
+      ? new Map([
+          ...data.launcher.tiles.map(
+            (tile) => [tile.tileId, tile.count] as const,
+          ),
+          ...(data.launcher.metrics ?? []).map(
+            ({ metricId, value }) =>
+              [
+                metricId,
+                value !== null && /^\d+$/u.test(value) ? Number(value) : null,
+              ] as const,
+          ),
+        ])
       : null;
 
   return Object.freeze({
@@ -26179,7 +26192,9 @@ function renderWorkQueues(
     workspaceContext?.preservedParameters.find(
       ([name]) => name === 'view',
     )?.[1] ?? null;
-  const tiles = [...(launcher.launcher?.tiles ?? [])].sort(
+  const tiles = [
+    ...(launcher.launcher ? withCardQueues(launcher.launcher).tiles : []),
+  ].sort(
     (left, right) =>
       left.orderKey - right.orderKey ||
       (left.tileId < right.tileId ? -1 : left.tileId > right.tileId ? 1 : 0),
@@ -26770,8 +26785,9 @@ async function loadQueueCounts(
 ): Promise<void> {
   // The landing launcher (the first in navigation order: Today) declares the
   // day's queues. Without one, a page shows none.
-  const launcher = landingSurface(navigation, surfaces)?.launcher;
-  if (!launcher || drawnAs()) return;
+  const landing = landingSurface(navigation, surfaces)?.launcher;
+  if (!landing || drawnAs()) return;
+  const launcher = withCardQueues(landing);
   const counted = countedQueueTileIds(launcher);
   // Every tile is checked for eligibility (without a read or a denial); the
   // first three are counted. A tile left out is a queue not shown.

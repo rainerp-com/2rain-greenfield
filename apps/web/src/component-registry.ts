@@ -1967,6 +1967,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${renderDeclaredList(
         {
           base: drawnListBase(context),
+          ...(context.surface.priceProposalFieldIds && {
+            keptByEngine: context.surface.priceProposalFieldIds,
+          }),
           ...(context.data?.status === 'READY' && context.data.places
             ? { places: context.data.places }
             : {}),
@@ -10525,6 +10528,8 @@ function listTotalHref(
 }
 
 export interface DeclaredListRenderInput {
+  /** Fields an engine keeps on the record for itself. */
+  readonly keptByEngine?: readonly string[];
   /** CODE-SCREEN-1: the view drawn, or the way back to its drawing. */
   readonly drawing?: { readonly html: string } | { readonly note: string };
   readonly base: URLSearchParams;
@@ -11003,9 +11008,16 @@ const COLUMNS_AT_FIRST = 7;
  * list that counts (what is open, short or on its way) shows every figure.
  */
 function mainColumns(
-  offered: readonly DeclaredListColumn[],
+  all: readonly DeclaredListColumn[],
   counts: boolean,
+  /** What an engine keeps on the record for itself: nobody reads it in a row. */
+  kept: readonly string[] = [],
 ): readonly DeclaredListColumn[] {
+  const offered = kept.length
+    ? all.filter(
+        ({ field, role }) => role === 'title' || !kept.includes(String(field)),
+      )
+    : all;
   if (counts || offered.length <= COLUMNS_AT_FIRST) return offered;
   const weight = (column: DeclaredListColumn) =>
     column.role === 'title'
@@ -11015,14 +11027,14 @@ function mainColumns(
         : column.format === 'money' || column.total
           ? 2
           : 3;
-  const kept = new Set(
+  const main = new Set(
     [...offered]
       .map((column, index) => ({ column, index }))
       .sort((a, b) => weight(a.column) - weight(b.column) || a.index - b.index)
       .slice(0, COLUMNS_AT_FIRST)
       .map(({ column }) => column),
   );
-  return offered.filter((column) => kept.has(column));
+  return offered.filter((column) => main.has(column));
 }
 
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
@@ -11040,6 +11052,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     : mainColumns(
         offered,
         input.engine !== undefined || numericListFields(list).size > 0,
+        input.keptByEngine,
       );
   const groupColumn = offered.find(
     (column) => column.columnId === state.group && column.sortable,

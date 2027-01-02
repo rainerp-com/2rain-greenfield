@@ -174,6 +174,32 @@ const notWhole = (
     .filter(Boolean)
     .join(' ') || undefined;
 
+/**
+ * APP-QUALITY-1: what waits stands at the head of the menu. A card that counts
+ * the records of one view is such a queue, so each stands there before the
+ * queues that came with the application. A card that adds up money is none.
+ */
+export function withCardQueues(launcher: SurfaceLauncher): SurfaceLauncher {
+  const cards = (launcher.metrics ?? []).filter(
+    ({ view, sumField }) => view !== undefined && sumField === undefined,
+  );
+  if (cards.length === 0) return launcher;
+  return {
+    ...launcher,
+    tiles: [
+      ...cards.map(({ metricId, label, surface, view }, index) => ({
+        tileId: metricId,
+        label,
+        description: label,
+        orderKey: index - cards.length,
+        surface,
+        view: view!,
+      })),
+      ...launcher.tiles,
+    ],
+  };
+}
+
 export async function launcherMetrics(
   view: RuntimeViewContract.RequestRuntimeView,
   metrics: NonNullable<SurfaceLauncher['metrics']>,

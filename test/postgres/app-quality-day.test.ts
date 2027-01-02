@@ -8,31 +8,8 @@
 import test from 'node:test';
 
 import { dayInTheShop } from '../helpers/app-quality-day.js';
+import { SHOP_STEPS } from '../helpers/app-quality-shop.js';
 import { withThreeInOne } from '../helpers/three-in-one.js';
-import { set, STEPS } from '../helpers/three-in-one-setup.js';
-
-const SHOP_STEPS = STEPS.filter(
-  ({ name }) =>
-    ![
-      'The named role approves a rental quote',
-      'Staff role Rental approver',
-      'Staff role Rental clerk',
-      'Staff role Technician',
-    ].includes(name),
-).map((step) =>
-  // One person runs the shop: nobody else is asked to agree to a quote.
-  step.name === 'Rental orders'
-    ? {
-        name: step.name,
-        draft: (authored: Record<string, unknown>) =>
-          set(
-            (
-              step.draft(authored) as { patches: { kind: string }[] }
-            ).patches.filter(({ kind }) => kind !== 'requireApproval'),
-          ),
-      }
-    : step,
-);
 
 const say = (kind: string, name: string, body: string) => {
   const parts = body.match(/[\s\S]{1,6000}/gu) ?? [];
