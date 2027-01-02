@@ -14,12 +14,16 @@ import { together } from '../../packages/canonical-model/src/config-check.js';
 import {
   halfToEven,
   letGoOf,
+  TAKE_MONEY_OFF,
+  takeMoneyOff,
   USE_MONEY,
   useMoney,
+  USES_AT_MOST,
   type AskedUse,
   type MoneyUse,
   type ReadForUse,
   type ReadPaper,
+  type ReadUse,
 } from '../../packages/canonical-model/src/paper-money-behavior.js';
 import { operation } from '../helpers/config-made-up.js';
 import { ALL_WAYS, paperMoneyDesign } from '../helpers/paper-money-world.js';
@@ -82,6 +86,11 @@ void test('the contract holds, but for what no page of the act asks for', () => 
       ['hidden must', 'accounts', { books: 'abroad' }],
     ],
   );
+});
+
+void test('nothing is missing from the contract of taking off', () => {
+  const { faults, combinations } = checkAct(TAKE_MONEY_OFF);
+  assert.deepEqual([faults, combinations], [[], 2 * 2 * 3]);
 });
 
 void test('a half goes to the even one, and the last use takes what is left', () => {
@@ -300,4 +309,103 @@ void test('what the blocks of a design state of a use is refused here, by the sa
     }
   }
   assert.ok(held >= 30, String(held));
+});
+
+/** A use of 10.00 that came for 13.80 on a paper that carried 13.50. */
+const used = (useId: string, more: Partial<ReadUse> = {}): ReadUse => ({
+  ...{ useId, company: 'north', money: 'money', paper: 'one' },
+  amount: '10.00',
+  letGo: {
+    ...{ money: '13.80', paper: '13.50', result: 'gain' },
+    ...{ control: 'owed', account: 'gained', day: '2026-06-03' },
+  },
+  ...more,
+});
+const withUses = (
+  uses: readonly ReadUse[],
+  books: Partial<ReadForUse['books']> = {},
+) => ({
+  ...read(
+    ['money', 'one', 'two'].map((id) =>
+      paper(id, { stage: 'settled', applied: '20.00', balance: '0' }),
+    ),
+    {},
+    books,
+  ),
+  use: (useId: string) =>
+    Promise.resolve(uses.find((one) => one.useId === useId)),
+});
+void test('taken off, a use is turned back as it was written down, on the day it is', async () => {
+  const uses = [
+    used('a'),
+    used('b', { amount: '5.00' }),
+    used('c', {
+      ...{ paper: 'two', amount: '5.00' },
+      letGo: {
+        ...{ money: '6.00', paper: '6.75', result: 'loss' },
+        ...{ control: 'owed', account: 'lost', day: '2026-08-02' },
+      },
+    }),
+  ];
+  const made = await takeMoneyOff(
+    PAYMENT,
+    { money: 'money', uses: ['a', 'b', 'c'] },
+    // An account that is no longer in use is no reason to refuse it.
+    withUses(uses, { inUse: () => false }),
+  );
+  assert.deepEqual(
+    made.papers.map((one) => [
+      ...[one.recordId, one.applied, one.balance, one.stage, one.revision],
+    ]),
+    [
+      ['money', '0.00', '20.00', 'open', 3],
+      ['one', '5.00', '15.00', 'partiallySettled', 3],
+      ['two', '15.00', '5.00', 'partiallySettled', 3],
+    ],
+  );
+  assert.deepEqual(
+    made.entry?.lines.map((one) => `${one.account} ${one.side} ${one.home}`),
+    ['owed D 0.15', 'gained D 0.60', 'lost C 0.75'],
+  );
+  // Never before the entry that it turns back.
+  assert.equal(made.entry?.day, '2026-08-02');
+  assert.equal(made.entry?.reason, 'settlement.exchangeBack');
+  const one = await takeMoneyOff(
+    PAYMENT,
+    { money: 'money', uses: ['a'] },
+    withUses(uses, { closedThrough: '2026-06-30' }),
+  );
+  assert.equal(one.entry?.day, '2026-07-01');
+});
+void test('what cannot be taken off is refused by its own code', async () => {
+  const many = Array.from({ length: USES_AT_MOST + 1 }, (_, n) => String(n));
+  for (const [told, uses, one, closedThrough] of [
+    ['openItem.invalidOperation use', [], used('a')],
+    ['openItem.invalidOperation use', many, used('a')],
+    ['openItem.duplicateLine use', ['a', 'a'], used('a')],
+    ['openItem.recordMissing use', ['a', 'b'], used('a')],
+    ['openItem.recordMissing use', ['a'], used('a', { company: 'south' })],
+    ['openItem.applicationMismatch use', ['a'], used('a', { money: 'two' })],
+    ['ledger.closedBooks use', ['a'], used('a'), '2026-07-01'],
+  ] as const)
+    assert.equal(
+      await refusal(
+        takeMoneyOff(
+          PAYMENT,
+          { money: 'money', uses },
+          withUses([one], closedThrough ? { closedThrough } : {}),
+        ),
+      ),
+      told,
+    );
+  // Where it turns nothing back, no day has to be open.
+  const plain = used('a', {
+    letGo: { money: '13.50', paper: '13.50', result: null, control: 'owed' },
+  });
+  const made = await takeMoneyOff(
+    PAYMENT,
+    { money: 'money', uses: ['a'] },
+    withUses([plain], { closedThrough: '2026-07-01' }),
+  );
+  assert.equal(made.entry, undefined);
 });

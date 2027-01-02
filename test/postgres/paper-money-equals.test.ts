@@ -13,14 +13,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { USES_AT_MOST } from '../../packages/canonical-model/src/paper-money-behavior.js';
-import { WRITE_OFF_REFUSALS } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { hireRelease } from '../helpers/company-rule-fixture.js';
 import { withConfigWorld, type Run } from '../helpers/config-world.js';
 import {
+  agrees,
   ALL_WAYS,
+  FIRST,
+  held,
   paperMoneyDesign,
   paperMoneyWorld,
+  RATES,
+  SAID,
+  SECOND,
+  THIRD,
   WAYS,
   type Ends,
   type Press,
@@ -29,38 +35,7 @@ import {
   type Way,
 } from '../helpers/paper-money-world.js';
 
-const SAID = 'SEMANTIC_OPERATION_INPUT_INVALID';
-/** The days that have a rate, each with another one. */
-const RATES = {
-  USD: [
-    ['2026-06-01', '1.3527'],
-    ['2026-06-03', '1.3655'],
-    ['2026-06-05', '1.3412'],
-  ],
-  EUR: [
-    ['2026-06-01', '1.5'],
-    ['2026-06-03', '1.61'],
-    ['2026-06-05', '1.45'],
-  ],
-} as const;
-const [FIRST, SECOND, THIRD] = ['2026-06-01', '2026-06-03', '2026-06-05'];
 type World = Awaited<ReturnType<typeof paperMoneyWorld>>;
-
-/** What a person reads where the engine says it in a sentence of its own. */
-const IN_WORDS: Readonly<Record<string, readonly string[]>> = {
-  journals: [WRITE_OFF_REFUSALS.right],
-  amount: ['only ', ' of what it billed is left to credit'],
-};
-const agrees = (
-  said: string,
-  { code, value }: { code: string; value: string },
-) =>
-  code === SAID
-    ? said.startsWith(`${SAID}: `) &&
-      (IN_WORDS[value] ?? [value]).every((words) => said.includes(words))
-    : said.startsWith(`${code}: `) ||
-      said.endsWith(`: ${code}`) ||
-      said.includes(`: ${code}: `);
 
 test(
   'money used by the blocks stands where the press of today puts it',
@@ -81,19 +56,8 @@ test(
             const words = JSON.stringify([source, uses]);
             const today = await w.today(one, uses);
             const blocks = await w.blocks(other, uses);
-            if (blocks.refused) {
-              assert.ok(
-                agrees(today.said, blocks.refused),
-                `${today.said} / ${JSON.stringify(blocks.refused)}: ${words}`,
-              );
+            if (held(today, blocks, words) === 'refused')
               assert.deepEqual(today.stands.uses, [], words);
-              assert.deepEqual(today.stands.entries, [], words);
-            } else {
-              assert.equal(today.said, 'succeeded', words);
-              assert.equal(blocks.said, 'succeeded', words);
-              assert.deepEqual(blocks.stands, today.stands, words);
-              assert.deepEqual(blocks.planned, blocks.stands, words);
-            }
             all.push({ today, blocks });
           }
           return all;
@@ -577,13 +541,13 @@ function casesOf(
     const [whole, back = ''] = amount.split('.');
     return BigInt(whole! + back.padEnd(2, '0'));
   };
-  const days = [FIRST!, SECOND!, THIRD!];
+  const days = [FIRST, SECOND, THIRD];
   return Array.from({ length: count }, (_, k) => {
     const way = ALL_WAYS[k % ALL_WAYS.length]!;
     const papers = Array.from({ length: dice([1, 2, 3]) }, (_one, n) => ({
       amounts: Array.from({ length: dice([1, 2]) }, () => dice(SIZES)),
       // A credit is not dated before the paper that it is for.
-      day: n ? dice(days) : FIRST!,
+      day: n ? dice(days) : FIRST,
     }));
     const whole = papers.map(({ amounts }) =>
       amounts.reduce((sum, one) => sum + centsOf(one), 0n),

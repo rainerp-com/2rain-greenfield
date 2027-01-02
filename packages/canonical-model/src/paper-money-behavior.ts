@@ -146,6 +146,51 @@ export const USE_MONEY: ActContract = {
   ],
 };
 
+/** Uses that stand, taken off again. What the money was does not matter: a
+ * write-off is taken off without the right that its use took. Nor does it matter
+ * whether the accounts are still in use: it goes back to those it came from. */
+export const TAKE_MONEY_OFF: ActContract = {
+  act: 'paper.takeOff',
+  label: 'Take used money off a paper again',
+  values: {
+    money: 'the payment or the credit',
+    use: 'the use of it that is taken off',
+  },
+  always: [
+    {
+      id: 'core',
+      label: 'Taking money off a paper',
+      needs: [
+        { value: 'money', refusal: NO_RECORD },
+        { value: 'use', refusal: INVALID },
+      ],
+      shows: [
+        { value: 'money', must: true },
+        { value: 'use', must: true },
+      ],
+      runs: ['takeOff'],
+    },
+  ],
+  choices: [
+    OWED,
+    {
+      id: 'uses',
+      label: 'How many uses in one press',
+      width: 'press',
+      answers: [
+        { id: 'one', label: 'one' },
+        { id: 'several', label: 'several of one money, each once' },
+      ],
+    },
+    booksOf({
+      id: 'abroad',
+      label: 'in them, in another currency',
+      runs: ['turnedBack'],
+    }),
+  ],
+  programs: ['takeOff', 'turnedBack'],
+};
+
 // ------------------------------------------------------- what a design says
 
 type UseBinding = Extract<
@@ -238,6 +283,29 @@ export interface ReadForUse {
    * credit itself is of a kind that carries sales tax. */
   readonly mayPostJournals: boolean;
   readonly creditCarriesTax: boolean;
+}
+/** A use that stands, as its page shows it, and what it booked. */
+export interface ReadUse {
+  readonly useId: string;
+  readonly company: string;
+  readonly money: string;
+  readonly paper: string;
+  readonly amount: string;
+  /** In another currency: what both let go of, and where the rest went. */
+  readonly letGo?: NonNullable<PlannedUse['letGo']> & {
+    /** The account of what is owed, and that of the gain or the loss. */
+    readonly control: string;
+    readonly account?: string;
+    /** The day of the entry that booked it, where one did. */
+    readonly day?: string;
+  };
+}
+export interface ReadForTakingOff extends Pick<
+  ReadForUse,
+  'company' | 'books' | 'paper'
+> {
+  /** A use that stands, also one of another money or company. */
+  readonly use: (useId: string) => Promise<ReadUse | undefined>;
 }
 export interface AskedUse {
   readonly paper?: string;
@@ -574,4 +642,92 @@ function sharesOf(
     };
   });
   return { shares, lines: linesOf(all, owed, false, { paper, home }) };
+}
+
+/**
+ * Uses of one money taken off again: each paper is open for that much more, the
+ * money too, and what was gained or lost is turned back to the cent, as it was
+ * written down then. It is booked on the day it is, never before the entry that
+ * it turns back, and never in a month that is closed.
+ */
+export async function takeMoneyOff(
+  { owed, scale }: Pick<MoneyUse, 'owed' | 'scale'>,
+  asked: { readonly money?: string; readonly uses: readonly string[] },
+  read: ReadForTakingOff,
+): Promise<PlannedPress> {
+  const { books, company } = read;
+  const boxes = { money: asked.money, use: asked.uses[0] };
+  await completeAct({ ...TAKE_MONEY_OFF, choices: [] }, {}, boxes, {});
+  if (asked.uses.length > USES_AT_MOST)
+    no(INVALID, 'use', 'There are too many.');
+  if (new Set(asked.uses).size !== asked.uses.length)
+    no('openItem.duplicateLine', 'use', 'A use is named twice.');
+  const money = await read.paper('money', asked.money!);
+  if (money?.company !== company)
+    return no('openItem.recordMissing', 'money', 'There is no such money.');
+  const off: ReadUse[] = [];
+  for (const useId of asked.uses) {
+    const one = await read.use(useId);
+    off.push(
+      one?.company === company
+        ? one
+        : no('openItem.recordMissing', 'use', 'There is no such use.'),
+    );
+  }
+  if (off.some((one) => one.money !== money.recordId))
+    no('openItem.applicationMismatch', 'use', 'It is of other money.');
+
+  const amounts = off.map(({ amount }) => stored(amount, scale));
+  const papers: PaperAfter[] = [after(money, -sum(amounts), scale)];
+  for (const recordId of new Set(off.map(({ paper }) => paper)))
+    papers.push(
+      after(
+        (await read.paper('paper', recordId))!,
+        -sum(amounts.filter((_one, n) => off[n]!.paper === recordId)),
+        scale,
+      ),
+    );
+  const planned = {
+    uses: off.map(({ money: of, paper, letGo }, n) => ({
+      ...{ money: of, paper, amount: minorText(amounts[n]!, scale) },
+      ...(letGo
+        ? {
+            letGo: {
+              ...{ money: letGo.money, paper: letGo.paper },
+              result: letGo.result,
+            },
+          }
+        : {}),
+    })),
+    papers,
+  };
+  if (booksSideOf(money, books) !== 'abroad') return planned;
+  const home = books.decimalsOf(books.home!);
+  const lines = linesOf(
+    off.flatMap(({ letGo }) =>
+      letGo?.result
+        ? [
+            {
+              control: letGo.control,
+              more: stored(letGo.money, home) - stored(letGo.paper, home),
+              result: { kind: letGo.result, account: letGo.account! },
+            },
+          ]
+        : [],
+    ),
+    owed,
+    true,
+    { paper: books.decimalsOf(money.currency), home },
+  );
+  if (!lines.length) return planned;
+  const day = later(books.today, ...off.map(({ letGo }) => letGo!.day));
+  if (books.closedThrough !== undefined && day <= books.closedThrough)
+    no('ledger.closedBooks', 'use', 'That day is closed.');
+  return {
+    ...planned,
+    entry: {
+      ...{ day, currency: money.currency, lines },
+      reason: 'settlement.exchangeBack',
+    },
+  };
 }

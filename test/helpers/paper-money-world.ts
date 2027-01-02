@@ -19,13 +19,16 @@ import type {
 } from '../../packages/canonical-model/src/open-item.js';
 import {
   moneyUseOf,
+  takeMoneyOff,
   useMoney,
   type PaperStage,
   type PlannedPress,
   type ReadBooks,
   type ReadForUse,
   type ReadPaper,
+  type ReadUse,
 } from '../../packages/canonical-model/src/paper-money-behavior.js';
+import { WRITE_OFF_REFUSALS } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import {
   applicationDocument,
@@ -133,6 +136,61 @@ export interface Ends {
   readonly money: string;
   readonly papers: readonly string[];
 }
+/** The days that have a rate, each with another one. */
+export const [FIRST, SECOND, THIRD] = [
+  '2026-06-01',
+  '2026-06-03',
+  '2026-06-05',
+] as const;
+export const RATES = {
+  USD: [
+    [FIRST, '1.3527'],
+    [SECOND, '1.3655'],
+    [THIRD, '1.3412'],
+  ],
+  EUR: [
+    [FIRST, '1.5'],
+    [SECOND, '1.61'],
+    [THIRD, '1.45'],
+  ],
+} as const;
+export const SAID = 'SEMANTIC_OPERATION_INPUT_INVALID';
+/** What a person reads where the engine says it in a sentence of its own. */
+const IN_WORDS: Readonly<Record<string, readonly string[]>> = {
+  journals: [WRITE_OFF_REFUSALS.right],
+  amount: ['only ', ' of what it billed is left to credit'],
+};
+/** Whether today's refusal is the one that the blocks give. */
+export const agrees = (
+  said: string,
+  { code, value }: { readonly code: string; readonly value: string },
+) =>
+  code === SAID
+    ? said.startsWith(`${SAID}: `) &&
+      (IN_WORDS[value] ?? [value]).every((words) => said.includes(words))
+    : said.startsWith(`${code}: `) ||
+      said.endsWith(`: ${code}`) ||
+      said.includes(`: ${code}: `);
+/** What both twins show of one press: the same rows, or the same no. */
+export function held(
+  today: Outcome,
+  blocks: Planned,
+  words: string,
+): 'made' | 'refused' {
+  if (blocks.refused) {
+    assert.ok(
+      agrees(today.said, blocks.refused),
+      `${today.said} / ${JSON.stringify(blocks.refused)}: ${words}`,
+    );
+    assert.deepEqual(today.stands.entries, [], words);
+    return 'refused';
+  }
+  assert.equal(today.said, 'succeeded', words);
+  assert.equal(blocks.said, 'succeeded', words);
+  assert.deepEqual(blocks.stands, today.stands, words);
+  assert.deepEqual(blocks.planned, blocks.stands, words);
+  return 'made';
+}
 type Plain = Readonly<Record<string, unknown>>;
 /** All that stands there of a press, without what is new by nature. */
 export interface Stands {
@@ -148,6 +206,9 @@ export interface Planned extends Outcome {
   readonly planned?: Stands;
   readonly refused?: { readonly code: string; readonly value: string };
 }
+type Plan =
+  | { readonly planned: PlannedPress }
+  | { readonly refused: { readonly code: string; readonly value: string } };
 export interface Press {
   readonly money?: string | undefined;
   readonly uses: readonly {
@@ -757,6 +818,15 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
 
   // ------------------------------------------------------------- the act itself
 
+  const revisionOf = async (way: Way, money: string) =>
+    Number(
+      (
+        await query<{ revision: string }>(
+          `SELECT revision::text AS revision FROM ${table(WAYS[way].money)} WHERE record_id = $1`,
+          money,
+        )
+      )[0]?.revision ?? 1,
+    );
   /** The press of today: everything in it as it is sent. */
   const pressUse = async (
     ends: Pick<Ends, 'way' | 'company'>,
@@ -764,16 +834,9 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
     who: Run = owner,
     ids: readonly string[] = uses.map(() => randomUUID()),
   ) => {
-    const there =
-      money === undefined
-        ? undefined
-        : await query<{ revision: string }>(
-            `SELECT revision::text AS revision FROM ${table(WAYS[ends.way].money)} WHERE record_id = $1`,
-            money,
-          );
     return press(who, operation(`${ends.way}_create`), ends.company, {
       ...(money === undefined ? {} : { recordId: money }),
-      expectedRevision: Number(there?.[0]?.revision ?? 1),
+      expectedRevision: money ? await revisionOf(ends.way, money) : 1,
       arguments: {
         lines: uses.map(({ paper: on, amount }, n) => ({
           applicationId: ids[n]!,
@@ -782,6 +845,102 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
         })),
       },
     } as Values);
+  };
+  /** Uses of one money taken off, as their list on its page sends it. */
+  const pressOff = async (
+    { way, company }: Pick<Ends, 'way' | 'company'>,
+    money: string | undefined,
+    uses: readonly string[],
+  ) =>
+    press(owner, operation(`${way}_archive`), company, {
+      ...(money === undefined ? {} : { recordId: money }),
+      expectedRevision: money ? await revisionOf(way, money) : 1,
+      arguments: { applicationIds: [...uses] },
+    });
+  /** A use that stands, and what it booked. */
+  const readUse = async (
+    way: Way,
+    useId: string,
+  ): Promise<ReadUse | undefined> => {
+    const [one] = await query<{
+      company: string;
+      money: string;
+      paper: string;
+      amount: string;
+      home: string | null;
+      moneyHome: string;
+      paperHome: string;
+      control: string;
+      account: string | null;
+      kind: string | null;
+      day: string | null;
+    }>(
+      `SELECT a.legal_entity_id::text AS company, ${end(way, 0)}::text AS money, ${end(way, 1)}::text AS paper,
+              ${column(field(`${way}_amount`))}::text AS amount, CASE WHEN s.application_id IS NOT NULL THEN c.home_currency END AS home,
+              s.source_home::text AS "moneyHome", s.target_home::text AS "paperHome", s.control_account_id::text AS control,
+              s.result_account_id::text AS account, r.kind_role_id AS kind, x.accounting_date::text AS day
+         FROM ${table(way)} a
+         LEFT JOIN platform.open_item_settlements s ON s.application_id = a.record_id AND s.application_entity = $2
+         LEFT JOIN platform.ledger_companies c ON c.company_id = a.legal_entity_id
+         LEFT JOIN platform.ledger_accounts r ON r.account_id = s.result_account_id AND r.company_id = a.legal_entity_id
+         LEFT JOIN platform.ledger_entries x ON x.entry_id = s.consequence_entry
+        WHERE a.record_id = $1 AND a.archived_at IS NULL`,
+      useId,
+      entity(way),
+    );
+    if (!one) return undefined;
+    const { company, money, paper: on, amount, home } = one;
+    const at = (minor: string) => minorText(BigInt(minor), decimalsOf(home!));
+    return {
+      ...{ useId, company, money, paper: on, amount },
+      ...(home
+        ? {
+            letGo: {
+              money: at(one.moneyHome),
+              paper: at(one.paperHome),
+              control: one.control,
+              result:
+                one.kind === null
+                  ? null
+                  : one.kind === kindOfAccount('exchange_gain')
+                    ? 'gain'
+                    : 'loss',
+              ...(one.account ? { account: one.account } : {}),
+              ...(one.day ? { day: one.day } : {}),
+            },
+          }
+        : {}),
+    };
+  };
+  const todayOff = async (ends: Ends, uses: readonly string[]) => {
+    const before = await entryIds();
+    const said = await pressOff(ends, ends.money, uses);
+    return { said, stands: await standing(ends, uses, before) };
+  };
+  const planOff = async (
+    { way, company }: Pick<Ends, 'way' | 'company'>,
+    money: string | undefined,
+    uses: readonly string[],
+  ): Promise<Plan> =>
+    planning(async () =>
+      takeMoneyOff(
+        moneyUseOf(useOf(way)),
+        { ...(money === undefined ? {} : { money }), uses },
+        {
+          ...{ company, books: await readBooks(company) },
+          paper: (which, recordId) => readPaper(way, which, recordId),
+          use: (useId) => readUse(way, useId),
+        },
+      ),
+    );
+  const blocksOff = async (
+    ends: Ends,
+    uses: readonly string[],
+  ): Promise<Planned> => {
+    const plan = await planOff(ends, ends.money, uses);
+    if ('refused' in plan) return { ...plan, said: 'refused', stands: NOTHING };
+    const planned = await inWords(ends, plan.planned, true);
+    return { ...(await todayOff(ends, uses)), planned };
   };
   const named = (ends: Ends, uses: Uses): Press => ({
     money: ends.money,
@@ -799,27 +958,26 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
     return { said, ids, stands: await standing(ends, ids, before) };
   };
   /** What the blocks say, or their no. */
-  const planOf = async (
-    { way, company }: Pick<Ends, 'way' | 'company'>,
-    asked: Press,
-    mayPostJournals = true,
-  ): Promise<
-    | { readonly planned: PlannedPress }
-    | { readonly refused: { readonly code: string; readonly value: string } }
-  > => {
+  const planning = async (work: () => Promise<PlannedPress>): Promise<Plan> => {
     try {
-      return {
-        planned: await useMoney(
-          moneyUseOf(useOf(way)),
-          asked as Parameters<typeof useMoney>[1],
-          await reading(way, company, mayPostJournals),
-        ),
-      };
+      return { planned: await work() };
     } catch (error) {
       if (!(error instanceof BehaviorRefusal)) throw error;
       return { refused: { code: error.code, value: error.value } };
     }
   };
+  const planOf = (
+    { way, company }: Pick<Ends, 'way' | 'company'>,
+    asked: Press,
+    mayPostJournals = true,
+  ): Promise<Plan> =>
+    planning(async () =>
+      useMoney(
+        moneyUseOf(useOf(way)),
+        asked as Parameters<typeof useMoney>[1],
+        await reading(way, company, mayPostJournals),
+      ),
+    );
   /** Planned by the blocks, and only then pressed. */
   const blocks = async (
     ends: Ends,
@@ -891,6 +1049,17 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
       ),
     ]);
   };
+  /** What stands on each account of a company, in each money and at home. */
+  const balances = (company: string) =>
+    query<Row>(
+      `SELECT a.account_code AS code, l.currency_code AS currency, sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS amount,
+              sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END)::text AS home
+         FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
+        WHERE l.company_id = $1 GROUP BY 1, 2
+       HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) <> 0
+           OR sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END) <> 0 ORDER BY 1, 2`,
+      company,
+    );
   /** The entries whose two sides differ, in their own money or at home. */
   const unbalanced = async () => {
     const all = await query<{ id: string; off: boolean }>(
@@ -1031,6 +1200,7 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
     ...{ write, today, blocks, planOf, pressUse, paper, act, party, another },
     ...{ counted, wholeList, rowsOf, unbalanced, readPaper, readBooks },
     ...{ anotherCompany, begin, abroad, inUse, noJournals, close },
+    ...{ pressOff, planOff, todayOff, blocksOff, readUse, balances },
   };
 }
 const PAPERS = [
