@@ -144,11 +144,11 @@ test('a fix that brings something new once it is drafted is not told', async () 
     [cure('first', { goes: 'first' })],
     () => Promise.resolve({ design: faulty }),
     {
-      // The fault stands on the open change alone; what is live is calm.
+      // What is live is calm, and the fault that was asked about is another.
       job: () =>
         Promise.resolve({
-          ...{ live: calm, chain: [], origins: [], standing: [], fault },
-          pending: [TRIM_LIGHTS],
+          ...{ live: calm, chain: [], origins: [], standing: [] },
+          ...{ pending: [TRIM_LIGHTS], fault: 'when|another|fault|here' },
         }),
     },
   );
