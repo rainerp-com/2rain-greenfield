@@ -28,6 +28,10 @@ export interface PageQuality {
   readonly letters: Readonly<Record<string, number>>;
   /** Labels, buttons, column heads and menu words on more than one line. */
   readonly wrapped: readonly string[];
+  /** Facts of a record whose value does not fit on one line. */
+  readonly brokenValues: readonly string[];
+  /** Two things to fill in or press that lie over each other. */
+  readonly overlaps: readonly string[];
   /** Words the page cuts off. */
   readonly cut: readonly string[];
   /** The tallest cell of a table in lines, and the most columns. */
@@ -173,6 +177,41 @@ export function measureQuality(): PageQuality {
     )
     .map(short);
   const cells = [...scope.querySelectorAll('td')].filter(visible);
+  const brokenValues = [...scope.querySelectorAll('dd')]
+    .filter((value) => visible(value) && !value.querySelector('ul,ol,p,table'))
+    .filter((value) => lines(value) > 1 && short(value).length < 60)
+    .map(short);
+  // A bar that stays in view while the page moves lies over it on purpose.
+  const floats = (element: Element) => {
+    for (let at: Element | null = element; at; at = at.parentElement)
+      if (/sticky|fixed/u.test(getComputedStyle(at).position)) return true;
+    return false;
+  };
+  const solid = [
+    ...scope.querySelectorAll('input,select,textarea,button,a.button,legend'),
+  ]
+    .filter((element) => visible(element) && !floats(element))
+    .map((element) => ({ element, box: element.getBoundingClientRect() }));
+  const overlaps = solid.flatMap((one, index) =>
+    solid
+      .slice(index + 1)
+      .filter(
+        ({ element, box }) =>
+          !one.element.contains(element) &&
+          !element.contains(one.element) &&
+          Math.min(one.box.right, box.right) -
+            Math.max(one.box.left, box.left) >
+            4 &&
+          Math.min(one.box.bottom, box.bottom) -
+            Math.max(one.box.top, box.top) >
+            4,
+      )
+      .map(({ element }) => {
+        const name = (of: Element) =>
+          short((of as HTMLInputElement).labels?.[0] ?? of) || of.tagName;
+        return `${name(one.element)} / ${name(element)}`;
+      }),
+  );
   const pressed = [
     ...scope.querySelectorAll<HTMLElement>(
       'button,a[href],summary,[role=button]',
@@ -198,6 +237,8 @@ export function measureQuality(): PageQuality {
     },
     letters,
     wrapped: [...new Set(wrapped)],
+    brokenValues: [...new Set(brokenValues)],
+    overlaps: [...new Set(overlaps)],
     cut: [...new Set(cut)],
     cellLines: Math.max(0, ...cells.map(lines)),
     columns: Math.max(

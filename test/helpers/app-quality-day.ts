@@ -14,7 +14,6 @@ import { pageQuality, type PageQuality } from './app-quality-page.js';
 import { countHands } from './whole-shops.js';
 import {
   buyTogether,
-  handOver,
   newFleetUnit,
   newItem,
   newParty,
@@ -98,12 +97,15 @@ function watcher(
 /** A task as a person presses it, and the way back to its record. */
 async function act(
   o: OwnerClicks,
+  page: Page,
   label: string,
   fields: Readonly<Record<string, string>> = {},
 ) {
   await o.press(label);
   for (const [name, value] of Object.entries(fields)) await o.fill(name, value);
-  await o.press('Review ' + label);
+  // A person reads for a second; by then a page that reviews by itself has.
+  await page.waitForTimeout(1500);
+  if (!(await o.offers('Confirm ' + label))) await o.press('Review ' + label);
   await o.press('Confirm ' + label);
   await o.press('Back to order');
 }
@@ -183,7 +185,6 @@ export async function dayInTheShop(
     const priced = await quoteRental(o, 'Prices', twoDays());
     await publishRentalPrices(o);
     void priced;
-    let rental = '';
     let called = '';
     const until = wall(2 * 24 * 60);
     await job('3 rent a trailer out', async () => {
@@ -197,23 +198,23 @@ export async function dayInTheShop(
       await o.press('Save');
       await o.sidebar('Rental orders');
       await o.open('Rental 1');
-      rental = o.address();
       await o.press('Agree');
       await o.press('Confirm Agree');
       const opens = wall(new Date().getSeconds() > 45 ? 2 : 1);
-      await act(o, 'Hold Fleet unit', {
+      await act(o, page, 'Hold Fleet unit', {
         Start: opens,
         End: until,
         'Which Fleet units': TRAILER,
       });
-      await act(o, 'Confirm Fleet unit');
-      await handOver(o, rental, opens);
+      await act(o, page, 'Confirm Fleet unit');
+      while (wall(0) < opens) await page.waitForTimeout(500);
+      await act(o, page, 'Hand over Fleet unit');
     });
     await job('4 take it back and bill it', async () => {
       await o.sidebar('Rental orders');
       await o.open('Rental 1');
-      await act(o, 'Return Fleet unit');
-      await act(o, 'Generate charges');
+      await act(o, page, 'Return Fleet unit');
+      await act(o, page, 'Generate charges');
       await ownList(o, 'Customer invoices');
       await o.openRow('Customer A', 'Draft');
       await o.press('Edit');
@@ -260,12 +261,12 @@ export async function dayInTheShop(
       const repair = o.address();
       await o.press('Open');
       await o.press('Confirm Open');
-      await act(o, 'Take work lines from stock');
+      await act(o, page, 'Take work lines from stock');
       await o.press('Open work lines slip');
       await o.press('Take from stock');
       await o.press('Confirm Take from stock');
       await o.visit(repair);
-      await act(o, 'Bill lines');
+      await act(o, page, 'Bill lines');
       await ownList(o, 'Customer invoices');
       await o.openRow('Customer A', 'Draft');
       await o.press('Edit');
