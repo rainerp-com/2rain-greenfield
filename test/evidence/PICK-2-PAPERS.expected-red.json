@@ -877,6 +877,11 @@
           "file": "test/postgres/paper-gather-equals.test.ts",
           "name": "more than 200 are refused, and so many are gathered, without a calendar too",
           "expected": "posting_role|other_income|revenue"
+        },
+        {
+          "file": "test/postgres/paper-gather-equals.test.ts",
+          "name": "what the blocks gather onto a draft is what the button gathers",
+          "expected": "\\{\"pressed\":32,\"lines\":5,\"takenOff\":1,\"refused\":22\\}"
         }
       ]
     },
@@ -893,7 +898,7 @@
         {
           "file": "test/postgres/paper-gather-equals.test.ts",
           "name": "two companies with the same names: one changes nothing for the other",
-          "expected": "there"
+          "expected": "here succeeded[\\s\\S]*\\+ 'succeeded'[\\s\\S]*- 'SEMANTIC_OPERATION_INPUT_INVALID'"
         }
       ]
     },
