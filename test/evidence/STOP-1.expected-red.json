@@ -38,6 +38,11 @@
           "file": "test/unit/setup-stop.test.ts",
           "name": "another design is live by the second time: it is asked of that one",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "what nobody could check before the storage was altered passes the switch, and nothing else does",
+          "expected": "Missing expected rejection \\(SetUpFaultRefusal\\)"
         }
       ]
     },
