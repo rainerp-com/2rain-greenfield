@@ -1,4 +1,4 @@
-// postgres-suite: postgres-136 (estimate 488 s)
+// postgres-suite: postgres-386 (estimate 213 s)
 /**
  * HOLD-EDIT-1 on PostgreSQL: an owner changes, through an ordinary reviewed
  * Customize change, how an existing record type holds stock. Publishing

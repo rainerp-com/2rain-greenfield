@@ -1,4 +1,4 @@
-// postgres-suite: postgres-643 (estimate 340 s)
+// postgres-suite: postgres-478 (estimate 228 s)
 /**
  * SELL-HOME-1, SCENARIOS-HIRE.md S31 with S29's figures: a pump is sold or
  * written off only while nothing has it and no booking waits. Every other case

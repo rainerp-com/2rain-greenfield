@@ -1,4 +1,4 @@
-// postgres-suite: postgres-202 (estimate 200 s)
+// postgres-suite: postgres-494 (estimate 58 s)
 /**
  * APPROVAL-STEPS-1 on PostgreSQL, on a record type a company made and no code
  * names: first the shop, when the linked grower's country is not ours; then,

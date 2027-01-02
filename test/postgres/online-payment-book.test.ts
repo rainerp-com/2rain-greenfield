@@ -1,4 +1,4 @@
-// postgres-suite: postgres-256 (estimate 87 s)
+// postgres-suite: postgres-694 (estimate 112 s)
 /**
  * PAY-ONLINE-1 on real pages: what came online is booked by a person, for an invoice type and a
  * payment type a company made. The invoice is paid by the acts that pay any invoice, once,

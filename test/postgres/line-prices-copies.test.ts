@@ -1,4 +1,4 @@
-// postgres-suite: postgres-692 (estimate 220 s)
+// postgres-suite: postgres-745 (estimate 84 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL: a line that no person typed. A button that
  * makes an order from a quote takes the quote's price over, as it does today;

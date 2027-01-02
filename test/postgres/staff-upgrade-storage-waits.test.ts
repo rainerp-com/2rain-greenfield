@@ -1,4 +1,4 @@
-// postgres-suite: postgres-584 (estimate 266 s)
+// postgres-suite: postgres-355 (estimate 278 s)
 /**
  * UPGRADE-REPAIR-1, slice 1, in the real sign-in: a new version of ours brings
  * storage and waits for a decision. A field that the company adds meanwhile goes

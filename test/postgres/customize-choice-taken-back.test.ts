@@ -1,4 +1,4 @@
-// postgres-suite: postgres-633 (estimate 195 s)
+// postgres-suite: postgres-468 (estimate 239 s)
 /**
  * ROLLBACK-DRIFT-2 slice 3 on PostgreSQL, through the Customize service, for
  * two companies: a choice added to a live list is taken back while a record

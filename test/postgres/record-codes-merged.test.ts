@@ -1,4 +1,4 @@
-// postgres-suite: postgres-710 (estimate 120 s)
+// postgres-suite: postgres-748 (estimate 83 s)
 /**
  * SCAN-1 with MERGE-RECORDS-1 on PostgreSQL: a part bought under two numbers
  * has the maker's bars on the wrong one. Merged with its stock it can never be

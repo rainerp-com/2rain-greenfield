@@ -1,4 +1,4 @@
-// postgres-suite: postgres-527 (estimate 113 s)
+// postgres-suite: postgres-568 (estimate 128 s)
 /**
  * BOOKING-SLOT-UI slice 1 (docs/design-notes/BOOKING-SLOT-UI.md §3.2, §4 P):
  * the live answer of the owner's bookings read (orchestrator ruling, option

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-860 (estimate 462 s)
+// postgres-suite: postgres-158 (estimate 398 s)
 /**
  * BLOCKS-PROOF-1 (a), (b): things that go together, and goods that move
  * between two places, on PostgreSQL, set up through Customize alone

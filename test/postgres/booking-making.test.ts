@@ -1,4 +1,4 @@
-// postgres-suite: postgres-918 (estimate 110 s)
+// postgres-suite: postgres-193 (estimate 110 s)
 /** PICK-1: every way of making a booking, pressed; of a kind, how many is asked. */
 import test from 'node:test';
 

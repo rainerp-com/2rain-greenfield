@@ -1,4 +1,4 @@
-// postgres-suite: postgres-494 (estimate 211 s)
+// postgres-suite: postgres-590 (estimate 143 s)
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

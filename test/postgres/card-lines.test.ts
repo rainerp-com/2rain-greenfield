@@ -1,4 +1,4 @@
-// postgres-suite: postgres-310 (estimate 211 s)
+// postgres-suite: postgres-580 (estimate 171 s)
 /**
  * CARD-1, the whole way of a statement that owes: 2,310.40 comes in, is booked and
  * matched, its papers are on its lines, and paying it counts no cost twice, by the day

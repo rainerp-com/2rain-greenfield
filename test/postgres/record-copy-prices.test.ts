@@ -1,4 +1,4 @@
-// postgres-suite: postgres-897 (estimate 120 s)
+// postgres-suite: postgres-780 (estimate 49 s)
 /**
  * COPY-RECORD-1 on a company's own orders priced from its price lists, whose
  * prices a person may only set with a right of its own: a copy never carries a price past that

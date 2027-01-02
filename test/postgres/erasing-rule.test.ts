@@ -1,4 +1,4 @@
-// postgres-suite: postgres-730 (estimate 27 s)
+// postgres-suite: postgres-489 (estimate 48 s)
 /**
  * OUTSIDE-1, E (migration `erasing_rules`): how long something is kept: the rule
  * written down, what it shows before the yes, the yes of one or of two people,

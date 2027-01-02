@@ -1,4 +1,4 @@
-// postgres-suite: postgres-851 (estimate 170 s)
+// postgres-suite: postgres-679 (estimate 114 s)
 /**
  * OUTSIDE-1, the customer: what staff see in the preview of a page as one
  * customer, over HTTP, beside what that customer reads of the same records on

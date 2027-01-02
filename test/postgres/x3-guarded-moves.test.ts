@@ -1,4 +1,4 @@
-// postgres-suite: postgres-233 (estimate 164 s)
+// postgres-suite: postgres-519 (estimate 199 s)
 /**
  * X3-GUARDED-MOVES: a lifecycle move is gated by a guard written in the
  * validation-rule language and bound to every move into the guarded state.

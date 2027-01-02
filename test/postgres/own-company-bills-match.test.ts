@@ -1,4 +1,4 @@
-// postgres-suite: postgres-789 (estimate 110 s)
+// postgres-suite: postgres-685 (estimate 117 s)
 /**
  * INTERCO-BILL-1 on PostgreSQL: what is told of both papers after the draft was
  * made. 314.00 issued: owed on both sides; paid: nothing; a credit of 114.00 is

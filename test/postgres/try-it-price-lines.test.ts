@@ -1,4 +1,4 @@
-// postgres-suite: postgres-190 (estimate 38 s)
+// postgres-suite: postgres-767 (estimate 64 s)
 /**
  * OUTSIDE-1-B2: what the time of a LINE comes to, whose customer stands on the
  * record it belongs to: what the question says is not in it, the bill of the

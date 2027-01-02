@@ -1,4 +1,4 @@
-// postgres-suite: postgres-651 (estimate 290 s)
+// postgres-suite: postgres-384 (estimate 212 s)
 /**
  * EXCHANGE-ASKS-1 on a database: an exchange asks for one of the same size and
  * for a reason, by whichever door; it is written down as a Swap with one trip

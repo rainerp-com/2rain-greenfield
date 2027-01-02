@@ -1,4 +1,4 @@
-// postgres-suite: postgres-656 (estimate 300 s)
+// postgres-suite: postgres-440 (estimate 249 s)
 /**
  * BATCH-276: how often a hire is billed (RHYTHM-CUSTOMER-1) beside an exchange
  * that asks for a reason (EXCHANGE-ASKS-1) and beside a credit that lowers the

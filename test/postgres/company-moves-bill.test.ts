@@ -1,4 +1,4 @@
-// postgres-suite: postgres-591 (estimate 90 s)
+// postgres-suite: postgres-652 (estimate 135 s)
 /**
  * INTERCO-STOCK-1 beside BILL-PRICE-1: 12 pieces came in at 5.00 and 4 of them
  * went to another own company for 20.00. The supplier's bill then says 5.90.

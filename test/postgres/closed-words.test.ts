@@ -1,4 +1,4 @@
-// postgres-suite: postgres-202 (estimate 200 s)
+// postgres-suite: postgres-749 (estimate 82 s)
 /**
  * CLOSED-WORDS-1: what a person reads when something is refused, pressed on the
  * pages of a company that hires out pumps: an invoice in a closed month, a

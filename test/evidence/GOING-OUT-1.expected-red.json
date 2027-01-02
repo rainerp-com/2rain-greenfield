@@ -86,9 +86,9 @@
     {
       "name": "going-out-own-company-bills",
       "claim": "Only the bills of the record’s own company count.",
-      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
-      "original": "AND legal_entity_id = $1 AND archived_at",
-      "replacement": "AND $1::uuid IS NOT NULL AND archived_at",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "           ON (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)\n            = (l.tenant_id,l.environment_id,l.legal_entity_id,l.${parent})\n",
+      "replacement": "           ON (h.tenant_id,h.environment_id,h.record_id)\n            = (l.tenant_id,l.environment_id,l.${parent})\n",
       "test": {
         "files": ["test/postgres/going-out-stock.test.ts"]
       },
@@ -96,7 +96,7 @@
         {
           "file": "test/postgres/going-out-stock.test.ts",
           "name": "the bill of another company pays nothing here",
-          "expected": "Nothing was taken from stock"
+          "expected": "could not be identified"
         }
       ]
     },

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-260 (estimate 389 s)
+// postgres-suite: postgres-339 (estimate 287 s)
 /**
  * THREE-IN-ONE-1, one unit wanted by several records at once, in its own copy
  * of the configured company. This file records what happens TODAY:

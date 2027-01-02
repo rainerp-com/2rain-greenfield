@@ -1,4 +1,4 @@
-// postgres-suite: postgres-903 (estimate 240 s)
+// postgres-suite: postgres-377 (estimate 210 s)
 /**
  * COMPANY-2, part 1: a company and its stock are there together or not at all:
  * two presses at once, a stop in the middle, a set-up that fails, a version

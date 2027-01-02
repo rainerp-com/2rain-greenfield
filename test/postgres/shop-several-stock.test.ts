@@ -1,4 +1,4 @@
-// postgres-suite: postgres-750 (estimate 190 s)
+// postgres-suite: postgres-746 (estimate 84 s)
 /**
  * SHOP-PLAN-2 on PostgreSQL: jobs that hold parts for their lines get the
  * plan's dates while the stock of the same parts moves. The stock of every job

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-138 (estimate 212 s)
+// postgres-suite: postgres-721 (estimate 98 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PoolConfig } from 'pg';

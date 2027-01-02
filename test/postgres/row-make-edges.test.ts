@@ -1,4 +1,4 @@
-// postgres-suite: postgres-171 (estimate 66 s)
+// postgres-suite: postgres-757 (estimate 74 s)
 /**
  * BANK-RULES-1: one row at its edges: the same press sent twice, a failure after the post,
  * another currency, another account of the same rule, two people who do different things

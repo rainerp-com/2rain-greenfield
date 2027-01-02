@@ -1,4 +1,4 @@
-// postgres-suite: postgres-592 (estimate 70 s)
+// postgres-suite: postgres-769 (estimate 63 s)
 /**
  * TAX-BOXES-1 on PostgreSQL, a tax the company owes itself on what it buys: the
  * mark set on the sales tax page, both sides in the entry of a bill, the boxes,

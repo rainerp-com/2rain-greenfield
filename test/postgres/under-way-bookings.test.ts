@@ -1,4 +1,4 @@
-// postgres-suite: postgres-216 (estimate 243 s)
+// postgres-suite: postgres-506 (estimate 205 s)
 /**
  * UPGRADE-REPAIR-1, slice 2: a version of ours that leaves the role or the set
  * of a booking out waits until nothing is out any more and nothing is still to

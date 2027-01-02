@@ -1,4 +1,4 @@
-// postgres-suite: postgres-826 (estimate 60 s)
+// postgres-suite: postgres-766 (estimate 64 s)
 /**
  * NEW-BESIDE-1 and SCAN-1 in Chromium, on a company's own record types: the
  * small form over the lines keeps a scan to itself and the lines as they were

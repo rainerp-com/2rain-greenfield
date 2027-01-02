@@ -1,4 +1,4 @@
-// postgres-suite: postgres-844 (estimate 600 s)
+// postgres-suite: postgres-36 (estimate 596 s)
 /**
  * BATCH-284, a company's own code works together (RULE ZERO): a boatyard has a
  * record type of its own that no code names, and makes all of this in a real

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-83 (estimate 589 s)
+// postgres-suite: postgres-78 (estimate 495 s)
 import '../helpers/use-orders-design.js';
 import { requireOrderApproval } from '../helpers/require-order-approval.js';
 import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';

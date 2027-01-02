@@ -1,4 +1,4 @@
-// postgres-suite: postgres-507 (estimate 260 s)
+// postgres-suite: postgres-509 (estimate 75 s)
 /**
  * BATCH-273, joined tests on PostgreSQL: lines that follow their stock when
  * they are saved (TAKEN-LINE-1) where lines wait for stock (WAITING-STOCK-1).

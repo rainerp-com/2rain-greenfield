@@ -1,4 +1,4 @@
-// postgres-suite: postgres-704 (estimate 177 s)
+// postgres-suite: postgres-627 (estimate 149 s)
 /**
  * SHOP-PLAN-2 on PostgreSQL: a fabrication shop and a repair shop, both built
  * of Customize members in one release. Their work needs several machines and

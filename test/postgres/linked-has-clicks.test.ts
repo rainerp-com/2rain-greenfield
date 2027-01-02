@@ -1,4 +1,4 @@
-// postgres-suite: postgres-865 (estimate 105 s)
+// postgres-suite: postgres-585 (estimate 170 s)
 /**
  * OUTSIDE-1-A3 clicked in a real browser: the owner opens Customize, says that
  * "Open it" needs an accepted Permit of the Vendle that is good until the Quimby

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-781 (estimate 20 s)
+// postgres-suite: postgres-123 (estimate 53 s)
 /**
  * BATCH-280: ROLE-PDF-1, ONE-SHOP-ROLE-1, READ-LINK-90-1 and SOLE-GIVER-1 on
  * one text. Each tick waits for the yes of its own name whatever the other one

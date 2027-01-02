@@ -1,4 +1,4 @@
-// postgres-suite: postgres-47 (estimate 691 s)
+// postgres-suite: postgres-114 (estimate 437 s)
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';

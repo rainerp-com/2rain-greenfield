@@ -1,4 +1,4 @@
-// postgres-suite: postgres-793 (estimate 170 s)
+// postgres-suite: postgres-774 (estimate 59 s)
 /**
  * TOTALS-RULE-1 on PostgreSQL, the ways round a limit, on made-up types: a
  * period that is moved, an amount that is worked out or still empty, one press

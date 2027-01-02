@@ -1,4 +1,4 @@
-// postgres-suite: postgres-700 (estimate 120 s)
+// postgres-suite: postgres-396 (estimate 218 s)
 /**
  * BUILT-IN-OUT-1 on PostgreSQL: a customer on credit hold stops the records of
  * a company's own type that the company made stop at the credit limit, with a

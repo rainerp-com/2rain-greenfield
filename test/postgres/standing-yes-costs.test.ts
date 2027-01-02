@@ -1,4 +1,4 @@
-// postgres-suite: postgres-508 (estimate 200 s)
+// postgres-suite: postgres-396 (estimate 262 s)
 /**
  * STANDING-YES-1, slice 4, on PostgreSQL: what a job cost so far is put on its account,
  * and taken back, by a company's own program under a standing yes; stock and books agree.

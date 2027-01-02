@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 120 s)
+// postgres-suite: postgres-242 (estimate 153 s)
 /**
  * COPY-LEFT-1 on PostgreSQL: a button copies only what is left of each line,
  * where what a line has is worked out from the records that link to it. Read at

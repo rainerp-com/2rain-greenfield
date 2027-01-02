@@ -1,4 +1,4 @@
-// postgres-suite: postgres-250 (estimate 396 s)
+// postgres-suite: postgres-603 (estimate 164 s)
 /**
  * RETURN-PART-2 on PostgreSQL: a design published before this packet asks
  * nothing and puts a slip back whole. Its owner's own change adds part returns;

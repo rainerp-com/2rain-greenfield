@@ -1,4 +1,4 @@
-// postgres-suite: postgres-623 (estimate 121 s)
+// postgres-suite: postgres-669 (estimate 127 s)
 /**
  * OUTSIDE-1: "this field once held what an item costs", with every change
  * drafted, approved and made live as an owner does. A rule wrote the cost on a

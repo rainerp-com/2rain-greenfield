@@ -1,4 +1,4 @@
-// postgres-suite: postgres-536 (estimate 252 s)
+// postgres-suite: postgres-437 (estimate 230 s)
 /**
  * SUPPLIER-CREDIT-1 on PostgreSQL, around the credit itself: goods used at an
  * average with the way out the refusal names, "Returned, credit expected" on

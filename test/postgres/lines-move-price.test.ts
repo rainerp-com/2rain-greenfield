@@ -1,4 +1,4 @@
-// postgres-suite: postgres-427 (estimate 46 s)
+// postgres-suite: postgres-773 (estimate 59 s)
 /**
  * LINES-MOVE-1 on PostgreSQL: a repair with a price agreed for all of it. The
  * price covers its other lines, so none of them goes, the price neither, and

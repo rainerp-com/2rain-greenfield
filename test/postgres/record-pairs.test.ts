@@ -1,4 +1,4 @@
-// postgres-suite: postgres-595 (estimate 120 s)
+// postgres-suite: postgres-780 (estimate 49 s)
 /**
  * RECORD-FOLLOWS-2 on a database: two rules on one record type. Order A goes
  * out on 3 June and comes back on 10 June: one Job Out and one Job Back stand

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-826 (estimate 150 s)
+// postgres-suite: postgres-673 (estimate 124 s)
 /**
  * PARTNER-CODES-1 in Chromium, on a made-up garden's types: a crate for grower
  * Bo finds what Bo calls "4711", a crate for Ada something else, and one for

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-108 (estimate 213 s)
+// postgres-suite: postgres-500 (estimate 209 s)
 /**
  * PUBLISH-RETRY-1 on PostgreSQL, at start-up: a first-party release whose
  * verification was killed starts on the next start, its leftovers archived

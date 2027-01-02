@@ -1,4 +1,4 @@
-// postgres-suite: postgres-725 (estimate 260 s)
+// postgres-suite: postgres-510 (estimate 78 s)
 /**
  * KIND-COUNT-1: the example of the brief, to the number. Three small machines
  * in stock; one is booked by its name, another only asked for by kind.

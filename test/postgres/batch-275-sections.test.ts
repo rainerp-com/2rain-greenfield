@@ -1,4 +1,4 @@
-// postgres-suite: postgres-617 (estimate 200 s)
+// postgres-suite: postgres-268 (estimate 166 s)
 /**
  * BATCH-275: a cost that arrives later, on parts of two sections (PARTS-BY-SECTION-1)
  * whose goods come from two shops (SHOP-RESULT-2). Both read the same entry: the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 90 s)
+// postgres-suite: postgres-748 (estimate 83 s)
 /**
  * PAY-ONLINE-1, slice 1: asking for money online, hearing the service and asking it, on a
  * type the test made and two made-up services. What is left can never be asked twice; only

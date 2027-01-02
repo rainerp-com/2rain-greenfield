@@ -1,0 +1,44 @@
+# BATCH-315 — The first choices of the engines: how a booking is made, and how stock is corrected
+
+Status: BUILT. Each piece has its own independent read.
+CI tier: pull request
+
+## For the owner
+
+How a booking is made, and what a correction of stock asks, are now put together
+from small choices instead of one fixed way. What a company uses today is one of
+those combinations and does the same as before. New combinations can be set up
+in Customize. In the real sign-in they stay closed until you say yes.
+
+## Pieces
+
+| Piece | Record | Migration |
+| --- | --- | --- |
+| PICK-1, booking and stock | `PICK-1.md` | 0562, 0563 |
+| Nine older deliberate breaks | below | None |
+| The database tests packed by their real time | below | None |
+
+## Nine deliberate breaks that no longer named the right place
+
+All 239 breaks of batches 312 to 314 ran at c457f8e1d1. Nine did not go red as
+written. Each test still holds; the texts are put right here and ran again.
+
+- `going-out-own-company-bills` stayed green. Batch 312 asks for the company earlier on the same path, in `suppliedBills`, so the older condition in `bills-paid-fact.ts` is never reached with another company's bill. The break now takes out the one that decides, and the test goes red. The older condition stays as a second lock that no test shows by itself.
+- `adopt-yes-that-ended`, `workflow-yes-lapsed-not-applied` and `workflow-yes-pushes-nothing-off` broke a sentence that a later migration (0538, 0509, 0507) exchanges, so the database could not be built. They break the later sentence now, and are pinned by hand in `expected-red-live-target.test.ts`, because it stands in a DO block.
+- `workflow-yes-asked-again` named a case by its old title.
+- `change-act-asking-closed` left out one case that goes red too. `described-repairable-authority` listed every kind of change, so each new kind made it wrong; it now lets one kind that may be repaired and one that may not change places.
+- `ch1-money-ends-unsaid` and `history-rule-taken-off` go red at a check that says it in other words.
+
+## The database tests, packed by their real time
+
+GitHub lists at most 1,000 files of a run, and a run stood at the 960 that the
+repository allows. The seconds of each file are measured now from three whole
+runs (53220113231, 53226757211, 53233116897): in 2,536 of 2,725 groups from the
+time between the files' own lines in the log, in the others by share. The
+written estimates were a fifth too high in sum, and too low for some. Packed
+again with the same limits (480 s for a group), 2,193 files need 784 groups and
+not 916. No test, limit or required check is changed.
+
+`whole-shop-rental.test.ts` keeps its written 1,068 s: it is one single test,
+took 1,118 s in the median, and the ceiling for one file is 1,100 s. It sets
+how short a whole run can be, and is the next one to make faster.

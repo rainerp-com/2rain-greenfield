@@ -1,4 +1,4 @@
-// postgres-suite: postgres-849 (estimate 75 s)
+// postgres-suite: postgres-733 (estimate 92 s)
 /**
  * RULE-ACCOUNT-1 on PostgreSQL: of two accounts of one kind a person says which one is
  * used, by a button that a company puts on any page, here on that of a made-up record

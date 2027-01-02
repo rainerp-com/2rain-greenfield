@@ -1,4 +1,4 @@
-// postgres-suite: postgres-723 (estimate 170 s)
+// postgres-suite: postgres-626 (estimate 149 s)
 /**
  * MADE-COST-1, what happens beside a cost that waits: another currency, two
  * corrections that cancel, somebody else in the same moment. By hand:

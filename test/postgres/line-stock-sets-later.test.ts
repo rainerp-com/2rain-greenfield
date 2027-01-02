@@ -1,4 +1,4 @@
-// postgres-suite: postgres-763 (estimate 240 s)
+// postgres-suite: postgres-304 (estimate 179 s)
 /**
  * SETS-1 on PostgreSQL: a saved line has one answer to "goods of its own, or
  * parts". Sets first and stock on the priced lines later; an item that is kept

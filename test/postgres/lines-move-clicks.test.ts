@@ -1,4 +1,4 @@
-// postgres-suite: postgres-754 (estimate 120 s)
+// postgres-suite: postgres-747 (estimate 83 s)
 /**
  * LINES-MOVE-1, clicked in a real browser: tick two of five tasks, name the
  * new work order, read what goes along, one yes; back with one more; a line

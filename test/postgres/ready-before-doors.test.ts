@@ -1,4 +1,4 @@
-// postgres-suite: postgres-807 (estimate 120 s)
+// postgres-suite: postgres-231 (estimate 334 s)
 /**
  * CLOSE-LIST-1 on PostgreSQL: the engines that keep the evidence of a press
  * themselves ask its lists as well. Taking parts from stock, confirming a booking

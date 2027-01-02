@@ -1663,7 +1663,7 @@ registerConfigBlock({
       booking(
       operation=${[...new Set(STATED.map((one) => one.split(':')[0]!))].join('|')}
       records=pauses|chargeStops|moments asks(reason sameRelationId) lateEnd
-      maxCorrectionAgeDays kind=unit makes(begins=now length(count unit=hours|days))
+      maxCorrectionAgeDays kind=unit makes(begins=now length)
       bindingVersion=booking.commitment/v1|booking.fulfilment/v1 slotId
       releaseOutsideStates holdSeconds maxBackdateDays
       resourceEntity ownerEntity ownerReadPermission resourceReadPermission
@@ -1691,6 +1691,9 @@ registerConfigBlock({
     'how it is kept': {
       operations: `booking(declarationRevision slotRevision unit=each scale
         fulfilmentMode=scheduled|tracked)`,
+    },
+    'how long it is, where nobody types the end': {
+      operations: 'booking(makes(length(count unit=hours|days)))',
     },
     'how the places are called': {
       operations: 'booking(places(out onTheWay home))',

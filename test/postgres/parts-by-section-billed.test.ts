@@ -1,4 +1,4 @@
-// postgres-suite: postgres-609 (estimate 200 s)
+// postgres-suite: postgres-494 (estimate 211 s)
 /**
  * PARTS-BY-SECTION-1 on PostgreSQL: a section without a work order of its own is
  * started, finished and billed, and its margin is its own. It starts because a

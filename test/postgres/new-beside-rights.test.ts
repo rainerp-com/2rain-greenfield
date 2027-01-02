@@ -1,4 +1,4 @@
-// postgres-suite: postgres-826 (estimate 60 s)
+// postgres-suite: postgres-748 (estimate 65 s)
 /**
  * NEW-BESIDE-1: who is offered "+ New" beside a link, and what the server
  * answers whoever asks all the same. Made-up types: glazes, batches, slips

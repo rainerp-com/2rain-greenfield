@@ -1,4 +1,4 @@
-// postgres-suite: postgres-672 (estimate 300 s)
+// postgres-suite: postgres-155 (estimate 399 s)
 /**
  * BATCH-276, LOST-UNIT-2 beside EXCHANGE-ASKS-1 and MOVE-IN-BOOKS-1. A unit
  * that came by an exchange is reported lost: no exchange takes it back until

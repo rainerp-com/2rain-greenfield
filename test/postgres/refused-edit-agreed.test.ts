@@ -1,4 +1,4 @@
-// postgres-suite: postgres-668 (estimate 330 s)
+// postgres-suite: postgres-667 (estimate 128 s)
 /**
  * SCREENS-JOIN-1: an edit that a company's own rules refuse stays the edit of
  * its record. Work that was agreed stays as it was agreed; a line stays passed

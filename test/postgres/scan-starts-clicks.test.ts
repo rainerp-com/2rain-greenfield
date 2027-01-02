@@ -1,4 +1,4 @@
-// postgres-suite: postgres-263 (estimate 217 s)
+// postgres-suite: postgres-479 (estimate 226 s)
 /**
  * SCAN-1 slices 5 and 6 in Chromium, on record types no line of the program
  * names: a tea house says, by clicking in Customize, what a scan starts.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-456 (estimate 39 s)
+// postgres-suite: postgres-776 (estimate 56 s)
 /**
  * BANK-RULES-1: what the database itself holds of a make, whoever asks: a row is
  * booked once, a make stands only with what it names and goes only with it, it is kept

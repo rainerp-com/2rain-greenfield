@@ -1,4 +1,4 @@
-// postgres-suite: postgres-821 (estimate 120 s)
+// postgres-suite: postgres-742 (estimate 49 s)
 /**
  * IMPORT-BOOKS-1: rows that replace, where money could go wrong in silence:
  * two people with one list, a value changed between the check and the yes, a

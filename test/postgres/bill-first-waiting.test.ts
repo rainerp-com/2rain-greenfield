@@ -1,4 +1,4 @@
-// postgres-suite: postgres-870 (estimate 300 s)
+// postgres-suite: postgres-215 (estimate 131 s)
 /**
  * BILL-FIRST-1 on PostgreSQL, on the ready-made set-up itself: two sales orders
  * wait for goods, and the supplier's paper brings them in with one press. They

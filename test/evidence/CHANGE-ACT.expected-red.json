@@ -50,6 +50,11 @@
           "file": "test/postgres/closed-parts-in-sets.test.ts",
           "name": "what an action that is there asks for",
           "expected": "CHANGE-ACT that it has to be filled in is open"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "each part that is closed, alone",
+          "expected": "a closed part is let through alone"
         }
       ]
     }

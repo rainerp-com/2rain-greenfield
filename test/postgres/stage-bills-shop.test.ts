@@ -1,4 +1,4 @@
-// postgres-suite: postgres-781 (estimate 300 s)
+// postgres-suite: postgres-600 (estimate 151 s)
 /**
  * STAGE-BILLS-1 on PostgreSQL, a repair shop: "Complete" prepares the bill in
  * the same yes. What is still to bill, each once; an agreed total of 150.00

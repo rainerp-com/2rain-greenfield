@@ -1,4 +1,4 @@
-// postgres-suite: postgres-653 (estimate 10 s)
+// postgres-suite: postgres-753 (estimate 10 s)
 /**
  * BANK-RULES-1: "has these words" and "from day 1 to 7 of its month" keep the
  * same rows in SQL as in the program, on texts of several scripts.

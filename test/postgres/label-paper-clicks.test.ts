@@ -1,4 +1,4 @@
-// postgres-suite: postgres-737 (estimate 300 s)
+// postgres-suite: postgres-588 (estimate 169 s)
 /**
  * SCAN-1 slice 3 in Chromium and over HTTP, on a record type no line of the
  * program names: a tea house makes a label for its kettles in Customize and

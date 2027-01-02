@@ -1,4 +1,4 @@
-// postgres-suite: postgres-716 (estimate 84 s)
+// postgres-suite: postgres-661 (estimate 87 s)
 /**
  * CURRENCY-1 slice 2 on PostgreSQL: a payment is put on its paper in another
  * currency, on types this test makes itself. What the paper carried is let go

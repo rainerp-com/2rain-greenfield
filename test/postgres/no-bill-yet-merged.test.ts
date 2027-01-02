@@ -1,4 +1,4 @@
-// postgres-suite: postgres-427 (estimate 46 s)
+// postgres-suite: postgres-778 (estimate 51 s)
 /**
  * ACCRUE-1 on PostgreSQL: a supplier that was merged into another. Its bills,
  * what was said of it and what was drafted for it count for the one that stayed,

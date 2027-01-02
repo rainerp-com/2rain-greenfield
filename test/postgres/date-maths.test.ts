@@ -1,4 +1,4 @@
-// postgres-suite: postgres-285 (estimate 88 s)
+// postgres-suite: postgres-490 (estimate 49 s)
 /**
  * X7-DATE-MATHS on PostgreSQL: a document line whose stored derived values
  * read and write dates and date-times. The declaring release is installed, so

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-894 (estimate 120 s)
+// postgres-suite: postgres-761 (estimate 70 s)
 /**
  * CLOCKS-1 on PostgreSQL, a fabrication shop with other record types: steps
  * linked to a work, shifts across midnight and both nights the clocks change,

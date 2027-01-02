@@ -229,9 +229,9 @@
     {
       "name": "adopt-yes-that-ended",
       "claim": "A yes to many papers ends after its day.",
-      "file": "db/migrations/0506_adopt_older_papers.sql",
-      "original": "IF clock_timestamp() >= yes.ends_at THEN",
-      "replacement": "IF false THEN",
+      "file": "db/migrations/0538_older_papers_in_a_set.sql",
+      "original": "  IF clock_timestamp() >= yes.ends_at THEN'],\n",
+      "replacement": "  IF false THEN'],\n",
       "test": {
         "files": ["test/postgres/adopt-yes.test.ts"]
       },

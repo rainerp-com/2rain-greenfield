@@ -1,4 +1,4 @@
-// postgres-suite: postgres-614 (estimate 400 s)
+// postgres-suite: postgres-277 (estimate 310 s)
 /**
  * BATCH-275: what the joined pieces come to together, how often a hire is billed.
  * Two companies, each on a database of its own. Hires are a test case only

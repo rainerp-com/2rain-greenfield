@@ -1,4 +1,4 @@
-// postgres-suite: postgres-788 (estimate 120 s)
+// postgres-suite: postgres-524 (estimate 196 s)
 /**
  * LOT-TRACE-1: a booked unit whose place is held while it is out with a
  * customer. It may come back and stays held there; it is not handed over again;

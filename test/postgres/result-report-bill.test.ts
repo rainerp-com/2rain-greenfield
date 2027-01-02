@@ -1,4 +1,4 @@
-// postgres-suite: postgres-593 (estimate 31 s)
+// postgres-suite: postgres-701 (estimate 48 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { REVERSE, RUN } from '../helpers/job-months-world.js';

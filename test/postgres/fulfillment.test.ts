@@ -1,4 +1,4 @@
-// postgres-suite: postgres-587 (estimate 107 s)
+// postgres-suite: postgres-180 (estimate 98 s)
 import '../helpers/use-orders-design.js';
 import { liveAdmission } from '../helpers/posting-admission.js';
 import assert from 'node:assert/strict';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-806 (estimate 90 s)
+// postgres-suite: postgres-555 (estimate 122 s)
 /**
  * COUNT-ORDER-2: a figure typed long ago is not taken for what lies there now,
  * and a piece somebody wrote off by hand does not leave again with the count,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-662 (estimate 120 s)
+// postgres-suite: postgres-301 (estimate 176 s)
 /**
  * LOT-EXPIRY-1 on PostgreSQL: a finished product that is followed by lot is
  * asked for its day on the page that puts it into stock, at the same cost and

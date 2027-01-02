@@ -44,9 +44,9 @@
     {
       "name": "workflow-yes-pushes-nothing-off",
       "claim": "Waiting steps have places of their own and never push another decision off the list.",
-      "file": "db/migrations/0276_staff_workflow_decisions.sql",
-      "original": "c.kind NOT IN ('approver','workflow')",
-      "replacement": "c.kind<>'approver'",
+      "file": "db/migrations/0507_programs_word.sql",
+      "original": "'NOT IN (''approver'',''workflow'',''retry'')'),\n",
+      "replacement": "'NOT IN (''approver'',''retry'')'),\n",
       "test": {
         "files": ["test/postgres/staff-workflow-decision.test.ts"]
       },
@@ -110,9 +110,9 @@
     {
       "name": "workflow-yes-lapsed-not-applied",
       "claim": "A yes that no longer applies is recorded as not applied and never tried again.",
-      "file": "db/migrations/0276_staff_workflow_decisions.sql",
-      "original": "IF kind IN ('reviewer','approver','workflow') THEN not_applied := SQLERRM;",
-      "replacement": "IF kind IN ('reviewer','approver') THEN not_applied := SQLERRM;",
+      "file": "db/migrations/0509_road_signed.sql",
+      "original": "      ELSIF kind IN ('reviewer','approver','workflow') THEN not_applied := SQLERRM;$b$)\n",
+      "replacement": "      ELSIF kind IN ('reviewer','approver') THEN not_applied := SQLERRM;$b$)\n",
       "test": {
         "files": ["test/postgres/staff-workflow-decision.test.ts"]
       },
@@ -307,8 +307,8 @@
         },
         {
           "file": "test/postgres/staff-workflow-decision.test.ts",
-          "name": "a yes stops counting when the person loses the opening of the store before the step runs",
-          "expected": "the step ran without the opening of the store"
+          "name": "a yes stops counting when the person loses the word of the store before the step runs",
+          "expected": "the step ran without the word of the store"
         }
       ]
     },

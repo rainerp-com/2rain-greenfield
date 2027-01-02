@@ -1,4 +1,4 @@
-// postgres-suite: postgres-641 (estimate 260 s)
+// postgres-suite: postgres-350 (estimate 198 s)
 /**
  * SELL-HOME-1 in a repair shop: a unit goes to repair only while nothing has
  * it. The Task page, the list of approvals and the assistant say who has it

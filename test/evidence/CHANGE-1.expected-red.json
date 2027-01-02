@@ -15,7 +15,7 @@
         {
           "file": "test/unit/live-change.test.ts",
           "name": "what holds money or stock is not ended until it says what stays of it",
-          "expected": "'live'"
+          "expected": "To give a right back by ending or changing something is not open yet"
         },
         {
           "file": "test/unit/live-change.test.ts",

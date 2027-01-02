@@ -1,4 +1,4 @@
-// postgres-suite: postgres-912 (estimate 240 s)
+// postgres-suite: postgres-150 (estimate 401 s)
 /**
  * STANDING-YES-1, slice 3, on PostgreSQL: goods that go back to a supplier and come
  * in again by a company's own program under a standing yes. What a person would read

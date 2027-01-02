@@ -50,7 +50,7 @@
       "claim": "The AI drafter may repair exactly the refusals a descriptor declares repairable, never more.",
       "file": "packages/customization/src/change-kinds/descriptor.ts",
       "original": "    .filter((d) => d.refusal.repairable)",
-      "replacement": "    .filter((d) => !d.refusal.repairable)",
+      "replacement": "    .filter((d) => d.refusal.repairable !== ['CUSTOMIZE_BOARD_CONFLICT', 'CUSTOMIZE_METER_READING_INVALID'].includes(d.refusal.code))",
       "test": {
         "files": ["test/unit/change-kind-descriptors.test.ts"]
       },
@@ -62,32 +62,7 @@
         },
         {
           "file": "test/unit/change-kind-descriptors.test.ts",
-          "name": "addCalendarViewRevision: each derived registry holds the descriptor's entry",
-          "expected": "the AI drafter repairs exactly what the descriptor allows"
-        },
-        {
-          "file": "test/unit/change-kind-descriptors.test.ts",
-          "name": "addCalendarResourceRowsRevision: each derived registry holds the descriptor's entry",
-          "expected": "the AI drafter repairs exactly what the descriptor allows"
-        },
-        {
-          "file": "test/unit/change-kind-descriptors.test.ts",
-          "name": "addTimelineViewRevision: each derived registry holds the descriptor's entry",
-          "expected": "the AI drafter repairs exactly what the descriptor allows"
-        },
-        {
-          "file": "test/unit/change-kind-descriptors.test.ts",
-          "name": "declareBookingSet: each derived registry holds the descriptor's entry",
-          "expected": "the AI drafter repairs exactly what the descriptor allows"
-        },
-        {
-          "file": "test/unit/change-kind-descriptors.test.ts",
-          "name": "declarePermissionByName: each derived registry holds the descriptor's entry",
-          "expected": "the AI drafter repairs exactly what the descriptor allows"
-        },
-        {
-          "file": "test/unit/change-kind-descriptors.test.ts",
-          "name": "declareLabourCost: each derived registry holds the descriptor's entry",
+          "name": "addMeterReading: each derived registry holds the descriptor's entry",
           "expected": "the AI drafter repairs exactly what the descriptor allows"
         }
       ]

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-460 (estimate 286 s)
+// postgres-suite: postgres-223 (estimate 343 s)
 /**
  * HISTORY-1, review round 1 on PostgreSQL: a field that became a calculated
  * one keeps what people typed before; three hundred lines are read in a few
@@ -552,7 +552,7 @@ test('changes told later, of many lines, and across companies', async (t) => {
         const whole = await w.rows(ITEM_TYPE, item, 'manager');
         assert.ok(
           whole.notes.includes(WORKED_OUT),
-          JSON.stringify(whole.notes),
+          `what was worked out is passed over in silence: ${JSON.stringify(whole.notes)}`,
         );
         assert.ok(!whole.cells.some(([, what]) => what === 'Selling price'));
       },

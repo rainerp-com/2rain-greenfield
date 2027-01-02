@@ -1,4 +1,4 @@
-// postgres-suite: postgres-587 (estimate 45 s)
+// postgres-suite: postgres-152 (estimate 80 s)
 /**
  * CURRENCY-1 on PostgreSQL: a job and a shop with a cost in dollars. A journal
  * whose lines carry marks says its rate before the yes, and the four readers

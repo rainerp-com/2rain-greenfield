@@ -1,4 +1,4 @@
-// postgres-suite: postgres-747 (estimate 200 s)
+// postgres-suite: postgres-723 (estimate 92 s)
 /**
  * BATCH-279: FACTS-OF-DATES-1 with RENT-STOPS-1. The hours that come with a
  * hire (a month 160, a week 40, a day 8) count until its charge ended, not
