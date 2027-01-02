@@ -1346,6 +1346,42 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "pick-bill-quantity-credit-gap",
+      "claim": "A quantity credit on the bill prevents the incomplete taken-stock description from claiming parity.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "credit?.quantityFieldId !== undefined &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "a quantity credit is an open gap for its own taken bill, not another bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "a quantity credit is an open gap for its own taken bill, not another bill",
+          "expected": "goods that were credited"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-credit-own-paper",
+      "claim": "A quantity credit that names a different invoice type does not create a gap in this bill.",
+      "file": "packages/canonical-model/src/paper-bill-lines-behavior.ts",
+      "original": "target(linkOf(design, credit.invoiceRelationId)?.targetEntity) === paper",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/paper-bill-lines-behavior.test.ts"],
+        "namePattern": "a quantity credit is an open gap for its own taken bill, not another bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-bill-lines-behavior.test.ts",
+          "name": "a quantity credit is an open gap for its own taken bill, not another bill",
+          "expected": "goods that were credited"
+        }
+      ]
     }
   ]
 }

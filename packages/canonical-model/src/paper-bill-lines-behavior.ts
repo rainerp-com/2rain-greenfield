@@ -415,9 +415,13 @@ export function billNotDescribed(
     return 'two buttons that bill one record';
   if (
     lines.kind === 'taken' &&
-    live(design, 'openItems').some(
-      ({ creditsLines }) => (creditsLines as Json | undefined)?.quantityFieldId,
-    )
+    live(design, 'openItems').some(({ credits }) => {
+      const credit = credits as Json | undefined;
+      return (
+        credit?.quantityFieldId !== undefined &&
+        target(linkOf(design, credit.invoiceRelationId)?.targetEntity) === paper
+      );
+    })
   )
     return 'goods that were credited';
   if (

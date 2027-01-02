@@ -25,8 +25,19 @@ import {
   type TakenPart,
 } from '../../packages/canonical-model/src/paper-bill-lines-behavior.js';
 import type { FoundRecord } from '../../packages/canonical-model/src/paper-gather-behavior.js';
+import {
+  CustomizationPatchSchema,
+  preparePatchForRecording,
+} from '../../packages/customization/src/index.js';
+import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
-import { entity, field, id, relation } from '../helpers/config-made-up.js';
+import {
+  designOf,
+  entity,
+  field,
+  id,
+  relation,
+} from '../helpers/config-made-up.js';
 import {
   billLinesDesign,
   billOf,
@@ -37,6 +48,7 @@ import {
 } from '../helpers/paper-bill-lines-world.js';
 import {
   billTakenDesign,
+  spoolBillOf,
   spoolOf,
   TAKEN_WAYS,
 } from '../helpers/paper-bill-taken-world.js';
@@ -258,17 +270,6 @@ test('what is open of a button is named, and not described', () => {
       beside({}, { holdStateIds: [id(`state.custom_${loomOf(WHOLE)}_off`)] }),
       'lines that stay when the work is called off',
     ],
-    [
-      {
-        ...goods,
-        openItems: [
-          ...(goods.openItems as Row[]),
-          { creditsLines: { quantityFieldId: 'some' } },
-        ],
-      },
-      spoolButton(1),
-      'goods that were credited',
-    ],
     [design, { ...button, target: { kind: 'create' } }, 'create'],
   ];
   for (const [is, of, says] of cases) {
@@ -278,6 +279,48 @@ test('what is open of a button is named, and not described', () => {
       new RegExp(`is not described: ${says}`, 'u'),
     );
   }
+});
+
+test('a quantity credit is an open gap for its own taken bill, not another bill', () => {
+  // The third taken way bills to the simple-account paper, the first to another.
+  // Build both credit designs through the same changes a company saves.
+  const invoice = spoolBillOf(3);
+  const creditDesign = (quantity: boolean) =>
+    designOf(
+      openDocument(
+        entity('spool_credit'),
+        'Spool credit',
+        entity('spool_buyer'),
+        'SC',
+        'credit',
+        'receivable',
+        'northstar.ledger:role.revenue',
+        false,
+        {
+          invoice: entity(invoice),
+          lines: entity(`${invoice}_lines`),
+          from: entity('spool_credit_lines'),
+          quantity,
+          eachAccount: false,
+        },
+      ).map((patch) =>
+        preparePatchForRecording(CustomizationPatchSchema.parse(patch)),
+      ),
+      goods,
+    );
+  const withQuantity = creditDesign(true);
+  const credit = (withQuantity.openItems as Row[]).find(
+    ({ entityId }) => entityId === entity('spool_credit'),
+  )!;
+  assert.equal(typeof (credit.credits as Row).quantityFieldId, 'string');
+  const its = spoolButton(3);
+  assert.equal(billNotDescribed(withQuantity, its), 'goods that were credited');
+  assert.throws(
+    () => lineBillingOf(withQuantity, its),
+    /is not described: goods that were credited/u,
+  );
+  assert.equal(billNotDescribed(withQuantity, spoolButton(1)), null);
+  assert.equal(billNotDescribed(creditDesign(false), its), null);
 });
 
 test('a whole line is billed at its amount, on its account, with what it is marked with', async () => {
