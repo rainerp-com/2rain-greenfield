@@ -496,18 +496,28 @@ function waysFrom(
   acts: readonly Act[],
   keys: (act: Act) => Iterable<string>,
   old = true,
+  undone?: Undone,
 ): Ways {
+  /** What was asked stands until somebody can write what it was asked of. */
+  const left = (met: Iterable<string>, by: Iterable<Undoing> = []) => {
+    const gone = new Set([...by].map(({ key }) => key));
+    return new Set([...met].filter((key) => !gone.has(key)));
+  };
+  const begin = left(first, undone?.at.get(start));
   const ways = new Map<string, readonly ReadonlySet<string>[]>([
-    [start, [first]],
+    [start, [begin]],
   ]);
-  const open: [string, ReadonlySet<string>][] = [[start, first]];
+  const open: [string, ReadonlySet<string>][] = [[start, begin]];
   for (const [from, met] of open) {
     if (!ways.get(from)!.includes(met)) continue;
     for (const act of acts) {
       if (act.from && !act.from.includes(from)) continue;
       const to = act.to!;
       const known = ways.get(to) ?? [];
-      let now: ReadonlySet<string> = new Set([...met, ...keys(act)]);
+      let now: ReadonlySet<string> = left(
+        [...left(met, undone?.by.get(act.actId)), ...keys(act)],
+        undone?.at.get(to),
+      );
       if (known.some((one) => within(one, now))) continue;
       if (known.length >= MOST_WAYS && old) continue;
       if (known.length >= MOST_WAYS)
@@ -519,13 +529,140 @@ function waysFrom(
   return ways;
 }
 
+/** What one new way lacks that the old ones have: held against those that it comes
+ * closest to. Where one of them asked no more than it does, nothing. */
+function lacks(
+  met: ReadonlySet<string>,
+  were: readonly ReadonlySet<string>[],
+): ReadonlySet<string> {
+  const less = were.map((one) => [...one].filter((key) => !met.has(key)));
+  const least = Math.min(...less.map(({ length }) => length));
+  return new Set(less.filter(({ length }) => length === least).flat());
+}
+
+/** One thing that was asked, and somebody who can write what it was asked of. */
+interface Undoing {
+  readonly key: string;
+  readonly act: Act;
+  readonly values: readonly string[];
+}
+/** Where a record stands, by whatever can be written there; and by a move. */
+interface Undone {
+  readonly at: ReadonlyMap<string, readonly Undoing[]>;
+  readonly by: ReadonlyMap<string, readonly Undoing[]>;
+}
+/** Something that was asked: what it was asked of, and who asks it again. */
+interface Asked {
+  readonly key: string;
+  readonly reads: (value: string) => boolean;
+  readonly again: (act: Act) => boolean;
+}
+const askedFacts = (acts: readonly Act[]): readonly Asked[] =>
+  acts.flatMap((act) => [
+    ...asks(act).map((need): Asked => {
+      const text = JSON.stringify([need.where, need.want]);
+      const key = keyOf(need);
+      return {
+        key,
+        // A yes is given for all of it; what nobody can follow may be as well.
+        reads: (value) =>
+          ['yes', 'open'].includes(need.want.kind) ||
+          text.includes(`"${value}"`),
+        again: (by) =>
+          stillAsks(by, need) ||
+          (need.want.kind === 'filled' &&
+            key === given(need.want.value) &&
+            mustGive(by, need.want.value)),
+      };
+    }),
+    ...act.shows
+      .filter(({ must }) => must)
+      .map(({ value }): Asked => ({
+        key: given(value),
+        reads: (one) => one === value,
+        again: (by) => mustGive(by, value),
+      })),
+  ]);
+/** What hangs on a record of each type, by the links over which it does. */
+function hanging(
+  whole: Whole,
+  design: Design,
+): ReadonlyMap<string, readonly { act: Act; links: ReadonlySet<string> }[]> {
+  const ends = new Map(
+    rows(design, 'relations').map((one) => [
+      String(one.relationId),
+      target(one.targetEntity),
+    ]),
+  );
+  const found = new Map<string, { act: Act; links: ReadonlySet<string> }[]>();
+  for (const act of whole.acts.values()) {
+    if (!pressed(act) || act.to) continue;
+    const links = new Map<string, Set<string>>();
+    for (const id of [
+      ...writesOf(act),
+      ...act.needs.flatMap(({ where }) =>
+        where.at === 'linked' ? [where.relationId] : [],
+      ),
+    ]) {
+      const of = ends.get(id);
+      if (of && of !== act.entityId)
+        links.set(of, (links.get(of) ?? new Set()).add(id));
+    }
+    for (const [of, over] of links)
+      found.set(of, [...(found.get(of) ?? []), { act, links: over }]);
+  }
+  return found;
+}
+function undoneBy(
+  whole: Whole,
+  entityId: string,
+  facts: readonly Asked[],
+  hangs: readonly { act: Act; links: ReadonlySet<string> }[],
+): Undone {
+  const at = new Map<string, Undoing[]>();
+  const by = new Map<string, Undoing[]>();
+  const every = (whole.stages.get(entityId)?.states ?? []).map(
+    ({ stateId }) => stateId,
+  );
+  const undoes = (act: Act, writes: readonly string[]) =>
+    facts.flatMap(({ key, reads, again }) => {
+      const values = writes.filter(reads);
+      return values.length && !again(act) ? [{ key, act, values }] : [];
+    });
+  const put = (ids: readonly string[], all: readonly Undoing[]) => {
+    for (const id of all.length ? ids : [])
+      at.set(id, [...(at.get(id) ?? []), ...all]);
+  };
+  for (const act of whole.of.get(entityId) ?? []) {
+    if (!pressed(act) || act.makes) continue;
+    const all = undoes(act, [...writesOf(act)]);
+    if (act.to) by.set(act.actId, all);
+    else put(act.from ?? every, all);
+  }
+  for (const { act, links } of hangs)
+    put(
+      every.filter((id) =>
+        asks(act).every(
+          ({ where, want }) =>
+            where.at !== 'linked' ||
+            !links.has(where.relationId) ||
+            want.kind !== 'stage' ||
+            want.stateIds.includes(id),
+        ),
+      ),
+      undoes(act, [...links, ...writesOf(act)]),
+    );
+  return { at, by };
+}
+
 /**
  * C3: what was asked on the ways to a stage and is not on a new one. A new way is
  * followed as far as it leads. Every stage on it is held against the old ways from
  * the same place, for whoever stands there has met what was asked before; where no
  * old way led on, against all that lead there from the beginning, for a yes is for
- * one press, a value can be changed and a step taken back. And what was asked of a
- * value holds no longer once that value can be written again.
+ * one press and a step can be taken back. Then all ways are walked once more from the
+ * beginning, and what was asked is let go of wherever what it was asked of can be
+ * written: what is left at a stage is held against what was left there before.
  */
 function reached(before: Whole, after: Whole, design: Design): string[] {
   const told: string[] = [];
@@ -533,6 +670,7 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
     (whole.of.get(entityId) ?? []).filter(
       (act) => act.to !== undefined && act.by.kind === 'person' && !act.runs,
     );
+  const [hung, hangs] = [hanging(before, design), hanging(after, design)];
   for (const [entityId, { states }] of after.stages) {
     const stages = before.stages.get(entityId);
     if (!stages) continue;
@@ -561,6 +699,7 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
     );
     const begin = waysFrom(stages.initial, new Set(), old, wasAsked);
     const known = new Map(old.map((act) => [act.actId, act]));
+    const said = new Set<string>();
     for (const fresh of now)
       for (const from of added(known.get(fresh.actId), fresh, states)) {
         const to = fresh.to!;
@@ -579,7 +718,6 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
               if (!isAsked.get(fresh.actId)!.has(key))
                 told.push(`${does} ${less}`);
           }
-        const said = new Set<string>();
         for (const [id, ways] of waysFrom(
           to,
           isAsked.get(fresh.actId)!,
@@ -588,60 +726,94 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
           false,
         )) {
           const were = on.get(id) ?? begin.get(id) ?? [];
-          for (const met of ways) {
-            if (!were.length || were.some((one) => within(one, met))) continue;
-            for (const key of new Set(were.flatMap((one) => [...one])))
-              if (!met.has(key) && !said.has(key)) {
+          for (const met of ways)
+            for (const key of lacks(met, were))
+              if (!said.has(key)) {
                 said.add(key);
                 told.push(`${opens(id)} ${words.get(key)!}`);
               }
-          }
         }
       }
-    for (const { act, id, values } of writtenAgain(
-      before,
-      after,
-      design,
-      entityId,
-    ))
-      for (const earlier of old) {
-        if (
-          (earlier.from && !earlier.from.some((one) => begin.has(one))) ||
-          !waysFrom(earlier.to!, new Set(), old, wasAsked).has(id)
-        )
-          continue;
-        const say = (which: readonly string[], says: string) =>
-          told.push(
-            `${which.slice(0, 3).join(', ')}${which.length > 3 ? ' and more' : ''} of ${label(design, entityId)} can be written again while it is ${stage(id)}${act.to ? `, by “${act.label}”` : ''}, and nobody asks again then for this, which “${earlier.label}” asks for: ${says}`,
-          );
-        const names = (some: readonly string[]) => [
+    const facts = askedFacts(old);
+    const was = undoneBy(before, entityId, facts, hung.get(entityId) ?? []);
+    const is = undoneBy(after, entityId, facts, hangs.get(entityId) ?? []);
+    const were = waysFrom(stages.initial, new Set(), old, wasAsked, true, was);
+    const are = waysFrom(
+      stages.initial,
+      new Set(),
+      now,
+      (act) => isAsked.get(act.actId)!,
+      false,
+      is,
+    );
+    const lost = new Map<string, string>();
+    for (const [id, ways] of are)
+      for (const met of ways)
+        for (const key of lacks(met, were.get(id) ?? []))
+          if (!said.has(key) && !lost.has(key)) lost.set(key, id);
+    for (const [key, at] of lost) {
+      /** Who can write it, and where; in the order of the stages. */
+      const who = (undone: Undone, reach: Ways, moving: readonly Act[]) =>
+        [...reach.keys()].flatMap((id) =>
+          [
+            ...(undone.at.get(id) ?? []),
+            ...moving.flatMap((act) =>
+              !act.from || act.from.includes(id)
+                ? (undone.by.get(act.actId) ?? [])
+                : [],
+            ),
+          ]
+            .filter((one) => one.key === key)
+            .map((one) => ({ ...one, id })),
+        );
+      const could = new Set(
+        who(was, were, old).map(({ act, id }) => `${act.actId} ${id}`),
+      );
+      const can = who(is, are, now).filter(
+        ({ act, id }) => !could.has(`${act.actId} ${id}`),
+      );
+      const less = words.get(key)!;
+      if (!can.length)
+        told.push(`${label(design, entityId)} can get to ${stage(at)} ${less}`);
+      for (const { act, id, values } of can) {
+        const names = [
           ...new Set(
-            some.map((value) =>
+            values.map((value) =>
               act.entityId === entityId
                 ? `“${thing(design, value)}”`
                 : label(design, act.entityId),
             ),
           ),
         ];
-        for (const need of asks(earlier)) {
-          const text = JSON.stringify([need.where, need.want]);
-          const read = [...values].filter(
-            (value) =>
-              ['yes', 'open'].includes(need.want.kind) ||
-              (text.includes(`"${value}"`) &&
-                !(keyOf(need) === given(value) && mustGive(act, value))),
-          );
-          if (read.length && !stillAsks(act, need)) say(names(read), need.says);
-        }
-        for (const { must, value } of earlier.shows)
-          if (must && values.has(value) && !mustGive(act, value))
-            say(
-              names([value]),
-              `“${thing(design, value)}” has to be filled in`,
-            );
+        told.push(
+          `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' and more' : ''} of ${label(design, entityId)} can be written again while it is ${stage(id)}${act.to ? `, by “${act.label}”` : ''}, and then it goes on ${less}`,
+        );
       }
+    }
   }
-  return [...new Set(told)];
+  return [...new Set([...told, ...besideEditing(before, after, design)])];
+}
+/** A new way to write a saved record, beside editing it: what editing asks of it. */
+function besideEditing(before: Whole, after: Whole, design: Design): string[] {
+  return [...after.acts.values()].flatMap((act) => {
+    const edit = editOf(after, design, act.entityId);
+    if (before.acts.has(act.actId) || act.to || act.makes || !pressed(act))
+      return [];
+    const values = [...writesOf(act)];
+    return asks(edit ?? act)
+      .filter(
+        (need) =>
+          !stillAsks(act, need) &&
+          (need.want.kind === 'yes' ||
+            values.some((value) =>
+              JSON.stringify([need.where, need.want]).includes(`"${value}"`),
+            )),
+      )
+      .map(
+        ({ says }) =>
+          `${nameOf(design, act)} writes ${values.map((value) => `“${thing(design, value)}”`).join(', ')} without this, which “${edit!.label}” asks for: ${says}`,
+      );
+  });
 }
 const mustGive = (act: Act, value: string): boolean =>
   act.shows.some((box) => box.must && box.value === value) ||
@@ -675,54 +847,6 @@ function goesOn(before: Whole, after: Whole, design: Design): string[] {
       );
   });
 }
-/** Values of a record, or of what hangs on it, that can be written from now on in
- * a stage where nobody could before: by editing, and by a move that asks for them. */
-function writtenAgain(
-  before: Whole,
-  after: Whole,
-  design: Design,
-  entityId: string,
-): readonly {
-  readonly act: Act;
-  readonly id: string;
-  readonly values: ReadonlySet<string>;
-}[] {
-  const states = before.stages.get(entityId)?.states ?? [];
-  const could = (id: string) =>
-    new Set(
-      (before.of.get(entityId) ?? []).flatMap((act) =>
-        !act.makes && pressed(act) && (!act.from || act.from.includes(id))
-          ? [...writesOf(act)]
-          : [],
-      ),
-    );
-  return [...after.acts.values()].flatMap((act) => {
-    if (!pressed(act)) return [];
-    if (act.entityId === entityId && !act.makes)
-      return states.flatMap(({ stateId: id }) => {
-        if (act.from && !act.from.includes(id)) return [];
-        const had = could(id);
-        const values = new Set(
-          [...writesOf(act)].filter((one) => !had.has(one)),
-        );
-        return values.size ? [{ act, id, values }] : [];
-      });
-    const was = before.acts.get(act.actId);
-    return (was && !act.to ? asks(was) : []).flatMap((need) =>
-      need.where.at !== 'own' && otherEnd(design, need.where) === entityId
-        ? (widened(act, need) ?? []).map((id) => ({
-            act,
-            id,
-            values: new Set([
-              ...(need.where.at === 'own' ? [] : [need.where.relationId]),
-              ...writesOf(act),
-            ]),
-          }))
-        : [],
-    );
-  });
-}
-
 /** Every act that is new, and who may do it. */
 function opened(
   before: Whole,
@@ -765,8 +889,27 @@ function opened(
 
 /** Who may write a box with an action that did not ask for it, and may not edit. */
 function writesToo(before: Whole, after: Whole, cured: Design): string[] {
-  const byName = byNameOnlyPermissions(cured);
-  const may = (role: Json, act: Act | undefined) =>
+  const may = mayDo(cured);
+  return [...after.acts.values()].flatMap((act) => {
+    const was = before.acts.get(act.actId);
+    const had = writesOf(was);
+    const more = [...writesOf(act)].filter((value) => !had.has(value));
+    const edits = editOf(after, cured, act.entityId);
+    if (!was || !act.to || !more.length || !edits) return [];
+    const roles = rows(cured, 'staffRoles').filter(
+      (role) => may(role, act) && !may(role, edits),
+    );
+    return roles.length
+      ? [
+          `${nameOf(cured, act)} lets ${roles.map((role) => `the role “${String(role.label)}”`).join(' and ')} write ${more.map((value) => `“${thing(cured, value)}”`).join(', ')}, which may not edit ${label(cured, act.entityId)}`,
+        ]
+      : [];
+  });
+}
+/** Whether a role may do something: it has every right, and it is not taken off. */
+const mayDo = (design: Design) => {
+  const byName = byNameOnlyPermissions(design);
+  return (role: Json, act: Act | undefined): boolean =>
     act?.by.kind === 'person' &&
     !act.by.notRoles?.includes(String(role.roleKey)) &&
     act.by.rights.every(
@@ -778,25 +921,15 @@ function writesToo(before: Whole, after: Whole, cured: Design): string[] {
           byName,
         ),
     );
-  return [...after.acts.values()].flatMap((act) => {
-    const was = before.acts.get(act.actId);
-    const had = writesOf(was);
-    const more = [...writesOf(act)].filter((value) => !had.has(value));
-    const edit = rows(cured, 'operations').find(({ effect }) =>
-      editsRecord(effect as Json | undefined, act.entityId),
-    );
-    if (!was || !act.to || !more.length || !edit) return [];
-    const edits = after.acts.get(String(edit.operationId));
-    const roles = rows(cured, 'staffRoles').filter(
-      (role) => may(role, act) && !may(role, edits),
-    );
-    return roles.length
-      ? [
-          `${nameOf(cured, act)} lets ${roles.map((role) => `the role “${String(role.label)}”`).join(' and ')} write ${more.map((value) => `“${thing(cured, value)}”`).join(', ')}, which may not edit ${label(cured, act.entityId)}`,
-        ]
-      : [];
-  });
-}
+};
+const editOf = (whole: Whole, design: Design, entityId: string) =>
+  whole.acts.get(
+    String(
+      rows(design, 'operations').find(({ effect }) =>
+        editsRecord(effect as Json | undefined, entityId),
+      )?.operationId,
+    ),
+  );
 /** The action by which a saved record of this type is edited. */
 export const editsRecord = (
   effect: Json | undefined,
@@ -869,36 +1002,35 @@ function givenByAnAct(asked: Design, cured: Design): string | null {
     if (free !== undefined)
       return `it lets the role “${String(rows(cured, 'staffRoles').find(({ roleKey }) => roleKey === free)?.label ?? free)}” do something that was taken from it`;
   }
-  // A new way to a stage, for a role that another way there was taken from: who has
-  // every right has the new one as well.
-  const byName = byNameOnlyPermissions(cured);
-  for (const act of after.acts.values()) {
-    if (before.acts.has(act.actId) || !act.to || act.by.kind !== 'person')
-      continue;
-    const { rights, notRoles = [] } = act.by;
-    const kept = new Set(
-      [...before.acts.values()].flatMap(({ entityId, to, by }) =>
-        entityId === act.entityId && to === act.to && by.kind === 'person'
-          ? (by.notRoles ?? [])
-          : [],
-      ),
-    );
-    const role = rows(cured, 'staffRoles').find(
-      ({ roleKey, applicationPermissions }) =>
-        kept.has(String(roleKey)) &&
-        !notRoles.includes(String(roleKey)) &&
-        rights.every(
-          ({ to, permissionId }) =>
-            to !== 'press' ||
-            selectionHolds(
-              applicationPermissions as 'all' | string[],
-              permissionId,
-              byName,
-            ),
-        ),
-    );
-    if (role)
-      return `it lets the role “${String(role.label)}” bring a record where an action that does so was taken from it`;
+  // A role that an action was taken from: where that one leads, it gets by no new
+  // way, be it in two steps, unless it could get there from the same place already.
+  const may = mayDo(cured);
+  const roles = rows(cured, 'staffRoles');
+  for (const fresh of after.acts.values()) {
+    if (before.acts.has(fresh.actId) || !fresh.to || !pressed(fresh)) continue;
+    const ofType = (whole: Whole) =>
+      (whole.of.get(fresh.entityId) ?? []).filter((act) => act.to);
+    for (const role of roles) {
+      const taken = ofType(before).filter(
+        ({ by }) =>
+          by.kind === 'person' && by.notRoles?.includes(String(role.roleKey)),
+      );
+      if (!taken.length || !may(role, fresh)) continue;
+      const gets = (whole: Whole, start: string) =>
+        waysFrom(
+          start,
+          new Set(),
+          ofType(whole).filter((act) => may(role, act)),
+          () => [],
+        );
+      const states = before.stages.get(fresh.entityId)?.states ?? [];
+      for (const from of fresh.from ?? states.map(({ stateId }) => stateId)) {
+        const could = gets(before, from);
+        const can = gets(after, from);
+        if (taken.some(({ to }) => can.has(to!) && !could.has(to!)))
+          return `it lets the role “${String(role.label)}” bring a record where an action that does so was taken from it`;
+      }
+    }
   }
   for (const act of after.acts.values()) {
     const was = before.acts.get(act.actId);

@@ -28,8 +28,8 @@ CI tier: pull request
 | Asked by name; nothing goes in alone | there is no way to apply one without a press and an approval |
 | C1: a reason an action asks for | carried along; one that is lost is told, and so is each person who is asked for a yes no more |
 | C2: whatever differs | six harmless parts of the design are listed; all else is told, also parts of next month |
-| C3: a stage reached round a check | every stage on a new way is held against the old ways from the same place, or else against all that lead there; a value that can be written again tells what was asked of it; all of it stands in the question itself |
-| Never | takes live data away or keeps it in another way, gives or widens a right, hands a role what was taken from it, opens a link by which a role sees its own records, moves a record to another company |
+| C3: a stage reached round a check | every stage on a new way is held against the old ways from the same place, or else against all that lead there; then all ways are walked again, and what was asked is let go of where it can be written again; all of it stands in the question itself |
+| Never | takes live data away or keeps it in another way, gives or widens a right, hands a role what was taken from it (in two steps too), opens a link by which a role sees its own records, moves a record to another company |
 
 ## Proven
 - **All 63 set-ups with a fault on purpose** (`config-cure-expected.ts`; the 28 wrong designs of the reader and one more of its own are among them): 28 get a fix, 19 a plain "no fix known", 7 are no fault for today's check or only a hint, 6 cannot be stored, and 3 Customize refuses, so nobody gets there.

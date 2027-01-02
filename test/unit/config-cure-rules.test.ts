@@ -682,7 +682,7 @@ test('C3: a stage in which a record can be changed again says what was asked bef
   );
   assert.match(
     again,
-    /“Cost” of Trial can be written again while it is “Done”, and nobody asks again then for this, which “Finish” asks for: the check “The check cost/u,
+    /“Cost” of Trial can be written again while it is “Done”, and then it goes on without this, which “Finish” asks for: the check “The check cost/u,
   );
 });
 
@@ -728,7 +728,7 @@ test('C3: an action on the way that asks for a value says what was asked about i
         }),
       }),
     ),
-    /“Cost” of Trial can be written again while it is “Done”, by “Weigh”, and nobody asks again then for this, which “Finish” asks for/u,
+    /“Cost” of Trial can be written again while it is “Done”, by “Weigh”, and then it goes on without this, which “Finish” asks for/u,
   );
   assert.match(
     ask(
@@ -808,6 +808,135 @@ test('C3: what a new way opens behind the stage it leads to is said too', () => 
     );
 });
 
+/** The open change brings a stage “On hold”, and no way to it. */
+const onHold = (
+  permit: readonly unknown[],
+  release: Row,
+  more: Row = {},
+): Trial => ({
+  ...liveTrial(withHistory(() => made(permit as Row[]))),
+  pending: [
+    {
+      kind: 'extendLifecycle',
+      entity: entity('permit'),
+      states: [{ label: 'On hold' }],
+      transitions: [{ label: 'Release', from: 'On hold', ...release }],
+      ...more,
+    } as unknown as Change,
+  ],
+});
+const held = (from: string, ...trial: Parameters<typeof onHold>) =>
+  ask(
+    offered(
+      curesOf(onHold(...trial), 'whole', 'permit_on_hold'),
+      new RegExp(`“Make it On hold”, from ${from}`, 'u'),
+    ),
+  );
+const PERMIT = [
+  type('Permit', [
+    { label: 'Seen by', type: 'text' },
+    { label: 'Cost', type: 'number' },
+  ]),
+  stages('permit', ['Asked', 'Checked', 'Check'], ['Checked', 'Filed', 'File']),
+];
+const ROWS = lines('permit', 'Rows', [
+  { label: 'Row', type: 'text', required: true },
+]);
+const YES = {
+  kind: 'requireApproval',
+  entity: entity('permit'),
+  action: 'Check',
+};
+const SEEN = waits('permit', 'Check', {
+  kind: 'textGiven',
+  field: field('permit_seen_by'),
+});
+test('C3: what a stage that nobody could reach lets somebody write is said', () => {
+  const cost = [field('permit_cost')];
+  assert.match(
+    held('Checked', [...PERMIT, ROWS, YES], {
+      to: 'Filed',
+      asks: cost,
+      mustFill: cost,
+    }),
+    /“Cost” of Permit can be written again while it is “On hold”, by “Release”, and then it goes on without this, which “Check” asks for: “Check” needs a yes/u,
+  );
+  const editable = { editableIn: ['On hold'] };
+  assert.match(
+    held('Checked', [...PERMIT, ROWS, SEEN], { to: 'Filed' }, editable),
+    /“Seen by” of Permit can be written again while it is “On hold”, and then it goes on without this, which “Check” asks for/u,
+  );
+  // Where it can always be edited nothing that was asked is lost.
+  assert.match(
+    held('Checked', [...PERMIT, SEEN], { to: 'Filed' }),
+    /On hold”, from Checked\. Write it as a draft\?$/u,
+  );
+});
+
+test('C3: of two ways on, each with its own check, a stage further on loses neither', () => {
+  const given = (action: string, box: string) =>
+    waits('permit', action, { kind: 'textGiven', field: field(box) });
+  const said = held(
+    'Refused',
+    [
+      type(
+        'Permit',
+        ['Seen', 'Haste', 'Paid', 'Waived'].map((label) => ({
+          label,
+          type: 'text',
+        })),
+      ),
+      stages(
+        'permit',
+        ['Asked', 'Ready', 'Check'],
+        ['Asked', 'Ready', 'Hurry'],
+        ['Ready', 'Given', 'Pay'],
+        ['Ready', 'Given', 'Waive'],
+        ['Asked', 'Refused', 'Refuse'],
+      ),
+      given('Check', 'permit_seen'),
+      given('Hurry', 'permit_haste'),
+      given('Pay', 'permit_paid'),
+      given('Waive', 'permit_waived'),
+    ],
+    { to: 'Ready' },
+  );
+  assert.match(said, /“Seen”.*“Haste”/u);
+  assert.doesNotMatch(said, /Paid|Waived/u);
+});
+
+test('a link that is changed beside editing says what editing asks', () => {
+  const trial = liveTrial(
+    withHistory(() =>
+      made([
+        type('Boat'),
+        type('Permit'),
+        link('permit', 'Boat', 'boat'),
+        stages('permit', ['Asked', 'Given', 'Give'], ['Given', 'Out', 'Go']),
+        {
+          kind: 'requireApproval',
+          entity: entity('permit'),
+          changes: true,
+          whileIn: ['Given'],
+        },
+        waits('permit', 'Go', {
+          kind: 'whenThen',
+          then: { kind: 'link', link: relation('permit_boat'), is: 'filled' },
+        }),
+      ] as Row[]),
+    ),
+  );
+  assert.match(
+    ask(
+      offered(
+        curesOf(trial, 'marked', 'permit_action_go'),
+        /may be filled in or changed later/u,
+      ),
+    ),
+    /“Change Boat” on Permit writes “Boat” without this, which “Edit Permit” asks for:.*needs a yes/u,
+  );
+});
+
 test('a role from which an action was taken gets no other way to the same stage', () => {
   const trial = liveTrial(
     withHistory(() =>
@@ -833,6 +962,29 @@ test('a role from which an action was taken gets no other way to the same stage'
     refused.some(({ why }) => /“Admin” bring a record where/u.test(why)),
     JSON.stringify(refused),
   );
+});
+
+test('nor in two steps', () => {
+  const { cures, refused } = curesOf(
+    onHold(
+      [
+        type('Permit'),
+        stages('permit', ['Asked', 'Given', 'Give'], ['Given', 'Gone', 'Go']),
+        {
+          kind: 'narrowPermission',
+          target: { kind: 'operation', id: operation('permit_action_give') },
+          roleKey: 'admin',
+        },
+      ],
+      { to: 'Given' },
+    ),
+    'whole',
+    'permit_on_hold',
+  );
+  assert.ok(!cures.some(({ says }) => says.includes('from Asked')));
+  // From where it was given already, nothing was taken from anybody.
+  assert.ok(cures.some(({ says }) => says.includes('from Given')));
+  assert.ok(refused.some(({ why }) => /“Admin” bring a record/u.test(why)));
 });
 
 test('an approval in steps is not made anew without its steps, and who is asked no more is named', () => {
