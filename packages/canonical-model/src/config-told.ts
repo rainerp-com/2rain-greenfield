@@ -49,7 +49,7 @@ export interface CheckedSetUp {
 export const SETUP_WAIT_MS = 3_000;
 
 /** What a change brings, or what stands in one design. */
-export type ToldSetUp =
+export type ToldSetUp = (
   | {
       readonly state: 'checked';
       /** This change brings it, and it did not stand before. */
@@ -67,7 +67,12 @@ export type ToldSetUp =
   /** It took longer than it may hold anybody up. */
   | { readonly state: 'notInTime' }
   /** The check broke, or gave an answer that is not known here. */
-  | { readonly state: 'notChecked' };
+  | { readonly state: 'notChecked' }
+) & {
+  /** STOP-1: what a change brings keeps it from going live; so many of it is about
+   * something this person may not see. Absent: it is a warning. */
+  readonly stops?: { readonly hidden: number };
+};
 
 /** What weighs most comes first: stuck for good, then what nobody can do at
  * all, then what has no place, then what was not said beforehand. */
@@ -254,7 +259,17 @@ export function toldTo(
     couldNotFollow: keep(said.couldNotFollow),
     hints: keep(said.hints),
   };
-  return { state: 'checked', ...seen, leftOut };
+  return {
+    state: 'checked',
+    ...seen,
+    leftOut,
+    // That something is in the way is said, and nothing else of it.
+    ...(said.stops && {
+      stops: {
+        hidden: said.stops.hidden + said.brings.length - seen.brings.length,
+      },
+    }),
+  };
 }
 
 /** Whether what came back from a thread is an answer this code knows. */
@@ -309,14 +324,54 @@ export const SETUP_WORDS = Object.freeze({
       : `${String(count)} more are about something you may not see.`,
 });
 
+const thingsThatDoNotFit = (count: number): string =>
+  count === 1
+    ? 'one thing that does not fit'
+    : `${String(count)} things that do not fit`;
+/** STOP-1: the words where a fault stops a change. Without that switch nobody
+ * reads one of them. */
+export const setupStopWords = Object.freeze({
+  /** Above what was found, in the place of “it stops nothing”. */
+  note: 'What this change brings that does not fit has to be put right before it can be approved. What stood already stops nothing, and neither does what is good to know or what this check cannot follow. It is checked as if somebody works in every role.',
+  noteLive:
+    'This stood already, so it keeps no change from going live. It is checked as if somebody works in every role.',
+  /** Some of it is about what this person may not read. */
+  hidden: (count: number) =>
+    `${count === 1 ? 'One of the things in the way is' : `${String(count)} of the things in the way are`} about something you may not see. Ask somebody who may see all of the application to open this change.`,
+  notInTime:
+    'The set-up was not checked in time. It is checked again before this can be approved. Open this again in a moment to read what was found.',
+  notChecked:
+    'The set-up was not checked. It is checked again before this can be approved.',
+  talk: 'It has to be put right before this can be approved.',
+  /** The refusal, for whoever may read all of the design (the command line). */
+  refused: (faults: readonly ToldFault[]) =>
+    `This change cannot go live, because it brings ${thingsThatDoNotFit(faults.length)}. ${faults[0]?.says ?? ''} ${faults[0]?.cure ?? ''} Nothing was changed. Open the change in Customize: under “Does it fit together?” stands all that is in the way, each with the page where it is put right.`,
+  /** The same where it is not known who reads it: no name, and where each stands. */
+  stopped:
+    'This change did not go live, because it brings something that does not fit. Nothing was switched on. Open it in Customize: under “Does it fit together?” stands what it is and the page where it is put right.',
+  /** Of a new version of ours, as it is kept; it stands behind “because”. */
+  refusedVersion: (count: number) =>
+    `with what you have now it would bring ${thingsThatDoNotFit(count)}. In Customize, under “The new version: does it fit together?”, stands what it is. Put that right with a change of your own first`,
+  /** The page that says it, and the line that leads there. */
+  version: 'The new version: does it fit together?',
+  busy: 'Whether all of this fits together could not be checked just now. Nothing was approved and nothing went live. Try it again in a moment.',
+  /** The same where whoever reads it may not see all of it. */
+  notSent:
+    'This change was not sent, because it brings something that does not fit. Open it in Customize: under “Does it fit together?” stands what it is and where it is put right.',
+  /** In the place of “Send for review”, where the findings stand beside it. */
+  withheld:
+    'It cannot be sent for review yet, because it brings something that does not fit. Open it in Customize: under “Does it fit together?” stands what it is and where it is put right.',
+});
+
 /** The same for a talk, in a few sentences: what the change brings. */
 export function setupSentences(said: ToldSetUp): readonly string[] {
-  if (said.state !== 'checked') return [SETUP_WORDS[said.state]];
+  if (said.state !== 'checked')
+    return [(said.stops ? setupStopWords : SETUP_WORDS)[said.state]];
   const { brings, cannotFollow, leftOut } = said;
   const first = brings.slice(0, 3);
   return [
     brings.length
-      ? `A check of the set-up found ${brings.length === 1 ? 'one thing that does' : `${String(brings.length)} things that do`} not fit. It is a warning and stops nothing.`
+      ? `A check of the set-up found ${brings.length === 1 ? 'one thing that does' : `${String(brings.length)} things that do`} not fit. ${said.stops ? setupStopWords.talk : 'It is a warning and stops nothing.'}`
       : `A check of what this change brings: ${SETUP_WORDS.nothing}`,
     ...first.flatMap(({ says, cure }) => [says, cure]),
     ...(brings.length > first.length
@@ -324,5 +379,6 @@ export function setupSentences(said: ToldSetUp): readonly string[] {
       : []),
     ...(cannotFollow.length ? [SETUP_WORDS.cannotFollow(cannotFollow, 3)] : []),
     ...(leftOut ? [SETUP_WORDS.leftOut(leftOut)] : []),
+    ...(said.stops?.hidden ? [setupStopWords.hidden(said.stops.hidden)] : []),
   ];
 }

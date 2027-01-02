@@ -101,6 +101,9 @@ export interface StaffCustomizeSource {
   readonly setupFindings?: PostgresCustomizationService['setupFindings'];
   /** CURE-1: fixes for one of them, each tried as a draft of this person. */
   readonly setupCures?: PostgresCustomizationService['setupCures'];
+  /** STOP-1: there only with its switch on. */
+  readonly versionWaits?: PostgresCustomizationService['versionWaits'];
+  readonly versionFindings?: PostgresCustomizationService['versionFindings'];
   /** The kinds the installer opened, read for this person. */
   readonly staffOpenedKinds: PostgresCustomizationService['staffOpenedKinds'];
 }
@@ -946,6 +949,19 @@ export function staffCustomize(
               cures,
               cut: said.cut || cures.length < said.cures.length,
             };
+          },
+        }),
+      // STOP-1: what stops a new version of ours, by the same measure.
+      ...(source.versionFindings &&
+        source.versionWaits && {
+          versionWaits: () => source.versionWaits!(person, generation),
+          async versionFindings(_actor, _pin, upgradeId) {
+            const said = await source.versionFindings!(
+              person,
+              generation,
+              upgradeId,
+            );
+            return said && toldTo(said, (one) => namesHidden(one, read));
           },
         }),
       ...(describe &&

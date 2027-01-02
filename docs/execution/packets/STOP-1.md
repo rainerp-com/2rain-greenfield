@@ -1,0 +1,53 @@
+# STOP-1: a proven fault does not go live
+
+Status: WORK IN PROGRESS, stopped on 2027-01-02, not read and not wholly tested at its newest commit (closed: the switch is off)
+CI tier: pull request
+**For the owner.** Rain already finds on the review of a change what in it will not fit. With this switch on it also holds such a change back until it is put right.
+- **An example:** *This change did not go live, because it brings something that does not fit.* Under "Does it fit together?" stands: *"Trim": "Lamp" has to be filled in, because the action also does something there. Let "Trim" ask for it itself, or make it a must*, with the page where that is done. There is no Approve until then.
+- **What people notice from the landing on:** nothing. The switch is off, and no word, row or question is another one.
+- **To turn it on:** `SETUP_FAULT_STOPS` in `packages/postgres-provider/src/setup-stop.ts`, by your own yes and in a commit of its own. Only together with `SETUP_CHECK_TOLD`; a test holds that.
+- **The second half** (a small fix that goes in by itself) is a packet of its own, STOP-FIXES-1, for it needs the fixes of CURE-1. This half needs nothing that is not on main.
+
+**RULE ZERO. Which blocks make this?** The one check of a set-up (`config-check.ts`, GATE-1). No record type, page, kind of block or engine is named. One address is new, `setup=version`, and it is there only with the switch on. Migration, right, table: none.
+
+## What stops, and what does not
+| | |
+|---|---|
+| Stops | a fault that the check proves (`isFault`) and that this change brings |
+| Never stops | "not known", a hint, a check that broke twice or ran out of its time; what is good to know now (`later`, `back`) |
+| Told apart | a fault counts only when the same one (`faultKey`) does not stand in the live design. It is exactly what the review shows under "This change brings". So a company that is live with a fault changes everything else as before |
+| Never asked | a step back and a recovery, for they are the way out; our own version at a first start |
+
+## Where it is asked
+| Road | At |
+|---|---|
+| The demo and the command line | `approve`, before anything is prepared |
+| The real sign-in | the press "Send for review", the worker that prepares it, the yes of the reviewer (`customization-service.ts`, `staff-decisions.ts`) |
+| A new version of ours | before it is put up. The owner reads that it does not fit with what they have, and under "The new version: does it fit together?" on Customize what it is |
+| All of them | before the storage of the change is touched (`#activate`), and once more in the transaction that moves the live pointer, after its lock (`release-activation-service.ts`) |
+
+- **Two people at once:** the two designs are read on the locks of that transaction. The check takes seconds, so it never runs inside them: where the answer for these very two designs is not there, the transaction ends with nothing done, the check runs, and the transaction starts again (`askingSetUp`).
+- **The company's publishing lock** is held while the check runs, as it is for every other check of a change today. An answer is kept by the two designs, so after a review it is there at once; the longest wait is 90 s, and then the yes stays usable and it is asked again.
+- **What is kept names nothing.** A refusal is stored and read by people who may not see all of the design, so it only says that something does not fit. The page says what, by the measure of who reads, and counts what it leaves out.
+
+## Claims and what proves them
+- **Each known design has its answer with the switch on and off** (`test/unit/setup-stop.test.ts`): all 29 on the list of the first reader (12 stop, 15 go, 2 Customize itself refuses), the faults on purpose (six do not stop: they hang on who works there or are only good to know), the ten that work, and the fourth reader's pairs.
+- **On PostgreSQL:** `setup-stop` (the yes, before the storage, the go-live by itself, two people, a live fault, steps back), `staff-setup-stop` (each step of the real sign-in, and the same yes goes live with the switch off), `setup-stop-upgrade`.
+- Of two people at once one is always late by the older rules, and has to send the change again: that is what the PostgreSQL test shows. That the transaction asks again of another live design is shown in the unit test.
+- **20 deliberate breaks** (two of them new, and two changed; those four have not run yet): `test/evidence/STOP-1.expected-red.json`.
+- **Off means off:** no `ask` is handed in, so no statement is sent; a unit test reads that, and GATE-1's tests are unchanged.
+
+## What was read where
+- **First reader, REVISE**, at `1aed5fb36e`'s parent `e7b8dde2ab` (on branch `packet/STOP-FIXES-1`, both halves together). Three musts: ask before the storage is altered, keep no names, no statement with the switch off. All cured, and the first half was then moved here onto main.
+- **Second reader, REVISE**, at `6789d49e1b`. The three cures hold; no road to live is left unasked, and off is off. Two musts: the page of a new version could show what another version brings, and two breaks were not red as declared. Both are cured in the newest commit.
+- **A third read is still owed**, at the commit that is to land.
+
+## Left open, for the opening
+- **The last proof waits for PICK-2:** that no described engine gives a false fault with every choice. Until then the switch stays off.
+- **For the owner's question:** four designs that somebody meant to be right still read as a fault, by rulings of the earlier packets: U11, P01, 27 (approval) and 31 (rule) in `test/helpers/config-reader*.ts`. They would be stopped.
+- The check takes it that somebody works in every role. A change that only fails because of who works there is told and not stopped.
+- A company cannot put right a fault of our own version. Today that version has none, and a unit test holds it.
+- A yes that is refused late in the real sign-in reads "approval refused" on Decisions; why stands on the change. Those words are a closed list of the database, and no migration was made for it.
+
+## Test it yourself
+It is off, so nothing is seen. In a copy of your own, with the switch on: Customize, add a step to an action over a link that may stay empty, and open its review.

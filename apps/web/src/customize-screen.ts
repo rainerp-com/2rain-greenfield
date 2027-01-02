@@ -960,6 +960,7 @@ import {
 import {
   SETUP_WAIT_MS,
   SETUP_WORDS,
+  setupStopWords,
   type ToldFault,
   type ToldSetUp,
   type ToldType,
@@ -969,6 +970,8 @@ import { withinTime } from '../../../packages/runtime/src/request-deadline.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 import {
   LIVE_SETUP,
+  VERSION_SETUP,
+  type VersionTelling,
   pageOf,
   type SetUpTelling,
 } from './setup-findings-page.js';
@@ -1046,7 +1049,7 @@ export interface CustomizeReview {
  * archetype (filed).
  */
 export interface CustomizeScreenService
-  extends UpgradeAnswering, SetUpTelling, SetUpCuring {
+  extends UpgradeAnswering, SetUpTelling, SetUpCuring, VersionTelling {
   /**
    * SIGNIN-PAGE-1: Approve, Activate, Recover and Roll back exist only where
    * the composition hands them in (the local demo). In the signed-in server
@@ -1309,6 +1312,18 @@ export async function renderCustomizeScreen(
           backLink(),
       );
     }
+    // STOP-1: what stops a new version of ours.
+    if (
+      !submission &&
+      url.searchParams.get('setup') === 'version' &&
+      (await service.versionWaits?.(actor))
+    )
+      return page(
+        'The new version',
+        pageHeading(setupStopWords.version) +
+          (await versionFits(service, loadTargets, actor)) +
+          backLink(),
+      );
     // SIGNIN-PAGE-1: an editor opened by address meets the same list.
     const closed =
       !submission && service.review
@@ -3920,7 +3935,7 @@ export async function renderCustomizeScreen(
           );
         return page(
           'The new version',
-          `${pageHeading('The new version', 'Nothing is live yet')}${newVersion(ready.upgradeId, ready.renderedDiff)}${backLink()}`,
+          `${pageHeading('The new version', 'Nothing is live yet')}${newVersion(ready.upgradeId, ready.renderedDiff, await versionFits(service, loadTargets, actor, ready.upgradeId))}${backLink()}`,
           'data-customize-result="drafted"',
         );
       }
@@ -3997,6 +4012,14 @@ export async function renderCustomizeScreen(
       return failure(
         'Some choices on that form are missing or were not offered. Open Customize again and choose from the lists.',
         code,
+      );
+    // STOP-1: with the refusal stands all that is in the way, each with its page.
+    if (code === 'CUSTOMIZE_SETUP_FAULT' && submission?.patchId)
+      return failure(
+        setupStopWords.stopped,
+        code,
+        (await fits(submission.patchId)) ||
+          (await versionFits(service, loadTargets, actor, submission.patchId)),
       );
     // STORAGE-DEADLOCK-1: the database cancelled this because another session
     // was using the same tables. Say what that means, never its own words.
@@ -4147,6 +4170,7 @@ async function overview(
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
     await upgradePanel(service, status, button, keepsButtons(targets), actor),
+    await versionLink(service, actor),
     `<section class="panel" data-customize-changes><h2>Changes</h2>${
       rows.length
         ? customizeTable(['Change', 'State', 'Drafted', ''], rows)
@@ -4538,7 +4562,9 @@ export function setupFindingsPanel(
   const panel = (body: string) =>
     `<section class="panel" data-setup-findings="${said.state}"><h2>Does it fit together?</h2>${body}</section>`;
   if (said.state !== 'checked')
-    return panel(`<p role="status">${SETUP_WORDS[said.state]}</p>`);
+    return panel(
+      `<p role="status">${(said.stops ? setupStopWords : SETUP_WORDS)[said.state]}</p>`,
+    );
   const rows = (all: readonly ToldFault[]): FindingRow[] =>
     all.map(({ says, cure, changes, key }) => {
       const page = cured(changes);
@@ -4555,7 +4581,12 @@ export function setupFindingsPanel(
   });
   return panel(
     [
-      '<p>This is a warning, and it stops nothing. It is checked as if somebody works in every role.</p>',
+      said.stops
+        ? `<p data-setup-stops="${String(live ? 0 : said.brings.length + said.stops.hidden)}">${live ? setupStopWords.noteLive : setupStopWords.note}</p>`
+        : '<p>This is a warning, and it stops nothing. It is checked as if somebody works in every role.</p>',
+      said.stops?.hidden
+        ? `<p role="status">${setupStopWords.hidden(said.stops.hidden)}</p>`
+        : '',
       first.length
         ? `<h3>${live ? 'What does not fit in what is live' : 'This change brings'}: ${String(first.length)}</h3>${findingsList(rows(first))}`
         : `<p role="status" data-nothing-found>${live ? '' : 'In what this change brings: '}${SETUP_WORDS.nothing}</p>`,
@@ -4637,6 +4668,8 @@ async function setupFindingsOn(
   patchId: string | null,
   loadTargets: LoadTargets,
   actor?: TrustedRequestContext,
+  /** STOP-1: of a new version of ours, which is no saved change. */
+  version?: () => Promise<ToldSetUp | null>,
 ): Promise<string> {
   if (!service.setupFindings) return '';
   // A saved change stays saved, even when finding a link to a cure breaks.
@@ -4645,7 +4678,7 @@ async function setupFindingsOn(
   try {
     return (
       (await withinTime(SETUP_WAIT_MS, () =>
-        warningAndLinks(service, patchId, loadTargets, actor),
+        warningAndLinks(service, patchId, loadTargets, actor, version),
       )) ?? unavailable('notInTime')
     );
   } catch (error) {
@@ -4662,8 +4695,10 @@ async function warningAndLinks(
   patchId: string | null,
   loadTargets: LoadTargets,
   actor?: TrustedRequestContext,
+  version?: () => Promise<ToldSetUp | null>,
 ): Promise<string> {
-  const said = (await service.setupFindings?.(patchId, actor)) ?? null;
+  const said =
+    (await (version?.() ?? service.setupFindings?.(patchId, actor))) ?? null;
   if (!said) return '';
   const offered = said.state === 'checked' ? await loadTargets() : null;
   const places = !offered
@@ -4687,6 +4722,33 @@ async function warningAndLinks(
     patchId === null,
     service.setupCures && ((fault) => curesAddress(patchId, fault)),
   );
+}
+
+/** STOP-1: what a new version of ours brings that does not fit with what the company
+ * has. Nothing at all while the switch is off. */
+const versionFits = (
+  service: CustomizeScreenService,
+  loadTargets: LoadTargets,
+  actor?: TrustedRequestContext,
+  /** Absent: the one that waits. */
+  upgradeId?: string,
+): Promise<string> =>
+  setupFindingsOn(
+    service,
+    '',
+    loadTargets,
+    actor,
+    () =>
+      service.versionFindings?.(actor, undefined, upgradeId) ??
+      Promise.resolve(null),
+  );
+async function versionLink(
+  service: CustomizeScreenService,
+  actor?: TrustedRequestContext,
+): Promise<string> {
+  return (await service.versionWaits?.(actor))
+    ? `<p data-version-setup><a href="${escapeHtml(VERSION_SETUP)}">${setupStopWords.version}</a></p>`
+    : '';
 }
 
 /** What may follow a saved change: send it, or why it cannot be sent. */
@@ -4796,6 +4858,7 @@ async function signedInOverview(
       forms.includes('data-keep-buttons'),
       button,
     ),
+    await versionLink(service),
     service.stepBack
       ? stepBackPanel(await service.stepBack.state(), status)
       : '',
@@ -6720,6 +6783,9 @@ export function patchFromForm(
   }
 }
 
+/** STOP-1: the panel says that something is in the way, so no yes is offered. */
+const STOPPED = /data-setup-stops="[1-9]/u;
+
 function renderDraft(
   page: RenderPage,
   /** SIGNIN-PAGE-1: false where a change is sent for review instead. */
@@ -6759,7 +6825,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${outcome.workflowPicture ? `<section class="panel"><h2>The workflow as a picture</h2>${workflowPictureHtml(outcome.workflowPicture)}</section>` : ''}${diffBlock(outcome.renderedDiff)}${outcome.issuedBefore ? `<p role="status" data-issued-before>${escapeHtml(outcome.issuedBefore)}</p>` : ''}${outcome.numbers?.length ? `<ul role="status" data-live-numbers>${outcome.numbers.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>` : ''}${seeDrawing(outcome.patchId, outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${fits}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${outcome.workflowPicture ? `<section class="panel"><h2>The workflow as a picture</h2>${workflowPictureHtml(outcome.workflowPicture)}</section>` : ''}${diffBlock(outcome.renderedDiff)}${outcome.issuedBefore ? `<p role="status" data-issued-before>${escapeHtml(outcome.issuedBefore)}</p>` : ''}${outcome.numbers?.length ? `<ul role="status" data-live-numbers>${outcome.numbers.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>` : ''}${seeDrawing(outcome.patchId, outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${fits}${approves ? (STOPPED.test(fits) ? '' : button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })) : reviewOffer(outcome.review)}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -7189,9 +7255,17 @@ async function rulesTried(
   }
 }
 /** UPGRADE-REPAIR-1: a prepared new version, read as any change is. */
-const newVersion = (upgradeId: string, renderedDiff: string): string =>
+const newVersion = (
+  upgradeId: string,
+  renderedDiff: string,
+  /** STOP-1: where it is not at hand, a press on Approve says it. */
+  fits = '',
+): string =>
   diffBlock(renderedDiff) +
-  button('approve', 'Approve', { patchId: upgradeId });
+  fits +
+  (STOPPED.test(fits)
+    ? ''
+    : button('approve', 'Approve', { patchId: upgradeId }));
 
 function diffBlock(text: string): string {
   return `<section class="panel" data-customize-diff><h2>What this change does</h2><pre>${escapeHtml(text)}</pre></section>`;
