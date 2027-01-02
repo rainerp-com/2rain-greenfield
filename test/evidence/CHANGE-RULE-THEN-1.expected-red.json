@@ -56,18 +56,8 @@
         },
         {
           "file": "test/postgres/posting-rule-then.test.ts",
-          "name": "a release that is taken back",
-          "expected": "an entry that was reversed still held the line"
-        },
-        {
-          "file": "test/postgres/posting-rule-then.test.ts",
           "name": "a rule that is replaced",
           "expected": "an entry that was reversed still held the line"
-        },
-        {
-          "file": "test/postgres/posting-rule-then.test.ts",
-          "name": "a calculation that ended",
-          "expected": "an entry that was reversed still held the hours"
         }
       ]
     },
