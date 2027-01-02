@@ -68,6 +68,36 @@ const here: SetUpChecker = async (_digest, design) => ({
 const stop = setUpStop(here);
 const empty = stored(hireBase());
 
+const SCOPE = { tenantId: 'a company', environmentId: 'its place' };
+/** Releases as they are stored, by their own IDs. */
+const shelf = (
+  all: Readonly<Record<string, StoredDesign & { readonly ours?: true }>>,
+) => {
+  const asked: unknown[][] = [];
+  return {
+    asked,
+    client: {
+      query: (_sql: string, values: unknown[]) => {
+        asked.push(values);
+        return Promise.resolve({
+          rows: (values[2] as string[]).flatMap((id) =>
+            all[id]
+              ? [
+                  {
+                    release_id: id,
+                    digest: all[id].digest,
+                    design: all[id].design,
+                    theirs: !all[id].ours,
+                  },
+                ]
+              : [],
+          ),
+        });
+      },
+    } as never,
+  };
+};
+
 // ---------------------------------------------------------------- the switches
 test('both switches are off, and the first is never on where nobody reads what was found', () => {
   assert.equal(SETUP_FAULT_STOPS, false);
@@ -113,11 +143,26 @@ const READER: Readonly<Record<string, 'stops' | 'goes' | 'refused'>> = {
   'two-lines-of-approvers': 'stops',
   'archived-target': 'goes',
 };
-/** With the switch on, and with it off. */
+/** With the switch on, and with it off: then it goes as it ever did, unread. */
 const both = async (design: unknown) => {
   const faults = await stop.brought(empty, stored(design));
   assert.ok(faults, 'the check answered');
-  return { on: faults.length > 0, off: setUpStopNow() !== null, faults };
+  const { client, asked } = shelf({ live: empty, next: stored(design) });
+  const goes = (of: SetUpStop | null) =>
+    askingSetUp(of, (ask) => ask(client, SCOPE, 'live', 'next')).then(
+      () => false,
+      (error: unknown) => {
+        assert.ok(error instanceof SetUpFaultRefusal);
+        return true;
+      },
+    );
+  const off = await goes(null);
+  assert.deepEqual(asked, []);
+  assert.equal(
+    await goes({ brought: () => Promise.resolve(faults) }),
+    faults.length > 0,
+  );
+  return { on: faults.length > 0, off, faults };
 };
 
 test('each design of the first reader has its answer in the table', () => {
@@ -266,36 +311,6 @@ test('what nobody knows stops nothing, and no turn is no answer', async () => {
 });
 
 // ------------------------------------------- on the transaction that decides
-const SCOPE = { tenantId: 'a company', environmentId: 'its place' };
-/** Releases as they are stored, by their own IDs. */
-const shelf = (
-  all: Readonly<Record<string, StoredDesign & { readonly ours?: true }>>,
-) => {
-  const asked: unknown[][] = [];
-  return {
-    asked,
-    client: {
-      query: (_sql: string, values: unknown[]) => {
-        asked.push(values);
-        return Promise.resolve({
-          rows: (values[2] as string[]).flatMap((id) =>
-            all[id]
-              ? [
-                  {
-                    release_id: id,
-                    digest: all[id].digest,
-                    design: all[id].design,
-                    theirs: !all[id].ours,
-                  },
-                ]
-              : [],
-          ),
-        });
-      },
-    } as never,
-  };
-};
-
 test('the check is made outside the transaction, which then runs again from its start', async () => {
   const { client, asked } = shelf({ live: calm, next: faulty });
   const order: string[] = [];

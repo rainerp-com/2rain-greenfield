@@ -1,0 +1,490 @@
+{
+  "version": 1,
+  "packet": "STOP-1",
+  "entries": [
+    {
+      "name": "stop-stays-closed",
+      "claim": "The first switch is off until the owner opens it.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "export const SETUP_FAULT_STOPS: boolean = false;",
+      "replacement": "export const SETUP_FAULT_STOPS: boolean = true;",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "both switches are off, and the first is never on where nobody reads what was found",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "small-fixes-stay-closed",
+      "claim": "The second switch is off until the owner opens it.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "export const SMALL_FIXES_GO_IN: boolean = false;",
+      "replacement": "export const SMALL_FIXES_GO_IN: boolean = true;",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "both switches are off, and the first is never on where nobody reads what was found",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "stop-refuses-a-fault",
+      "claim": "What the check proved refuses the transaction that decides.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "    if (faults?.length) throw new SetUpFaultRefusal(faults);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "the check is made outside the transaction, which then runs again from its start",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "another design is live by the second time: it is asked of that one",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "stop-leaves-what-stood",
+      "claim": "A fault that was live before is no fault of this change.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "was && is ? toldChange(was, is).brings : null;",
+      "replacement": "was && is\n        ? [...toldChange(was, is).brings, ...toldChange(was, is).stood]\n        : null;",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "a fault that was live before stops no other change, and a second one stops",
+          "expected": "custom_wick_action_trim"
+        }
+      ]
+    },
+    {
+      "name": "stop-lets-pass-what-nobody-knows",
+      "claim": "A check that ran out of its time stops nothing.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "      if (said.is === 'tooLong') return null;",
+      "replacement": "      if (said.is === 'tooLong') throw new SetUpNotAskedYet();",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "what nobody knows stops nothing, and no turn is no answer",
+          "expected": "could not be checked just now"
+        }
+      ]
+    },
+    {
+      "name": "stop-asks-of-what-is-live-now",
+      "claim": "Where another design is live by then, it is asked of that one.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "    const pair = `${before.digest} ${after.digest}`;",
+      "replacement": "    const pair = after.digest;",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "another design is live by the second time: it is asked of that one",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "stop-does-not-ask-ours",
+      "claim": "What we ship is asked nothing at a start.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "    if (!after.theirs) return;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "with the switch off nothing is read; what we ship is never asked",
+          "expected": "it was checked"
+        }
+      ]
+    },
+    {
+      "name": "stop-offers-no-yes",
+      "claim": "The page offers no yes that would be refused.",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "(STOPPED.test(fits) ? '' : button(",
+      "replacement": "(STOPPED.test('') ? '' : button(",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "the page offers no yes that would be refused, and a refusal shows the page",
+          "expected": "data-customize-action"
+        }
+      ]
+    },
+    {
+      "name": "stop-says-that-it-stops",
+      "claim": "With the switch on the panel does not say that it stops nothing.",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "      said.stops\n        ? `<p data-setup-stops=",
+      "replacement": "      said.stops && !said.brings.length\n        ? `<p data-setup-stops=",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "with the switch on the panel says what is in the way, and without it that nothing is",
+          "expected": "data-setup-stops"
+        },
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "the page offers no yes that would be refused, and a refusal shows the page",
+          "expected": "data-customize-action"
+        }
+      ]
+    },
+    {
+      "name": "stop-names-nothing-hidden",
+      "claim": "Of what somebody may not see it says only that it is in the way.",
+      "file": "packages/canonical-model/src/config-told.ts",
+      "original": "        hidden: said.stops.hidden + said.brings.length - seen.brings.length,",
+      "replacement": "        hidden: said.stops.hidden,",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "of what somebody may not see it says that it is in the way, and no name",
+          "expected": "hidden: 0"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-says-what-it-touches",
+      "claim": "A kind that does not say of a right counts as one that touches it.",
+      "file": "packages/customization/src/fix-alone.ts",
+      "original": "      one.right === false &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "each line of the list says of everything that it does not touch it",
+          "expected": "right"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-says-of-what-is-stored",
+      "claim": "The same of a stored record.",
+      "file": "packages/customization/src/fix-alone.ts",
+      "original": "      one.stored === false &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "each line of the list says of everything that it does not touch it",
+          "expected": "stored"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-tells-a-right",
+      "claim": "A fix that gives a right is asked, whatever its kind says.",
+      "file": "packages/customization/src/fix-alone.ts",
+      "original": "[drops, reaches, opens, money, returns]",
+      "replacement": "[drops, reaches, money, returns]",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "what a fix says of itself has it asked",
+          "expected": "opens"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-closes-nothing",
+      "claim": "One that closes something is asked where its kind does not say of whom.",
+      "file": "packages/customization/src/fix-alone.ts",
+      "original": "      (!closes.length || one.closes === 'whatIsNew') &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "what a fix closes is asked, unless nobody works with it yet",
+          "expected": "the star on a box"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-compares-the-designs",
+      "claim": "Parts that came or went have it asked.",
+      "file": "packages/customization/src/fix-alone.ts",
+      "original": "        return [[section, undefined, undefined]];",
+      "replacement": "        return [];",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "any other difference between the two designs has it asked",
+          "expected": "a role that went"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-knows-what-is-live",
+      "claim": "A star on a record type that is live is asked.",
+      "file": "packages/customization/src/fix-alone.ts",
+      "original": "if (!before || !after || isLive(live, ownerOf(before))) return false;",
+      "replacement": "if (!before || !after) return false;",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "a record type that is live is not new, whatever the change says",
+          "expected": "the star on a box"
+        },
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "any other difference between the two designs has it asked",
+          "expected": "a star on a box that is live"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-reads-the-change",
+      "claim": "A change that says more than the star is asked.",
+      "file": "packages/customization/src/fix-alone.ts",
+      "original": "        !said.includes('other') &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "a change that says more than the star has it asked",
+          "expected": "another name beside it"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-keeps-the-change",
+      "claim": "Whatever breaks, the change stands as it was saved.",
+      "file": "apps/web/src/setup-fixes.ts",
+      "original": "      if (next.status !== 'drafted' || next.patchId === undefined) break;\n",
+      "replacement": "      if (next.status !== 'drafted') return { outcome: next, went };\n      if (next.patchId === undefined) break;\n",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "whatever breaks on the way, the change stands as it was saved",
+          "expected": "status: 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-stays-off",
+      "claim": "With the switch off no fix is looked for.",
+      "file": "apps/web/src/setup-fixes.ts",
+      "original": "  if (!service.smallFixes) return { outcome, went };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "the page says in one line what went in, and opens the change without it",
+          "expected": "data-small-fixes"
+        }
+      ]
+    },
+    {
+      "name": "stop-at-the-yes",
+      "claim": "A yes is refused before anything is prepared.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      if (faults.length)\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_SETUP_FAULT',\n          stage",
+      "replacement": "      if (faults.length && stage)\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_SETUP_FAULT',\n          stage",
+      "test": {
+        "files": ["test/postgres/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "a yes is refused, and nothing is prepared",
+          "expected": "a fault was approved"
+        },
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "two people at once: each change is right, and only one of them goes",
+          "expected": "the other half of a fault was approved"
+        },
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "with its own switch a small fix goes into a change, where nobody works with it yet",
+          "expected": "the change without its fix was approved"
+        }
+      ]
+    },
+    {
+      "name": "stop-at-the-switch",
+      "claim": "A fault that nobody knew at the yes is refused where the version goes live.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "          if (!stepBack)\n            await ask(",
+      "replacement": "          if (stepBack)\n            await ask(",
+      "test": {
+        "files": ["test/postgres/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "what nobody knew at the yes is refused at the switch, and nothing moves",
+          "expected": "a fault went live"
+        }
+      ]
+    },
+    {
+      "name": "stop-never-holds-a-way-back",
+      "claim": "A step back is not asked.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "          if (!stepBack)\n            await ask(",
+      "replacement": "          if (locked.release_id)\n            await ask(",
+      "test": {
+        "files": ["test/postgres/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "with the switch off a fault goes live as ever; it locks nobody out, and a step back is not asked",
+          "expected": "This change cannot go live"
+        }
+      ]
+    },
+    {
+      "name": "fix-alone-was-live-before",
+      "claim": "A record type that was live once is not new.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    return goes && !(await this.#wasLiveBefore(context, goes.asNew))",
+      "replacement": "    return goes && !(await this.#wasLiveBefore(context, []))",
+      "test": {
+        "files": ["test/postgres/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "with its own switch a small fix goes into a change, where nobody works with it yet",
+          "expected": "a fix went in unasked"
+        }
+      ]
+    },
+    {
+      "name": "stop-before-it-is-sent",
+      "claim": "Nobody is asked to read a change that brings a fault.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      (await this.#faultsSent(actor, preview.releaseId as MintedUuid, record))\n        .length",
+      "replacement": "      (await this.#faultsSent(actor, preview.releaseId as MintedUuid, record))\n        .length > 99",
+      "test": {
+        "files": ["test/postgres/staff-setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-setup-stop.test.ts",
+          "name": "a signed-in author is told before anybody is asked, and each later step asks again",
+          "expected": "it was sent for review"
+        }
+      ]
+    },
+    {
+      "name": "stop-where-the-worker-prepares",
+      "claim": "The worker asks again of what it made.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        ).length\n      )\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_SETUP_FAULT',\n          setupStopWords.notSent,",
+      "replacement": "        ).length > 99\n      )\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_SETUP_FAULT',\n          setupStopWords.notSent,",
+      "test": {
+        "files": ["test/postgres/staff-setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-setup-stop.test.ts",
+          "name": "a signed-in author is told before anybody is asked, and each later step asks again",
+          "expected": "the worker made it ready"
+        }
+      ]
+    },
+    {
+      "name": "stop-where-the-yes-is-recorded",
+      "claim": "The yes of a reviewer is not recorded over a fault.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "  if (liveRelease && !stepBack)\n    await ask?.(",
+      "replacement": "  if (liveRelease && stepBack)\n    await ask?.(",
+      "test": {
+        "files": ["test/postgres/staff-setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-setup-stop.test.ts",
+          "name": "a signed-in author is told before anybody is asked, and each later step asks again",
+          "expected": "the yes was recorded over a fault"
+        }
+      ]
+    },
+    {
+      "name": "stop-of-a-new-version-of-ours",
+      "claim": "A new version of ours that does not fit with what the company made is not put up.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      if (faults.length)\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_SETUP_FAULT',\n          stage",
+      "replacement": "      if (faults.length && !stage)\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_SETUP_FAULT',\n          stage",
+      "test": {
+        "files": ["test/postgres/setup-stop-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/setup-stop-upgrade.test.ts",
+          "name": "a new version of ours that does not fit with what the company made waits, and says why",
+          "expected": "CUSTOMIZE_UPGRADE_STAGING_FAILED"
+        }
+      ]
+    }
+  ]
+}

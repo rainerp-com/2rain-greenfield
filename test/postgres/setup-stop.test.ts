@@ -177,12 +177,19 @@ test(
             async () => {
               const patchId = await draft(lights('Trim'));
               const [before, was] = [await rowsOf(pool), await live()];
-              await assert.rejects(service.approve(patchId), (error) => {
-                assert.equal((error as typeof FAULT).code, FAULT.code);
-                assert.match((error as Error).message, SAYS);
-                assert.match((error as Error).message, /Nothing was changed/u);
-                return true;
-              });
+              await assert.rejects(
+                service.approve(patchId),
+                (error) => {
+                  assert.equal((error as typeof FAULT).code, FAULT.code);
+                  assert.match((error as Error).message, SAYS);
+                  assert.match(
+                    (error as Error).message,
+                    /Nothing was changed/u,
+                  );
+                  return true;
+                },
+                'a fault was approved',
+              );
               assert.deepEqual(await rowsOf(pool), before);
               assert.deepEqual(await live(), was);
               const page = async (action: string) =>
@@ -226,11 +233,15 @@ test(
                   'platform.release_activation_swap_receipts'
                 ];
               const before = await swaps();
-              await assert.rejects(service.activate(patchId), (error) => {
-                assert.equal((error as typeof FAULT).code, FAULT.code);
-                assert.match((error as Error).message, /“Snuff”/u);
-                return true;
-              });
+              await assert.rejects(
+                service.activate(patchId),
+                (error) => {
+                  assert.equal((error as typeof FAULT).code, FAULT.code);
+                  assert.match((error as Error).message, /“Snuff”/u);
+                  return true;
+                },
+                'a fault went live',
+              );
               assert.deepEqual(await live(), was);
               assert.equal(await swaps(), before);
               // Nobody is locked out by it.
@@ -242,6 +253,7 @@ test(
           await t.test(
             'two people at once: each change is right, and only one of them goes',
             async () => {
+              const stood = await faultsLive();
               const [one, other] = [
                 await draft(LEAVE_CASTS_OFF),
                 await draft(CAST_OFF_NEEDS_A_YES),
@@ -257,7 +269,7 @@ test(
                 1,
                 JSON.stringify(both),
               );
-              assert.equal(await faultsLive(), 0);
+              assert.equal(await faultsLive(), stood);
               // Made again on what is live now, the other one is the fault.
               const left =
                 both[0]!.status === 'fulfilled'
@@ -273,6 +285,7 @@ test(
                   );
                   return true;
                 },
+                'the other half of a fault was approved',
               );
             },
           );
@@ -280,18 +293,19 @@ test(
           await t.test(
             'with the switch off a fault goes live as ever; it locks nobody out, and a step back is not asked',
             async () => {
+              const stood = await faultsLive();
               await goes(lights('Trim'), today.service);
-              assert.equal(await faultsLive(), 1);
+              assert.equal(await faultsLive(), stood + 1);
               const { release } = await live();
               await goes(type('Kite'));
-              assert.equal(await faultsLive(), 1);
+              assert.equal(await faultsLive(), stood + 1);
               await service.rollback();
               assert.equal((await live()).release, release);
               await goes({ ...lights('Trim'), remove: true });
-              assert.equal(await faultsLive(), 0);
+              assert.equal(await faultsLive(), stood);
               await service.rollback();
               assert.equal((await live()).release, release);
-              assert.equal(await faultsLive(), 1);
+              assert.equal(await faultsLive(), stood + 1);
             },
           );
 
@@ -306,6 +320,15 @@ test(
               try {
                 const save = async (change: unknown, of = fixes.service) => {
                   const patchId = await draft(change, of);
+                  // A page waits for a fix a short while only; here it is there.
+                  let said = await of.setupFindings(patchId);
+                  while (said?.state === 'notInTime')
+                    said = await of.setupFindings(patchId);
+                  assert.ok(said?.state === 'checked', JSON.stringify(said));
+                  for (const { key } of said.brings)
+                    while (
+                      (await of.setupCures(patchId, key))?.state === 'looking'
+                    );
                   const { outcome, went } = await withSmallFixes<{
                     readonly status: string;
                     readonly patchId?: string;
@@ -321,7 +344,11 @@ test(
                 );
                 assert.notEqual(made.now, made.patchId);
                 // The one it was written into can be approved, the other one not.
-                await assert.rejects(service.approve(made.patchId), FAULT);
+                await assert.rejects(
+                  service.approve(made.patchId),
+                  FAULT,
+                  'the change without its fix was approved',
+                );
                 await service.approve(made.now);
                 const [asked_, off] = [
                   // A type that was live once has its records yet.
@@ -329,7 +356,7 @@ test(
                   await save(brings('Ladder', 'ladder'), service),
                 ];
                 for (const one of [asked_, off, await save(lights('Snuff'))]) {
-                  assert.deepEqual(one.went, []);
+                  assert.deepEqual(one.went, [], 'a fix went in unasked');
                   assert.equal(one.now, one.patchId);
                 }
               } finally {

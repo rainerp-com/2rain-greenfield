@@ -132,7 +132,7 @@ test(
         assert.match(html, /“Leave”.*“Cast off”/u);
         assert.match(html, /data-review-withheld/u);
         assert.doesNotMatch(html, /reviewToken/u);
-        await assert.rejects(ask(first), FAULT);
+        await assert.rejects(ask(first), FAULT, 'it was sent for review');
         assert.equal(await said(first), null);
 
         // Nobody knew it when it was sent: the worker that makes it ready does.
@@ -145,7 +145,7 @@ test(
           (await said(first))?.status !== 'REFUSED';
           tries += 1
         ) {
-          assert.ok(tries < 5, JSON.stringify(await said(first)));
+          assert.ok(tries < 5, 'the worker made it ready');
           await pass();
         }
         assert.match(
@@ -188,6 +188,7 @@ test(
                   stop,
                 ),
                 FAULT,
+                'the yes was recorded over a fault',
               );
               assert.equal(await count('release_approvals'), approvals);
             },

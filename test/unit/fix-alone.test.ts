@@ -206,7 +206,8 @@ test('any other difference between the two designs has it asked', () => {
 
 test('a change that says more than the star has it asked', () => {
   const set = (change: (patches: Row[]) => void) => {
-    const fix = copy(star) as unknown as {
+    // Copied alone: what was sent stays as it was.
+    const fix = { ...star, cure: copy(star.cure) } as unknown as {
       cure: { change: { patches: Row[] } };
     };
     change(fix.cure.change.patches);
@@ -218,6 +219,7 @@ test('a change that says more than the star has it asked', () => {
   assert.equal(set(() => undefined)?.kind, STAR);
   const others: Record<string, (all: Row[]) => unknown> = {
     'another name': (all: Row[]) => (link(all).label = 'Ship'),
+    'another name beside it': (all: Row[]) => (all[0]!.label = 'Ship'),
     'one change less': (all: Row[]) => all.pop(),
     'one change more': (all: Row[]) => all.push(copy(all[0]!)),
     'no star at all': (all: Row[]) => (link(all).required = undefined),
