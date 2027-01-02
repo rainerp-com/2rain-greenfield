@@ -552,7 +552,7 @@ test('changes told later, of many lines, and across companies', async (t) => {
         const whole = await w.rows(ITEM_TYPE, item, 'manager');
         assert.ok(
           whole.notes.includes(WORKED_OUT),
-          JSON.stringify(whole.notes),
+          `what was worked out is passed over in silence: ${JSON.stringify(whole.notes)}`,
         );
         assert.ok(!whole.cells.some(([, what]) => what === 'Selling price'));
       },
