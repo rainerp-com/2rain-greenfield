@@ -340,7 +340,205 @@
         {
           "file": "test/postgres/books-act-equals.test.ts",
           "name": "a month and a year are closed and opened by choices as on their pages",
-          "expected": "closePriorChanged"
+          "expected": "boundary: 'closedThrough'"
+        }
+      ]
+    },
+    {
+      "name": "today-ask-the-same-once",
+      "claim": "Asked for the very same again while nobody answered, a person is asked once.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "return { chosen: { asked: same === null ? 'no' : 'yes' }, same };",
+      "replacement": "return { chosen: { asked: 'no' }, same };",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a workflow asks for an act by choices as the worker of today"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a workflow asks for an act by choices as the worker of today",
+          "expected": "the same"
+        }
+      ]
+    },
+    {
+      "name": "today-ask-of-a-record-that-is-there",
+      "claim": "An act on a record that is not there is asked of nobody, and that is written down.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "needs: [{ value: 'record', refusal: NOT_POSSIBLE }],",
+      "replacement": "needs: [],",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a workflow asks for an act by choices as the worker of today"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a workflow asks for an act by choices as the worker of today",
+          "expected": "refused record without a matching declaration"
+        }
+      ]
+    },
+    {
+      "name": "today-ask-with-words",
+      "claim": "A workflow that gives no words beside what it asks stops.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "needs: [{ value: 'says', refusal: NO_CALL }],",
+      "replacement": "needs: [],",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a workflow asks for an act by choices as the worker of today"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a workflow asks for an act by choices as the worker of today",
+          "expected": "refused says without a matching declaration"
+        }
+      ]
+    },
+    {
+      "name": "today-yes-needs-its-must",
+      "claim": "What the act has to have is filled in beside the yes.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": ".filter((one) => one.must)",
+      "replacement": ".filter((one) => one.id === '')",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a yes to what a workflow asks is given by choices as on its page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a yes to what a workflow asks is given by choices as on its page",
+          "expected": "refused northstar.app:field.custom_kettle_why without a matching declaration"
+        }
+      ]
+    },
+    {
+      "name": "today-yes-to-what-was-read",
+      "claim": "A yes is to what was read: saved since, it is read again.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "seen.digest === undefined || seen.digest === digest ? digest : undefined",
+      "replacement": "digest",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a yes to what a workflow asks is given by choices as on its page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a yes to what a workflow asks is given by choices as on its page",
+          "expected": "refused read without a matching declaration"
+        }
+      ]
+    },
+    {
+      "name": "today-yes-of-who-reads-all",
+      "claim": "Who may not read what the workflow had read gives no yes to it.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "const NO_YES = ['answered', 'withheld', 'gone'];",
+      "replacement": "const NO_YES = ['answered', 'gone'];",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a yes to what a workflow asks is given by choices as on its page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a yes to what a workflow asks is given by choices as on its page",
+          "expected": "refused proposal without a matching declaration"
+        }
+      ]
+    },
+    {
+      "name": "today-yes-where-programs-are-open",
+      "claim": "Where people sign in no yes is taken.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "programs: (await doors.open()) ? 'open' : 'closed',",
+      "replacement": "programs: 'open',",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a yes to what a workflow asks is given by choices as on its page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a yes to what a workflow asks is given by choices as on its page",
+          "expected": "the yes was taken"
+        }
+      ]
+    },
+    {
+      "name": "today-yes-right-of-the-act",
+      "claim": "Whoever says yes holds the right to the act itself.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "rights: stated.by.kind === 'person' ? stated.by.rights : [],",
+      "replacement": "rights: [],",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "what a workflow asks, its yes and a wait for a day, as they are described"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "what a workflow asks, its yes and a wait for a day, as they are described",
+          "expected": "action_heat_off"
+        }
+      ]
+    },
+    {
+      "name": "today-wait-without-a-calendar",
+      "claim": "A wait for a day alone stops where nobody can say which day it is.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "needs: [{ value: 'today', refusal: NO_CALENDAR }],",
+      "replacement": "needs: [],",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a workflow waits for a day by choices as the worker of today"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a workflow waits for a day by choices as the worker of today",
+          "expected": "WAITS_FOR_DAY_NO_CALENDAR"
+        }
+      ]
+    },
+    {
+      "name": "today-wait-for-something-else",
+      "claim": "A wait for something else too goes on waiting without a calendar.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "beside: branches.every((one) => 'day' in one) ? 'no' : 'yes',",
+      "replacement": "beside: 'no',",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a workflow waits for a day by choices as the worker of today"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a workflow waits for a day by choices as the worker of today",
+          "expected": "a time or a day, and no calendar"
+        }
+      ]
+    },
+    {
+      "name": "today-wait-until-its-first-hour",
+      "claim": "A day has come from its first hour on.",
+      "file": "packages/postgres-provider/src/workflow-act-behavior.ts",
+      "original": "today !== null && today >= one.day",
+      "replacement": "today !== null && today > one.day",
+      "test": {
+        "files": ["test/postgres/workflow-act-equals.test.ts"],
+        "namePattern": "a workflow waits for a day by choices as the worker of today"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-act-equals.test.ts",
+          "name": "a workflow waits for a day by choices as the worker of today",
+          "expected": "this very day"
         }
       ]
     }
