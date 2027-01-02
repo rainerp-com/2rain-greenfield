@@ -10460,19 +10460,17 @@ export class PostgresCustomizationService {
         );
       // STOP-1: before its storage is changed, for what a yes from before the
       // switch, or one that nobody could check, brings; the switch asks again.
+      // An unanswered check alone is not evidence that storage changed.
+      const unchecked: { pair?: readonly [StoredDesign, StoredDesign] } = {};
       if (
         (
           await this.#faultsBrought(
             live.normalizedDefinitionBytes,
             candidate.normalizedDefinitionBytes,
             undefined,
-            (before, after) =>
-              nobodyKnewAtTheStorage(
-                context,
-                approved.activation_attempt_id,
-                before,
-                after,
-              ),
+            (before, after) => {
+              unchecked.pair = [before, after];
+            },
           )
         ).length
       )
@@ -10545,6 +10543,15 @@ export class PostgresCustomizationService {
             'Waiting for the database: a table this change needs is busy. Nothing was switched, and the approval stays. Make this change live again in a moment.',
           );
         }
+        // Only this exact approved attempt has finished its storage (or has
+        // produced its own completed receipt on retry). Without that evidence
+        // the switch must ask again, even if nobody knew at the preflight.
+        if (unchecked.pair)
+          nobodyKnewAtTheStorage(
+            context,
+            approved.activation_attempt_id,
+            ...unchecked.pair,
+          );
       }
       // A report may reuse an index without any DDL in this attempt. Verify its
       // actual keys and readiness again after approval, before switching releases.

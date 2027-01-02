@@ -191,8 +191,8 @@
       "name": "stop-before-the-storage",
       "claim": "A fault that nobody knew at the yes is refused before the storage is changed.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            (before, after) =>\n              nobodyKnewAtTheStorage(\n                context,\n                approved.activation_attempt_id,\n                before,\n                after,\n              ),\n          )\n        ).length\n      )",
-      "replacement": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            (before, after) =>\n              nobodyKnewAtTheStorage(\n                context,\n                approved.activation_attempt_id,\n                before,\n                after,\n              ),\n          )\n        ).length > 99\n      )",
+      "original": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            (before, after) => {\n              unchecked.pair = [before, after];\n            },\n          )\n        ).length\n      )",
+      "replacement": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            (before, after) => {\n              unchecked.pair = [before, after];\n            },\n          )\n        ).length > 99\n      )",
       "test": {
         "files": ["test/postgres/setup-stop.test.ts"]
       },
@@ -240,6 +240,11 @@
           "file": "test/postgres/setup-stop.test.ts",
           "name": "what nobody knew at the yes is refused at the switch, and nothing moves",
           "expected": "the switch itself let a fault through"
+        },
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "an unanswered change with no storage still asks at the switch",
+          "expected": "a fault without a storage transition went live"
         }
       ]
     },
@@ -376,6 +381,28 @@
           "file": "test/unit/setup-stop.test.ts",
           "name": "what nobody could check before the storage was altered passes the switch, and nothing else does",
           "expected": "another activation attempt was let through"
+        }
+      ]
+    },
+    {
+      "name": "stop-storage-exception-only-after-ready",
+      "claim": "Unknown at preflight does not exempt any attempt that lacks completed materialization, including a no-storage or reconciling attempt.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "            (before, after) => {\n              unchecked.pair = [before, after];\n            },",
+      "replacement": "            (before, after) => {\n              unchecked.pair = [before, after];\n              nobodyKnewAtTheStorage(\n                context,\n                approved.activation_attempt_id,\n                before,\n                after,\n              );\n            },",
+      "test": {
+        "files": ["test/postgres/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "an unanswered change with no storage still asks at the switch",
+          "expected": "a fault without a storage transition went live"
+        },
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "a storage attempt that did not finish still asks; its finished retry may go",
+          "expected": "the failed storage attempt left an exception"
         }
       ]
     }

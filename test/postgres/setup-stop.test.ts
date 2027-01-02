@@ -18,12 +18,17 @@ import {
   checkedSetUp,
   toldDesign,
 } from '../../packages/canonical-model/src/config-told.js';
+import { PostgresModuleStorageMaterializer } from '../../packages/postgres-provider/src/module-storage-materializer.js';
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import {
   setUpChecker,
   type SetUpChecker,
 } from '../../packages/postgres-provider/src/setup-check.js';
-import { setUpStop } from '../../packages/postgres-provider/src/setup-stop.js';
+import {
+  askingSetUp,
+  setUpStop,
+  SetUpFaultRefusal,
+} from '../../packages/postgres-provider/src/setup-stop.js';
 import {
   designOf,
   entity,
@@ -344,6 +349,193 @@ test(
           );
         } finally {
           await on.close();
+          await today.close();
+          await app.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+// A real approval and its own materializer are the evidence of changed storage.
+// A preflight that knows nothing, by itself, does not provide that evidence.
+test(
+  'an unknown preflight is an exception only after its storage finished',
+  { timeout: 900_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'setup-stop-exception',
+      async ({ connection, pool }) => {
+        const options = {
+          compiledApplication: hireRelease(LIVE) as never,
+          databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+          tenantSlug: 'setup-stop-exception',
+        };
+        const app = await startComposedApplication({ ...options, port: 0 });
+        // As the original test's own check, but synchronous with the captured
+        // design bytes so the distinction is not decided by a worker's timing.
+        const checking = setUpStop(async (_digest, design) => ({
+          is: 'checked',
+          design: checkedSetUp(
+            JSON.parse(Buffer.from(await design()).toString('utf8')) as unknown,
+          ),
+        }));
+        const today = await openCustomizeService({
+          ...options,
+          setUpStop: null,
+        });
+        const unknown = await openCustomizeService({
+          ...options,
+          setUpStop: { brought: async () => null },
+          activationKernel: (runtime) =>
+            new PostgresReleaseActivationService(runtime, {
+              setUpStop: checking,
+            }),
+        });
+        const pointer = async () =>
+          (
+            await pool.query<{ release_id: string; fence: string }>(
+              'SELECT release_id, fence FROM platform.active_release_pointers',
+            )
+          ).rows[0]!;
+        const approve = async (change: unknown) => {
+          const made = await today.service.draft(change, 'visualBuilder');
+          assert.ok(made.status === 'drafted', JSON.stringify(made));
+          const approved = await today.service.approve(made.patchId);
+          const facts = (
+            await pool.query<{
+              tenant_id: string;
+              environment_id: string;
+              expected_release_id: string;
+              target_release_id: string;
+              transition_plan_digest: Buffer | null;
+            }>(
+              `SELECT tenant_id, environment_id, expected_release_id,
+                       target_release_id, transition_plan_digest
+                  FROM platform.release_approvals
+                 WHERE activation_attempt_id = $1`,
+              [approved.activationAttemptId],
+            )
+          ).rows[0]!;
+          assert.ok(facts);
+          return { patchId: made.patchId, ...approved, facts };
+        };
+        try {
+          await t.test(
+            'an unanswered change with no storage still asks at the switch',
+            async () => {
+              const attempt = await approve(lights('Trim'));
+              assert.equal(attempt.facts.transition_plan_digest, null);
+              const before = await pointer();
+              await assert.rejects(
+                unknown.service.activate(attempt.patchId),
+                FAULT,
+                'a fault without a storage transition went live',
+              );
+              assert.deepEqual(await pointer(), before);
+            },
+          );
+          await t.test(
+            'a storage attempt that did not finish still asks; its finished retry may go',
+            async (one) => {
+              const attempt = await approve({
+                kind: 'changeSet',
+                patches: [
+                  link('wick', 'Spare switch lamp', 'lamp'),
+                  {
+                    ...lights('Snuff'),
+                    link: relation('wick_spare_switch_lamp'),
+                  },
+                ],
+              });
+              assert.notEqual(attempt.facts.transition_plan_digest, null);
+              const before = await pointer();
+              const stored = await storageOf(pool);
+              // The failure is injected where the real materializer returns
+              // its disposition; no receipt or storage is fabricated.
+              const interrupted = one.mock.method(
+                PostgresModuleStorageMaterializer.prototype,
+                'executeApprovedAttempt',
+                async (command) => {
+                  assert.equal(
+                    command.activationAttemptId,
+                    attempt.activationAttemptId,
+                  );
+                  return {
+                    deferredOnlineFamilyElementsProcessed: null,
+                    disposition: 'RECONCILING' as const,
+                    receipt: null,
+                  };
+                },
+              );
+              try {
+                await assert.rejects(
+                  unknown.service.activate(attempt.patchId),
+                  {
+                    code: 'CUSTOMIZE_ACTIVATION_DATABASE_BUSY',
+                  },
+                );
+                assert.equal(interrupted.mock.calls.length, 1);
+              } finally {
+                interrupted.mock.restore();
+              }
+              assert.deepEqual(await pointer(), before);
+              assert.deepEqual(await storageOf(pool), stored);
+              // A real swap would refuse before asking while storage is not
+              // ready. Press the actual setup-check seam against these stored
+              // revision IDs to see whether a bypass leaked from the attempt.
+              const client = await pool.connect();
+              try {
+                await assert.rejects(
+                  askingSetUp(
+                    checking,
+                    async (ask) =>
+                      ask?.(
+                        client,
+                        {
+                          tenantId: attempt.facts.tenant_id,
+                          environmentId: attempt.facts.environment_id,
+                        },
+                        attempt.facts.expected_release_id,
+                        attempt.facts.target_release_id,
+                      ),
+                    attempt.activationAttemptId,
+                  ),
+                  SetUpFaultRefusal,
+                  'the failed storage attempt left an exception',
+                );
+              } finally {
+                client.release();
+              }
+              // The actual materializer now completes this same approval's
+              // storage. Its unknown-at-preflight exception allows that
+              // already-completed change to switch, rather than finding a
+              // reason to refuse after storage changed.
+              const activated = await unknown.service.activate(attempt.patchId);
+              assert.equal(
+                activated.releaseId,
+                attempt.facts.target_release_id,
+              );
+              assert.equal((await pointer()).release_id, activated.releaseId);
+              const claim = (
+                await pool.query<{ claim_state: string }>(
+                  `SELECT claim_state
+                     FROM north_star_internal.module_storage_attempt_claims
+                    WHERE tenant_id=$1 AND environment_id=$2
+                      AND activation_attempt_id=$3`,
+                  [
+                    attempt.facts.tenant_id,
+                    attempt.facts.environment_id,
+                    attempt.activationAttemptId,
+                  ],
+                )
+              ).rows[0];
+              assert.equal(claim?.claim_state, 'COMPLETED');
+            },
+          );
+        } finally {
+          await unknown.close();
           await today.close();
           await app.close();
         }
