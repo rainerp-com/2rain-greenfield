@@ -61,15 +61,15 @@ uses the general correction buttons from an item or another record type.
 - Full run 53245430038 on 933348c46: unit 5/6 and own PG shards 193/506/641/772
   green; reader and four unrelated PG jobs red. Hosted attempt 2: 3/4 DB jobs
   green; staff setup shard 719 and unchanged reader still red. GATE test-only
-  90e16d79f0 bounded documented pending review, source ACCEPT; runtime pending.
-- Recovery: independent reader list 429, unit regression green. Recovered only
-  booking from 1cb1675bf6. At bd0747d47a three unit files 38/38, manifest 15/15,
-  other-shape/hourly-start controls killed/restored. At 6a77922c8f marker alias
-  red-first 11 malformed accepted, unit 5/5, 17 controls valid, 2 killed/restored.
-  At 850388c2af real PG16 live gateway 5/5; stock under-lock 1 killed, 11 restored;
-  refusal/packing 23/23. New boundaries invalidate these as final proof; each
-  must be tested at new head. 15/15 booking unit, 24 manifest entries valid;
-  gateway kit control 1 killed/restored. PG and hosted CI still pending.
+  90e16d79f0 bounded pending review, source ACCEPT; local PG 2/2 at 741d9d59.
+- Recovery: reader 429, 38/38 focused units; marker controls red/restored,
+  15/15 booking units, 23/23 refusal/packing, 24 manifest entries valid.
+  Exact pushed 46f035b50d real PG16 gateway 5/5; hosted stock under-lock and
+  other-company controls passed (53266317073); door-fills control was red.
+- Hosted full CI 53266420953 found stale derived list and five manual DO pins,
+  plus an unclassified booking refusal. Local 741d9d59 architecture 13/13,
+  regen-shared current, 6113f50c8f config-booking-guards 7/7. Door-fills stronger
+  omitted-quantity proof at c6c7e739 awaits actual control. Full CI still red.
 
 ## Test it yourself
 
