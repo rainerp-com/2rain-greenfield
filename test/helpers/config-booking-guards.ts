@@ -65,6 +65,10 @@ const NOBODY = {
      timeClock.requiresReadCommitted timeClock.evidenceMismatch timeClock.notThisRecord`,
   ),
   ...all(
+    'PICK-1: the published booking choice says which boxes are filled by the act. The page and the booking contract ask only for the remaining answers; an inconsistent command is refused, not a fault in the design.',
+    'booking.notAskedHere',
+  ),
+  ...all(
     'who may press it stands in the rights of the act; and the page of one that is put away offers no act of it',
     'timeClock.endpointUnavailable timeClock.recordArchived',
   ),
