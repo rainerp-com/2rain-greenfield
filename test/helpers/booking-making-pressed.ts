@@ -111,6 +111,24 @@ export const everyWayPressed = (t: TestContext, one: boolean) =>
                 : {}),
               ...(Object.keys(interval).length && { interval }),
             };
+            // The gateway must complete the omitted count itself. This
+            // remains independent of the database refusing a count of two.
+            // Keep the explicit one path below too, for older direct callers.
+            if (kind && one) {
+              const fill = await desk(world, owner);
+              const { quantity: _quantity, ...withoutCount } = args;
+              void _quantity;
+              const filled = await fill.press(kind, withoutCount);
+              assert.equal(
+                filled.code,
+                null,
+                'PICK-1 gateway did not fill the omitted count',
+              );
+              const booked = await bookedOf(pool, fill.recordId);
+              assert.equal(booked.length, 1);
+              assert.equal(Number(booked[0]!.quantity), 1);
+              await cancel(fill, kind, booked[0]!);
+            }
             const other = await desk(world, owner);
             const refused = async (given: object, code: RegExp) =>
               assert.match(
@@ -185,7 +203,11 @@ export const everyWayPressed = (t: TestContext, one: boolean) =>
               quantity: '1',
               interval,
             });
-            assert.equal(said.code, null);
+            assert.equal(
+              said.code,
+              null,
+              'PICK-1 gateway did not fill the chosen length',
+            );
             const [booked] = await bookedOf(pool, d.recordId);
             await cancel(d, false, booked!);
             // Its names are its own; the word of the role is kept with it.

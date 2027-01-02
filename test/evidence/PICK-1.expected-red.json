@@ -156,47 +156,47 @@
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"amount\":\"one\"}",
-          "expected": "resourceId"
+          "expected": "PICK-1 gateway did not fill the omitted count"
         },
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"begins\":\"now\",\"amount\":\"one\"}",
-          "expected": "resourceId"
+          "expected": "PICK-1 gateway did not fill the omitted count"
         },
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
-          "expected": "resourceId"
+          "expected": "PICK-1 gateway did not fill the omitted count"
         },
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
-          "expected": "resourceId"
+          "expected": "PICK-1 gateway did not fill the omitted count"
         },
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"firm\":\"atOnce\",\"amount\":\"one\"}",
-          "expected": "resourceId"
+          "expected": "PICK-1 gateway did not fill the omitted count"
         },
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"begins\":\"now\",\"firm\":\"atOnce\",\"amount\":\"one\"}",
-          "expected": "resourceId"
+          "expected": "PICK-1 gateway did not fill the omitted count"
         },
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
-          "expected": "resourceId"
+          "expected": "PICK-1 gateway did not fill the omitted count"
         },
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
-          "expected": "resourceId"
+          "expected": "PICK-1 gateway did not fill the omitted count"
         },
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "what is filled in makes the row that typing it makes",
-          "expected": "booking\\.invalidInterval"
+          "expected": "PICK-1 gateway did not fill the chosen length"
         }
       ]
     },
