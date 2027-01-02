@@ -335,14 +335,16 @@ registerConfigBlock({
       none: 'No change takes a record type or a box off a live design.',
     },
   },
+  // CHANGE-MUST: creates use mustBeGiven for new-only fields and links.
+  // Edit-time marks remain open until the whole edit refusal is stated too.
   reads: {
     entities: 'entityId label lifecycle=active|retired',
     fields: `fieldId entity@ref label lifecycle=active|retired
-      presence=optional|required numbering(assignOn onMoves)
+      presence=optional|required olderMayLack=newOnly numbering(assignOn onMoves)
       defaultValue
       fieldType(kind=addressFieldType|booleanFieldType|dateFieldType|dateTimeFieldType|enumFieldType|exactDecimalFieldType|integerFieldType|moneyFieldType|quantityFieldType|textFieldType|timeFieldType
         maximumLength options(optionId label lifecycle=active|retired))`,
-    relations: `relationId sourceEntity@ref targetEntity@ref required
+    relations: `relationId sourceEntity@ref targetEntity@ref required olderMayLack=newOnly
       lifecycle=active|retired ownership=parentScopedChild|reference
       archiveBehavior=restrict|retainReference`,
     operations: `operationId label lifecycle=active|retired permission@ref
@@ -409,6 +411,10 @@ registerConfigBlock({
     },
   },
   open: {
+    'fields.olderMayLack=whenEdited':
+      'what editing an older record is refused for',
+    'relations.olderMayLack=whenEdited':
+      'what editing an older record is refused for',
     'fields.tellsFieldId': 'who does not see that other value',
     'relations.recipientScope': 'which company’s records can be chosen',
     'operations.effect:registeredCapabilityEffect.gatedWrites':

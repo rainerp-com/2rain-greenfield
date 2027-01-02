@@ -477,6 +477,48 @@
           "expected": "a new way"
         }
       ]
+    },
+    {
+      "name": "cure-new-only-field-is-known",
+      "claim": "A new-only field is a modeled create requirement, not an unknown property.",
+      "file": "packages/canonical-model/src/config-blocks.ts",
+      "original": "presence=optional|required olderMayLack=newOnly numbering(assignOn onMoves)",
+      "replacement": "presence=optional|required olderMayLack=unrecognized numbering(assignOn onMoves)",
+      "test": {
+        "files": ["test/unit/config-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-check.test.ts",
+          "name": "new-only musts are followed, but edit-time marks remain unknown",
+          "expected": "notKnown"
+        }
+      ]
+    },
+    {
+      "name": "cure-new-only-link-is-known",
+      "claim": "A new-only link is a modeled create requirement, so a valid actual draft is not rejected as unknown.",
+      "file": "packages/canonical-model/src/config-blocks.ts",
+      "original": "relations: `relationId sourceEntity@ref targetEntity@ref required olderMayLack=newOnly",
+      "replacement": "relations: `relationId sourceEntity@ref targetEntity@ref required olderMayLack=unrecognized",
+      "test": {
+        "files": [
+          "test/unit/config-check.test.ts",
+          "test/unit/setup-cures.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-check.test.ts",
+          "name": "new-only musts are followed, but edit-time marks remain unknown",
+          "expected": "notKnown"
+        },
+        {
+          "file": "test/unit/setup-cures.test.ts",
+          "name": "the actual draft of a new-only link remains checkable and offered",
+          "expected": "the safe new-only link was not offered"
+        }
+      ]
     }
   ]
 }

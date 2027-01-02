@@ -11,8 +11,11 @@ import { FAULTS } from '../helpers/config-faults.js';
 import {
   designOf,
   entity,
+  link,
   MADE_UP,
   operation,
+  relation,
+  type,
 } from '../helpers/config-made-up.js';
 
 for (const { name, types, patches } of MADE_UP)
@@ -110,6 +113,58 @@ for (const name of [
       'what stops a new record was not found behind the mark',
     );
   });
+
+// CHANGE-MUST marks live in nullable storage; the record block already asks
+// for both on create. Declaring the mark must not claim an edit-time rule the
+// checker does not yet fully model (in particular, a non-editable link).
+test('new-only musts are followed, but edit-time marks remain unknown', () => {
+  const base = [type('Keeper'), type('Lantern')];
+  const marked = (olderRecords: 'newOnly' | 'whenEdited') =>
+    designOf([
+      ...base,
+      {
+        kind: 'addField',
+        entity: entity('lantern'),
+        field: { label: 'Oil', type: 'number', required: true, olderRecords },
+      },
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            ...link('lantern', 'Keeper', 'keeper'),
+            required: true,
+            olderRecords,
+          },
+          ...(olderRecords === 'whenEdited'
+            ? [
+                {
+                  kind: 'declareLinkLater',
+                  entity: entity('lantern'),
+                  links: [relation('lantern_keeper')],
+                  change: 'yes',
+                },
+              ]
+            : []),
+        ],
+      },
+    ]);
+  const newOnly = checkConfig(marked('newOnly'));
+  assert.equal(newOnly.types.get(entity('lantern')), 'holds');
+  assert.equal(newOnly.types.get(entity('keeper')), 'holds');
+  assert.ok(
+    !newOnly.findings.some(({ block }) => block.includes('olderMayLack')),
+  );
+  const edit = checkConfig(marked('whenEdited'));
+  assert.equal(edit.types.get(entity('lantern')), 'notKnown');
+  for (const block of ['fields', 'relations'])
+    assert.ok(
+      edit.findings.some(
+        (one) =>
+          one.answer === 'notKnown' &&
+          one.block === `${block}.olderMayLack=whenEdited`,
+      ),
+    );
+});
 
 test('a role that Customize keeps from an action is named by the key it is stored under', () => {
   const VERSION = '0b0f1c1e-1111-4111-8111-111111111111';

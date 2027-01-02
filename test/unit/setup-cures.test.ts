@@ -15,6 +15,7 @@ import {
 import {
   CURE_GOES,
   cureWork,
+  draftsRead,
   isCuresFound,
   type FoundCure,
   type ToldCures,
@@ -231,6 +232,38 @@ test('a draft that makes another type uncheckable is not offered', async () => {
   const same = await offeredFrom(knownBefore);
   assert.ok(same.state === 'found');
   assert.deepEqual(namesOf(same), ['one.']);
+});
+
+test('the actual draft of a new-only link remains checkable and offered', () => {
+  const withSpare = (required: boolean) =>
+    bytes(
+      designOf([
+        ...CALM,
+        {
+          kind: 'changeSet',
+          patches: [
+            {
+              ...link('wick', 'Spare', 'lamp'),
+              ...(required && { required: true, olderRecords: 'newOnly' }),
+            },
+            { ...TRIM_LIGHTS, link: relation('wick_spare') },
+          ],
+        },
+      ]),
+    );
+  const told = withSpare(false);
+  const design = withSpare(true);
+  const says = 'Spare is required for new Wicks.';
+  const said = draftsRead({
+    live: calm,
+    told,
+    drafted: [{ cure: cure('new-only', { says }), design }],
+  });
+  assert.equal(
+    said.cures[0]?.says,
+    says,
+    'the safe new-only link was not offered',
+  );
 });
 
 test('nobody waits longer than they said, and what broke is looked for again', async () => {
