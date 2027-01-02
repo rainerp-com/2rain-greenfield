@@ -819,7 +819,7 @@ const CLASSIFIED = 3514;
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 4 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298), 4 clauses that the DO block of 0436 puts
- * into functions that stand (WEAR-1), and one that the DO block of 0562 puts there (PICK-1),
+ * into functions that stand (WEAR-1), and six that the DO block of 0562 puts there (PICK-1),
  * and one each of 0507, 0509 and 0538 (BATCH-315).
  */
 const PINNED_UNCLASSIFIED = [
@@ -933,6 +933,13 @@ const PINNED_UNCLASSIFIED = [
   'payment-id-self', // 0543 builds the typed open_item_target_shape from the original predicate in a DO block.
   'payment-line-clock-running', // 0541 inserts this in open_item_settle. The 0542 edits preserve that check.
   'pick-booking-days-by-calendar',
+  // PICK-1 (0562): each exact original occurs once in the regenerated live
+  // routine and once in its migration. 0563 does not restate either writer.
+  'pick-booking-raw-begins-now', // booking_apply, after endpoint permissions
+  'pick-booking-raw-kit-length', // booking_apply_kit, unconditional member check
+  'pick-booking-raw-length', // booking_apply, exact released length after permissions
+  'pick-booking-raw-one-only', // booking_apply, after endpoint permissions
+  'pick-booking-raw-outage-length', // booking_apply, unconditional non-commitment dispatch
   'ps1-failed-runs-hide-no-decision', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-answer-is-taken', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-clock-is-set', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
