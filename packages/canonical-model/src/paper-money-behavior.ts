@@ -191,6 +191,54 @@ export const TAKE_MONEY_OFF: ActContract = {
   programs: ['takeOff', 'turnedBack'],
 };
 
+/** A paper that is issued with the money it is paid from in the same press: paid
+ * back to a customer, held for a record, or paid to a supplier ahead
+ * (`openItem.issueApply/v2`). What Issue asks of the paper itself, an account
+ * and an open day, is the other act's. That money is issued together with its
+ * use (`v1`) no change of Customize can say, so it is not described. */
+export const ISSUE_WITH_MONEY: ActContract = {
+  act: 'paper.issueWithMoney',
+  label: 'Issue a paper with the money it is paid from',
+  values: {
+    money: 'the payment or the credit it is paid from',
+    paper: 'the draft that is issued',
+    amount: 'all that the paper comes to',
+  },
+  always: [
+    {
+      id: 'core',
+      label: 'Issuing a paper with money used on it',
+      needs: [
+        { value: 'paper', refusal: NO_RECORD },
+        { value: 'money', refusal: 'openItem.unavailable' },
+        { value: 'amount', refusal: 'openItem.amountMissing' },
+      ],
+      shows: [
+        { value: 'paper', must: true },
+        { value: 'money', must: true },
+        // It stands on the paper, and nobody is asked for it here.
+        { value: 'amount', must: true },
+      ],
+      runs: ['issue', 'use'],
+    },
+  ],
+  choices: [
+    OWED,
+    booksOf({
+      id: 'abroad',
+      label: 'in them, in another currency',
+      runs: ['gainOrLoss'],
+    }),
+  ],
+  programs: ['issue', 'use', 'gainOrLoss'],
+  impossible: [
+    {
+      when: { books: ['out'] },
+      because: 'such a paper is always booked (`openItem.postingRequired`)',
+    },
+  ],
+};
+
 // ------------------------------------------------------- what a design says
 
 type UseBinding = Extract<
@@ -256,6 +304,27 @@ export interface ReadPaper {
   }[];
   /** Whether there is sales tax on it, or nobody can say. */
   readonly taxed?: boolean;
+  /** Of money: what was held of it, or paid ahead with it, was released, and
+   * that paper is not void yet. */
+  readonly stillHeld?: boolean;
+}
+interface AccountOfKind {
+  readonly account: string;
+  /** The role of its kind: an entry has its lines in the order of these. */
+  readonly role: string;
+}
+/** A paper that is no more than a draft, for the press that issues it. */
+export interface ReadDraft extends Omit<
+  ReadPaper,
+  'total' | 'applied' | 'balance' | 'booked'
+> {
+  readonly amount?: string;
+  readonly day: string;
+  /** The accounts it is booked on: what is owed, and what stands against it. */
+  readonly control: AccountOfKind;
+  readonly counter: AccountOfKind;
+  /** What one of its currency is worth on that day, where it is another one. */
+  readonly rate?: string;
 }
 export interface ReadBooks {
   /** The money the books are kept in; none: kept apart by currency. */
@@ -347,6 +416,13 @@ export interface PlannedPress {
   readonly uses: readonly PlannedUse[];
   /** The money first, then each paper as it was named. */
   readonly papers: readonly PaperAfter[];
+  /** Of a paper that is issued in the same press: its own entry, which is first. */
+  readonly issued?: Omit<PlannedEntry, 'reason' | 'lines'> & {
+    readonly reason: 'openItem.issue';
+    readonly lines: readonly (Omit<PlannedLine, 'kind'> & {
+      readonly kind: 'control' | 'counter';
+    })[];
+  };
   readonly entry?: PlannedEntry;
 }
 
@@ -368,10 +444,10 @@ export function halfToEven(n: bigint, d: bigint): bigint {
     ? whole + 1n
     : whole;
 }
-/** What a paper lets go of at home when so much of it is used: its share, and
- * the last use takes all that is left, so no cent stays behind. */
+/** What a paper lets go of at home when so much of it is used: its share of what
+ * it still carries. So the last use takes all that is left, and no cent stays. */
 export const letGoOf = (carried: bigint, used: bigint, open: bigint): bigint =>
-  used === open ? carried : halfToEven(carried * used, open);
+  halfToEven(carried * used, open);
 
 /** Of two days the later one; they are written year first. */
 const later = (...days: readonly (string | undefined)[]): string =>
@@ -397,6 +473,13 @@ const after = (paper: ReadPaper, moved: bigint, scale: number): PaperAfter => {
     revision: paper.revision + 1,
   };
 };
+
+/** Money that can be used at all: it is open, and not still held for something. */
+function takesFrom(money: ReadPaper): void {
+  if (!isLive(money)) no('openItem.sourceNotOpen', 'money', 'It is not open.');
+  if (money.stillHeld)
+    no(SAID, 'money', 'What was held of it is not void yet.');
+}
 
 /** One use as its difference is booked: what came for it less what the paper
  * carried, both at home. */
@@ -519,7 +602,7 @@ export async function useMoney(
   }
 
   // The money first, then each paper, then the money again.
-  if (!isLive(money)) no('openItem.sourceNotOpen', 'money', 'It is not open.');
+  takesFrom(money);
   const moved = wanted.map(({ amount }, n) => {
     const paper = on[n]!;
     if (!isLive(paper))
@@ -581,12 +664,7 @@ export async function useMoney(
     ...(lines.length
       ? {
           entry: {
-            // Of the period of the money, or the first day that is open.
-            day: later(
-              ...[money, ...on].map(({ booked }) => booked!.day),
-              books.start,
-              books.closedThrough && dayAfter(books.closedThrough),
-            ),
+            day: dayOf([money, ...on], books),
             currency: money.currency,
             reason: 'settlement.exchange' as const,
             lines,
@@ -595,6 +673,14 @@ export async function useMoney(
       : {}),
   };
 }
+
+/** Of the period of the money, or else the first day that is open. */
+const dayOf = (papers: readonly ReadPaper[], books: ReadBooks) =>
+  later(
+    ...papers.map(({ booked }) => booked!.day),
+    books.start,
+    books.closedThrough && dayAfter(books.closedThrough),
+  );
 
 /** What each use lets go of at home on both papers, one after another, and the
  * lines that book what is between them. */
@@ -729,5 +815,133 @@ export async function takeMoneyOff(
       ...{ day, currency: money.currency, lines },
       reason: 'settlement.exchangeBack',
     },
+  };
+}
+
+/** What an amount comes to at home, at a rate, to the nearest cent. */
+function atRate(
+  amount: bigint,
+  rate: string,
+  { paper, home }: { readonly paper: number; readonly home: number },
+): bigint {
+  const places = rate.split('.')[1]?.length ?? 0;
+  return halfToEven(
+    amount * stored(rate, places) * 10n ** BigInt(home),
+    10n ** BigInt(paper + places),
+  );
+}
+
+/**
+ * A draft issued, and all that it comes to taken from one money, in one press:
+ * it is settled at once. First the paper's own entry, on its day; in another
+ * currency the money and the paper may be worth different amounts at home, and
+ * that is a gain or a loss as with any use.
+ */
+export async function issueWithMoney(
+  use: MoneyUse,
+  asked: { readonly money?: string; readonly paper?: string },
+  read: Pick<ReadForUse, 'company' | 'books' | 'paper'> & {
+    readonly draft: (recordId: string) => Promise<ReadDraft | undefined>;
+  },
+): Promise<PlannedPress> {
+  const { scale } = use;
+  const { books, company } = read;
+  // The amount stands on the draft, which is read only after both are named.
+  const ask = (amount: string | undefined) =>
+    completeAct(
+      { ...ISSUE_WITH_MONEY, choices: [] },
+      {},
+      { ...asked, amount },
+      {},
+    );
+  await ask('on the draft');
+  const draft = await read.draft(asked.paper!);
+  if (draft?.company !== company)
+    return no('openItem.unavailable', 'paper', 'There is no such draft.');
+  const money = await read.paper('money', asked.money!);
+  if (money?.company !== company)
+    return no('openItem.recordMissing', 'money', 'There is no such money.');
+  if (draft.stage !== 'draft')
+    no('openItem.unavailable', 'paper', 'It is no draft any more.');
+  await ask(draft.amount);
+  const total = stored(draft.amount!, scale);
+  if (total < 0n)
+    no('openItem.amountNegative', 'amount', 'It is below nothing.');
+  if (total === 0n) no('openItem.amountInvalid', 'amount', 'It is nothing.');
+  if (books.start === undefined)
+    no('openItem.postingRequired', 'paper', 'The books have not begun.');
+  takesFrom(money);
+  if (draft.party !== money.party)
+    no('openItem.counterpartyMismatch', 'paper', 'It is of somebody else.');
+  if (draft.currency !== money.currency)
+    no('openItem.currencyMismatch', 'paper', 'It is in another currency.');
+  if (total > stored(money.balance, scale))
+    no('openItem.exceedsBalance', 'amount', 'So much is not left of it.');
+  const side = booksSideOf(money, books);
+  if (side === 'out')
+    no('openItemPost.carryInRequired', 'money', 'It is in no books.');
+
+  const places = {
+    paper: books.decimalsOf(draft.currency),
+    home: books.decimalsOf(books.home ?? draft.currency),
+  };
+  // In the money of the books it is worth just what it comes to.
+  const worth = minorText(
+    side === 'abroad'
+      ? atRate(total, draft.rate!, places)
+      : stored(minorText(total, scale), places.home),
+    places.home,
+  );
+  const issued: ReadPaper = {
+    ...draft,
+    total: minorText(total, scale),
+    applied: minorText(0n, scale),
+    balance: minorText(total, scale),
+    // Issued, and then used: it is written twice.
+    revision: draft.revision + 1,
+    booked: {
+      ...{ entryId: 'its own', day: draft.day, home: worth },
+      account: draft.control.account,
+    },
+  };
+  const line = (kind: 'control' | 'counter') => ({
+    ...{ account: draft[kind].account, kind, home: worth },
+    // What is owed to us goes up by a debit, what we owe by a credit.
+    side:
+      (kind === 'control') === (use.owed === 'toUs')
+        ? ('D' as const)
+        : ('C' as const),
+    amount: minorText(total, places.paper),
+  });
+  const planned = {
+    uses: [
+      {
+        ...{ money: money.recordId, paper: draft.recordId },
+        amount: minorText(total, scale),
+      },
+    ],
+    papers: [after(money, total, scale), after(issued, total, scale)],
+    issued: {
+      ...{ day: draft.day, currency: draft.currency },
+      reason: 'openItem.issue' as const,
+      lines: (draft.control.role < draft.counter.role
+        ? (['control', 'counter'] as const)
+        : (['counter', 'control'] as const)
+      ).map(line),
+    },
+  };
+  if (side !== 'abroad') return planned;
+  const { shares, lines } = sharesOf(use, money, [issued], [total], books);
+  return {
+    ...planned,
+    uses: [{ ...planned.uses[0]!, letGo: shares[0]! }],
+    ...(lines.length
+      ? {
+          entry: {
+            ...{ day: dayOf([money, issued], books), lines },
+            ...{ currency: money.currency, reason: 'settlement.exchange' },
+          } satisfies PlannedEntry,
+        }
+      : {}),
   };
 }

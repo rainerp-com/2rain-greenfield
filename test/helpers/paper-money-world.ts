@@ -18,18 +18,22 @@ import type {
   OpenItemTypeBinding,
 } from '../../packages/canonical-model/src/open-item.js';
 import {
+  issueWithMoney,
   moneyUseOf,
   takeMoneyOff,
   useMoney,
   type PaperStage,
   type PlannedPress,
   type ReadBooks,
+  type ReadDraft,
   type ReadForUse,
   type ReadPaper,
   type ReadUse,
 } from '../../packages/canonical-model/src/paper-money-behavior.js';
 import { WRITE_OFF_REFUSALS } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { SUPPLIER_PREPAYMENTS_ROLE } from '../../packages/canonical-model/src/recognition.js';
+import { customerCreditRefundPatches } from '../../packages/customization/src/customer-credit-refund.js';
 import {
   applicationDocument,
   openDocument,
@@ -51,6 +55,7 @@ import {
   id,
   operation,
   relation,
+  type,
 } from './config-made-up.js';
 import { booksOf } from './config-papers-world.js';
 import {
@@ -87,9 +92,64 @@ export const WAYS = {
     ...{ money: 'wick_lost', paper: 'wick_bills', party: 'wick_buyer' },
     ...{ ends: ['credit', 'invoice'], owed: 'toUs', from: 'writeOff' },
   },
+  // Papers that are issued only with the money they are paid from.
+  wick_back_uses: {
+    ...{ money: 'wick_money', paper: 'wick_back', party: 'wick_buyer' },
+    ...{ ends: ['credit', 'refund'], owed: 'toUs', from: 'payment' },
+  },
+  wick_held_uses: {
+    ...{ money: 'wick_money', paper: 'wick_held', party: 'wick_buyer' },
+    ...{ ends: ['credit', 'hold'], owed: 'toUs', from: 'payment' },
+  },
+  oil_ahead_uses: {
+    ...{ money: 'oil_paid', paper: 'oil_ahead', party: 'oil_seller' },
+    ...{ ends: ['payment', 'paid_in_advance'], owed: 'byUs', from: 'payment' },
+  },
+  oil_back_uses: {
+    ...{ money: 'oil_credits', paper: 'oil_back', party: 'oil_seller' },
+    ...{ ends: ['credit', 'refund'], owed: 'byUs', from: 'credit' },
+  },
 } as const;
 export type Way = keyof typeof WAYS;
-export const ALL_WAYS = Object.keys(WAYS) as readonly Way[];
+export const ALL_WAYS = [
+  ...(['oil_uses', 'oil_credits_uses', 'wick_uses'] as const),
+  ...(['wick_credits_uses', 'wick_lost_uses'] as const),
+];
+/** What each of these papers is, as the form in Customize asks it. */
+const WITH_MONEY = {
+  wick_back_uses: {},
+  wick_held_uses: { heldFor: entity('wick_work') },
+  oil_ahead_uses: { standsOn: SUPPLIER_PREPAYMENTS_ROLE },
+  oil_back_uses: { supplierPaysBack: true },
+} as const;
+export const JOINED_WAYS = Object.keys(
+  WITH_MONEY,
+) as readonly (keyof typeof WITH_MONEY)[];
+/** The same trade, with papers that are issued with the money they are paid
+ * from: each by the function behind that form. */
+export const withMoneyDesign = (): Row =>
+  JOINED_WAYS.reduce<Row>(
+    (design, way, n) => {
+      const made = customerCreditRefundPatches(
+        design,
+        WAYS[way].paper
+          .replace(/^./u, (one) => one.toUpperCase())
+          .replace('_', ' '),
+        {
+          credit: entity(WAYS[way].money),
+          applicationLabel: way
+            .replace(/^./u, (one) => one.toUpperCase())
+            .replaceAll('_', ' '),
+          prefix: `J${String(n)}`,
+          ...WITH_MONEY[way],
+        },
+      );
+      assert.ok(made, `${way} is not offered`);
+      assert.equal(made.application, entity(way));
+      return designOf(made.patches, design as never);
+    },
+    designOf([type('Wick work')], paperMoneyDesign() as never),
+  );
 
 export const paperMoneyDesign = (): Row =>
   designOf([
@@ -244,7 +304,11 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
     company: string,
     input: Values,
     /** Issued: by its review, with the bank account that is picked there. */
-    reviewed?: { readonly bank?: string | undefined },
+    reviewed?: {
+      readonly bank?: string | undefined;
+      /** And with the money that is used on it at once. */
+      readonly with?: { readonly source?: string; readonly useId: string };
+    },
   ): Promise<string> =>
     who(async (view) => {
       const definition = parsePinnedOperationCatalog(
@@ -258,7 +322,10 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
           operationId,
           String(input.recordId),
           company,
-          undefined,
+          reviewed.with && {
+            source: reviewed.with.source as string,
+            applicationId: reviewed.with.useId,
+          },
           reviewed.bank,
         );
         given = made.review.input as ImmutableJsonValue;
@@ -478,6 +545,14 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
   );
   const useOf = (way: Way) =>
     bindings.get(operation(`${way}_create`)) as UseBinding;
+  /** Those of this design, their papers, and every table that they write. */
+  const ways = (Object.keys(WAYS) as Way[]).filter((way) =>
+    bindings.has(operation(`${way}_create`)),
+  );
+  const papersOf = [
+    ...new Set(ways.flatMap((way) => [WAYS[way].money, WAYS[way].paper])),
+  ];
+  const written = [...ways.map(table), ...WRITTEN];
   const currencies = new Map(
     (
       await query<{ code: string; decimals: number }>(
@@ -555,7 +630,69 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
           }
         : {}),
       letGo: letGo.map((one) => home(one.home)),
-      ...(end === 'paper' ? { credited: await creditsOn(way, recordId) } : {}),
+      ...(end === 'paper'
+        ? { credited: await creditsOn(way, recordId) }
+        : { stillHeld: await stillHeld(local, recordId) }),
+    };
+  };
+  /** Whether something was released that it was held or paid ahead for, and that
+   * paper is not void. */
+  const stillHeld = async (money: string, recordId: string) => {
+    for (const way of ['wick_held_uses', 'oil_ahead_uses'] as const) {
+      if (WAYS[way].money !== money || !ways.includes(way)) continue;
+      const { states } = useOf(way).target;
+      const found = await query(
+        `SELECT FROM ${table(way)} a JOIN ${table(WAYS[way].paper)} h ON h.record_id = ${end(way, 1)}
+          WHERE ${end(way, 0)} = $1 AND a.archived_at IS NOT NULL AND h.${column(useOf(way).target.stateFieldId)} = ANY ($2)`,
+        recordId,
+        [states.open, states.partiallySettled],
+      );
+      if (found.length) return true;
+    }
+    return false;
+  };
+  /** A draft by its page, the accounts that the books have for it, and the rate
+   * of its day. */
+  const readDraft = async (
+    way: Way,
+    recordId: string,
+  ): Promise<ReadDraft | undefined> => {
+    const local = WAYS[way].paper;
+    const there = await readPaper(way, 'paper', recordId);
+    if (!there) return undefined;
+    const { values } = await read(local, recordId, there.company);
+    const day = String(values[field(`${local}_document_date`)]);
+    const { home } = await readBooks(there.company);
+    const account = async (kind: string) => ({
+      role: kind,
+      account: (
+        await query<{ id: string }>(
+          `SELECT account_id::text AS id FROM platform.ledger_accounts
+            WHERE company_id = $1 AND kind_role_id = $2 AND active
+              AND (kind_role_id <> $3 OR coalesce(takes_currency, $4) = $5)`,
+          ...[there.company, kind, kindOfAccount('cash')],
+          ...[home ?? there.currency, there.currency],
+        )
+      )
+        .map((one) => one.id)
+        .join(),
+    });
+    const { posting, direction } = useOf(way).target;
+    const [rate] = await query<{ rate: string }>(
+      `SELECT factor::text AS rate FROM platform.dated_factors
+        WHERE company_id = $1 AND from_unit = $2 AND to_unit = $3 AND factor_date <= $4
+        ORDER BY factor_date DESC, revision DESC LIMIT 1`,
+      ...[there.company, there.currency, home ?? null, day],
+    );
+    const amount = values[field(`${local}_amount`)];
+    return {
+      ...{ recordId, company: there.company, party: there.party, day },
+      ...{ currency: there.currency, revision: there.revision },
+      ...(typeof amount === 'string' ? { amount } : {}),
+      stage: there.stage,
+      control: await account(kindOfAccount(direction)),
+      counter: await account(posting!.counterRole.defaultRoleId),
+      ...(rate ? { rate: rate.rate } : {}),
     };
   };
   /** The credits that stand on the page of a paper. */
@@ -798,21 +935,22 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
         await now(ends.money, 'money'),
         ...(await Promise.all(ends.papers.map((one) => now(one, 'paper')))),
       ],
-      entries: planned.entry
-        ? [
-            {
-              day: planned.entry.day,
-              reason: planned.entry.reason,
-              currency: planned.entry.currency,
-              lines: planned.entry.lines.map((one) => ({
-                account: codes.get(one.account),
-                side: one.side,
-                amount: bare(one.amount),
-                home: bare(one.home),
-              })),
-            },
-          ]
-        : [],
+      entries: [planned.issued, planned.entry].flatMap((entry) =>
+        entry
+          ? [
+              {
+                ...{ day: entry.day, reason: entry.reason },
+                currency: entry.currency,
+                lines: entry.lines.map((one) => ({
+                  account: codes.get(one.account),
+                  side: one.side,
+                  amount: bare(one.amount),
+                  home: bare(one.home),
+                })),
+              },
+            ]
+          : [],
+      ),
     };
   };
 
@@ -942,6 +1080,102 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
     const planned = await inWords(ends, plan.planned, true);
     return { ...(await todayOff(ends, uses)), planned };
   };
+  /** A draft, and the money that it is issued with. */
+  const writeDraft = async (
+    { way, company = COMPANY, currency = 'CAD', money }: Omit<Source, 'papers'>,
+    draft: { readonly amount?: string; readonly day: string },
+  ): Promise<Ends> => {
+    const { money: type, party: side } = WAYS[way];
+    const of = await party(side, company);
+    const from =
+      WAYS[way].from === 'credit'
+        ? (
+            await write({
+              ...{ way: 'oil_credits_uses', company, currency, money },
+              papers: [{ amounts: [money.amount], day: FIRST }],
+            })
+          ).money
+        : await paper(type, company, of, { ...money, currency });
+    return draftOf({ way, company, money: from }, currency, draft);
+  };
+  /** One more draft for whom this money is of. */
+  const draftOf = async (
+    { way, company, money }: Omit<Ends, 'papers'>,
+    currency: string,
+    { amount, day }: { readonly amount?: string; readonly day: string },
+  ): Promise<Ends> => {
+    const { paper: local } = WAYS[way];
+    const made = await create(
+      local,
+      company,
+      { name: 'A paper', currency, document_date: day, amount },
+      {
+        [sideOf(local)]: (await readPaper(way, 'money', money))!.party,
+        ...(way === 'wick_held_uses'
+          ? { held_for: await party('wick_work', company) }
+          : {}),
+      },
+    );
+    return { way, company, money, papers: [made] };
+  };
+  const pressJoined = (
+    { way, company }: Pick<Ends, 'way' | 'company'>,
+    {
+      money,
+      paper: draft,
+    }: { readonly money?: string; readonly paper: string },
+    currency = 'CAD',
+    useId: string = randomUUID(),
+  ) =>
+    press(
+      owner,
+      operation(`${WAYS[way].paper}_action_issue`),
+      company,
+      { recordId: draft },
+      {
+        bank: WAYS[way].paper.endsWith('_back')
+          ? banks.get(`${company} ${currency}`)
+          : undefined,
+        with: { ...(money === undefined ? {} : { source: money }), useId },
+      },
+    );
+  const planJoined = (
+    { way, company }: Pick<Ends, 'way' | 'company'>,
+    asked: { readonly money?: string; readonly paper: string },
+  ): Promise<Plan> =>
+    planning(async () =>
+      issueWithMoney(moneyUseOf(useOf(way)), asked, {
+        ...{ company, books: await readBooks(company) },
+        paper: (which, recordId) => readPaper(way, which, recordId),
+        draft: (recordId) => readDraft(way, recordId),
+      }),
+    );
+  const todayJoined = async (ends: Ends, currency = 'CAD') => {
+    const before = await entryIds();
+    const useId = randomUUID();
+    const said = await pressJoined(
+      ends,
+      { money: ends.money, paper: ends.papers[0]! },
+      currency,
+      useId,
+    );
+    return {
+      ...{ said, ids: [useId] },
+      stands: await standing(ends, [useId], before),
+    };
+  };
+  const blocksJoined = async (
+    ends: Ends,
+    currency = 'CAD',
+  ): Promise<Planned & { ids: readonly string[] }> => {
+    const plan = await planJoined(ends, {
+      ...{ money: ends.money, paper: ends.papers[0]! },
+    });
+    if ('refused' in plan)
+      return { ...plan, said: 'refused', stands: NOTHING, ids: [] };
+    const planned = await inWords(ends, plan.planned, false);
+    return { ...(await todayJoined(ends, currency)), planned };
+  };
   const named = (ends: Ends, uses: Uses): Press => ({
     money: ends.money,
     uses: uses.map(([n, amount]) => ({ paper: ends.papers[n]!, amount })),
@@ -1007,10 +1241,10 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
    * written. Two are left out that hold the yes itself: it is written down
    * before the act begins, and stays. */
   const counted = async (): Promise<ReadonlyMap<string, string>> => {
-    const [written] = await query<{ n: string }>(
-      `SELECT concat_ws(' ', ${PAPERS.map((one) => `(SELECT sum(revision) FROM ${table(one)})`).join(', ')}) AS n`,
+    const [changed] = await query<{ n: string }>(
+      `SELECT concat_ws(' ', ${papersOf.map((one) => `(SELECT sum(revision) FROM ${table(one)})`).join(', ')}) AS n`,
     );
-    return (await counts(WRITTEN)).set('papers', written!.n);
+    return (await counts(written)).set('papers', changed!.n);
   };
   /** Does this, and holds that the list of what the act writes is whole. */
   const wholeList = async (presses: () => Promise<unknown>) => {
@@ -1028,7 +1262,7 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
       before.get(name) === n ? [] : [name],
     );
     assert.deepEqual(
-      grown.filter((name) => !WRITTEN.includes(name)),
+      grown.filter((name) => !written.includes(name)),
       [],
     );
     return grown.length;
@@ -1041,7 +1275,7 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
         company,
       );
     return Promise.all([
-      ...[...ALL_WAYS, ...PAPERS].map((local) =>
+      ...[...ways, ...papersOf].map((local) =>
         of(table(local), 'legal_entity_id'),
       ),
       ...['ledger_entries', 'ledger_lines', 'open_item_settlements'].map(
@@ -1201,14 +1435,18 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
     ...{ counted, wholeList, rowsOf, unbalanced, readPaper, readBooks },
     ...{ anotherCompany, begin, abroad, inUse, noJournals, close },
     ...{ pressOff, planOff, todayOff, blocksOff, readUse, balances },
+    ...{
+      writeDraft,
+      draftOf,
+      pressJoined,
+      planJoined,
+      todayJoined,
+      blocksJoined,
+    },
   };
 }
-const PAPERS = [
-  ...new Set(ALL_WAYS.flatMap((way) => [WAYS[way].money, WAYS[way].paper])),
-];
-/** The tables that the act writes: its own, and what every act leaves. */
+/** The tables that every such act writes, besides its own. */
 const WRITTEN: readonly string[] = [
-  ...ALL_WAYS.map(table),
   ...[
     ...['ledger_entries', 'ledger_lines', 'open_item_settlements'],
     ...['record_creation_batches', 'record_creation_occurrences'],
@@ -1225,6 +1463,8 @@ const KINDS: readonly (readonly [kind: string, code: string])[] = [
   ['receivable', '1210'],
   ['undeposited_funds', '1020'],
   ['other_expense', '6950'],
+  ['other_current_liability', '2400'],
+  ['supplier_prepayments', '1400'],
 ];
 
 const cents = (amount: string): bigint => {

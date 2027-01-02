@@ -1,3 +1,4 @@
+// postgres-suite: postgres-919 (estimate 200 s)
 /**
  * PICK-2: money taken off a paper again, as choices, held against the act as it
  * is. On PostgreSQL, through the gateway that a person presses at.

@@ -13,6 +13,8 @@ import {
 import { together } from '../../packages/canonical-model/src/config-check.js';
 import {
   halfToEven,
+  ISSUE_WITH_MONEY,
+  issueWithMoney,
   letGoOf,
   TAKE_MONEY_OFF,
   takeMoneyOff,
@@ -21,6 +23,7 @@ import {
   USES_AT_MOST,
   type AskedUse,
   type MoneyUse,
+  type ReadDraft,
   type ReadForUse,
   type ReadPaper,
   type ReadUse,
@@ -88,9 +91,14 @@ void test('the contract holds, but for what no page of the act asks for', () => 
   );
 });
 
-void test('nothing is missing from the contract of taking off', () => {
-  const { faults, combinations } = checkAct(TAKE_MONEY_OFF);
-  assert.deepEqual([faults, combinations], [[], 2 * 2 * 3]);
+void test('nothing is missing from the other two contracts', () => {
+  for (const [contract, all] of [
+    [TAKE_MONEY_OFF, 2 * 2 * 3],
+    [ISSUE_WITH_MONEY, 2 * 3],
+  ] as const) {
+    const { faults, combinations } = checkAct(contract);
+    assert.deepEqual([faults, combinations], [[], all]);
+  }
 });
 
 void test('a half goes to the even one, and the last use takes what is left', () => {
@@ -178,6 +186,25 @@ void test('on two papers a gain and a loss stand apart, and what is owed moves b
     })),
   });
   assert.equal(made.papers[0]!.stage, 'settled');
+});
+
+void test('a difference goes to the day of the later paper, or the first that is open', async () => {
+  for (const [closedThrough, day] of [
+    [undefined, '2026-06-03'],
+    ['2026-06-02', '2026-06-03'],
+    ['2026-06-30', '2026-07-01'],
+  ] as const) {
+    const made = await useMoney(
+      PAYMENT,
+      { money: 'money', uses: [on('one', '50')] },
+      read(
+        [worth('money', '138.00'), paper('one')],
+        {},
+        closedThrough ? { closedThrough } : {},
+      ),
+    );
+    assert.equal(made.entry?.day, day);
+  }
 });
 
 void test('a credit lets go of what its own paper does, and the last of it takes the rest', async () => {
@@ -408,4 +435,87 @@ void test('what cannot be taken off is refused by its own code', async () => {
     withUses([plain], { closedThrough: '2026-07-01' }),
   );
   assert.equal(made.entry, undefined);
+});
+
+const draft = (more: Partial<ReadDraft> = {}): ReadDraft => ({
+  ...{ recordId: 'new', company: 'north', party: 'a buyer', currency: 'USD' },
+  ...{ stage: 'draft', revision: 1, amount: '33.33', day: '2026-06-05' },
+  control: { account: 'owed', role: 'receivable' },
+  counter: { account: 'bank', role: 'cash' },
+  rate: '1.3412',
+  ...more,
+});
+const withDraft = (
+  one: ReadDraft | undefined,
+  money = worth('money', '136.55'),
+  books: Partial<ReadForUse['books']> = {},
+) => ({ ...read([money], {}, books), draft: () => Promise.resolve(one) });
+void test('a paper issued with its money is settled at once, and booked before the difference', async () => {
+  const made = await issueWithMoney(
+    PAYMENT,
+    { money: 'money', paper: 'new' },
+    withDraft(draft()),
+  );
+  assert.deepEqual(
+    made.papers.map((one) => [
+      ...[one.recordId, one.applied, one.balance, one.stage, one.revision],
+    ]),
+    [
+      ['money', '33.33', '66.67', 'partiallySettled', 3],
+      ['new', '33.33', '0.00', 'settled', 3],
+    ],
+  );
+  const words = (one: { account: string; side: string; home: string }) =>
+    `${one.account} ${one.side} ${one.home}`;
+  // 33.33 at 1.3412 is 44.70; of the money 45.51 is let go.
+  assert.deepEqual(made.issued!.lines.map(words), [
+    'bank C 44.70',
+    'owed D 44.70',
+  ]);
+  assert.deepEqual(made.entry!.lines.map(words), [
+    'owed D 0.81',
+    'gained C 0.81',
+  ]);
+  assert.deepEqual(
+    [made.issued!.day, made.entry!.day],
+    ['2026-06-05', '2026-06-05'],
+  );
+});
+void test('what cannot be issued with its money is refused by its own code', async () => {
+  const money = worth('money', '136.55');
+  for (const [told, one, from, books] of [
+    ['openItem.unavailable paper', undefined],
+    ['openItem.unavailable paper', draft({ company: 'south' })],
+    ['openItem.unavailable paper', draft({ stage: 'settled' })],
+    ['openItem.recordMissing money', draft(), { ...money, recordId: 'x' }],
+    ['openItem.amountNegative amount', draft({ amount: '-1' })],
+    ['openItem.amountInvalid amount', draft({ amount: '0' })],
+    ['openItem.postingRequired paper', draft(), money, { start: undefined }],
+    ['openItem.sourceNotOpen money', draft(), { ...money, stage: 'void' }],
+    [`${SAID} money`, draft(), { ...money, stillHeld: true }],
+    ['openItem.counterpartyMismatch paper', draft({ party: 'another' })],
+    ['openItem.currencyMismatch paper', draft({ currency: 'EUR' })],
+    ['openItem.exceedsBalance amount', draft({ amount: '100.01' })],
+  ] as const)
+    assert.equal(
+      await refusal(
+        issueWithMoney(
+          PAYMENT,
+          { money: 'money', paper: 'new' },
+          withDraft(one, from, books as never),
+        ),
+      ),
+      told,
+    );
+  const empty = draft();
+  Reflect.deleteProperty(empty, 'amount');
+  for (const [told, asked, one] of [
+    ['openItem.unavailable money', { paper: 'new' }, draft()],
+    ['MALFORMED_SEMANTIC_OPERATION_REQUEST paper', { money: 'money' }, draft()],
+    ['openItem.amountMissing amount', { money: 'money', paper: 'new' }, empty],
+  ] as const)
+    assert.equal(
+      await refusal(issueWithMoney(PAYMENT, asked, withDraft(one))),
+      told,
+    );
 });
