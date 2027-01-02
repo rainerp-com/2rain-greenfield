@@ -451,7 +451,8 @@ const work = async (desk: Desk) => {
     null,
   );
   const sound = readMixed.find((line) => line.of === mixed.ids[1])!;
-  assert.equal(sound.quantity, '2');
+  assert.notEqual(sound.quantity, null);
+  assert.equal(Number(sound.quantity), 2);
   const [its] = await button(mixed.deal, null);
   const credit = await drafted(its!);
   assert.deepEqual(

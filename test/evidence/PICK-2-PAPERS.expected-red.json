@@ -1415,7 +1415,7 @@
         {
           "file": "test/unit/paper-choice-guards.test.ts",
           "name": "an unknown billed quantity earns no draft, without holding up other lines",
-          "expected": "validation function is expected to return"
+          "expected": "an issued bill of all of them is not there"
         }
       ]
     }
