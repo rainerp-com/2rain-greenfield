@@ -46,7 +46,8 @@ CI tier: pull request
 ## Gates on the recovered code
 - At `a7184679f4`, `test/unit/setup-stop.test.ts`: **117 of 117 passed** on pinned Node 22.22.2. Includes another attempt, tenant, environment and staff approval staying refused.
 - Static expected-red validation: 21 of 21 STOP-1 entries and all 10,964 entries in 960 repository manifests name live source. This is not the red/restore run.
-- Still owed: type/lint on the recovered code, four named PostgreSQL files, red/restore of the 21 controls, fresh independent read and exact hosted CI. Nothing is claimed to have landed.
+- Formatter and ESLint on the four changed TypeScript files passed. Global typecheck hit Node's default 2 GB heap limit (exit 134); no type verdict yet. Retry with a larger heap under the shared test lock.
+- Still owed: typecheck on the recovered code, four named PostgreSQL files, red/restore of the 21 controls, fresh independent read and exact hosted CI. Nothing is claimed to have landed.
 
 ## Left open, for the opening
 - **The last proof waits for PICK-2:** that no described engine gives a false fault with every choice. Until then the switch stays off.
