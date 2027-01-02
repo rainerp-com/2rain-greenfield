@@ -35,7 +35,7 @@ CI tier: pull request
 - **Each known design has its answer with the switch on and off** (`test/unit/setup-stop.test.ts`): all 29 on the list of the first reader (12 stop, 15 go, 2 Customize itself refuses), the faults on purpose (six do not stop: they hang on who works there or are only good to know), the ten that work, and the fourth reader's pairs.
 - **On PostgreSQL:** `setup-stop` (the yes, before the storage, the go-live by itself, two people, a live fault, steps back), `staff-setup-stop` (each step of the real sign-in, and the same yes goes live with the switch off), `setup-stop-upgrade` and `setup-stop-answers` (what each version and answer of it says).
 - Of two people at once one is always late by the older rules, and has to send the change again: that is what the PostgreSQL test shows. That the transaction asks again of another live design is shown in the unit test.
-- **21 deliberate breaks**: the original 20 and one for the exact activation-attempt exception. Two old breaks had drifted from source, now rebound without dropping their claims; actual red/restore runs remain owed. `test/evidence/STOP-1.expected-red.json`.
+- **22 deliberate breaks**: the original 20, one for the exact activation-attempt exception and one for publishing it only after storage is ready. Two old breaks had drifted from source, now rebound without dropping their claims; actual red/restore runs remain owed. `test/evidence/STOP-1.expected-red.json`.
 - **Off means off:** no `ask` is handed in, so no statement is sent; a unit test reads that, and GATE-1's tests are unchanged.
 
 ## What was read where
@@ -45,12 +45,12 @@ CI tier: pull request
 
 ## Gates on the recovered code
 - At `a7184679f4`, `test/unit/setup-stop.test.ts`: **117 of 117 passed** on pinned Node 22.22.2. Includes another attempt, tenant, environment and staff approval staying refused.
-- Static expected-red validation: 21 of 21 STOP-1 entries and all 10,964 entries in 960 repository manifests name live source. This is not the red/restore run.
-- Formatter and ESLint on the four changed TypeScript files passed. Global typecheck hit Node's default 2 GB heap limit (exit 134); no type verdict yet. Retry with a larger heap under the shared test lock.
-- Still owed: typecheck on the recovered code, four named PostgreSQL files, red/restore of the 21 controls, fresh independent read and exact hosted CI. Nothing is claimed to have landed.
+- At `ae7d7db3ab`, static expected-red validation: 22 of 22 STOP-1 entries and all 10,965 entries in 960 repository manifests name live source. This is not the red/restore run.
+- Formatter and targeted ESLint passed on the recovered TypeScript changes, including the storage-ordering correction and its new PostgreSQL regression. Global typecheck hit Node's default 2 GB heap limit (exit 134); no type verdict yet. Retry with a larger heap under the shared test lock.
+- Still owed: typecheck on the recovered code, four named PostgreSQL files, red/restore of the 22 controls, fresh independent read and exact hosted CI. Nothing is claimed to have landed.
 
 ## Left open, for the opening
-- **Recovery review (not yet cured):** the unknown-at-storage marker is presently set by the preflight callback *before* `transition_plan_digest` or the materializer result is known. It must be staged only for this call, then published only after this exact approved attempt returns `READY_TO_SWAP` (including an exact completed-claim receipt); no-storage and failed/reconciling attempts must not publish it. Test both paths on real approval rows and the deciding check, and the successful materialization retry with an unknown preflight.
+- **Recovery review (corrected in source, runtime proof owed):** preflight now captures its unanswered pair only in this call; it publishes the marker only after this exact approved storage attempt returns `READY_TO_SWAP` (including an exact completed-claim receipt). No-storage and failed/reconciling attempts do not publish. The new PostgreSQL regression uses real approval rows, injects a non-ready result at the materializer, asks the stored designs against the same attempt, then retries through real materialization and asserts the completed claim and live pointer. No test execution yet.
 - **Restart limit, unchanged:** the marker is process-local and expires after ten minutes. Re-entry currently checks before the materializer even for a previously completed attempt, so a proven fault on retry already refuses; an unknown retry can recover the exact completed-claim receipt and publish a new marker. A direct kernel retry on a different process has no marker and may refuse at the switch. No durable exception is claimed or introduced.
 - **The last proof waits for PICK-2:** that no described engine gives a false fault with every choice. Until then the switch stays off.
 - **For the owner's question:** four designs that somebody meant to be right still read as a fault, by rulings of the earlier packets: U11, P01, 27 (approval) and 31 (rule) in `test/helpers/config-reader*.ts`. They would be stopped.
