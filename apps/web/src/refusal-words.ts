@@ -227,7 +227,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     ledger:
       'bindingUnavailable companyRegistryUnavailable dateBasisRefused dimensionKind',
     lineFill: 'unwritableTarget',
-    module: 'invalidMusts invalidRecordTree',
+    module: 'invalidRecordTree',
     openItem:
       'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
     openItemAdopt: 'kindUnknown',
@@ -329,6 +329,11 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
 const OWN: Readonly<Record<string, string>> = Object.freeze({
   BOOKINGS_OF_RECORDS_INVALID:
     'The bookings of these records could not be read together. Nothing was changed. Open the record again and try once more.',
+  // ---- A change of the live design, and its older records -------------------
+  'module.invalidMusts':
+    'What this change asks of older records could not be read, so they were not counted. Open the change again. If it says the same, ask whoever looks after the application.',
+  'olderFill.unavailable':
+    'The answer for older records cannot go on. The change, the records or your rights are not what they were when it was confirmed. Open the change again and look at its review.',
   // ---- The books: opening, closing, one entry -------------------------------
   'ledger.closeFuture':
     'A month can be closed from the day after its last day.',
