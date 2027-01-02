@@ -20,9 +20,9 @@ for (const [trade, starter, expected] of [
     'a trading company',
     DISTRIBUTION_STARTER,
     {
-      Sales: ['Sales orders', 'Customer invoices', 'Credit notes'],
+      Sales: ['Sales orders', 'Customer invoices'],
       Buying: ['Purchase orders', 'Goods receipts', 'Supplier bills'],
-      Payments: ['Customer payments', 'Customer refunds', 'Supplier payments'],
+      Payments: ['Customer payments', 'Supplier payments'],
       off: ['Customer payment uses', 'Supplier payment uses', 'Refund uses'],
     },
   ],

@@ -182,7 +182,7 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
           const made = { id: o.record(), address: o.address() };
           await o.press('Open');
           await o.press('Confirm Open');
-          assert.match(await o.text(), / Open Open complete\./u);
+          assert.match(await o.text(), / Open complete\./u);
           return made;
         };
         const doTask = async (label: string, note?: string) => {

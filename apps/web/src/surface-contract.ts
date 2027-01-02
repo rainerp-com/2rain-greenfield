@@ -40,6 +40,7 @@ import {
   SurfaceLayoutSchema,
   type SurfaceLayout,
 } from '../../../packages/canonical-model/src/layout.js';
+import { withStageViews } from './stage-views.js';
 import { withChargeAsFigure } from '../../../packages/canonical-model/src/charge-figure-source.js';
 import { recordCatalogParse } from '../../../packages/runtime/src/catalog-parse-count.js';
 import {
@@ -1447,7 +1448,7 @@ function parseCompiledSurfaceManifest({
       },
     ),
   );
-  const surfaces = payload.surfaces.map((value, index) => {
+  const parsedSurfaces = payload.surfaces.map((value, index) => {
     const parsed = parseSurface(value, index, logical, entityOf);
     const held = parsed.fieldIds.filter((id) => proposals.has(id));
     const surface = held.length
@@ -1465,6 +1466,7 @@ function parseCompiledSurfaceManifest({
     seenSurfaceIds.add(surface.surfaceId);
     return surface;
   });
+  const surfaces = withStageViews(parsedSurfaces, entityOf);
   if (
     payloadSchemaVersion === FLAT_SURFACE_MANIFEST_PAYLOAD_VERSION &&
     payload.navigation !== undefined

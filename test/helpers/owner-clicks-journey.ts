@@ -346,7 +346,7 @@ export async function clickSupply(
   await o.press('Open');
   assert.equal((await o.preview()).title, 'Confirm Open');
   await o.press('Confirm Open');
-  assert.match(await o.text(), / Open Open complete\./u);
+  assert.match(await o.text(), / Open complete\./u);
 
   await o.sidebar('Arrivals');
   await o.press('New');

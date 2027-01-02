@@ -317,7 +317,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await w.press('Open');
         assert.equal((await w.preview()).title, 'Confirm Open');
         await w.press('Confirm Open');
-        assert.match(await w.text(), /Job 1 Open Open complete\./u);
+        assert.match(await w.text(), /Job 1 Open .*Open complete\./u);
         for (const absent of ['Bill lines', 'Close', 'Cancel'])
           assert.ok(
             !(await w.offers(absent)),

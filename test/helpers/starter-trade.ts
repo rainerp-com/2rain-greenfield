@@ -223,7 +223,7 @@ export async function buy(
   await o.press('Save draft');
   await o.press('Open');
   await o.press('Confirm Open');
-  assert.match(await o.text(), / Open Open complete\./u);
+  assert.match(await o.text(), / Open complete\./u);
 }
 
 export async function receive(

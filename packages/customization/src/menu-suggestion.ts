@@ -9,29 +9,39 @@ import {
 import { unplacedThings } from '../../canonical-model/src/placed-things.js';
 import { active, rows, target } from '../../canonical-model/src/record-fact.js';
 
+import { isTenantId } from './apply/shared.js';
+
 /**
  * ARRANGE-MENU-1: "Suggest a menu". A filled-in form and nothing more: a person
  * changes it and sends it as any other. It is worked out from what the engines
  * do with a type, never from what the type is called:
  *
+ * - what books something for a time comes first, with what it books;
  * - money the company is owed with lines of its own is selling, money it owes
- *   is buying, and money without lines (a payment, a refund) is paying;
+ *   is buying, and money without lines (a payment) is paying;
+ * - a paper that only takes money back (a credit note, a refund, a deposit
+ *   given back) is used now and then;
  * - goods that come in from outside, and go back there, are buying;
  * - a type that such a type needs, or that makes one, goes with it;
- * - what is used now and then goes to the set-up;
+ * - what is used now and then stands last, with the set-up; but whom the
+ *   company's own papers name, its customers, stands with the day's work;
+ * - the rest of our own ready-made lists stand after the company's work;
  * - a type whose records only stand under another one has no link;
  * - everything else stays where the design has it.
  */
-type Work = 'sells' | 'buys' | 'pays';
+type Work = 'books' | 'sells' | 'buys' | 'pays';
 /** The words for what an engine does, and the order they stand in. */
 const WORK: Readonly<
   Record<Work, { readonly label: string; readonly icon: string }>
 > = {
+  books: { label: 'Bookings', icon: 'truck' },
   sells: { label: 'Sales', icon: 'invoice' },
   buys: { label: 'Buying', icon: 'cart' },
   pays: { label: 'Payments', icon: 'calculator' },
 };
-const SETS_UP = 'Setup';
+const SETS_UP = 'More';
+const THE_REST = 'Other';
+const WITH_WHOM = { label: 'Contacts', icon: 'users' } as const;
 const FROM_OUTSIDE = ['receive', 'sendBack', 'takeBack'];
 
 type Row = Readonly<Record<string, unknown>>;
@@ -56,6 +66,7 @@ function typeFacts(def: unknown, listed: ReadonlySet<string>) {
       .map(worksOn),
   );
   const work = new Map<string, Work>();
+  const seldom = new Set<string>();
   for (const operation of operations)
     if (
       FROM_OUTSIDE.includes(
@@ -63,11 +74,22 @@ function typeFacts(def: unknown, listed: ReadonlySet<string>) {
       )
     )
       work.set(worksOn(operation), 'buys');
-  for (const item of rows(def, 'openItems'))
+  const whom = new Set<string>();
+  for (const item of rows(def, 'openItems')) {
+    const entityId = String(item.entityId);
     work.set(
-      String(item.entityId),
+      entityId,
       !item.lines ? 'pays' : item.direction === 'receivable' ? 'sells' : 'buys',
     );
+    // Lines on the side of a payment, or a payment on the side of a bill: it
+    // gives back.
+    const settles = (item.side === 'credit') === (item.lines !== undefined);
+    if (settles) seldom.add(entityId);
+    const party = rows(def, 'relations').find(
+      ({ relationId }) => relationId === item.counterpartyRelationId,
+    )?.targetEntity;
+    if (party) whom.add(String(target(party)));
+  }
   const links = rows(def, 'relations').filter(active);
   const under = new Set<string>();
   const edges: Edge[] = [];
@@ -88,7 +110,18 @@ function typeFacts(def: unknown, listed: ReadonlySet<string>) {
     if (typeof makes === 'string' && makes !== one.sourceEntityId)
       edges.push([makes, String(one.sourceEntityId)]);
   }
-  return { work, under, edges };
+  for (const operation of operations) {
+    const booking = operation.booking as Row | undefined;
+    if (booking?.operation !== 'hold') continue;
+    const { ownerEntity: owner, resourceEntity: booked } = booking;
+    if (typeof owner !== 'string' || typeof booked !== 'string') continue;
+    work.set(owner, 'books');
+    // A kind of product is for every trade: it stays where products stand.
+    if (!isTenantId(booked)) continue;
+    if (!work.has(booked)) work.set(booked, 'books');
+    edges.push([booked, owner]);
+  }
+  return { work, under, edges, seldom, whom };
 }
 
 /** What a type goes with: what needs it first, then what it needs. Where they
@@ -112,7 +145,8 @@ function spread(
         found.set(type, (found.get(type) ?? new Set()).add(does));
       }
       for (const [type, all] of found)
-        if (all.size === 1) {
+        // What is ready-made serves every trade: no booking takes it along.
+        if (all.size === 1 && (isTenantId(type) || !all.has('books'))) {
           work.set(type, [...all][0]!);
           moved = true;
         }
@@ -155,7 +189,7 @@ export function suggestedMenu(
   const settings = settingsGroup(design);
   const entries = [...now.entries.values()];
   const daily = entries.filter(({ occasional }) => !occasional);
-  const { work, under, edges } = typeFacts(
+  const { work, under, edges, seldom, whom } = typeFacts(
     design,
     new Set(entries.flatMap(({ entityId }) => entityId ?? [])),
   );
@@ -193,14 +227,15 @@ export function suggestedMenu(
   };
   noLink.push(...linked.filter(left));
   const stands = linked.filter((id) => !left(id));
-  const doing = (id: string) => {
+  const named = (id: string) => whom.has(now.entries.get(id)!.entityId ?? '');
+  const later = (id: string) => {
     const { entityId, occasional } = now.entries.get(id)!;
-    return occasional || entityId === undefined
-      ? undefined
-      : work.get(entityId);
+    return (occasional && !named(id)) || seldom.has(entityId ?? '');
   };
+  const doing = (id: string) =>
+    later(id) ? undefined : work.get(now.entries.get(id)!.entityId ?? '');
   const namespace = settings.slice(0, settings.indexOf(':'));
-  for (const does of ['sells', 'buys', 'pays'] as const)
+  for (const does of ['books', 'sells', 'buys', 'pays'] as const)
     for (const id of stands
       .filter((one) => doing(one) === does)
       .sort(
@@ -210,14 +245,21 @@ export function suggestedMenu(
       ))
       into({ groupId: `${namespace}:menu.${does}`, ...WORK[does] }, id);
   const rest = stands.filter((id) => doing(id) === undefined);
-  for (const id of rest.filter((one) => !now.entries.get(one)!.occasional)) {
+  for (const id of rest.filter(named))
+    into({ groupId: `${namespace}:menu.whom`, ...WITH_WHOM }, id);
+  // What the company made for itself stands before what came with the rest.
+  const came = (id: string) =>
+    isTenantId(now.entries.get(id)!.entityId ?? '') ? 0 : 1;
+  for (const id of rest
+    .filter((one) => !named(one) && !later(one))
+    .sort((a, b) => came(a) - came(b))) {
     const { entries: _entries, ...group } = now.groups.find((one) =>
       one.entries.includes(id),
     )!;
     void _entries;
-    into(group, id);
+    into(came(id) ? group : { ...group, label: THE_REST }, id);
   }
-  for (const id of rest.filter((one) => now.entries.get(one)!.occasional))
+  for (const id of rest.filter((one) => !named(one) && later(one)))
     into({ groupId: settings, label: SETS_UP, icon: 'settings' }, id);
   return { top: now.top, groups: [...groups.values()], noLink };
 }

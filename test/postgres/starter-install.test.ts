@@ -170,7 +170,7 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
         await o.press('Save draft');
         await o.press('Open');
         await o.press('Confirm Open');
-        assert.match(await o.text(), / Open Open complete\./u);
+        assert.match(await o.text(), / Open complete\./u);
 
         // Receive them.
         await ownList(o, 'Goods receipts');

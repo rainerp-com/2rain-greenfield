@@ -145,10 +145,11 @@ const smallerPhoto = async (file, large, drawings) => {
   }
 })();
 (() => {
-  // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
-  // start closed, except the group holding the current page and the first
-  // (top work) group, and remember in this browser, per person, what was
-  // opened or closed since. Without this script, or when storage is refused,
+  // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. The
+  // first (top work) group and the group holding the current page start open,
+  // and so do the next ones while no more than twelve links show; what is used
+  // now and then starts closed (APP-QUALITY-1). This browser remembers, per
+  // person, what was opened or closed since. Without this script, or when storage is refused,
   // every group stays open.
   const nav = document.querySelector('nav[data-nav-memory]');
   if (!nav) return;
@@ -162,9 +163,13 @@ const smallerPhoto = async (file, large, drawings) => {
   const name = (group) => group.querySelector(':scope > summary .nav-group-label')?.textContent || '';
   const apply = () => {
     if (!wide.matches) return;
+    let room = 12;
     groups.forEach((group, index) => {
       const remembered = chosen[name(group)];
-      const open = group.hasAttribute('data-current') || (typeof remembered === 'boolean' ? remembered : index === 0);
+      const links = group.querySelectorAll('a').length;
+      const fits = index === 0 || (links <= room && !group.hasAttribute('data-now-and-then'));
+      room -= fits ? links : 0;
+      const open = group.hasAttribute('data-current') || (typeof remembered === 'boolean' ? remembered : fits);
       group.dataset.navApplied = String(open);
       group.open = open;
     });

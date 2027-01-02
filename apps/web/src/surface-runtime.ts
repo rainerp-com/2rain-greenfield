@@ -26450,11 +26450,11 @@ function renderArrangedMenu(
         ]
       : [];
   };
-  const groups = menu.groups.map(({ label, icon, entries }) => {
+  const groups = menu.groups.map(({ groupId, label, icon, entries }) => {
     const items = entries.flatMap(drawn);
     if (items.length === 0) return '';
     const at = items.find((one) => one.at !== null)?.at;
-    return `<li class="navigation-node navigation-node--group"><details class="navigation-group"${at ? ' data-current="true"' : ''}><summary><span class="nav-icon" aria-hidden="true">${declaredIcon(icon) ?? NAVIGATION_ICONS.group}</span><span class="nav-text"><span class="nav-group-label">${escapeHtml(label)}</span>${at && at !== label ? `<small>${escapeHtml(at)}</small>` : ''}</span><span class="nav-arrow" aria-hidden="true">›</span></summary><ul class="navigation-children">${items.map(({ html }) => html).join('')}</ul></details></li>`;
+    return `<li class="navigation-node navigation-node--group"><details class="navigation-group"${at ? ' data-current="true"' : ''}${/:menu\.settings$/u.test(groupId) ? ' data-now-and-then' : ''}><summary><span class="nav-icon" aria-hidden="true">${declaredIcon(icon) ?? NAVIGATION_ICONS.group}</span><span class="nav-text"><span class="nav-group-label">${escapeHtml(label)}</span>${at && at !== label ? `<small>${escapeHtml(at)}</small>` : ''}</span><span class="nav-arrow" aria-hidden="true">›</span></summary><ul class="navigation-children">${items.map(({ html }) => html).join('')}</ul></details></li>`;
   });
   return `<ul class="navigation-tree">${menu.top
     .flatMap(drawn)
