@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 600 s)
+// postgres-suite: postgres-916 (estimate 600 s)
 /**
  * APP-QUALITY-1: what a day's work costs in clicks, boxes and reading, in a
  * company configured from the blocks of this commit. Every page is measured
