@@ -694,8 +694,8 @@ function gapOf(item: Json, rule: Json | undefined, tax: Json | undefined) {
     ((item.dueTerms as Json | undefined)?.orders !== undefined
       ? 'dueTerms.orders'
       : undefined) ??
-    ((item.credits as Json | undefined)?.quantityFieldId !== undefined &&
-    counter.stockLines !== undefined
+    // How many came back is asked again at the Issue of such a credit.
+    ((item.credits as Json | undefined)?.quantityFieldId !== undefined
       ? 'credits.quantityFieldId'
       : undefined) ??
     Reflect.ownKeys(counter)
@@ -1596,6 +1596,13 @@ function rateOn(books: ReadBooks, currency: string, day: string): ReadRate {
 
 // ------------------------------------------------------------------ the act
 
+/** A first day that is still to come stops nobody: until then a paper is issued
+ * and made void as in a company without books (`books_begun`). */
+export const haveBegun = ({
+  begun,
+  today,
+}: Pick<ReadBooks, 'begun' | 'today'>): boolean =>
+  begun !== undefined && (today === undefined || begun <= today);
 /** Why nothing is booked. */
 export type NotBooked = 'undeclared' | 'booksNotStarted' | 'zeroTotal';
 export interface IssuedPaper {
@@ -1725,8 +1732,14 @@ export async function issuePaper(
     throw new TypeError(
       `${terms.label}: ${terms.gap ?? 'what it takes back'} is not described`,
     );
-  const { paper, books, takenBack: back } = read;
+  const { paper, books } = read;
+  // The tax of a paper that is void is withdrawn: there is none to take back.
+  const back =
+    read.takenBack && read.takenBack.stage === terms.takesBack?.of.stages.void
+      ? { ...read.takenBack, taxed: undefined }
+      : read.takenBack;
   const { boxes, scale } = terms;
+  const begun = haveBegun(books);
   const box = (id: string | undefined) =>
     id === undefined || isNothing(paper.values[id])
       ? undefined
@@ -1734,7 +1747,7 @@ export async function issuePaper(
   const currency = box(boxes.currency)!;
   const chosen: ChosenBehaviors = {
     ...terms.chosen,
-    [BOOKS_SETTING]: books.begun === undefined ? 'notBegun' : BOOKS_BEGUN,
+    [BOOKS_SETTING]: begun ? BOOKS_BEGUN : 'notBegun',
     currency:
       books.home === undefined || books.home === currency
         ? CURRENCY_NONE
@@ -1796,6 +1809,22 @@ export async function issuePaper(
       dueDateOf(day!, said.status === 'said' ? said.answer : terms.due.company);
   }
 
+  // A bill that is void and had tax that nobody claims back: its lines do not come
+  // to its entry any more, and that is what is said of it.
+  if (
+    back?.entry &&
+    terms.direction === 'payable' &&
+    back.stage === terms.takesBack?.of.stages.void &&
+    (read.takenBack?.taxed?.parts ?? []).some(
+      ({ cost }) => cost !== null && exact(cost).n > 0n,
+    )
+  )
+    no(
+      'openItemPost.creditInvoiceAccounts',
+      'takenBack',
+      'Its lines do not come to its entry.',
+    );
+
   // The accounts that the lines say are looked up before any tax.
   const lineOfBooks: readonly LineOfBooks[] = !own
     ? []
@@ -1836,11 +1865,15 @@ export async function issuePaper(
   } else if (chosen.tax === 'asTakenBack' && back && day !== undefined) {
     const known = new Set(back.lines.map(({ recordId }) => recordId));
     const of = (line: ReadRecord) => String(line.values[terms.takesBack!.line]);
-    if (back.taxed && amounts.some((line) => !known.has(of(line))))
+    if (
+      back.taxed &&
+      (amounts.some((line) => !known.has(of(line))) ||
+        back.paper.values[terms.takesBack!.of.boxes.currency] !== currency)
+    )
       no(
         'tax.creditedDocumentUnavailable',
         'line',
-        'It takes back another paper.',
+        'It takes back another paper, or is in another money.',
       );
     taxed = taxesBackOf(
       terms,
@@ -1876,7 +1909,7 @@ export async function issuePaper(
       no('openItemPost.forwardDate', 'day', 'That day is still to come.');
     if (books.closedThrough !== undefined && day! <= books.closedThrough)
       no('ledger.closedBooks', 'day', `Closed through ${books.closedThrough}.`);
-    if (books.begun !== undefined && day! < books.begun)
+    if (begun && day! < books.begun!)
       no('ledger.beforeBooksStart', 'day', `They begin on ${books.begun}.`);
     for (const line of lineOfBooks)
       if (!back?.entry && !terms.books!.all.includes(line.role))
@@ -1885,7 +1918,7 @@ export async function issuePaper(
           'kind',
           'A line says no kind it may use.',
         );
-    if (books.begun !== undefined && total.n > 0n) {
+    if (begun && total.n > 0n) {
       let bare = entryLines(terms, read, currency, lineOfBooks, taxed, total);
       if (terms.takesBack) bare = onItsAccounts(back!, lineOfBooks, bare);
       entry = worth(terms, read, chosen, held, {
@@ -1948,7 +1981,7 @@ export async function issuePaper(
     entry: entry ?? null,
     notBooked: !own
       ? 'undeclared'
-      : books.begun === undefined
+      : !begun
         ? 'booksNotStarted'
         : entry
           ? null

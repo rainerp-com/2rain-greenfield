@@ -9,10 +9,17 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import { BehaviorRefusal } from '../../packages/canonical-model/src/act-behavior.js';
 import {
+  BehaviorRefusal,
+  heldBehaviors,
+} from '../../packages/canonical-model/src/act-behavior.js';
+import {
+  exact,
   issuePaper,
+  less,
+  PAPER_ISSUE,
   paperTermsOf,
+  written,
   type Entry,
   type IssuedPaper,
   type PaperTerms,
@@ -22,6 +29,18 @@ import {
   type ReadTaxCode,
   type TaxedPaper,
 } from '../../packages/canonical-model/src/paper-issue-behavior.js';
+import {
+  roomOf,
+  voidPaper,
+  type ReadForVoid,
+  type SaidOfVoid,
+  type VoidedPaper,
+} from '../../packages/canonical-model/src/paper-undo-behavior.js';
+import {
+  active,
+  rows,
+  target,
+} from '../../packages/canonical-model/src/record-fact.js';
 import type { ReadRecord } from '../../packages/canonical-model/src/record-make-behavior.js';
 import {
   applicationDocument,
@@ -129,9 +148,21 @@ const wordsOf = (local: string) =>
 const usesOf = (source: string, paper: string) =>
   `${paper}_${source.endsWith('_back') ? 'cleared' : 'paid'}`;
 
+export const moneyOf = (direction: Direction) =>
+  direction === 'payable' ? 'bought_money' : 'sold_money';
+const usesIn = (ways: readonly Way[]) =>
+  ways.flatMap(({ local, of, direction }) =>
+    of === undefined
+      ? []
+      : [[local, of] as const, [moneyOf(direction), of] as const],
+  );
+
 /** All of them in one design, each a change of Customize. */
 export function paperUndoDesign(
-  ways: readonly Way[] = [...BILLS, ...MONEY, ...CREDITS],
+  ways: readonly Way[],
+  /** What can be used on what; by itself each credit, and money beside it, on
+   * the bill that it takes back. */
+  uses: readonly (readonly [source: string, paper: string])[] = usesIn(ways),
 ): Row {
   const papers = ways.flatMap((way, n) => {
     const { local, direction, against, of, money } = way;
@@ -194,27 +225,16 @@ export function paperUndoDesign(
           ]
         : [],
     ),
-    // Money, and its own credit, can be used on a bill that can be credited.
-    ...ways.flatMap(({ local, of, direction }) =>
-      of === undefined
-        ? []
-        : [
-            [local, 'Credit'] as const,
-            [
-              direction === 'payable' ? 'bought_money' : 'sold_money',
-              'Payment',
-            ] as const,
-          ].flatMap(
-            ([source, label]) =>
-              applicationDocument(
-                entity(usesOf(source, of)),
-                wordsOf(usesOf(source, of)),
-                entity(source),
-                entity(of),
-                label,
-                'Bill',
-              ) as readonly Row[],
-          ),
+    ...uses.flatMap(
+      ([source, paper]) =>
+        applicationDocument(
+          entity(usesOf(source, paper)),
+          wordsOf(usesOf(source, paper)),
+          entity(source),
+          entity(paper),
+          source.endsWith('_back') ? 'Credit' : 'Payment',
+          'Bill',
+        ) as readonly Row[],
     ),
   ];
   return papersDesign(
@@ -248,6 +268,60 @@ export interface Draft {
   /** The order of the IDs of its lines, where it is not that of the lines. */
   readonly order?: readonly number[];
 }
+export type Line = NonNullable<Draft['lines']>[number];
+export const DAY = '2026-06-01';
+/** The accounts of a company: two for each kind that a line chooses from. */
+export const CHART = [
+  ...(['expense 6000', 'expense 6010', 'fixed_asset 1500'] as const),
+  ...(['revenue 4000', 'revenue 4010', 'other_income 4500'] as const),
+  ...(['payable 2000', 'receivable 1200', 'undeposited_funds 1050'] as const),
+  'cash 1000',
+].map((one) => one.split(' ') as [string, string]);
+export const [FIRST, SECOND] = [0, 1] as const;
+export const sayOf = ({ direction }: Way) =>
+  direction === 'payable'
+    ? { kinds: ['expense', 'fixed_asset'], code: '6010' }
+    : { kinds: ['revenue', 'other_income'], code: '4010' };
+/** Every box that this way shows, filled in, and no other. */
+export const full = (way: Way, currency = 'CAD'): Draft => {
+  const { kinds, code } = sayOf(way);
+  // Three lines: one says its kind, one its account, one both.
+  const says: readonly Line[] =
+    way.against === 'eachLine'
+      ? [
+          { kind: kinds[currency === 'CAD' ? SECOND : FIRST] },
+          { account: code },
+          { kind: kinds[FIRST], account: code },
+        ]
+      : [{}, {}, {}];
+  const held = heldBehaviors(PAPER_ISSUE, chosenOf(way, 'begun', 'no'));
+  const shows = (value: string) =>
+    held.boxes.some((one) => one.value === value);
+  return {
+    ...{ type: way.local, currency },
+    ...(shows('day') ? { day: DAY } : {}),
+    ...(shows('amount') ? { amount: '12.34' } : {}),
+    ...(shows('lines')
+      ? {
+          lines: ['10.05', '0.33', '7.77'].map((amount, n) => ({
+            ...{ amount, ...says[n] },
+            ...(way.tax ? { code: ['BOTH', 'ONLY-H', 'NONE'][n]! } : {}),
+          })),
+        }
+      : {}),
+  };
+};
+export const chosenOf = (way: Way, books: string, currency: string) => ({
+  owed: way.direction === 'payable' ? 'byUs' : 'toUs',
+  does: way.money ? 'takesOff' : 'adds',
+  figure: way.money ? 'own' : 'lines',
+  tax: way.tax ? 'byCode' : 'none',
+  against: way.against,
+  due: way.due ? 'agreed' : 'notSaid',
+  dated: way.against === 'nothing' ? 'no' : 'yes',
+  money: way.money === 'cash' ? 'yes' : 'no',
+  ...{ books, currency },
+});
 /** What stands there, or will, in the same words for both. */
 export interface Stands {
   readonly values: Readonly<Record<string, string>>;
@@ -271,6 +345,8 @@ export const without = <T extends object, K extends keyof T>(
   Object.fromEntries(
     Object.entries(one).filter(([name]) => name !== key),
   ) as Omit<T, K>;
+const live = (design: Row, section: string) =>
+  rows(design, section).filter(active);
 const isNone = (value: unknown) =>
   value === null || value === undefined || value === '';
 const bare = (value: string) =>
@@ -304,11 +380,13 @@ const IN_WORDS: readonly (readonly [words: string, code: string])[] = [
   ['was booked on account', 'openItemPost.creditAccountRetired'],
   ['booked as a fixed asset', 'openItemPost.creditAssetLine'],
   ['so the books do not say where each', 'openItemPost.creditInvoiceAccounts'],
+  ['registered as a fixed asset in service', 'fixedAsset.sourceCapitalized'],
+  ['than the bill of these goods has left', 'supplierCredit.taxOverBill'],
   ['no tax code', 'openItem.lineTaxCodeMissing'],
   ['the days to pay are counted from it', 'openItem.dueDateUnknown'],
   ['days to pay', 'openItem.dueDateUnknown'],
   ['so it cannot be voided', 'openItem.notOpen'],
-  ['takes back lines of this', 'paper.credited'],
+  ['take the same revenue back twice', 'SEMANTIC_OPERATION_INPUT_INVALID'],
 ];
 /** The code by which a press was refused; null: it was not. */
 export function codeOf(said: string): string | null {
@@ -323,6 +401,20 @@ export function codeOf(said: string): string | null {
     said.split(':')[0]!
   );
 }
+
+/** A press that is refused leaves its yes, and that it was pressed; nothing of
+ * it is written anywhere else. */
+const YES = ['open_item_approval_grants', 'trust_action_invocations'].map(
+  (one) => `platform.${one}`,
+);
+type Counts = Readonly<Record<string, number>>;
+export const unchanged = (before: Counts, after: Counts, words: string) => {
+  for (const one of YES)
+    assert.ok([0, 1].includes(after[one]! - (before[one] ?? 0)), words);
+  const rest = (rows: Counts) =>
+    Object.entries(rows).filter(([name]) => !YES.includes(name));
+  assert.deepEqual(rest(after), rest(before), words);
+};
 
 export async function paperUndoWorld(at: ConfigWorld, design: Row) {
   const driver = new ConfigDriver(at, design, { can: [] } as never, true);
@@ -712,13 +804,17 @@ export async function paperUndoWorld(at: ConfigWorld, design: Row) {
     );
     // A credit of another bill that was used on this one.
     const uses = usesOf(local, bill);
-    const used = await query<{ amount: string }>(
-      `SELECT u.${column(field(`${uses}_amount`))}::text AS amount FROM ${table(uses)} u
+    const used = !live(design, 'entities').some(
+      ({ entityId }) => entityId === entity(uses),
+    )
+      ? []
+      : await query<{ amount: string }>(
+          `SELECT u.${column(field(`${uses}_amount`))}::text AS amount FROM ${table(uses)} u
          JOIN ${table(local)} c ON c.record_id = u.${over(relation(`${uses}_credit`))}
         WHERE u.${over(relation(`${uses}_bill`))} = $1 AND u.archived_at IS NULL
           AND c.${over(its.takesBack!.paper)} <> $1 AND c.record_id <> $2`,
-      ...[paperId, creditId],
-    );
+          ...[paperId, creditId],
+        );
     return {
       ...{ paper: record, stage, entry, credits },
       lines: await linesOf(bill, paperId),
@@ -949,16 +1045,280 @@ export async function paperUndoWorld(at: ConfigWorld, design: Row) {
       ? { said, code, stands: await standing(local, recordId, company) }
       : { said, code };
   };
-  /** How many rows every table has: what a press that is refused leaves. */
-  const everything = async (): Promise<Readonly<Record<string, number>>> => {
-    const [all] = await query<{ counts: Record<string, number> }>(
-      `SELECT jsonb_object_agg(n, c) AS counts FROM (
-         SELECT table_schema || '.' || table_name AS n,
-                (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', table_schema, table_name), false, true, '')))[1]::text::int AS c
-           FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema IN ('platform', 'north_star_module', 'north_star_internal')) s
-        WHERE c > 0`,
+
+  // ------------------------------------------------------------- made void
+
+  const applications = live(design, 'openItemApplications').map((one) => ({
+    uses: table(localOf(String(one.entityId))),
+    amount: column(String(one.amountFieldId)),
+    ends: [one.sourceRelationId, one.targetRelationId].map((end) => ({
+      link: over(String(end)),
+      of: target(
+        live(design, 'relations').find(({ relationId }) => relationId === end)
+          ?.targetEntity,
+      ),
+    })),
+  }));
+  /** Every amount that is used on a paper, or of it. */
+  const usedRead = async (local: string, recordId: string) => {
+    const all: string[] = [];
+    for (const { uses, amount, ends } of applications)
+      for (const { link, of } of ends)
+        if (localOf(of) === local)
+          all.push(
+            ...(
+              await query<{ a: string }>(
+                `SELECT ${amount}::text AS a FROM ${uses} WHERE ${link} = $1 AND archived_at IS NULL`,
+                recordId,
+              )
+            ).map(({ a }) => a),
+          );
+    return all;
+  };
+  /** The work that a button billed with a paper, by its lines. */
+  const workRead = (recordId: string, released: boolean) =>
+    query<{ line: string; of: string }>(
+      `SELECT line_id::text AS line, coalesce(origin_line_id, line_id)::text AS of FROM platform.open_item_supplied_lines
+        WHERE item_id = $1 AND issued_at IS NOT NULL AND released_at IS ${released ? 'NOT ' : ''}NULL ORDER BY 2`,
+      recordId,
     );
-    return all!.counts;
+  const keptRead = async (entryId: string): Promise<ReadForVoid['kept']> => {
+    const [kept] = await query<{
+      deposited: boolean;
+      matched: boolean;
+      through: string | null;
+      asset: boolean;
+    }>(
+      `WITH matches AS (SELECT h.reconciliation_id AS statement FROM platform.bank_reconciliation_matches m
+           LEFT JOIN platform.bank_statement_lines h ON h.line_id = m.line_id AND h.held WHERE m.entry_id = $1 AND m.live)
+       SELECT EXISTS (SELECT FROM platform.bank_deposit_items WHERE entry_id = $1 AND live) AS deposited,
+              EXISTS (SELECT FROM matches LEFT JOIN platform.bank_reconciliations r ON r.reconciliation_id = statement WHERE r.state IS DISTINCT FROM 'completed') AS matched,
+              (SELECT max(r.period_end)::text FROM matches JOIN platform.bank_reconciliations r ON r.reconciliation_id = statement AND r.state = 'completed') AS through,
+              EXISTS (SELECT FROM platform.fixed_assets WHERE source_entry_id = $1 AND disposed_on IS NULL AND withdrawn_at IS NULL) AS asset`,
+      entryId,
+    );
+    const { through, ...rest } = kept!;
+    return { ...rest, finishedThrough: through ?? undefined };
+  };
+  const toldOf = async (recordId: string, entityId: string, reason: string) =>
+    (
+      await query<{ why: string | null }>(
+        `SELECT not_posted AS why FROM platform.open_item_post_dispositions WHERE record_id = $1 AND entity_id = $2 AND reason_code = $3`,
+        ...[recordId, entityId, reason],
+      )
+    )[0]?.why ?? null;
+  const readForVoid = async (
+    local: string,
+    recordId: string,
+    company: string,
+  ): Promise<ReadForVoid> => {
+    const its = termsOf(local);
+    const { record, stage } = await header(local, recordId, company);
+    const entry = await entryOf(recordId, its.entityId, 'openItem.issue');
+    const taxed = await taxedOf(recordId, its.entityId);
+    const creditors = live(design, 'openItems').filter(
+      ({ entityId }) =>
+        termsOf(localOf(String(entityId))).takesBack?.of.entityId ===
+        its.entityId,
+    );
+    const credits: string[] = [];
+    for (const { entityId } of creditors) {
+      const credit = termsOf(localOf(String(entityId)));
+      for (const { id: one } of await query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${table(localOf(credit.entityId))} WHERE ${over(credit.takesBack!.paper)} = $1 AND archived_at IS NULL`,
+        recordId,
+      )) {
+        const is = (await header(localOf(credit.entityId), one, company)).stage;
+        if (![credit.stages.draft, credit.stages.void].includes(is))
+          credits.push(one);
+      }
+    }
+    return {
+      ...{ recordId, stage, values: record.values },
+      used: await usedRead(local, recordId),
+      ...(creditors.length ? { credits } : {}),
+      entry: entry && without(entry, 'id'),
+      notBooked: (await toldOf(
+        ...([recordId, its.entityId, 'openItem.issue'] as const),
+      )) as ReadForVoid['notBooked'],
+      taxed: taxed && without(taxed, 'withdrawn'),
+      billed: await workRead(recordId, false),
+      ...(its.takesBack
+        ? {
+            takenBack: await takenBackRead(
+              ...([local, recordId] as const),
+              String(record.values[its.takesBack.paper]),
+              company,
+            ),
+          }
+        : {}),
+      books: await booksRead(company),
+      kept: entry ? await keptRead(entry.id) : {},
+    };
+  };
+  /** What stands there of a paper that is void, or will. */
+  const inWordsOfVoid = (
+    its: PaperTerms,
+    codes: ReadonlyMap<string, string>,
+    one: Pick<
+      VoidedPaper,
+      'values' | 'stage' | 'entry' | 'notBooked' | 'withdrawn' | 'said'
+    > & { readonly work: readonly string[] },
+  ) => ({
+    number: String(one.values[its.boxes.number]),
+    balance: String(one.values[its.boxes.balance]),
+    total: String(one.values[its.boxes.total]),
+    ...{ stage: one.stage.split('.').at(-1)!, notBooked: one.notBooked },
+    entry: one.entry && {
+      ...one.entry,
+      lines: one.entry.lines.map(({ accountId, ...line }) => ({
+        ...{ ...line, account: codes.get(accountId) },
+      })),
+    },
+    ...{ withdrawn: one.withdrawn, said: one.said },
+    work: [...one.work].sort(),
+  });
+  const standingVoid = async (
+    local: string,
+    recordId: string,
+    company: string = COMPANY,
+  ) => {
+    const its = termsOf(local);
+    const { record, stage } = await header(local, recordId, company);
+    const entry = await entryOf(recordId, its.entityId, 'openItem.void');
+    const [said] = await query<{ reason: string; again: boolean }>(
+      'SELECT reason, bill_again AS again FROM platform.open_item_voids WHERE record_id = $1 AND entity_id = $2',
+      ...[recordId, its.entityId],
+    );
+    return inWordsOfVoid(its, await chart(company), {
+      ...{ values: record.values, stage },
+      entry: entry ? without(entry, 'id') : null,
+      notBooked: (await toldOf(
+        ...([recordId, its.entityId, 'openItem.void'] as const),
+      )) as VoidedPaper['notBooked'],
+      withdrawn: (await taxedOf(recordId, its.entityId))?.withdrawn ?? false,
+      said: said
+        ? { reason: said.reason, again: said.again ? 'bill' : 'notBilled' }
+        : null,
+      work: (await workRead(recordId, true)).map(({ of }) => of),
+    });
+  };
+  type VoidOutcome = Omit<Outcome, 'stands'> & {
+    readonly stands?: Awaited<ReturnType<typeof standingVoid>>;
+  };
+  const planVoid = async (
+    local: string,
+    recordId: string,
+    says?: SaidOfVoid,
+    company: string = COMPANY,
+  ): Promise<
+    VoidOutcome & {
+      readonly value?: string;
+      readonly free?: VoidedPaper['free'];
+    }
+  > => {
+    const its = termsOf(local);
+    try {
+      const read = await readForVoid(local, recordId, company);
+      const plan = await voidPaper(its, read, says);
+      return {
+        ...{ said: 'succeeded', code: null, free: plan.free },
+        stands: inWordsOfVoid(its, await chart(company), {
+          ...plan,
+          values: { ...read.values, ...plan.values },
+          work: plan.free.work,
+        }),
+      };
+    } catch (error) {
+      if (!(error instanceof BehaviorRefusal)) throw error;
+      return { said: error.message, code: error.code, value: error.value };
+    }
+  };
+  const pressVoid = async (
+    local: string,
+    recordId: string,
+    says?: SaidOfVoid,
+    company: string = COMPANY,
+  ): Promise<VoidOutcome> => {
+    const { revision } = await header(local, recordId, company);
+    const said = await press(
+      termsOf(local).voidOperationId!,
+      {
+        ...{ recordId, expectedRevision: revision },
+        arguments: { ...says },
+      },
+      company,
+    );
+    const code = codeOf(said);
+    return code === null
+      ? { said, code, stands: await standingVoid(local, recordId, company) }
+      : { said, code };
+  };
+  /** An amount of one paper is used on another one; the ID of that use. */
+  const use = async (
+    [source, sourceId]: readonly [string, string],
+    [paper, paperId]: readonly [string, string],
+    amount: string,
+  ) => {
+    const uses = usesOf(source, paper);
+    const recordId = randomUUID();
+    const said = await driver.invoke(
+      owner,
+      operation(`${uses}_create`),
+      {
+        recordId,
+        values: { [field(`${uses}_amount`)]: amount },
+        relations: {
+          [relation(
+            `${uses}_${source.endsWith('_back') ? 'credit' : 'payment'}`,
+          )]: sourceId,
+          [relation(`${uses}_bill`)]: paperId,
+        },
+      },
+      false,
+    );
+    assert.equal(said, 'succeeded', `${uses} ${amount}`);
+    return recordId;
+  };
+  const takeOff = async (
+    [source, sourceId]: readonly [string, string],
+    paper: string,
+    useId: string,
+  ) => {
+    const uses = usesOf(source, paper);
+    assert.equal(
+      await driver.invoke(
+        owner,
+        operation(`${uses}_archive`),
+        {
+          recordId: useId,
+          relations: {
+            [relation(
+              `${uses}_${source.endsWith('_back') ? 'credit' : 'payment'}`,
+            )]: sourceId,
+          },
+        },
+        false,
+      ),
+      'succeeded',
+    );
+  };
+  /** How many rows every table has: what a press that is refused leaves. */
+  let counting: string | undefined;
+  const everything = async (): Promise<Readonly<Record<string, number>>> => {
+    counting ??= (
+      await query<{ one: string }>(
+        `SELECT format('SELECT %L AS n, count(*)::int AS c FROM %I.%I', table_schema || '.' || table_name, table_schema, table_name) AS one
+           FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema IN ('platform', 'north_star_module', 'north_star_internal')`,
+      )
+    )
+      .map(({ one }) => one)
+      .join(' UNION ALL ')
+      .concat(' ORDER BY 1');
+    const all = await query<{ n: string; c: number }>(counting);
+    return Object.fromEntries(
+      all.filter(({ c }) => c > 0).map(({ n, c }) => [n, c]),
+    );
   };
 
   // --------------------------------------------------------------- the set-ups
@@ -1075,7 +1435,23 @@ export async function paperUndoWorld(at: ConfigWorld, design: Row) {
       client.release();
     }
   };
-  const another = async () => {
+  /** A thing that a bill brought stands in the register of assets; or no more. */
+  const capitalized = (paperId: string, stands: boolean) =>
+    trusted(
+      ['SET LOCAL session_replication_role = replica', []],
+      stands
+        ? [
+            `INSERT INTO platform.fixed_assets (tenant_id,environment_id,company_id,asset_id,entity_id,record_id,currency_code,cost,residual,in_service,
+               life_months,method,asset_account_id,accumulated_account_id,expense_account_id,disposal_account_id,source_entry_id,source_line_number,registered_by,registered_at)
+             SELECT x.tenant_id,x.environment_id,x.company_id,gen_random_uuid(),x.source_type_id,x.record_id,x.currency_code,l.amount,0,x.accounting_date,
+               12,'straightLine',l.account_id,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),x.entry_id,l.line_number,gen_random_uuid(),now()
+               FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+              WHERE x.record_id=$1 AND l.role_id='northstar.ledger:role.fixed_asset' ORDER BY l.line_number LIMIT 1`,
+            [paperId],
+          ]
+        : ['DELETE FROM platform.fixed_assets WHERE record_id=$1', [paperId]],
+    );
+  const another = async (code = 'OTHER') => {
     const recordId = randomUUID();
     const said = await driver.invoke(
       owner,
@@ -1083,8 +1459,8 @@ export async function paperUndoWorld(at: ConfigWorld, design: Row) {
       {
         ...{ recordId, relations: {} },
         values: {
-          [id('field.legal_entity_name')]: 'The other company',
-          [id('field.legal_entity_code')]: 'OTHER',
+          [id('field.legal_entity_name')]: `The company ${code}`,
+          [id('field.legal_entity_code')]: code,
           [id('field.legal_entity_is_default')]: false,
           [id('field.legal_entity_status')]: id(
             'option.legal_entity_status_active',
@@ -1100,7 +1476,29 @@ export async function paperUndoWorld(at: ConfigWorld, design: Row) {
     ...{ termsOf, write, linesOf, header, standing, planIssue, pressIssue },
     ...{ press, everything, query, entryOf, taxedOf, accountsOf, booksRead },
     ...{ account, inUse, named, unnamed, begin, closed, taxes, dollars, rate },
-    ...{ another, trusted, noCalendar: books.noCalendar, usesOf, chart },
+    ...{
+      another,
+      capitalized,
+      trusted,
+      noCalendar: books.noCalendar,
+      usesOf,
+      chart,
+    },
+    workOf: async (recordId: string) =>
+      (await workRead(recordId, true)).map(({ of }) => of),
+    minus: (one: string, other: string) =>
+      written(less(exact(one), exact(other))),
+    roomOf: (local: string, read: ReadTakenBack) =>
+      roomOf(termsOf(local), read),
+    ...{
+      takenBackRead,
+      planVoid,
+      pressVoid,
+      standingVoid,
+      use,
+      takeOff,
+      usedRead,
+    },
     ...{ create, nextId, driver, books, localOf, table, over },
   };
 }

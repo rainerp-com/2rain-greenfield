@@ -23,15 +23,22 @@ import { hireRelease } from '../helpers/company-rule-fixture.js';
 import { withConfigWorld } from '../helpers/config-world.js';
 import {
   BILLS,
+  CHART,
+  chosenOf,
+  DAY,
+  FIRST,
+  full,
   MONEY,
   paperUndoDesign,
   paperUndoWorld,
+  sayOf,
+  SECOND,
   without,
   type Draft,
+  type Line,
   type Way,
 } from '../helpers/paper-undo-world.js';
 
-const DAY = '2026-06-01';
 const WAYS = [...BILLS, ...MONEY];
 const design = paperUndoDesign(WAYS);
 /** Refused only once somebody has said yes to the figures: the review does not ask
@@ -41,61 +48,6 @@ const LATE = new Set(
     (one) => `ledger.${one}`,
   ),
 );
-type Line = NonNullable<Draft['lines']>[number];
-
-/** The accounts of a company: two for each kind that a line chooses from. */
-const CHART = [
-  ...(['expense 6000', 'expense 6010', 'fixed_asset 1500'] as const),
-  ...(['revenue 4000', 'revenue 4010', 'other_income 4500'] as const),
-  ...(['payable 2000', 'receivable 1200', 'undeposited_funds 1050'] as const),
-  'cash 1000',
-].map((one) => one.split(' ') as [string, string]);
-const [FIRST, SECOND] = [0, 1] as const;
-const sayOf = ({ direction }: Way) =>
-  direction === 'payable'
-    ? { kinds: ['expense', 'fixed_asset'], code: '6010' }
-    : { kinds: ['revenue', 'other_income'], code: '4010' };
-/** Every box that this way shows, filled in, and no other. */
-const full = (way: Way, currency = 'CAD'): Draft => {
-  const { kinds, code } = sayOf(way);
-  // Three lines: one says its kind, one its account, one both.
-  const says: readonly Line[] =
-    way.against === 'eachLine'
-      ? [
-          { kind: kinds[currency === 'CAD' ? SECOND : FIRST] },
-          { account: code },
-          { kind: kinds[FIRST], account: code },
-        ]
-      : [{}, {}, {}];
-  const held = heldBehaviors(PAPER_ISSUE, chosenOf(way, 'begun', 'no'));
-  const shows = (value: string) =>
-    held.boxes.some((one) => one.value === value);
-  return {
-    ...{ type: way.local, currency },
-    ...(shows('day') ? { day: DAY } : {}),
-    ...(shows('amount') ? { amount: '12.34' } : {}),
-    ...(shows('lines')
-      ? {
-          lines: ['10.05', '0.33', '7.77'].map((amount, n) => ({
-            ...{ amount, ...says[n] },
-            ...(way.tax ? { code: ['BOTH', 'ONLY-H', 'NONE'][n]! } : {}),
-          })),
-        }
-      : {}),
-  };
-};
-const chosenOf = (way: Way, books: string, currency: string) => ({
-  owed: way.direction === 'payable' ? 'byUs' : 'toUs',
-  does: way.money ? 'takesOff' : 'adds',
-  figure: way.money ? 'own' : 'lines',
-  tax: way.tax ? 'byCode' : 'none',
-  against: way.against,
-  due: way.due ? 'agreed' : 'notSaid',
-  dated: way.against === 'nothing' ? 'no' : 'yes',
-  money: way.money === 'cash' ? 'yes' : 'no',
-  ...{ books, currency },
-});
-
 test(
   'an issued paper is the one that the blocks said, to the coin',
   { timeout: 900_000 },
