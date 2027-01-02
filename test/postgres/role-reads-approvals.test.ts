@@ -643,6 +643,11 @@ test('the list of waiting steps asks it too: neither shown nor decided', async (
 
 test('a saved job given to somebody else is gone from the sight of who gave it', async () => {
   const w = await world();
+  assert.ok(
+    (await w.list(w.ben, JOB)).records.some(
+      ({ recordId }) => recordId === w.given,
+    ),
+  );
   const operationId = `${N}operation.${JOB}_set_technician`;
   const input = {
     recordId: w.given,
@@ -671,6 +676,18 @@ test('a saved job given to somebody else is gone from the sight of who gave it',
   assert.deepEqual(done.readBack?.values ?? {}, {});
   assert.equal(await w.get(w.ben, JOB, w.given), null);
   assert.ok(await w.get(w.ana, JOB, w.given));
+  // A fresh list must see the same reassignment; the prior read must not
+  // carry its index binding into this one.
+  assert.ok(
+    !(await w.list(w.ben, JOB)).records.some(
+      ({ recordId }) => recordId === w.given,
+    ),
+  );
+  assert.ok(
+    (await w.list(w.ana, JOB)).records.some(
+      ({ recordId }) => recordId === w.given,
+    ),
+  );
 });
 
 test('with 100,000 jobs of the company, his list and its count read his own alone', async (t) => {

@@ -1075,6 +1075,8 @@ import {
 import {
   withReadSnapshot,
   withTrustedRequestRead,
+  readsAreLent,
+  readSnapshotAcceptsReads,
   isStaffSessionRefusal,
   NoSpareConnectionError,
   verifyHeldStaffSession,
@@ -2684,11 +2686,32 @@ export class PostgresModuleRuntimeInterpreter
     // left out as for a person who may not see them: named, never a number.
     if (clocked.length && insideRecordWrite())
       return this.#queryInContext(withoutTotals(request, clocked), false);
-    return clocked.length
-      ? withReadSnapshot(this.pool, () => this.#queryInContext(request, true), {
-          joinExisting: true,
-          retry: false,
-        })
+    // A direct indexed list can use an exact key known to the planner only
+    // when the key and the list are read at the same instant. Keep a fresh
+    // standalone read in the same kind of snapshot as a page's reads. Never
+    // open a second connection beside a write or a lent transaction. A
+    // company-master list retains its existing transaction and epoch lock.
+    const indexedList =
+      request.definition.queryType === 'list' &&
+      'list' in request &&
+      Boolean(request.list) &&
+      !('companyListScope' in request && request.companyListScope) &&
+      request.filterPlans.some(
+        (plan) =>
+          plan.kind === 'ownRecordsPlan' &&
+          plan.relationId !== undefined &&
+          plan.parentRelationId === undefined &&
+          plan.tree === undefined,
+      ) &&
+      !insideRecordWrite() &&
+      !readsAreLent(this.pool, request.context) &&
+      !readSnapshotAcceptsReads(this.pool);
+    return clocked.length || indexedList
+      ? withReadSnapshot(
+          this.pool,
+          () => this.#queryInContext(request, clocked.length > 0, indexedList),
+          { joinExisting: true, retry: false },
+        )
       : this.#queryInContext(request, false);
   }
 
@@ -2696,6 +2719,7 @@ export class PostgresModuleRuntimeInterpreter
     request:
       SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
     clocked: boolean,
+    indexedList = false,
   ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
     try {
       // A company-scoped aggregate keeps a cached anchor (an advisory lock
@@ -2905,7 +2929,7 @@ export class PostgresModuleRuntimeInterpreter
         request.context,
         async (client, snapshot) => {
           if (
-            clocked &&
+            (clocked || indexedList) &&
             (!snapshot ||
               // The candidate verifier issues a synthetic policy. As in
               // assertScopePolicyCurrent, only this provider's live policy
@@ -2916,7 +2940,9 @@ export class PostgresModuleRuntimeInterpreter
           )
             throw failure(
               'MODULE_READ_SCOPE_POLICY_CHANGED',
-              'Clocked totals require the authorized snapshot.',
+              clocked
+                ? 'Clocked totals require the authorized snapshot.'
+                : 'The list requires the authorized snapshot.',
             );
           const pinned = await this.#loadPinnedStorageTarget(client, request);
           const storage =
@@ -24186,6 +24212,7 @@ async function executeQueryOnClient(
             list,
             readScope,
           ),
+          snapshot,
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -30228,6 +30255,7 @@ async function listSharedRecords(
   searches: readonly ListSearch[] = [{ text: list.query.search, places: [] }],
   /** RECORD-TREE-1: only what stands under one record of a tree. */
   treeScope: ListTreeScopePlan | null = null,
+  snapshot: ReadSnapshotHandle | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -30365,6 +30393,15 @@ async function listSharedRecords(
     predicates,
     sourceAlias,
   );
+  if (snapshot)
+    await appendIndexedListBindings(
+      client,
+      entity,
+      filterPlans,
+      values,
+      predicates,
+      sourceAlias,
+    );
   if (parentScope) {
     // Ahead of both the count and the page window, so the paged set IS the
     // parent's children rather than a broader set the page happens to land in.
@@ -32126,6 +32163,50 @@ function resolveOwnRecords(
   });
 }
 
+/** The same scalar key for the existing predicate and its optional list index binding. */
+const linkedRecordKeySql = (entityId: string, values: unknown[]): string =>
+  `(SELECT linked.record_id FROM north_star_internal.staff_linked_record_read() AS linked
+          WHERE linked.entity_id = ${parameter(values, entityId)})`;
+
+/**
+ * A scalar lookup's value is unknown to PostgreSQL when it plans the list.
+ * With a very skewed index, ANALYZE can miss its rare keys and the planner
+ * then expects the whole table. Give it the exact value as an additional
+ * index condition. The original predicate is still asked by the statement;
+ * its value and the added condition agree in the read-only snapshot. Never
+ * add a condition outside that snapshot, for a parent's link or for a walk.
+ */
+async function appendIndexedListBindings(
+  client: PoolClient,
+  entity: StorageEntity,
+  plans: readonly ExecutedFilterPlan[],
+  values: unknown[],
+  predicates: string[],
+  alias: string,
+): Promise<void> {
+  for (const plan of plans) {
+    if (
+      plan.kind !== 'ownRecordsPlan' ||
+      !isResolvedOwn(plan) ||
+      plan.entityId !== entity.entityId ||
+      !plan.personColumn ||
+      plan.parent ||
+      plan.walk
+    )
+      continue;
+    const lookupValues: unknown[] = [];
+    const { rows } = await client.query<{ key: string | null }>(
+      `SELECT ${linkedRecordKeySql(plan.personEntityId, lookupValues)} AS key`,
+      lookupValues,
+    );
+    const key = rows[0]?.key;
+    if (key != null)
+      predicates.push(
+        `${qualified(alias, plan.personColumn)} = ${parameter(values, key)}::uuid`,
+      );
+  }
+}
+
 /**
  * READ-SCOPE-1: the record, or the record a line belongs to, names the person
  * the signed-in account is linked to. Resolved in the statement itself, from
@@ -32150,8 +32231,7 @@ function ownRecordsPredicate(
   // statement that gives the table a name of its own and in one that does not.
   const at = (column: string) =>
     tableAlias ? qualified(tableAlias, column) : quoted(column);
-  const person = `(SELECT linked.record_id FROM north_star_internal.staff_linked_record_read() AS linked
-          WHERE linked.entity_id = ${parameter(values, plan.personEntityId)})`;
+  const person = linkedRecordKeySql(plan.personEntityId, values);
   if (plan.walk) {
     const { types, at: type, named, company, identity, each } = plan.walk;
     if (each)
