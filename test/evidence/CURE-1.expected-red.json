@@ -100,7 +100,7 @@
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "a fix that would give a right, or take one away that is live, is not offered",
-          "expected": "a right that is live goes"
+          "expected": "it brings a new one"
         }
       ]
     },
