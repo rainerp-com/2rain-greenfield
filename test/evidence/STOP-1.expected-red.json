@@ -79,7 +79,7 @@
       "name": "stop-asks-of-what-is-live-now",
       "claim": "Where another design is live by then, it is asked of that one.",
       "file": "packages/postgres-provider/src/setup-stop.ts",
-      "original": "    const pair = `${before.digest} ${after.digest}`;",
+      "original": "    const pair = pairOf(before, after);",
       "replacement": "    const pair = after.digest;",
       "test": {
         "files": ["test/unit/setup-stop.test.ts"]
@@ -191,8 +191,8 @@
       "name": "stop-before-the-storage",
       "claim": "A fault that nobody knew at the yes is refused before the storage is changed.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n          )\n        ).length\n      )",
-      "replacement": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n          )\n        ).length > 99\n      )",
+      "original": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            nobodyKnewAtTheStorage,\n          )\n        ).length\n      )",
+      "replacement": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n            undefined,\n            nobodyKnewAtTheStorage,\n          )\n        ).length > 99\n      )",
       "test": {
         "files": ["test/postgres/setup-stop.test.ts"]
       },
