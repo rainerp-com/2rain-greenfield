@@ -27,7 +27,10 @@ import {
   billDaySentence,
   draftBillDay,
 } from '../../packages/customization/src/bill-day.js';
-import { partWaits } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import {
+  holdsClosedPart,
+  partWaits,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { entity } from '../helpers/proof-names.js';
 import { ORDER, SECTION, TRADES } from '../helpers/ready-lines-fixture.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
@@ -63,7 +66,7 @@ const after = (...changes: readonly unknown[]) => {
   const more = changes.map((change) => {
     const parsed = parseCustomizationPatch(change);
     assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
-    return (parsed as { patch: never }).patch;
+    return (parsed as unknown as { patch: never }).patch;
   });
   return applyCustomizationPatches(
     made.base,
@@ -192,7 +195,10 @@ test('the approver, the assistant and the real sign-in', () => {
   // It waits for a review of its own, alone and inside a set.
   for (const day of ['press', null]) {
     const one = { ...press, target: { kind: 'dated', button, day } };
-    for (const change of [one, { kind: 'changeSet', patches: [one] }])
-      assert.equal(partWaits(change, new Set() as never), true);
+    assert.equal(holdsClosedPart(one as never), true);
+    assert.equal(
+      partWaits({ kind: 'changeSet', patches: [one] }, new Set() as never),
+      true,
+    );
   }
 });

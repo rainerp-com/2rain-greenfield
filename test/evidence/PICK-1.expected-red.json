@@ -334,6 +334,74 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "pick-bill-day-chosen-alone",
+      "claim": "A button whose company chose nothing is asked for the day of its bill.",
+      "file": "packages/postgres-provider/src/bill-day-at-press.ts",
+      "original": "  if (!datedAtPress(bill)) return undefined;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "a live app, and the customer beside it",
+          "expected": "documentDateMissing"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-draft-keeps-its-day",
+      "claim": "A press onto a draft that is there leaves the day that it has.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "          documentId === undefined && lines.length\n",
+      "replacement": "          lines.length\n",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "the other button and the customer beside it ask",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-hours-keep-the-day",
+      "claim": "Hours that join a draft leave the day that it has.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          lines.length && draft === undefined\n",
+      "replacement": "          lines.length\n",
+      "test": {
+        "files": ["test/postgres/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-making.test.ts",
+          "name": "hours and lines on one draft keep the day of its first press",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "pick-bill-taken-off",
+      "claim": "Taken off, the choice leaves nothing behind in the design.",
+      "file": "packages/customization/src/apply/document-generation.ts",
+      "original": "  else delete now.dated;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/bill-making.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-making.test.ts",
+          "name": "the day of the press: chosen, and taken off, for one button",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }

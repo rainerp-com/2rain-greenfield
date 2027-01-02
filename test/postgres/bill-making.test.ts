@@ -421,25 +421,38 @@ test('hours and lines on one draft keep the day of its first press', async () =>
     (await s.w.world.read(TIME_BILL, id)).values[
       field(`${TIME_BILL}_document_date`)
     ] ?? null;
-  const job = await s.job('Hours');
-  await s.clocked(s.w.ben, JOB, job, '2025-02-10T16:00:00Z', 60);
-  await s.move(JOB, job, 'approve_time');
-  const { documentId } = await s.press(JOB, job);
-  assert.ok(documentId);
-  const day = await dayOf(documentId);
-  assert.ok(day, 'the hours were billed without a day');
-  await s.invoke(`${TIME_BILL}_update`, {
-    recordId: documentId,
-    expectedRevision: await s.revisionOf(TIME_BILL, documentId),
-    patch: { [field(`${TIME_BILL}_document_date`)]: '2025-02-11' },
-  });
-  const lines = await s.press(
-    JOB,
-    job,
-    s.w.ana,
-    `${JOB}_customer_bill_generate`,
-  );
-  assert.equal(lines.documentId, documentId);
-  assert.equal(await dayOf(documentId), '2025-02-11');
-  assert.ok([today(), '2025-02-10'].includes(String(day)), String(day));
+  const bills = {
+    hours: undefined,
+    lines: `${JOB}_customer_bill_generate`,
+  } as const;
+  // Whichever makes the draft dates it, and the other one leaves that alone.
+  for (const [at, [first, then]] of (
+    [
+      ['hours', 'lines'],
+      ['lines', 'hours'],
+    ] as const
+  ).entries()) {
+    const job = await s.job(`First ${first}`);
+    await s.clocked(
+      s.w.ben,
+      JOB,
+      job,
+      `2025-02-${String(10 + at)}T16:00:00Z`,
+      60,
+    );
+    await s.move(JOB, job, 'approve_time');
+    const press = (what: 'hours' | 'lines') =>
+      s.press(JOB, job, s.w.ana, bills[what]);
+    const { documentId } = await press(first);
+    assert.ok(documentId);
+    const day = await dayOf(documentId);
+    assert.ok(day, `the ${first} were billed without a day`);
+    await s.invoke(`${TIME_BILL}_update`, {
+      recordId: documentId,
+      expectedRevision: await s.revisionOf(TIME_BILL, documentId),
+      patch: { [field(`${TIME_BILL}_document_date`)]: '2025-02-20' },
+    });
+    assert.equal((await press(then)).documentId, documentId);
+    assert.equal(await dayOf(documentId), '2025-02-20', `${first}, ${then}`);
+  }
 });
