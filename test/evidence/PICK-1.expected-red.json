@@ -390,7 +390,7 @@
     },
     {
       "name": "pick-bill-draft-keeps-its-day",
-      "claim": "Silent harm, a wrong day in a closed period: a press onto a draft that is there, by lines or by hours, leaves the day that it has. The mutant has the writer of drafts date it again, and the bill of a closed month is issued in an open one. (The two callers ask for a day of a new draft alone; that saves a question and is no guard, so the break is in the writer.)",
+      "claim": "Silent harm, a wrong day in a closed period: a press onto a draft that is there, by lines or by hours, must succeed on the same draft and leave the day that it has. The mutant makes the writer attempt to date it again; whether the press fails or the draft changes day, the join is broken. A wrong date could let a bill of a closed month be issued in an open one. (The two callers ask for a day of a new draft alone; that saves a question and is no guard, so the break is in the writer.)",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "original": "        return refused('openItem.supplyTargetChanged');\n    }\n    await withdrawLines(client, lines, scope, withdrawn);\n",
       "replacement": "        return refused('openItem.supplyTargetChanged');\n      if (dateField)\n        await client.query(\n          `UPDATE ${item.table} SET ${item.column(dateField)}=platform.billing_draft_day($3,statement_timestamp()) WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$4`,\n          [...scope, supply.company, documentId],\n        );\n    }\n    await withdrawLines(client, lines, scope, withdrawn);\n",
@@ -401,22 +401,22 @@
         {
           "file": "test/postgres/bill-making.test.ts",
           "name": "a period that is closed: refused, and no other day is taken",
-          "expected": "2026-01-05"
+          "expected": "a later line joins the draft without changing its closed-period date"
         },
         {
           "file": "test/postgres/bill-making.test.ts",
           "name": "the other button and the customer beside it ask",
-          "expected": "Expected values"
+          "expected": "a later share joins the draft without changing its date"
         },
         {
           "file": "test/postgres/bill-making.test.ts",
           "name": "hours and lines on one draft keep the day of its first press",
-          "expected": "Expected values"
+          "expected": "a later billing source joins the draft without changing its typed date"
         },
         {
           "file": "test/postgres/bill-making.test.ts",
           "name": "one press owns one company day across its boundary",
-          "expected": "2026-03-03"
+          "expected": "a later press joins the draft without changing the first press day"
         }
       ]
     },

@@ -105,6 +105,22 @@ const today = (
 const amountOf = (line: Row): string =>
   String(line[field(`${BILL}_lines_amount`)]);
 
+/** A later billing press must succeed, keep the same draft, and keep its date. */
+async function joinsKeepingDay(
+  press: () => Promise<string | null | undefined>,
+  draft: string,
+  dayOf: (id: string) => Promise<unknown>,
+  day: string | null,
+  words: string,
+) {
+  let joined: string | null | undefined;
+  await assert.doesNotReject(async () => {
+    joined = await press();
+  }, words);
+  assert.equal(joined, draft, words);
+  assert.equal(await dayOf(draft), day, words);
+}
+
 /** What a person of one customer makes, presses and reads. */
 function desk(
   world: AgentWorld,
@@ -459,8 +475,13 @@ test('a live app, and the customer beside it', { timeout: 900_000 }, (t) => {
               { parent: late.recordId },
             );
             // One more line joins the draft, which keeps the day that it has.
-            assert.equal(await d.bill(late), id);
-            assert.equal(await d.dayOf(id), '2026-01-05');
+            await joinsKeepingDay(
+              () => d.bill(late),
+              id,
+              d.dayOf,
+              '2026-01-05',
+              'a later line joins the draft without changing its closed-period date',
+            );
             assert.match(String(await d.issue(id)), /closed/iu);
             assert.deepEqual(await books(id), []);
             // And the day of the press is no way past a closed period either.
@@ -528,11 +549,21 @@ test('a live app, and the customer beside it', { timeout: 900_000 }, (t) => {
           // A share has its day too where that is chosen; a second press onto the
           // same draft leaves the day that it has.
           await w.publish(choose(SECTION, 'press'));
-          assert.equal(await d.bill(part, shares('40')), first);
-          assert.equal(await d.dayOf(first), null);
+          await joinsKeepingDay(
+            () => d.bill(part, shares('40')),
+            first,
+            d.dayOf,
+            null,
+            'a later share joins the draft without changing its date',
+          );
           await d.type(first, '2026-01-05');
-          assert.equal(await d.bill(part, shares('50')), first);
-          assert.equal(await d.dayOf(first), '2026-01-05');
+          await joinsKeepingDay(
+            () => d.bill(part, shares('50')),
+            first,
+            d.dayOf,
+            '2026-01-05',
+            'a later share joins the draft without changing its date',
+          );
           const next = await d.record(SECTION, '80');
           const id = await d.bill(next, {
             shares: [{ lineId: next.lines[0], upTo: '25' }],
@@ -776,8 +807,13 @@ test(
             { parent: open.recordId },
           );
           next = after;
-          assert.equal(await d.bill(open), draft);
-          assert.equal(await d.dayOf(draft), '2026-03-03');
+          await joinsKeepingDay(
+            () => d.bill(open),
+            draft,
+            d.dayOf,
+            '2026-03-03',
+            'a later press joins the draft without changing the first press day',
+          );
           assert.deepEqual(await claimedDays([draft]), [
             '2026-03-03',
             '2026-03-04',
@@ -849,7 +885,12 @@ test('hours and lines on one draft keep the day of its first press', async () =>
       expectedRevision: await s.revisionOf(TIME_BILL, documentId),
       patch: { [field(`${TIME_BILL}_document_date`)]: '2025-02-20' },
     });
-    assert.equal((await press(then)).documentId, documentId);
-    assert.equal(await dayOf(documentId), '2025-02-20', `${first}, ${then}`);
+    await joinsKeepingDay(
+      async () => (await press(then)).documentId,
+      documentId,
+      dayOf,
+      '2025-02-20',
+      `a later billing source joins the draft without changing its typed date: ${first}, ${then}`,
+    );
   }
 });

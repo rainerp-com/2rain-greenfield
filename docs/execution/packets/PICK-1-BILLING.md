@@ -41,34 +41,28 @@ of an existing draft. The default is unchanged and asks no new calendar query.
 
 ## Evidence and remaining work
 
-On inherited remote `aab729cc4a`, using the project's pinned Node 22.22.2 and
-frozen lockfile, the four unit tests in `test/unit/bill-making.test.ts` passed;
-`regen-shared --check` passed; all 10,968 declared deliberate breaks in 960
-manifests structurally validated. No actual break was run in this recovery yet.
-
-The branch includes further tests and controls beyond the original stopped
-handoff; the older partial database run does not prove this new commit. Run
-`bill-making`, `closed-parts-in-sets`, `closed-parts-kept`, schema snapshot,
-changed architecture/language/reader guards, both type checks, lint, and each
-billing break on the exact integrated commit. Reconcile the booking day break
-with the corresponding one in Landing 3, keeping one effective proof. Repack
-using Landing 3's shared rules and update the timing/derived lists after it
-lands. Record only actual outcomes, including the disabled-vs-enabled timing.
 Source read of `aab729cc4a` was REVISE: separate clock readings could date a
 draft and its press-day claim on different business days. The correction samples
 once per chosen press and uses the civil day rather than an exclusive period
 endpoint for its press-day claims. A new injected-clock PostgreSQL test at a
 04:00 boundary checks two customer drafts, the precise boundary and an older
-draft. Two new controls target the day sample and earned basis; the unchosen
-control now targets a single real assertion, and two other controls account for
-the additional test. Newly focused clock unit passed (1/1; pinned Node);
-the PostgreSQL test and new/updated controls are not yet run. Fresh independent
-source ACCEPT on `394aa7e8a5` (no runtime acceptance). Frozen exact-code hosted
-run 53266555893 is queued for billing/closed-parts/unit/build/typechecks; the
-duplicate local fixture was canceled before starting. Re-measure the longer
-billing suite from actual execution rather than guess its added time. Join the
-corrected Landing 3, regenerate 0564's schema snapshot and require exact green
-CI and review of any executable changes before integration.
+draft. Independent source ACCEPT on `394aa7e8a5`; pinned Node 22.22.2. Hosted
+run 53269985942 passed bill-making (database and unit), closed-parts-in-sets,
+closed-parts-kept, build and typecheck. Hosted run 53266723917 passed both new
+clock/earned-day controls; run 53271417008 passed nine of the remaining ten.
+The last job restored all 15 tests but failed to attribute the existing-draft
+date mutation: the closed-period case reported operation failure before a
+date comparison. The four affected tests now explicitly require a successful
+join to the same draft with its own date; the closed-period refusals and empty
+posting assertions remain. The amended control labels these business assertions
+rather than the generic operation error or an unobserved wrong-date issue.
+Reproduce this amended control on exact code; fresh independent test read owed.
+
+Join corrected Landing 3, reconcile the duplicate booking day break, regenerate
+0564's schema snapshot, pack and regenerate shared lists, and run the changed
+architecture/language/reader guards, both type checks, lint and exact joined CI.
+Measure the longer billing suite and disabled-vs-enabled timing from actual
+execution; do not guess. All customer-facing switches stay closed.
 
 ## Test it yourself
 
