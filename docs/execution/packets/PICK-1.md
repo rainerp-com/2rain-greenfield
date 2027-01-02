@@ -53,20 +53,22 @@ uses the general correction buttons from an item or another record type.
 - Handoff reads stock 44fa9a4a00, booking 489d66b40d; follow-up 3403cf43d0.
   Independent REVISE marker aliases, then source delta ACCEPT 6a77922c8f.
   A later whole-source read REVISE: the length resolver and stock answer need
-  independent SQL boundary checks. Corrective changes await fresh read/PG proof.
+  independent SQL boundary checks. Fresh xhigh source ACCEPT 871fdbaac8; PG pending.
 - 53244871417 on 8714dbf331 reader and pre-repack reachability red; snapshot
   53244873439 green before boundary corrections. 0562/0563 unmerged corrections
   require rebuilt snapshots; 0564 remains billing.
 - Full run 53245430038 on 933348c46: unit 5/6 and own PG shards 193/506/641/772
   green; reader and four unrelated PG jobs red. Hosted attempt 2: 3/4 DB jobs
-  green; staff setup shard 719 and unchanged reader still red. No full acceptance.
+  green; staff setup shard 719 and unchanged reader still red. GATE test-only
+  90e16d79f0 bounded documented pending review, source ACCEPT; runtime pending.
 - Recovery: independent reader list 429, unit regression green. Recovered only
   booking from 1cb1675bf6. At bd0747d47a three unit files 38/38, manifest 15/15,
   other-shape/hourly-start controls killed/restored. At 6a77922c8f marker alias
   red-first 11 malformed accepted, unit 5/5, 17 controls valid, 2 killed/restored.
   At 850388c2af real PG16 live gateway 5/5; stock under-lock 1 killed, 11 restored;
   refusal/packing 23/23. New boundaries invalidate these as final proof; each
-  must be read/tested at new head. Gateway kit unit passed; PG controls pending.
+  must be tested at new head. 15/15 booking unit, 24 manifest entries valid;
+  gateway kit control 1 killed/restored. PG and hosted CI still pending.
 
 ## Test it yourself
 
