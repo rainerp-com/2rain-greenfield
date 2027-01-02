@@ -1,0 +1,277 @@
+/**
+ * APP-QUALITY-1: a day's work in one configured company, done the shortest
+ * way its pages offer, each page measured and drawn as the person meets it.
+ * A trailer rental and repair shop is a test case only (rule 17).
+ */
+import assert from 'node:assert/strict';
+
+import type { Page } from '@playwright/test';
+
+import { companyToday } from './owner-clicks-journey.js';
+import { ownList } from './owner-clicks-starter.js';
+import type { OwnerClicks } from './owner-clicks.js';
+import { pageQuality, type PageQuality } from './app-quality-page.js';
+import { countHands } from './whole-shops.js';
+import {
+  buyTogether,
+  handOver,
+  newFleetUnit,
+  newItem,
+  newParty,
+  publishRentalPrices,
+  quoteRental,
+  setUpCompany,
+  twoDays,
+  wall,
+  type Shop,
+} from './three-in-one.js';
+
+export interface JobCount {
+  readonly job: string;
+  readonly clicks: number;
+  readonly entries: number;
+  readonly pages: number;
+}
+export interface SeenPage extends PageQuality {
+  readonly step: string;
+}
+type Draw = (name: string, picture: Buffer) => void;
+export const TRAILER = 'Trailer 101';
+const KIT = 'Wheel bearing kit';
+const PHONE = { width: 390, height: 844 };
+const DESK = { width: 1440, height: 900 };
+
+/** Measures and draws each page a press, a link or the menu leads to. */
+function watcher(
+  o: OwnerClicks,
+  page: Page,
+  draw: Draw,
+  tell: (one: SeenPage) => void,
+) {
+  const drawn = new Set<string>();
+  let job = '';
+  let pages = 0;
+  const look = async (step: string) => {
+    pages++;
+    const at = `${job} ${String(pages).padStart(2, '0')} ${step}`;
+    const desk = await pageQuality(page);
+    tell({ step: at, ...desk });
+    const key = `${desk.surface}|${step}`;
+    if (drawn.has(key)) return;
+    drawn.add(key);
+    const shot = () =>
+      page.screenshot({ type: 'jpeg', quality: 50, fullPage: true });
+    draw(`${at} desk`, await shot());
+    await page.setViewportSize(PHONE);
+    tell({ step: at, ...(await pageQuality(page)) });
+    draw(`${at} phone`, await shot());
+    await page.setViewportSize(DESK);
+  };
+  const watched = ['press', 'open', 'openRow', 'sidebar'] as const;
+  const kept = new Map<string, unknown>();
+  const verbs = o as unknown as Record<
+    string,
+    (...given: unknown[]) => Promise<unknown>
+  >;
+  return {
+    start(name: string) {
+      job = name;
+      pages = 0;
+      for (const verb of watched) {
+        const real = verbs[verb]!.bind(o);
+        kept.set(verb, verbs[verb]);
+        verbs[verb] = async (...given) => {
+          const answer = await real(...given);
+          await look(`${verb} ${String(given[0])}`);
+          return answer;
+        };
+      }
+    },
+    stop() {
+      for (const [verb, real] of kept) verbs[verb] = real as never;
+      kept.clear();
+      return pages;
+    },
+  };
+}
+
+/** A task as a person presses it, without the way back a test takes. */
+async function act(
+  o: OwnerClicks,
+  label: string,
+  fields: Readonly<Record<string, string>> = {},
+) {
+  await o.press(label);
+  for (const [name, value] of Object.entries(fields)) await o.fill(name, value);
+  await o.press('Review ' + label);
+  await o.press('Confirm ' + label);
+}
+
+export async function dayInTheShop(
+  shop: Shop,
+  told: {
+    readonly draw: Draw;
+    readonly page: (one: SeenPage) => void;
+    readonly job: (one: JobCount) => void;
+  },
+): Promise<void> {
+  const { o, page, mark } = shop;
+  await page.setViewportSize(DESK);
+  const hands = countHands(page);
+  const eye = watcher(o, page, told.draw, told.page);
+  const stopped: string[] = [];
+  const job = async (name: string, run: () => Promise<void>) => {
+    await o.home();
+    const before = { ...hands.total };
+    eye.start(name);
+    try {
+      await run();
+    } catch (error) {
+      // The next job does not wait for this one.
+      stopped.push(`${name}: ${String(error).slice(0, 600)}`);
+      told.draw(
+        `${name} stopped here`,
+        await page.screenshot({ type: 'jpeg', quality: 50 }),
+      );
+    } finally {
+      const pages = eye.stop();
+      told.job({
+        job: name,
+        clicks: hands.total.clicks - before.clicks,
+        entries: hands.total.entries - before.entries,
+        pages,
+      });
+    }
+    mark(name);
+  };
+  try {
+    // ---- Set up once, not counted as a day's work.
+    await setUpCompany(shop, ['job']);
+    for (const [sku, name] of [
+      ['TR-714', 'Cargo trailer 7x14'],
+      ['WB-35', KIT],
+    ] as const)
+      await newItem(o, { sku, name });
+    await newParty(o, 'S-01', 'Supplier A');
+    await buyTogether(o, 'Lot 1', [
+      { item: 'Cargo trailer 7x14', quantity: '1', cost: '8000' },
+      { item: KIT, quantity: '4', cost: '45' },
+    ]);
+    await newFleetUnit(o, TRAILER, 'Cargo trailer 7x14');
+    await newParty(o, 'C-00', 'Price list customer');
+    await o.sidebar('Rental orders');
+    mark('shop set up');
+
+    // ---- The day.
+    await job('1 add a customer', async () => {
+      await o.sidebar('Customers and suppliers');
+      await o.press('New');
+      await o.fill('Number', 'C-01');
+      await o.fill('Name', 'Customer A');
+      await o.press('Save');
+    });
+    await job('2 add a product', async () => {
+      await o.sidebar('Items');
+      await o.press('New');
+      await o.fill('SKU', 'LED-4');
+      await o.fill('Name', 'LED tail light');
+      await o.fill('Base unit', 'EA');
+      await o.press('Save');
+    });
+    // The prices everybody pays are published once, from any quote.
+    const priced = await quoteRental(o, 'Prices', twoDays());
+    await publishRentalPrices(o);
+    void priced;
+    let rental = '';
+    const until = wall(2 * 24 * 60);
+    await job('3 rent a trailer out', async () => {
+      await o.sidebar('Rental orders');
+      await o.press('New');
+      await o.fill('Name', 'Rental 1');
+      await o.fill('Customer', 'Customer A');
+      await o.fill('Currency', 'CAD');
+      await o.fill('Starts at', wall(-1));
+      await o.fill('Ends at', until);
+      await o.press('Save');
+      await o.sidebar('Rental orders');
+      await o.open('Rental 1');
+      rental = o.address();
+      await o.press('Agree');
+      await o.press('Confirm Agree');
+      const opens = wall(new Date().getSeconds() > 45 ? 2 : 1);
+      await act(o, 'Hold Fleet unit', {
+        Start: opens,
+        End: until,
+        'Which Fleet units': TRAILER,
+      });
+      await act(o, 'Confirm Fleet unit');
+      await handOver(o, rental, opens);
+    });
+    await job('4 take it back and bill it', async () => {
+      await o.sidebar('Rental orders');
+      await o.open('Rental 1');
+      await act(o, 'Return Fleet unit');
+      await act(o, 'Generate charges');
+      await ownList(o, 'Customer invoices');
+      await o.openRow('Customer A', 'Draft');
+      await o.press('Edit');
+      await o.fill('Document date', companyToday());
+      await o.press('Save draft');
+      await o.press('Issue');
+      await o.press('Confirm Issue');
+    });
+    const number = / Number ([A-Z]+-\d+)/u.exec(await o.text())?.[1] ?? '';
+    await job('5 take a payment', async () => {
+      await ownList(o, 'Customer payments');
+      await o.press('New');
+      await o.fill('Customer', 'Customer A');
+      await o.fill('Name', 'Card payment 1');
+      await o.fill('Currency', 'CAD');
+      await o.fill('Document date', companyToday());
+      await o.fill('Amount', '50');
+      await o.press('Save');
+      await o.open('Card payment 1');
+      await o.press('Issue');
+      await o.press('Confirm Issue');
+      await o.press('Show open balances');
+      await o.choose('Document', number, new RegExp(number, 'u'));
+      await o.fill('Amount to apply (CAD)', '50');
+      await o.press('Review payment');
+      await o.press('Confirm payment application');
+    });
+    await job('6 repair with parts, billed', async () => {
+      await o.sidebar('Jobs');
+      await o.press('New');
+      await o.fill('Name', 'Bearings on a boat trailer');
+      await o.fill('Currency', 'CAD');
+      await o.choose('Location', 'North', 'North depot');
+      await o.choose('Customer', 'Customer', 'Customer A');
+      await o.fill('Line 1 description', 'New wheel bearings');
+      await o.fill('Line 1 quantity', '2');
+      await o.fill('Line 1 charge', '180');
+      await o.choose('Line 1 product', 'Wheel', KIT);
+      await o.press('Save draft');
+      const repair = o.address();
+      await o.press('Open');
+      await o.press('Confirm Open');
+      await o.visit(repair);
+      await act(o, 'Take work lines from stock');
+      await o.visit(repair);
+      await o.press('Open work lines slip');
+      await o.press('Take from stock');
+      await o.press('Confirm Take from stock');
+      await o.visit(repair);
+      await act(o, 'Bill lines');
+      await ownList(o, 'Customer invoices');
+      await o.openRow('Customer A', 'Draft');
+      await o.press('Edit');
+      await o.fill('Document date', companyToday());
+      await o.press('Save draft');
+      await o.press('Issue');
+      await o.press('Confirm Issue');
+    });
+  } finally {
+    hands.stop();
+  }
+  assert.deepEqual(stopped, [], 'a job of the day stopped');
+}
