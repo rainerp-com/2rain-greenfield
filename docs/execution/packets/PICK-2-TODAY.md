@@ -1,6 +1,6 @@
 # PICK-2-TODAY: what happens today, as choices: the books and what a workflow asks
 
-Status: TESTS ONLY (closed: no engine, page, right, migration or company meets it yet)
+Status: TESTS ONLY, WORK IN PROGRESS (closed: no engine, page, right, migration or company meets it yet)
 CI tier: pull request
 **For the owner.** Later somebody can put an act together from a list of small parts, and the system says beforehand what does not fit. For that, today's own way has to be one of the combinations, and it has to do exactly what it did before. This piece describes seven acts that way and presses each twice, once as today and once by its parts, on the same made-up company. The same lines are booked and the same boxes are shown. The same things are refused, and by the same name, but for the cases listed below.
 - **Nothing changes for anybody.** No page, engine or company uses it. That is a later step, opened only with your yes. For the books it also needs new functions in the database, and so a migration: nobody who is signed in may read the tables that the choices look at, and today's pages ask through functions that check the person's right first.
@@ -25,7 +25,7 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314`, with `main` at 3948d4
 - `journal-by-hand-behavior.ts`, `books-act-behavior.ts` and `workflow-act-behavior.ts` (postgres-provider), reached from tests alone. Each ends at the door of today: the Post, the ledger's operation, the functions of the database that the worker calls, `WorkflowAnswers.yes`. Every guard behind it stays whole and is not said again.
 - A run is done by the shipped worker; where its code asks or waits, by the choices for the one of each pair. What they write has to be taken by the shipped worker at the next step, and is.
 - `checkAct` finds no fault in the first four and in asking. In the other two it finds the one place each where nobody can go on today: a wait for a day alone without a calendar, and a yes where people sign in. Both are true, and the test holds them.
-- **Deliberate breaks:** `test/evidence/PICK-2-TODAY.expected-red.json`, all reproduced and restored.
+- **Deliberate breaks:** 45 in `test/evidence/PICK-2-TODAY.expected-red.json`. All still name live text at fd6f4d60ba; the earlier reproduced breaks do not establish that the newest corrections or their seven new breaks are green. Reproduction and restoration on the corrected code are still owed.
 
 ## What today does that was not written down
 - **Opening the books where nothing was ever closed** is refused by `ledger.reopenNotBack`. The statement says `ledger.booksNotStarted`, which only a company gets that the ledger does not know at all.
@@ -61,5 +61,10 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314`, with `main` at 3948d4
 - **Stopped on 2 January 2027, work in progress.** The corrections after the third read are not accepted by a reader, and the gates below were run at c20b674f33 and not again since, apart from `part-doors` and the test of closing a month. What is left is in the handoff of team 2.
 - Green: both type checks, eslint and prettier on what is touched, `regen-shared --check`, `check-expected-red.sh`, `general-blocks`, `one-copy`, `refusal-words`, `part-doors`.
 - **An independent read of the books' part** at de5fe8ab10 said REVISE: every booking was the same, and six things were not as the record said. A second, at 14d47ee202, found four of them cured and three more: a word of the act could be overruled by who sends it, the yes to papers that wait was not bound to the list that was read, and the list of differences was not whole. A third, at c20b674f33, found these cured, and two presses with blanks (a link of a line, a yes that nobody asks) that went by choices and are refused today, and more for the list. All are cured here or listed. A close, a change of a name or a paper that comes between the reading and the yes is refused now as on the page.
-- **One test is red and has to be cured at the join, not here:** “a full run leaves fewer files than GitHub lists” (`test-reachability`). `main` already stands at 960, the limit, so any packet that adds a PostgreSQL shard is over it. `pack-postgres-shards.mjs --repack`, or measured seconds, frees some; that moves the first line of many files and belongs in one hand.
+- **The shared file-count red is cured on this branch:** Batch 315 was joined at fd6f4d60ba with the database tests packed again, and “a full run leaves fewer files than GitHub lists” (`test-reachability`) passed locally on that SHA. This does not cure Batch 315’s separate red CI.
 - **No whole run was sent:** the lead sends one for the landing. Named tests and breaks ran on a cloud computer with PostgreSQL 16, not on GitHub.
+
+## Recovery, 2 January 2027
+- Recovered fd6f4d60ba unchanged; Node 22.22.2 and pnpm 11.9.0. The three non-database contract tests passed, as did formatting and lint on the packet's changed source, `regen-shared --check`, manifest validation (45 entries), the width inventory in `part-doors`, and the file-count check. These adapters are imported only by the test files/helpers and one another.
+- Full typechecks did not complete (the first run hit the default Node heap limit). The database equivalence suite and all current deliberate breaks still need execution; the independent read and land-4 join are still owed. No live feature, release, right or grant was opened.
+- **Test it yourself:** with PostgreSQL 16 and the repository's pinned tools, `corepack pnpm test:postgres:785` runs the three equivalence files. The manifest runner must reproduce each named break, restore it, and see the same selected test green again.
