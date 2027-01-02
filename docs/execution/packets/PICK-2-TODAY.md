@@ -6,7 +6,7 @@ CI tier: pull request
 - **Nothing changes for anybody.** No page, engine or company uses it. That is a later step, opened only with your yes. For the books it also needs new functions in the database, and so a migration: nobody who is signed in may read the tables that the choices look at, and today's pages ask through functions that check the person's right first.
 - **It is the first half.** Papers, and the acts that gather records, are the other half (PICK-2-PAPERS).
 
-Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314` at c457f8e1d1. Migration, grant, table, page: none.
+Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314`, with `main` at 3948d4d035 merged in. Migration, grant, table, page: none.
 **RULE ZERO. Which blocks make this?** Choices of a closed list, each with what it needs, shows, fills in, refuses and runs (`act-behavior.ts`, SETUP-CHECK-1). Which boxes an act has is read from the released design and from what is stated already (`statedBooksAct`, `statedWorkflow`); no trade, record type or field is named. Tests stand on made-up companies, kettles and sheds.
 
 ## What is described, and what was pressed
@@ -14,10 +14,10 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314` at c457f8e1d1. Migrati
 
 | Act | Its choices | Ways | Drawn |
 |---|---|---|---|
-| A journal by hand | have the books begun; what a line is for; whose money, and is its rate known; does the day of its opposite come after its own | 57, on two designs | 160 |
+| A journal by hand | have the books begun; what a line is for; whose money, and is its rate known; does the day of its opposite come after its own | 99, on two designs | 160 |
 | The opposite of a journal | does the journal name its day itself | 8 | the 51 that were posted |
-| An account added or changed | is there one of that number, and is it in use | 40 | 50 |
-| A month or a year closed, and opened again | are papers missing; is anything closed | 23 | 90 |
+| An account added or changed | is there one of that number, and is it in use | 43 | 50 |
+| A month or a year closed, and opened again | are papers missing; is anything closed | 30 | 90 |
 | A workflow asks for an act | does this run ask the very same already | 10 | 30 runs |
 | The yes to it | are programs open here; how it stands | 20 | with them |
 | A wait for a day | is there a calendar; is anything else waited for; has any come | 12 | with them |
@@ -42,7 +42,8 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314` at c457f8e1d1. Migrati
 ## Where the choices are not as today
 - **A journal that is refused half way leaves a draft today.** By choices it is refused before anything is saved.
 - **Where more than one thing is wrong, another one may be named first:** 4 of the 160 drawn journals (an empty box and a day for the opposite, 3; an opening and money that the books do not take, 1). Both refuse.
-- **Closing without a day:** the page looks at the month that it proposes; the choices refuse the close. **Papers that wait, and no yes:** the page asks again; the choices say `ledger.closeExceptionsChanged`.
+- **A blank that is sent for a day, a side or an amount** is called no value of its kind today, and is missing by choices.
+- **Closing without a day:** the page looks at the month that it proposes; the choices refuse the close. **Opening again without a day:** `ledger.invalidOperation` today, `ledger.invalidEntry` by choices. **Opening again where nothing is closed:** by choices that is said first, whatever else is wrong (an impossible day, a reason of more than 500 letters). **Papers that wait, and no yes:** the page asks again; the choices say `ledger.closeExceptionsChanged`.
 - **The day for the opposite of a journal** has a box in the description where lines say what they are for. No page asks for it: it is taken today from whoever writes a journal another way.
 - **Journals are pressed at the gateway**, as their page presses it, and not on the page itself; its boxes are compared with the released page. Without a day the page of the opposite asks again, where the gateway says `SEMANTIC_OPERATION_CONFIRMATION_REQUIRED`.
 
@@ -54,6 +55,6 @@ Branch `packet/PICK-2-TODAY`, cut from `packet/BATCH-314` at c457f8e1d1. Migrati
 
 ## Gates
 - Green: both type checks, eslint and prettier on what is touched, `regen-shared --check`, `check-expected-red.sh`, `general-blocks`, `one-copy`, `refusal-words`.
-- **An independent read of the books' part** at de5fe8ab10 said REVISE: every booking was the same, and six things were not as the record said. All six are cured here, each with a press, and five of them with a break.
-- **One test is red and has to be cured at the join, not here:** “a full run leaves fewer files than GitHub lists” (`test-reachability`). `packet/BATCH-314` already stands at 960, the limit, so any packet that adds a PostgreSQL shard is over it. `pack-postgres-shards.mjs --repack`, or measured seconds, frees some; that moves the first line of many files and belongs in one hand.
-- **No whole run was sent:** batch 314 has the machines. Named tests and breaks ran on a cloud computer with PostgreSQL 16, not on GitHub.
+- **An independent read of the books' part** at de5fe8ab10 said REVISE: every booking was the same, and six things were not as the record said. A second, at 14d47ee202, found four of them cured and three more: a word of the act could be overruled by who sends it, the yes to papers that wait was not bound to the list that was read, and the list of differences was not whole. All are cured here, each with a press. A close, a change of a name or a paper that comes between the reading and the yes is refused now as on the page.
+- **One test is red and has to be cured at the join, not here:** “a full run leaves fewer files than GitHub lists” (`test-reachability`). `main` already stands at 960, the limit, so any packet that adds a PostgreSQL shard is over it. `pack-postgres-shards.mjs --repack`, or measured seconds, frees some; that moves the first line of many files and belongs in one hand.
+- **No whole run was sent:** the lead sends one for the landing. Named tests and breaks ran on a cloud computer with PostgreSQL 16, not on GitHub.

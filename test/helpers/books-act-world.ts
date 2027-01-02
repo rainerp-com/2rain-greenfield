@@ -9,6 +9,7 @@ import pg from 'pg';
 
 import { BOOKS_ACTS } from '../../packages/canonical-model/src/books-acts.js';
 import {
+  chosenForBooksAct,
   operationOf,
   pressBooksAct,
   type BooksActDoors,
@@ -114,7 +115,12 @@ function deskOver(
         );
       }),
     /** Its page is filled in, read over and said yes to. */
-    page: (kind: BooksActKind, typed: Typed): Promise<void> =>
+    page: (
+      kind: BooksActKind,
+      typed: Typed,
+      /** What happens between the reading and the yes. */
+      meanwhile?: () => Promise<unknown>,
+    ): Promise<void> =>
       driver.owner()(async (view) => {
         const seen = await engine(kind).read(
           view,
@@ -122,6 +128,7 @@ function deskOver(
           { company: COMPANY, ...typed },
           { filled: true, search: {} },
         );
+        await meanwhile?.();
         const done =
           seen.kind === 'review'
             ? await seen.run({
@@ -138,11 +145,17 @@ function deskOver(
               : done.kind,
         );
       }),
-    choices: (kind: BooksActKind, given: Typed): Promise<void> =>
-      pressBooksAct<void>({ read, look, press }, design, kind, {
-        company: COMPANY,
-        given,
-      }),
+    choices: async (
+      kind: BooksActKind,
+      given: Typed,
+      meanwhile?: () => Promise<unknown>,
+    ): Promise<void> => {
+      const seen = await chosenForBooksAct(
+        ...([{ read, look }, kind, COMPANY, given] as const),
+      );
+      await meanwhile?.();
+      await pressBooksAct<void>({ press }, design, kind, { given, read: seen });
+    },
     account: (code: string): Promise<readonly Row[]> =>
       books.trusted([
         `SELECT to_jsonb(a) - ARRAY['account_id','account_code'] AS row FROM platform.ledger_accounts a

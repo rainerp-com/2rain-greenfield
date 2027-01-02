@@ -35,11 +35,14 @@ import {
 
 /** What the record writer says of a box that is left empty. */
 const EMPTY = 'MODULE_REQUIRED_FIELD_MISSING';
+/** What it says of a day that there is not. */
+const NO_DAY = 'MODULE_FIELD_VALUE_INVALID';
 /** And what the gateway says where a yes names no day. */
 const NO_YES = 'SEMANTIC_OPERATION_CONFIRMATION_REQUIRED';
 /** A day that there is, as it is written. */
 export const isDay = (value: unknown): value is string => {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value))
+  // There was no year 0, and a database says so in words of its own.
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/u.test(value))
     return false;
   const at = Date.parse(`${value}T00:00:00Z`);
   return !Number.isNaN(at) && new Date(at).toISOString().startsWith(value);
@@ -117,7 +120,7 @@ export function journalByHand(design: unknown): {
   readonly journal: ActContract;
   readonly line: ActContract;
 } {
-  const { bookedFor } = journalOf(design)!;
+  const { bookedFor, namesItsDay } = journalOf(design)!;
   const begun = onceBegun(design);
   const forWhat = {
     id: 'bookedFor',
@@ -190,6 +193,11 @@ export function journalByHand(design: unknown): {
               refuses: [
                 {
                   value: 'reverseOn',
+                  refusal: NO_DAY,
+                  when: { back: ['noDay'] },
+                },
+                {
+                  value: 'reverseOn',
                   refusal: 'ledger.reverseOnNotAfter',
                   when: { back: ['notAfter'] },
                 },
@@ -206,14 +214,16 @@ export function journalByHand(design: unknown): {
               // Its own page does not ask for it either; whoever writes a journal
               // in another way (a list, an app, an assistant) may say it, and it
               // is taken today.
-              shows: [
-                {
-                  value: 'reverseOn',
-                  must: false,
-                  empty: 'nobody books its opposite by itself',
-                  usedBy: 'each',
-                },
-              ],
+              shows: namesItsDay
+                ? [
+                    {
+                      value: 'reverseOn',
+                      must: false,
+                      empty: 'nobody books its opposite by itself',
+                      usedBy: 'each',
+                    },
+                  ]
+                : [],
             },
           ],
         },
@@ -225,6 +235,7 @@ export function journalByHand(design: unknown): {
             { id: 'after', label: 'yes, or it names none' },
             // Of one that may name it, the Post says so (`reverseOnNotAfter`).
             { id: 'notAfter', label: 'no' },
+            { id: 'noDay', label: 'one of the two is no day that there is' },
           ],
         },
         {
@@ -277,7 +288,13 @@ export function journalByHand(design: unknown): {
             refusal: EMPTY,
           })),
           shows: [must('account'), must('side'), must('amount')],
-          fills: [{ value: 'number', with: 'theNextPlace', ...named }],
+          // Its page numbers the lines; a number that is sent is taken.
+          fills: [
+            {
+              ...{ value: 'number', with: 'theNextPlace' },
+              ...{ whenEmpty: true, ...named },
+            },
+          ],
         },
       ],
       choices: [
@@ -399,13 +416,19 @@ export async function chosenForJournal(
   return {
     [BOOKS_SETTING]: stands?.begun ? BOOKS_BEGUN : 'notBegun',
     bookedFor: bookedFor.length ? 'each' : 'nothing',
-    back:
-      isDay(given.day) && isDay(given.reverseOn) && given.reverseOn <= given.day
-        ? 'notAfter'
-        : 'after',
+    back: backOf(given),
     money: await money(),
   };
 }
+
+/** An empty one of the two is no answer here: it is asked for by itself. */
+const backOf = ({ day, reverseOn }: BehaviorValues): string => {
+  if ([day, reverseOn].some((one) => one !== undefined && !isDay(one)))
+    return 'noDay';
+  return isDay(day) && isDay(reverseOn) && reverseOn <= day
+    ? 'notAfter'
+    : 'after';
+};
 
 /** Whether the journal names its day, and that day still waits. */
 export async function chosenForTurnBack(
@@ -456,6 +479,10 @@ export interface JournalDoors<Done> {
   readonly onADay: (journal: string, day: string) => Promise<Done>;
   readonly onItsNamedDay: (journal: string) => Promise<Done>;
 }
+/** What was typed in a box that may stay empty: blanks are no empty box, and the
+ * record writer judges them. */
+const typedIn = (given: BehaviorValues, filled: BehaviorValues, box: string) =>
+  given[box] === undefined || given[box] === null ? filled[box] : given[box];
 const text = (value: unknown) => (value === undefined ? null : String(value));
 
 /** The act: what holds, what is filled in, what is missing; then the Post. */
@@ -488,7 +515,7 @@ export async function writeJournal<Done>(
       { theNextPlace: () => String(lines.length + 1) },
     );
     lines.push({
-      number: String(number),
+      number: String(typedIn(one, { number }, 'number')),
       account: String(account),
       side: String(side),
       amount: String(amount),
@@ -496,11 +523,11 @@ export async function writeJournal<Done>(
     });
   }
   return doors.post({
-    kind: String(values.kind),
+    kind: String(typedIn(press.given, values, 'kind')),
     currency: String(values.currency),
     day: String(values.day),
-    memo: text(values.memo),
-    reverseOn: text(values.reverseOn),
+    memo: text(typedIn(press.given, values, 'memo')),
+    reverseOn: text(typedIn(press.given, values, 'reverseOn')),
     lines,
   });
 }

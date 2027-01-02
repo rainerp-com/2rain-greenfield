@@ -301,6 +301,12 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
           { ...USD, ...CAD, reverseOn: DAY },
           NOT_AFTER,
         ],
+        ['a year that there was not', { ...USD, day: '0000-06-01' }, null],
+        [
+          'its opposite on no day',
+          { ...USD, ...CAD, reverseOn: '2026-02-31' },
+          NO_DAY,
+        ],
         [
           'its opposite before',
           { ...USD, ...CAD, reverseOn: '2026-05-01' },
@@ -313,6 +319,42 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
         note(`${said}: ${today}`);
         ways += 1;
       }
+      // What is sent for a box is taken as it is sent, also a number of a line and
+      // blanks: the record writer judges them.
+      const named: string[] = [];
+      const sent = async (one: TypedJournal, said: string) => {
+        const { today, blocks } = await both(one, said);
+        if (today !== blocks) named.push(`${said}: ${today} -> ${blocks}`);
+        ways += 1;
+      };
+      for (const blank of ['', ' ']) {
+        for (const box of ['kind', 'currency', 'day', 'memo', 'reverseOn'])
+          await sent({ ...USD, ...CAD, [box]: blank }, `${box} “${blank}”`);
+        for (const box of ['number', 'account', 'side', 'amount'])
+          await sent(
+            {
+              ...USD,
+              ...CAD,
+              lines: [{ ...LINES[0]!, [box]: blank }, LINES[1]!],
+            },
+            `${box} of a line “${blank}”`,
+          );
+      }
+      await sent(
+        { ...USD, ...CAD, lines: [{ ...LINES[0]!, number: '5' }, LINES[1]!] },
+        'a line that says its number',
+      );
+      // A blank that is sent for what has to be there is no value today, and a
+      // value that is missing by the choices. Both refuse.
+      const EMPTY = 'MODULE_REQUIRED_FIELD_MISSING';
+      assert.deepEqual(
+        named,
+        ['', ' '].flatMap((blank) => [
+          `day “${blank}”: ${NO_DAY} -> ${EMPTY}`,
+          `side of a line “${blank}”: MODULE_ENUM_VALUE_INVALID -> ${EMPTY}`,
+          `amount of a line “${blank}”: ${NO_DAY} -> ${EMPTY}`,
+        ]),
+      );
       const journals = ways;
 
       // ------------------------------------------------------- its opposite
@@ -511,9 +553,14 @@ const pressed = (t: TestContext, design: Row, bookedFor: boolean) =>
       ]);
       assert.deepEqual(
         [...met].filter((code) => !stated.includes(code)),
-        // A day that there is not is the record writer's to refuse, and what a
+        // What is no value of its kind is the record writer's to refuse, and what a
         // line may say it is for is an engine of its own.
-        [NO_DAY, ...(bookedFor ? ['ledger.costObjectRole'] : [])],
+        [
+          ...(stated.includes(NO_DAY) ? [] : [NO_DAY]),
+          'MODULE_PROVIDER_FAILURE',
+          'MODULE_ENUM_VALUE_INVALID',
+          ...(bookedFor ? ['ledger.costObjectRole'] : []),
+        ],
       );
       note(`refusals met: ${[...met].sort().join(', ')}`);
       assert.ok(

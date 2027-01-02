@@ -313,6 +313,11 @@ export interface BooksActDoors<Done> {
     says: Readonly<Record<string, string>>,
   ) => Promise<Done>;
 }
+/** The books as they were read over before the yes. */
+export interface BooksAsRead {
+  readonly chosen: ChosenBehaviors;
+  readonly known: Readonly<Record<string, string | null>>;
+}
 /** The answers that nobody chooses, and what the books know already. `given`
  * is by the names of the boxes (`date`, `code`). */
 export async function chosenForBooksAct(
@@ -320,10 +325,7 @@ export async function chosenForBooksAct(
   kind: BooksActKind,
   company: string,
   given: BehaviorValues,
-): Promise<{
-  readonly chosen: ChosenBehaviors;
-  readonly known: Readonly<Record<string, string | null>>;
-}> {
+): Promise<BooksAsRead> {
   const [books] = await doors.read(
     `SELECT c.books_start IS NOT NULL AS begun, to_char(c.closed_through, 'YYYY-MM-DD') AS closed
        FROM platform.ledger_companies c
@@ -375,30 +377,36 @@ export async function chosenForBooksAct(
   };
 }
 
-/** The act: what holds, what the books know, what is missing; then the door of
- * the ledger. */
+/** The act: what holds, what the books knew when it was read over, what is
+ * missing; then the door of the ledger. Nothing is read again here: whatever
+ * changed since then, a close, a name, a paper that waits, the ledger finds under
+ * its own lock and refuses. */
 export async function pressBooksAct<Done>(
-  doors: BooksActDoors<Done>,
+  doors: Pick<BooksActDoors<Done>, 'press'>,
   design: unknown,
   kind: BooksActKind,
-  press: { readonly company: string; readonly given: BehaviorValues },
+  press: {
+    readonly given: BehaviorValues;
+    readonly read: BooksAsRead;
+  },
 ): Promise<Done> {
   const act = `${capabilityOf(kind).slice(LEDGER.length)} `;
-  const { chosen, known } = await chosenForBooksAct(
-    doors,
-    kind,
-    press.company,
-    press.given,
-  );
+  const { chosen, known } = press.read;
   const contract = booksAct(design, kind);
   const held = heldBehaviors(contract, chosen);
   const has = new Set(
     [...held.boxes, ...held.refuses].map(({ value }) => value),
   );
-  /** What has no box and is sent all the same is sent on, as its page does: the
-   * ledger judges it against what it knows, and a change meanwhile is told. */
+  const own = new Set(
+    BOOKS_ACTS.find((one) => one.kind === kind)!.asks.map(({ id }) => id),
+  );
+  /** What the act asks for in some other way, and has no box for now, is sent on
+   * when it is sent all the same, as its page does: the ledger judges it against
+   * what it knows, and a change meanwhile is told. A name that the act does not
+   * have is not looked at. */
   const sentOn = Object.entries(press.given).filter(
-    ([id, one]) => !has.has(`${act}${id}`) && one !== '' && one !== undefined,
+    ([id, one]) =>
+      own.has(id) && !has.has(`${act}${id}`) && one !== '' && one !== undefined,
   );
   const values = await completeAct(
     contract,
@@ -438,8 +446,6 @@ export async function pressBooksAct<Done>(
     ...says,
     ...Object.fromEntries(sentOn.map(([id, one]) => [id, String(one)])),
     // The yes is to the very list that was read.
-    ...(says.acknowledged && {
-      acknowledged: known.thePapersAgreedTo ?? '',
-    }),
+    ...(says.acknowledged && { acknowledged: known.thePapersAgreedTo ?? '' }),
   });
 }

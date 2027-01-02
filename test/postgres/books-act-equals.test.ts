@@ -46,6 +46,14 @@ const sameOf = (blocks: string, today: string, said: string) =>
     ? assert.ok(MOVED_ON.includes(blocks), `${said}: ${blocks}`)
     : assert.equal(blocks, today, said);
 
+/** An act that fails for a reason that nobody named is told so on both sides. */
+const FAILS = 'SEMANTIC_OPERATION_EXECUTION_FAILED';
+const endOf = (work: Promise<unknown>): Promise<string> =>
+  outcomeOf(work).catch((error: unknown) => {
+    if ((error as { code?: unknown }).code === FAILS) return FAILS;
+    throw error;
+  });
+
 /** The name of a box in the description, which is that of its act and its own. */
 const own = (value: string) => value.split(' ').at(-1)!;
 
@@ -219,6 +227,8 @@ test(
             // Its page reads the name without the blanks around it, and is told
             // that somebody changed it: nobody can change such an account there.
             ['a blank after its name', {}, 'refused', 'Kiln bricks '],
+            // A name that the act does not ask for is looked at by nobody.
+            ['a name of something else', { taxId: 'x', note: 'x' }, 'went'],
           ];
           for (const [said, more, is, label] of sent) {
             const typed = { code: 'here', label: 'Kiln sand', active: 'yes' };
@@ -226,6 +236,35 @@ test(
               ...(['inUse', { ...typed, ...more }, said, label] as const),
             );
             assert.equal(today, is, said);
+            ways += 1;
+          }
+          // Somebody else is quicker than the yes: what was read is no longer so.
+          for (const [stands, change] of [
+            ['inUse', `UPDATE platform.ledger_accounts SET label = 'Lamp oil'`],
+            ['inUse', 'UPDATE platform.ledger_accounts SET active = false'],
+          ] as const) {
+            const [old, now] = await pair(stands);
+            const other = (code: string) => () =>
+              books.trusted(
+                ['SET LOCAL session_replication_role = replica', []],
+                [
+                  `${change} WHERE company_id = $1 AND account_code = $2`,
+                  [COMPANY, code],
+                ],
+              );
+            const typed = { label: 'Kiln sand', active: 'yes' };
+            const today = await outcomeOf(
+              w.page('putAccount', { ...typed, code: old }, other(old)),
+            );
+            assert.equal(today, 'refused', change);
+            sameOf(
+              await outcomeOf(
+                w.choices('putAccount', { ...typed, code: now }, other(now)),
+              ),
+              today,
+              change,
+            );
+            assert.deepEqual(await w.account(now), await w.account(old));
             ways += 1;
           }
           const { dice, mostly } = seeded(41);
@@ -287,18 +326,19 @@ test(
             books: { closed_through: string | null };
             events: Row[] | null;
           }[];
-          const today = await outcomeOf(w.page(kind, typed));
+          const today = await endOf(w.page(kind, typed));
           const after = await w.closings();
           if (today !== 'went') assert.deepEqual(after, before, said);
-          else
-            await w.unclose(
+          const back = () =>
+            w.unclose(
               one?.books.closed_through ?? null,
               one?.events?.length ?? 0,
             );
+          if (today === 'went') await back();
           assert.deepEqual(await w.closings(), before, said);
-          const blocks = await outcomeOf(w.choices(kind, typed));
+          const blocks = await endOf(w.choices(kind, typed));
           assert.deepEqual(await w.closings(), after, said);
-          return { today, blocks };
+          return { today, blocks, back };
         };
         const press = async (
           kind: BooksActKind,
@@ -406,10 +446,71 @@ test(
           { date: '2024-12-31' },
         );
         await press('closeBooks', { books: 'begun', papers: 'all' }, JANUARY);
+        const FEBRUARY = { date: '2026-02-28', acknowledged: 'yes' };
+        // The act says itself whether it closes a month or a year.
+        for (const [kind, typed, is] of [
+          ['closeBooks', { ...FEBRUARY, span: 'year', note: 'x' }, 'went'],
+          [
+            'closeYear',
+            { ...FEBRUARY, date: '2026-06-30', span: 'period' },
+            'ledger.closeNotYearEnd',
+          ],
+          // A day that there is not.
+          ['closeBooks', { date: '2026-02-31' }, FAILS],
+          ['closeBooks', { date: '0000-01-31' }, FAILS],
+        ] as const) {
+          const said = `${kind} ${JSON.stringify(typed)}`;
+          const { today, blocks, back } = await both(kind, typed, said);
+          assert.deepEqual([today, blocks], [is, is], said);
+          await back();
+          ways += 1;
+        }
+        // Between the reading and the yes another paper comes to wait, or somebody
+        // opens a month: nothing is closed or opened that nobody read.
+        const another = async () => {
+          // A paper waits that was issued while the books had not begun.
+          const begun = (first: string | null) =>
+            books.trusted(
+              ['SET LOCAL session_replication_role = replica', []],
+              [
+                'UPDATE platform.ledger_companies SET books_start = $2 WHERE company_id = $1',
+                [COMPANY, first],
+              ],
+            );
+          await begun(null);
+          const one = await papers.paper('wick_bills', {
+            values: { document_date: '2026-02-11' },
+            amounts: ['7'],
+          });
+          assert.equal(
+            await papers.press('wick_bills', 'issue', one),
+            'succeeded',
+          );
+          await begun('2024-01-01');
+        };
+        const opened = () => w.unclose('2025-12-31', 1000);
+        for (const [kind, typed, meanwhile] of [
+          ['closeBooks', FEBRUARY, another],
+          ['closeBooks', FEBRUARY, opened],
+          ['reopenBooks', { date: '2025-06-30', ...REASON }, opened],
+        ] as const) {
+          const said = `${kind}, and then ${meanwhile.name}`;
+          const before = await w.closings();
+          const today = await outcomeOf(w.page(kind, typed, meanwhile));
+          await w.unclose('2026-01-31', 1000);
+          assert.deepEqual(await w.closings(), before, said);
+          const blocks = await outcomeOf(w.choices(kind, typed, meanwhile));
+          await w.unclose('2026-01-31', 1000);
+          assert.deepEqual(await w.closings(), before, said);
+          assert.notEqual(today, 'went', said);
+          sameOf(blocks, today, said);
+          t.diagnostic(`${said}: ${today}, ${blocks}`);
+          ways += 1;
+        }
         await press(
           'closeBooks',
           { books: 'begun', papers: 'missing' },
-          { ...JANUARY, date: '2026-02-28' },
+          FEBRUARY,
         );
         await press(
           'reopenBooks',
@@ -423,7 +524,7 @@ test(
         );
 
         // What nobody is asked for and is sent all the same: another day up to
-        // which the books would be closed. And a day that there is not.
+        // which the books would be closed.
         for (const [kind, typed, is] of [
           ['closeBooks', { date: '2025-01-31' }, 'refused'],
           ['closeYear', { date: '2025-12-31' }, 'refused'],
