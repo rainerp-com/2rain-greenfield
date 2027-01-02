@@ -6,6 +6,8 @@ import {
   exactSetArguments,
   type BookingUnitStock,
 } from '../../canonical-model/src/booking-binding-schema.js';
+import { BehaviorRefusal } from '../../canonical-model/src/act-behavior.js';
+import { completeMaking } from '../../canonical-model/src/booking-making.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   dateTimeWriteAt,
@@ -535,6 +537,26 @@ async function refuseSecondPossession(
   }
 }
 
+/** PICK-1: what the company chose that nobody is asked for is filled in here, on
+ * every way in, and refused where it is given another way. The command of a role
+ * that chose nothing is the one that was given. */
+async function asMade(
+  booking: Booking | undefined,
+  args: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<Readonly<Record<string, unknown>>> {
+  if (
+    booking?.operation !== 'hold' ||
+    booking.bindingVersion !== 'booking.commitment/v1'
+  )
+    return args;
+  try {
+    return await completeMaking(booking, args);
+  } catch (error) {
+    if (error instanceof BehaviorRefusal) return refused(error.code);
+    throw error;
+  }
+}
+
 /** KIND-COUNT-1: the pick of the slot this booking by kind belongs to. */
 const pickOf = ({ definition: { booking }, view }: Execution) =>
   parsePinnedOperationCatalog(view.projections.operation.payload)
@@ -1040,7 +1062,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       Object.entries(given).filter(([key]) => isStock(key)),
     );
     let command = buildBookingCommand(
-      args,
+      await asMade(request.definition.booking, args),
       input.recordId as string,
       input.expectedRevision as number,
     );

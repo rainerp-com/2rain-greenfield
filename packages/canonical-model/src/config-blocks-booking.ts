@@ -28,6 +28,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import type { BookingMakes } from './booking-binding-schema.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { blockedStatesOf, stepDoes, type StepDoes } from './record-hold.js';
 import {
@@ -562,35 +563,53 @@ const changeOf = (design: unknown, { slotId }: Json): string =>
     )?.op.operationId,
   );
 /** “From when until when”, wherever it is typed (W; `booking_boundary`). */
-function typedHours({ operationId, ask, keeps }: At, fixedStart: boolean) {
+/** PICK-1: the hours that a role fills in by itself when something is booked. */
+const madeBy = ({ booking }: Pick<At, 'booking'>) =>
+  booking.operation === 'hold'
+    ? ((booking.makes as BookingMakes | undefined) ?? {})
+    : {};
+function typedHours(at: At, fixedStart: boolean): readonly string[] {
+  const { operationId, ask, keeps } = at;
+  const { begins, length } = madeBy(at);
+  if (begins && length) return [];
   const hours = act(operationId, 'interval');
   ask(
     'booking.invalidInterval',
-    'the hours have to be given',
+    begins
+      ? 'the end has to be given'
+      : length
+        ? 'the start has to be given'
+        : 'the hours have to be given',
     { kind: 'filled', value: hours },
     'Let the button ask for the hours, as a must.',
   );
-  for (const [refusal, says, cure] of [
-    [
+  // One that begins right away has no start to type, and one of a fixed length
+  // ends after it begins.
+  if (!length)
+    keeps(
       'booking.elapsedInterval',
-      'the end has to be after the start, and after now',
+      begins
+        ? 'the end has to be after now'
+        : 'the end has to be after the start, and after now',
       'Type a later end.',
-    ],
-    [
+      hours,
+    );
+  if (!begins)
+    keeps(
       'booking.startInPast',
       fixedStart
         ? 'another start may not be before now'
         : 'the start may not be before now',
       'Type a start that is still to come.',
-    ],
-    [
-      'booking.unresolvedBoundary',
-      'an hour that comes twice, or not at all, on the day the clocks change has to be told apart',
-      'Say which of the two it is, or type another hour.',
-    ],
-  ] as const)
-    keeps(refusal, says, cure, hours);
-  return hours;
+      hours,
+    );
+  keeps(
+    'booking.unresolvedBoundary',
+    'an hour that comes twice, or not at all, on the day the clocks change has to be told apart',
+    'Say which of the two it is, or type another hour.',
+    hours,
+  );
+  return [hours];
 }
 
 /** A: an act on a booking names it; its button does that by itself. */
@@ -825,9 +844,10 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       'Let the button give the number one.',
     );
     const hours = typedHours(at, false);
-    unblocked(at, false);
+    // One that begins right away meets what is only stopped for now as well.
+    unblocked(at, madeBy(at).begins === 'now');
     alike(at);
-    planned(at, hours);
+    planned(at, ...hours);
     overdue(at);
     keeps(
       'booking.slotOccupied',
@@ -862,7 +882,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       'booking.startHandedOver',
       `once the ${thing} was handed over its start stays as it was`,
       'Change the end alone.',
-      hours,
+      ...hours,
     );
     if (followsDates(design, operationId))
       ask(
@@ -876,7 +896,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       );
     unblocked(at, false);
     alike(at);
-    planned(at, hours);
+    planned(at, ...hours);
     overdue(at);
   },
   start: (at) => {
@@ -1214,6 +1234,26 @@ const LIMITED: ReadonlySet<Stated> = new Set([
   'swap',
 ]);
 
+/** PICK-1: the hours are no box where the role fills both of them in. */
+function askedBoxes(
+  { buttons, shows, fills }: ReturnType<typeof boxesOf>,
+  operationId: string,
+  booking: Json,
+): ReturnType<typeof boxesOf> {
+  const { begins, length } = madeBy({ booking });
+  const hours = act(operationId, 'interval');
+  if (!begins || !length || !shows.some(({ value }) => value === hours))
+    return { buttons, shows, fills };
+  return {
+    buttons,
+    shows: shows.filter(({ value }) => value !== hours),
+    fills: [
+      ...fills,
+      { ...{ value: hours, with: 'the role' }, from: [], mayFail: false },
+    ],
+  };
+}
+
 export type StatedBooking =
   | { readonly block: string; readonly needs: readonly Need[] }
   | {
@@ -1250,7 +1290,11 @@ export function statedBookingAct(
       { kind: 'never', why: 'It may be done in none that there is.' },
       'Choose the stages in which it may be booked once more.',
     );
-  const { buttons, shows, fills } = boxesOf(design, operationId);
+  const { buttons, shows, fills } = askedBoxes(
+    boxesOf(design, operationId),
+    operationId,
+    booking,
+  );
   // No button presses it, so nobody does: it is stated by the block itself.
   if (!buttons.length && does !== 'hold') return { block: 'booking', needs };
   if (!buttons.length)
@@ -1619,7 +1663,7 @@ registerConfigBlock({
       booking(
       operation=${[...new Set(STATED.map((one) => one.split(':')[0]!))].join('|')}
       records=pauses|chargeStops|moments asks(reason sameRelationId) lateEnd
-      maxCorrectionAgeDays kind=unit
+      maxCorrectionAgeDays kind=unit makes(begins=now length(count unit=hours|days))
       bindingVersion=booking.commitment/v1|booking.fulfilment/v1 slotId
       releaseOutsideStates holdSeconds maxBackdateDays
       resourceEntity ownerEntity ownerReadPermission resourceReadPermission
@@ -1674,6 +1718,7 @@ registerConfigBlock({
     ),
     'operations.booking.kind=pool': 'engine: what is booked by the amount',
     'operations.booking.kind=class': 'engine: one of a kind that is booked',
+    'operations.booking.makes.amount': 'engine: one of a kind that is booked',
     'operations.booking.overbook': 'engine: more than there is',
     'operations.booking.resourcePlan.overbook': 'engine: more than there is',
     'operations.booking.asks.record':

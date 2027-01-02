@@ -40,6 +40,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SurfaceList } from '../../canonical-model/src/index.js';
 import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
+import { askedWhenBooked } from '../../canonical-model/src/booking-making.js';
 import { BOOKING_AVAILABILITY_CAPABILITY } from '../../canonical-model/src/booking.js';
 
 export interface QueryCatalogEntry {
@@ -563,11 +564,13 @@ export function operationContract(
       ? {
           arguments: returnedUnitBooking(operation)
             ? 'none: the host reads which unit is out on the record'
-            : 'documentSend' in operation && operation.documentSend
-              ? operation.documentSend.action === 'sent'
-                ? 'required: {"sentOn": "YYYY-MM-DD", "way": "email" | "post" | "byHand" | "other", "sentTo": "to whom, in words"}; ask the person for what they did not say'
-                : 'required: {"reason": "why it was not sent after all"}; the host adds which recorded send is taken back and shows it to the person'
-              : openItemArguments(operation),
+            : askedWhenBooked(booking)
+              ? askedWhenBooked(booking)!
+              : 'documentSend' in operation && operation.documentSend
+                ? operation.documentSend.action === 'sent'
+                  ? 'required: {"sentOn": "YYYY-MM-DD", "way": "email" | "post" | "byHand" | "other", "sentTo": "to whom, in words"}; ask the person for what they did not say'
+                  : 'required: {"reason": "why it was not sent after all"}; the host adds which recorded send is taken back and shows it to the person'
+                : openItemArguments(operation),
         }
       : {}),
     ...(assigned.size > 0 ? { assignedByServer: [...assigned] } : {}),

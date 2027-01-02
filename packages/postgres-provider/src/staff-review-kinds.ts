@@ -615,6 +615,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'losses',
       // GOING-OUT-1: what goes out after its booked end.
       'late',
+      // PICK-1: what of a booking is asked, and when it is firm.
+      'making',
       'asks',
       'placeChanges',
       'byKind',
@@ -993,6 +995,8 @@ const onNoForm = (change: unknown): boolean => {
             'moments',
             // GOING-OUT-1: what goes out after its booked end.
             'late',
+            // PICK-1: what of a booking is asked.
+            'making',
           ].some((part) => carries(one, part))) ||
         // CHANGE-MUST: a box or a link of records in use that becomes a must.
         (OLDER_RECORDS_KINDS.has(String(one.kind)) &&

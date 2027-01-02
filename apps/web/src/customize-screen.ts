@@ -262,6 +262,11 @@ import {
   type SlotLateTarget,
 } from '../../../packages/customization/src/booking-slot-late.js';
 import {
+  draftSlotMaking,
+  slotMakingSentence,
+  type SlotMakingTarget,
+} from '../../../packages/customization/src/booking-slot-making.js';
+import {
   draftSlotDates,
   slotDatesWords,
   type SlotDatesTarget,
@@ -573,6 +578,7 @@ interface CustomizationTargets {
   readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
   readonly bookingSlotCorrections?: ServiceTargets['bookingSlotCorrections'];
   readonly bookingSlotLate?: ServiceTargets['bookingSlotLate'];
+  readonly bookingSlotMaking?: ServiceTargets['bookingSlotMaking'];
   readonly bookingSlotLosses?: ServiceTargets['bookingSlotLosses'];
   readonly lifecycleActions?: ServiceTargets['lifecycleActions'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
@@ -2635,6 +2641,21 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.makingAction
+        )
+          return await drafted(
+            await service.draft(
+              draftSlotMaking(
+                (await loadTargets()).bookingSlotMaking ?? [],
+                slotMakingChoice(submission),
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks' && submission.lateAction)
           return await drafted(
             await service.draft(
@@ -4209,6 +4230,7 @@ function overviewGroups(
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingSlotDatesForms(targets.bookingSlotDates ?? []),
+        bookingSlotMakingForms(targets.bookingSlotMaking ?? []),
         bookingSlotLateForms(targets.bookingSlotLate ?? []),
         bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
         bookingSlotLossesForms(targets.bookingSlotLosses ?? []),
@@ -12218,6 +12240,59 @@ function bookingSlotExchangeForms(
             'Review exchange',
             exchangeAsksFields(t),
           );
+    })
+    .join('');
+}
+
+/** PICK-1: what the form says of how a role is booked. */
+function slotMakingChoice(
+  submission: Readonly<Record<string, unknown>>,
+): Parameters<typeof draftSlotMaking>[1] {
+  const slotId = String(submission.slotId ?? '');
+  const said = (key: string) => String(submission[key] ?? '').trim();
+  const fixed = said('makingEnds') === 'length';
+  const count = Number(said('makingCount'));
+  if (fixed && !(Number.isInteger(count) && count >= 1 && count <= 366))
+    throw new Error('Type how long it lasts, as a whole number up to 366.');
+  const chosen = {
+    ...(said('makingBegins') === 'now' && { begins: 'now' as const }),
+    ...(fixed && {
+      length: {
+        count,
+        unit:
+          said('makingUnit') === 'days'
+            ? ('days' as const)
+            : ('hours' as const),
+      },
+    }),
+    ...(said('makingAmount') === 'one' && { amount: 'one' as const }),
+    ...(said('makingFirm') === 'atOnce' && { firm: 'atOnce' as const }),
+  };
+  return Object.keys(chosen).length
+    ? { action: 'chooseMaking', slotId, ...chosen }
+    : { action: 'askMaking', slotId };
+}
+/** PICK-1: what a person is asked when something is booked in a role. */
+function bookingSlotMakingForms(targets: readonly SlotMakingTarget[]): string {
+  return targets
+    .map((t) => {
+      const legend = `What is asked when ${escapeHtml(t.role)} is booked on a ${escapeHtml(t.ownerLabel)}`;
+      const now = t.making ?? {};
+      const pick = (
+        name: string,
+        label: string,
+        asked: string,
+        value: string,
+        words: string,
+        chosen: boolean,
+      ) =>
+        `<label>${label} <select name="${name}"><option value="">${asked}</option><option value="${value}"${chosen ? ' selected' : ''}>${words}</option></select></label>`;
+      if (t.problem && !t.making)
+        return `<fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const hours = t.hoursAsked
+        ? `<p>${escapeHtml(t.hoursAsked)}</p>`
+        : `${pick('makingBegins', 'When it begins', 'Asked', 'now', 'Right away', now.begins !== undefined)}${pick('makingEnds', 'When it ends', 'Asked', 'length', 'After a fixed length', now.length !== undefined)}<label>How long, where it is fixed <input name="makingCount" type="number" min="1" max="366" value="${String(now.length?.count ?? '')}"></label><label>Counted in <select name="makingUnit"><option value="hours">Hours</option><option value="days"${now.length?.unit === 'days' ? ' selected' : ''}>Days</option></select></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(slotMakingSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="makingAction" value="choose">${hours}${t.byKind === 'line' ? pick('makingAmount', 'How many, where some of a kind are booked', 'Asked', 'one', 'Always one', now.amount !== undefined) : ''}${pick('makingFirm', 'When it is firm', 'After a second press', 'atOnce', 'At once, by the same yes', now.firm !== undefined)}<button>Review what is asked</button></fieldset></form>`;
     })
     .join('');
 }

@@ -249,6 +249,10 @@ import {
 } from './booking-slot-corrections.js';
 import { slotLateTargets, type SlotLateTarget } from './booking-slot-late.js';
 import {
+  slotMakingTargets,
+  type SlotMakingTarget,
+} from './booking-slot-making.js';
+import {
   slotDatesTargets,
   type SlotDatesTarget,
 } from './booking-slot-dates.js';
@@ -545,6 +549,8 @@ export interface CustomizationTargets {
   readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   /** GOING-OUT-1: the roles that can go out after their booked end. */
   readonly bookingSlotLate?: readonly SlotLateTarget[];
+  /** PICK-1: the roles, and what of a booking each of them asks. */
+  readonly bookingSlotMaking?: readonly SlotMakingTarget[];
   /** LOST-UNIT-1B: the record types that can get one more action. */
   readonly lifecycleActions?: readonly LifecycleActionTarget[];
   /** LOST-UNIT-1B: the roles whose booked one can be reported lost. */
@@ -2964,6 +2970,7 @@ function formOffers(
   bookingSlotLosses?: readonly SlotLossesTarget[];
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   bookingSlotLate?: readonly SlotLateTarget[];
+  bookingSlotMaking?: readonly SlotMakingTarget[];
   bookingSlotKinds?: readonly SlotKindTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
@@ -3159,6 +3166,11 @@ function formOffers(
     () => slotLateTargets(definition),
     [],
   );
+  const bookingSlotMaking = safe(
+    'booking role asking',
+    () => slotMakingTargets(definition),
+    [],
+  );
   const bookingSlotCorrections = safe(
     'booking role corrections',
     () => slotCorrectionsTargets(definition),
@@ -3225,6 +3237,7 @@ function formOffers(
     ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
     ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
     ...(bookingSlotLate.length ? { bookingSlotLate } : {}),
+    ...(bookingSlotMaking.length ? { bookingSlotMaking } : {}),
     ...(bookingSlotLosses.length ? { bookingSlotLosses } : {}),
     ...(lifecycleActions.length ? { lifecycleActions } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
