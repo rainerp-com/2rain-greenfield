@@ -707,7 +707,7 @@ export class PostgresReleaseActivationService {
   async #executeSwapTransaction(
     context: TrustedRequestContext,
     command: ActivateReleaseCommand,
-    ask: AskSetUp,
+    ask?: AskSetUp,
   ): Promise<SwapTransactionResult> {
     return this.#transaction(
       this.pool,
@@ -912,7 +912,7 @@ export class PostgresReleaseActivationService {
           // STOP-1: first of these, for where the check has to be made it ends here
           // and comes again. A step back is the way out, and is not asked.
           if (!stepBack)
-            await ask(
+            await ask?.(
               client,
               context,
               locked.release_id,

@@ -14,6 +14,13 @@ export interface SetUpTelling {
   ): Promise<ToldSetUp | null>;
 }
 
+/** STOP-1: the same of a new version of ours. Absent, or null: nothing is said. */
+export interface VersionTelling {
+  versionWaits?(actor?: TrustedRequestContext): Promise<string | null>;
+  versionFindings?(actor?: TrustedRequestContext): Promise<ToldSetUp | null>;
+}
+export const VERSION_SETUP = '/?customize&setup=version';
+
 /** The address of the one list for the live design. */
 export const LIVE_SETUP = '/?customize&setup=live';
 

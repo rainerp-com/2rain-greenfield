@@ -14,11 +14,14 @@ export interface SetUpFixing {
   smallFix?(
     patchId: string,
     fault: string,
-    actor?: TrustedRequestContext,
+    actor: TrustedRequestContext | undefined,
+    waitMs: number,
   ): Promise<FoundCure | null>;
 }
 /** So many go into one change; what is left is asked. */
 const SMALL_FIXES = 3;
+/** So long somebody who saves waits for all of them together. */
+const SMALL_FIXES_MS = 20_000;
 
 /**
  * The change that somebody just saved, with each small fix that it needs
@@ -33,17 +36,23 @@ export async function withSmallFixes<
   saved: T & { readonly patchId: string },
   draft: (change: FoundCure['change']) => Promise<T>,
   actor?: TrustedRequestContext,
+  waitMs = SMALL_FIXES_MS,
 ): Promise<{ readonly outcome: T; readonly went: readonly FoundCure[] }> {
   let outcome: T & { readonly patchId: string } = saved;
   const went: FoundCure[] = [];
   if (!service.smallFixes) return { outcome, went };
+  const until = performance.now() + waitMs;
+  const left = () => until - performance.now();
   try {
-    while (went.length < SMALL_FIXES) {
+    while (went.length < SMALL_FIXES && left() > 0) {
       const said = await service.setupFindings?.(outcome.patchId, actor);
+      // The check goes on behind it: its answer is there a moment later.
+      if (said?.state === 'notInTime') continue;
       if (said?.state !== 'checked') break;
       let fix: FoundCure | null | undefined;
       for (const { key } of said.brings) {
-        fix = await service.smallFix?.(outcome.patchId, key, actor);
+        if (left() <= 0) break;
+        fix = await service.smallFix?.(outcome.patchId, key, actor, left());
         if (fix) break;
       }
       if (!fix) break;

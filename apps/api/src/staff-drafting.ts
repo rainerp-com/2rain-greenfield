@@ -233,13 +233,26 @@ export async function openStaffDraftingService(
           // STOP-1: only with its own switch is a fix looked for unasked.
           ...(service.smallFixes && {
             smallFix: (
-              ...[patchId, fault, actor, pin, may]: Parameters<
+              ...[patchId, fault, actor, waitMs, pin, may]: Parameters<
                 NonNullable<StaffCustomizeSource['smallFix']>
               >
             ) =>
-              service.smallFix(patchId, fault, actor, pin, may, (task) =>
-                compile(task, () => null),
+              service.smallFix(
+                patchId,
+                fault,
+                actor,
+                waitMs,
+                pin,
+                may,
+                (task) => compile(task, () => null),
               ),
+          }),
+          ...(service.stopsFaults && {
+            versionWaits: (...args: Parameters<typeof service.versionWaits>) =>
+              service.versionWaits(...args),
+            versionFindings: (
+              ...args: Parameters<typeof service.versionFindings>
+            ) => service.versionFindings(...args),
           }),
         }),
         reviewChange: (...args) =>

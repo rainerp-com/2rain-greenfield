@@ -48,13 +48,14 @@ export interface SetUpStop {
   ) => Promise<readonly ToldFault[] | null>;
 }
 
-/** What the set-up does not allow. The faults stand in it for whoever may read all
- * of the design; a page that leaves something out says them itself. */
+/** What the set-up does not allow. Its words name nothing, for they are kept and read
+ * by people who may not see all of the design; the page of the change says what it is
+ * by the measure of who reads. The faults are there for the code. */
 export class SetUpFaultRefusal extends Error {
   override readonly name = 'SetUpFaultRefusal';
   readonly code = 'CUSTOMIZE_SETUP_FAULT';
   constructor(readonly faults: readonly ToldFault[]) {
-    super(setupStopWords.refused(faults));
+    super(setupStopWords.stopped);
   }
 }
 /** It is asked again in a moment, and nothing was decided. */
@@ -133,13 +134,14 @@ class NotWorkedOut extends Error {
  * Runs a transaction that asks. The check takes seconds, and nobody waits for a lock
  * that long: where the answer for these very two designs is not there, the
  * transaction ends with nothing done, the answer is worked out, and it runs again
- * from its start. So what decides is always read on its own locks.
+ * from its start. So what decides is always read on its own locks. With the switch
+ * off there is no `ask`, and nothing more is read.
  */
 export async function askingSetUp<T>(
   stop: SetUpStop | null,
-  run: (ask: AskSetUp) => Promise<T>,
+  run: (ask?: AskSetUp) => Promise<T>,
 ): Promise<T> {
-  if (!stop) return run(() => Promise.resolve());
+  if (!stop) return run();
   const known = new Map<string, readonly ToldFault[] | null>();
   const ask: AskSetUp = async (client, scope, live, target) => {
     const { rows } = await client.query<{

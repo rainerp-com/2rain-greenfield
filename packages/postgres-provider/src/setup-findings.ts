@@ -32,11 +32,23 @@ export interface SetUpPin {
 /** A change by its own ID: the design it was saved on, and the one it gives. With
  * none, the live design. The right stands in the statement itself: only who
  * may change the whole application gets a row, and RLS keeps to their company. */
-const REVISIONS_SQL = `
-  WITH asked AS (
+const SAVED_SQL = `
     SELECT patch.parent_revision_id AS before, patch.resulting_revision_id AS after
       FROM platform.customization_patches AS patch
-     WHERE patch.tenant_id = $1 AND patch.environment_id = $2 AND patch.patch_id = $3::uuid
+     WHERE patch.tenant_id = $1 AND patch.environment_id = $2 AND patch.patch_id = $3::uuid`;
+/** STOP-1: a new version of ours, by its own ID: the design it was prepared on, and
+ * the one it gives. Only who asks for a version by `versionOf` is answered so. */
+const VERSION_SQL = `
+    SELECT source.app_package_revision_id AS before, upgrade.candidate_revision_id AS after
+      FROM platform.customization_upgrades AS upgrade
+      JOIN platform.tenant_releases AS source
+        ON (source.tenant_id, source.environment_id, source.release_id)
+         = (upgrade.tenant_id, upgrade.environment_id, upgrade.source_release_id)
+     WHERE upgrade.tenant_id = $1 AND upgrade.environment_id = $2 AND upgrade.upgrade_id = $3::uuid`;
+const VERSION = 'version:';
+export const versionOf = (upgradeId: string) => VERSION + upgradeId;
+const revisionsSql = (asked: string) => `
+  WITH asked AS (${asked}
     UNION ALL
     SELECT release.app_package_revision_id, release.app_package_revision_id
       FROM platform.active_release_pointers AS pointer
@@ -110,6 +122,7 @@ async function findingsOf(
   remaining: () => number,
   pin?: SetUpPin,
 ): Promise<ToldSetUp | null> {
+  const version = patchId?.startsWith(VERSION);
   const [found] = await withTrustedRequestRead(
     pool,
     context,
@@ -120,10 +133,10 @@ async function findingsOf(
           before_hash: string;
           after_id: string;
           after_hash: string;
-        }>(REVISIONS_SQL, [
+        }>(revisionsSql(version ? VERSION_SQL : SAVED_SQL), [
           context.tenantId,
           context.environmentId,
-          patchId,
+          version ? patchId!.slice(VERSION.length) : patchId,
           pin?.pointerId ?? null,
           pin?.releaseId ?? null,
           pin?.fence ?? null,

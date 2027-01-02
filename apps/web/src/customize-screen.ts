@@ -970,6 +970,8 @@ import { withinTime } from '../../../packages/runtime/src/request-deadline.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 import {
   LIVE_SETUP,
+  VERSION_SETUP,
+  type VersionTelling,
   pageOf,
   type SetUpTelling,
 } from './setup-findings-page.js';
@@ -1048,7 +1050,12 @@ export interface CustomizeReview {
  * archetype (filed).
  */
 export interface CustomizeScreenService
-  extends UpgradeAnswering, SetUpTelling, SetUpCuring, SetUpFixing {
+  extends
+    UpgradeAnswering,
+    SetUpTelling,
+    VersionTelling,
+    SetUpCuring,
+    SetUpFixing {
   /**
    * SIGNIN-PAGE-1: Approve, Activate, Recover and Roll back exist only where
    * the composition hands them in (the local demo). In the signed-in server
@@ -1295,6 +1302,18 @@ export async function renderCustomizeScreen(
           )
         : failure(NOT_AN_ACTION);
     }
+    // STOP-1: what stops a new version of ours.
+    if (
+      !submission &&
+      url.searchParams.get('setup') === 'version' &&
+      (await service.versionWaits?.(actor))
+    )
+      return page(
+        'The new version',
+        pageHeading(setupStopWords.version) +
+          (await versionFits(service, loadTargets, actor)) +
+          backLink(),
+      );
     // CURE-1: fixes for one of them, looked for when somebody asks.
     const fixOf =
       !submission && url.searchParams.get('setup') === 'fix'
@@ -3939,7 +3958,7 @@ export async function renderCustomizeScreen(
           );
         return page(
           'The new version',
-          `${pageHeading('The new version', 'Nothing is live yet')}${newVersion(ready.upgradeId, ready.renderedDiff)}${backLink()}`,
+          `${pageHeading('The new version', 'Nothing is live yet')}${newVersion(ready.upgradeId, ready.renderedDiff, await versionFits(service, loadTargets, actor))}${backLink()}`,
           'data-customize-result="drafted"',
         );
       }
@@ -4020,9 +4039,10 @@ export async function renderCustomizeScreen(
     // STOP-1: with the refusal stands all that is in the way, each with its page.
     if (code === 'CUSTOMIZE_SETUP_FAULT' && submission?.patchId)
       return failure(
-        (error as Error).message,
+        setupStopWords.stopped,
         code,
-        await fits(submission.patchId),
+        (await fits(submission.patchId)) ||
+          (await versionFits(service, loadTargets, actor)),
       );
     // STORAGE-DEADLOCK-1: the database cancelled this because another session
     // was using the same tables. Say what that means, never its own words.
@@ -4173,6 +4193,7 @@ async function overview(
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
     await upgradePanel(service, status, button, keepsButtons(targets), actor),
+    await versionLink(service, actor),
     `<section class="panel" data-customize-changes><h2>Changes</h2>${
       rows.length
         ? customizeTable(['Change', 'State', 'Drafted', ''], rows)
@@ -4675,6 +4696,8 @@ async function setupFindingsOn(
   patchId: string | null,
   loadTargets: LoadTargets,
   actor?: TrustedRequestContext,
+  /** STOP-1: of a new version of ours, which is no saved change. */
+  version?: () => Promise<ToldSetUp | null>,
 ): Promise<string> {
   if (!service.setupFindings) return '';
   // A saved change stays saved, even when finding a link to a cure breaks.
@@ -4683,7 +4706,7 @@ async function setupFindingsOn(
   try {
     return (
       (await withinTime(SETUP_WAIT_MS, () =>
-        warningAndLinks(service, patchId, loadTargets, actor),
+        warningAndLinks(service, patchId, loadTargets, actor, version),
       )) ?? unavailable('notInTime')
     );
   } catch (error) {
@@ -4700,8 +4723,10 @@ async function warningAndLinks(
   patchId: string | null,
   loadTargets: LoadTargets,
   actor?: TrustedRequestContext,
+  version?: () => Promise<ToldSetUp | null>,
 ): Promise<string> {
-  const said = (await service.setupFindings?.(patchId, actor)) ?? null;
+  const said =
+    (await (version?.() ?? service.setupFindings?.(patchId, actor))) ?? null;
   if (!said) return '';
   const offered = said.state === 'checked' ? await loadTargets() : null;
   const places = !offered
@@ -4723,8 +4748,33 @@ async function warningAndLinks(
     said,
     (changes) => pageOf(changes, places, EDITOR_KINDS),
     patchId === null,
-    service.setupCures && ((fault) => curesAddress(patchId, fault)),
+    version
+      ? undefined
+      : service.setupCures && ((fault) => curesAddress(patchId, fault)),
   );
+}
+
+/** STOP-1: what a new version of ours brings that does not fit with what the company
+ * has. Nothing at all while the switch is off. */
+const versionFits = (
+  service: CustomizeScreenService,
+  loadTargets: LoadTargets,
+  actor?: TrustedRequestContext,
+): Promise<string> =>
+  setupFindingsOn(
+    service,
+    '',
+    loadTargets,
+    actor,
+    () => service.versionFindings?.(actor) ?? Promise.resolve(null),
+  );
+async function versionLink(
+  service: CustomizeScreenService,
+  actor?: TrustedRequestContext,
+): Promise<string> {
+  return (await service.versionWaits?.(actor))
+    ? `<p data-version-setup><a href="${escapeHtml(VERSION_SETUP)}">${setupStopWords.version}</a></p>`
+    : '';
 }
 
 /** What may follow a saved change: send it, or why it cannot be sent. */
@@ -4834,6 +4884,7 @@ async function signedInOverview(
       forms.includes('data-keep-buttons'),
       button,
     ),
+    await versionLink(service),
     service.stepBack
       ? stepBackPanel(await service.stepBack.state(), status)
       : '',
@@ -7230,9 +7281,17 @@ async function rulesTried(
   }
 }
 /** UPGRADE-REPAIR-1: a prepared new version, read as any change is. */
-const newVersion = (upgradeId: string, renderedDiff: string): string =>
+const newVersion = (
+  upgradeId: string,
+  renderedDiff: string,
+  /** STOP-1: where it is not at hand, a press on Approve says it. */
+  fits = '',
+): string =>
   diffBlock(renderedDiff) +
-  button('approve', 'Approve', { patchId: upgradeId });
+  fits +
+  (STOPPED.test(fits)
+    ? ''
+    : button('approve', 'Approve', { patchId: upgradeId }));
 
 function diffBlock(text: string): string {
   return `<section class="panel" data-customize-diff><h2>What this change does</h2><pre>${escapeHtml(text)}</pre></section>`;

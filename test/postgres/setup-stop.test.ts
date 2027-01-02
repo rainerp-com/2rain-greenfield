@@ -19,6 +19,7 @@ import {
   checkedSetUp,
   toldDesign,
 } from '../../packages/canonical-model/src/config-told.js';
+import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import {
   setUpChecker,
   type SetUpChecker,
@@ -90,13 +91,23 @@ const lights = (action: string) => ({
   link: relation('wick_lamp'),
   operation: operation('lamp_action_light'),
 });
-const box = (of: string, label: string) => ({
-  kind: 'addField',
-  entity: entity(of),
-  field: { label, type: 'text' },
-});
 const SAYS = /“Trim”: “Lamp” has to be filled in/u;
 const FAULT = { code: 'CUSTOMIZE_SETUP_FAULT' };
+
+/** The columns of the company's own tables, and where each storage change stands. */
+async function storageOf(pool: pg.Pool): Promise<unknown> {
+  const { rows } = await pool.query(
+    `SELECT format('%I.%I', table_schema, table_name) AS name,
+            string_agg(column_name, ',' ORDER BY column_name) AS holds
+       FROM information_schema.columns
+      WHERE table_name ~ '^nsm_' GROUP BY 1
+      UNION ALL
+     SELECT generation_id::text, state
+       FROM north_star_internal.module_storage_generations
+      ORDER BY 1`,
+  );
+  return rows;
+}
 
 /** How many rows each table of the platform holds. */
 async function rowsOf(pool: pg.Pool): Promise<Record<string, number>> {
@@ -223,7 +234,15 @@ test(
           await t.test(
             'what nobody knew at the yes is refused at the switch, and nothing moves',
             async () => {
-              const patchId = await draft(lights('Snuff'));
+              // It brings a link of its own, so its storage is changed as well.
+              const spare = link('wick', 'Spare', 'lamp');
+              const patchId = await draft({
+                kind: 'changeSet',
+                patches: [
+                  spare,
+                  { ...lights('Snuff'), link: relation('wick_spare') },
+                ],
+              });
               known = false;
               await service.approve(patchId);
               known = true;
@@ -233,19 +252,51 @@ test(
                   'platform.release_activation_swap_receipts'
                 ];
               const before = await swaps();
+              const stored = await storageOf(pool);
               await assert.rejects(
                 service.activate(patchId),
                 (error) => {
                   assert.equal((error as typeof FAULT).code, FAULT.code);
-                  assert.match((error as Error).message, /“Snuff”/u);
+                  assert.match(
+                    (error as Error).message,
+                    /Nothing was switched on/u,
+                  );
+                  assert.doesNotMatch((error as Error).message, /“Snuff”/u);
                   return true;
                 },
                 'a fault went live',
               );
               assert.deepEqual(await live(), was);
               assert.equal(await swaps(), before);
-              // Nobody is locked out by it.
-              await goes(box('wick', 'Maker'));
+              assert.deepEqual(
+                await storageOf(pool),
+                stored,
+                'its storage was changed before it was refused',
+              );
+              // The switch asks by itself too, whatever was asked before it.
+              const alone = await openCustomizeService({
+                ...options,
+                setUpStop: null,
+                activationKernel: (runtime) =>
+                  new PostgresReleaseActivationService(runtime, {
+                    setUpStop: setUpStop(asked),
+                  }),
+              });
+              try {
+                const late = await draft(lights('Snuff'), alone.service);
+                await alone.service.approve(late);
+                await assert.rejects(
+                  alone.service.activate(late),
+                  FAULT,
+                  'the switch itself let a fault through',
+                );
+              } finally {
+                await alone.close();
+              }
+              assert.deepEqual(await live(), was);
+              assert.equal(await swaps(), before);
+              // Put right, it goes: nobody is locked out by what was refused.
+              await goes(spare);
               assert.equal(await faultsLive(), 0);
             },
           );

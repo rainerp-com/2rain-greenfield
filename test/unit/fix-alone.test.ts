@@ -184,6 +184,8 @@ test('any other difference between the two designs has it asked', () => {
   const last = (of: Row, name: string) => rows(of, name).at(-1)!;
   const others: Record<string, (of: Row) => unknown> = {
     'a label': (of: Row) => (last(of, 'entities').label = 'Journey'),
+    'a stage': (of: Row) =>
+      ((last(of, 'stateMachines').states as Row[])[0]!.label = 'Begun'),
     'an action': (of: Row) => (last(of, 'operations').label = 'Go'),
     'a role that went': (of: Row) => rows(of, 'staffRoles').pop(),
     'a role that came': (of: Row) =>
@@ -263,11 +265,17 @@ const saved: { readonly status: string; readonly patchId: string } = {
   status: 'drafted',
   patchId: SENT,
 };
-const put = (of: ReturnType<typeof server>) =>
-  withSmallFixes(of.service as never, saved, (change) => {
-    of.drafts.push(change);
-    return Promise.resolve({ status: 'drafted', patchId: FIXED });
-  });
+const put = (of: ReturnType<typeof server>, waitMs?: number) =>
+  withSmallFixes(
+    of.service as never,
+    saved,
+    (change) => {
+      of.drafts.push(change);
+      return Promise.resolve({ status: 'drafted', patchId: FIXED });
+    },
+    undefined,
+    waitMs,
+  );
 
 test('the fix goes into the change, as another draft, and the first one stays', async () => {
   const on = server();
@@ -300,7 +308,10 @@ test('whatever breaks on the way, the change stands as it was saved', async () =
       { setupFindings: () => Promise.resolve({ state: 'notInTime' }) },
       { setupFindings: () => Promise.resolve(null) },
     ])
-      assert.deepEqual(await put(server(more)), { outcome: saved, went: [] });
+      assert.deepEqual(await put(server(more), 50), {
+        outcome: saved,
+        went: [],
+      });
     const refused = await withSmallFixes(server().service as never, saved, () =>
       Promise.resolve({ status: 'refused' }),
     );
@@ -308,6 +319,32 @@ test('whatever breaks on the way, the change stands as it was saved', async () =
   } finally {
     console.error = quiet;
   }
+});
+
+test('a check that is late is waited for, and all of it has one end', async () => {
+  let looks = 0;
+  const late = server({
+    setupFindings: (patchId: string) =>
+      Promise.resolve(
+        looks++ < 3
+          ? { state: 'notInTime' }
+          : told(patchId === SENT ? star.without : star.with),
+      ),
+  });
+  assert.equal((await put(late)).went.length, 1);
+  // Each fix is given what is left of the one time, and not a time of its own.
+  const given: number[] = [];
+  const faulty = told(star.without);
+  const slow = server({
+    setupFindings: () => Promise.resolve(faulty),
+    smallFix: async (...all: unknown[]) => {
+      given.push(all[3] as number);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return star.cure;
+    },
+  });
+  assert.equal((await put(slow, 100)).went.length, 2);
+  assert.ok(given[0]! <= 100 && given[1]! <= 45, String(given));
 });
 
 test('a fault that stays for ever is given three fixes and no more', async () => {

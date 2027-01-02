@@ -199,8 +199,28 @@ test(
         // And with a yes that stands, the switch itself asks; nothing moves.
         const [stopped] = await pass();
         assert.ok(stopped?.status === 'REFUSED', JSON.stringify(stopped));
-        assert.match(stopped.reason, /“Leave”.*“Cast off”/u);
+        // It is kept, and read by whoever opens a page: it names nothing.
+        assert.match(stopped.reason, /Open it in Customize/u);
+        assert.doesNotMatch(stopped.reason, /“(?:Leave|Cast off|Boat)”/u);
         assert.deepEqual(await base(), before);
+        // Who may not read boats learns that something is in the way, and no name.
+        const hidden = await f.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+            WHERE tenant_id = $1 AND environment_id = $2 AND revoked_at IS NULL
+              AND permission_id ~ ':permission\\.custom_boat_read'`,
+          [tenantId, environmentId],
+        );
+        assert.ok(hidden.rowCount);
+        const lines = JSON.stringify(
+          await review.drafting.staffReviewRequestLines(owner),
+        );
+        assert.doesNotMatch(lines, /“(?:Leave|Cast off)”/u);
+        await f.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND permission_id ~ ':permission\\.custom_boat_read'`,
+          [tenantId, environmentId],
+        );
 
         // As it is today, nobody asks, and the same yes goes live.
         const [live] = await review.activations();

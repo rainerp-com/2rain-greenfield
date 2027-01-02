@@ -107,14 +107,10 @@ async function assertDecisionKeepsLineage(
   ask?: AskSetUp,
 ): Promise<void> {
   const { rows } = await client.query<{
-    live_release: string | null;
     live: Uint8Array | null;
     target: Uint8Array | null;
   }>(
-    `SELECT (SELECT pointer.release_id FROM platform.active_release_pointers AS pointer
-              WHERE pointer.tenant_id = $1 AND pointer.environment_id = $2
-                AND pointer.pointer_id = $3) AS live_release,
-            (SELECT revision.desired_state
+    `SELECT (SELECT revision.desired_state
                FROM platform.active_release_pointers AS pointer
                JOIN platform.tenant_releases AS release
                  USING (tenant_id, environment_id, release_id)
@@ -132,15 +128,20 @@ async function assertDecisionKeepsLineage(
                 AND release.release_id = $4) AS target`,
     [context.tenantId, context.environmentId, pointerId, targetReleaseId],
   );
-  const { live, live_release: liveRelease, target } = rows[0]!;
+  const { live, target } = rows[0]!;
   check(target);
   if (live)
     (stepBack ? assertStepBackLineageKept : assertActivationLineageKept)(
       { normalizedDefinitionBytes: live },
       { normalizedDefinitionBytes: target },
     );
-  if (liveRelease && !stepBack)
-    await ask?.(client, context, liveRelease, targetReleaseId);
+  if (!live || stepBack || !ask) return;
+  const { rows: now } = await client.query<{ release_id: string }>(
+    `SELECT release_id FROM platform.active_release_pointers
+      WHERE tenant_id = $1 AND environment_id = $2 AND pointer_id = $3`,
+    [context.tenantId, context.environmentId, pointerId],
+  );
+  await ask(client, context, now[0]!.release_id, targetReleaseId);
 }
 
 // The verifier process holds this login. The service starts from a durable proof

@@ -341,6 +341,62 @@
       ]
     },
     {
+      "name": "fix-alone-has-one-end",
+      "claim": "All fixes together have one time limit.",
+      "file": "apps/web/src/setup-fixes.ts",
+      "original": "actor, left());",
+      "replacement": "actor, waitMs);",
+      "test": {
+        "files": ["test/unit/fix-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fix-alone.test.ts",
+          "name": "a check that is late is waited for, and all of it has one end",
+          "expected": "100,100"
+        }
+      ]
+    },
+    {
+      "name": "stop-keeps-no-name",
+      "claim": "What is kept of a refusal names nothing.",
+      "file": "packages/postgres-provider/src/setup-stop.ts",
+      "original": "    super(setupStopWords.stopped);",
+      "replacement": "    super(setupStopWords.refused(faults));",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "the check is made outside the transaction, which then runs again from its start",
+          "expected": "Lamp"
+        },
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "in the real sign-in the worker waits for a turn, and says a fault in words",
+          "expected": "Open it in Customize"
+        }
+      ]
+    },
+    {
+      "name": "stop-before-the-storage",
+      "claim": "A fault that nobody knew at the yes is refused before the storage is changed.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n          )\n        ).length\n      )",
+      "replacement": "      if (\n        (\n          await this.#faultsBrought(\n            live.normalizedDefinitionBytes,\n            candidate.normalizedDefinitionBytes,\n          )\n        ).length > 99\n      )",
+      "test": {
+        "files": ["test/postgres/setup-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/setup-stop.test.ts",
+          "name": "what nobody knew at the yes is refused at the switch, and nothing moves",
+          "expected": "its storage was changed before it was refused"
+        }
+      ]
+    },
+    {
       "name": "stop-at-the-yes",
       "claim": "A yes is refused before anything is prepared.",
       "file": "packages/postgres-provider/src/customization-service.ts",
@@ -369,10 +425,10 @@
     },
     {
       "name": "stop-at-the-switch",
-      "claim": "A fault that nobody knew at the yes is refused where the version goes live.",
+      "claim": "The transaction that makes a version live asks by itself.",
       "file": "packages/postgres-provider/src/release-activation-service.ts",
-      "original": "          if (!stepBack)\n            await ask(",
-      "replacement": "          if (stepBack)\n            await ask(",
+      "original": "          if (!stepBack)\n            await ask?.(",
+      "replacement": "          if (stepBack)\n            await ask?.(",
       "test": {
         "files": ["test/postgres/setup-stop.test.ts"]
       },
@@ -380,7 +436,7 @@
         {
           "file": "test/postgres/setup-stop.test.ts",
           "name": "what nobody knew at the yes is refused at the switch, and nothing moves",
-          "expected": "a fault went live"
+          "expected": "the switch itself let a fault through"
         }
       ]
     },
@@ -388,8 +444,8 @@
       "name": "stop-never-holds-a-way-back",
       "claim": "A step back is not asked.",
       "file": "packages/postgres-provider/src/release-activation-service.ts",
-      "original": "          if (!stepBack)\n            await ask(",
-      "replacement": "          if (locked.release_id)\n            await ask(",
+      "original": "          if (!stepBack)\n            await ask?.(",
+      "replacement": "          if (locked.release_id)\n            await ask?.(",
       "test": {
         "files": ["test/postgres/setup-stop.test.ts"]
       },
@@ -456,8 +512,8 @@
       "name": "stop-where-the-yes-is-recorded",
       "claim": "The yes of a reviewer is not recorded over a fault.",
       "file": "apps/api/src/staff-decisions.ts",
-      "original": "  if (liveRelease && !stepBack)\n    await ask?.(",
-      "replacement": "  if (liveRelease && stepBack)\n    await ask?.(",
+      "original": "  if (!live || stepBack || !ask) return;",
+      "replacement": "  if (!live || !stepBack || !ask) return;",
       "test": {
         "files": ["test/postgres/staff-setup-stop.test.ts"]
       },

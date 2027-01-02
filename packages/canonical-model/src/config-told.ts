@@ -343,12 +343,17 @@ export const setupStopWords = Object.freeze({
   notChecked:
     'The set-up was not checked. It is checked again before this can be approved.',
   talk: 'It has to be put right before this can be approved.',
-  /** The refusal: what does not fit, the page, and the way out. */
+  /** The refusal, for whoever may read all of the design (the command line). */
   refused: (faults: readonly ToldFault[]) =>
     `This change cannot go live, because it brings ${thingsThatDoNotFit(faults.length)}. ${faults[0]?.says ?? ''} ${faults[0]?.cure ?? ''} Nothing was changed. Open the change in Customize: under “Does it fit together?” stands all that is in the way, each with the page where it is put right and a look for a fix.`,
-  /** Of a new version of ours; it stands behind “because”. */
-  refusedVersion: (faults: readonly ToldFault[]) =>
-    `it would bring ${thingsThatDoNotFit(faults.length)} with the changes you made: ${faults[0]?.says ?? ''} ${faults[0]?.cure ?? ''} Put that right with a change of your own first`,
+  /** The same where it is not known who reads it: no name, and where each stands. */
+  stopped:
+    'This change did not go live, because it brings something that does not fit. Nothing was switched on. Open it in Customize: under “Does it fit together?” stands what it is, the page where it is put right, and a look for a fix.',
+  /** Of a new version of ours, as it is kept; it stands behind “because”. */
+  refusedVersion: (count: number) =>
+    `with what you have now it would bring ${thingsThatDoNotFit(count)}. In Customize, under “The new version: does it fit together?”, stands what it is. Put that right with a change of your own first`,
+  /** The page that says it, and the line that leads there. */
+  version: 'The new version: does it fit together?',
   busy: 'Whether all of this fits together could not be checked just now. Nothing was approved and nothing went live. Try it again in a moment.',
   /** The same where whoever reads it may not see all of it. */
   notSent:

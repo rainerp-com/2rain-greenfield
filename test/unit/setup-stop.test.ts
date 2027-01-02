@@ -107,7 +107,7 @@ test('both switches are off, and the first is never on where nobody reads what w
 });
 
 // ------------------------------------------------- the designs of the packets
-/** The 28 of the first reader, by what somebody meets who works there. `stops`: what
+/** The list of the first reader, by what somebody meets who works there. `stops`: what
  * does not fit is proven from the design alone. `goes`: it is right, it is only good
  * to know, nobody can tell, or it hangs on who works there. `refused`: Customize
  * takes it from nobody, so there is nothing to stop. */
@@ -148,21 +148,12 @@ const both = async (design: unknown) => {
   const faults = await stop.brought(empty, stored(design));
   assert.ok(faults, 'the check answered');
   const { client, asked } = shelf({ live: empty, next: stored(design) });
-  const goes = (of: SetUpStop | null) =>
-    askingSetUp(of, (ask) => ask(client, SCOPE, 'live', 'next')).then(
-      () => false,
-      (error: unknown) => {
-        assert.ok(error instanceof SetUpFaultRefusal);
-        return true;
-      },
-    );
-  const off = await goes(null);
+  await askingSetUp(null, async (ask) => {
+    assert.equal(ask, undefined);
+    await ask?.(client, SCOPE, 'live', 'next');
+  });
   assert.deepEqual(asked, []);
-  assert.equal(
-    await goes({ brought: () => Promise.resolve(faults) }),
-    faults.length > 0,
-  );
-  return { on: faults.length > 0, off, faults };
+  return { on: faults.length > 0, faults };
 };
 
 test('each design of the first reader has its answer in the table', () => {
@@ -177,9 +168,8 @@ for (const { key, design } of WRONG)
       assert.throws(design);
       return;
     }
-    const { on, off, faults } = await both(design());
+    const { on, faults } = await both(design());
     assert.equal(on, READER[key] === 'stops', JSON.stringify(faults));
-    assert.equal(off, false);
   });
 
 /** Faults that hang on who works there, or that are no proven ones. */
@@ -193,11 +183,10 @@ const NOT_STOPPED: ReadonlySet<string> = new Set([
 ]);
 for (const { name, design } of FAULTS)
   test(`a fault on purpose: ${name}`, async () => {
-    const { on, off, faults } = await both(design());
+    const { on, faults } = await both(design());
     assert.equal(on, !NOT_STOPPED.has(name), JSON.stringify(faults));
-    assert.equal(off, false);
     for (const { says, cure } of faults) {
-      const said = new SetUpFaultRefusal([...faults]).message;
+      const said = setupStopWords.refused(faults);
       if (says !== faults[0]!.says) continue;
       assert.ok(said.includes(says) && said.includes(cure), said);
     }
@@ -224,6 +213,12 @@ for (const one of FOURTH)
         JSON.stringify(faults),
       );
     });
+
+test('what we ship has no fault of its own, so no company is stopped by ours', () => {
+  const ours = toldDesign(checkedSetUp(hireBase()));
+  assert.ok(ours.state === 'checked');
+  assert.deepEqual(ours.stood, []);
+});
 
 // ---------------------------------------------------- what stood, and what came
 const LAMPS = [
@@ -324,7 +319,7 @@ test('the check is made outside the transaction, which then runs again from its 
     askingSetUp(counting, async (ask) => {
       order.push('begin');
       try {
-        await ask(client, SCOPE, 'live', 'next');
+        await ask?.(client, SCOPE, 'live', 'next');
         order.push('switched');
       } finally {
         order.push('end');
@@ -332,8 +327,13 @@ test('the check is made outside the transaction, which then runs again from its 
     }),
     (error) => {
       assert.ok(error instanceof SetUpFaultRefusal);
-      assert.match(error.message, /“Trim”: “Lamp” has to be filled in/u);
-      assert.match(error.message, /Nothing was changed/u);
+      assert.match(
+        error.faults[0]!.says,
+        /“Trim”: “Lamp” has to be filled in/u,
+      );
+      // It is kept, and read by people who may not see all of it.
+      assert.doesNotMatch(error.message, /Lamp|Wick|Trim/u);
+      assert.match(error.message, /Nothing was switched on/u);
       assert.match(error.message, /“Does it fit together\?”/u);
       return true;
     },
@@ -363,7 +363,10 @@ test('another design is live by the second time: it is asked of that one', async
     },
   };
   await assert.rejects(
-    askingSetUp(seen, (ask) => ask(client, SCOPE, lives.shift()!, 'next')),
+    askingSetUp(
+      seen,
+      async (ask) => await ask?.(client, SCOPE, lives.shift()!, 'next'),
+    ),
     SetUpFaultRefusal,
   );
   assert.deepEqual(pairs, [strictBefore.digest, calm.digest]);
@@ -375,7 +378,7 @@ test('with the switch off nothing is read; what we ship is never asked', async (
   assert.equal(
     await askingSetUp(null, async (ask) => {
       runs += 1;
-      await ask(off.client, SCOPE, 'live', 'next');
+      await ask?.(off.client, SCOPE, 'live', 'next');
       return 'live';
     }),
     'live',
@@ -385,10 +388,16 @@ test('with the switch off nothing is read; what we ship is never asked', async (
     brought: () => assert.fail('it was checked'),
   };
   const ours = shelf({ live: calm, next: { ...faulty, ours: true } });
-  await askingSetUp(never, (ask) => ask(ours.client, SCOPE, 'live', 'next'));
+  await askingSetUp(
+    never,
+    async (ask) => await ask?.(ours.client, SCOPE, 'live', 'next'),
+  );
   // A design that is not there is an error, and no way through.
   await assert.rejects(
-    askingSetUp(stop, (ask) => ask(off.client, SCOPE, 'live', 'next')),
+    askingSetUp(
+      stop,
+      async (ask) => await ask?.(off.client, SCOPE, 'live', 'next'),
+    ),
     /not there/u,
   );
 });
@@ -443,8 +452,6 @@ test('of what somebody may not see it says that it is in the way, and no name', 
   assert.match(html, /about something you may not see/u);
   assert.doesNotMatch(html, /Lamp|Wick|Trim/u);
   assert.doesNotMatch(setupSentences(seen).join(' '), /Lamp|Wick|Trim/u);
-  for (const said of [setupStopWords.withheld, setupStopWords.notSent])
-    assert.doesNotMatch(said, /Lamp|Wick|Trim/u);
   // Without the switch nothing of it is there.
   assert.ok(!('stops' in toldTo(brought, () => true)));
 });
@@ -500,11 +507,11 @@ test('in the real sign-in the worker waits for a turn, and says a fault in words
   const fault = describeRefusal(
     new CustomizationServiceRefusal(
       'CUSTOMIZE_SETUP_FAULT',
-      setupStopWords.refused(brought.brings),
+      new SetUpFaultRefusal(brought.brings).message,
     ),
   );
   assert.equal(fault.status, 'REFUSED');
-  assert.match(fault.owner, /“Lamp” has to be filled in/u);
+  assert.match(fault.owner, /Open it in Customize/u);
   const line = staffReviewRequestSentence({
     status: 'REFUSED',
     refusalCode: 'INTERNAL',
@@ -514,7 +521,7 @@ test('in the real sign-in the worker waits for a turn, and says a fault in words
   assert.match(line, /it brings something that does not fit/u);
   // Behind “because”, for a new version of ours.
   assert.match(
-    `could not be put up, because ${setupStopWords.refusedVersion(brought.brings)}.`,
-    /because it would bring one thing that does not fit .*first\.$/su,
+    `could not be put up, because ${setupStopWords.refusedVersion(1)}.`,
+    /because with what you have now it would bring one thing that does not fit\. .*first\.$/su,
   );
 });

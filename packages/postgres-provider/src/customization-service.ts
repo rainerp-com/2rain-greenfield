@@ -61,7 +61,11 @@ import { engineTransitionMoves } from '../../canonical-model/src/engine-transiti
 import { countedAtZero, emptiedBy, emptiedNote } from './credit-limit-zero.js';
 import { askedOfLastSentence } from './asked-of-last.js';
 import { issuedBeforeSentence } from './issued-before.js';
-import { setupFindingsOf, type SetupFindings } from './setup-findings.js';
+import {
+  setupFindingsOf,
+  versionOf,
+  type SetupFindings,
+} from './setup-findings.js';
 import { setUpCures, type SetUpCures, type Tried } from './setup-cures.js';
 import type { Change, Worked } from '../../customization/src/config-cure.js';
 import {
@@ -2273,10 +2277,6 @@ function staffReviewWaits(error: unknown): boolean {
     error instanceof Error && 'code' in error && String(error.code) === '55P03'
   );
 }
-
-/** STOP-1: so long a person who saves a change waits for its small fix. Past it the
- * change stands as they sent it, and the fix is offered beside it. */
-const SMALL_FIX_WAIT_MS = 20_000;
 
 /** STAFF-DRAFTS-1: the ERP waits this long for the release-scope lock. */
 const STAFF_DRAFT_LOCK_TIMEOUT_MILLISECONDS = 10_000;
@@ -6053,12 +6053,21 @@ export class PostgresCustomizationService {
     actor?: TrustedRequestContext,
     pin?: Parameters<SetupFindings>[2],
   ): ReturnType<SetupFindings> {
-    if (patchId !== null && !/^[0-9a-f-]{36}$/u.test(patchId)) return null;
+    return patchId !== null && !/^[0-9a-f-]{36}$/u.test(patchId)
+      ? null
+      : this.#setUpTold(patchId, actor, pin);
+  }
+
+  async #setUpTold(
+    of: string | null,
+    actor?: TrustedRequestContext,
+    pin?: Parameters<SetupFindings>[2],
+  ): ReturnType<SetupFindings> {
     try {
       const found = await withinTime(SETUP_WAIT_MS, async () => {
         const context = await this.#context(actor);
         this.#findings ??= setupFindingsOf(this.connection.runtimePool);
-        return { said: await this.#findings(context, patchId, pin) };
+        return { said: await this.#findings(context, of, pin) };
       });
       return this.#toldToStop(
         found === null ? { state: 'notInTime' } : found.said,
@@ -6183,6 +6192,49 @@ export class PostgresCustomizationService {
     return found.state === 'found' ? { ...found, fault: told.says } : found;
   }
 
+  /** STOP-1: whether the first switch is on here. */
+  get stopsFaults(): boolean {
+    return this.#stop !== null;
+  }
+
+  /** STOP-1: the new version of ours that waits on what is live, for whoever may
+   * change this application; null while the switch is off. */
+  async versionWaits(
+    actor?: TrustedRequestContext,
+    pin?: Parameters<SetupFindings>[2],
+  ): Promise<string | null> {
+    if (!this.#stop) return null;
+    const context = await this.#context(actor);
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ id: string }>(
+            `SELECT upgrade.upgrade_id AS id
+               FROM platform.active_release_pointers AS pointer
+               JOIN platform.customization_upgrades AS upgrade
+                 ON (upgrade.tenant_id, upgrade.environment_id, upgrade.source_release_id)
+                  = (pointer.tenant_id, pointer.environment_id, pointer.release_id)
+              WHERE pointer.tenant_id = $1 AND pointer.environment_id = $2
+                AND ($3::uuid IS NULL OR pointer.release_id = $3)
+                AND EXISTS (SELECT FROM platform.customization_permission_roles())
+              ORDER BY upgrade.created_at DESC, upgrade.upgrade_id LIMIT 1`,
+            [context.tenantId, context.environmentId, pin?.releaseId ?? null],
+          )
+        ).rows[0]?.id ?? null,
+    );
+  }
+
+  /** STOP-1: what that version brings to what the company has; null: none waits. */
+  async versionFindings(
+    actor?: TrustedRequestContext,
+    pin?: Parameters<SetupFindings>[2],
+  ): Promise<ToldSetUp | null> {
+    const waits = await this.versionWaits(actor, pin);
+    return waits ? this.#setUpTold(versionOf(waits), actor, pin) : null;
+  }
+
   /** STOP-1: false: every fix is asked, and nobody looks for one unasked. */
   get smallFixes(): boolean {
     return this.options.smallFixes ?? SMALL_FIXES_GO_IN;
@@ -6197,12 +6249,13 @@ export class PostgresCustomizationService {
     patchId: string,
     fault: string,
     actor?: TrustedRequestContext,
+    waitMs = 0,
     pin?: Parameters<SetupFindings>[2],
     may?: (change: Change) => boolean,
     turn: <T>(task: () => Promise<T>) => Promise<T | null> = (task) => task(),
   ): Promise<FoundCure | null> {
     if (!this.smallFixes) return null;
-    const until = performance.now() + SMALL_FIX_WAIT_MS;
+    const until = performance.now() + waitMs;
     let said: ToldCures | null;
     do said = await this.setupCures(patchId, fault, actor, pin, may, turn);
     while (said?.state === 'looking' && performance.now() < until);
@@ -9992,7 +10045,7 @@ export class PostgresCustomizationService {
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_SETUP_FAULT',
           stage
-            ? setupStopWords.refusedVersion(faults)
+            ? setupStopWords.refusedVersion(faults.length)
             : setupStopWords.refused(faults),
         );
       // ADR-0094 gaps b and c (X12): a stored computation never lands on a
@@ -10631,6 +10684,20 @@ export class PostgresCustomizationService {
           record,
           live,
           candidate,
+        );
+      // STOP-1: before its storage is changed, for what a yes from before the
+      // switch, or one that nobody could check, brings; the switch asks again.
+      if (
+        (
+          await this.#faultsBrought(
+            live.normalizedDefinitionBytes,
+            candidate.normalizedDefinitionBytes,
+          )
+        ).length
+      )
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_SETUP_FAULT',
+          setupStopWords.stopped,
         );
       // Before its storage is changed: the trigger of 0480 asks the same inside
       // the pointer write, when only this one approval could still go live.

@@ -11,6 +11,7 @@ import {
   openComposedApplicationRuntime,
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
+import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { setUpStop } from '../../packages/postgres-provider/src/setup-stop.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
@@ -92,6 +93,11 @@ test(
           const live = async () => (await on.service.status()).activeReleaseId;
           const was = await live();
           const SAYS = /“Leave”.*“Cast off”/su;
+          const page = async (
+            form: Record<string, string> | null,
+            url = '/?customize',
+            of = on.service,
+          ) => (await renderCustomizeScreen(of as never, url, form, '')).html;
           await assert.rejects(on.service.approve(upgrade.upgradeId), {
             code: 'CUSTOMIZE_SETUP_FAULT',
             message: SAYS,
@@ -101,7 +107,32 @@ test(
           assert.equal(put.code, 'CUSTOMIZE_SETUP_FAULT');
           const { upgradeRefusal } = await on.service.status();
           assert.equal(upgradeRefusal?.code, 'CUSTOMIZE_SETUP_FAULT');
-          assert.match(upgradeRefusal.message, SAYS);
+          // What is kept names nothing; the page says it to whoever may read it.
+          assert.match(
+            upgradeRefusal.message,
+            /with what you have now it would bring one thing that does not fit/u,
+          );
+          assert.doesNotMatch(upgradeRefusal.message, SAYS);
+          const VERSION = '/?customize&setup=version';
+          const overview = await page(null);
+          assert.match(overview, /href="\/\?customize&amp;setup=version"/u);
+          let said = await page(null, VERSION);
+          for (let tries = 0; said.includes('="notInTime"'); tries += 1) {
+            assert.ok(tries < 30, 'the check takes too long');
+            said = await page(null, VERSION);
+          }
+          assert.match(said, SAYS);
+          assert.match(said, /data-setup-stops="1"/u);
+          const read = { action: 'reviewUpgrade', patchId: upgrade.upgradeId };
+          const yes = /data-customize-action="approve"/u;
+          assert.doesNotMatch(await page(read), yes);
+          for (const html of [
+            await page(read, undefined, today.service),
+            await page(null, undefined, today.service),
+            await page(null, VERSION, today.service),
+          ])
+            assert.doesNotMatch(html, /setup=version|data-setup-/u);
+          assert.match(await page(read, undefined, today.service), yes);
           assert.equal(await live(), was);
           // As it is today it is put up, and the company decides.
           await today.service.approve(upgrade.upgradeId);
