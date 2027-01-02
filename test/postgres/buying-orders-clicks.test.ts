@@ -1,4 +1,4 @@
-// postgres-suite: postgres-547 (estimate 233 s)
+// postgres-suite: postgres-271 (estimate 167 s)
 /**
  * BUY-FROM-LIST-1 in Chromium: a buyer opens the list “What to order”, ticks two
  * items, presses “Order”, reads one order, changes a quantity and a price, confirms, and opens

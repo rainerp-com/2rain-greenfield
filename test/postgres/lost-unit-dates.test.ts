@@ -1,4 +1,4 @@
-// postgres-suite: postgres-700 (estimate 120 s)
+// postgres-suite: postgres-485 (estimate 218 s)
 /**
  * LOST-UNIT-1B: “Report lost” where the time is billed by the order's own dates,
  * and an order may book a second unit.

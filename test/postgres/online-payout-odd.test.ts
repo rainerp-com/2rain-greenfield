@@ -1,4 +1,4 @@
-// postgres-suite: postgres-613 (estimate 128 s)
+// postgres-suite: postgres-675 (estimate 109 s)
 /**
  * PAY-ONLINE-1: payouts that are not as everybody expects them. One that waits for good and goes
  * by a journal entry, one whose return is taken back days later, one of which only the fee is

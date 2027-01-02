@@ -1,4 +1,4 @@
-// postgres-suite: postgres-442 (estimate 183 s)
+// postgres-suite: postgres-208 (estimate 124 s)
 /**
  * BILL-TAKEN-1 on PostgreSQL, through the operations a person's pages use: an
  * order for 10 at CAD 5 takes 7, then 3, is billed 35.00 and 15.00 for exactly

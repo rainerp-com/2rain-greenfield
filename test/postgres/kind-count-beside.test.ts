@@ -1,4 +1,4 @@
-// postgres-suite: postgres-718 (estimate 260 s)
+// postgres-suite: postgres-718 (estimate 100 s)
 /**
  * KIND-COUNT-1: a pick onto a second line of an order, beside a person who
  * bills that order, issues its invoice or changes that very line; and a return

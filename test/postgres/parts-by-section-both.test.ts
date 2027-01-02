@@ -1,4 +1,4 @@
-// postgres-suite: postgres-615 (estimate 400 s)
+// postgres-suite: postgres-129 (estimate 421 s)
 /**
  * PARTS-BY-SECTION-1, C2, on PostgreSQL: one record in two rules. What its page
  * shows is what somebody booked, whichever of the two is read last.

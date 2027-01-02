@@ -1,4 +1,4 @@
-// postgres-suite: postgres-679 (estimate 220 s)
+// postgres-suite: postgres-711 (estimate 103 s)
 /**
  * LINK-SET-LATER S3, C1 and C4: a repair whose parts are priced for "Prices
  * as", the chain of its customer. Another customer brings another chain, and

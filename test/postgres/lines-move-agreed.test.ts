@@ -1,4 +1,4 @@
-// postgres-suite: postgres-753 (estimate 230 s)
+// postgres-suite: postgres-166 (estimate 86 s)
 /**
  * LINES-MOVE-1 on PostgreSQL: a section that stays as it was agreed neither
  * gives a line away nor takes one in, whichever of the two is the agreed one.

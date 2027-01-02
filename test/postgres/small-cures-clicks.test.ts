@@ -1,4 +1,4 @@
-// postgres-suite: postgres-655 (estimate 240 s)
+// postgres-suite: postgres-134 (estimate 415 s)
 /**
  * SMALL-CURES-1, clicked in the real sign-in, on record types that no code
  * names: which line a choice means and which of two that read alike; the yes

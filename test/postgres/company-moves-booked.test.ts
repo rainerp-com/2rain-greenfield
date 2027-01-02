@@ -1,4 +1,4 @@
-// postgres-suite: postgres-792 (estimate 90 s)
+// postgres-suite: postgres-519 (estimate 197 s)
 /**
  * INTERCO-STOCK-1: a piece that is booked never leaves for another company, and
  * a person reads that before the yes. Free again, it goes.

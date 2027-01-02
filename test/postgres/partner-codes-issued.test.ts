@@ -1,4 +1,4 @@
-// postgres-suite: postgres-831 (estimate 120 s)
+// postgres-suite: postgres-673 (estimate 124 s)
 /**
  * PARTNER-CODES-1 on PostgreSQL, an issued bill that is made again: beside each
  * bulb stands the code its grower had for it at the Issue, whatever became of

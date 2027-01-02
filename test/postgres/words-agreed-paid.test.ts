@@ -1,4 +1,4 @@
-// postgres-suite: postgres-702 (estimate 113 s)
+// postgres-suite: postgres-710 (estimate 104 s)
 /**
  * OUTSIDE-1-A4 beside money: an action that waits until its bills are paid also
  * asks to agree to words. Once they are ticked the page with the yes says what

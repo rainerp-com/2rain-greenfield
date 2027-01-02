@@ -1,4 +1,4 @@
-// postgres-suite: postgres-670 (estimate 300 s)
+// postgres-suite: postgres-174 (estimate 385 s)
 /**
  * LOST-UNIT-2: “Report lost” and its undo where invoices carry sales tax: each
  * line takes the tax code of the company's own setting.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-98 (estimate 555 s)
+// postgres-suite: postgres-140 (estimate 411 s)
 // FIELD-ID-CHOICE-1 review fixes, through the staff path (the owner's
 // Builder form and preview, the review request, the staff worker's
 // preparation, a lapse, approval and go-live).

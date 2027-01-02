@@ -1,4 +1,4 @@
-// postgres-suite: postgres-650 (estimate 200 s)
+// postgres-suite: postgres-659 (estimate 131 s)
 /**
  * EXCHANGE-ASKS-1, review B1: what is booked may be a type that all companies
  * share, so it has no company of its own. Its exchange is asked, written down

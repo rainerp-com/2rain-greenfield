@@ -1,4 +1,4 @@
-// postgres-suite: postgres-908 (estimate 180 s)
+// postgres-suite: postgres-595 (estimate 166 s)
 /**
  * IMPORT-FILE-1, clicked in a real browser: an owner lets a list take a file
  * through the Customize form, brings a file in, saves the good row, gets the

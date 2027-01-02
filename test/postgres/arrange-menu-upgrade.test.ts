@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 150 s)
+// postgres-suite: postgres-296 (estimate 175 s)
 /**
  * ARRANGE-MENU-1: a company arranged its menu, and a next version of ours has a
  * list more and a list less. The choice stays, the new list stands where our

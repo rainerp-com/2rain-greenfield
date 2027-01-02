@@ -1,4 +1,4 @@
-// postgres-suite: postgres-626 (estimate 200 s)
+// postgres-suite: postgres-81 (estimate 491 s)
 /**
  * CHANGE-RULE-THEN-1: what a record was posted from stays as it was while its
  * entry stands, whatever the design says by then. Each road let it go: the

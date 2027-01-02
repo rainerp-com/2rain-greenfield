@@ -1,4 +1,4 @@
-// postgres-suite: postgres-685 (estimate 330 s)
+// postgres-suite: postgres-154 (estimate 400 s)
 /**
  * STARTER-2: who may use the starter on the Customize page, and a step that is
  * sent twice, on a company nothing is entered in.

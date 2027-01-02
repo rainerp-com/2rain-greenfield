@@ -1,4 +1,4 @@
-// postgres-suite: postgres-640 (estimate 330 s)
+// postgres-suite: postgres-250 (estimate 323 s)
 /**
  * BATCH-283, the blocks work together (RULE ZERO): a beekeeper notes harvests,
  * a record type named nowhere in the code, and makes all of it by clicking in

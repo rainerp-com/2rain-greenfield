@@ -1,4 +1,4 @@
-// postgres-suite: postgres-348 (estimate 45 s)
+// postgres-suite: postgres-677 (estimate 123 s)
 /**
  * GATE-1 on PostgreSQL: a change that brings something that does not fit is saved,
  * opened and approved as any other, and its review says what it is. Made-up types

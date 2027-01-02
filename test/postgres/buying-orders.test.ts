@@ -1,4 +1,4 @@
-// postgres-suite: postgres-565 (estimate 241 s)
+// postgres-suite: postgres-253 (estimate 158 s)
 /**
  * BUY-FROM-LIST-1 on PostgreSQL, through the pages: from the ready list "What to
  * order" and its button over the ticked rows (TICK-ACT-1) a person says how many

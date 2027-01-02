@@ -1,4 +1,4 @@
-// postgres-suite: postgres-490 (estimate 270 s)
+// postgres-suite: postgres-766 (estimate 64 s)
 /**
  * MONEY-ASKS-1 on PostgreSQL, in a company that says a deposit is a part of the
  * price: money is held for a record only up to what its work is worth (PROOF-2,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-606 (estimate 200 s)
+// postgres-suite: postgres-753 (estimate 77 s)
 /**
  * COMPANY-2, part 1: a company is made, or brought back, with its stock ready,
  * in the write that makes it and on every way there is: the form, the

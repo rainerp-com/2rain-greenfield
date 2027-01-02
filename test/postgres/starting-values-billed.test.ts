@@ -1,4 +1,4 @@
-// postgres-suite: postgres-347 (estimate 144 s)
+// postgres-suite: postgres-556 (estimate 179 s)
 /**
  * LOOKUP-KEEP-1 on PostgreSQL (design read, D1): a value that may not change
  * is not filled in either. Old lines whose field is empty stand on a drafted

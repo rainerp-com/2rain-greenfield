@@ -1,4 +1,4 @@
-// postgres-suite: postgres-855 (estimate 60 s)
+// postgres-suite: postgres-770 (estimate 62 s)
 /**
  * OUTSIDE-1, the visitor (migration `outside_visitor`): what the login for
  * people outside may run, and what it reads through an open door. On that login

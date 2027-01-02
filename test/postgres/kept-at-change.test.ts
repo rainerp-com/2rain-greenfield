@@ -1,4 +1,4 @@
-// postgres-suite: postgres-661 (estimate 150 s)
+// postgres-suite: postgres-613 (estimate 158 s)
 /**
  * MOVE-IN-BOOKS-1 (b): where a booked record is kept may be put right after the
  * first save, and never without its stock. The pieces of these units carry no

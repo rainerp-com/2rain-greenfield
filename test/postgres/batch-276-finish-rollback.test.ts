@@ -1,4 +1,4 @@
-// postgres-suite: postgres-660 (estimate 200 s)
+// postgres-suite: postgres-286 (estimate 308 s)
 /**
  * BATCH-276, MADE-UNIT-1 beside COST-HOME-1: parts came in by two types of
  * arrival, a unit was made of them, and the later type is taken out by a

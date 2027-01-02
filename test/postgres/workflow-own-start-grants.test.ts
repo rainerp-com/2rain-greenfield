@@ -1,4 +1,4 @@
-// postgres-suite: postgres-689 (estimate 240 s)
+// postgres-suite: postgres-326 (estimate 292 s)
 /**
  * What a running workflow may do, on the application as it ships: two
  * automations of a company, started by its OWN records, one when a visit is

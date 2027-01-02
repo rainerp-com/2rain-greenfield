@@ -1,4 +1,4 @@
-// postgres-suite: postgres-775 (estimate 150 s)
+// postgres-suite: postgres-169 (estimate 90 s)
 /**
  * BATCH-279: LINES-MOVE-1 with CLOCKS-1. Work that a person named while
  * clocking in is a line like any other: while the clock runs it stays, and who

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-721 (estimate 240 s)
+// postgres-suite: postgres-543 (estimate 184 s)
 /**
  * KIND-COUNT-1: a count has no limit of its own. Four hundred machines of one
  * kind, three hundred asked for on one line; and forty machines with three

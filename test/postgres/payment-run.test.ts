@@ -1,4 +1,4 @@
-// postgres-suite: postgres-331 (estimate 135 s)
+// postgres-suite: postgres-760 (estimate 71 s)
 /**
  * TICK-ACT-1 on PostgreSQL ("Pay several bills" of BOOKS-MONTH-1, made again from
  * the block "Action on ticked rows"; the page of its own is gone): three bills of two suppliers, 100.00 and

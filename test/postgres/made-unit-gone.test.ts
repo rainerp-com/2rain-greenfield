@@ -1,4 +1,4 @@
-// postgres-suite: postgres-624 (estimate 200 s)
+// postgres-suite: postgres-459 (estimate 243 s)
 /**
  * MADE-UNIT-1: a kind of record that came with the choice is gone after a roll
  * back. The undo of a finish that made one is refused, because nobody could

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 90 s)
+// postgres-suite: postgres-549 (estimate 182 s)
 /**
  * CHANGE-1: a posting rule ends from today by the general change, after
  * a record was posted under it. What it posted keeps its record as it was, and

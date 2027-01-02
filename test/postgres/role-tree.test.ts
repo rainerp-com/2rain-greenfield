@@ -1,4 +1,4 @@
-// postgres-suite: postgres-777 (estimate 120 s)
+// postgres-suite: postgres-701 (estimate 108 s)
 /**
  * RECORD-TREE-6 on PostgreSQL: what is a role's own passes down a tree. Every
  * statement of the rule is asked the same questions: the list, the record, the

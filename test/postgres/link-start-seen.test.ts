@@ -1,4 +1,4 @@
-// postgres-suite: postgres-648 (estimate 230 s)
+// postgres-suite: postgres-731 (estimate 93 s)
 /**
  * LINK-START-1 on PostgreSQL: a place kept from a role, because the record is
  * not one of its own or because the field is hidden from it, gives that person

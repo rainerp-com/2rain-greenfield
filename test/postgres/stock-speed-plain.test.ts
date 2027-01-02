@@ -1,4 +1,4 @@
-// postgres-suite: postgres-606 (estimate 260 s)
+// postgres-suite: postgres-567 (estimate 177 s)
 /**
  * STOCK-SPEED-1: the repaired stock functions answer as the old ones did, over
  * the documents of a company that keeps no stock in its books

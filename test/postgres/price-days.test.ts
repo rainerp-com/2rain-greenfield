@@ -1,4 +1,4 @@
-// postgres-suite: postgres-602 (estimate 300 s)
+// postgres-suite: postgres-614 (estimate 158 s)
 /**
  * PRICE-DAYS-1 (the owner, 25 December 2026) on PostgreSQL: price rules as the
  * owner's form drafts them, with a price per month alone, through the record

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-447 (estimate 125 s)
+// postgres-suite: postgres-542 (estimate 110 s)
 /**
  * BOOKING-SLOT-1 (§8, E1): the drafted BS01 change set goes through the
  * in-app Customize path (draft -> a person approves -> a person activates)

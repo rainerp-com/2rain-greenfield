@@ -1,4 +1,4 @@
-// postgres-suite: postgres-817 (estimate 100 s)
+// postgres-suite: postgres-728 (estimate 95 s)
 /**
  * COUNT-ORDER-1: two counts of one shelf never take the same piece off twice,
  * in a company that does not keep its stock in the books, on real PostgreSQL

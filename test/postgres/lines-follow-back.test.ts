@@ -1,4 +1,4 @@
-// postgres-suite: postgres-764 (estimate 260 s)
+// postgres-suite: postgres-380 (estimate 269 s)
 /**
  * LINES-FOLLOW-1, part 2, on PostgreSQL with the stock in the books, for a
  * repair and for a sale. By hand: 3 leave the first shelf at 10.00, then 2 the

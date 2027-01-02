@@ -1,4 +1,4 @@
-// postgres-suite: postgres-247 (estimate 44 s)
+// postgres-suite: postgres-144 (estimate 73 s)
 /**
  * BOOKS-HANDS-1, the walk: every operation a person may press on a type that
  * posts, and every act of the step catalogue. The assistant tries each with

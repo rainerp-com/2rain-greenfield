@@ -1,4 +1,4 @@
-// postgres-suite: postgres-681 (estimate 330 s)
+// postgres-suite: postgres-310 (estimate 183 s)
 /**
  * CODE-SCREEN-1 in a real browser, on a record type a company made itself and
  * the platform's code never names: the owner starts a drawing in Customize,

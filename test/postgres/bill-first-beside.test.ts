@@ -1,4 +1,4 @@
-// postgres-suite: postgres-748 (estimate 300 s)
+// postgres-suite: postgres-467 (estimate 241 s)
 /**
  * BILL-FIRST-1 on PostgreSQL: a supplier's bill is booked in the press that
  * takes its goods in, and beside no other goods. The way to the check at the end

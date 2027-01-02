@@ -1,4 +1,4 @@
-// postgres-suite: postgres-143 (estimate 481 s)
+// postgres-suite: postgres-115 (estimate 434 s)
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';

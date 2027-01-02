@@ -1,4 +1,4 @@
-// postgres-suite: postgres-688 (estimate 200 s)
+// postgres-suite: postgres-729 (estimate 95 s)
 /**
  * SMART-LIST-1 on PostgreSQL: a list whose rows an engine gives, where the
  * engine is one only this test registers and every record type is made up. The

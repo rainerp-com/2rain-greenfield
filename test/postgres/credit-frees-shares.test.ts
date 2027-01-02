@@ -1,4 +1,4 @@
-// postgres-suite: postgres-595 (estimate 150 s)
+// postgres-suite: postgres-598 (estimate 150 s)
 /**
  * CREDIT-FREES-1: 40 % of a phase of 10,000.00 with a deposit of 1,000.00 takes
  * 400.00 of the deposit. Credited whole and billed again, the button proposes

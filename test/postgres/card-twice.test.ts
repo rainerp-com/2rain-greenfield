@@ -1,4 +1,4 @@
-// postgres-suite: postgres-362 (estimate 89 s)
+// postgres-suite: postgres-658 (estimate 82 s)
 /**
  * CARD-1: one purchase is a cost once, and what is right is not refused. A paper that is
  * turned back to be put right still counts; two papers, a tip, a payment and a cost that

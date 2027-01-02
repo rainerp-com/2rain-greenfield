@@ -1,4 +1,4 @@
-// postgres-suite: postgres-684 (estimate 330 s)
+// postgres-suite: postgres-325 (estimate 292 s)
 /**
  * TIME-RULES-1 on PostgreSQL, through the pages: a picture that a person cannot
  * add, every approval that stands, and a rule that changes after a time ended.

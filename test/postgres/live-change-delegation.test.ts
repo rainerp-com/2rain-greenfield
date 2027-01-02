@@ -1,4 +1,4 @@
-// postgres-suite: postgres-914 (estimate 210 s)
+// postgres-suite: postgres-496 (estimate 210 s)
 /** The original author must still hold the resulting role. Review on by
  * explicit construction in this test only. The ordinary service stays closed. */
 import assert from 'node:assert/strict';

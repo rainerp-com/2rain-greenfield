@@ -1,4 +1,4 @@
-// postgres-suite: postgres-138 (estimate 71 s)
+// postgres-suite: postgres-718 (estimate 79 s)
 /**
  * OUTSIDE-1-A7 on PostgreSQL: a bill of several records with sales tax. What the
  * others claim of the payment is their lines with the tax of those lines, less

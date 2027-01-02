@@ -1,4 +1,4 @@
-// postgres-suite: postgres-759 (estimate 69 s)
+// postgres-suite: postgres-740 (estimate 89 s)
 /**
  * MENU-COUNT-1 with PAGES-1 (BATCH-292): a page of the company's own stands in
  * the menu like any other entry, so it can say how many there are, to whoever

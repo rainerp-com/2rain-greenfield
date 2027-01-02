@@ -1,4 +1,4 @@
-// postgres-suite: postgres-702 (estimate 45 s)
+// postgres-suite: postgres-147 (estimate 76 s)
 /**
  * OUTSIDE-1-A1 on PostgreSQL: a bill has to be paid only for some records. What
  * the action leaves out, the hand-over and the review leave out too, and what it

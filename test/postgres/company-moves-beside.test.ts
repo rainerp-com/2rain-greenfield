@@ -1,4 +1,4 @@
-// postgres-suite: postgres-631 (estimate 120 s)
+// postgres-suite: postgres-238 (estimate 150 s)
 /**
  * INTERCO-STOCK-1: a move beside other work, the day it is booked on, costs
  * that come after it, and who sees amounts. 12 filters at 4.90 are 58.80; the

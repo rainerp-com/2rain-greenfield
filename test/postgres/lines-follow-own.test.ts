@@ -1,4 +1,4 @@
-// postgres-suite: postgres-768 (estimate 200 s)
+// postgres-suite: postgres-684 (estimate 119 s)
 /**
  * LINES-FOLLOW-1, "my own request", on PostgreSQL, for a repair and for a sale:
  * a role that adds lines and changes only the ones it made itself. Ben is a

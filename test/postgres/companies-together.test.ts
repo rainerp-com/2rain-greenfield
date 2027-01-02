@@ -1,4 +1,4 @@
-// postgres-suite: postgres-475 (estimate 90 s)
+// postgres-suite: postgres-125 (estimate 53 s)
 /**
  * INTERCO-REPORT-1: a rental company and a repair shop put together. Every
  * figure is worked out by hand in the brief; every name and amount is invented.

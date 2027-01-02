@@ -1,4 +1,4 @@
-// postgres-suite: postgres-742 (estimate 240 s)
+// postgres-suite: postgres-333 (estimate 191 s)
 /**
  * RENT-STOPS-1 on PostgreSQL: two people at once, the rights, another company,
  * and the choice taken off while one is on the truck. A driver's "Collected"

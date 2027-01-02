@@ -1,4 +1,4 @@
-// postgres-suite: postgres-604 (estimate 300 s)
+// postgres-suite: postgres-101 (estimate 458 s)
 /**
  * MARKUP-1 on PostgreSQL: a price made of a cost that stands on the line
  * itself, in a workshop and in a hire yard, with every amount by hand.

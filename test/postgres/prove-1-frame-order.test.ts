@@ -1,4 +1,4 @@
-// postgres-suite: postgres-711 (estimate 202 s)
+// postgres-suite: postgres-490 (estimate 216 s)
 /**
  * PROVE-1, item 4: a frame order, made as a company would make it, on the
  * made-up types Frame and Call-off. A frame has lines; a call-off names its

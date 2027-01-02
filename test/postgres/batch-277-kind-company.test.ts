@@ -1,4 +1,4 @@
-// postgres-suite: postgres-727 (estimate 490 s)
+// postgres-suite: postgres-112 (estimate 438 s)
 /**
  * BATCH-277, the join review: two companies share a kind, and each has things
  * of its own that are its stock. What North asks for by kind is no word on

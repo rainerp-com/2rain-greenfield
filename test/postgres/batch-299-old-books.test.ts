@@ -1,4 +1,4 @@
-// postgres-suite: postgres-244 (estimate 189 s)
+// postgres-suite: postgres-455 (estimate 235 s)
 /**
  * BATCH-299: the old books beside other currencies and beside the bank. A list of
  * balances or of old months in another currency than that of the books is refused

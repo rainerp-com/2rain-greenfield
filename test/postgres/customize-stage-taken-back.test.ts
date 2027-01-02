@@ -1,4 +1,4 @@
-// postgres-suite: postgres-835 (estimate 290 s)
+// postgres-suite: postgres-221 (estimate 344 s)
 /**
  * ROLLBACK-DRIFT-2 slices 2 and 3 on PostgreSQL, through the Customize
  * service, for two companies: a stage added to a lifecycle, and a date-time

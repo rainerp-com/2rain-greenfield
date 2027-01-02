@@ -1,4 +1,4 @@
-// postgres-suite: postgres-891 (estimate 200 s)
+// postgres-suite: postgres-758 (estimate 73 s)
 /**
  * LINK-SET-LATER S3: what names a record by a link of its own and stands
  * nowhere on the record's (B1): money held for it, and any other record that

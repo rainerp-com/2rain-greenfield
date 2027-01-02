@@ -1,4 +1,4 @@
-// postgres-suite: postgres-598 (estimate 420 s)
+// postgres-suite: postgres-332 (estimate 289 s)
 /**
  * CREDIT-FREES-1 on PostgreSQL: days credited whole and billed again under a
  * newer version of the price rule, or by a rule moved to the lines of the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-865 (estimate 374 s)
+// postgres-suite: postgres-77 (estimate 496 s)
 import '../helpers/use-orders-design.js';
 import test from 'node:test';
 import { exerciseTemplateLibrary } from '../helpers/record-template-library.js';

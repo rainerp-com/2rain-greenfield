@@ -1,4 +1,4 @@
-// postgres-suite: postgres-650 (estimate 200 s)
+// postgres-suite: postgres-725 (estimate 92 s)
 /**
  * SMART-LIST-1 on PostgreSQL: figures an engine declares, beside the records of
  * an ordinary list: a column, an order, a condition, a sum and the count of a

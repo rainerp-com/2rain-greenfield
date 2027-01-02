@@ -1,4 +1,4 @@
-// postgres-suite: postgres-731 (estimate 950 s)
+// postgres-suite: postgres-17 (estimate 724 s)
 /**
  * STARTER-2, by clicking: the fifth round, on a company where the first four
  * are live already (published as its own changes).

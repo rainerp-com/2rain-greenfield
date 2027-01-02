@@ -1,4 +1,4 @@
-// postgres-suite: postgres-799 (estimate 200 s)
+// postgres-suite: postgres-505 (estimate 206 s)
 /**
  * TIME-RULES-1 on PostgreSQL, through the pages: a reason that never stops the
  * work, and hours that are approved for a week. The clocks are Denver's; weeks

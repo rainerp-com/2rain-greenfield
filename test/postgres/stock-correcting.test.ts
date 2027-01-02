@@ -1,4 +1,4 @@
-// postgres-suite: postgres-918 (estimate 60 s)
+// postgres-suite: postgres-772 (estimate 60 s)
 /**
  * PICK-1: correcting stock by hand, as choices, where people press: every way of
  * it over HTTP with the boxes it shows and no other, then each of them left out.

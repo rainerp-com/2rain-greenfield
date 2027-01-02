@@ -1,4 +1,4 @@
-// postgres-suite: postgres-623 (estimate 90 s)
+// postgres-suite: postgres-119 (estimate 49 s)
 /**
  * BATCH-276, START-UNDO-1 beside RECORD-FOLLOWS-2: two buttons make the same
  * type for one hire, told apart by a choice: a delivery and a collection. The

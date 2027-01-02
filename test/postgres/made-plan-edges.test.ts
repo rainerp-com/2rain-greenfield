@@ -1,4 +1,4 @@
-// postgres-suite: postgres-431 (estimate 166 s)
+// postgres-suite: postgres-668 (estimate 127 s)
 /**
  * MADE-PLAN-1, part 1, on PostgreSQL: goods that are partly finished, parts
  * that are partly taken, lists inside lists, another company's records, and

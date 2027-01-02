@@ -1,4 +1,4 @@
-// postgres-suite: postgres-768 (estimate 150 s)
+// postgres-suite: postgres-110 (estimate 36 s)
 /**
  * PAPERS-GAPS-1 on PostgreSQL: a choice, a stage and a yes/no print the words
  * the record's page shows, never the ID they are kept by, in every place a

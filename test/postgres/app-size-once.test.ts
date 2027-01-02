@@ -1,4 +1,4 @@
-// postgres-suite: postgres-621 (estimate 260 s)
+// postgres-suite: postgres-178 (estimate 98 s)
 /**
  * APP-SIZE-1, cure 1: the offers of Customize are worked out once for the
  * design that is live, and the requests of one release share its text; a
