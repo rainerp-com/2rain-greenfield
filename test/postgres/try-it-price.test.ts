@@ -308,7 +308,23 @@ test(
             });
             assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
             const there = await ask(AGREED, [line(2)], { company: other });
-            assert.doesNotMatch(JSON.stringify(there), /CAD|200/u);
+            // The ordinary chooser carries opaque record IDs, which may
+            // randomly contain these digits. Keep every other returned word
+            // and value in the no-price assertion, excluding only those IDs
+            // and the volatile timestamp of this very answer.
+            const said = saidOf(there);
+            const noPrice = JSON.stringify(there, (key, value) => {
+              if (
+                key === 'id' &&
+                typeof value === 'string' &&
+                /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(value)
+              )
+                return '[record identifier]';
+              if (key === 'at' && value === said.at) return '[answer time]';
+              return value;
+            });
+            assert.doesNotMatch(noPrice, /CAD|200/u);
+            assert.equal(said.total, undefined);
             assert.match(
               linesOf(there)[0]!,
               new RegExp(`^${SAYS.unsure}`, 'u'),

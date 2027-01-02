@@ -56,3 +56,14 @@ re-pin were independently accepted at b63d95634c and 6c9d8052a0. At 6c9d8052a0
 normal booking PostgreSQL passed 6/6. The exact length and time-total controls
 are still running on GitHub at 53273856134 and 53273673722. The next full CI
 run and its gate are required before queuing this request.
+
+Full run 53274382106 at 0a416ced passed quality, both architecture suites, all
+unit and browser jobs, and all other database suites. Shard 775 found a test's
+no-price regexp matching `200` in an opaque random chooser identifier; the
+actual answer said no price. Keep the no-price assertion on every other word
+and value, exclude only valid opaque UUIDs and the answer's volatile time,
+and require no total. Shard 525 timed out at 30 minutes: its first file passed
+but took 1,098 s. Assign that file its own shard with the existing 1,068 s
+maximum estimate (the 1,100 s ceiling includes shard steps), and keep the
+remaining two files together. No test or time limit is relaxed. Both fixes
+need current-head proof; the full gate remains required.
