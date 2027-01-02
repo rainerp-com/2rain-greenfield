@@ -128,8 +128,8 @@
       "name": "b279-covered-line-is-lowered",
       "claim": "Money: a line that an agreed total stands for is lowered, put back or given another item, though it is billed with that total.",
       "file": "packages/postgres-provider/src/line-put-back.ts",
-      "original": "  if (standing.lines.get(write.recordId)?.covered)\n",
-      "replacement": "  if (standing.lines.get('')?.covered)\n",
+      "original": "  if (standing.line(write.entityId, write.recordId)?.covered)\n",
+      "replacement": "  if (standing.line(write.entityId, '')?.covered)\n",
       "test": {
         "files": ["test/postgres/batch-279-total-holds-lines.test.ts"]
       },

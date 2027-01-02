@@ -73,6 +73,10 @@ import {
   declaresFileImport,
 } from './file-import.js';
 import {
+  OLDER_MAY_LACK_OPERATION_READER,
+  declaresOlderMayLack,
+} from './older-may-lack.js';
+import {
   PARTNER_CODE_OPERATION_READER,
   declaresPartnerCodes,
 } from './partner-codes.js';
@@ -140,6 +144,8 @@ import {
 import {
   declaresMoveConditions,
   declaresOwnWorkConditions,
+  ASKED_VALUE_OPERATION_READER,
+  declaresAskedValue,
   declaresGivenText,
   declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
@@ -493,7 +499,12 @@ import {
   papersBesideRoleReads,
   sendsBesideOwnRecords,
 } from './role-reads.js';
-import { hasPartsAway, PARTS_AWAY_OPERATION_READER } from './parts-away.js';
+import {
+  hasPartsAway,
+  PARTS_AWAY_OPERATION_READER,
+  hasPartStatement,
+  PART_STATEMENT_OPERATION_READER,
+} from './parts-away.js';
 import { ROLE_TREE_OPERATION_READER } from './role-reads-schema.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
@@ -642,6 +653,8 @@ export function postingOperationReaderFloors(
     declared.push(LINKED_RECORD_OPERATION_READER);
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
+  // CHANGE-ACT: a lower runtime would refuse the catalogue as malformed.
+  if (declaresAskedValue(revision)) declared.push(ASKED_VALUE_OPERATION_READER);
   // OUTSIDE-1-A1: a lower runtime would refuse the catalogue as malformed.
   if (declaresAskedWhen(revision) || declaresManyConditions(revision))
     declared.push(ASKED_WHEN_OPERATION_READER);
@@ -1011,6 +1024,9 @@ export function postingOperationReaderFloors(
     declared.push(PARTNER_CODE_OPERATION_READER);
   // OTHER-NAMES-1: one below this would find nothing by them.
   if (declaresOtherNames(revision)) declared.push(OTHER_NAMES_OPERATION_READER);
+  // CHANGE-MUST: one below this would save a new record without a must.
+  if (declaresOlderMayLack(revision))
+    declared.push(OLDER_MAY_LACK_OPERATION_READER);
   // RECORD-TREE-1: one below this would let a record stand inside itself.
   if (declaresRecordTrees(revision))
     declared.push(RECORD_TREE_OPERATION_READER);
@@ -1018,6 +1034,8 @@ export function postingOperationReaderFloors(
   if (ownPassesDown(revision)) declared.push(ROLE_TREE_OPERATION_READER);
   // PARTS-1: a lower runtime does not know that a write is told what is away.
   if (hasPartsAway(revision)) declared.push(PARTS_AWAY_OPERATION_READER);
+  if (hasPartStatement(revision))
+    declared.push(PART_STATEMENT_OPERATION_READER);
   // CLOSE-LIST-1: a runtime below this rung would let the press through.
   if (declaresReadyBefore(revision))
     declared.push(READY_BEFORE_OPERATION_READER);

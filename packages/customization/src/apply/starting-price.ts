@@ -3,6 +3,7 @@
  * price. It says which link names the item, whose price it is, which quantity
  * and which day; the binder in the canonical model stays the authority.
  */
+import { askedOfNobody } from '../../../canonical-model/src/older-may-lack.js';
 import type {
   DeclaredPrices,
   StartingValueDeclaration,
@@ -187,7 +188,7 @@ export function startingPrice(
       (one.receiptComparison as Json | undefined)?.orderUnitPriceFieldId ===
       field.fieldId,
   );
-  if (field.presence === 'required' && !compared) field.presence = 'optional';
+  if (!compared) askedOfNobody(field);
   return {
     relationId: itemLink,
     sourceFieldId: found.priceFieldId,

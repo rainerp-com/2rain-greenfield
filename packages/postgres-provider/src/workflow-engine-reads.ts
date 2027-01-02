@@ -7,6 +7,7 @@
  * with the policy that says yes only where the robot AND whoever approved the
  * workflow may. More than a limit is an answer (`unsupported`), never a part.
  */
+import { isAway } from '../../runtime/src/part-reads.js';
 import type { Pool } from 'pg';
 
 import {
@@ -233,6 +234,7 @@ export async function mayReadEngine(
   company: string,
 ): Promise<boolean | null> {
   const all = restsOfRead(pinnedReads(view), id);
+  if (all && isAway(view, 'reads', id, [company])) return false;
   return all && mayReadRestsWhole(asker, view, all, company);
 }
 

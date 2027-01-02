@@ -1,3 +1,4 @@
+import type { AbsentInput } from '../../canonical-model/src/parts-away-schema.js';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
@@ -57,6 +58,8 @@ export interface FileReadRequest {
   readonly style?: NumberStyle;
   /** The currency fields that take what the person said for all rows. */
   readonly filled?: readonly string[];
+  /** PARTS-1: what is not there on these records and their lines. */
+  readonly absent?: readonly AbsentInput[];
 }
 export interface FileRead {
   readonly headers: string[];
@@ -101,6 +104,7 @@ export async function readRecordFile({
   across,
   style,
   filled,
+  absent,
 }: FileReadRequest): Promise<Answer> {
   try {
     const file = asWritten(await readImportCsv([bytes], limits));
@@ -149,6 +153,7 @@ export async function readRecordFile({
       chosen,
       stated,
       new Set(filled),
+      absent,
     );
     return {
       read: {

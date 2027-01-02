@@ -6,6 +6,11 @@
  * person; what the page has read already is not read again.
  */
 import { pageHere } from './engine-list.js';
+import {
+  isAway,
+  withoutThePart,
+  withoutWords,
+} from '../../../packages/runtime/src/part-reads.js';
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import {
   narrowsTo,
@@ -320,8 +325,16 @@ async function figures(
         'These figures are worked out in a company, and there is none here that you may open.',
       ],
     };
+  // PARTS-2: a company that has none of them has no row, and a line says so.
+  const ids = all.map(({ recordId }) => recordId);
+  const without = figureIds.flatMap(
+    (id) => withoutThePart(view, 'reads', id, ids) ?? [],
+  );
+  const having = all.filter(({ recordId }) =>
+    figureIds.some((id) => !isAway(view, 'reads', id, [recordId])),
+  );
   const answers = await Promise.all(
-    all.slice(0, PAGE_COMPANIES).map(async (of) => ({
+    having.slice(0, PAGE_COMPANIES).map(async (of) => ({
       of,
       found: await figuresOfRecord(view, {
         company: of.recordId,
@@ -331,7 +344,11 @@ async function figures(
       }),
     })),
   );
-  const found = answers[0]!.found;
+  // The most that is told anywhere: a company may have one of two parts.
+  const found = answers.reduce<(typeof answers)[number]['found']>(
+    (most, one) => (one.found.length > most.length ? one.found : most),
+    [],
+  );
   return found.length
     ? {
         source: PAGE_FIGURES,
@@ -341,15 +358,31 @@ async function figures(
         })),
         rows: answers.map((answer) => ({
           rowId: one ? record.recordId : answer.of.recordId,
-          cells: figureCells(answer.found),
+          cells: {
+            ...Object.fromEntries(
+              found.map(({ figure }) => [figure.figureId, { text: '—' }]),
+            ),
+            ...figureCells(answer.found),
+          },
           ...(answer.of.label !== null && { whose: `In ${answer.of.label}` }),
         })),
-        say:
-          all.length > PAGE_COMPANIES
+        say: [
+          ...(having.length > PAGE_COMPANIES
             ? [
-                `The first ${String(PAGE_COMPANIES)} companies are shown, of ${String(all.length)}.`,
+                `The first ${String(PAGE_COMPANIES)} companies are shown, of ${String(having.length)}.`,
               ]
-            : [],
+            : []),
+          ...new Set(
+            without.map(({ part, companies }) =>
+              withoutWords(
+                all.flatMap(({ recordId, label }) =>
+                  label !== null && companies.includes(recordId) ? [label] : [],
+                ),
+                part,
+              ),
+            ),
+          ),
+        ],
       }
     : null;
 }

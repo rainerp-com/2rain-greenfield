@@ -25,6 +25,7 @@ import {
 } from './config-contract.js';
 import { linksKeptAfterArchive } from './kept-records.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { mustBeGiven } from './older-may-lack.js';
 import { rows, target, type Json } from './record-fact.js';
 
 const text = (value: unknown) => String(value ?? '');
@@ -53,6 +54,17 @@ export const isMust = (
   !kept.has(id) &&
   (rowOf(design, 'fields', 'fieldId', id)?.presence === 'required' ||
     rowOf(design, 'relations', 'relationId', id)?.required === true);
+/** CHANGE-MUST: the same of a new record, where older ones may lack it. */
+const isAsked = (
+  design: unknown,
+  id: string,
+  kept: ReadonlyMap<string, unknown>,
+): boolean =>
+  !kept.has(id) &&
+  mustBeGiven(
+    rowOf(design, 'fields', 'fieldId', id) ??
+      rowOf(design, 'relations', 'relationId', id),
+  );
 
 const givenBy = (
   design: unknown,
@@ -166,7 +178,7 @@ function startsAlone(design: unknown, entityId: string, given: Given) {
   return rules.map((rule) => ({
     rule,
     id: text(rule.fieldId),
-    must: isMust(design, text(rule.fieldId), kept),
+    must: isAsked(design, text(rule.fieldId), kept),
     sure: best([given.get(text(rule.fieldId)) ?? 'never', answer(rule)]),
     /** Two answers equally close refuse it, must or not. */
     twice: rule.prices !== undefined || rule.bands !== undefined,
@@ -229,7 +241,7 @@ export const readAlone = (design: unknown, entityId: string): string[] => {
     rule.entityId === entityId &&
     rule.referenceValueFieldId === undefined &&
     rule.suggest !== true &&
-    isMust(design, text(rule.fieldId), kept)
+    isAsked(design, text(rule.fieldId), kept)
       ? [rule, ...rows(rule, 'next')]
           .flatMap(({ relationId, through }) => [relationId, through])
           .filter((id) => id !== undefined)
@@ -298,7 +310,7 @@ registerConfigBlock({
         for (const { from, to } of pairs) {
           const id = text(to);
           const sure = found.find((one) => one.id === id)?.sure ?? by.get(id);
-          if (!isMust(design, id, kept) || sure === 'always') continue;
+          if (!isAsked(design, id, kept) || sure === 'always') continue;
           const why = `It is copied from “${fieldLabel(design, text(from))}”, which may be empty when the program says yes.`;
           const need = needOf(
             'no form open',
@@ -331,7 +343,7 @@ registerConfigBlock({
     // button is written that leaves out a must (`unfilledProblem`), and the
     // button itself asks for what it copies there (`config-blocks.ts`).
     const asked = (pairs: readonly Json[]) =>
-      pairs.flatMap(({ to }) => (isMust(design, text(to), kept) ? [to] : []));
+      pairs.flatMap(({ to }) => (isAsked(design, text(to), kept) ? [to] : []));
     for (const one of live(design, 'documentGenerations')) {
       const goal = one.target as Json;
       if (goal.kind !== 'create') continue;

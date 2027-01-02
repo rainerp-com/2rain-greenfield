@@ -215,7 +215,11 @@ class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
             [request.context.tenantId, request.context.environmentId, recordId],
           ),
         );
-        return rows[0] && { company: rows[0].company, readBackId: recordId };
+        // Two companies can hold this ID. Then it is not one document, and the
+        // checks of one could stand for a press on the other, as at a void.
+        return rows.length === 1
+          ? { company: rows[0]!.company, readBackId: recordId }
+          : undefined;
       },
     );
     if (!found) return refused('openItem.recordMissing');

@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 
 import type { FileImportDesign } from './file-import.js';
@@ -174,12 +175,8 @@ export function budgetTypeOf(
   if (!type.amounts.length)
     return `“${label}” needs a money field with one fixed currency.`;
   const must = [
-    ...fields
-      .filter((f) => f.presence === 'required')
-      .map((f) => String(f.fieldId)),
-    ...links
-      .filter((r) => r.presence === 'required' || r.required === true)
-      .map((r) => String(r.relationId)),
+    ...fields.filter((f) => mustBeGiven(f)).map((f) => String(f.fieldId)),
+    ...links.filter((r) => mustBeGiven(r)).map((r) => String(r.relationId)),
   ];
   const fits = (list: readonly BudgetField[]) =>
     list.filter((f) => must.includes(f.fieldId)).length;
@@ -249,7 +246,7 @@ export function companyBudgetProblem(
     (f) =>
       active(f) &&
       target(f.entity) === entityId &&
-      f.presence === 'required' &&
+      mustBeGiven(f) &&
       !(chosen as readonly unknown[]).includes(f.fieldId),
   );
   if (other)

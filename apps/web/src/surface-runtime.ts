@@ -1,3 +1,17 @@
+import {
+  boxesAway,
+  hasParts,
+} from '../../../packages/runtime/src/part-reads.js';
+import {
+  companiesInAddress,
+  linksAway,
+  pageAway,
+  pageHere,
+} from './part-pages.js';
+import {
+  absentId,
+  boxAway,
+} from '../../../packages/canonical-model/src/absent-values.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
 import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
@@ -146,7 +160,7 @@ import {
   type StepButtonGateway,
   type StepOrdinary,
 } from './step-button.js';
-import { linkTurn, OPENED_BY } from './ask-fields.js';
+import { askError, linkTurn, OPENED_BY } from './ask-fields.js';
 import { readLinkedStart } from './linked-start.js';
 import { pinnedRecordTrees } from '../../../packages/canonical-model/src/record-tree.js';
 import { isLiveForm } from '../../../packages/canonical-model/src/source-forms.js';
@@ -203,7 +217,10 @@ import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-
 import type { KindShortPanel } from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
-import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
+import {
+  MOVE_CONDITION_SENTENCES,
+  mustFillOf,
+} from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import {
   fileImportOf,
@@ -726,6 +743,7 @@ import type { AddressGateway } from '../../../packages/runtime/src/address-gatew
 import {
   addressFromForm,
   addressHasParts,
+  absentValueFromForm,
   addressTyped,
   isAddressTyped,
 } from './address-field.js';
@@ -921,6 +939,7 @@ import {
 import type { MadeByPressGateway } from '../../../packages/runtime/src/made-by-press.js';
 import {
   moveDeclaresLinkedStep,
+  askedLinksOf,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   CashAccountChoiceNeeded,
@@ -1022,6 +1041,8 @@ import {
   ROW_LIST,
   type PopupButton,
   renderKindShort,
+  renderDateTimeEntry,
+  renderFormControl,
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
@@ -1068,7 +1089,13 @@ import {
   askedArguments,
   askedFields,
   askedName,
+  ASKED_LINK,
+  FIND_LINK,
+  findName,
+  MOMENT,
   MOVE_ASKED,
+  notFilledIn,
+  OWN_TEXT,
   wasAsked,
   type AskedField,
   type AskedSubmission,
@@ -2519,8 +2546,13 @@ async function readKnownParts(
     children: composition?.children ?? [],
     page: pageReadsOf(at.view, gateways, at.record, at.company),
   };
-  const placed = stands ? [] : (page.parts ?? []);
-  const shows = await shownParts(own, gateways, placed);
+  // PARTS-2: a part of which nothing is here (`pageHere`) is not here either.
+  const all = stands ? [] : (page.parts ?? []);
+  const placed = all.filter(({ entries }) => entries.length > 0);
+  const shows = new Map([
+    ...all.map(({ id }) => [id, 'no'] as const),
+    ...(await shownParts(own, gateways, placed)),
+  ]);
   const parts = stands
     ? defaultPartsFor(page).filter((one) => one.stands === stands)
     : [
@@ -12757,34 +12789,81 @@ async function submitSurfaceRuntimeIntentInContext(
     !boardOperation && gateways.recordApprovals
       ? moveNeedingApproval(view, operation.operationId)
       : undefined;
-  // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
-  // for an approval is asked for with its values by the approval's own page.
-  const asking =
-    operation.transition && !approvalMove
-      ? parsePinnedOperationCatalog(view.projections.operation.payload).find(
-          ({ operationId }) => operationId === operation.operationId,
-        )
+  // LOST-UNIT-1B: an action that asks opens its fields first. CHANGE-ACT: of
+  // every kind, links too, and with what has to be filled in; and so does one
+  // that needs a yes, which is given to the record with these values. Pressed
+  // after the yes, its boxes start with what was agreed to.
+  const agreedTo = async () =>
+    gateways.recordApprovals && approvalMove
+      ? gateways.recordApprovals
+          .history(view, {
+            entityId: approvalMove.entityId,
+            recordId: submission.recordId ?? '',
+            companyId:
+              legalEntitySelectionForSurface(
+                binding,
+                new URL(requestUrl, 'http://surface-runtime.local'),
+              )[0] ?? null,
+          })
+          .then((requests) => {
+            const open = openApproval(
+              requests.filter(
+                (one) => one.operationId === operation.operationId,
+              ),
+            );
+            // A request for a move holds the values by their fields.
+            return open?.input ?? undefined;
+          })
+          .catch(() => undefined)
       : undefined;
-  const asks = asking && askedFields(view, asking);
-  const questions = () =>
+  const asking = operation.transition
+    ? parsePinnedOperationCatalog(view.projections.operation.payload).find(
+        ({ operationId }) => operationId === operation.operationId,
+      )
+    : undefined;
+  const asks =
+    asking && !(approvalMove && linked)
+      ? await whatIsAsked(
+          view,
+          selection.surfaces,
+          gateways,
+          binding,
+          asking,
+          submission,
+          requestUrl,
+          agreedTo,
+        )
+      : null;
+  const askedAs = asks ? asForm(view, submission, requestUrl, binding) : null;
+  const questions = (left: readonly AskedField[] = []) =>
     asks
-      ? moveQuestions(asks, operation, submission, backHere(requestUrl))
+      ? moveQuestions(
+          asks,
+          operation,
+          submission,
+          backHere(requestUrl),
+          askedAs!.box,
+          left,
+        )
       : '';
   const typed =
     asks && wasAsked(asks, submission)
-      ? askedArguments(asking, asks, submission)
+      ? askedArguments(asking, asks, submission, askedAs!.read)
       : null;
   const wrong = typed && 'says' in typed ? typed.says : null;
+  const given = typed && 'values' in typed ? typed.values : {};
+  const finding = submission[FIND_LINK] !== undefined;
+  const stillAsked =
+    asks && typed && !wrong && !finding ? notFilledIn(asks, given) : [];
   if (
     asks &&
     typeof submission.confirmationGrant !== 'string' &&
-    (!typed || wrong)
+    (!typed || finding || wrong || stillAsked.length > 0)
   )
     return {
-      statusCode: wrong ? 422 : 200,
-      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${wrong ? `<p role="alert">${escapeHtml(wrong)}</p>` : ''}${questions()}</main></body></html>`,
+      statusCode: !finding && (wrong || stillAsked.length) ? 422 : 200,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${wrong && !finding ? `<p role="alert">${escapeHtml(wrong)}</p>` : ''}${questions(stillAsked)}</main></body></html>`,
     };
-  const given = typed && 'values' in typed ? typed.values : {};
   const approvalCompany = approvalMove
     ? (legalEntitySelectionForSurface(
         binding,
@@ -13881,9 +13960,10 @@ async function submitSurfaceRuntimeIntentInContext(
     try {
       input = operationInput(
         selection.selected,
-        operation,
+        // What the action asks for is read below, by its own boxes.
+        asks ? { ...operation, inputFields: [] } : operation,
         intent,
-        submission,
+        asks ? withoutAnswers(submission) : submission,
         legalEntitySelectionForSurface(
           binding,
           new URL(requestUrl, 'http://surface-runtime.local'),
@@ -15883,6 +15963,22 @@ async function withoutWithheldFields(
   stored: boolean,
   requestUrl: string,
 ): Promise<SelectedSurface> {
+  // PARTS-2: no page has a box of a part that its company does not have, a form
+  // for a new record neither, and none says that something is left out.
+  if (hasParts(view)) {
+    const here = companiesOfPage(view, selection.selected, requestUrl);
+    const notThere = boxesAway(view, here);
+    const there = (surface: CompiledSurfaceDefinition) =>
+      shownInsteadOf(
+        surface,
+        surfaceWithoutFields(pageHere(view, surface, here), notThere, notThere),
+      );
+    selection = {
+      ...selection,
+      selected: there(selection.selected),
+      surfaces: selection.surfaces.map(there),
+    };
+  }
   const { selected } = selection;
   // READ-SCOPE-1: a field hidden from the person's role is on no form at all,
   // because nobody may fill in what they are not shown.
@@ -16211,7 +16307,11 @@ function selectSurface(
   const selected = requestedSurfaceId
     ? surfaces.find((surface) => surface.surfaceId === requestedSurfaceId)
     : landingSurface(navigation, surfaces);
-  if (!selected) {
+  // PARTS-2: nor is there such a page in a company that does not have its part.
+  const companies = companiesInAddress(
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  if (!selected || pageAway(view, selected, companies)) {
     return Object.freeze({
       html: shellDocument(
         view,
@@ -16965,7 +17065,9 @@ async function loadRelationPickers(
   const pickers: SurfaceRelationPicker[] = [];
   const { tickPress, beside } = selection.selected;
   if (tickPress?.stop) return Object.freeze({ pickers, status: 'ready' });
+  const away = linksAway(view, authority.relationInputs, legalEntitySelection);
   for (const relation of authority.relationInputs) {
+    if (away.has(relation.relationId)) continue;
     // ROLE-SHARED-2: an absent link is left out before its list is read.
     if (tickPress && relation.relationId !== tickPress.relationId) continue;
     // NEW-BESIDE-1: nor a link the small form does not ask.
@@ -17378,6 +17480,15 @@ function fieldInput(
       continue;
     }
     entries.push([fieldId, mutation.kind === 'clear' ? null : mutation.value]);
+  }
+  // PARTS-1: a box of a part that was put away while the page was open is never
+  // passed over in silence: the one wall says by name that it is not there.
+  for (const one of (operation.absentInputs ?? []).filter(boxAway)) {
+    const id = absentId(one);
+    const typed = absentValueFromForm(one, `value:${id}`, submission);
+    if (typed !== undefined) entries.push([id, typed]);
+    else if (submission[`${FORM_EMPTY_INTENT_PREFIX}${id}`] === 'clear')
+      entries.push([id, null]);
   }
   return Object.freeze(Object.fromEntries(entries));
 }
@@ -23834,7 +23945,14 @@ async function listAsSeen(
     companiesOfList(view, surface, company),
   );
   const own = withheld.size
-    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
+    ? shownInsteadOf(
+        surface,
+        surfaceWithoutFields(
+          surface,
+          withheld,
+          boxesAway(view, companiesOfList(view, surface, company)),
+        ),
+      )
     : surface;
   const { list } = own;
   const shown = list?.views.find((one) => one.viewId === part.view);
@@ -27487,7 +27605,190 @@ export function linkedMoveArguments(
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
 }
 
-function askedControl(field: AskedField, submission: AskedSubmission): string {
+/** What a page posted, without the answers of its boxes. */
+const withoutAnswers = (
+  submission: SurfaceRuntimeSubmission,
+): SurfaceRuntimeSubmission =>
+  Object.fromEntries(
+    Object.entries(submission).filter(([name]) => !name.startsWith('value:')),
+  ) as SurfaceRuntimeSubmission;
+
+/** What an action asks for, as its page shows it: its fields, then its links. */
+async function whatIsAsked(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: SurfaceRuntimeGateways,
+  binding: CompiledSurfaceDataBinding,
+  definition: RegisteredOperationDefinition,
+  submission: AskedSubmission,
+  requestUrl: string,
+  /** What a yes was asked for with, or given to. */
+  agreedTo: () => Promise<
+    Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>> | undefined
+  >,
+): Promise<readonly AskedField[] | null> {
+  const { effect } = definition;
+  const links = askedLinksOf(effect);
+  const must = mustFillOf(effect);
+  const moments = dateTimeBindings(view.projections.surface.payload);
+  const fields = askedFields(view, definition) ?? [];
+  // One of them has no box anywhere: as before, its page does not ask.
+  if (!fields.length && definition.inputContract?.fields.length) return null;
+  if (!fields.length && !links.length) return null;
+  const written = new Set(
+    surfaces.flatMap((surface) =>
+      (surface.fields ?? []).flatMap(({ fieldId, logical }) =>
+        logical?.logicalType === 'longText' || logical?.currencyCodes
+          ? [fieldId]
+          : [],
+      ),
+    ),
+  );
+  const [company] = legalEntitySelectionForSurface(
+    binding,
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  // What the record says already counts; it is read only where that matters.
+  const record =
+    (must.size || links.length) && submission.recordId
+      ? await readShownRecord(
+          view,
+          surfaces,
+          gateways,
+          binding.query.sourceEntityId,
+          submission.recordId,
+          company ?? '',
+          links.map(({ fieldId }) => fieldId),
+        ).catch(() => null)
+      : null;
+  const agreed = await agreedTo();
+  const stands = (id: string) =>
+    agreed?.[id] ??
+    record?.values[id] ??
+    record?.relationLabels?.[id]?.recordId;
+  return [
+    ...fields.map((field) => ({
+      ...field,
+      ...(moments.has(field.fieldId) && { kind: MOMENT }),
+      // Paragraphs, and a currency: a text with a box of its own.
+      ...(written.has(field.fieldId) && !field.choices && { kind: OWN_TEXT }),
+      ...((field.must || agreed) && { now: stands(field.fieldId) }),
+    })),
+    ...(await Promise.all(
+      links.map(async ({ fieldId, fieldLabel, link }): Promise<AskedField> => {
+        const list = pickerListSurfaceFor(view, surfaces, link.targetEntityId);
+        const found = list
+          ? await recordNames(
+              view,
+              list,
+              gateways.queryGateway,
+              company ? [company] : [],
+              (submission[findName({ fieldId })] ?? '').trim(),
+            )
+          : null;
+        const known = found && found !== 'withheld' ? found : null;
+        const now = stands(fieldId);
+        const label = record?.relationLabels?.[fieldId]?.label;
+        return {
+          fieldId,
+          ask: {
+            id: '',
+            label: fieldLabel,
+            type: 'choice',
+            required: must.has(fieldId),
+            starts: 'empty',
+          },
+          kind: ASKED_LINK,
+          choices: [
+            // One that is there stays; an action never points it elsewhere.
+            ...(typeof now === 'string'
+              ? [{ id: now, label: String(label ?? 'The one it has') }]
+              : (known?.options ?? []).map((one) => ({
+                  id: one.recordId,
+                  label: one.label,
+                }))),
+          ],
+          ...(must.has(fieldId) && { must: true as const }),
+          ...(now !== undefined && { now }),
+          ...(now === undefined && known?.hasMore && { more: true as const }),
+        };
+      }),
+    )),
+  ];
+}
+
+/** The boxes and the reading of a record's own form, for a kind of value that
+ * has no plain box. */
+function asForm(
+  view: RuntimeViewContract.RequestRuntimeView,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  binding: CompiledSurfaceDataBinding,
+) {
+  const moments = dateTimeBindings(view.projections.surface.payload);
+  const shown = new Map(
+    readCompiledSurfaceManifest(view).surfaces.flatMap((surface) =>
+      (surface.fields ?? []).map((field) => [field.fieldId, field] as const),
+    ),
+  );
+  const [company] = legalEntitySelectionForSurface(
+    binding,
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  return {
+    box: (field: AskedField, index: number): string => {
+      const name = askedName(field);
+      const moment = moments.get(field.fieldId);
+      const typed = submission[name];
+      if (field.kind === MOMENT && moment)
+        return renderDateTimeEntry(
+          moment,
+          name,
+          typed === undefined
+            ? (field.now ?? null)
+            : { civil: typed, zone: submission[`${name}:zone`] ?? '' },
+          '',
+          company,
+        );
+      return renderFormControl(
+        shown.get(field.fieldId),
+        undefined,
+        field.fieldId,
+        index,
+        typed ?? field.now,
+        { name },
+      ).html;
+    },
+    read: (
+      field: AskedField,
+    ): RuntimeViewContract.ImmutableJsonValue | undefined => {
+      const name = askedName(field);
+      const typed = (submission[name] ?? '').trim();
+      if (field.kind === MOMENT) {
+        if (!typed) return undefined;
+        const entered = dateTimeFromForm(name, submission);
+        if (entered.kind !== 'set') return undefined;
+        const own = moments.get(field.fieldId)?.zoneSource.kind;
+        return own === 'companyBusinessCalendar' && company
+          ? { ...entered.value, companyId: company }
+          : entered.value;
+      }
+      if (field.kind === 'addressFieldType')
+        return typed || addressHasParts(name, submission)
+          ? addressFromForm(name, submission)
+          : undefined;
+      return typed || undefined;
+    },
+  };
+}
+
+function askedControl(
+  field: AskedField,
+  submission: AskedSubmission,
+  box?: (field: AskedField) => string,
+): string {
+  if (field.kind !== undefined && field.kind !== ASKED_LINK && box)
+    return box(field);
   const { ask, choices } = field;
   const value = askedAnswer(field, submission);
   const name = ` name="${escapeHtml(askedName(field))}"`;
@@ -27509,6 +27810,10 @@ export function moveQuestions(
   operation: { readonly operationId: string; readonly label: string },
   submission: AskedSubmission,
   action: string,
+  /** CHANGE-ACT: the box of a kind that has no plain one. */
+  box?: (field: AskedField, index: number) => string,
+  /** CHANGE-ACT: what has to be filled in and is not. */
+  left: readonly AskedField[] = [],
 ): string {
   const hidden = {
     operationId: operation.operationId,
@@ -27516,6 +27821,14 @@ export function moveQuestions(
     expectedRevision: submission.expectedRevision ?? '',
     idempotencyKey: submission.idempotencyKey ?? '',
     [MOVE_ASKED]: 'yes',
+  };
+  const asked = (field: AskedField, index: number) => {
+    const wrong = left.includes(field);
+    // Letters find another page of the records to choose from.
+    const find = field.more
+      ? `<label><span>Not in the list? Letters of its name</span><input name="${escapeHtml(findName(field))}" value="${escapeHtml(submission[findName(field)] ?? '')}" autocomplete="off"></label><button class="secondary-action" type="submit" name="${FIND_LINK}" value="yes">Find</button>`
+      : '';
+    return `<div class="form-field"${wrong ? ' data-not-filled-in' : ''}><label><span>${escapeHtml(field.ask.label)}${field.must ? '<span class="form-field__required" aria-hidden="true"></span>' : ''}</span>${askedControl(field, submission, box && ((one) => box(one, index)))}</label>${wrong ? askError(`“${field.ask.label}” has to be filled in.`, `asked-${String(index)}-wrong`) : ''}${find}</div>`;
   };
   return `<form method="post" action="${escapeHtml(action)}" data-move-asks>${Object.entries(
     hidden,
@@ -27526,7 +27839,7 @@ export function moveQuestions(
     )
     .join(
       '',
-    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.ask.label)}</span>${askedControl(field, submission)}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
+    )}${fields.some(({ must }) => must) ? '<p class="form-legend">* Required</p>' : ''}<div class="form-fields">${fields.map(asked).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
 }
 
 /** The note a late hand-over or return needs, beside its time. */

@@ -43,7 +43,7 @@ export const hides = (...hiddenFields: string[]) => ({
   hiddenFields,
 });
 
-const TYPES = {
+export const TYPES = {
   kind: 'changeSet',
   patches: [
     {
@@ -68,6 +68,8 @@ async function open(
   world: ProgramDoorWorld,
   service: Awaited<ReturnType<typeof openCustomizeService>>['service'],
   design: readonly unknown[],
+  /** The types are in its release from the start. */
+  there = false,
 ) {
   const { pool, scope: company } = world;
   const [tenant, environment] = world.tenantScope;
@@ -90,7 +92,7 @@ async function open(
     const live = await service.activate(drafted.patchId);
     assert.equal(live.status, 'activated', JSON.stringify(live));
   };
-  await goLive(TYPES);
+  if (!there) await goLive(TYPES);
   const all = await world.reads(['custom_quillon', 'custom_zibbet']);
   // Whoever gives a role an act holds it.
   const mayGive = [
@@ -126,8 +128,7 @@ async function open(
   ).rows[0]!.p;
   await world.create('custom_zibbet', {
     name: 'Alder',
-    weight: '12.5',
-    rate: '70',
+    ...(!there && { weight: '12.5', rate: '70' }),
   });
   await world.quillon('Birch');
 
@@ -247,6 +248,8 @@ export type SignedApp = Awaited<ReturnType<typeof open>>;
 export async function withSignedApp(
   design: readonly unknown[],
   run: (app: SignedApp) => Promise<void>,
+  /** One with the types in it, where they do not go live here. */
+  release?: unknown,
 ): Promise<void> {
   await withProgramDoorWorld(
     async (world) => {
@@ -254,14 +257,18 @@ export async function withSignedApp(
       const opened = await openCustomizeService({
         databaseUrl: `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`,
         tenantSlug: 'order-entry',
+        ...(release !== undefined && { compiledApplication: release }),
       });
       try {
-        await run(await open(world, opened.service, design));
+        await run(
+          await open(world, opened.service, design, release !== undefined),
+        );
       } finally {
         await opened.close();
       }
     },
     [],
     false,
+    release,
   );
 }

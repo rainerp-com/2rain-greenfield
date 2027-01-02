@@ -25,10 +25,12 @@ import type { AssistantAct } from '../../postgres-provider/src/assistant-acts.js
 import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
 
 import {
+  boxesNotHere,
   effectKind,
   isRecord,
   localName,
   pinnedCatalog,
+  withoutBoxes,
   type PinnedCatalog,
 } from './catalog.js';
 
@@ -90,6 +92,9 @@ export function businessMapStructure(
   view: RequestRuntimeView,
 ): BusinessMapStructure {
   const root = view.release.contentHash;
+  // PARTS-2: without what the company of this request does not have.
+  if (boxesNotHere(view).size)
+    return buildStructure(root, pinnedCatalog(view), view);
   const cached = structures.get(root);
   if (cached) return cached;
   const built = buildStructure(root, pinnedCatalog(view), view);
@@ -139,12 +144,13 @@ function buildStructure(
   catalog: PinnedCatalog,
   view: RequestRuntimeView,
 ): BusinessMapStructure {
-  const surfaces = (
+  const surfaces = withoutBoxes(
     (
       view.projections.surface.payload as unknown as {
         surfaces?: readonly SurfaceEntry[];
       }
-    ).surfaces ?? []
+    ).surfaces ?? [],
+    boxesNotHere(view),
   ).filter((surface) => typeof surface.surfaceId === 'string');
   const queryEntity = (queryId: string | undefined) =>
     queryId ? (catalog.query(queryId)?.sourceEntityId ?? '') : '';

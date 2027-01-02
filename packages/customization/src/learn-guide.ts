@@ -16,6 +16,7 @@
  * Fields follow the record type's read grant: there is no per-field grant
  * (amendment 2). Step ids never carry the role (amendment 3).
  */
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import { createHash } from 'node:crypto';
 
 import { arrangedMenu, ownMenuOf } from '../../canonical-model/src/own-menu.js';
@@ -594,7 +595,7 @@ function recordTypeOf(
     fields: entityFields(definition, entityId).map((field) => ({
       fieldId: String(field.fieldId),
       label: String(field.label),
-      required: field.presence === 'required',
+      required: mustBeGiven(field),
       classified:
         field.classification === 'confidential' ||
         field.classification === 'restricted',
@@ -936,8 +937,7 @@ function entityFields(definition: GuideDefinition, entityId: string) {
 /** Required inputs stay in the steps by label, classified or not (amendment 2). */
 function inputFields(definition: GuideDefinition, entityId: string) {
   return entityFields(definition, entityId).filter(
-    (field) =>
-      field.presence === 'required' && field.defaultValue === undefined,
+    (field) => mustBeGiven(field) && field.defaultValue === undefined,
   );
 }
 

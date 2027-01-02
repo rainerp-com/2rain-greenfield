@@ -1,4 +1,4 @@
-// postgres-suite: postgres-599 (estimate 150 s)
+// postgres-suite: postgres-628 (estimate 150 s)
 /**
  * SHOP-RESULT-2, H1 and H2: a job finished into stock takes what each shop holds
  * of it, once: 60.00 from North's shelf and 40.00 from South's are 100.00 in

@@ -26,6 +26,7 @@ import pg from 'pg';
 
 import * as customization from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { stockCount } from '../helpers/change-count.js';
 import {
   ent,
   fld,
@@ -35,6 +36,7 @@ import {
 import {
   SLIP,
   STATE,
+  TAKE,
   prepareLineStockWorld,
 } from '../helpers/line-stock-world.js';
 
@@ -118,6 +120,14 @@ test(
           );
 
           const stockBefore = await w.onHand();
+          const out = await stockCount(pool, {
+            tenant: w.app.runtime.identity.tenantId,
+            environment: w.app.runtime.identity.environmentId,
+            company: COMPANY,
+            entity: ent('repair_order'),
+            line: ent('repair_order_lines'),
+            take: 'northstar.app:operation.' + TAKE,
+          });
           const rp4 = await w.order('RP-4', [
             {
               description: 'Hydraulic hose',
@@ -148,6 +158,7 @@ test(
                 stockBefore,
                 'preparing a slip moves nothing',
               );
+              assert.equal(await out(), 0n, 'a prepared slip counted as taken');
             },
           );
 
@@ -205,6 +216,11 @@ test(
               assert.equal(
                 (await w.slips(rp4.recordId))[0]?.state,
                 STATE.taken,
+              );
+              assert.equal(
+                await out(),
+                1n,
+                'the ordinary whole-slip binding lost its line',
               );
               // The lines can change again, and nothing is left to take.
               const update = await w.world.invoke(

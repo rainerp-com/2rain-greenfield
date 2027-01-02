@@ -40,7 +40,10 @@ export function timeCorrectionsOffers(
 export const timeCorrectionsKind = defineChangeKind({
   kind: 'declareTimeCorrections',
   upgrade: true,
-  takenOff: { holds: ['right'] },
+  // Billed time that was corrected waits for its credit by that button.
+  takenOff: {
+    holds: ({ credit }) => (credit ? ['right', 'money'] : ['right']),
+  },
   refusal: {
     code: 'CUSTOMIZE_TIME_CORRECTIONS_INVALID',
     repairable: true,

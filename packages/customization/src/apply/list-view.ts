@@ -2,6 +2,7 @@
  * Customize patch application, list-view (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { mustBeGiven } from '../../../canonical-model/src/older-may-lack.js';
 import { tellsProblem } from '../../../canonical-model/src/notice-source.js';
 import { LIST_FILE_ROWS } from '../../../canonical-model/src/list-file.js';
 import {
@@ -107,7 +108,7 @@ export function arrangeLayout(
       );
     const required = new Set(
       list(authored, 'fields')
-        .filter((f) => f.presence === 'required')
+        .filter((f) => mustBeGiven(f))
         .map((f) => f.fieldId),
     );
     for (const candidate of list(authored, 'surfaces')) {
@@ -163,7 +164,11 @@ export function arrangeLayout(
       );
   for (const field of source ? [] : list(authored, 'fields')) {
     const id = String(field.fieldId);
-    if ((field.entity as Json).targetId === entityId && !byField.has(id))
+    if (
+      (field.entity as Json).targetId === entityId &&
+      field.lifecycle !== 'retired' &&
+      !byField.has(id)
+    )
       byField.set(
         id,
         listColumn(

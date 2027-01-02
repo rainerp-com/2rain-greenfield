@@ -35,6 +35,7 @@ import type {
   SemanticQueryGateway,
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { companiesWith, isAway } from '../../runtime/src/part-reads.js';
 import type { CompanyDay } from './condition-sql.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { StepEngine } from './step-engines.js';
@@ -375,6 +376,8 @@ export interface EngineSourceReader {
 }
 
 const readers = new Map<string, EngineSourceReader>();
+/** The same, each behind the door: nobody is given one without it. */
+const doors = new Map<string, EngineSourceReader>();
 const HALVES = [
   'figure',
   'shownFigure',
@@ -404,12 +407,110 @@ export function registerEngineSourceReader(reader: EngineSourceReader): void {
     throw new Error(
       `Engine source reader ${reader.provider} is registered twice`,
     );
-  readers.set(reader.provider, prior ? { ...prior, ...reader } : reader);
+  const whole = prior ? { ...prior, ...reader } : reader;
+  readers.set(reader.provider, whole);
+  doors.set(reader.provider, behindTheDoor(whole));
+}
+
+/**
+ * PARTS-2: the one door in front of every reader, whoever asks it. What a company
+ * does not have is not told there: the engine is not asked at all, and of several
+ * companies only for those that have it. It is not said to be a missing right, nor
+ * that there is nothing. Whoever asks first whether it may be told leaves it out
+ * before; this is for whoever does not, or forgets to.
+ */
+function behindTheDoor(reader: EngineSourceReader): EngineSourceReader {
+  const away = (
+    { view, company }: { readonly view: object; readonly company: string },
+    id: string,
+  ) => isAway(view, 'reads', id, [company]);
+  /** The same question for those that have it; null: none of them has. */
+  const cut = <T extends EngineReadAt>(at: T, id: string): T | null => {
+    const having = companiesWith(
+      at.view,
+      'reads',
+      id,
+      at.companies.map(({ company }) => company),
+    );
+    if (!having) return at;
+    const companies = at.companies.filter(({ company }) =>
+      having.includes(company),
+    );
+    return companies.length ? { ...at, companies } : null;
+  };
+  const refused = async () => ({ kind: 'refused' as const });
+  const { figure, shownFigure, mayFigure, source, prepare } = reader;
+  const { count, tells, shown, record, answer } = reader;
+  return {
+    provider: reader.provider,
+    ...(reader.recordSources && { recordSources: reader.recordSources }),
+    ...(figure && {
+      figure: (at, id, ...more) => {
+        const theirs = cut(at, id);
+        return theirs ? figure.call(reader, theirs, id, ...more) : refused();
+      },
+    }),
+    ...(source && {
+      source: (at, id, ...more) => {
+        const theirs = cut(at, id);
+        return theirs ? source.call(reader, theirs, id, ...more) : refused();
+      },
+    }),
+    ...(prepare && {
+      prepare: (ask) => {
+        const several = ask.companies
+          ? companiesWith(ask.view, 'reads', ask.sourceId, ask.companies)
+          : null;
+        if (several ? !several.length : away(ask, ask.sourceId))
+          return refused();
+        return prepare.call(
+          reader,
+          several ? { ...ask, companies: several } : ask,
+        );
+      },
+    }),
+    ...(shownFigure && {
+      shownFigure: async (at, id, records) =>
+        away(at, id) ? new Map() : shownFigure.call(reader, at, id, records),
+    }),
+    ...(mayFigure && {
+      mayFigure: async (at, id) =>
+        !away(at, id) && mayFigure.call(reader, at, id),
+    }),
+    ...(count && {
+      count: async (ask, partId) =>
+        away(ask, ask.sourceId) ? null : count.call(reader, ask, partId),
+    }),
+    ...(tells && {
+      tells: async (at, id) =>
+        away(at, id) ? null : tells.call(reader, at, id),
+    }),
+    ...(shown && {
+      shown: async (at, id, rows) =>
+        away(at, id) ? new Map() : shown.call(reader, at, id, rows),
+    }),
+    ...(answer && {
+      answer: async (at, id, asked) =>
+        away(at, id)
+          ? { lines: asked.lines.map(() => null) }
+          : answer.call(reader, at, id, asked),
+    }),
+    ...(record && {
+      record: async (at, wants) => {
+        const there = (id: string) =>
+          !isAway(at.view, 'reads', id, at.company ? [at.company] : []);
+        const told = await record.call(reader, at, (...sources) =>
+          wants(...sources.filter(there)),
+        );
+        return told.filter(({ source: id }) => there(id));
+      },
+    }),
+  };
 }
 
 /** The reader of a declared provider: without one nothing can be told. */
 export function engineSourceReader(provider: string): EngineSourceReader {
-  const reader = readers.get(provider);
+  const reader = doors.get(provider);
   if (!reader)
     throw new Error(`Engine source provider ${provider} has no reader`);
   return reader;
@@ -473,7 +574,7 @@ export async function answersOfRecord(
   const wants = (...sources: readonly string[]) =>
     sources.some((source) => wanted.has(source));
   const answers = await Promise.all(
-    [...readers.values()].map(async ({ record, recordSources: of = [] }) => {
+    [...doors.values()].map(async ({ record, recordSources: of = [] }) => {
       const recordSources =
         typeof of === 'function' ? [...wanted].filter(of) : of;
       if (!record || !wants(...recordSources)) return [];

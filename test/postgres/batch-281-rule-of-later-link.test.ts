@@ -1,4 +1,4 @@
-// postgres-suite: postgres-832 (estimate 120 s)
+// postgres-suite: postgres-847 (estimate 120 s)
 /**
  * BATCH-281: ROLE-LINE-1 where it meets LINK-SET-LATER-S3. An offer names its
  * product and says its name; a rule compares the two. Whoever may read items

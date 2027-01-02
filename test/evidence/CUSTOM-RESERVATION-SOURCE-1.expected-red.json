@@ -110,7 +110,7 @@
       "claim": "Preparing a slip relieves no hold: while the slip waits the stock stays held for its record, so a second record cannot hold it; only the slip's posting relieves the hold.",
       "file": "packages/postgres-provider/src/line-stock-draft.ts",
       "original": "  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock",
-      "replacement": "  await (\n    await import('./line-stock-hold.js')\n  ).releaseLineStockHoldsOf(\n    client,\n    input.target,\n    { tenantId: input.tenantId, environmentId: input.environmentId },\n    company,\n    hostId,\n    'Taken on a slip',\n  );\n  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock",
+      "replacement": "  await (\n    await import('./line-stock-hold.js')\n  ).releaseLineStockHoldsOf(\n    client,\n    input.target,\n    input.view.projections.operation.payload,\n    { tenantId: input.tenantId, environmentId: input.environmentId },\n    company,\n    hostId,\n    'Taken on a slip',\n  );\n  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock",
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]
       },

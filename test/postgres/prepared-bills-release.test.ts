@@ -8,11 +8,19 @@
  * Units are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import type { Pool } from 'pg';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
-import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
-import { preparing } from '../helpers/prepared-bills.js';
+import { preparedCount } from '../helpers/change-count.js';
+import {
+  HIRE_INVOICE,
+  hireInvoices,
+  publishedEarlier,
+} from '../helpers/hire-invoices.js';
+import { generateOf, preparing } from '../helpers/prepared-bills.js';
 import { controls, HOUR, UNITS, withHires } from '../helpers/rate-hires.js';
 
 const HIRES = {
@@ -33,6 +41,63 @@ const month = (k: number, cents: string) => [
   `2026-0${String(k + 1)}-01`,
   cents,
 ];
+
+/** CHANGE-COUNT-4. Copy one real charge inside a rolled-back fixture.
+ * Keep the immutable charge, supply and line separate so we can also
+ * check a disagreement in company or the paper carrying the line. */
+async function withOneMoreCharge(
+  pool: Pool,
+  scope: Parameters<typeof preparedCount>[1],
+  count: Awaited<ReturnType<typeof preparedCount>>,
+  charge: string,
+  physical: string,
+  company: string,
+) {
+  const table =
+    'north_star_module.' + physicalNameFor('table', scope.invoice + '_lines');
+  const line = randomUUID();
+  const keys = [scope.tenant, scope.environment];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Let the invoice line calculate its generated fields from the copy.
+    const {
+      rows: [columns],
+    } = await client.query<{ names: string }>(
+      `SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS names
+         FROM pg_catalog.pg_attribute WHERE attrelid=$1::regclass AND attnum>0
+          AND NOT attisdropped AND attgenerated='' AND attidentity='' AND attname<>'record_id'`,
+      [table],
+    );
+    assert.ok(columns?.names);
+    const copied = await client.query(
+      `INSERT INTO ${table} (record_id,${columns.names})
+       SELECT $5::uuid,${columns.names}
+         FROM ${table} WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
+      [...keys, scope.company, physical, line],
+    );
+    assert.equal(copied.rowCount, 1);
+    const supplied = await client.query(
+      `INSERT INTO platform.open_item_supplied_lines
+       SELECT (jsonb_populate_record(NULL::platform.open_item_supplied_lines,to_jsonb(s)||
+          jsonb_build_object('line_id',$4::uuid,'supply_key',$4::uuid::text,'legal_entity_id',$5::uuid))).*
+         FROM platform.open_item_supplied_lines s WHERE (tenant_id,environment_id,line_id)=($1,$2,$3)`,
+      [...keys, charge, line, company],
+    );
+    assert.equal(supplied.rowCount, 1);
+    const charged = await client.query(
+      `INSERT INTO platform.billing_charge_lines
+       SELECT (jsonb_populate_record(NULL::platform.billing_charge_lines,to_jsonb(l)||jsonb_build_object('line_id',$4::uuid))).*
+         FROM platform.billing_charge_lines l WHERE (tenant_id,environment_id,line_id)=($1,$2,$3)`,
+      [...keys, charge, line],
+    );
+    assert.equal(charged.rowCount, 1);
+    return await count({}, client);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
 
 test(
   'REPEAT-BILL-1: added to a live price rule, taken off and rolled back',
@@ -87,7 +152,21 @@ test(
             },
           );
 
+          const scope = {
+            tenant: p.scope.tenantId,
+            environment: p.scope.environmentId,
+            company: p.company,
+            entity: `northstar.app:entity.${UNITS.local}`,
+            generate: generateOf(UNITS.local),
+            invoice: `northstar.app:entity.${HIRE_INVOICE}`,
+          };
+          const before = await (await preparedCount(pool, scope))();
           await prepare('whenDue');
+          const count = await preparedCount(pool, scope);
+          const empty = await count();
+          let waiting: bigint | null | undefined;
+          let issued: bigint | null | undefined;
+          let disabled: bigint | null | undefined;
           const { scheduleId } = await p.setUp(ann, UNITS.local);
           const cents = async () =>
             (await p.standing(on.recordId)).map((l) => [l.from, l.to, l.cents]);
@@ -96,6 +175,7 @@ test(
             async () => {
               await on.elapsed(since('2026-03-01'));
               await p.run(scheduleId);
+              waiting = await count();
               assert.deepEqual(
                 await cents(),
                 [month(1, '50000'), month(2, '50000')],
@@ -111,6 +191,7 @@ test(
               const [, february] = await p.standing(on.recordId);
               assert.ok(february, 'February has no draft to issue');
               await books.issue(february, '2026-03-01', '500');
+              issued = await count();
               const done = await world.invoke(`${UNITS.local}_update`, {
                 recordId: on.recordId,
                 expectedRevision: (await world.read(UNITS.local, on.recordId))
@@ -135,6 +216,7 @@ test(
             'taken off: the run refuses in words and drafts nothing; what stands stays',
             async () => {
               await prepare('no');
+              disabled = await (await preparedCount(pool, scope))();
               await next.elapsed(since('2026-02-01'));
               await p.run(scheduleId);
               assert.deepEqual(await p.standing(next.recordId), []);
@@ -160,6 +242,90 @@ test(
                 ['50000'],
                 'the price is lost after a rollback: ' +
                   JSON.stringify(await p.itemsOf(scheduleId, next.recordId)),
+              );
+              assert.equal(
+                before,
+                null,
+                'a rule without preparation supplied a count',
+              );
+              assert.equal(
+                empty,
+                0n,
+                'a newly enabled rule already had prepared drafts',
+              );
+              assert.ok(waiting && waiting > 0n, 'a prepared draft was missed');
+              assert.equal(
+                issued,
+                waiting - 1n,
+                'an issued invoice stayed in prepared drafts',
+              );
+              assert.equal(
+                disabled,
+                null,
+                'removing preparation proved there were no drafts',
+              );
+              assert.equal(
+                await count(),
+                null,
+                'a stale release counted drafts after rollback',
+              );
+              const restored = await preparedCount(pool, scope);
+              for (const wrong of [
+                { tenant: randomUUID() },
+                { environment: randomUUID() },
+                { company: randomUUID() },
+                { release: randomUUID() },
+                { fence: '-1' },
+                { entity: scope.invoice },
+                { generate: generateOf(HIRES.local) },
+                { invoice: scope.entity },
+                { what: 'issued' },
+              ])
+                assert.equal(
+                  await restored(wrong),
+                  null,
+                  'an uncertain scope supplied a draft count',
+                );
+              const drafts = await restored();
+              assert.ok(
+                drafts && drafts >= 2n,
+                'one of the two standing drafts was missed',
+              );
+              const [feb] = await p.standing(next.recordId);
+              const [, , march] = await p.standing(on.recordId);
+              assert.ok(feb && march && feb.invoice !== march.invoice);
+              const extra = (physical: string, company: string) =>
+                withOneMoreCharge(
+                  pool,
+                  scope,
+                  restored,
+                  feb.line,
+                  physical,
+                  company,
+                );
+              assert.equal(
+                await extra(feb.line, p.company),
+                drafts,
+                'one invoice counted twice for two charges',
+              );
+              assert.equal(
+                await extra(feb.line, randomUUID()),
+                null,
+                'a supply in another company proved a count',
+              );
+              assert.equal(
+                await extra(march.line, p.company),
+                null,
+                'a line on another invoice proved a count',
+              );
+              const ordinary = await hire(UNITS, '2026-01-01T00:00', HALF_YEAR);
+              await ordinary.elapsed(since('2026-02-01'));
+              await ordinary.generate();
+              assert.ok((await p.standing(ordinary.recordId)).length);
+              assert.equal(
+                await restored(),
+                drafts,
+                'an ordinary draft counted as prepared',
               );
             },
           );

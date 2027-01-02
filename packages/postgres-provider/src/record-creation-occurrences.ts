@@ -1,5 +1,9 @@
 import type { PoolClient } from 'pg';
 
+import type { StorageAsked } from '../../compiler/src/storage.js';
+import { refuseUnasked } from './musts-asked.js';
+import { askMadeOfParts } from './part-ask.js';
+
 /**
  * ADR-0073 A1, owner ruling 2026-11-21. A governed writer names every
  * company-owned record it inserts, so a `recordCreated` subscription on that
@@ -19,11 +23,18 @@ export async function recordCreations(
     readonly physicalTableName: string;
     readonly legalEntity?: unknown;
     readonly recordIdentity?: { readonly column: string };
+    readonly asksNew?: readonly StorageAsked[];
   },
   company: string,
   recordIds: readonly string[],
 ): Promise<void> {
-  if (!entity.legalEntity || recordIds.length === 0) return;
+  if (recordIds.length === 0) return;
+  // Asked of a type that every company shares, too: nothing waits for it.
+  if (entity.asksNew?.length)
+    await refuseUnasked(client, entity, recordIds, company);
+  if (!entity.legalEntity) return;
+  // PARTS-2: made by whichever press, line fill, step or rule.
+  await askMadeOfParts(client, entity.entityId, company);
   // The function refuses outside a governed write or after the seal, and
   // when a named record is not stored in this company: never a silent 0.
   await client.query(

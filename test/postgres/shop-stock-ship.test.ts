@@ -14,6 +14,7 @@ import {
   managerIsOwner,
   openDailyStock,
 } from '../helpers/daily-stock-world.js';
+import { lotDatesOn } from '../helpers/lot-dates-on.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { lotPress, placeLotButtons, lotSetup } from '../helpers/lot-press.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
@@ -418,11 +419,7 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
         'another company that dates the same item sees none of these dates',
         async () => {
           const other = randomUUID();
-          await f.pool.query(
-            `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,item_id,turned_on,principal_id)
-           VALUES($1,$2,$3,'lotExpiry',$4,true,$5)`,
-            [scope.tenantId, scope.environmentId, other, paint, randomUUID()],
-          );
+          await lotDatesOn(f.pool, scope, other, paint, randomUUID());
           const client = await f.pool.connect();
           try {
             await client.query('BEGIN');

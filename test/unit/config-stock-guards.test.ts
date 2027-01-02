@@ -176,6 +176,16 @@ test('red: a new guard on what stock writes, a new code in the code, a sentence 
       'INVENTORY_LAMP_LIT (a lamp) is told by nobody',
     ]);
   }
+  for (const effect of EFFECTS)
+    assert.notDeepEqual(
+      gapsIn(
+        ...([confirmed, STOCK_LOOKS[effect]] as const),
+        said(effect).replaceAll('"INVENTORY_FOLLOWED_LATER"', ''),
+        isOpen,
+      ),
+      [],
+      effect,
+    );
   // What the read found left out: each is red again without its sentence.
   for (const [effect, words] of [
     ['issue', '"FULFILLMENT_RESERVATION_SHORTAGE"'],

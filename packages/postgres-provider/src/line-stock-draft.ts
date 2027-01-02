@@ -27,12 +27,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
+import { absentColumns, cellsSql } from './absent-row.js';
 import type { PoolClient } from 'pg';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
+import { BATCH_NOT_KNOWN } from '../../canonical-model/src/stock-numbers.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   LINE_STOCK_DELIVERED_WITH,
@@ -94,7 +96,7 @@ import {
 } from './record-creation-occurrences.js';
 import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
-import { followedMode } from './inventory-write-invariants.js';
+import { itemFollowed, linesMoved, recordedBefore } from './item-followed.js';
 import {
   freeOnShelves,
   heldForLines,
@@ -290,6 +292,12 @@ interface DraftInput {
   };
 }
 
+/** PARTS-1: what the rows of this type are held to. */
+const absentOn = (
+  { target, view }: DraftInput,
+  { entityId }: { readonly entityId: string },
+) => absentColumns(target, view.projections.operation.payload, entityId);
+
 /**
  * GOODS-ODD-1: what is noted as used and not on the list is no longer to be
  * taken: an ordinary Take leaves it out. Only the act that settles a note takes
@@ -419,7 +427,6 @@ export async function readTakePosition(
     if (!found) return malformed();
     return quote(found.physicalName);
   };
-  const tracking = followedMode(input.target);
   const lineLocation =
     binding.host.location.on === 'line'
       ? `l.${storage.relation(line, binding.host.location.relation)}::text`
@@ -443,7 +450,6 @@ export async function readTakePosition(
     unit: string | null;
     base_unit: string | null;
     sku: string | null;
-    tracking: string | null;
   }>(
     `SELECT l.${storage.id(line)}::text AS id,
             l.${storage.column(line, names.lineNumber)}::text AS number,
@@ -457,8 +463,7 @@ export async function readTakePosition(
             ${lineLocation} AS location,
             ${unit} AS unit,
             i.${itemColumn(names.itemBaseUnit)}::text AS base_unit,
-            i.${itemColumn(names.itemLabel)}::text AS sku,
-            ${tracking ? `i.${tracking.column}::text` : 'NULL::text'} AS tracking
+            i.${itemColumn(names.itemLabel)}::text AS sku
        FROM ${storage.table(line)} l
        LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
          ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
@@ -520,7 +525,7 @@ export async function readTakePosition(
     quantity: row.quantity,
   }));
   const position = lineStockPosition(hostLines, slipLines);
-  return { lines, position, tracking };
+  return { lines, position };
 }
 
 /** What is there for these lines, free or held for them, is less than they
@@ -757,7 +762,13 @@ async function draftTake(
   }
 
   // 4. The lines and what Taken slips hold (§4.3).
-  const { lines, position, tracking } = await readTakePosition(client, input);
+  const { lines, position } = await readTakePosition(client, input);
+  const followed = await itemFollowed(
+    client,
+    input.target,
+    company,
+    lines.rows.map((row) => row.item),
+  );
   // SETS-1: goods of a line whose parts stand for it are out twice over.
   for (const { lineId, out } of position.lines) {
     const row = lines.rows.find(({ id }) => id === lineId)!;
@@ -830,7 +841,7 @@ async function draftTake(
         return refuse(
           `Line ${row.number}: the supplier delivers this line to the customer, so nothing of it is taken from the shelf. Take “Supplier delivers it” off the line first if it comes from the shelf after all.`,
         );
-      const mode = tracking?.modeOf(row.tracking) ?? 'none';
+      const { mode } = followed(row.item);
       const bounds = {
         owed: owedOf(p),
         limit: binding.host.limitPerSlip ? row.limit_per_slip : null,
@@ -870,10 +881,10 @@ async function draftTake(
       notes.push(usedAlready(row));
       return [];
     }
-    const followed = (tracking?.modeOf(row.tracking) ?? 'none') !== 'none';
+    const numbered = followed(row.item).mode !== 'none';
     // LOST-UNIT-2: a line an action added is about one that has its number.
-    const own = followed ? actionLineNumber(row.id) : undefined;
-    if (followed && own === undefined)
+    const own = numbered ? actionLineNumber(row.id) : undefined;
+    if (numbered && own === undefined)
       return refuse(
         `Line ${row.number}: ${row.sku ?? 'its item'} is followed by lot or serial number. Choose which numbers to take.`,
       );
@@ -980,27 +991,24 @@ async function draftTake(
   const slipId = randomUUID();
   const slipName = `${record.label ?? 'Slip'}/${String(Number(count.rows[0]?.n ?? 0) + 1)}`;
   const scope = [input.tenantId, input.environmentId];
+  // PARTS-1: each row of a slip or a return, held to what the company has.
+  const slipCells = absentOn(input, slip).cells([
+    [storage.column(slip, machines.slip.nameFieldId), slipName],
+    [storage.column(slip, machines.slip.takenAtFieldId), input.now],
+    [storage.relation(slip, binding.slip.host), hostId],
+    [storage.column(slip, machines.slip.stateFieldId), machines.slip.draft],
+  ]);
+  const slipSql = cellsSql(slipCells, 4);
   await client.query(
     `INSERT INTO ${storage.table(slip)}
        (tenant_id, environment_id, ${storage.company(slip)}, ${storage.id(slip)},
-        ${storage.revision(slip)}, ${storage.archived(slip)},
-        ${storage.column(slip, machines.slip.nameFieldId)},
-        ${storage.column(slip, machines.slip.takenAtFieldId)},
-        ${storage.relation(slip, binding.slip.host)},
-        ${storage.column(slip, machines.slip.stateFieldId)})
-     VALUES ($1, $2, $3, $4, 1, NULL, $5, $6::timestamptz, $7, $8)`,
-    [
-      ...scope,
-      company,
-      slipId,
-      slipName,
-      input.now,
-      hostId,
-      machines.slip.draft,
-    ],
+        ${storage.revision(slip)}, ${storage.archived(slip)}${slipSql.columns})
+     VALUES ($1, $2, $3, $4, 1, NULL${slipSql.values})`,
+    [...scope, company, slipId, ...slipCells.map(([, value]) => value)],
   );
   await recordCreations(client, slip, company, [slipId]);
   const slipLineIds: string[] = [];
+  const lineAbsent = absentOn(input, slipLine);
   for (const [index, row] of toTake.entries()) {
     const lineId = randomUUID();
     slipLineIds.push(lineId);
@@ -1025,31 +1033,29 @@ async function draftTake(
           ]
         : []),
     ];
+    const cells = lineAbsent.cells<string | null>([
+      [storage.relation(slipLine, issue.lines.relation), slipId],
+      [
+        storage.column(slipLine, slipLineField('line_number')),
+        String(index + 1),
+      ],
+      [storage.column(slipLine, issue.roles.quantity!), row.outstanding],
+      [storage.column(slipLine, issue.roles.unit!), row.base_unit],
+      [storage.relation(slipLine, issue.roles.item!), row.item],
+      [
+        storage.relation(slipLine, issue.roles.location!),
+        row.location ?? record.location,
+      ],
+      [storage.relation(slipLine, binding.slip.hostLine), row.id],
+      ...more,
+    ]);
+    const sql = cellsSql(cells, 4);
     await client.query(
       `INSERT INTO ${storage.table(slipLine)}
          (tenant_id, environment_id, ${storage.company(slipLine)}, ${storage.id(slipLine)},
-          ${storage.revision(slipLine)}, ${storage.archived(slipLine)},
-          ${storage.relation(slipLine, issue.lines.relation)},
-          ${storage.column(slipLine, slipLineField('line_number'))},
-          ${storage.column(slipLine, issue.roles.quantity!)},
-          ${storage.column(slipLine, issue.roles.unit!)},
-          ${storage.relation(slipLine, issue.roles.item!)},
-          ${storage.relation(slipLine, issue.roles.location!)},
-          ${storage.relation(slipLine, binding.slip.hostLine)}${more.map(([column]) => `, ${column}`).join('')})
-       VALUES ($1, $2, $3, $4, 1, NULL, $5, $6, $7::numeric, $8, $9, $10, $11${more.map((_, at) => `, $${String(at + 12)}`).join('')})`,
-      [
-        ...scope,
-        company,
-        lineId,
-        slipId,
-        String(index + 1),
-        row.outstanding,
-        row.base_unit,
-        row.item,
-        row.location ?? record.location,
-        row.id,
-        ...more.map(([, value]) => value),
-      ],
+          ${storage.revision(slipLine)}, ${storage.archived(slipLine)}${sql.columns})
+       VALUES ($1, $2, $3, $4, 1, NULL${sql.values})`,
+      [...scope, company, lineId, ...cells.map(([, value]) => value)],
     );
   }
   await recordCreations(client, slipLine, company, slipLineIds);
@@ -1149,6 +1155,12 @@ function resolveDraft(
 }
 
 interface ReturnedLine {
+  /** PARTS-2: the number it comes in under, where it left under another answer. */
+  readonly comesAs?: {
+    readonly number: string;
+    readonly since: string;
+    readonly lineEntityId: string;
+  };
   readonly id: string;
   readonly number: string;
   readonly unit: string;
@@ -1186,11 +1198,6 @@ async function returnedLines(
   const slip = storage.entity(machines.slip.entityId);
   const line = storage.entity(slipLineEntityId);
   const own = storage.entity(machines.back.lines!.entityId);
-  const tracking = followedMode(input.target);
-  const item = input.target.entities.find(
-    (e) => e.entityId === `${binding.host.entity.split(':')[0]}:entity.item`,
-  );
-  if (!item) return malformed();
   const { rows } = await client.query<{
     id: string;
     number: string;
@@ -1199,11 +1206,11 @@ async function returnedLines(
     returned: boolean;
     returned_quantity: string | null;
     tracking_number: string | null;
-    tracking: string | null;
+    item: string;
   }>(
     `SELECT sl.${storage.id(line)}::text AS id,
             ${issue.roles.trackingNumber ? `sl.${storage.column(line, issue.roles.trackingNumber)}::text` : 'NULL::text'} AS tracking_number,
-            ${tracking ? `(SELECT i.${tracking.column}::text FROM north_star_module.${quote(item.physicalTableName)} i WHERE i.tenant_id = sl.tenant_id AND i.environment_id = sl.environment_id AND i.${quote(item.recordIdentity.column)} = sl.${storage.relation(line, issue.roles.item!)})` : 'NULL::text'} AS tracking,
+            sl.${storage.relation(line, issue.roles.item!)}::text AS item,
             sl.${storage.column(line, `${slipLineEntityId.replace(':entity.', ':field.')}_line_number`)}::text AS number,
             sl.${storage.column(line, issue.roles.unit!)}::text AS unit,
             trim_scale(sl.${storage.column(line, issue.roles.quantity!)})::text AS quantity,
@@ -1238,17 +1245,75 @@ async function returnedLines(
   }));
   if (lines.every((l) => l.out === '0'))
     return refuse('This slip has already been put back.');
+  const followed = await itemFollowed(
+    client,
+    input.target,
+    company,
+    lines.map((row) => row.item),
+  );
+  const changed = lines.filter((row) => followed(row.item).since !== null);
+  const moved = changed.length
+    ? await linesMoved(
+        client,
+        company,
+        { entityId: slip.entityId, recordId: original },
+        changed.map((row) => row.id),
+      )
+    : new Map<string, never>();
+  /** The company began or ended to follow it since it left. */
+  const across = (row: (typeof lines)[number]) =>
+    moved.has(row.id) &&
+    recordedBefore(moved.get(row.id)!.at, followed(row.item).since);
+  const comesAs = (row: (typeof lines)[number], given: string | null) => {
+    const { mode, since } = followed(row.item);
+    if (mode === 'none')
+      return given === null
+        ? {}
+        : refuse(
+            `Line ${row.number}: its item is not followed by number any more, so it comes back without one. Leave the number empty.`,
+          );
+    if (
+      mode === 'unit' &&
+      given !== null &&
+      canonicalStockTrackingNumber(given) ===
+        canonicalStockTrackingNumber(BATCH_NOT_KNOWN)
+    )
+      return refuse(
+        `Line ${row.number}: “${BATCH_NOT_KNOWN}” is for batches. Give the number of the piece that comes back.`,
+      );
+    if (given !== null && since !== null)
+      return {
+        comesAs: { number: given, since, lineEntityId: slipLineEntityId },
+      };
+    return refuse(
+      mode === 'unit'
+        ? `Line ${row.number} went out before its item was followed by serial number. Give the number of the piece that comes back.`
+        : `Line ${row.number} went out before its item was followed by batch. Give the batch it comes in as, or “${BATCH_NOT_KNOWN}”.`,
+    );
+  };
   const back = lines.flatMap((row) => {
     const { id, number, unit, out } = row;
     if (!chosen)
-      return out === '0' ? [] : [{ id, number, unit, quantity: out }];
+      return out === '0'
+        ? []
+        : [
+            {
+              id,
+              number,
+              unit,
+              quantity: out,
+              ...(across(row) && comesAs(row, null)),
+            },
+          ];
     // LOT-SERIAL-2: a slip's line has one number, so one part of it comes back.
     const [part, second] = chosen.get(id) ?? [];
     if (second)
       return refuse(`Line ${number} is named twice. Give it one quantity.`);
     if (part === undefined || /^0+(?:\.0+)?$/u.test(part.quantity)) return [];
     const typed = part.quantity;
+    const other = across(row);
     if (
+      !other &&
       part.trackingNumber !== null &&
       (row.tracking_number === null ||
         canonicalStockTrackingNumber(part.trackingNumber) !==
@@ -1265,15 +1330,17 @@ async function returnedLines(
     });
     if ('problem' in checked)
       return refuse(`Line ${number}: ${checked.problem}`);
+    const named = other ? comesAs(row, part.trackingNumber) : {};
+    const serial = other ? part.trackingNumber : row.tracking_number;
     if (
-      row.tracking_number !== null &&
-      tracking?.modeOf(row.tracking) === 'unit' &&
+      serial !== null &&
+      followed(row.item).mode === 'unit' &&
       checked.quantity !== '1'
     )
       return refuse(
-        `Line ${number}: serial ${row.tracking_number} is one piece. Enter 1 to put it back, or leave it empty.`,
+        `Line ${number}: serial ${serial} is one piece. Enter 1 to put it back, or leave it empty.`,
       );
-    return [{ id, number, unit, quantity: checked.quantity }];
+    return [{ id, number, unit, quantity: checked.quantity, ...named }];
   });
   return back.length
     ? back
@@ -1385,25 +1452,26 @@ async function draftPutBack(
       }`
     : slipName;
   const prefix = back.entityId.replace(':entity.', ':field.');
+  const backCells = absentOn(input, back).cells([
+    [storage.column(back, prefix + '_name'), returnName],
+    [storage.column(back, prefix + '_returned_at'), input.now],
+    [storage.relation(back, binding.return.host), hostId],
+    [storage.relation(back, machines.back.slipRelationId), original],
+    [storage.column(back, machines.back.stateFieldId), machines.back.draft],
+    ...answers,
+  ]);
+  const backSql = cellsSql(backCells, 4);
   await client.query(
     `INSERT INTO ${storage.table(back)}
       (tenant_id, environment_id, ${storage.company(back)}, ${storage.id(back)},
-       ${storage.revision(back)}, ${storage.archived(back)},
-       ${storage.column(back, prefix + '_name')}, ${storage.column(back, prefix + '_returned_at')},
-       ${storage.relation(back, binding.return.host)}, ${storage.relation(back, machines.back.slipRelationId)},
-       ${[storage.column(back, machines.back.stateFieldId), ...answers.map(([column]) => column)].join(', ')})
-      VALUES ($1,$2,$3,$4,1,NULL,$5,$6::timestamptz,$7,$8,$9${answers.map((_, at) => `,$${String(at + 10)}`).join('')})`,
+       ${storage.revision(back)}, ${storage.archived(back)}${backSql.columns})
+      VALUES ($1, $2, $3, $4, 1, NULL${backSql.values})`,
     [
       input.tenantId,
       input.environmentId,
       company,
       slipId,
-      returnName,
-      input.now,
-      hostId,
-      original,
-      machines.back.draft,
-      ...answers.map(([, value]) => value),
+      ...backCells.map(([, value]) => value),
     ],
   );
   await recordCreations(client, back, company, [slipId]);
@@ -1415,31 +1483,48 @@ async function draftPutBack(
         `${own.entityId.replace(':entity.', ':field.')}_${suffix}`,
       );
     const made: string[] = [];
+    const ownAbsent = absentOn(input, line);
     // One row per slip line; anything a row must also state goes in here.
     for (const [index, part] of parts.entries()) {
       const lineId = randomUUID();
       made.push(lineId);
+      const cells = ownAbsent.cells<string | null>([
+        [storage.relation(line, own.relationId), slipId],
+        [field('line_number'), String(index + 1)],
+        [storage.column(line, own.quantityFieldId), part.quantity],
+        [field('unit'), part.unit],
+        [storage.relation(line, own.originalLineId), part.id],
+        ...(place !== undefined
+          ? [[storage.relation(line, placeRelationId!), place] as const]
+          : []),
+      ]);
+      const sql = cellsSql(cells, 4);
       await client.query(
         `INSERT INTO ${storage.table(line)}
            (tenant_id, environment_id, ${storage.company(line)}, ${storage.id(line)},
-            ${storage.revision(line)}, ${storage.archived(line)},
-            ${storage.relation(line, own.relationId)}, ${field('line_number')},
-            ${storage.column(line, own.quantityFieldId)}, ${field('unit')},
-            ${storage.relation(line, own.originalLineId)}${place !== undefined ? `, ${storage.relation(line, placeRelationId!)}` : ''})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7::numeric,$8,$9${place !== undefined ? ',$10' : ''})`,
+            ${storage.revision(line)}, ${storage.archived(line)}${sql.columns})
+         VALUES ($1, $2, $3, $4, 1, NULL${sql.values})`,
         [
           input.tenantId,
           input.environmentId,
           company,
           lineId,
-          slipId,
-          String(index + 1),
-          part.quantity,
-          part.unit,
-          part.id,
-          ...(place !== undefined ? [place] : []),
+          ...cells.map(([, value]) => value),
         ],
       );
+      if (part.comesAs !== undefined)
+        await client.query(
+          'SELECT north_star_internal.stock_back_number_set($1,$2,$3,$4,$5,$6,$7)',
+          [
+            company,
+            back.entityId,
+            slipId,
+            part.comesAs.lineEntityId,
+            part.id,
+            part.comesAs.number,
+            part.comesAs.since,
+          ],
+        );
     }
     await recordCreations(client, line, company, made);
   }

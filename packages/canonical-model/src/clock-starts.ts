@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { lineParent } from './block-host.js';
 import { docgenLineNumberFieldId } from './document-generation.js';
 import {
@@ -131,7 +132,7 @@ function owedOn(definition: unknown, entityId: string): readonly string[] {
         (f) =>
           active(f) &&
           target(f.entity) === entityId &&
-          f.presence === 'required' &&
+          mustBeGiven(f) &&
           f.numbering === undefined &&
           f.defaultValue === undefined &&
           !written.has(String(f.fieldId)),
@@ -140,9 +141,7 @@ function owedOn(definition: unknown, entityId: string): readonly string[] {
     ...rows(definition, 'relations')
       .filter(
         (r) =>
-          active(r) &&
-          target(r.sourceEntity) === entityId &&
-          r.required === true,
+          active(r) && target(r.sourceEntity) === entityId && mustBeGiven(r),
       )
       .map((r) => String(r.relationId)),
   ];

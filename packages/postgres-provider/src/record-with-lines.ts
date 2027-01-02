@@ -12,6 +12,13 @@
  * does, within its company and type. Presses of one key or one source take the
  * same transaction lock, and whoever comes second reads what is there.
  */
+import {
+  absentAnswer,
+  absentId,
+  absentIn,
+  judgeAbsent,
+} from '../../canonical-model/src/absent-values.js';
+import type { AbsentInput } from '../../canonical-model/src/parts-away-schema.js';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
@@ -668,6 +675,13 @@ export function recordWithLines(
       }
       return found;
     };
+    const hidden = await operations.hiddenRecordInputs(
+      view,
+      kinds.flatMap((kind) =>
+        absentIn(kind.create.inputContract).map(absentId),
+      ),
+      request.company,
+    );
     const records: Planned[] = [];
     const doubts: PlacedDoubt[] = [];
     let at = 0;
@@ -678,6 +692,7 @@ export function recordWithLines(
       part: string,
     ) => {
       const contract = kind.create.inputContract;
+      const absent = absentIn(contract);
       at += 1;
       const place = (column: string | null) => ({
         at,
@@ -725,6 +740,13 @@ export function recordWithLines(
           )
         : {};
       for (const [fieldId, raw] of Object.entries(given.values ?? {})) {
+        if (hidden.has(fieldId)) {
+          doubts.push({
+            ...place(shortened(fieldId)),
+            reason: 'There is no such column that you may fill in here.',
+          });
+          continue;
+        }
         const field = contract.fields.find((f) => f.fieldId === fieldId);
         if (
           system.has(fieldId) ||
@@ -734,6 +756,19 @@ export function recordWithLines(
         ) {
           if (raw !== null && raw !== '') compared[fieldId] = raw;
           continue;
+        }
+        const gone = absent.find((one) => absentId(one) === fieldId);
+        if (gone) {
+          // PARTS-1: the filler is written anyway; anything else is told by name.
+          const judged = judgeAbsent(gone, raw, 'new');
+          if (typeof judged === 'object') {
+            if ('refused' in judged)
+              doubts.push({
+                ...place(shortened(absentLabel(gone))),
+                reason: judged.refused,
+              });
+            continue;
+          }
         }
         if (!field || !contract.writableFieldIds.includes(fieldId)) {
           doubts.push({
@@ -753,6 +788,11 @@ export function recordWithLines(
           else values[fieldId] = found.id;
           continue;
         }
+        const away = absentAnswer(absent, fieldId, String(raw));
+        if (away) {
+          doubt(fieldId, away);
+          continue;
+        }
         const typed = typedValue(field, raw, {
           zoneSource: civil.get(fieldId),
           company: request.company,
@@ -764,9 +804,26 @@ export function recordWithLines(
         else values[fieldId] = typed.value;
       }
       for (const [relationId, raw] of Object.entries(given.links ?? {})) {
+        if (hidden.has(relationId)) {
+          doubts.push({
+            ...place(shortened(relationId)),
+            reason: 'There is no such link that you may fill in here.',
+          });
+          continue;
+        }
         const link = contract.relationInputs.find(
           (r) => r.relationId === relationId,
         );
+        const gone = absent.find((one) => absentId(one) === relationId);
+        if (gone) {
+          const judged = judgeAbsent(gone, raw, 'new');
+          if (typeof judged === 'object' && 'refused' in judged)
+            doubts.push({
+              ...place(shortened(absentLabel(gone))),
+              reason: judged.refused,
+            });
+          continue;
+        }
         if (!link?.targetEntityId || relationId === kind.parentRelationId) {
           doubts.push({
             ...place(shortened(relationId)),
@@ -2382,6 +2439,7 @@ const said = (
             : value,
         );
 
+const absentLabel = (one: AbsentInput): string => one.label;
 /** A given value as the form would send it once it was typed. */
 function typedValue(
   field: Fields[number],

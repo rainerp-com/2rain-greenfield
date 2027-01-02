@@ -380,6 +380,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    'booking.stockFollowedLater': {
+      sentence: (w) =>
+        `Since that time this company began, or stopped, to follow the item of ${w.unit} by number, so its stock is moved from that day on only. Nothing was changed. State a later time, or leave it empty for now.`,
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
     // BOOKING-START-GUARD-1: a booking handed over keeps its start; the end
     // can still move. Correcting the hand-over changes when the unit actually
     // went out (the use leg), never the agreed start.
@@ -765,13 +771,11 @@ export interface RefusalContext {
   readonly now?: number | undefined;
 }
 
-/**
- * SHOP-STOCK-1: stock dated further back than its company allows. The posting
- * names the day typed, the day it was typed on, the limit and, where the books
- * are closed for the day the limit gives, the first open one; the sentence says
- * the last day possible and a way out that fits a typed day or a slip.
- */
-export function lateStockSentence(error: unknown): string | null {
+const LATE_STOCK: readonly string[] = [
+  'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
+  'INVENTORY_FOLLOWED_LATER',
+];
+const lateStockRefusal = (error: unknown) => {
   let refusal = error as {
     readonly cause?: unknown;
     readonly code?: unknown;
@@ -779,9 +783,43 @@ export function lateStockSentence(error: unknown): string | null {
     readonly message: string;
   } | null;
   for (let depth = 0; refusal && depth < CAUSE_DEPTH; depth++) {
-    if (refusal.code === 'INVENTORY_BACKDATE_LIMIT_EXCEEDED') break;
+    if (LATE_STOCK.includes(String(refusal.code))) return refusal;
     refusal = (refusal.cause ?? null) as typeof refusal;
   }
+  return null;
+};
+/**
+ * PARTS-2: stock dated before the day on which the company began, or ended, to
+ * follow the item by number. What lay there was written over on that day, so an
+ * earlier entry would leave pieces that nobody can move.
+ */
+function followedLaterSentence(
+  details: Readonly<Record<string, string>>,
+): string | null {
+  const { effectivePeriod, firstDay, mode, prepared } = details;
+  if (!effectivePeriod || !firstDay || !mode) return null;
+  const why = `This company follows the item ${
+    mode === 'none'
+      ? 'by quantity alone'
+      : mode === 'batch'
+        ? 'by batch'
+        : 'by serial number'
+  } since ${firstDay}, and this is for ${effectivePeriod}. Nothing was changed.`;
+  if (prepared)
+    return `${why} Discard it and prepare it again today${mode === 'none' ? '' : ', with its number'}.`;
+  return `${why} Date it ${firstDay} or later${mode === 'none' ? ', without a number,' : ' and give its number,'} and write the real day in its note.`;
+}
+
+/**
+ * SHOP-STOCK-1: stock dated further back than its company allows. The posting
+ * names the day typed, the day it was typed on, the limit and, where the books
+ * are closed for the day the limit gives, the first open one; the sentence says
+ * the last day possible and a way out that fits a typed day or a slip.
+ */
+export function lateStockSentence(error: unknown): string | null {
+  const refusal = lateStockRefusal(error);
+  if (refusal?.code === 'INVENTORY_FOLLOWED_LATER')
+    return followedLaterSentence(refusal.details ?? {});
   if (refusal?.code !== 'INVENTORY_BACKDATE_LIMIT_EXCEEDED') return null;
   const { effectivePeriod, recordedPeriod, openFrom, prepared } =
     refusal.details ?? {};
@@ -819,7 +857,7 @@ export function personFacingRefusal(
   const late = lateStockSentence(error);
   if (late)
     return {
-      code: 'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
+      code: String(lateStockRefusal(error)!.code),
       sentence: late,
       details: {},
     };

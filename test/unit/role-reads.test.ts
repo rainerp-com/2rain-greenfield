@@ -98,6 +98,70 @@ test('what is worked out from a hidden field is hidden with it', () => {
   ]);
 });
 
+test('a wide choice follows exact quoted names in the same order as a direct scan', () => {
+  const roots = Array.from({ length: 40 }, (_, i) =>
+    field('held_' + String(i)),
+  );
+  const first = roots[0]!;
+  const quoted = 'left","right';
+  const rows = [
+    { fieldId: 'last', from: { expression: { fieldId: 'next' } } },
+    { fieldId: 'next', from: ['start', 'last'] },
+    { fieldId: 'start', from: { nested: [{ fieldId: first }] } },
+    { fieldId: 'key', from: { [first]: 1 } },
+    { fieldId: 'longer', from: first + '_part' },
+    { fieldId: 'shorter', from: first.slice(0, -1) },
+    { fieldId: 'words', from: 'Read "' + first + '" here' },
+    { fieldId: 'encoded', from: JSON.stringify({ fieldId: first }) },
+    { fieldId: 'other', from: 'free' },
+    { fieldId: 'free', from: 'other' },
+    { fieldId: 'span', from: ['left', 'right'] },
+    { fieldId: 'nothing', from: undefined },
+  ];
+  const direct = (initial: string[], references: typeof rows) => {
+    const hidden = new Set(initial);
+    for (let prior = -1; prior !== hidden.size;) {
+      prior = hidden.size;
+      for (const { fieldId, from } of references) {
+        const text = JSON.stringify(from) ?? '';
+        if ([...hidden].some((id) => text.includes('"' + id + '"')))
+          hidden.add(fieldId);
+      }
+    }
+    return [...hidden];
+  };
+  const wide = hiddenWith({}, [...roots, quoted], [], rows);
+  assert.ok(
+    wide.has('last') && wide.has('key'),
+    'a dependency or a key was missed',
+  );
+  assert.ok(
+    !wide.has('longer') && !wide.has('shorter'),
+    'a partial name counted',
+  );
+  assert.ok(
+    !wide.has('words') && !wide.has('encoded'),
+    'escaped quotes changed the answer',
+  );
+  assert.ok(wide.has('span'), 'a literal name spanning quotes was missed');
+  assert.ok(
+    !wide.has('other') && !wide.has('free'),
+    'an unrelated cycle was hidden',
+  );
+  // Run on both sides of the small-choice boundary, including crossing
+  // it mid-chain, and on different declaration orders.
+  for (const length of [0, 1, 7, 8, 9, roots.length]) {
+    for (let i = 0; i < rows.length; i++) {
+      const order = [...rows.slice(i), ...rows.slice(0, i)];
+      const initial = [...roots.slice(0, length), ...(length ? [quoted] : [])];
+      assert.deepEqual(
+        [...hiddenWith({}, initial, [], order)],
+        direct(initial, order),
+      );
+    }
+  }
+});
+
 test('own records take the lines of the record with them', () => {
   const { authored, said } = shop(ownJobs);
   assert.equal(said, null);

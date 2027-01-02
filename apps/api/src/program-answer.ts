@@ -10,6 +10,11 @@ import {
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
+import {
+  absentId,
+  absentIn,
+  judgeAbsent,
+} from '../../../packages/canonical-model/src/absent-values.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
 import {
@@ -124,6 +129,7 @@ class Refused extends Error {
     readonly code: RefusedAs,
     /** One that the app may write. */
     readonly field?: string,
+    readonly says?: string,
   ) {
     super(refusal);
   }
@@ -303,7 +309,6 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
   type Gateways = ReturnType<typeof composeServingGateways> & {
     readonly closedFields: (
       view: RequestRuntimeView,
-      entityId: string,
     ) => Promise<ReadonlySet<string>>;
   };
   const composed = new Map<string, Promise<Gateways>>();
@@ -352,9 +357,9 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
     }));
   const doAct = async (call: Call, digest: Buffer, asked: ActAsked) => {
     const entry = entryOf(call, digest);
-    const { act, key, record, values, links } = asked;
+    const { act, key, record } = asked;
     const result = await calling.run(await entry.enter({}), async () => {
-      const { policy, operationGateway, operationMediation } =
+      const { policy, operationGateway, operationMediation, closedFields } =
         await gatewaysFor(calling.getStore()!);
       return new AuthenticatedRequestRuntimeEntryAdapter(
         entry,
@@ -374,6 +379,11 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
             ).rows[0]?.stand ?? null,
         );
         if (!stand) throw new Refused('notHere', 'notAllowed');
+        const { values, links } = await withoutAway(
+          operationOf(view, act),
+          asked,
+          () => closedFields(view),
+        );
         if (
           stand.stand !== 'does' ||
           [...Object.keys(values), ...Object.keys(links)].some(
@@ -462,14 +472,9 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
    * here: whoever opens it reads what the platform makes of it by then. */
   const askFor = (call: Call, digest: Buffer, asked: ActAsked) =>
     asCall<{ said: AskSaid }>(call, digest, async (view, query) => {
-      const { act, key, record, values, links, says } = asked;
+      const { act, key, record, says } = asked;
       const { closedFields } = await gatewaysFor(calling.getStore()!);
-      const operation = parsePinnedOperationCatalog(
-        view.projections.operation.payload,
-      ).find(
-        ({ operationId, lifecycle }) =>
-          operationId === act && lifecycle === 'active',
-      );
+      const operation = operationOf(view, act);
       const stand = (
         await withTrustedRequestRead(
           pool,
@@ -484,8 +489,12 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
         )
       )[0]?.stand;
       if (!stand || !operation) throw new Refused('notHere', 'notAllowed');
-      const wrong = await wrongInAsk(operation, asked, (entityId) =>
-        closedFields(view, entityId),
+      const closedOf = () => closedFields(view);
+      const { values, links } = await withoutAway(operation, asked, closedOf);
+      const wrong = await wrongInAsk(
+        operation,
+        { ...asked, values, links },
+        closedOf,
       );
       if (wrong !== null)
         throw new Refused('wrongValue', 'malformed', wrong || undefined);
@@ -592,7 +601,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
                     : { [definition.companyParameter]: call.company_id }),
                 },
               });
-              const closed = await closedFields(view, definition.entityId);
+              const closed = await closedFields(view);
               const records = result.records.map((record) =>
                 without(record, closed),
               );
@@ -687,7 +696,13 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
               : null),
       ]);
       if (refused)
-        sendRefusal(response, refused.refusal, undefined, refused.field);
+        sendRefusal(
+          response,
+          refused.refusal,
+          undefined,
+          refused.field,
+          refused.says,
+        );
       else sendJson(response, 200, said);
     } finally {
       done();
@@ -753,6 +768,39 @@ const NOT_ASKED: Readonly<
   nobodyMay: ['nobodyMay', 'notAllowed'],
   tooManyAsks: ['tooManyAsks', 'tooManyAsks'],
 };
+const operationOf = (view: RequestRuntimeView, act: string) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).find(
+    ({ operationId, lifecycle }) =>
+      operationId === act && lifecycle === 'active',
+  );
+/** PARTS-1: what an app sends, without the fillers the program writes anyway. What
+ * belongs to a part that the company put away is refused by name; of a field that
+ * this app is not shown nothing is told, and the general answer follows. */
+async function withoutAway(
+  operation: RegisteredOperationDefinition | undefined,
+  { record, values, links }: ActAsked,
+  closedOf: () => Promise<ReadonlySet<string>>,
+): Promise<Pick<ActAsked, 'values' | 'links'>> {
+  const absent = absentIn(operation?.inputContract);
+  const sent: Record<string, ImmutableJsonValue> = { ...values, ...links };
+  const named = absent.filter((one) => Object.hasOwn(sent, absentId(one)));
+  const { entity } = (operation?.effect ?? {}) as {
+    readonly entity?: { readonly targetId: string };
+  };
+  if (!entity || !named.length) return { values, links };
+  const closed = await closedOf();
+  const kept = { ...values };
+  for (const one of named) {
+    const id = absentId(one);
+    if (closed.has(id)) continue;
+    const judged = judgeAbsent(one, sent[id], record ? 'edit' : 'new');
+    if (judged === 'asSent') continue;
+    if ('refused' in judged)
+      throw new Refused('partAway', 'malformed', id, judged.refused);
+    Reflect.deleteProperty(kept, id);
+  }
+  return { values: kept, links };
+}
 /** What cannot be meant in an ask, before a person is asked: a field that this
  * act does not write or that this app is not shown, a value of another kind, a link
  * that is none. The field, or '' where naming it would tell something; null:
@@ -760,7 +808,7 @@ const NOT_ASKED: Readonly<
 async function wrongInAsk(
   operation: RegisteredOperationDefinition,
   { record, values, links }: ActAsked,
-  closedOf: (entityId: string) => Promise<ReadonlySet<string>>,
+  closedOf: () => Promise<ReadonlySet<string>>,
 ): Promise<string | null> {
   const { effect, inputContract } = operation;
   const writes =
@@ -776,7 +824,7 @@ async function wrongInAsk(
       assigned.has(field.fieldId) ? [] : [[field.fieldId, field] as const],
     ),
   );
-  const closed = await closedOf(effect.entity.targetId);
+  const closed = await closedOf();
   for (const [id, value] of Object.entries(values)) {
     const field = fields.get(id);
     if (!field || closed.has(id)) return '';
@@ -841,6 +889,9 @@ const ACT_REFUSED: Readonly<
   MODULE_OPERATION_PRECONDITION_REFUSED: ['needsAPerson', 'notAllowed'],
   MODULE_RECORD_NOT_FOUND: ['notHere', 'notAllowed'],
   SEMANTIC_OPERATION_POLICY_DENIED: ['notHere', 'notAllowed'],
+  // PARTS-2: its company does not have that part, or it is ending there.
+  MODULE_PART_AWAY: ['notHere', 'notAllowed'],
+  MODULE_PART_BUSY: ['notNow', 'failed'],
   MODULE_REVISION_CONFLICT: ['changed', 'malformed'],
   MODULE_MUTATION_PRECONDITION_FAILED: ['changed', 'malformed'],
   SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT: ['sameKey', 'malformed'],
@@ -883,7 +934,7 @@ function closedFieldsOf(
       new TextDecoder().decode(release.normalizedDefinitionBytes),
     ) as Design;
   let held = { releaseId: first.releaseId, design: designOf(first) };
-  return async (view: RequestRuntimeView, entityId: string) => {
+  return async (view: RequestRuntimeView) => {
     const releaseId = view.release.releaseId as typeof first.releaseId;
     let { design } = held;
     if (held.releaseId !== releaseId) {
@@ -901,7 +952,7 @@ function closedFieldsOf(
         ).rows[0]?.signed,
     );
     if (!signed) throw new Refused('notHere', 'notAllowed');
-    return fieldsClosed(design, signed, entityId);
+    return fieldsClosed(design, signed, view);
   };
 }
 /** The record without the values of these fields, and which it had. */

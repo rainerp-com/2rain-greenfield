@@ -4,9 +4,11 @@
  * rules the door itself answers by (`program-lists.ts`): nothing in it is written
  * for one type.
  */
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import { KIT, NO_MEANS } from '../../canonical-model/src/program-source.js';
 import { fieldsNamingRecords } from '../../canonical-model/src/named-records.js';
 import { roleSees } from '../../canonical-model/src/role-reads.js';
+import { roleReadsOfView } from '../../runtime/src/role-reads.js';
 import {
   programAskPermissionId,
   programSharedReadPermissionId,
@@ -46,6 +48,8 @@ const MEANS: Readonly<Record<ProgramRefusal, string>> = {
     'Send a “key” again only with exactly the same content: then you read the first answer, and nothing is done twice.',
   wrongValue:
     'A value is missing, is not of its kind, or a rule of the company refuses it. Where one field is meant, “field” names it.',
+  partAway:
+    'The company put away the part that this field, this link or this answer belongs to. The answer names it, and “field” says which one. Leave it out: the program writes by itself what has to stand there.',
   tooLarge: 'What you sent is larger than a call may be.',
   answerTooLarge: 'Ask again with a smaller “most”.',
   tooMany:
@@ -173,7 +177,7 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
       const makes = effect.kind === 'createRecordEffect';
       const own = may.filter((id) => fields.has(id));
       const links = may.filter((id) => !fields.has(id));
-      const must = own.filter((id) => fields.get(id)!.presence === 'required');
+      const must = own.filter((id) => mustBeGiven(fields.get(id)!));
       const example = {
         act: operationId,
         key: 'your-own-word-for-this-act-0001',
@@ -219,7 +223,7 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
   );
   /** The acts it may ask a person for: every one of its role, also one that it
    * does by itself, for the fields that it does not write alone. */
-  const asksOf = (app: AppSigned, hidden: ReadonlySet<string>) => {
+  const asksOf = (app: AppSigned, closed: ReadonlySet<string>) => {
     const held = new Set(app.pairs.map(([permission]) => permission));
     const rows = catalog.flatMap((operation) => {
       const { operationId, permissionId, effect, inputContract } = operation;
@@ -233,14 +237,8 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
       const assigned = new Set(
         inputContract?.assignedFields?.map(({ fieldId }) => fieldId),
       );
-      const closed = writes
-        ? fieldsClosed(design, app.fields, effect.entity.targetId)
-        : new Set<string>();
       const own = (writes ? (inputContract?.fields ?? []) : []).filter(
-        ({ fieldId }) =>
-          !assigned.has(fieldId) &&
-          !closed.has(fieldId) &&
-          !hidden.has(fieldId),
+        ({ fieldId }) => !assigned.has(fieldId) && !closed.has(fieldId),
       );
       const links = makes ? (inputContract?.relationInputs ?? []) : [];
       const must = own.filter(({ required }) => required);
@@ -336,12 +334,20 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
         : []),
     ];
   };
+  const current = roleReadsOfView(at.view);
   return {
     kind: 'rows',
     rows: apps.flatMap((app) => {
       const may = new Set(app.pairs.map((pair) => pair.join(' ')));
       // What the design hides from its role today, the door withholds today.
-      const { hidden } = roleSees(design, app.role_key);
+      const hidden = new Set(roleSees(design, app.role_key).hidden);
+      for (const role of current)
+        if (role.roleKey === app.role_key)
+          for (const id of role.hiddenFieldIds) hidden.add(id);
+      const closed = new Set([
+        ...fieldsClosed(design, app.fields, at.view),
+        ...hidden,
+      ]);
       const lists = queries.flatMap(({ queryId, permissionId, selections }) => {
         const list = listOf(at.view, queryId);
         const title = titles.get(queryId);
@@ -355,10 +361,6 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
           )
         )
           return [];
-        const closed = new Set([
-          ...fieldsClosed(design, app.fields, list.entityId),
-          ...hidden,
-        ]);
         return [
           {
             rowId: `${app.connection_id}:${queryId}`,
@@ -383,7 +385,7 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
           },
         ];
       });
-      return [...lists, ...actsOf(app), ...asksOf(app, new Set(hidden))];
+      return [...lists, ...actsOf(app), ...asksOf(app, closed)];
     }),
   };
 }

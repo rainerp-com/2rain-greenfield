@@ -182,7 +182,7 @@ test('one read that fails speaks for its own part alone, and no company is not "
       ]),
     ).then((all) => all.map(({ source, state }) => [source, state]));
   const engines = {
-    stockTracking: { itemNote: fails },
+    stockTracking: { itemNote: fails, numbered: fails },
     stockNumbers: { heldFor: fails, trace: fails },
   };
   for (const [entityId, source] of [
@@ -194,7 +194,10 @@ test('one read that fails speaks for its own part alone, and no company is not "
   // How it is followed is told, also where its lots could not be read.
   assert.deepEqual(
     await told('reed:entity.item', {
-      stockTracking: { itemNote: () => Promise.resolve('Followed by lot.') },
+      stockTracking: {
+        itemNote: () => Promise.resolve('Followed by lot.'),
+        numbered: () => Promise.resolve(true),
+      },
       dailyStock: { shown: fails },
     }),
     [
@@ -206,7 +209,10 @@ test('one read that fails speaks for its own part alone, and no company is not "
     await told(
       'reed:entity.item',
       {
-        stockTracking: { itemNote: () => Promise.resolve('Followed by lot.') },
+        stockTracking: {
+          itemNote: () => Promise.resolve('Followed by lot.'),
+          numbered: () => Promise.resolve(true),
+        },
         stockNumbers: { trace: () => Promise.resolve(trace({})) },
       },
       `look:${NUMBER_MOVES_SOURCE}=L-1`,
@@ -289,9 +295,7 @@ test('what let an expired lot go is told where it stands alone: hidden, unread, 
           record: {
             entityId: 'reed:entity.item',
             recordId: 'one',
-            values: {
-              'reed:field.item_tracking': `reed:option.item_tracking_${mode}`,
-            },
+            values: {},
           },
           query: new URLSearchParams(),
           engines: {
@@ -305,6 +309,8 @@ test('what let an expired lot go is told where it stands alone: hidden, unread, 
                     : [],
                 }),
               page,
+              // By the company's own answer, never by a box of the item.
+              byLot: () => Promise.resolve(mode === 'batch'),
             },
           },
           page: {

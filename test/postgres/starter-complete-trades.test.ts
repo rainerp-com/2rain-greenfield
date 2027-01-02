@@ -1,4 +1,4 @@
-// postgres-suite: postgres-686 (estimate 300 s)
+// postgres-suite: postgres-895 (estimate 300 s)
 /**
  * STARTER-2: the second trade, a repair shop with a counter, on the same steps
  * under its own names, installed already. It does what the first journey does

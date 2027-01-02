@@ -704,7 +704,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
 
       // Lots and numbers: those a slip names, then the first to go.
       const numbers = stockNumbersRead(pool, queries).forPage();
-      const modes = await numbers.modes(view, [
+      const modes = await numbers.modes(view, company, [
         ...new Set([...shelves.values()].map(({ item }) => item)),
       ]);
       const followed = [...shelves].filter(

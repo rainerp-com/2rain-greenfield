@@ -2587,7 +2587,9 @@ test('v3 inventory reads require issued legal-entity scope and preserve generic 
         const queryCatalog = view.projections.query.payload;
         assert.ok(isImmutableJsonObject(queryCatalog));
         assert.ok(Array.isArray(queryCatalog.queries));
-        const movementListDefinition = queryCatalog.queries.find(
+        const catalogQueries: readonly ImmutableJsonValue[] =
+          queryCatalog.queries;
+        const movementListDefinition = catalogQueries.find(
           (candidate) =>
             isImmutableJsonObject(candidate) &&
             candidate.queryId === movementListQueryId,
@@ -2671,6 +2673,142 @@ test('v3 inventory reads require issued legal-entity scope and preserve generic 
         assert.doesNotMatch(
           JSON.stringify(joined),
           new RegExp(transactionBId, 'u'),
+        );
+
+        await t.test(
+          'two selected companies keep their own labels, filters, searches and counts',
+          async () => {
+            // Both companies have the same transaction id. Only the second
+            // has a draft there, now archived, and no movement points to it.
+            await insertScopedTestRecord(
+              pool,
+              storage,
+              transaction,
+              tenant,
+              environment,
+              secondLegalEntityId,
+              transactionAId,
+              {
+                [applicationInventoryId(
+                  INVENTORY_IDS.fieldIds.transaction.number,
+                )]: 'OTHER-ARCHIVED-DRAFT',
+                [applicationInventoryId(
+                  INVENTORY_IDS.fieldIds.transaction.state,
+                )]:
+                  `${APPLICATION_NAMESPACE}:option.inventory_transaction_state_draft`,
+              },
+              {},
+              null,
+              true,
+            );
+            // Ask the very same registered list with a declared set operand.
+            // Every member still passes through the real scope issuer.
+            const many = await issuedCandidateView(
+              compiled,
+              releases[1]!,
+              identity(tenant, environment, principal),
+              view.pointer,
+              policy,
+              {
+                ...view.projections.query,
+                payload: {
+                  ...queryCatalog,
+                  queries: catalogQueries.map((candidate) =>
+                    candidate === movementListDefinition
+                      ? {
+                          ...movementListDefinition,
+                          legalEntityScope: {
+                            ...movementListScope,
+                            cardinality: 'nonEmptySet',
+                          },
+                        }
+                      : candidate,
+                  ),
+                },
+              },
+            );
+            const ask = (options: Record<string, unknown> = {}) =>
+              query(
+                queryGateway,
+                many,
+                'inventory_movement_list',
+                {
+                  [movementListScopeParameterId]: [
+                    legalEntityId,
+                    secondLegalEntityId,
+                  ],
+                  includeArchived: true,
+                  list: {
+                    ...movementListArguments.list,
+                    recordIds: [
+                      movementAId,
+                      movementBId,
+                      adversarialMovementId,
+                    ],
+                    ...options,
+                  },
+                },
+                APPLICATION_NAMESPACE,
+              );
+            const both = await ask();
+            assert.equal(
+              both.listCoverage?.totalCount,
+              3,
+              'the label joined the other company by record id',
+            );
+            const label = (id: string) =>
+              both.records.find((row) => row.recordId === id)?.relationLabels?.[
+                relationId
+              ]?.label;
+            assert.equal(label(movementAId), 'ENTITY-A-TRANSACTION');
+            assert.equal(label(movementBId), 'ENTITY-B-SECRET');
+            assert.equal(label(adversarialMovementId), null);
+            assert.equal(
+              (await ask({ search: 'OTHER-ARCHIVED-DRAFT' })).listCoverage
+                ?.totalCount,
+              0,
+            );
+            assert.deepEqual(
+              (await ask({ search: 'ENTITY-B-SECRET' })).records.map(
+                ({ recordId }) => recordId,
+              ),
+              [movementBId],
+            );
+            const state = (word: string) => [
+              {
+                relationId,
+                queryId: `${APPLICATION_NAMESPACE}:query.inventory_transaction_list`,
+                fieldId: applicationInventoryId(
+                  INVENTORY_IDS.fieldIds.transaction.state,
+                ),
+                values: [
+                  `${APPLICATION_NAMESPACE}:option.inventory_transaction_state_${word}`,
+                ],
+              },
+            ];
+            const counts = await ask({
+              viewCounts: ['draft', 'posted'].map((word) => ({
+                viewId: `${APPLICATION_NAMESPACE}:view.${word}`,
+                filters: [],
+                linkedFilters: state(word),
+              })),
+            });
+            assert.deepEqual(
+              counts.listCoverage?.viewCounts?.map(
+                ({ totalCount }) => totalCount,
+              ),
+              [0, 2],
+              'the count matched a link in another company',
+            );
+            assert.equal(
+              (await ask({ linkedFilters: state('draft') })).records.length,
+              0,
+            );
+            assert.equal(
+              (await ask({ linkedFilters: state('posted') })).records.length,
+              2,
+            );
+          },
         );
 
         const result = await operation(
@@ -5305,6 +5443,7 @@ async function insertScopedTestRecord(
   overrides: Readonly<Record<string, unknown>>,
   relationTargetIds: Readonly<Record<string, string>>,
   businessPeriod: string | null = null,
+  archived = false,
 ): Promise<void> {
   assert.ok(entity.legalEntity);
   const relationColumns = storage.relations.filter(
@@ -5319,6 +5458,7 @@ async function insertScopedTestRecord(
     'environment_id',
     entity.legalEntity.column,
     ...(businessPeriodColumn ? [businessPeriodColumn] : []),
+    ...(archived ? [entity.archive.archivedAtColumn] : []),
     entity.recordIdentity.column,
     ...entity.columns.map((column) => column.physicalName),
     ...relationColumns.map((relation) => relation.relationColumn.physicalName),
@@ -5328,6 +5468,7 @@ async function insertScopedTestRecord(
     environmentId,
     legalEntityId,
     ...(businessPeriodColumn ? [businessPeriod] : []),
+    ...(archived ? ['2026-07-29T16:00:00Z'] : []),
     recordId,
     ...entity.columns.map((column) =>
       Object.hasOwn(overrides, column.canonicalFieldId)

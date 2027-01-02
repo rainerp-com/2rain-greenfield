@@ -30,6 +30,7 @@ import type {
   ProvidedQuestion,
 } from '../../canonical-model/src/engine-sources.js';
 import type { TryPart } from '../../canonical-model/src/page-parts.js';
+import { isAway } from '../../runtime/src/part-reads.js';
 import { restsAsker } from '../../runtime/src/engine-rests.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -116,7 +117,8 @@ export function engineQuestionsGateway(options: {
     const question = view.engines?.questions?.find(
       ({ questionId }) => questionId === part.question,
     );
-    if (!question) return null;
+    if (!question || isAway(view, 'reads', question.questionId, [company]))
+      return null;
     const ask = restsAsker(
       {
         gateway: queryGateway,

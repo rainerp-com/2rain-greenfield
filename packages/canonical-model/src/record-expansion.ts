@@ -1,3 +1,4 @@
+import { asDeclared } from './older-may-lack.js';
 import type { LinkMember, RecordTypeMember } from './record-members.js';
 const version = 'v6' as const;
 type Json = Record<string, unknown>;
@@ -7,6 +8,7 @@ export function recordLink(
   relationId: string,
   orderKey: number,
 ) {
+  const { required, mark } = asDeclared(patch);
   return {
     archiveBehavior: 'restrict',
     cardinality: 'manyToOne',
@@ -15,7 +17,8 @@ export function recordLink(
     orderKey,
     ownership: 'reference',
     relationId,
-    required: patch.required ?? false,
+    required,
+    ...mark,
     ...(patch.recipientScope ? { recipientScope: patch.recipientScope } : {}),
     schemaVersion: version,
     sourceEntity: {

@@ -1,3 +1,5 @@
+import { absentTyped } from '../../../packages/canonical-model/src/absent-values.js';
+import type { AbsentInput } from '../../../packages/canonical-model/src/parts-away-schema.js';
 import { addressEditor, selectedPlace } from './address-context.js';
 import { AddressWriteSchema, addressJson } from '@north-star/canonical-model';
 
@@ -29,6 +31,20 @@ export const addressTyped = (
     ]),
   ),
 });
+
+/** An old form can name an address the new release no longer shows. The
+ * components are input even if the person left its one-line text blank. */
+export function absentValueFromForm(
+  one: AbsentInput,
+  name: string,
+  submission: Readonly<Record<string, string | undefined>>,
+) {
+  if ('fieldId' in one && addressHasParts(name, submission))
+    return addressTyped(name, submission);
+  const text = submission[name];
+  return text ? absentTyped(one, text) : undefined;
+}
+
 export const isAddressTyped = (
   value: unknown,
 ): value is { readonly typed: Readonly<Record<string, string>> } =>

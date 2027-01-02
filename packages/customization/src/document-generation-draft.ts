@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import {
   BillRulesDraft,
   draftBillRules,
@@ -507,9 +508,7 @@ export function documentGenerationTargets(
     markFields(def, entityId).map(({ fieldId, label: name, options }) => ({
       field: fieldId,
       label: name,
-      required: fields.some(
-        (f) => f.fieldId === fieldId && f.presence === 'required',
-      ),
+      required: fields.some((f) => f.fieldId === fieldId && mustBeGiven(f)),
       options: options.map((one) => ({ id: one.optionId, label: one.label })),
     }));
   const machineStates = (entityId: string): GenerationChoice[] => {

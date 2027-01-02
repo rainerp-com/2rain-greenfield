@@ -1,4 +1,4 @@
-// postgres-suite: postgres-242 (estimate 60 s)
+// postgres-suite: postgres-729 (estimate 60 s)
 /**
  * REPORT-TWO-1 on PostgreSQL, on record types made up for it: a firm's own
  * tally against the slip of an outside loft, and a plan against what was paid.

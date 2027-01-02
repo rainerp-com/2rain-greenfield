@@ -1,3 +1,4 @@
+import { withPartStates, withPartThings } from './part-read-states.js';
 import { unplacedIn } from '../../canonical-model/src/placed-things.js';
 import { asWhole } from '../../compiler/src/unplaced.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
@@ -583,6 +584,13 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
   async load(
     context: TrustedRequestContext,
   ): Promise<LoadedRequestRuntimeDefinition> {
+    return withPartStates(this.pool, context, await this.#release(context));
+  }
+
+  /** The release that is live now, the same for everybody. */
+  async #release(
+    context: TrustedRequestContext,
+  ): Promise<LoadedRequestRuntimeDefinition> {
     assertTrustedRequestContext(context);
     // The warm path is one pointer read, and it joins a page's read snapshot;
     // a fill and its re-read stay transactions of their own.
@@ -718,9 +726,12 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
         this.pool,
         context,
         async (client) =>
-          loadAuthoritativeSnapshot(client, context, (ids) => {
-            unread = ids;
-          }),
+          withPartThings(
+            client,
+            await loadAuthoritativeSnapshot(client, context, (ids) => {
+              unread = ids;
+            }),
+          ),
       );
       await this.#beforeCachePublication?.(definition);
 

@@ -591,6 +591,8 @@ export async function withProgramDoorWorld(
   sources: readonly string[] = [],
   /** False: the application as we ship it, on which the test itself goes live. */
   made = true,
+  /** What it starts with then, where that is not what we ship. */
+  release?: unknown,
 ) {
   await withOrderEntryFixture(
     async (fixture) => {
@@ -604,6 +606,6 @@ export async function withProgramDoorWorld(
     'demo',
     0,
     0,
-    made ? await application(sources) : undefined,
+    made ? await application(sources) : release,
   );
 }

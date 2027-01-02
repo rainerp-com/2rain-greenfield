@@ -130,6 +130,7 @@ import { applyGuardMove } from './guard-move.js';
 import { letGoStageProblem } from '../../canonical-model/src/bills-paid.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
+import { olderLinksProblem } from '../../canonical-model/src/older-links.js';
 import { relationLabels } from './relation-labels.js';
 import { keptTotalProblem } from '../../canonical-model/src/kept-records.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
@@ -787,6 +788,18 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_LINK_LATER_INVALID' as const,
         message: fixed,
+        patchIndex: patches.length - 1,
+      });
+    // CHANGE-JOIN-1: a link that an older record is asked for in an edit, and
+    // that nobody could choose there, whichever came last.
+    const unchosen = recorded
+      ? null
+      : olderLinksProblem(authored, relationLabels(authored));
+    if (unchosen)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_LINK_LATER_INVALID' as const,
+        message: unchosen.message,
         patchIndex: patches.length - 1,
       });
   }

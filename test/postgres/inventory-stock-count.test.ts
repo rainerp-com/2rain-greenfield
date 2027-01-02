@@ -1,4 +1,4 @@
-// postgres-suite: postgres-411 (estimate 176 s)
+// postgres-suite: postgres-414 (estimate 176 s)
 import { liveAdmission } from '../helpers/posting-admission.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -181,6 +181,8 @@ test('stock-count posting preserves three-value evidence and appends correction 
         releaseContentHash: fixture.inventory.releaseRoot,
         releaseId: releases[1]!,
         storageTarget: fixture.storage,
+        // PARTS-1: no part of this release is away.
+        releaseOperations: { operations: [] },
         storageTargetContentHash: fixture.storageContentHash,
       };
       assert.equal(
@@ -2423,6 +2425,8 @@ async function withCompanionEnvironment(
           releaseContentHash: fixture.inventory.releaseRoot,
           releaseId: releases[1]!,
           storageTarget: fixture.storage,
+          // PARTS-1: no part of this release is away.
+          releaseOperations: { operations: [] },
           storageTargetContentHash: fixture.storageContentHash,
         },
         { currentInstant: () => recordedAt },

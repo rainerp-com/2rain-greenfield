@@ -5,6 +5,7 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 import {
   issueRecordWriterChildView,
+  type ReviewedRecordEdit,
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
@@ -329,6 +330,7 @@ export async function withRecordWriterChildRequest<T>(
   run: (child: RequestRuntimeView) => Promise<T>,
   /** BULK-1: `once`: the rights are read once for this row (`RecordRights`). */
   rights: 'each' | 'once' = 'each',
+  edit?: ReviewedRecordEdit,
 ): Promise<T> {
   const parent = held.getStore();
   if (
@@ -340,7 +342,12 @@ export async function withRecordWriterChildRequest<T>(
   if (rights === 'once' && !rightsOfPiece.has(parent))
     rightsOfPiece.set(parent, {});
   const work = async () => {
-    const viewForRow = await issueRecordWriterChildView(view, recordWriterHost);
+    const viewForRow = await issueRecordWriterChildView(
+      view,
+      recordWriterHost,
+      undefined,
+      edit,
+    );
     const child: HeldWriter = {
       pool: parent.pool,
       client: parent.client,

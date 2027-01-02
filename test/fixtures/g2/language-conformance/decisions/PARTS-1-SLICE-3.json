@@ -1,0 +1,10 @@
+{
+  "packet": "PARTS-1-SLICE-3",
+  "rationale": {
+    "unobserved": "A box read by an engine carries oneValue only when a company puts that part away. The ordinary example designs have no such choice. parts-away.ts derives the mark from the engine, and test/postgres/part-put-away.test.ts puts Notes away while every record has it empty, brings it back and refuses when one record holds words."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.partsAway[].boxes[].oneValue",
+    "authoredLanguage:$.partsAway[].boxes[].oneValue.$presence"
+  ]
+}

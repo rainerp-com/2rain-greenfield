@@ -1,4 +1,4 @@
-// postgres-suite: postgres-818 (estimate 120 s)
+// postgres-suite: postgres-777 (estimate 120 s)
 /**
  * LOT-TRACE-1: every page that says what is free leaves held stock out, and
  * says the same. Paint has 6 of lot X and 4 of lot Y; X is held, then the whole

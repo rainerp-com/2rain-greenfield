@@ -346,7 +346,11 @@ export async function standingOver(
       given: Readonly<Record<string, string>> = {},
       filled = false,
     ) =>
-      standingYesEngines({ pool: runtimePool, signable: host.signable })
+      standingYesEngines({
+        pool: runtimePool,
+        signable: host.signable,
+        stands: () => Promise.resolve(true),
+      })
         .find(({ kind }) => kind === 'letProgramAct')!
         .read(
           await desk.gateway.loadView(owner.context),

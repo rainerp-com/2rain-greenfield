@@ -61,6 +61,7 @@ import {
 } from '../../canonical-model/src/document-generation.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { storageOf } from './charge-so-far.js';
 import { firstStageOf } from './first-stage.js';
 import { letGoLines, stillBilled } from './let-go.js';
@@ -69,7 +70,9 @@ import {
   amountsOf,
   creditedBillLines,
   creditNumbers,
-  recordNumbers,
+  stockBillLines,
+  suppliedBills,
+  suppliedNumbers,
   creditsByQuantity,
   creditTypesOf,
   draftedElsewhere,
@@ -347,31 +350,61 @@ async function billedLines(
   // Before the read opens: one request never holds two connections.
   const storage = await storageOf(pool, view);
   const context = trustedContextForRequestRuntimeView(view);
-  return withTrustedRequestRead(pool, context, async (client) => {
-    const { rows } = await client.query<{ line: string; bill: string }>(
-      `SELECT l.id::text AS line, s.line_id::text AS bill FROM unnest($1::uuid[]) l(id)
-        CROSS JOIN LATERAL platform.open_item_supplied_by_source($2, l.id) s`,
-      [lineIds, binding.host.lineEntity],
-    );
-    const credited = await creditedBillLines(
-      client,
-      storage,
-      creditTypesOf(view.projections.operation.payload),
-      context,
-      company,
-      rows.map((row) => row.bill),
-    );
-    // MONEY-ASKS-1: nobody is charged by a bill that was let go.
-    const letGo = await letGoLines(
-      client,
-      rows.map((row) => row.bill),
-    );
-    const found = new Map<string, boolean>();
-    for (const { line, bill } of rows)
-      if (!letGo.has(bill))
-        found.set(line, !!found.get(line) || credited.has(bill));
-    return found;
-  });
+  const earlier = new Set<string>();
+  const figures = await withTrustedRequestRead(
+    pool,
+    context,
+    async (client) => {
+      const rows = await stockBillLines(
+        client,
+        company,
+        binding.host.lineEntity,
+        lineIds,
+      );
+      if (!rows.length) return new Map<string, boolean>();
+      const papers = await withModuleRuntimeRole(client, () =>
+        suppliedBills(
+          client,
+          storage,
+          invoiceTypesOf(view.projections.operation.payload, ''),
+          company,
+          rows.map(({ bill }) => bill),
+        ),
+      );
+      if (rows.some(({ bill }) => !papers.get(bill)))
+        return new Map<string, boolean>();
+      const credited = await creditedBillLines(
+        client,
+        storage,
+        creditTypesOf(view.projections.operation.payload),
+        context,
+        company,
+        papers,
+      );
+      // MONEY-ASKS-1: nobody is charged by a bill that was let go.
+      const letGo = await letGoLines(
+        client,
+        rows.map((row) => row.bill),
+      );
+      const found = new Map<string, boolean>();
+      for (const { line, bill } of rows) {
+        const paper = papers.get(bill);
+        if (paper?.live && !letGo.has(bill)) {
+          if (!bills.has(paper.binding.item.entityId))
+            earlier.add(paper.binding.item.entityId);
+          found.set(line, !!found.get(line) || credited.has(bill));
+        }
+      }
+      return found;
+    },
+  );
+  for (const entityId of earlier)
+    if (
+      (await queries.previewEligibility(view, getOf(entityId), company)) !==
+      'eligible'
+    )
+      return new Map();
+  return figures;
 }
 
 /**
@@ -521,8 +554,9 @@ async function billedQuantities(
   ]).slice(0, -1)},`;
   // Before the read opens: one request never holds two connections. A credit
   // note is told by number and amount only to a person who may read it.
+  const creditTypes = creditTypesOf(view.projections.operation.payload);
   const toldCredits: ReturnType<typeof creditTypesOf>[number][] = [];
-  for (const type of creditTypesOf(view.projections.operation.payload)) {
+  for (const type of creditTypes) {
     const answers: string[] = [];
     for (const entityId of draftReads(type))
       answers.push(
@@ -532,7 +566,8 @@ async function billedQuantities(
       toldCredits.push(type);
   }
   const storage = await storageOf(pool, view);
-  const { claims, whole, numbers, bills } = await withTrustedRequestRead(
+  const earlier = new Set<string>();
+  const figures = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
     async (client) => {
@@ -562,11 +597,12 @@ async function billedQuantities(
           : claim,
       );
       // A live row of the line that claims no quantity bills all of it.
-      const whole = await client.query<{ line: string }>(
-        `SELECT DISTINCT l.id::text AS line FROM unnest($1::uuid[]) l(id)
-          CROSS JOIN LATERAL platform.open_item_supplied_by_source($2, l.id) s
-          WHERE s.line_id <> ALL ($3::uuid[])`,
-        [lineIds, binding.host.lineEntity, claims.map((claim) => claim.id)],
+      const whole = await stockBillLines(
+        client,
+        company,
+        binding.host.lineEntity,
+        lineIds,
+        claims.map((claim) => claim.id),
       );
       // On a removed draft, or as a removed line, the goods are free again:
       // the next press bills them, so they are not shown as billed.
@@ -587,36 +623,63 @@ async function billedQuantities(
             ),
           )
         : undefined;
+      const issued = claims.filter(({ issued }) => issued);
+      const papers = await suppliedNumbers(
+        client,
+        storage,
+        invoiceTypesOf(view.projections.operation.payload, ''),
+        { ...trustedContextForRequestRuntimeView(view), company },
+        issued,
+        undefined,
+        new Set(targets),
+      );
+      if (
+        issued.some(({ id }) => !papers.has(id)) ||
+        drafted.some(({ id }) => !at?.has(id))
+      )
+        return null;
+      const bills = new Map<string, string>();
+      const live = claims
+        .filter((claim) => at?.get(claim.id)?.live !== false)
+        .map((claim) => {
+          const paper = papers.get(claim.id);
+          const entityId =
+            paper?.entityId ?? at!.get(claim.id)!.binding.item.entityId;
+          if (!targets.includes(entityId)) earlier.add(entityId);
+          // Distinct invoice types may use the same header ID. Keep the amount
+          // grouped by the same paper as its printed number.
+          const item = JSON.stringify([entityId, claim.item]);
+          if (paper?.number) bills.set(item, paper.number);
+          return { ...claim, item };
+        });
       return {
-        claims: claims.filter((claim) => at?.get(claim.id)?.live !== false),
-        whole: new Set(whole.rows.map((row) => row.line)),
+        claims: live,
+        whole: new Set(whole.map((row) => row.line)),
         numbers: await creditNumbers(
           client,
           storage,
-          toldCredits,
+          creditTypes,
           { ...trustedContextForRequestRuntimeView(view), company },
           claims.flatMap((claim) => claim.credits),
+          toldCredits,
         ),
-        // Only of the kinds of bill this person was found to read above.
-        bills: await recordNumbers(
-          client,
-          storage,
-          invoiceTypesOf(view.projections.operation.payload, '').filter(
-            ({ item }) => targets.includes(item.entityId),
-          ),
-          { ...trustedContextForRequestRuntimeView(view), company },
-          claims.flatMap(({ issued, item }) => (issued ? [item] : [])),
-        ),
+        bills,
       };
     },
   );
+  if (!figures) return null;
+  // If a button moved, its earlier bills still count for someone allowed
+  // to read them. Check after the first connection has been returned.
+  for (const entityId of earlier)
+    if (
+      (await queries.previewEligibility(view, getOf(entityId), company)) !==
+      'eligible'
+    )
+      return null;
   const offered = targets.some((document) =>
     creditsByQuantity(view.projections.operation.payload, document),
   );
-  return billedFigures(
-    { stock, claims, whole, offered, numbers, bills },
-    lineIds,
-  );
+  return billedFigures({ stock, offered, ...figures }, lineIds);
 }
 
 /** One live bill line of a button, as `billedQuantities` reads it. */

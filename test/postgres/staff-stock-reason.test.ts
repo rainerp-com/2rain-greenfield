@@ -1,4 +1,4 @@
-// postgres-suite: postgres-744 (estimate 65 s)
+// postgres-suite: postgres-772 (estimate 65 s)
 /**
  * STOCK-REASON-1, in the real sign-in: the owner of a new business opens the
  * settings of stock, reads what changes and for which company, and says yes; and

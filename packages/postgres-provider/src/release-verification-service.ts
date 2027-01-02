@@ -9,6 +9,7 @@ import {
   enginesInUse,
   type EnginesInUse,
 } from '../../canonical-model/src/engines-in-use.js';
+import { tryingOut } from '../../runtime/src/part-press.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
@@ -1064,7 +1065,7 @@ export class PostgresReleaseVerificationService {
         ),
         this.workflowVerifierPool,
       );
-      return run(executor, view);
+      return tryingOut(() => run(executor, view));
     });
   }
 
@@ -3797,7 +3798,7 @@ class SemanticVerificationExecutor {
             ),
             needsApproval: effect.approval !== undefined,
             mayMove:
-              (await this.operationGateway.previewTaskEligibility(
+              (await this.operationGateway.mayByRight(
                 this.view,
                 [step.operationId],
                 record.legalEntityId ?? '',

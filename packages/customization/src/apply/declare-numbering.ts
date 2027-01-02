@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../../canonical-model/src/older-may-lack.js';
 import { numberingMoves } from '../../../canonical-model/src/field-numbering.js';
 import { guardableMachineIds } from '../../../compiler/src/workflows.js';
 import { NUMBER_NAME_KEY } from '../../../canonical-model/src/called-by-number.js';
@@ -142,7 +143,7 @@ export function applyNumbering(
       return refuse(
         `“${String(found.label)}” must be different on every ${type} record already, so an action cannot give it. Name a new field instead.`,
       );
-    if (onMoves && found.presence === 'required')
+    if (onMoves && mustBeGiven(found))
       return refuse(
         `“${String(found.label)}” must be filled in on every ${type} record, so it cannot wait for an action. Name a new field instead.`,
       );

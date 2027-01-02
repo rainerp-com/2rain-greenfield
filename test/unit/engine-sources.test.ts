@@ -191,21 +191,25 @@ test('one provider and one reader a key; a declaration nobody reads is an error'
   const reader = { provider: 'acme.test' };
   registerEngineSourceReader(reader);
   registerEngineSourceReader(reader);
-  assert.equal(engineSourceReader('acme.test'), reader);
+  // Given out behind the one door (PARTS-2), with what it has and no more.
+  assert.deepEqual(engineSourceReader('acme.test'), reader);
   assert.throws(
     () => registerEngineSourceReader({ provider: 'acme.test' }),
     /registered twice/u,
   );
 });
 
-test('the halves of one engine may be registered apart, none in the place of another', () => {
+test('the halves of one engine may be registered apart, none in the place of another', async () => {
   const key = 'acme.halves';
   const source = async () => ({ kind: 'rows' as const, rows: [] });
-  const figure = source;
+  const figure = async () => ({ kind: 'tooMany' as const });
   registerEngineSourceReader({ provider: key, source });
   registerEngineSourceReader({ provider: key, figure });
-  const { source: rows, figure: values } = engineSourceReader(key);
-  assert.deepEqual([rows, values], [source, figure]);
+  const whole = engineSourceReader(key);
+  const at = { view: {}, companies: [] } as never;
+  assert.deepEqual(await whole.source!(at, 'x', []), await source());
+  assert.deepEqual(await whole.figure!(at, 'x'), await figure());
+  assert.equal(engineSourceReader(key), whole);
   assert.throws(
     () => registerEngineSourceReader({ provider: key, source }),
     /registered twice/u,

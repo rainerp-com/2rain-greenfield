@@ -59,6 +59,34 @@ export interface HistoryDependentWriteInvariant {
       value: ImmutableJsonValue | undefined;
     }>,
   ) => Promise<string | null>;
+  /** PARTS-2: said in the same transaction once the value stands in its row, of
+   * a write whose `check` refused nothing and that changes what it means. */
+  readonly written?: (
+    client: PoolClient,
+    write: Readonly<{
+      recordId: string;
+      prior: Readonly<Record<string, ImmutableJsonValue>> | null;
+      value: ImmutableJsonValue | undefined;
+    }>,
+  ) => Promise<void>;
+}
+
+/** What waits, on this connection, for the row of a record to be written. A
+ * write that is judged again, or another one of the record, begins anew. */
+const waiting = new WeakMap<
+  PoolClient,
+  Map<string, readonly (() => Promise<void>)[]>
+>();
+
+/** The row of this record stands: whoever waited for it is told. */
+export async function recordWritten(
+  client: PoolClient,
+  recordId: string,
+): Promise<void> {
+  const asked = waiting.get(client)?.get(recordId);
+  if (!asked) return;
+  waiting.get(client)!.delete(recordId);
+  for (const tell of asked) await tell();
 }
 
 /**
@@ -196,6 +224,8 @@ export async function historyWriteInvariantRefusal(
   prior: Readonly<Record<string, ImmutableJsonValue>> | null,
   patch: Readonly<Record<string, ImmutableJsonValue>>,
 ): Promise<string | null> {
+  const tells: (() => Promise<void>)[] = [];
+  waiting.get(client)?.delete(recordId);
   for (const invariant of invariants) {
     if (!Object.hasOwn(patch, invariant.fieldId)) continue;
     const meaning = invariant.meaning ?? ((value) => value);
@@ -204,12 +234,14 @@ export async function historyWriteInvariantRefusal(
       meaning(patch[invariant.fieldId]) === meaning(prior[invariant.fieldId])
     )
       continue;
-    const refusal = await invariant.check(client, {
-      recordId,
-      prior,
-      value: patch[invariant.fieldId],
-    });
+    const write = { recordId, prior, value: patch[invariant.fieldId] };
+    const refusal = await invariant.check(client, write);
     if (refusal !== null) return refusal;
+    if (invariant.written) tells.push(() => invariant.written!(client, write));
+  }
+  if (tells.length) {
+    if (!waiting.has(client)) waiting.set(client, new Map());
+    waiting.get(client)!.set(recordId, tells);
   }
   return null;
 }

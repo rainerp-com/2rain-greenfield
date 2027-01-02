@@ -17,11 +17,11 @@ import {
 } from '../../packages/postgres-provider/src/charge-page.js';
 
 const USES = [
-  { invoice: 'i1', number: 'C-1', cents: 1000 },
-  { invoice: 'i2', number: 'C-1', cents: 250 },
-  { invoice: 'i3', number: 'C-1', cents: 7 },
-  { invoice: 'i3', number: 'C-2', cents: 400 },
-  { invoice: 'i4', number: null, cents: 30 },
+  { invoice: 'i1', record: 'c1', number: 'C-1', cents: 1000 },
+  { invoice: 'i2', record: 'c1', number: 'C-1', cents: 250 },
+  { invoice: 'i3', record: 'c1', number: 'C-1', cents: 7 },
+  { invoice: 'i3', record: 'c2', number: 'C-2', cents: 400 },
+  { invoice: 'i4', record: 'c3', number: null, cents: 30 },
 ];
 const entity = (entityId: string) => ({
   entityId,
@@ -37,9 +37,14 @@ const entity = (entityId: string) => ({
 });
 const reads = {
   storage: {
-    entities: [entity('credit'), entity('use')],
-    relations: ['from', 'to'].map((relationId) => ({
+    entities: [entity('credit'), entity('use'), entity('invoice')],
+    relations: [
+      ['from', 'credit'],
+      ['to', 'invoice'],
+    ].map(([relationId, targetEntityId]) => ({
       relationId,
+      sourceEntityId: 'use',
+      targetEntityId,
       relationColumn: { physicalName: relationId },
     })),
   },

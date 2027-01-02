@@ -64,3 +64,18 @@ export const closedInSets = () =>
         };
       }),
   );
+
+/** CHANGE-MUST: the same parts, each in a change by itself: of every kind, also
+ * of those that are open by themselves with nothing opened. */
+export const closedAlone = () =>
+  Object.values(STAFF_PARTS_CLOSED)
+    .flatMap((kinds) => Object.entries(kinds))
+    .flatMap(([kind, parts]) =>
+      parts.map((part) => {
+        const [field, value] = part.split('=');
+        return {
+          name: `${kind} ${part}`,
+          change: holding(kind, field!, { [field!]: value ?? ['x'] }),
+        };
+      }),
+    );

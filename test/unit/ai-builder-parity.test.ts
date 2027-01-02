@@ -1763,6 +1763,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // PARTNER-CODES-1: the same form; parity is asserted in
   // declare-partner-codes-customize.test.ts.
   'declarePartnerCodes',
+  // CHANGE-1: it has no form before slice 4; that the assistant may name an
+  // earlier change is asserted in live-change.test.ts.
+  'declareLiveChange',
   // RECORD-TREE-1: the same form; parity is asserted in
   // declare-record-tree-customize.test.ts.
   'declareRecordTree',

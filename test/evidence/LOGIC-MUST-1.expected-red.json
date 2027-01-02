@@ -6,7 +6,7 @@
       "name": "logic-must-fill",
       "file": "packages/postgres-provider/src/logic-block-binding.ts",
       "claim": "A calculation of a company cannot save nothing in a field that must be filled: the save is refused, as a person's own is.",
-      "original": "        target.presence === 'required' &&\n",
+      "original": "        mustBeGiven(target) &&\n",
       "replacement": "        false &&\n",
       "test": {
         "files": ["test/unit/logic-block-use.test.ts"],

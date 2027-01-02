@@ -1,4 +1,4 @@
-// postgres-suite: postgres-623 (estimate 100 s)
+// postgres-suite: postgres-474 (estimate 100 s)
 /**
  * RECORD-PARTS-1 on PostgreSQL: a part shows the rows of any engine's list that
  * are about ONE record, and the figures engines work out of it, with the rights,

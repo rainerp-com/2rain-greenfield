@@ -66,6 +66,8 @@ export interface DailyStockGateway {
     company: string,
     asked: { readonly itemId: string | null },
   ): Promise<LotExpiryView | 'withheld'>;
+  /** Whether a company of theirs follows an item by lot, or did before. */
+  byLot(view: never, itemId: string): Promise<boolean>;
   /** PICK-LIST-1: which records take from stock, as the company chose. */
   readonly sheet: {
     sources(view: never, company: string): Promise<readonly PickSourceView[]>;

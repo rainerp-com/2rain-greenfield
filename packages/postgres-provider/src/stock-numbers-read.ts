@@ -40,7 +40,13 @@ import {
   standingHolds,
   standingHoldsOnPage,
 } from './held-stock.js';
-import { itemTrackingStorage } from './inventory-write-invariants.js';
+import {
+  itemFollowed,
+  linesMoved,
+  numbersKnown,
+  recordedBefore,
+  type FollowedMode,
+} from './item-followed.js';
 import {
   frozenLineStockBindings,
   LineStockStorage,
@@ -186,6 +192,8 @@ export function stockNumbersRead(
       onePageNumbers(pool, queries).onHand(...asked),
     onLines: (...asked: Parameters<PageNumbers['onLines']>) =>
       onePageNumbers(pool, queries).onLines(...asked),
+    backAs: (...asked: Parameters<PageNumbers['backAs']>) =>
+      onePageNumbers(pool, queries).backAs(...asked),
     inStock: (...asked: Parameters<PageNumbers['inStock']>) =>
       onePageNumbers(pool, queries).inStock(...asked),
     forPage: () => onePageNumbers(pool, queries),
@@ -323,7 +331,7 @@ function onePageNumbers(
           [where.company, where.lineIds],
         ),
       );
-      const modes = await read.modes(view, [
+      const modes = await read.modes(view, where.company, [
         ...new Set(rows.flatMap((row) => (row.item ? [row.item] : []))),
       ]);
       for (const row of rows) {
@@ -366,27 +374,56 @@ function onePageNumbers(
         ),
       );
     },
-    async modes(view: RequestRuntimeView, itemIds: readonly string[]) {
+    /** PARTS-2: of these slip lines, those whose goods left before the company
+     * began to follow their item as it does now. */
+    async backAs(
+      view: RequestRuntimeView,
+      where: {
+        readonly company: string;
+        readonly slip: { readonly entityId: string; readonly recordId: string };
+        readonly lineIds: readonly string[];
+      },
+    ): Promise<ReadonlyMap<string, 'batch' | 'unit'>> {
+      const storage = await storageOf(pool, view);
+      const found = new Map<string, 'batch' | 'unit'>();
+      if (!where.lineIds.length || !numbersKnown(storage)) return found;
+      return moduleRead(pool, view, async (client) => {
+        const moved = await linesMoved(
+          client,
+          where.company,
+          where.slip,
+          where.lineIds,
+        );
+        const followed = await itemFollowed(
+          client,
+          storage,
+          where.company,
+          [...moved.values()].map(({ item }) => item),
+        );
+        for (const [line, { at, item }] of moved) {
+          const { mode, since } = followed(item);
+          if (mode !== 'none' && recordedBefore(at, since))
+            found.set(line, mode);
+        }
+        return found;
+      });
+    },
+    /** How the company follows each of these; no company, no answer. */
+    async modes(
+      view: RequestRuntimeView,
+      company: string | null,
+      itemIds: readonly string[],
+    ): Promise<ReadonlyMap<string, FollowedMode>> {
       bookings.expect(itemIds);
-      const modes = new Map<string, 'none' | 'batch' | 'unit'>();
-      const [tracking] = itemTrackingStorage(await storageOf(pool, view));
-      if (!tracking || !itemIds.length) return modes;
-      const { item, fieldId, modeOf } = tracking;
-      const column = item.columns.find(
-        (candidate) => candidate.canonicalFieldId === fieldId,
-      )!.physicalName;
-      const { rows } = await moduleRead(pool, view, (client) =>
-        client.query<{ id: string; mode: string | null }>(
-          `SELECT ${q(item.recordIdentity.column)}::text AS id, ${q(column)} AS mode
-             FROM ${fulfillmentTable(item)}
-            WHERE tenant_id = north_star_internal.trusted_tenant_id()
-              AND environment_id = north_star_internal.trusted_environment_id()
-              AND ${q(item.recordIdentity.column)} = ANY($1::uuid[])`,
-          [itemIds],
-        ),
+      const storage = await storageOf(pool, view);
+      if (company === null || !itemIds.length || !numbersKnown(storage))
+        return new Map();
+      const followed = await moduleRead(pool, view, (client) =>
+        itemFollowed(client, storage, company, itemIds),
       );
-      for (const row of rows) modes.set(row.id, modeOf(row.mode));
-      return modes;
+      return new Map(
+        itemIds.map((item) => [item.toLowerCase(), followed(item).mode]),
+      );
     },
     async onHand(
       view: RequestRuntimeView,

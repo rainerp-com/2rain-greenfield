@@ -4537,7 +4537,7 @@ export function renderCompositionChildren(
     );
     rail.push(
       `<section class="composition-rail__group" data-requests-taken-back><h3>Taken back</h3>${data.takenBack
-        .map(({ operationId, at, hadYes }) => {
+        .map(({ operationId, at, hadYes, changed }) => {
           const action = operations.find(
             (one) =>
               one.operationId === operationId && one.lifecycle === 'active',
@@ -4555,6 +4555,7 @@ export function renderCompositionChildren(
                 : null,
               companyMomentWords(at, data.companyZone ?? null),
               hadYes,
+              changed,
             ),
           )}</p>`;
         })
@@ -7084,9 +7085,9 @@ async function submitTaskStage(
     const itemId = read(plan.item);
     if (!itemId) return none;
     const mode =
-      (await stockNumbers.modes(view as never, [itemId])).get(
-        itemId.toLowerCase(),
-      ) ?? 'none';
+      (
+        await stockNumbers.modes(view as never, current.data.scope, [itemId])
+      ).get(itemId.toLowerCase()) ?? 'none';
     if (mode === 'none' || !plan.location) return { mode, onHand: null };
     const locationId = read(plan.location);
     return {
@@ -7116,7 +7117,7 @@ async function submitTaskStage(
       }),
     );
     if (!items.size || !stockNumbers) return byRow;
-    const modes = await stockNumbers.modes(view as never, [
+    const modes = await stockNumbers.modes(view as never, current.data.scope, [
       ...new Set([...items.values()].map(({ item }) => item)),
     ]);
     for (const [rowId, { row, item }] of items) {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-660 (estimate 110 s)
+// postgres-suite: postgres-789 (estimate 110 s)
 /**
  * BILL-CONTROL-1, point 3: money set aside before the bill on the ledger's own
  * account for it, then used and paid back, and all of it taken back in every

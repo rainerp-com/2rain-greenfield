@@ -1,4 +1,4 @@
-// postgres-suite: postgres-688 (estimate 200 s)
+// postgres-suite: postgres-739 (estimate 200 s)
 /**
  * BATCH-276, LOST-UNIT-2: a loss the company does not charge. The action adds no
  * line, so "Bill losses" finds nothing, and what it issues is the invoice its

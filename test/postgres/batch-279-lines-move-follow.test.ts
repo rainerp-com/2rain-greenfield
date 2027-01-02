@@ -1,4 +1,4 @@
-// postgres-suite: postgres-771 (estimate 220 s)
+// postgres-suite: postgres-680 (estimate 220 s)
 /**
  * BATCH-279: LINES-MOVE-1 with LINES-FOLLOW-1, for a repair and for a sale. No
  * stage of these records always holds: “Open” holds, and the record's own hold

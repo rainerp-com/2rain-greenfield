@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import type { PoolClient } from 'pg';
+
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import type {
   CompanyMoveAnswer,
   CompanyMoveSubject,
 } from '../../packages/postgres-provider/src/company-moves.js';
+import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { salesOrder } from '../agent/arrange.js';
+import type { BillPriceWorld } from './bill-price-world.js';
 import { openStockDifferences } from './count-books-world.js';
 import type { withStockDocuments } from './document-stock-world.js';
 import type { partReturns } from './part-return-world.js';
@@ -275,7 +279,12 @@ export async function companyMoves(
   const goods = (
     from: string,
     to: string,
-    lines: readonly { item: string; quantity: string; number?: string }[],
+    lines: readonly {
+      item: string;
+      quantity: string;
+      number?: string;
+      arrives?: string;
+    }[],
     places: { from?: string; to?: string } = {},
   ): CompanyMoveSubject => ({
     ask: {
@@ -521,4 +530,46 @@ export async function companyMoves(
     together,
     onlyIn,
   };
+}
+
+/** The same on the application as it ships, with a company's own arrivals and
+ * bills (`withBillPrice`): the shop is the company they come to. */
+export async function shippedMoves(w: BillPriceWorld) {
+  const [t, e] = w.keys;
+  const scope = { t: t!, e: e! };
+  const who = await w.runtime.entry.run(
+    w.manager,
+    async (view) => view.principalId,
+  );
+  const scoped = async <R>(run: (db: PoolClient) => Promise<R>) => {
+    const db = await w.pool.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+        [scope.t, scope.e, who],
+      );
+      const answer = await run(db);
+      await db.query('COMMIT');
+      return answer;
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally {
+      db.release();
+    }
+  };
+  const storage = await scoped(
+    async (db) =>
+      (
+        await db.query<{ s: StorageTargetPayloadV1 }>(
+          "SELECT north_star_internal.ledger_release_projection(release_id,'northstar.compiler:projection-family.storage-target') AS s FROM platform.active_release_pointers",
+        )
+      ).rows[0]!.s,
+  );
+  const m = await companyMoves(
+    { ...w, ns: 'northstar.app:', scope, f: { storage } } as never,
+    { scoped, supplier: await w.supplier('Mover') } as never,
+  );
+  return { m, scope, storage };
 }

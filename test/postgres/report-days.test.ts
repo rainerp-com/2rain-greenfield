@@ -1,4 +1,4 @@
-// postgres-suite: postgres-686 (estimate 100 s)
+// postgres-suite: postgres-410 (estimate 100 s)
 /**
  * NEW-YEAR-1 on PostgreSQL: on 2 January somebody opens a report and asks for
  * the end of the year that is over, by its last day alone. Every report of the

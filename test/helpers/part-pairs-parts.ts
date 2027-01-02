@@ -3268,6 +3268,8 @@ export const PARTS: readonly Part[] = parts;
 /** Change kinds that are no part here, and why. */
 export const NO_PART: Readonly<Record<string, string>> = {
   changeSet: 'carries other changes',
+  declareLiveChange:
+    'ends a change that is live, or gives it another form; tried with every kind in live-changes.json and with chance designs in live-chance-*.test.ts',
   addMapPlacement: 'shows the address of a record; view.map stands for it',
   addLayoutRevision: 'arranges a page; view.arrange stands for it',
   addPopupActionRevision: 'a button of a page for an existing action',

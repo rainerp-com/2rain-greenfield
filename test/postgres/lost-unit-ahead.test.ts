@@ -1,4 +1,4 @@
-// postgres-suite: postgres-665 (estimate 120 s)
+// postgres-suite: postgres-761 (estimate 120 s)
 /**
  * LOST-UNIT-1B: “Report lost” where the rent is billed in advance, thirty days at
  * a time.

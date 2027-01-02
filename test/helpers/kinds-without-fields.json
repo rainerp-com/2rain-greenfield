@@ -23,6 +23,7 @@
   "amendSignatureConsent",
   "arrangeLayout",
   "changeSet",
+  "declareLiveChange",
   "declareBookableResource",
   "declareBookingClass",
   "declareBookingSet",

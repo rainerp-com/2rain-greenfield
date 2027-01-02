@@ -49,6 +49,20 @@ const PUT_AWAY = {
     { label: 'Put away', from: 'Done', to: 'Away', asks: [field('name')] },
   ],
 };
+/** CHANGE-ACT: and wants another one filled in, said of an action that is there. */
+const WEIGHED = {
+  kind: 'extendLifecycle',
+  entity: ZIBBET,
+  states: [],
+  transitions: [],
+  asking: [
+    {
+      action: 'Put away',
+      asks: [field('name'), field('weight')],
+      mustFill: [field('weight')],
+    },
+  ],
+};
 const act = (name: string, type = 'zibbet') =>
   `${NS}operation.custom_${type}_${name}`;
 const right = (name: string, type = 'zibbet') =>
@@ -85,6 +99,7 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
       role(['create', 'read', 'update'].map((one) => right(one))),
       STAGES,
       PUT_AWAY,
+      WEIGHED,
       { kind: 'declareChangeHistory', entity: ZIBBET, show: true },
     ],
     async (signed) => {
@@ -386,10 +401,20 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
               /Neither a workflow nor an app fills it in/u,
               'BATCH-303 the person is not asked',
             );
-            const review = await list.review('sayYes', id, {
+            const wanting = await list.review('sayYes', id, {
               value1: 'Alder, away',
             });
+            assert.match(
+              wanting.says,
+              /Fill in “Weight”/u,
+              'CHANGE-ACT an app’s question goes without what it has to have',
+            );
+            const review = await list.review('sayYes', id, {
+              value1: 'Alder, away',
+              value2: '21.5',
+            });
             assert.match(await review.yes(), /Done: /u);
+            assert.equal(Number((await zibbet(made))[field('weight')]), 21.5);
             assert.equal((await zibbet(made))[field('name')], 'Alder, away');
             assert.equal((await zibbet(made)).revision, 5);
             assert.equal((await stands(id)).stands, 'done');

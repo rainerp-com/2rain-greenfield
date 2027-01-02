@@ -114,7 +114,7 @@
       "name": "funded-hold-not-voided",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "claim": "A hold is not voided while its money is still applied (its state and its applied amount are both checked), so nothing is given back twice.",
-      "original": "      if (\n        stateBefore !== states.open &&\n        !(\n          stateBefore === states.settled &&\n          units(\n            row[unquote(item.column(binding.item.totalFieldId))] ?? null,\n            scale,\n          ) === 0n\n        )\n      )\n        return refused('openItem.notOpen');\n      const applied = units(\n        row[unquote(item.column(binding.item.appliedFieldId))] ?? null,\n        scale,\n      );\n      if (applied === null) return refused('openItem.figureMissing');\n      if (\n        applied !== 0n ||\n        (await this.#ledgerSum(\n          client,\n          request,\n          binding.ledger,\n          prepared.recordId,\n          scale,\n        )) !== 0n\n      )\n        return refused('openItem.applied');\n",
+      "original": "      const inUse = await this.#appliedWords(\n        client,\n        request,\n        binding,\n        item,\n        row,\n        prepared.recordId,\n      );\n      if (inUse) return refusedInWords('openItem.notOpen', inUse);\n      if (\n        stateBefore !== states.open &&\n        !(\n          stateBefore === states.settled &&\n          units(\n            row[unquote(item.column(binding.item.totalFieldId))] ?? null,\n            scale,\n          ) === 0n\n        )\n      )\n        return refused('openItem.notOpen');\n      const applied = units(\n        row[unquote(item.column(binding.item.appliedFieldId))] ?? null,\n        scale,\n      );\n      if (applied === null) return refused('openItem.figureMissing');\n      if (\n        applied !== 0n ||\n        (await this.#ledgerSum(\n          client,\n          request,\n          binding.ledger,\n          prepared.recordId,\n          scale,\n          prepared.company,\n        )) !== 0n\n      )\n        return refused('openItem.applied');\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/staff-held-money.test.ts"],
@@ -132,7 +132,7 @@
       "name": "released-hold-not-held-twice",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "claim": "The review refuses to hold or refund a receipt's money while a hold it funded is released but not voided, so one receipt is never booked as held twice or held and paid back.",
-      "original": "          await withModuleRuntimeRole(client, () =>\n            this.#refuseUnvoidedHold(\n              client,\n              view,\n              context,\n              fields.entityId,\n              credit.source,\n            ),\n          );\n",
+      "original": "          await withModuleRuntimeRole(client, () =>\n            this.#refuseUnvoidedHold(\n              client,\n              view,\n              context,\n              fields.entityId,\n              credit.source,\n              owner,\n            ),\n          );\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/staff-held-money.test.ts"],
@@ -150,7 +150,7 @@
       "name": "released-hold-not-applied",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "claim": "Under the receipt's lock, every use of its money (hold, refund, invoice) is refused while a hold it funded is released but not voided.",
-      "original": "      await this.#refuseUnvoidedHold(\n        client,\n        request.view,\n        request.context,\n        binding.source.entityId,\n        prepared.recordId,\n      );\n",
+      "original": "      await this.#refuseUnvoidedHold(\n        client,\n        request.view,\n        request.context,\n        binding.source.entityId,\n        prepared.recordId,\n        prepared.company,\n      );\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/staff-held-money.test.ts"],

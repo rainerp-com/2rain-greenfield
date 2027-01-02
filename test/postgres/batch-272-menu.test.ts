@@ -20,6 +20,7 @@ import {
   managerIsOwner,
   openDailyStock,
 } from '../helpers/daily-stock-world.js';
+import { lotDatesOn } from '../helpers/lot-dates-on.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
 
@@ -86,12 +87,7 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
       );
     const buyer = await person(BUYER);
     /** The date of one item; its own page asks more of the item (0306). */
-    const dated = () =>
-      pool.query(
-        `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,item_id,turned_on,principal_id)
-         VALUES($1,$2,$3,'lotExpiry',$4,true,$5)`,
-        [scope.tenantId, scope.environmentId, company, item, owner],
-      );
+    const dated = () => lotDatesOn(pool, scope, company, item, owner);
     const owner = await managerIsOwner({ app } as never, pool, scope);
     await switchStockTracking(pool, scope, owner, company);
 

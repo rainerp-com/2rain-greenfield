@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
@@ -401,7 +402,7 @@ export function bindDocumentTaxes(
         );
       if (
         field?.fieldType.kind !== 'textFieldType' ||
-        field.presence === 'required' ||
+        mustBeGiven(field) ||
         issuer.roleFieldIds.includes(printed)
       )
         return refuse(
@@ -414,7 +415,7 @@ export function bindDocumentTaxes(
         declaration.taxTotalFieldId,
         'The core writes the tax total at issue; it is not a total or derived value.',
       );
-    if (total.presence === 'required')
+    if (mustBeGiven(total))
       return refuse(
         declaration.taxTotalFieldId,
         'The tax total is absent on a draft, so the field is optional.',

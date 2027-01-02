@@ -811,12 +811,12 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3386;
+const CLASSIFIED = 3514;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
  * round 1; recounted by HARDEN-1): 15 GRANT, 17 DO blocks (15 dynamic SQL,
- * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
+ * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 4 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298), 4 clauses that the DO block of 0436 puts
  * into functions that stand (WEAR-1).
@@ -826,6 +826,7 @@ const PINNED_UNCLASSIFIED = [
   'a6-files-closed-in-sets', // DO block (0473, the same for staff_part_waits)
   'a6-store-not-counted', // DO block (0484, what carry_record_files asks of the room; nothing later restates it)
   'a6-undo-over-added-file', // DO block (0473 changes press_touched in place; nothing later restates it)
+  'adopt-mismatched-attempt', // Migration 0538 inserts the consent's attempt in the live open_item_adopt_groups function.
   'adopt-rule-once-for-a-group', // DO block (0522 puts the check into ledger_adopts_complete; nothing later restates it)
   'answers-row-asks-again', // DO block (0511 changes staff_upgrade_maker in place; run red, nothing later restates it)
   'answers-sender-approves', // DO block (0511, the same for staff_release_target)
@@ -847,6 +848,7 @@ const PINNED_UNCLASSIFIED = [
   'b303-plan-closed-in-sets', // DO block (0477, the row it puts into staff_part_waits; nothing later restates it)
   'b303-set-parts-closed-in-sets', // DO block (0478, the row it puts into staff_part_waits; nothing later restates it)
   'b304-currency-told-before-the-yes', // DO block (0489, the phrase it puts into opening_bills_read; nothing later restates it)
+  'b312-part-db-finishes', // DO block (0537 adds finishes to staff_member_closed_part, never restated later)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
@@ -855,6 +857,15 @@ const PINNED_UNCLASSIFIED = [
   'c6-without-a-page', // DO block (0483 changes outside_sorted in place; nothing later restates it)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
+  // CHANGE-ACT: a row of the live text of `staff_member_closed_part`, put in place by its migration.
+  'change-act-asking-closed',
+  // 0553 changes the standing staff_live_needs and staff_live_holds in place.
+  'change-value-actions',
+  'change-value-global',
+  'change-value-mixed',
+  'change-value-moved',
+  'change-value-owner',
+  'change-value-resource',
   'changed-terms-told-to-nobody', // DO block (0509 changes staff_apply_decision in place; run red, nothing later restates it)
   'code-flow-signed-in-rows-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'company-set-up-grant', // GRANT EXECUTE of a function of 0502, granted once and never again
@@ -881,6 +892,7 @@ const PINNED_UNCLASSIFIED = [
   'intercompany-binding-storage-own-company', // unnamed FOREIGN KEY (0185 ledger_intercompany_accounts; no later migration drops or replaces it)
   'intercompany-explicit-only', // DO-block UPDATE (0201 intercompany engine grant rows explicit-only; nothing later rewrites them)
   'issued-into-books-that-began', // DO-block clause (0521, put into open_item_post_account_plan; read by hand: nothing later restates it)
+  'join-closed-alone-database', // DO block (0550, the two lines it puts into staff_change_admitted; run red, nothing later restates it)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)
@@ -902,9 +914,22 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
+  'p2b-open-changed', // Migration 0539 adds a second count to part_go_live. No later migration restates it.
+  // PARTS-2-JOIN-1: each read by hand, and run red. 0534 puts a clause into three functions
+  // that stand; nothing later restates them.
+  'p2j-equipment-old-number',
+  'p2j-kind-by-old-number',
+  'p2j-unit-gone-by-old-number',
+  'p2r-carried-switch-is-on', // INSERT (0528 carries the rows of 0306 and 0514 over; nothing later rewrites them)
+  'parts1-closed-in-the-database', // DO block (0537, a line it puts into staff_member_closed_part; nothing later restates it)
+  'parts1-count-for-two-logins', // GRANT (part_boxes_held to the two logins of the switch, 0537; no later migration grants it more)
+  'parts1-program-written-company', // DO block (0536 binds program_act_write's read of its result to the company; no later restatement)
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
   'pas1-word-lapses-questions', // the same (0508), in program_asks_off
+  'payment-id-earned', // 0545 changes the live supplied-line date check in open_item_post in place.
+  'payment-id-self', // 0543 builds the typed open_item_target_shape from the original predicate in a DO block.
+  'payment-line-clock-running', // 0541 inserts this in open_item_settle. The 0542 edits preserve that check.
   'ps1-failed-runs-hide-no-decision', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-answer-is-taken', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-clock-is-set', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
@@ -924,6 +949,7 @@ const PINNED_UNCLASSIFIED = [
   'sched-3a-no-booking-yes', // DO-block trigger list (0245: the booking grant table's row)
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
+  'settlement-company-grant', // 0542 inserts the exact ID check into open_item_verify_legs. No later migration replaces it.
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
   'signed-terms-decide-at-the-migration', // UPDATE backfill (0390 approved_changes; runs once, nothing later rewrites it)
   'step-back-design-reviewer', // DO block (0509, the same for staff_upgrade_preparation)

@@ -68,6 +68,8 @@ export interface ReviewedAdditions {
   readonly assistantHelped: boolean;
   /** ROAD-SIGNED-1: the way back to the version before. */
   readonly stepBack: StepBackSaid | null;
+  /** CHANGE-JOIN-1: what ends, comes back or stands in another form. */
+  readonly live: readonly string[];
 }
 
 export const nothingAdded: ReviewedAdditions = Object.freeze({
@@ -77,6 +79,7 @@ export const nothingAdded: ReviewedAdditions = Object.freeze({
   workflow: null,
   assistantHelped: false,
   stepBack: null,
+  live: [],
 });
 
 /** SIGNIN-KEY-1 (A0): what the reviewers' text says of such a change. */
@@ -96,6 +99,7 @@ export function reviewedText(
   const said = withReturningSentence(
     [
       added.stepBack && STEP_BACK_HEADING,
+      added.live.length ? added.live.join('\n') : null,
       compared,
       added.stepBack && stepBackText(added.stepBack),
       added.answers && answersText(added.answers),

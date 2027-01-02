@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "packet": "APPROVE-FAST-1",
+  "entries": [
+    {
+      "name": "approve-read-frozen-rules-once",
+      "claim": "One fixed formula payload can be read many times without rebuilding its rules.",
+      "file": "packages/canonical-model/src/formula-validation-projection.ts",
+      "original": "const known = key && parsed.get(key);",
+      "replacement": "const known = key && parsed.get({});",
+      "test": { "files": ["test/unit/formula-validation.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/formula-validation.test.ts",
+          "name": "a literal guard binds to the actual typed create and update operations",
+          "expected": "the frozen rules were parsed again"
+        }
+      ]
+    },
+    {
+      "name": "approve-no-mutable-rules",
+      "claim": "A frozen container with a changed rule inside must still fail validation.",
+      "file": "packages/canonical-model/src/formula-validation-projection.ts",
+      "original": "if (key && frozenData(key)) {",
+      "replacement": "if (key && Object.isFrozen(key)) {",
+      "test": { "files": ["test/unit/formula-validation.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/formula-validation.test.ts",
+          "name": "a literal guard binds to the actual typed create and update operations",
+          "expected": "a shallow freeze hid a change to a rule"
+        }
+      ]
+    }
+  ]
+}

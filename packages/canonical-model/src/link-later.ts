@@ -151,6 +151,10 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   'operations[].booking.asks.record.ownerRelationId': NEVER_OF_EXCHANGE,
   'operations[].booking.asks.record.backRelationId': NEVER_OF_EXCHANGE,
   'operations[].booking.asks.record.outRelationId': NEVER_OF_EXCHANGE,
+  // CHANGE-ACT: an action asks for the link where it is empty.
+  'stateMachines[].transitions[].conditions[].fieldId': emit(
+    'whether it is filled in, read when the action is made',
+  ),
   'surfaces[].list.madePlan.makes': emit('worked out at each read'),
   'surfaces[].list.madePlan.place': emit('worked out at each read'),
   'surfaces[].list.expected.thing': emit('worked out at each read'),

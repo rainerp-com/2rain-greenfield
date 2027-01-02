@@ -759,7 +759,7 @@ export async function executeBillTime(
       for (const [draftId, { binding, of }] of waitingOn)
         notes.push(
           ofTime(
-            `${linesWords(of)} is already on ${await draftWords(client, storage, binding, tenantScope, draftId)} and is not billed here. Issue that draft, or remove the line there and press again.`,
+            `${linesWords(of)} is already on ${await draftWords(client, storage, binding, { ...tenantScope, company }, draftId)} and is not billed here. Issue that draft, or remove the line there and press again.`,
             'Time of this record is already on another draft invoice.',
             draftReads(binding),
           ),
@@ -1282,6 +1282,7 @@ export async function executeBillTime(
         if (gone.length) {
           const { wordsDropped } = await writeSuppliedDraft(client, {
             storage,
+            catalog: r.view.projections.operation.payload,
             issue: binding,
             ...tenantScope,
             company,
@@ -1324,6 +1325,7 @@ export async function executeBillTime(
       };
       const written = await writeSuppliedDraft(client, {
         storage,
+        catalog: r.view.projections.operation.payload,
         issue,
         ...tenantScope,
         company,

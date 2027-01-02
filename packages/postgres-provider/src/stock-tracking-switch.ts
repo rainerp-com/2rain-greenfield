@@ -17,6 +17,7 @@ import { STOCK_TRACKING_SETTING } from '../../canonical-model/src/stock-tracking
 export { STOCK_TRACKING_SETTING };
 
 export type StockTrackingSwitchRefusalCode =
+  | 'STOCK_TRACKING_BUSY'
   | 'STOCK_TRACKING_COMPANY_UNKNOWN'
   | 'STOCK_TRACKING_CONFIRMATION_REQUIRED'
   | 'STOCK_TRACKING_DENIED';
@@ -24,6 +25,7 @@ export type StockTrackingSwitchRefusalCode =
 const REFUSALS: Readonly<Record<StockTrackingSwitchRefusalCode, string>> = {
   STOCK_TRACKING_COMPANY_UNKNOWN: `"${STOCK_TRACKING_SETTING.label}" is turned on for one of your own active companies.`,
   STOCK_TRACKING_CONFIRMATION_REQUIRED: `Turning on "${STOCK_TRACKING_SETTING.label}" needs its confirmation, word for word.`,
+  STOCK_TRACKING_BUSY: `Somebody is saving right now, so "${STOCK_TRACKING_SETTING.label}" was not turned on. Press it again.`,
   STOCK_TRACKING_DENIED: `Only the owner can turn on "${STOCK_TRACKING_SETTING.label}".`,
 };
 

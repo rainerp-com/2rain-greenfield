@@ -29,6 +29,7 @@ import type { WorkedOf } from '../../canonical-model/src/worked-line.js';
 import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation-schema.js';
 import {
   CanonicalIdSchema,
+  isParsedPackage,
   normalizeApplicationPackage,
   VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
@@ -42,6 +43,7 @@ import {
   draftLinkedStep,
   linkedStepTargets,
   type LinkedStepChoice,
+  type LinkedStepTarget,
 } from './linked-step.js';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -106,6 +108,8 @@ type Def = Extract<
   { languageVersion: 'v6' }
 >;
 const definitionOf = (source: unknown): Def => {
+  if (typeof source === 'object' && source && isParsedPackage(source))
+    return source as Def;
   const parsed = VersionedNormalizedApplicationPackageSchema.safeParse(source);
   return (
     parsed.success ? parsed.data : normalizeApplicationPackage(source)
@@ -627,12 +631,11 @@ const targetIdOf = (ref: unknown): string | undefined =>
 
 /** The steps that bill the record itself, charges first. */
 function billSteps(
-  source: unknown,
+  buttons: ReturnType<typeof documentGenerationsOf>,
   steps: readonly LinkedStepChoice[],
   action: string,
   stage: string | undefined,
 ) {
-  const buttons = documentGenerationsOf(definitionOf(source));
   const leftOut: string[] = [];
   const rank = (step: LinkedStepChoice) => (step.acts === 'billTime' ? 0 : 1);
   const chosen = steps
@@ -667,12 +670,17 @@ function billSteps(
   return { chosen, leftOut };
 }
 
-export function stageBillTargets(source: unknown): StageBillTarget[] {
+export function stageBillTargets(
+  source: unknown,
+  targets: readonly LinkedStepTarget[] = linkedStepTargets(source),
+): StageBillTarget[] {
   const design = source as {
     readonly stateMachines?: readonly Row[];
     readonly operations?: readonly Row[];
   };
-  const targets = linkedStepTargets(source);
+  // Every move is on the same design. Keep this local so that a later edit
+  // to an authored design is always seen, even if the object is reused.
+  let buttons: ReturnType<typeof documentGenerationsOf> | undefined;
   return targets.flatMap((target): StageBillTarget[] => {
     const machine = (design.stateMachines ?? []).find(
       (m) =>
@@ -681,7 +689,7 @@ export function stageBillTargets(source: unknown): StageBillTarget[] {
     const transitions = (machine?.transitions ?? []) as readonly Row[];
     const actions = target.moves.flatMap((move): StageBillAction[] => {
       const { chosen, leftOut } = billSteps(
-        source,
+        (buttons ??= documentGenerationsOf(definitionOf(source))),
         target.steps,
         move.action,
         move.leadsTo,

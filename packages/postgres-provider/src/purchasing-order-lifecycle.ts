@@ -1,3 +1,4 @@
+import { absentColumns, requireAllowedChange } from './absent-row.js';
 import type { PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
@@ -181,6 +182,14 @@ export async function changePurchaseOrderState(
     recordId: orderId,
     legalEntityId,
   });
+  requireAllowedChange(
+    absentColumns(
+      binding.target,
+      writer.view.projections.operation.payload,
+      binding.order.entityId,
+    ),
+    [[q(stateColumn), to]],
+  );
   await client.query(
     `UPDATE ${receiptTable(binding.order)} SET ${q(stateColumn)}=$5, revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.order.legalEntity!.column)}=$3 AND record_id=$4`,
     [context.tenantId, context.environmentId, legalEntityId, orderId, to],
@@ -340,6 +349,14 @@ export async function amendOrderedQuantity(
           binding.orderLine,
           { recordId: orderLineId, company: legalEntityId },
         );
+  requireAllowedChange(
+    absentColumns(
+      binding.target,
+      writer.view.projections.operation.payload,
+      binding.orderLine.entityId,
+    ),
+    [[q(column), receiptDecimal(ordered)]],
+  );
   if (staged) await staged.write();
   else
     await client.query(

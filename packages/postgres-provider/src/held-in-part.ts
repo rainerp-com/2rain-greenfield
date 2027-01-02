@@ -204,7 +204,9 @@ export async function namesWithoutItem(
           { client, storage: target, view, company },
           record,
         );
-        return found.filter(({ id }) => !needsNoItem(standing.lines.get(id)));
+        return found.filter(
+          ({ id }) => !needsNoItem(standing.line(lineEntityId, id)),
+        );
       });
       names.push(...lines.map(lineWithoutItemName));
     }

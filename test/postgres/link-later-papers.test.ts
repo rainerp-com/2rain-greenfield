@@ -1,4 +1,4 @@
-// postgres-suite: postgres-676 (estimate 260 s)
+// postgres-suite: postgres-679 (estimate 260 s)
 /**
  * LINK-SET-LATER S3, B5: a paper names the one it was made for. When the
  * record goes to somebody else, no customer's link offers or opens a paper of

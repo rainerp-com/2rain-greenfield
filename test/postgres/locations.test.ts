@@ -1,4 +1,4 @@
-// postgres-suite: postgres-586 (estimate 115 s)
+// postgres-suite: postgres-132 (estimate 115 s)
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { visibleText } from '../helpers/visible-text.js';

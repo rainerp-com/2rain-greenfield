@@ -57,12 +57,15 @@ import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 import {
   answered,
   answeredMembers,
-  answersKnownTo,
   asChain,
+  membersOf,
+  placeKey,
   type UpgradeAnswer,
 } from './upgrade-answers.js';
 import { isTenantId } from './apply/shared.js';
-import { keepChoices, stagesAway } from './put-away.js';
+import { edits, onLive, saysAlready, type LiveEdit } from './live-edits.js';
+import { played, stoodBefore, whatStands } from './what-stands.js';
+import { keepChoices, putAwayHere, stagesAway } from './put-away.js';
 import { pricedRecordBinding } from './apply/priced-record.js';
 import {
   OPEN_ITEM_CARRY_IN_DECLARED,
@@ -80,10 +83,6 @@ import {
 /** Why a change to fit is not taken: it would hold saved values elsewhere. */
 export const OTHER_PARTS =
   'What is put in its place must have the same parts in the same order, so that every saved value stays where it belongs.';
-
-const asMembers = (
-  chain: readonly (readonly (SingleCustomizationPatch | null)[])[],
-) => chain.flatMap((of) => of.filter((one) => one !== null));
 
 type Definition = Record<string, unknown>;
 type Member = Record<string, unknown>;
@@ -248,8 +247,15 @@ function keepIdentities(
         now[0] ??
         then[0]!
       ).id;
-    now.forEach(({ id }, index) => {
-      const was = then[index]!.id;
+    // CHANGE-1: one that is called the same in both is the same. Only the others
+    // are taken one by one: two designs need not hold them in one order.
+    const both = new Set(now.map(({ id }) => id));
+    const shared = new Set(
+      then.flatMap(({ id }) => (both.has(id) ? [id] : [])),
+    );
+    const others = then.filter(({ id }) => !shared.has(id));
+    now.forEach(({ id }) => {
+      const was = shared.has(id) ? id : others.shift()!.id;
       const row = storedRow(trial, sort, id);
       if (
         row &&
@@ -1331,41 +1337,162 @@ function follows(
     : (JSON.parse(text) as SingleCustomizationPatch);
 }
 
+/** What a change wrote where it was made, turned round; and the design of then,
+ * without it and with it, for the IDs that its parts have. */
+interface Wrote {
+  readonly minus: readonly LiveEdit[];
+  readonly earlier: Definition;
+  readonly original: Definition;
+}
+/** Both forms are made on the design without the change, and only their
+ * difference is written: what later changes wrote on it stands. */
+function inOtherForm(
+  design: Definition,
+  { stood, form }: SaidLater,
+  wrote: Wrote | undefined,
+  applied: readonly SingleCustomizationPatch[],
+): { readonly design: Definition } | { readonly message: string } {
+  const without = wrote ? onLive(design, wrote.minus, true)! : design;
+  const made = [stood, form].map((one) => {
+    if (!one) return { design: without };
+    const trial = structuredClone(without);
+    const refused = applyOne(trial, one, applied);
+    if (refused) return { message: refused.message };
+    settleApplied(trial);
+    const kept =
+      wrote &&
+      keepIdentities(trial, without, wrote.earlier, wrote.original, new Map());
+    return kept ? { message: OTHER_PARTS } : { design: trial };
+  });
+  const [was, is] = made;
+  if ('message' in was!) return { message: was.message! };
+  if ('message' in is!) return { message: is.message! };
+  return {
+    design: onLive(design, edits(was!.design, is!.design), true)!,
+  };
+}
+
 /** UPGRADE-REPAIR-1: the answers a replay is made with. */
 export interface ReplayAnswers {
   /** Those of the design that is live: it stands as they say. */
   readonly live: readonly UpgradeAnswer[];
   /** With the ones given now, which hold where both speak of one place. */
   readonly all: readonly UpgradeAnswer[];
+  /** CHANGE-1: the last change is an ending that is not live yet. */
+  readonly ending?: boolean;
+  /** CHANGE-1: something ended in what is played, and is left out already. */
+  readonly over?: true;
+}
+/** CHANGE-1: another form of a change that names what came later cannot be made
+ * at the place of the change. It is made where it was said. */
+interface SaidLater {
+  readonly at: number;
+  readonly stood: SingleCustomizationPatch | null;
+  readonly form: SingleCustomizationPatch;
 }
 export function replayCustomizationPatches(
   base: Definition,
-  chain: readonly CustomizationPatch[],
+  recordedChain: readonly CustomizationPatch[],
   origins: readonly ReplayOrigin[] = [],
   activeRoleKeys?: readonly string[],
   answers?: ReplayAnswers,
+  /** CHANGE-1: how many of the changes `base` holds already. They are not made
+   * again: they are only what later changes may ask about. */
+  held = 0,
 ): AppliedCustomization | ReplayFailure {
+  const later = new Map<string, SaidLater>();
+  for (;;) {
+    const made = replayOnce(
+      base,
+      recordedChain,
+      origins,
+      activeRoleKeys,
+      answers,
+      held,
+      later,
+    );
+    if (made.status !== 'saidLater') return made;
+    later.set(made.place, made.said);
+  }
+}
+/** With what was said later left as it was until then. */
+const untilSaid = (
+  answers: readonly UpgradeAnswer[],
+  later: ReadonlyMap<string, SaidLater>,
+  recorded: (place: UpgradeAnswer) => SingleCustomizationPatch,
+): readonly UpgradeAnswer[] =>
+  later.size
+    ? answers.flatMap((one): UpgradeAnswer[] => {
+        const said = one.edit === undefined && later.get(placeKey(one));
+        if (!said) return [one];
+        const { earlier: _earlier, ...plain } = one;
+        void _earlier;
+        return said.stood === recorded(one)
+          ? []
+          : [
+              {
+                ...plain,
+                answer: said.stood
+                  ? { do: 'change', to: said.stood as unknown as Member }
+                  : { do: 'leaveOut', with: [] },
+              },
+            ];
+      })
+    : answers;
+
+function replayOnce(
+  base: Definition,
+  recordedChain: readonly CustomizationPatch[],
+  origins: readonly ReplayOrigin[],
+  activeRoleKeys: readonly string[] | undefined,
+  answers: ReplayAnswers | undefined,
+  held: number,
+  later: ReadonlyMap<string, SaidLater>,
+):
+  | AppliedCustomization
+  | ReplayFailure
+  | {
+      readonly status: 'saidLater';
+      readonly place: string;
+      readonly said: SaidLater;
+    } {
   let authored = structuredClone(base);
-  const given = answered(answers?.all ?? []);
+  // CHANGE-1: what ended on the live design is left out, and what has another
+  // form since stands in it, like what is answered to a version of ours.
+  const patchIds = recordedChain.map((_, index) => origins[index]?.patchId);
+  const stands = whatStands(recordedChain, patchIds, answers?.all);
+  const live = answers?.ending
+    ? whatStands(recordedChain.slice(0, -1), patchIds, answers.live)
+    : whatStands(recordedChain, patchIds, answers?.live);
+  const chain = played(recordedChain, stands);
+  const recordedAt = ({ patchId, member }: UpgradeAnswer) =>
+    membersOf(recordedChain[patchIds.indexOf(patchId)]!)[member]!;
+  const given = answered(untilSaid(stands.answers, later, recordedAt));
   // The chain as it is made on this base: without what is left out, and with
   // what stands in the place of another. Without answers it is the chain.
-  const patchIds = chain.map((_, index) => origins[index]?.patchId);
   const madeHere = given.any
     ? answeredMembers(chain, patchIds, given)
     : undefined;
   const chainHere = madeHere ? asChain(madeHere) : chain;
   /** The chain as it stands today. */
-  const stoodAs = answers?.live.length
-    ? answeredMembers(chain, patchIds, answered(answers.live))
+  const stoodAs = live.answers.length
+    ? answeredMembers(
+        chain,
+        patchIds,
+        answered(untilSaid(live.answers, later, recordedAt)),
+      )
     : undefined;
+  /** What each of them wrote where it was made, by its place. */
+  const wrote = new Map<string, Wrote>();
   /** Parts that stand elsewhere by an answer, for the changes made before it. */
   const moves: Moves[] = [];
-  const knownFrom = new Set(
-    (answers?.live ?? []).flatMap((one) => [
+  const knownFrom = new Set([
+    ...(answers?.live ?? []).flatMap((one) => [
       one.changes,
       ...(one.earlier ?? []).map(({ changes }) => changes),
     ]),
-  );
+    ...[...stands.endings.keys()].map((index) => index + 1),
+  ]);
   let original: Definition | undefined;
   const report: ReplayFailure = {
     status: 'replayConflict',
@@ -1400,7 +1527,21 @@ export function replayCustomizationPatches(
   };
   const takenOffRecorded = takenOffIn(chain);
   const takenOffHere = given.any ? takenOffIn(chainHere) : takenOffRecorded;
+  if (held) {
+    for (const of of madeHere?.slice(0, held) ?? [])
+      applied.push(...of.filter((one) => one !== null));
+    if (!madeHere)
+      applied.push(
+        ...chain
+          .slice(0, held)
+          .flatMap((one) => (one.kind === 'changeSet' ? one.patches : [one])),
+      );
+    historical.push(
+      ...stoodBefore(held, recordedChain, patchIds, answers?.live ?? []),
+    );
+  }
   for (const [patchIndex, change] of chain.entries()) {
+    if (patchIndex < held) continue;
     const origin = origins[patchIndex];
     if (origin?.parent) original = structuredClone(origin.parent);
     // What was made after an answered upgrade knows the chain as answered then.
@@ -1408,14 +1549,34 @@ export function replayCustomizationPatches(
       historical.splice(
         0,
         historical.length,
-        ...asMembers(
-          answeredMembers(
-            chain.slice(0, patchIndex),
-            patchIds,
-            answered(answersKnownTo(patchIndex, answers!.live)),
-          ),
+        ...stoodBefore(
+          patchIndex,
+          recordedChain,
+          patchIds,
+          answers?.live ?? [],
         ),
       );
+    for (const [place, said] of later) {
+      if (said.at !== patchIndex) continue;
+      const swapped = inOtherForm(authored, said, wrote.get(place), applied);
+      if ('design' in swapped) {
+        authored = swapped.design;
+        applied.push(said.form);
+        continue;
+      }
+      const [patchId, member] = place.split('/') as [string, string];
+      report.findings.push({
+        patchIndex: patchIds.indexOf(patchId),
+        memberIndex: Number(member),
+        editIndex: 0,
+        patchId,
+        patchKind: said.form.kind,
+        code: 'INCOMPATIBLE_TYPE',
+        subject: said.form.kind,
+        expected: said.form.kind,
+        observed: swapped.message,
+      });
+    }
     const members = change.kind === 'changeSet' ? change.patches : [change];
     const here = madeHere?.[patchIndex] ?? members;
     for (const [memberIndex, recorded] of members.entries()) {
@@ -1423,6 +1584,7 @@ export function replayCustomizationPatches(
       const answeredAs = here[memberIndex] ?? recorded;
       const patch = follows(answeredAs, patchIndex, moves);
       const leftOut = here[memberIndex] === null;
+      const stoodHere = authored;
       const at: EditLocation = {
         patchIndex,
         memberIndex,
@@ -1475,6 +1637,16 @@ export function replayCustomizationPatches(
         before && original
           ? [...declarations(original).keys()].filter((id) => !before.has(id))
           : [];
+      const place =
+        origin?.patchId !== undefined
+          ? placeKey({ patchId: origin.patchId, member: memberIndex })
+          : undefined;
+      if (leftOut && place && later.has(place) && earlier && original)
+        wrote.set(place, {
+          minus: [],
+          earlier,
+          original: structuredClone(original),
+        });
       if (leftOut) {
         // Answered: it is not made. Only a choice, or a stage with its way on,
         // stays where it was, for records can stand there. What names anything
@@ -1496,18 +1668,25 @@ export function replayCustomizationPatches(
           }
         }
         // Under its name of today, and still the same choice or stage.
+        let today = original;
         if (stood !== recorded && earlier && original) {
-          const today = structuredClone(earlier);
+          const made = structuredClone(earlier);
           if (
-            applyOne(today, stood, historical.slice(0, -1)) === null &&
-            !keepIdentities(today, earlier, earlier, original, new Map())
-          )
-            keepChoices(authored, today);
+            applyOne(made, stood, historical.slice(0, -1)) === null &&
+            !keepIdentities(made, earlier, earlier, original, new Map())
+          ) {
+            keepChoices(authored, made);
+            today = made;
+          }
         }
         if (original) keepChoices(authored, original);
         const stays = new Set(
           [...parts(authored).values()].map(({ id }) => id),
         );
+        // CHANGE-1: what holds values is put away where it was made, so that
+        // what was made after it has the place it has in the live design.
+        if (today && earlier && place && stands.ended.has(place))
+          putAwayHere(authored, today, earlier);
         // Out of the design that is live already it stops nothing: what rested
         // on it went with it then, and what came later was made without it. A
         // page that comes back can so be arranged again (`failedLayouts`).
@@ -1649,7 +1828,17 @@ export function replayCustomizationPatches(
             identityOnly,
             here.slice(0, memberIndex).filter((one) => one !== null),
           );
-          if (outcome) {
+          // CHANGE-1: without what ended it says what stands there already: it
+          // set that back once, and now there is nothing to set back.
+          if (
+            outcome &&
+            (stands.endings.size > 0 || answers?.over) &&
+            earlier &&
+            original &&
+            saysAlready(authored, edits(earlier, original))
+          ) {
+            applied.push(destinationPatch);
+          } else if (outcome) {
             const subject =
               ('subject' in outcome && outcome.subject) || outcome.message;
             if (board?.problem?.conflicts.length)
@@ -1756,6 +1945,26 @@ export function replayCustomizationPatches(
             }
           }
         }
+      }
+      if (place !== undefined && stands.forms.has(place)) {
+        const { at: saidAt, stood } = stands.forms.get(place)!;
+        // It may name something that came after the change it is a form of.
+        if (
+          (conflicts.length || blockedBy) &&
+          !later.has(place) &&
+          saidAt > patchIndex
+        )
+          return {
+            status: 'saidLater',
+            place,
+            said: { at: saidAt, stood, form: patch },
+          };
+        if (later.has(place) && earlier && original)
+          wrote.set(place, {
+            minus: edits(authored, stoodHere),
+            earlier,
+            original: structuredClone(original),
+          });
       }
       if (conflicts.length || blockedBy || layout?.blocked.length) {
         const blockedOrigin = layout?.blocked[0]?.blockedBy;

@@ -139,9 +139,12 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('textGiven'),
     ...asked,
-    /** A text field of the move's own record. */
+    /** A field of the move's own record, or with `asks` a link of it. */
     fieldId: id,
-    otherwise: z.literal('refuse'),
+    /** CHANGE-ACT: the action itself asks for this link, as `argumentFields`
+     * says it of a field; `warn` then only says that it may stay empty. */
+    asks: z.literal(true).optional(),
+    otherwise,
   }),
   z.strictObject({
     kind: z.literal('wordsAgreed'),
@@ -368,7 +371,14 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     ...compiledAsked,
     fieldId: id,
     fieldLabel: z.string().min(1).max(120),
-    otherwise: z.literal('refuse'),
+    /** CHANGE-ACT: the action itself asks for it, so it is filled in with the
+     * press; absent, it is written on the record before. */
+    asked: z.literal(true).optional(),
+    /** CHANGE-ACT: no text, so anything that is there will do. */
+    value: z.literal(true).optional(),
+    /** CHANGE-ACT: it is a link, and by which operation the press sets it. */
+    link: z.strictObject({ operationId: id, targetEntityId: id }).optional(),
+    otherwise,
   }),
   z.strictObject({
     kind: z.literal('wordsAgreed'),

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-722 (estimate 200 s)
+// postgres-suite: postgres-273 (estimate 200 s)
 /**
  * KIND-COUNT-1, a second trade: jobs take jigs from a store. Two companies
  * share the jigs, and neither learns what the other asked for; and a company

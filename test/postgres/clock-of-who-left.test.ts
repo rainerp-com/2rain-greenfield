@@ -1,4 +1,4 @@
-// postgres-suite: postgres-885 (estimate 60 s)
+// postgres-suite: postgres-884 (estimate 60 s)
 /**
  * WORDS-PLAIN-CURE, must 1: somebody left the company with their clock running.
  * Whoever archives the record is told a way that works, and here it is pressed

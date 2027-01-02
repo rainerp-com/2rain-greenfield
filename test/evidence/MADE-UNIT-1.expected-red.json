@@ -40,7 +40,7 @@
       "name": "mu-record-of-loose-goods",
       "claim": "Only an item followed by unit gets a record of its piece (silent harm: four bolts become one unit that can be booked).",
       "file": "packages/postgres-provider/src/opened-records.ts",
-      "original": "    byUnit: line.tracking?.endsWith(':option.item_tracking_unit') === true,\n",
+      "original": "    byUnit: followed(line.item).mode === 'unit',\n",
       "replacement": "    byUnit: true,\n",
       "test": {
         "files": ["test/postgres/made-unit.test.ts"]

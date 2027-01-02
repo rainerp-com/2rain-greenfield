@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 
 import { taxLineFieldIds } from './document-tax.js';
@@ -325,7 +326,7 @@ export function ownCompanyBillHosts(
                 fromLabel: String(from.label),
                 to: String(f.fieldId),
                 toLabel: String(f.label),
-                required: f.presence === 'required',
+                required: mustBeGiven(f),
               })),
           ),
         ...linksOf(def, invoiceLine)
@@ -345,7 +346,7 @@ export function ownCompanyBillHosts(
                 fromLabel: linked(from),
                 to: String(r.relationId),
                 toLabel: linked(r),
-                required: r.required === true,
+                required: mustBeGiven(r),
               })),
           ),
       ];
@@ -364,14 +365,14 @@ export function ownCompanyBillHosts(
         ...fieldsOf(def, entityId)
           .filter(
             (f) =>
-              f.presence === 'required' &&
+              mustBeGiven(f) &&
               !known.has(f.fieldId) &&
               !filled.has(f.fieldId) &&
               !String(f.fieldId).includes(':derived_state_field.'),
           )
           .map((f) => String(f.label)),
         ...linksOf(def, entityId)
-          .filter((r) => r.required === true && !known.has(r.relationId))
+          .filter((r) => mustBeGiven(r) && !known.has(r.relationId))
           .map(linked),
       ];
       const can = new Set<unknown>([...lineSaid, ...copies.map((c) => c.to)]);

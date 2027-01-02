@@ -1,3 +1,5 @@
+import { PART_NOT_THERE } from '../../canonical-model/src/run-ends.js';
+import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import {
   LEGACY_WORKFLOW_SDK_VERSION,
   supportsWorkflowSdk,
@@ -67,6 +69,12 @@ import {
   type WorkflowEvent,
   type WorkflowGrants,
 } from './workflow-sdk.js';
+
+/** Why a run stands still that sent something of a part that is away, or null. */
+const partNotThere = (error: unknown): string | undefined =>
+  error instanceof ModuleRuntimeInterpreterError && error.details.part
+    ? `${PART_NOT_THERE}${error.message}`.slice(0, 500)
+    : undefined;
 
 export const WORKFLOW_ENGINE_BUILD = 'quickjs-emscripten@0.32.0';
 export const WORKFLOW_HOST_VERSION = 'northstar.workflow-host/v1';
@@ -1266,11 +1274,14 @@ export class PostgresWorkflowExecution {
         return {
           kind: 'QUARANTINED' as const,
           reason:
-            error instanceof WorkflowCpuLimit
+            // PARTS-1: it still sends what the company put away. Named, for a
+            // failed program is looked into, and this one did nothing wrong.
+            partNotThere(error.cause) ??
+            (error instanceof WorkflowCpuLimit
               ? 'cpu-limit-exceeded'
               : error instanceof WorkflowWatchdogExpired
                 ? 'host-watchdog-expired'
-                : 'permanent-guest-failure',
+                : 'permanent-guest-failure'),
         };
       throw error;
     }

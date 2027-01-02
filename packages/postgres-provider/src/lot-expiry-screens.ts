@@ -41,6 +41,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as q,
 } from './fulfillment.js';
+import { followedByCompanies } from './item-followed.js';
 import { readRecordLabels } from './record-labels.js';
 import {
   withTrustedRequestRead,
@@ -392,8 +393,20 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         items: new Set(rows.flatMap(({ item }) => (item ? [item] : []))),
       };
     },
-    modeOf: async (view: RequestRuntimeView, itemId: string) =>
-      (await numbers.modes(view, [itemId])).get(itemId),
+    /** Whether a company of this person follows the item by lot, or did. */
+    byLot: async (view: RequestRuntimeView, itemId: string) => {
+      const storage = await storageOf(pool, view);
+      return (
+        await moduleRead(pool, view, (client) =>
+          followedByCompanies(client, storage, [itemId], true),
+        )
+      ).some(({ mode, firstDay }) => mode === 'batch' || firstDay !== null);
+    },
+    followedIn: async (
+      view: RequestRuntimeView,
+      company: string,
+      itemId: string,
+    ) => (await numbers.modes(view, company, [itemId])).get(itemId),
     async setPart(
       view: RequestRuntimeView,
       change: {
@@ -406,8 +419,9 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       if (
         change.itemId &&
         change.on &&
-        (await numbers.modes(view, [change.itemId])).get(change.itemId) !==
-          'batch'
+        (await numbers.modes(view, change.company, [change.itemId])).get(
+          change.itemId,
+        ) !== 'batch'
       )
         return ONLY_BY_LOT;
       return write(view, 'SELECT platform.stock_part_set($1,$2,$3,$4)', [
@@ -819,8 +833,9 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
               id: asked.itemId,
               label: itemNames.get(asked.itemId)!,
               mode:
-                (await numbers.modes(view, [asked.itemId])).get(asked.itemId) ??
-                'none',
+                (await numbers.modes(view, company, [asked.itemId])).get(
+                  asked.itemId,
+                ) ?? 'none',
               unit: await unitOf(view, `${ns}:entity.item`, asked.itemId),
               on: items.has(asked.itemId),
               dates: dates.map((d) => ({ ...d, at: d.at.toISOString() })),

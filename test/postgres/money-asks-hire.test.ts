@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+// First: run by itself, the design below would read the shipped application.
+import '../helpers/use-books-design.js';
 import { EXTRA, HELD, HIRE_STEPS, JOB } from '../helpers/money-asks-design.js';
 import { withMoneyWorld } from '../helpers/money-asks-world.js';
 import { N } from '../helpers/proof-names.js';

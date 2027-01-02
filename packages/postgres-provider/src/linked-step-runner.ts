@@ -1,3 +1,4 @@
+import { askActOfParts } from './part-ask.js';
 import { settlePart } from './ready-before.js';
 import { openEntryHere } from './time-clock.js';
 import {
@@ -774,6 +775,7 @@ export function refusalForMoveCode(
     case 'MODULE_ARCHIVE_BOOKED': // HIRE-RIGHT-1: B is booked, and stays.
     case 'DOCGEN_LINE_INVOICED': // BILLED-CHARGE-1: B is on an issued invoice; says which.
     case 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN': // APPROVE-BY-AMOUNT-1: an amount of B is missing, so nobody can approve it.
+    case 'MODULE_PART_AWAY': // PARTS-2: B's company does not have the part of its move, or it is ending; says so.
     case RECORD_STILL_HAS: // HAS-NOW-1: B would finish with something still out; says what.
       return 'rule';
     // LINKED-STEP-MOVE-2: no standing decision covers B as it is now.
@@ -2494,6 +2496,9 @@ export async function runLinkedSteps(
     // every branch, the already-done ones included.
     if (!state.mayHandOver)
       throw new LinkedStepRefusalError('permission', step.stepId);
+    // PARTS-2: its booking is written here and comes in by no door.
+    if (outcomeActs(reviewed.expect))
+      await askActOfParts(client, step.operationId, movedCompany);
     // The step calls the engine (hand-over, return); the others record only.
     const stocked =
       outcomeActs(reviewed.expect) &&

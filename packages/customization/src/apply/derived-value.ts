@@ -3,6 +3,7 @@
  * APPLY-SPLIT reconciliation, moved verbatim from apply.ts; apply.ts
  * dispatches the member here).
  */
+import { askedOfNobody } from '../../../canonical-model/src/older-may-lack.js';
 import {
   bindLineTotals,
   DEFAULT_MAXIMUM_LINES,
@@ -194,8 +195,7 @@ export function addDerivedValue(
         : null;
       // PRICE-LIST-ANY-1: an amount that had to be typed is empty while what it
       // is made of is; the buying list, which wrote it, leaves it to the line.
-      if (target?.presence === 'required' && !target.numbering)
-        target.presence = 'optional';
+      if (target && !target.numbering) askedOfNobody(target);
       leaveToTheLine(authored, value.fieldId);
       append(name, {
         schemaVersion: 'v6',

@@ -161,8 +161,8 @@
       "name": "adopt-difference-not-told",
       "claim": "Where papers and account differ, both figures are said and nothing enters.",
       "file": "packages/postgres-provider/src/older-papers-step.ts",
-      "original": "const wrong = apart(plan.ties);",
-      "replacement": "const wrong = apart(plan.ties).slice(0, 0);",
+      "original": "const wrong = apart(plan.ties);\n      if (wrong.length) return { kind: 'nothing', says: differs(wrong) };",
+      "replacement": "const wrong = apart(plan.ties).slice(0, 0);\n      if (wrong.length) return { kind: 'nothing', says: differs(wrong) };",
       "test": {
         "files": ["test/postgres/adopt-beside.test.ts"]
       },

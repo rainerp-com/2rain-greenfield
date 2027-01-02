@@ -35,6 +35,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   billing_charge_lines: 'the lines of a charge set, which is asked',
   bulk_job_records:
     'what a change to many records did to each; the change it left on the record is asked',
+  older_fill_rows:
+    'an expiring selection by revision. A completed edit has its own ordinary change, which is asked',
   communication_admission: 'the setting of a thread, which is asked',
   communication_participants: 'who takes part in a thread, which is asked',
   communication_record: 'a type of the thread table, which is asked',
@@ -121,6 +123,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'every word of a paper is kept with it; when its record goes, the next papers say that nothing is reported any more',
   staff_authentication_audit: 'signing in, not a record',
   staff_record_links: 'the sign-in of a worker, a record of the program itself',
+  stock_back_numbers:
+    'the number a return was given while it is prepared: the return itself is asked, and without it nobody reads the number',
   stock_clearing_entitlements: POSTED,
   stock_expired_taken: POSTED,
   stock_finishes: POSTED,

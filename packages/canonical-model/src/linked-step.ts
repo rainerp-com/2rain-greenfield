@@ -952,7 +952,13 @@ export function linkableMove(
   const toStateId = between.some((id) => id && stopped.has(id))
     ? undefined
     : transition.toState?.targetId;
-  if (transition.argumentFields !== undefined)
+  if (
+    transition.argumentFields !== undefined ||
+    // CHANGE-ACT: a link is asked for on the page of the record alone.
+    (
+      transition as { conditions?: readonly { readonly asks?: unknown }[] }
+    ).conditions?.some(({ asks }) => asks === true)
+  )
     return {
       transitionId,
       toStateId,

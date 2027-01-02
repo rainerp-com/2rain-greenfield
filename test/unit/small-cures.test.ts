@@ -18,7 +18,10 @@ import {
   ReleaseRoutingOperationGateway,
   ReleaseRoutingQueryGateway,
 } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { SemanticOperationGateway } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  SemanticOperationGateway,
+  SemanticOperationMediationAuthority,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SemanticQueryGateway,
@@ -326,6 +329,42 @@ test('every question of a gateway is asked of the release that is live', () => {
         (name) => !own.has(name),
       ),
       [],
+    );
+  }
+});
+
+test('the live release checks hidden inputs in the company named by the form', async () => {
+  type Router = ConstructorParameters<typeof ReleaseRoutingOperationGateway>;
+  type Inputs = Parameters<SemanticOperationGateway['hiddenRecordInputs']>;
+  const fields = [f('finish'), f('size')];
+  const route = (release: string) => ({
+    operationGateway: {
+      async hiddenRecordInputs(...[asked, boxes, company]: Inputs) {
+        assert.equal(asked.release.releaseId, release);
+        assert.deepEqual(boxes, fields);
+        assert.equal(
+          company,
+          'Harbour',
+          'the release lost the company of the form',
+        );
+        return new Set([release === 'first' ? f('finish') : f('size')]);
+      },
+    },
+  });
+  const gateway = new ReleaseRoutingOperationGateway(
+    route as unknown as Router[0],
+    {} as Router[1],
+    new SemanticOperationMediationAuthority(),
+  );
+  for (const [releaseId, hidden] of [
+    ['first', f('finish')],
+    ['next', f('size')],
+  ] as const) {
+    const issued = { release: { releaseId } } as unknown as Inputs[0];
+    assert.deepEqual(
+      await gateway.hiddenRecordInputs(issued, fields, 'Harbour'),
+      new Set([hidden]),
+      'the form used another release',
     );
   }
 });

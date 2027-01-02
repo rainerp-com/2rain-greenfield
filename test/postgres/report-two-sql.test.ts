@@ -1,4 +1,4 @@
-// postgres-suite: postgres-242 (estimate 25 s)
+// postgres-suite: postgres-142 (estimate 25 s)
 /**
  * REPORT-TWO-1, the statement alone: two sides that no code names, a bakery's
  * trays and what its shops say they got. Worked out by hand first, then drawn

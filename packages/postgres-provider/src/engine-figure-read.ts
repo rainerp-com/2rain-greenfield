@@ -15,6 +15,7 @@ import type {
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
+import { isAway } from '../../runtime/src/part-reads.js';
 import { restsAsker, type RestsAsker } from '../../runtime/src/engine-rests.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -66,8 +67,10 @@ export function figuresOfRecord(options: {
 }): FiguresOfRecord {
   const { pool, queryGateway: gateway, mayDo } = options;
   return async (view, { company, recordId, revision, figureIds }) => {
-    const figures = (view.engines?.figures ?? []).filter(({ figureId }) =>
-      figureIds.includes(figureId),
+    const figures = (view.engines?.figures ?? []).filter(
+      ({ figureId }) =>
+        figureIds.includes(figureId) &&
+        !isAway(view, 'reads', figureId, [company]),
     );
     if (!figures.length) return [];
     const ask = restsAsker(

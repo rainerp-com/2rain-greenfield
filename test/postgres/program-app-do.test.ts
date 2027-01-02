@@ -368,6 +368,19 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
           await openAct(client, kind);
           await run(client);
         });
+      // What was posted is asked before each write, in a live call alone: a
+      // list that came back empty without one would let everything through.
+      const posted = (client: PoolClient) =>
+        client.query<{ types: string[] }>(
+          'SELECT north_star_internal.posting_rule_types() AS types',
+        );
+      assert.deepEqual((await past(posted)).rows, [{ types: [] }]);
+      await refused(/program\.notCalling/u, async (client) => {
+        await client.query(
+          "SELECT set_config('north_star.program_call','',true)",
+        );
+        await posted(client);
+      });
       // A field of a person, the stage, a column that is no field, another company.
       const stage = `${NS}derived_state_field.machine.custom_zibbet`;
       for (const [column, value] of [

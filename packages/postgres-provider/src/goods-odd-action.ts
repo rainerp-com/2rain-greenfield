@@ -31,6 +31,7 @@ import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js
 import { stageFieldOf } from '../../runtime/src/bill-stages.js';
 import { storageOf } from './charge-so-far.js';
 import { cancelledStagesIn } from './first-stage.js';
+import { itemFollowed } from './item-followed.js';
 import {
   frozenLineStockBindings,
   LineStockStorage,
@@ -299,11 +300,7 @@ export function goodsOddEngines({
             company,
           )
         )[0] ?? null;
-      const {
-        lines: stored,
-        position,
-        tracking,
-      } = await readTakePosition(client, {
+      const { lines: stored, position } = await readTakePosition(client, {
         storage,
         binding,
         machines,
@@ -338,6 +335,12 @@ export function goodsOddEngines({
           location ? [{ lineId: row.id, item: row.item!, location }] : [],
         ),
       );
+      const followed = await itemFollowed(
+        client,
+        target,
+        company,
+        wanted.map(({ row }) => row.item),
+      );
       for (const { row, owed, place: location } of wanted) {
         const already = noted.get(row.id) ?? 0n;
         lines.push({
@@ -350,7 +353,7 @@ export function goodsOddEngines({
             binding.host.unit && row.unit !== null && row.unit !== row.base_unit
               ? row.unit
               : null,
-          followed: (tracking?.modeOf(row.tracking) ?? 'none') !== 'none',
+          followed: followed(row.item).mode !== 'none',
           place: location,
           owed: unitsDecimal(owed > already ? owed - already : 0n),
           noted: unitsDecimal(already),

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "CHANGE-MUST",
+  "entries": [
+    {
+      "name": "older-may-lack-counted",
+      "claim": "No design says that every record has a value while a record of the company lacks it, so no total counts one of them as nothing in silence (money, stock).",
+      "file": "packages/postgres-provider/src/musts-swap.ts",
+      "original": "  if (!lacking.length) return;\n",
+      "replacement": "  if (lacking) return;\n",
+      "test": {
+        "files": ["test/postgres/older-may-lack.test.ts"],
+        "namePattern": "only new records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-may-lack.test.ts",
+          "name": "only new records: asked by its name, and a full must once none lacks it",
+          "expected": "it went live though records lack it"
+        }
+      ]
+    },
+    {
+      "name": "older-may-lack-engine",
+      "claim": "An engine that writes its records itself saves none without what a new record is asked for (stock).",
+      "file": "packages/postgres-provider/src/record-creation-occurrences.ts",
+      "original": "  if (entity.asksNew?.length)\n    await refuseUnasked(client, entity, recordIds, company);\n",
+      "replacement": "  void refuseUnasked;\n",
+      "test": {
+        "files": ["test/postgres/older-may-lack-ways.test.ts"],
+        "namePattern": "an engine that writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/older-may-lack-ways.test.ts",
+          "name": "an engine that writes its records itself",
+          "expected": "Colour"
+        }
+      ]
+    }
+  ]
+}

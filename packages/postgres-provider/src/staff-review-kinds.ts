@@ -3,6 +3,10 @@ import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
 import { DEFAULT_RECORD_PARTS } from '../../canonical-model/src/record-part-defaults.js';
 import { isTreeSource } from '../../canonical-model/src/record-tree-level-source.js';
 import { enginePart } from '../../canonical-model/src/engine-parts.js';
+import {
+  canonicalize,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
 import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import { onlyAddsParts } from '../../customization/src/layout-revision.js';
 import type {
@@ -186,6 +190,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareOddRule',
   'declareRecordCopy',
   'declarePartnerCodes',
+  // CHANGE-1: what ends is of any kind, those that are closed too.
+  'declareLiveChange',
   'declareNewBeside',
   'declareReadyBefore',
   'declareClockStages',
@@ -311,9 +317,21 @@ export function isReviewedPart(partId: string): boolean {
   const known = Object.hasOwn(REVIEWED_PARTS, partId)
     ? REVIEWED_PARTS[partId]!
     : undefined;
-  const { acts = [], lists = [] } = enginePart(partId) ?? {};
+  const part = enginePart(partId);
+  if (!part) return false;
+  const { acts = [], lists = [], boxes, choices } = part;
   return (
     !!known &&
+    // A previously reviewed page cannot open company or item decisions,
+    // finishing exceptions, current work checks or answers for an engine.
+    (part.width ?? 'design') === 'design' &&
+    !part.finishes &&
+    !part.open &&
+    !part.answers &&
+    !part.stops &&
+    // PARTS-1: no part with boxes or answers was reviewed yet.
+    !boxes &&
+    !choices &&
     acts.every((act) => known.acts.includes(act)) &&
     lists.every((list) => known.lists?.includes(list))
   );
@@ -403,6 +421,29 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=placePart',
       'kind=removePart',
     ],
+    // The part itself and every new statement field wait for their own
+    // review. Also close each declared width at the literal-value boundary.
+    declareEnginePart: [
+      'companies',
+      'companyReview',
+      'away',
+      'back',
+      'acts',
+      'and',
+      'answers',
+      'finishes',
+      'is',
+      'open',
+      'or',
+      'pages',
+      'question',
+      'reads',
+      'stops',
+      'width',
+      'width=company',
+      'width=design',
+      'width=item',
+    ],
     // BUTTON-ACTS-1: a button that starts an engine's action.
     // TICK-ACT-1: one action on several rows with one yes.
     // SCAN-1: and one that a scan starts.
@@ -436,7 +477,11 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareBookingSet: ['times', 'links'],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
-    addRecordType: ['pricedLines'],
+    // CHANGE-MUST: a box or a link of records in use that becomes a must.
+    addRecordType: ['pricedLines', 'olderRecords'],
+    addLineTable: ['olderRecords'],
+    addField: ['olderRecords'],
+    addLink: ['olderRecords'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
     // LOST-UNIT-1B: an action that asks, and shares a right that is there.
@@ -449,6 +494,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'itemLater',
       'asks',
       'right',
+      // CHANGE-ACT: what an action that is there asks for, and has to have.
+      'asking',
+      'mustFill',
     ],
     // ... and what is worked out at the press: a booking, stock and money.
     addLinkedStep: [
@@ -893,6 +941,13 @@ const CLOSED_FOR_GOOD_IN_SETS: readonly string[] = [
   'requireApproval',
 ];
 
+/** The kinds that make a box or a link. */
+const OLDER_RECORDS_KINDS: ReadonlySet<string> = new Set([
+  'addRecordType',
+  'addLineTable',
+  'addField',
+  'addLink',
+]);
 /**
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
@@ -962,6 +1017,9 @@ const onNoForm = (change: unknown): boolean => {
             // GOING-OUT-1: what goes out after its booked end.
             'late',
           ].some((part) => carries(one, part))) ||
+        // CHANGE-MUST: a box or a link of records in use that becomes a must.
+        (OLDER_RECORDS_KINDS.has(String(one.kind)) &&
+          carries(one, 'olderRecords')) ||
         // OUTSIDE-1-A1: of which records an action asks something at all.
         (one.kind === 'guardMove' && carries(one, 'askedWhen')) ||
         // OUTSIDE-1-A3: a record of another type that has to name it.
@@ -1042,9 +1100,18 @@ const onNoForm = (change: unknown): boolean => {
   );
 };
 
+/** READ-CHANGE-MUST: a kind that needs no yes of its own (`STAFF_REVIEWABLE`) is
+ * asked for its closed parts here; every other one where its kind is asked. */
+const closedAlone = (change: unknown): boolean =>
+  Object.values(STAFF_REVIEWABLE).some((kinds) =>
+    kinds.includes(String((change as { kind?: unknown }).kind)),
+  ) && holdsClosedPart(change as SingleCustomizationPatch);
+
 /** Whether a change holds a part that waits for a yes nobody gave here. */
 export const partWaits = (change: unknown, opened: OpenedKinds): boolean =>
-  onNoForm(change) || partsHeld(change).some((part) => !opened.has(part));
+  onNoForm(change) ||
+  closedAlone(change) ||
+  partsHeld(change).some((part) => !opened.has(part));
 
 /** Said in place of the part on its form while it is closed. */
 export const STAFF_PART_CLOSED =
@@ -1329,6 +1396,122 @@ export function everyKindOpened(
   );
 }
 
+/** CHANGE-RIGHTS-1: check each effective form on the original channel.
+ * A role, an approval and some fields can be reviewed without a separate
+ * opening. Even then a closed part stays closed. This grants no admission
+ * to the outer ending or to a set. */
+export function staffEndingMemberAdmitted(
+  channel: string,
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (partWaits(member, opened) || holdsClosedPart(member)) return false;
+  const record = { channel, kind: member.kind };
+  return (
+    staffReviewAdmits(record, opened) &&
+    (staffReviewAdmits(record, openedKinds(null)) ||
+      everyKindOpened(member, opened))
+  );
+}
+
+/** A version can be uncovered in place, even by ending a removal whose
+ * payload holds no options. Inspect the effective designs too. These forms
+ * are only for the read-only kind and part predicates, never for execution.
+ * Keep the projections paired with staff_live_returns. */
+export function staffReturningPartsAdmitted(
+  channel: string,
+  prior: VersionedNormalizedApplicationPackage,
+  later: VersionedNormalizedApplicationPackage,
+  opened: OpenedKinds,
+): boolean {
+  type Row = Record<string, unknown>;
+  const list = (one: Row, field: string) => (one[field] ?? []) as Row[];
+  const live = (one: Row) => one.lifecycle !== 'retired';
+  const forms = (definition: VersionedNormalizedApplicationPackage) => {
+    const design = definition as unknown as Row;
+    const parts = new Map<string, SingleCustomizationPatch>();
+    const put = (kind: SingleCustomizationPatch['kind'], value: Row) => {
+      const form = { ...value, kind } as SingleCustomizationPatch;
+      parts.set(canonicalize(form), form);
+    };
+    for (const role of list(design, 'staffRoles'))
+      if ('choices' in role) put('saveStaffRole', { role });
+    for (const row of list(design, 'roleReads'))
+      if ('ownTreeId' in row)
+        put('declareRoleReads', { ...row, ownUnder: row.ownTreeId });
+    for (const machine of list(design, 'stateMachines').filter(live))
+      for (const move of list(machine, 'transitions'))
+        if (move.approval)
+          put('requireApproval', {
+            ...(move.approval as Row),
+            transition: move.transitionId,
+          });
+    for (const op of list(design, 'operations').filter(live))
+      if (op.changeApproval)
+        put('requireApproval', {
+          operation: op.operationId,
+          changes: op.changeApproval,
+        });
+    for (const surface of list(design, 'surfaces').filter(live)) {
+      if (surface.report) put('addReportRevision', surface.report as Row);
+      if (surface.measure) put('addMeasureRevision', surface.measure as Row);
+      const calendar = surface.calendarResourceRows as Row | undefined;
+      const body = calendar?.body as Row | undefined;
+      if (body)
+        for (const source of list(body, 'sources'))
+          if (source.kind === 'plannedWork')
+            put('addWorkPlan', { surface: surface.surfaceId, source });
+    }
+    const templates = new Map(
+      list(design, 'documentTemplateRevisions').map((row) => [
+        JSON.stringify([row.templateId, row.revisionId]),
+        row,
+      ]),
+    );
+    for (const pointer of list(design, 'documentTemplatePointers')) {
+      if (pointer.activeRevisionId == null) continue;
+      const active = templates.get(
+        JSON.stringify([pointer.templateId, pointer.activeRevisionId]),
+      );
+      if (!active) return null;
+      put('addDocumentTemplateRevision', active);
+    }
+    for (const row of list(design, 'fileImports'))
+      if ('step' in row) put('declareFileImport', row);
+    for (const row of list(design, 'amountMatching'))
+      if ('itself' in row)
+        put('declareMatching', { ...row, byItself: row.itself });
+    for (const row of list(design, 'rowRules'))
+      if ('alone' in row) put('declareRowRule', row);
+    for (const row of list(design, 'resolvedValues'))
+      if ((row.remembers as Row | undefined)?.guess !== undefined)
+        put('declareStartingValue', row);
+    for (const row of list(design, 'recordCodes'))
+      if ('camera' in row) put('declareRecordCodes', row);
+    for (const field of list(design, 'fields').filter(live))
+      if ((field.numbering as Row | undefined)?.onMoves !== undefined)
+        put('declareNumbering', {
+          fieldId: field.fieldId,
+          numbering: field.numbering,
+        });
+    for (const row of list(design, 'recordFollowers'))
+      if ((row.date as Row | undefined)?.stopOf !== undefined)
+        put('declareFollower', row);
+    for (const page of list(design, 'ownPages'))
+      for (const part of list(page, 'parts'))
+        if (part.kind === 'try')
+          put('declareFirstPage', { page: page.pageId, asks: part });
+    return parts;
+  };
+  const before = forms(prior);
+  const after = forms(later);
+  if (!before || !after) return false;
+  for (const [key, member] of after)
+    if (!before.has(key) && !staffEndingMemberAdmitted(channel, member, opened))
+      return false;
+  return true;
+}
+
 /** A named list, never "any change that happens to need no storage". */
 export const reviewableWithoutStorage = (
   change: CustomizationPatch,
@@ -1345,7 +1528,9 @@ export const reviewableWithoutStorage = (
  * asks the same in the database.
  */
 export function mayLoosenApproval(
-  change: CustomizationPatch,
+  change:
+    | CustomizationPatch
+    | { kind: 'changeSet'; patches: readonly SingleCustomizationPatch[] },
   live: {
     readonly entities: readonly { readonly entityId: string }[];
     readonly stateMachines?: readonly {

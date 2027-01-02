@@ -3,6 +3,7 @@ import {
   READY_SENTENCES,
   standingWords,
 } from '../../canonical-model/src/ready-before.js';
+import { partsSeen } from '../../runtime/src/part-reads.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
 import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
@@ -138,6 +139,7 @@ import {
   matchId,
   operationContract,
   pinnedCatalog,
+  talksIn,
   queryContract,
   searchableText,
   type MetricCard,
@@ -1415,13 +1417,16 @@ export class OperationsAgentSession {
           ? { arguments: { [ai.approvedArgument]: true } }
           : {}),
       },
-      work,
+      (view) => {
+        talksIn(view, this.#options.companyId);
+        return work(view);
+      },
     );
   }
 
   /** The answers known by now of what this person may use here. */
   #rights(view: RequestRuntimeView): Map<string, boolean> {
-    const key = `${view.tenantId}|${view.environmentId}|${view.principalId}|${this.#options.companyId}|${view.entryPolicyVersion}|${view.release.releaseId}|${view.release.contentHash}`;
+    const key = `${view.tenantId}|${view.environmentId}|${view.principalId}|${this.#options.companyId}|${view.entryPolicyVersion}|${view.release.releaseId}|${view.release.contentHash}|${partsSeen(view)}`;
     let known = this.#usable.get(key);
     if (!known) {
       known = new Map();
@@ -1884,7 +1889,7 @@ export class OperationsAgentSession {
   async #companyCurrencies(
     view: RequestRuntimeView,
   ): Promise<CompanyCurrencies> {
-    const key = `${view.release.releaseId}|${view.entryPolicyVersion}`;
+    const key = `${view.release.releaseId}|${view.entryPolicyVersion}|${partsSeen(view)}`;
     const kept = this.#currencies.get(key);
     if (kept) return kept;
     const { booksMoney, queryGateway } = this.#bare;
@@ -3487,11 +3492,15 @@ export class OperationsAgentSession {
             reason: `no resolver for ${entity} that you may use`,
           };
         if (query) {
-          const result = await this.#options.runtime.queryGateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: query.queryId,
-            arguments: withScope(query, { text }, this.#options.companyId),
-          });
+          const result = await this.#options.runtime.queryGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: query.queryId,
+              arguments: withScope(query, { text }, this.#options.companyId),
+            },
+            { sharedCompany: this.#options.companyId },
+          );
           if (result.records.length > 0 || !list) {
             const { content, records } = this.#found(
               query,
@@ -3601,7 +3610,7 @@ export class OperationsAgentSession {
   }
   async #askable(view: RequestRuntimeView): Promise<AskableSources> {
     const company = this.#options.companyId;
-    const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}`;
+    const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}|${partsSeen(view)}`;
     let known = this.#asks.get(key);
     if (!known) {
       known = (await this.#sources.askableSources?.(
@@ -4261,11 +4270,15 @@ export class OperationsAgentSession {
         : query.queryType === 'search' || query.queryType === 'resolve'
           ? { text: requiredText(args.text, 'arguments.text') }
           : declaredOnly(query, args);
-    const result = await this.#options.runtime.queryGateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId,
-      arguments: withScope(query, argumentsForType, this.#options.companyId),
-    });
+    const result = await this.#options.runtime.queryGateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId,
+        arguments: withScope(query, argumentsForType, this.#options.companyId),
+      },
+      { sharedCompany: this.#options.companyId },
+    );
     const [only] = result.records;
     const entryNumber =
       query.queryType === 'get' && only && !selection
@@ -4646,7 +4659,10 @@ export class OperationsAgentSession {
             this.#options.companyId,
           ),
         },
-        ...(request.portion ? [{ listPortions: true } as const] : []),
+        {
+          sharedCompany: this.#options.companyId,
+          ...(request.portion && { listPortions: true as const }),
+        },
       );
     };
     let includeProgress = progress !== null;
@@ -10035,19 +10051,23 @@ async function recordRead(
 ) {
   const query = catalog.query(queryId);
   if (!query || query.queryType !== 'get') return null;
-  return runtime.queryGateway.invoke(view, {
-    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    queryId,
-    arguments: withScope(
-      query,
-      {
-        recordId,
-        ...(includeArchived ? { includeArchived: true } : {}),
-        ...(relationTarget ? { relationTargets: [relationTarget] } : {}),
-      },
-      companyId,
-    ),
-  });
+  return runtime.queryGateway.invoke(
+    view,
+    {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: withScope(
+        query,
+        {
+          recordId,
+          ...(includeArchived ? { includeArchived: true } : {}),
+          ...(relationTarget ? { relationTargets: [relationTarget] } : {}),
+        },
+        companyId,
+      ),
+    },
+    { sharedCompany: companyId },
+  );
 }
 
 function withScope(

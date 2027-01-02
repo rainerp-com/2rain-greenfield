@@ -245,7 +245,7 @@ test('HAND-SCREENS-2 dates of an item: what it is now is known with the company,
             { id: 'a', label: 'North' },
             { id: 'b', label: 'South' },
           ]),
-        modeOf: () => Promise.resolve(mode),
+        followedIn: () => Promise.resolve(mode),
         parts: (_view: unknown, company: string) =>
           Promise.resolve({
             items: new Set(on.includes(company) ? ['i'] : []),

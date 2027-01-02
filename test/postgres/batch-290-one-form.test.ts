@@ -1,4 +1,4 @@
-// postgres-suite: postgres-796 (estimate 200 s)
+// postgres-suite: postgres-830 (estimate 200 s)
 /**
  * BATCH-290 in Chromium: one made-up type that has every part of this batch at
  * once. Its form takes many lines, finds what a line names by a partner's own

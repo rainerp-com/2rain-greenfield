@@ -159,3 +159,37 @@ export function agreedLinkChange(
     )
   );
 }
+
+/** CHANGE-ACT: a link set because an action asked for it (`fillAskedLink`). It
+ * only fills in an empty one, so nothing was made, sent or signed for another
+ * record that stood there, and the values that start from it were empty. */
+export async function fillAskedLink<T>(
+  link: {
+    readonly operationId: string;
+    readonly recordId: string;
+    readonly target: string;
+  },
+  run: () => Promise<T>,
+): Promise<T | 'there' | 'other'> {
+  const change: LinkChange = {
+    operationId: link.operationId,
+    recordId: link.recordId.toLowerCase(),
+    target: link.target.toLowerCase(),
+    look: false,
+  };
+  let done: T;
+  try {
+    done = await runLinkChange(change, run);
+  } catch (error) {
+    const unchanged = (function has(one: unknown): boolean {
+      const { code, cause } = (one ?? {}) as {
+        readonly code?: unknown;
+        readonly cause?: unknown;
+      };
+      return code === 'MODULE_LINK_SET_UNCHANGED' || (!!cause && has(cause));
+    })(error);
+    if (unchanged) return 'there';
+    throw error;
+  }
+  return change.found?.from ? 'other' : done;
+}
