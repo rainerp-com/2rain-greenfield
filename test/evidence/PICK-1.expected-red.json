@@ -419,7 +419,7 @@
       "kills": [
         {
           "file": "test/postgres/booking-making-live.test.ts",
-          "name": "a live app, and the customer beside it",
+          "name": "legacy Hold refuses an unchosen length",
           "expected": "PICK-1 legacy SQL Hold took an unchosen length"
         },
         {

@@ -63,16 +63,33 @@ test(
         // The directly granted SQL entry must enforce the same released choice.
         const raw = (recordId: string, interval: Record<string, unknown>) =>
           rawHold(w.pool, w.world, 'watch', recordId, lamp, false, interval);
-        await assert.rejects(
-          raw(first.recordId, {
-            kind: 'time',
-            start: at('09:00'),
-            length: { count: 2, unit: 'hours' },
-          }),
-          /booking\.notAskedHere/u,
-          'PICK-1 legacy SQL Hold took an unchosen length',
-        );
-        assert.deepEqual(await bookedOf(w.pool, first.recordId), []);
+        await t.test('legacy Hold refuses an unchosen length', async () => {
+          // Keep this record and resource apart from the normal booking below.
+          // If the writer wrongly accepts the length, the later cases still
+          // run and the wrongly held resource cannot change their results.
+          const legacyLamp = (
+            await w.world.create('custom_lamp', { name: 'L-legacy' })
+          ).recordId;
+          const legacy = await desk(w.world, 'watch');
+          await assert.rejects(
+            rawHold(
+              w.pool,
+              w.world,
+              'watch',
+              legacy.recordId,
+              legacyLamp,
+              false,
+              {
+                kind: 'time',
+                start: at('09:00'),
+                length: { count: 2, unit: 'hours' },
+              },
+            ),
+            /booking\.notAskedHere/u,
+            'PICK-1 legacy SQL Hold took an unchosen length',
+          );
+          assert.deepEqual(await bookedOf(w.pool, legacy.recordId), []);
+        });
         const before = await first.press(false, {
           resourceId: lamp,
           quantity: '1',
