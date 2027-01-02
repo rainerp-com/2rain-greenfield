@@ -95,6 +95,16 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: a check on a figure that is worked out holds no longer once what it is of is written",
           "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "nothing is told of a way that the fix leaves as it was, nor of one that still asks",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "the same where that link is changed in one stage more",
+          "expected": "did not match"
         }
       ]
     },
@@ -156,6 +166,11 @@
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: a check on a figure that is worked out holds no longer once what it is of is written",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "the same where that link is changed in one stage more",
           "expected": "did not match"
         }
       ]
@@ -370,6 +385,11 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: a check on a figure that is worked out holds no longer once what it is of is written",
           "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "nothing is told of a way that the fix leaves as it was, nor of one that still asks",
+          "expected": "0 !== 1"
         }
       ]
     },
