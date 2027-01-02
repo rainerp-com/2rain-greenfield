@@ -222,7 +222,7 @@ export async function companyTask(
     new RegExp(label + ': done', 'u'),
     label + ' did not finish',
   );
-  await o.press('Back to order');
+  await o.press('Back');
 }
 
 export const STARTER_CHART = Object.freeze({

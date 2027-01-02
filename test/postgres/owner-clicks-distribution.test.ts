@@ -309,7 +309,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await o.press('Review Put back');
         await o.press('Confirm Put back');
         assert.match(await o.text(), /Put back: done/u);
-        await o.press('Back to order');
+        await o.press('Back');
         await o.openRow(' return ', 'Ready');
         const back = o.record();
         await o.press('Put back in stock');

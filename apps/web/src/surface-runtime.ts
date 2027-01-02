@@ -766,6 +766,7 @@ import {
   renderCompositionPrintDocument,
   renderArrivingLots,
   renderCompositionChildren,
+  taskDialogOf,
   taskTransportError,
   DECIMAL_KINDS,
   canonicalDecimal,
@@ -11400,9 +11401,7 @@ async function submitSurfaceRuntimeIntentInContext(
   if (
     fragment &&
     (!submission.compositionAction ||
-      (!popup &&
-        selection.selected.composition?.presentation?.task?.mode !==
-          'nativeDialog'))
+      (!popup && taskDialogOf(selection.selected)?.mode !== 'nativeDialog'))
   )
     return { statusCode: 409, html: '' };
   let binding: CompiledSurfaceDataBinding;
@@ -14976,21 +14975,40 @@ async function submitSurfaceRuntimeIntentInContext(
   };
   // ROLE-SHARED-2: what a role adds goes on at its own page, where the Tasks
   // that are theirs stand, in the company it was added for.
+  // APP-QUALITY-1: and so does a record that was just made: what it can do
+  // next stands on its page, not on the form that made it.
+  const made =
+    intent === 'create' &&
+    selection.selected.surfaceRole === 'form' &&
+    !selection.selected.documentEditor;
   const home =
-    pressed &&
+    (pressed || made) &&
     selection.surfaces.find(
       (surface) =>
+        surface.lifecycle === 'active' &&
         surface.surfaceRole === 'record' &&
         surface.archetype === 'record' &&
         surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
     );
-  if (home)
-    return renderSurfaceRuntimeWithData(
+  if (home) {
+    const company =
+      pressed?.companyId ??
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0] ??
+      null;
+    const page = await renderSurfaceRuntimeWithData(
       view,
-      pageInCompany(view, home, result.readBack.recordId, pressed.companyId),
+      company === null
+        ? surfaceHref(home, result.readBack.recordId)
+        : pageInCompany(view, home, result.readBack.recordId, company),
       gateways,
       feedback,
     );
+    // Who may make it and not open it stays where they were.
+    if (pressed || page.statusCode === 200) return page;
+  }
   const request = new URL(requestUrl, 'http://surface-runtime.local');
   const pageRecordId = request.searchParams.get('record');
   if (boardOperation && selection.selected.board) {
@@ -15814,8 +15832,7 @@ function renderSelectedSurface(
       </div>
     </header>`;
   const nativeTask =
-    selected.composition?.presentation?.task?.mode === 'nativeDialog' ||
-    !!selected.popupActions;
+    taskDialogOf(selected)?.mode === 'nativeDialog' || !!selected.popupActions;
   const billing =
     (data.status === 'READY' && selected.surfaceRole === 'list'
       ? renderKindShort({ view, data, legalEntitySelection })

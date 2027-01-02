@@ -260,7 +260,7 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
         await o.press('Take order lines from stock');
         await o.press('Review Take order lines from stock');
         await o.press('Confirm Take order lines from stock');
-        await o.press('Back to order');
+        await o.press('Back');
         await o.press('Open order lines slip');
         const slip = o.record();
         await o.press('Take from stock');

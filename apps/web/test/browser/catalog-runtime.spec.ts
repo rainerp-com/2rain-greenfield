@@ -49,10 +49,7 @@ test('real Catalog surface creates an item and archives/restores through the gen
       .fill('Created through generic form');
     await page.getByLabel('Base unit', { exact: true }).fill('EA');
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toContainText('Create complete');
-    await expect(page.getByRole('status')).toContainText(
-      'trust evidence is linked',
-    );
+    await expect(page.getByRole('status')).toContainText('Saved');
 
     await page.goto(surfaceUrl(fixture.baseUrl, 'item_list'));
     await expect(

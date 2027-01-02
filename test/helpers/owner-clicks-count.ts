@@ -57,7 +57,7 @@ export async function refusedTask(o: OwnerClicks, name: string) {
     /Retry same request|Earlier steps may have committed|INVENTORY_/u,
     'a refusal with a reason still speaks in codes or offers a retry',
   );
-  await o.press('Back to order');
+  await o.press('Back');
   return said;
 }
 

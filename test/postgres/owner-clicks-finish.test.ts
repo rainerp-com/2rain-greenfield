@@ -219,7 +219,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         await o.press('Take work lines from stock');
         await o.press('Review Take work lines from stock');
         await o.press('Confirm Take work lines from stock');
-        await o.press('Back to order');
+        await o.press('Back');
         await o.press('Open work lines slip');
         await o.press('Take from stock');
         await o.press('Confirm Take from stock');

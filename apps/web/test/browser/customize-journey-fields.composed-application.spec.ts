@@ -184,7 +184,7 @@ for (const target of ['purchase_order', 'party'] as const) {
             .click();
           if (target === 'party') {
             await expect(
-              page.getByRole('status').filter({ hasText: 'Create complete' }),
+              page.getByRole('status').filter({ hasText: 'Saved' }),
             ).toBeVisible();
             await page.goto(surface('list') + '&q=C2-PARTY');
             await page.getByRole('link', { name: /C2-PARTY/u }).click();

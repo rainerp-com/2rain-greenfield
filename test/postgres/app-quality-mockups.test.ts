@@ -63,7 +63,6 @@ test('the drawn designs, pictured and measured', async () => {
             Buffer.from(
               JSON.stringify({
                 step: name,
-                width,
                 ...(await pageQuality(page)),
               }),
             ).toString('base64'),

@@ -183,7 +183,7 @@ test('a quarantined location keeps its stock on hand but neither usable nor avai
       .getByRole('combobox', { name: 'Parent', exact: true })
       .selectOption(scenario.warehouse);
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toContainText('Create complete');
+    await expect(page.getByRole('status')).toContainText('Saved');
     // The warehouse's page lists the bin inside it.
     await open(more, 'More', 'Locations');
     await page

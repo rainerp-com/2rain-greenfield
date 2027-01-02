@@ -245,7 +245,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
           await reviewed(label);
           await o.press('Confirm ' + label);
           assert.match(await o.text(), new RegExp(label + ': done', 'u'));
-          await o.press('Back to order');
+          await o.press('Back');
         };
 
         // Before any hand-over nothing is due, and the review says so.
@@ -254,7 +254,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
           await reviewed('Generate charges'),
           /Nothing new to charge\./u,
         );
-        await o.press('Back to order');
+        await o.press('Back');
         assert.deepEqual(await chargesOf(f, order), []);
 
         // Hold, confirm, hand over and take back the one machine.
@@ -324,7 +324,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         assert.equal(new Set(drafted.map((line) => line.invoice)).size, 1);
 
         // A second press adds nothing, and its review says so.
-        await o.press('Back to order');
+        await o.press('Back');
         await owed(TOTAL, '0.00');
         await o.press('Generate charges');
         assert.match(

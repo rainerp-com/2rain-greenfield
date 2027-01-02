@@ -90,7 +90,7 @@ async function journey(page: Page, baseUrl: string, pool: pg.Pool) {
       .locator('form#surface-record-form input[name="recordId"]')
       .inputValue();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText('Create complete');
+    await expect(page.getByRole('status')).toContainText('Saved');
     return id;
   };
   const command = async (label: string, confirmed = true) => {

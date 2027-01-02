@@ -85,7 +85,7 @@ export function assertBooksTaskDone(html: string, action: string) {
   // Restrict the receipt to this task's support details. The trust data
   // is compared on retry and must never be included in failure messages.
   const receipt =
-    /<details class="composition-task-support"><summary>Status and recovery receipt<\/summary>(?:(?!<\/details>).)*?<pre>([^<]+)<\/pre>/su.exec(
+    /<details class="composition-task-support"><summary>Details for support<\/summary>(?:(?!<\/details>).)*?<pre>([^<]+)<\/pre>/su.exec(
       html,
     )?.[1];
   assert.ok(receipt, action + ' did not show a recovery receipt');

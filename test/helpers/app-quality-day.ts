@@ -107,7 +107,7 @@ async function act(
   await page.waitForTimeout(1500);
   if (!(await o.offers('Confirm ' + label))) await o.press('Review ' + label);
   await o.press('Confirm ' + label);
-  await o.press('Back to order');
+  await o.press('Back');
 }
 
 export async function dayInTheShop(

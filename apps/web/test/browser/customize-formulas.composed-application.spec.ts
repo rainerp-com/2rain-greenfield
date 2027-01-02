@@ -48,7 +48,7 @@ test('Customize compares a location name with its declared parent on the live fo
           page.getByRole('button', { name: 'Save', exact: true }).click();
         await fillLocation('GUARD-PARENT', parentName);
         await save();
-        await expect(page.getByRole('status')).toContainText('Create complete');
+        await expect(page.getByRole('status')).toContainText('Saved');
         await page.goto(
           `${app.baseUrl}/?surface=${encodeURIComponent('northstar.app:surface.location_list')}`,
         );
@@ -103,7 +103,7 @@ test('Customize compares a location name with its declared parent on the live fo
         await expect(parent).toHaveValue(selected);
         await page.locator(`[name="value:${nameId}"]`).fill('Northbound bin');
         await save();
-        await expect(page.getByRole('status')).toContainText('Create complete');
+        await expect(page.getByRole('status')).toContainText('Saved');
 
         await page.goto(customize);
         await page
@@ -114,7 +114,7 @@ test('Customize compares a location name with its declared parent on the live fo
         ).toBeVisible({ timeout: 180_000 });
         await fillLocation('GUARD-BACK', parentName, parentRecord);
         await save();
-        await expect(page.getByRole('status')).toContainText('Create complete');
+        await expect(page.getByRole('status')).toContainText('Saved');
       } finally {
         await app.close();
       }
@@ -154,7 +154,7 @@ test('Customize shows exact margin on Stock by item, its CSV and the item page, 
         await itemField('price_cad').fill('1.230000000000000001');
         await itemField('standard_cost_cad').fill('0.230000000000000002');
         await page.getByRole('button', { name: 'Save', exact: true }).click();
-        await expect(page.getByRole('status')).toContainText('Create complete');
+        await expect(page.getByRole('status')).toContainText('Saved');
 
         await page.goto(customize);
         const builder = page.locator(

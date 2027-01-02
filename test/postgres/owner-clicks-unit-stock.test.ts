@@ -202,7 +202,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
         const from = Math.ceil(Date.now() / 60_000 + 0.5) * 60_000;
         await hold(from);
         assert.match(await o.text(), /Hold Tool: done/u);
-        await o.press('Back to order');
+        await o.press('Back');
         await o.press('Confirm Tool');
         await o.press('Review Confirm Tool');
         await o.press('Confirm Confirm Tool');
@@ -319,7 +319,7 @@ test('an owner alone books, hands over and takes back a unit that is in stock', 
           await o.press('Review Hold Tool');
           await o.press('Confirm Hold Tool');
           assert.match(await o.text(), /Hold Tool: done/u);
-          await o.press('Back to order');
+          await o.press('Back');
           await o.press('Confirm Tool');
           await o.press('Review Confirm Tool');
           await o.press('Confirm Confirm Tool');

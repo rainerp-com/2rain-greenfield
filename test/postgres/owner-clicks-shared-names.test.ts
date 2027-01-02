@@ -205,7 +205,7 @@ test('a technician sees customers and parts by name only while the owner’s box
         await w.press('Review Take work lines from stock');
         await w.press('Confirm Take work lines from stock');
         assert.match(await w.text(), /Take work lines from stock: done/u);
-        await w.press('Back to order');
+        await w.press('Back');
         await w.press('Open work lines slip');
         const slip = await w.text();
         t.diagnostic('technician slip: ' + slip);

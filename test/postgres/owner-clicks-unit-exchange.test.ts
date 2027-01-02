@@ -189,7 +189,7 @@ test('an owner alone exchanges a unit that broke down during a visit, and the vi
           await o.press('Review Hold Tool');
           await o.press('Confirm Hold Tool');
           assert.match(await o.text(), /Hold Tool: done/u);
-          await o.press('Back to order');
+          await o.press('Back');
           await o.press('Confirm Tool');
           await o.press('Review Confirm Tool');
           await o.press('Confirm Confirm Tool');
@@ -222,7 +222,7 @@ test('an owner alone exchanges a unit that broke down during a visit, and the vi
             'u',
           ),
         );
-        await o.press('Edit inputs');
+        await o.press('Change');
         await o.fill('Which other Tool', TWO);
         await o.fill('Note', 'It leaks');
         await o.press('Review Exchange Tool');

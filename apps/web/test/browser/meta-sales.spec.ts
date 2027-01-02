@@ -119,7 +119,7 @@ for (const javaScriptEnabled of [true, false]) {
           await page.keyboard.press('Escape');
           await expect(task()).not.toBeVisible();
           await expect(
-            page.getByRole('button', { name: 'Continue task', exact: true }),
+            page.getByRole('button', { name: 'Go on with it', exact: true }),
           ).toBeFocused();
           await page.keyboard.press('Enter');
           await expect(task()).toBeVisible();
@@ -188,7 +188,7 @@ for (const javaScriptEnabled of [true, false]) {
             .click();
           await expect(task()).not.toBeVisible();
           await page
-            .getByRole('button', { name: 'Continue task', exact: true })
+            .getByRole('button', { name: 'Go on with it', exact: true })
             .click();
           expect(await task().locator('[name=preparedId]').inputValue()).toBe(
             preparedId,
@@ -203,7 +203,7 @@ for (const javaScriptEnabled of [true, false]) {
           await page.getByLabel(/^Quantity to (?:reserve|ship)$/).fill('8');
         } else {
           await page
-            .getByRole('button', { name: 'Edit inputs', exact: true })
+            .getByRole('button', { name: 'Change', exact: true })
             .click();
         }
         await reviewTask(
@@ -431,7 +431,7 @@ for (const javaScriptEnabled of [true, false]) {
           ),
         ).toBe(true);
         await page
-          .getByRole('link', { name: 'Back to order', exact: true })
+          .getByRole('link', { name: 'Back', exact: true })
           .click();
         expect(new URL(page.url()).searchParams.get('record')).toBe(orderId);
       });

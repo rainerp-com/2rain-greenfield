@@ -85,7 +85,7 @@ test(
             /New Boat house/u,
           );
           await page.getByRole('button', { name: 'Save', exact: true }).click();
-          await page.getByText('Create complete').waitFor();
+          await page.getByText('Saved').waitFor();
         } finally {
           await close();
         }

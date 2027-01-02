@@ -26,7 +26,7 @@ export async function returnToRecord(page: Page): Promise<void> {
   const dialog = page.locator('[data-composition-task]');
   if (await dialog.count()) {
     await dialog
-      .getByRole('link', { name: 'Back to order', exact: true })
+      .getByRole('link', { name: 'Back', exact: true })
       .click();
   } else {
     await expect(page.locator('[data-task-result]')).toBeVisible();

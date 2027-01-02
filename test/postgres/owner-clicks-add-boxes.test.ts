@@ -191,7 +191,7 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
           await o.press('Review ' + label);
           await o.press('Confirm ' + label);
           assert.match(await o.text(), new RegExp(label + ': done', 'u'));
-          await o.press('Back to order');
+          await o.press('Back');
         };
         /** Every remaining part of the job on one slip, confirmed. */
         const take = async (address: string) => {

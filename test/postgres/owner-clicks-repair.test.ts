@@ -375,7 +375,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           assert.match(done, new RegExp(label + ': done', 'u'));
           if (note)
             assert.ok(done.includes(note), 'the page lost the note: ' + done);
-          await who.press('Back to order');
+          await who.press('Back');
         };
         await doTask(w, 'Clock in as Terry Tech');
         assert.ok(!(await w.offers('Clock in as Terry Tech')));

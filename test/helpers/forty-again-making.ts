@@ -424,7 +424,7 @@ export async function shippedInTwo(shop: Shop, { omar, page }: Maker) {
       );
     await omar.press('Review Take order lines from stock');
     await omar.press('Confirm Take order lines from stock');
-    await omar.press('Back to order');
+    await omar.press('Back');
     slips++;
     await page
       .locator('main tr')
@@ -472,7 +472,7 @@ export async function shippedInTwo(shop: Shop, { omar, page }: Maker) {
   await omar.fill('Send them again?', 'Yes, they are still owed');
   await omar.press('Review Put back');
   await omar.press('Confirm Put back');
-  await omar.press('Back to order');
+  await omar.press('Back');
   await omar.press('Open return');
   await move(omar, 'Put back in stock');
   await omar.visit(sale);

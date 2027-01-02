@@ -83,7 +83,7 @@ test(
           await o.inDialog('Review Post'),
           /Seal kit, needs what one costs/u,
         );
-        await o.inDialog('Edit inputs');
+        await o.inDialog('Change');
         await o.fill(
           'Line 1 · Seal kit · +10 EA · what one costs in CAD',
           '12.50',
@@ -199,7 +199,7 @@ test(
           await o.inDialog('Confirm Reverse'),
           /Seal kit moved after this opening stock was brought in, so it cannot be taken back/u,
         );
-        await o.press('Back to order');
+        await o.press('Back');
         assert.equal((await stockOf(o, ITEM)).value, 'CAD 260.00');
         mark('undone, entered again, in use');
       },

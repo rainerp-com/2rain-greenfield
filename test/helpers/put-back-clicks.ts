@@ -283,7 +283,7 @@ export async function task(
   const reviewed = await o.text();
   await o.press('Confirm ' + label);
   assert.match(await o.text(), new RegExp(label + ': done', 'u'));
-  await o.press('Back to order');
+  await o.press('Back');
   return reviewed;
 }
 

@@ -148,14 +148,14 @@ test('an owner alone counts stock into the books, scraps one and takes the count
           await o.inDialog('Review Post'),
           /is not open here yet\. Nothing was changed\. The owner can ask whoever set this system up to open it\./u,
         );
-        await o.press('Back to order');
+        await o.press('Back');
         await setStaffPart(f, 'open-kinds', 'stockDifferences');
         await o.inDialog('Post');
         assert.match(
           await o.inDialog('Review Post'),
           /has no account for stock differences yet, so nothing was posted and stock did not change\. Use “Add or change an account \(put account\)”/u,
         );
-        await o.press('Back to order');
+        await o.press('Back');
         await shows(
           'after the refusal',
           [clamp, ['Seal kit', '7', 'CAD 2.67', 'CAD 18.69', '0']],
@@ -252,7 +252,7 @@ test('an owner alone counts stock into the books, scraps one and takes the count
           await o.inDialog('Review Post'),
           /Hose clamp, was found and has no known cost\. This waits until somebody gives it a cost/u,
         );
-        await o.inDialog('Edit inputs');
+        await o.inDialog('Change');
         await o.fill(
           'Line 1 · Hose clamp · +2 EA found, no known cost · what one costs in CAD',
           '3.25',

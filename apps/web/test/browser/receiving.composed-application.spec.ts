@@ -140,7 +140,7 @@ async function journey(
       .locator('[data-platform-slot="record:commandBar"]')
       .getByRole('button', { name: 'Save', exact: true })
       .click();
-    await expect(page.getByRole('status')).toContainText('Create complete');
+    await expect(page.getByRole('status')).toContainText('Saved');
     return id;
   }
   // The vendor picker offers only parties with an active supplier role.

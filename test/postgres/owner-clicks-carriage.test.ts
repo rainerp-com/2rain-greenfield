@@ -232,7 +232,7 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
           await o.text(),
           /Only CAD 12\.00 of this charge is left to add\./u,
         );
-        await o.press('Edit inputs');
+        await o.press('Change');
         await o.fill('Amount to add (for example 12.50)', '12');
         await o.press('Review ' + add);
         const reviewed = await o.text();

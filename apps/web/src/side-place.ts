@@ -128,13 +128,13 @@ export const servedBy = (doors: readonly LiveDoor[]): LiveSources => {
 };
 
 const STYLES = `
-.side-toggle{display:inline-flex;align-items:center;gap:6px;height:32px;min-height:32px;padding:0 12px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:500 13px/1 var(--f-ui);cursor:pointer}
+.side-toggle{display:inline-flex;align-items:center;gap:6px;height:32px;min-height:32px;padding:0 12px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:500 var(--t-small)/1 var(--f-ui);cursor:pointer}
 .side-toggle:hover{background:var(--sunk)}
 .side-toggle[aria-expanded=true]{border-color:var(--accent);color:var(--accent-text)}
 .side-toggle--inline{margin-left:auto}
 .side-toggle--inline+.shell-account{margin-left:0}
 .side-toggle--floating{position:fixed;right:16px;bottom:16px;z-index:40;height:44px;min-height:44px;border-color:var(--accent);background:var(--accent);color:var(--paper);box-shadow:var(--shadow-dlg)}
-.side-place{position:fixed;top:0;right:0;bottom:0;z-index:70;width:min(420px,100vw);display:flex;flex-direction:column;border-left:1px solid var(--rule);background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-dlg);font:400 13px/1.45 var(--f-ui)}
+.side-place{position:fixed;top:0;right:0;bottom:0;z-index:70;width:min(420px,100vw);display:flex;flex-direction:column;border-left:1px solid var(--rule);background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-dlg);font:400 var(--t-small)/1.45 var(--f-ui)}
 .side-place[hidden]{display:none}
 .side-notice{margin:0;padding:8px 16px;border-top:1px solid var(--rule)}
 .side-place{container:live / inline-size}
@@ -161,7 +161,7 @@ const STYLES = `
 .side-part{min-width:0;overflow-wrap:anywhere}
 .side-part[hidden]{display:none}
 .side-part[aria-busy=true]{opacity:.7}
-.side-part h2,.side-part h3{margin:0 0 6px;font-size:13px;font-weight:600}
+.side-part h2,.side-part h3{margin:0 0 6px;font-size:var(--t-small);font-weight:600}
 .side-part ul{margin:0;padding:0;list-style:none}
 .side-part .own-words ul{padding-left:18px;list-style:disc}
 .side-part :is(.panel,.panel__heading,.launcher-tile){margin:0;padding:0;border:0;box-shadow:none;background:none}

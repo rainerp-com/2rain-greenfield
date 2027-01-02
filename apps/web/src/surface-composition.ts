@@ -67,6 +67,7 @@ import { stockBesideMove } from '../../../packages/canonical-model/src/stock-bes
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
+import { stageOfStep } from '../../../packages/canonical-model/src/surface-page-look.js';
 import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import { agreedPriceStop, billStopSentences } from './bill-stage-words.js';
 import {
@@ -129,7 +130,7 @@ import {
   type FillField,
   type FillableFieldKind,
 } from '../../../packages/runtime/src/file-read.js';
-import { dateTimeBindings } from './date-time-field.js';
+import { dateTimeBindings, quietDate } from './date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import {
   correctionReview,
@@ -3252,6 +3253,25 @@ export function taskRunsWithoutSections(
   );
 }
 
+/** What stands under a record's name: what its design says, and where it says
+ * nothing the first two records it links to (APP-QUALITY-1). */
+function subtitleCells(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+): readonly string[] {
+  const said = surface.composition!.presentation!.header!.subtitle;
+  const known = (id: string) => {
+    const value = data.fields.cells[id];
+    return value && value !== '—' ? [value] : [];
+  };
+  return said.length
+    ? said.map((id) => data.fields.cells[id] ?? '—')
+    : ordered(surface.composition!.fields)
+        .filter(({ reference }) => reference)
+        .flatMap(({ columnId }) => known(columnId))
+        .slice(0, 2);
+}
+
 /** Presentation consumes refreshed, governed cells; it never derives business quantities. */
 export function renderCompositionHeader(
   surface: CompiledSurfaceDefinition,
@@ -3271,7 +3291,7 @@ export function renderCompositionHeader(
   // The facts stay in the header's markup and are laid out after the
   // stepper (the header is `display:contents`; see ledger-styles.ts).
   // The eyebrow names the record's type: "Purchase order", not its page.
-  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${data.lineOf?.line ? h(data.lineOf.line) : cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><p class="composition-subtitle">${header.subtitle.map(cell).join(' · ')}</p></div>${renderCompositionFacts(surface, data)}</header>`;
+  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${data.lineOf?.line ? h(data.lineOf.line) : cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><p class="composition-subtitle">${subtitleCells(surface, data).map(h).join(' · ')}</p></div>${renderCompositionFacts(surface, data)}</header>`;
 }
 
 /**
@@ -3307,7 +3327,7 @@ function renderCompositionFacts(
     };
   });
   const said = (id: string, value: string) =>
-    totalLink(data.fields.opens?.[id], h(value));
+    totalLink(data.fields.opens?.[id], quietDate(h(value)));
   return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), said(id, facts[index]!.value)) ?? said(id, facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
 }
 
@@ -3452,6 +3472,62 @@ function badgeStep(
     : null;
 }
 
+/**
+ * APP-QUALITY-1: the stages of a company's own record type that are behind
+ * this one: those that no record can reach the present stage without. A stage
+ * that only ends a record another way (a second end, such as Cancelled) is
+ * left off the bar until a record is in it.
+ */
+function stagesPassed(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+): { readonly passed: ReadonlySet<number>; readonly off: ReadonlySet<number> } {
+  const steps = surface.composition?.presentation?.progression?.steps ?? [];
+  const nothing = { passed: new Set<number>(), off: new Set<number>() };
+  const stages = steps.map((step) => stageOfStep(step));
+  const first = stages[0];
+  if (!first || stages.some((one) => one?.fieldId !== first.fieldId))
+    return nothing;
+  const at = stages.findIndex(
+    (one) => one?.stateId === recordValue(data.record, first.fieldId),
+  );
+  if (at < 0) return nothing;
+  const moves = readCompiledSurfaceDataBinding(
+    view,
+    surface,
+  ).operations.flatMap(({ transition }) => (transition ? [transition] : []));
+  const reaches = (without?: string) => {
+    const seen = new Set([first.stateId].filter((id) => id !== without));
+    for (const from of seen)
+      for (const move of moves)
+        if (move.fromStateId === from && move.toStateId !== without)
+          seen.add(move.toStateId);
+    return seen.has(stages[at]!.stateId);
+  };
+  const last = stages.map(
+    (one) => !moves.some((move) => move.fromStateId === one!.stateId),
+  );
+  return {
+    passed: new Set(
+      reaches()
+        ? stages.flatMap((one, index) =>
+            index !== at && !reaches(one!.stateId) ? [index] : [],
+          )
+        : [],
+    ),
+    off: new Set(
+      moves.length
+        ? stages.flatMap((_, index) =>
+            index !== at && last[index] && last.indexOf(true) < index
+              ? [index]
+              : [],
+          )
+        : [],
+    ),
+  };
+}
+
 type NextStep =
   | { readonly action: Action }
   | { readonly operationId: string; readonly control: () => string };
@@ -3504,7 +3580,10 @@ export function renderCompositionProgression(
 ): string {
   const progression = surface.composition?.presentation?.progression;
   if (!progression || data.fieldsFailed) return '';
-  const states = oneCurrentStep(surface, data);
+  const { passed, off } = stagesPassed(view, surface, data);
+  const states = oneCurrentStep(surface, data).map((state, index) =>
+    state === 'upcoming' && passed.has(index) ? ('complete' as const) : state,
+  );
   const documents = (datasetId: string, label: string) => {
     const child = data.children.find(
       (value) => value.definition.datasetId === datasetId,
@@ -3529,6 +3608,7 @@ export function renderCompositionProgression(
   };
   const steps = progression.steps
     .map((step, index) => {
+      if (off.has(index)) return '';
       const state = states[index]!;
       const marker =
         state === 'complete'
@@ -4458,7 +4538,10 @@ export function renderCompositionFields(
         // replayed fact), so only a declared header's always-show is honoured:
         // an owner-built record type, which has none, folds its empty fields.
         const quiet = !(header && column.showWhenEmpty) && isQuietFigure(value);
-        const text = totalLink(data.fields.opens?.[column.columnId], h(value));
+        const text = totalLink(
+          data.fields.opens?.[column.columnId],
+          quietDate(h(value)),
+        );
         return {
           orderKey: column.orderKey,
           quiet,
@@ -4673,7 +4756,7 @@ export function renderCompositionChildren(
     datasets +
     (region === 'rail' ? '' : after + renderCompositionWorkLog(data));
   return rail.length > 0
-    ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked documents</h2>${rail.join('')}</section>`
+    ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked</h2>${rail.join('')}</section>`
     : children;
 }
 
@@ -4806,7 +4889,7 @@ export function renderCompositionActions(
       'http://surface-runtime.local',
     ).searchParams.get('returnTo');
     const back = returnTo?.startsWith('/?')
-      ? `<a class="composition-back" href="${h(returnTo)}">Back to order</a>`
+      ? `<a class="composition-back" href="${h(returnTo)}">Back</a>`
       : '';
     const context = presentation.context;
     const actions = ordered(surface.composition!.actions).filter(
@@ -4885,7 +4968,7 @@ export function renderCompositionActions(
     'http://surface-runtime.local',
   ).searchParams.get('returnTo');
   const back = returnTo?.startsWith('/?')
-    ? `<p><a href="${h(returnTo)}">Back to order</a></p>`
+    ? `<p><a href="${h(returnTo)}">Back</a></p>`
     : '';
   return `<div class="composition-actions">${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${surface.composition!.actions.length ? `<section class="panel command-bar" aria-label="Selected record actions">${actions || compositionMessage('COMPOSITION_SELECTION_REQUIRED')}</section>` : ''}</div>`;
 }
@@ -5783,6 +5866,18 @@ async function applyTaskDefaults(
   }
 }
 
+/**
+ * APP-QUALITY-1: how a page shows the steps of its buttons. A page that says
+ * nothing shows them over its record, as the library's own pages do: there the
+ * review comes by itself once the boxes are filled, and the record stands
+ * where it was when the step is done.
+ */
+export const taskDialogOf = (surface: CompiledSurfaceDefinition) =>
+  surface.composition
+    ? (surface.composition.presentation?.task ??
+      ({ mode: 'nativeDialog', fallback: 'page' } as const))
+    : undefined;
+
 export async function submitCompositionAction(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -6461,9 +6556,7 @@ async function submitTaskStage(
     const popup = surface.popupActions?.find(
       (p) => p.revision.actionId === session?.action.actionId,
     );
-    const dialogPolicy = popup
-      ? { fallback: 'page' }
-      : surface.composition?.presentation?.task;
+    const dialogPolicy = popup ? { fallback: 'page' } : taskDialogOf(surface);
     const taskPolicy = session?.action.presentation?.task;
     const mainReferences = taskPolicy
       ? [
@@ -6523,14 +6616,22 @@ async function submitTaskStage(
             : session.prepared && submission.taskStage !== 'edit'
               ? 'review'
               : 'entry';
+      const display = readCompiledSurfaceDataBinding(
+        view,
+        surface,
+      ).displayFieldId;
       const title =
-        (header && renderData.fields.cells[header.title]) ?? surface.label;
+        (header
+          ? renderData.fields.cells[header.title]
+          : display &&
+            String(labelOf(view, renderData.record, display) ?? '')) ||
+        surface.label;
       const context = (header?.subtitle ?? [])
         .map((id) => renderData!.fields.cells[id])
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${session.companyLine ?? ''}${popup && phase === 'entry' && !session.companyLine ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>What was already done stays done.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'See what was done' : 'Go on with it'}</button><a href="${h(renderData.url)}">Read the page again</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? 'Fill in' : phase === 'review' ? 'Check and confirm' : phase === 'result' ? 'Done' : 'What was done so far'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${session.companyLine ?? ''}${popup && phase === 'entry' && !session.companyLine ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -6999,7 +7100,7 @@ async function submitTaskStage(
   const apply =
     submission.taskStage === 'apply' && direct && !current.confirmed;
   const url = current.data.url;
-  const back = `<p><a href="${h(url)}">${popup ? 'Cancel' : 'Back to order'}</a></p>`;
+  const back = `<p><a data-task-back href="${h(url)}">${popup ? 'Cancel' : 'Back'}</a></p>`;
   // A multi-row Task: its rows as they were when it started, the inputs asked
   // once per row and those the operator types (a derived one is read).
   const taskRowsDeclared = current.action.rows;
@@ -7279,7 +7380,9 @@ async function submitTaskStage(
       const quantity = quantities[0]!;
       return `${taskLabel(current.action, current.data)} ${plainDecimal(sumDecimals(current.prepared.rows.map((row) => current.prepared!.rowInputs[row]![quantity.inputId]!)))}`;
     }
-    return `Confirm ${taskLabel(current.action, current.data)}`;
+    // A button that is itself called "Confirm …" is not said twice.
+    const named = taskLabel(current.action, current.data);
+    return /^confirm\b/iu.test(named) ? named : `Confirm ${named}`;
   };
   /** CLOSE-LIST-1: what is still open before a step, with the boxes for why. */
   const readyOf = () =>
@@ -8219,7 +8322,7 @@ async function submitTaskStage(
       if (reviewed?.kind === 'refused')
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(reviewed.message)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(reviewed.message)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Change</button></form>${back}`,
         );
       const cautions = await takenBillingCautions(
         view,
@@ -8294,7 +8397,7 @@ async function submitTaskStage(
       if (exchange && 'refusal' in exchange)
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(exchange.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(exchange.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Change</button></form>${back}`,
         );
       const datesAsked = await datesReview(
         view,
@@ -8364,7 +8467,7 @@ async function submitTaskStage(
       if (dates && 'refusal' in dates)
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(dates.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(dates.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Change</button></form>${back}`,
         );
       // GOING-OUT-1: what the company asks before it goes out: a hand-over that
       // would be refused gets no yes.
@@ -8437,7 +8540,7 @@ async function submitTaskStage(
       if (bookingFollow && 'refusal' in bookingFollow)
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(bookingFollow.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(bookingFollow.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Change</button></form>${back}`,
         );
       const correction = await correctionReview(
         view,
@@ -8499,7 +8602,7 @@ async function submitTaskStage(
       if (correction && 'refusal' in correction)
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(correction.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(correction.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Change</button></form>${back}`,
         );
       const stock = await stockReview(
         view,
@@ -8567,7 +8670,7 @@ async function submitTaskStage(
       if (exchangeFollow && 'refusal' in exchangeFollow)
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(exchangeFollow.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(exchangeFollow.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Change</button></form>${back}`,
         );
       if (reviewed?.kind === 'reviewed' && reviewed.carried)
         current.inputs = { ...current.inputs, ...reviewed.carried };
@@ -8612,7 +8715,7 @@ async function submitTaskStage(
         current.ways = ways.map((way) => ({ ...way, key: randomUUID() }));
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${waysOut()}${('asks' in stepPreview && stepPreview.asks) || current.offers ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${waysOut()}${('asks' in stepPreview && stepPreview.asks) || current.offers ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Change</button></form>` : ''}${back}`,
         );
       }
       const opened = opensSentence(
@@ -9016,7 +9119,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${freeOfKind ? `<p role="status" data-task-free-of-kind>${h(freeOfKind)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${unsigned ? `<p role="alert" data-task-unsigned>${h(unsigned)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${freeOfKind ? `<p role="status" data-task-free-of-kind>${h(freeOfKind)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${unsigned ? `<p role="alert" data-task-unsigned>${h(unsigned)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="What this does"><p class="eyebrow">What this does</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
               stating
                 ? `<ul data-time-correction-notes>${correctionNotes(
                     correctedRecordWords(
@@ -9030,7 +9133,7 @@ async function submitTaskStage(
                     .map((note) => `<li>${h(note)}</li>`)
                     .join('')}</ul>`
                 : ''
-            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}">${renderArrivingLots(arriving, {})}${readyOpen({})}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button>${readyStops() ? '' : `<button name="taskStage" value="confirm">${h(confirmLabel())}</button>`}${requestApprovalButton}</form></section>${back}`,
+            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}">${renderArrivingLots(arriving, {})}${readyOpen({})}<button class="secondary-action" name="taskStage" value="edit">Change</button>${readyStops() ? '' : `<button name="taskStage" value="confirm">${h(confirmLabel())}</button>`}${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -9066,7 +9169,7 @@ async function submitTaskStage(
       if (readyOf().some(({ standing }) => holdingBack(standing, typed).length))
         return taskDocument(
           () =>
-            `<div role="alert" data-ready-before-refused><p>Something is still open. ${readyStops() ? 'It has to be empty first.' : 'Say why you go past it, or finish it first.'}</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}">${readyOpen(submission)}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button>${readyStops() ? '' : `<button name="taskStage" value="confirm">${h(confirmLabel())}</button>`}</form>${back}`,
+            `<div role="alert" data-ready-before-refused><p>Something is still open. ${readyStops() ? 'It has to be empty first.' : 'Say why you go past it, or finish it first.'}</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}">${readyOpen(submission)}<button class="secondary-action" name="taskStage" value="edit">Change</button>${readyStops() ? '' : `<button name="taskStage" value="confirm">${h(confirmLabel())}</button>`}</form>${back}`,
           current.inputs,
           current.prepared,
         );
@@ -9108,7 +9211,7 @@ async function submitTaskStage(
       if (problem !== null)
         return taskDocument(
           () =>
-            `<div role="alert" data-arriving-lots-refused><p>${h(problem)}</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}">${renderArrivingLots(lots, submission)}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form>${back}`,
+            `<div role="alert" data-arriving-lots-refused><p>${h(problem)}</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}">${renderArrivingLots(lots, submission)}<button class="secondary-action" name="taskStage" value="edit">Change</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form>${back}`,
           current.inputs,
           current.prepared,
         );
@@ -9426,7 +9529,7 @@ async function submitTaskStage(
                   : reason === 'started'
                     ? 'This task was started on this record by someone and did not finish. Finish it or dismiss it from the record page first.'
                     : 'The progress of this task could not be saved, so nothing was done. Try again.'
-            } What you entered is kept.</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button></form>${back}`,
+            } What you entered is kept.</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}"><button class="secondary-action" name="taskStage" value="edit">Change</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button></form>${back}`,
           current.inputs,
           current.prepared,
         );
@@ -9680,10 +9783,9 @@ async function submitTaskStage(
         };
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
-        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: ${pressOutcomeWords(press)}`}</h3>${pressNotesHtml(press)}${made ? `<p><a class="primary-action" data-task-made href="${h(made.href)}">Open ${h(made.title)}</a></p>` : ''}${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
+        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: ${pressOutcomeWords(press)}`}</h3>${pressNotesHtml(press)}${made ? `<p><a class="primary-action" data-task-made href="${h(made.href)}">Open ${h(made.title)}</a></p>` : ''}${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Details for support</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
       return taskDocument(
-        () =>
-          `${outcome()}<p>Closing this task does not undo submitted work.</p>${back}`,
+        () => `${outcome()}${back}`,
         current.inputs,
         null,
         outcome,
@@ -10389,7 +10491,7 @@ async function submitTaskStage(
       : (current.action.presentation?.task?.confirmation.reviewLabel ??
         `Review ${taskLabel(current.action, current.data)}`);
     const liveReview = !direct;
-    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel || besideDefault(controls.join(''), 'yes') ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${displayOffers ? `<p data-task-offers-note>${h(displayOffers.note)}</p>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
+    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel || besideDefault(controls.join(''), 'yes') ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${displayOffers ? `<p data-task-offers-note>${h(displayOffers.note)}</p>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="What this does"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">What this does</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
 }
 

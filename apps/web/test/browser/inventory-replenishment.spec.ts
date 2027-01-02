@@ -80,7 +80,7 @@ test('an item keeps its reorder levels, Stock by item names what is short and th
     // The generic form names a field by its id, and labels a trailing currency code as lists do.
     await page.getByLabel('Standard cost (CAD)', { exact: true }).fill('4.5');
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toContainText('Update complete');
+    await expect(page.getByRole('status')).toContainText('Saved');
 
     // The item page shows them: the location by name, the cost as money.
     await page.goto(itemUrl);

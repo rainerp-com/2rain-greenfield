@@ -141,24 +141,24 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-scope .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .live-scope header{display:flex;align-items:center;gap:8px;min-height:48px;padding:8px 16px;border-bottom:1px solid var(--rule)}
 .live-scope header h2{flex:1;margin:0;color:var(--ink);font-size:14px;font-weight:600}
-.live-scope button{display:inline-flex;align-items:center;justify-content:center;height:30px;min-height:30px;padding:0 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:500 12px/1 var(--f-ui);cursor:pointer}
+.live-scope button{display:inline-flex;align-items:center;justify-content:center;height:30px;min-height:30px;padding:0 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:500 var(--t-caption)/1 var(--f-ui);cursor:pointer}
 .live-scope button:hover{background:var(--sunk)}
 .live-log{flex:1;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:14px 16px;background:var(--paper)}
 .live-me{align-self:flex-end;max-width:85%;padding:8px 12px;border-radius:var(--r-md);background:var(--accent-soft);color:var(--ink);white-space:pre-wrap}
 .live-reply{max-width:100%;color:var(--ink-2)}
 .live-reply p{margin:0 0 6px}
 .live-reply ul{margin:0 0 6px;padding-left:18px}
-.live-reply table{width:100%;margin:6px 0;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-.live-reply th{padding:5px 6px;border-bottom:1px solid var(--rule);color:var(--muted);font-size:11px;font-weight:500;text-align:left}
+.live-reply table{width:100%;margin:6px 0;border-collapse:collapse;font-size:var(--t-caption);font-variant-numeric:tabular-nums}
+.live-reply th{padding:5px 6px;border-bottom:1px solid var(--rule);color:var(--muted);font-size:var(--t-caption);font-weight:500;text-align:left}
 .live-reply td{padding:5px 6px;border-bottom:1px solid var(--rule);color:var(--ink);text-align:left}
 .live-heading{margin:0 0 6px;color:var(--ink);font-weight:600}
-.live-muted{color:var(--muted);font-size:12px}
+.live-muted{color:var(--muted);font-size:var(--t-caption)}
 .live-error{color:var(--status-blocked-ink)}
 .live-links{display:flex;flex-wrap:wrap;gap:6px 10px}
-.live-links a,.live-plan a{color:var(--accent-text);font-family:var(--f-mono);font-size:12px;text-decoration:none}
+.live-links a,.live-plan a{color:var(--accent-text);font-family:var(--f-mono);font-size:var(--t-caption);text-decoration:none}
 .live-plan li a{font-family:inherit}
 .live-links a:hover,.live-plan a:hover{text-decoration:underline}
-.live-diff{margin:0 0 8px;padding:8px 10px;border-radius:var(--r-md);background:var(--sunk);color:var(--ink);font:400 12px/1.5 var(--f-mono);white-space:pre-wrap}
+.live-diff{margin:0 0 8px;padding:8px 10px;border-radius:var(--r-md);background:var(--sunk);color:var(--ink);font:400 var(--t-caption)/1.5 var(--f-mono);white-space:pre-wrap}
 .live-did{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 0;padding:8px 10px;border-radius:var(--r-md);background:var(--status-success-ground);color:var(--status-success-ink)}
 .live-plan{margin:6px 0 0;padding:10px 12px;border:1px solid var(--rule-2);border-radius:var(--r-md);background:var(--sheet)}
 .live-plan ol,.live-plan ul{margin:0 0 8px;padding-left:18px}
@@ -169,20 +169,20 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-plan table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}
 .live-plan button{margin:4px 8px 0 0}
 .live-plan button:first-of-type{border-color:var(--accent);background:var(--accent);color:var(--paper)}
-.live-status{display:flex;align-items:center;gap:8px;padding:8px 16px;border-top:1px solid var(--rule);background:var(--status-inprogress-ground);color:var(--status-inprogress-ink);font-size:12px}
+.live-status{display:flex;align-items:center;gap:8px;padding:8px 16px;border-top:1px solid var(--rule);background:var(--status-inprogress-ground);color:var(--status-inprogress-ink);font-size:var(--t-caption)}
 .live-status[hidden]{display:none}
 .live-status [data-live-elapsed]{margin-left:auto;font-family:var(--f-mono)}
 .live-scope form{display:flex;align-items:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--rule);background:var(--sheet)}
 .live-scope textarea{flex:1;min-height:44px;padding:8px 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;resize:vertical}
-.live-file{position:relative;flex:none;display:inline-flex;align-items:center;height:36px;padding:0 10px;border:1px solid var(--rule);cursor:pointer;font-size:13px}.live-file:focus-within{outline:2px solid var(--accent);outline-offset:2px}.live-scope .live-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.live-file{position:relative;flex:none;display:inline-flex;align-items:center;height:36px;padding:0 10px;border:1px solid var(--rule);cursor:pointer;font-size:var(--t-small)}.live-file:focus-within{outline:2px solid var(--accent);outline-offset:2px}.live-scope .live-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .live-scope form button[type=submit]{height:36px;border-color:var(--accent);background:var(--accent);color:var(--paper)}
 .live-talk{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .live-spend{margin:0;padding:0 16px 10px}
-.live-badge,.live-count{min-width:18px;padding:3px 5px;border-radius:9px;background:var(--sunk);color:var(--ink-2);font:600 11px/1 var(--f-ui);text-align:center}
+.live-badge,.live-count{min-width:18px;padding:3px 5px;border-radius:9px;background:var(--sunk);color:var(--ink-2);font:600 var(--t-caption)/1 var(--f-ui);text-align:center}
 .live-badge{background:var(--status-attention-ground);color:var(--status-attention-ink)}
 .live-scope :is(.live-badge,.live-count,.live-side,.live-side header,form,p,div,input,section)[hidden]{display:none}
 .live-named,.live-scope .live-naming{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 16px;border:0;border-bottom:1px solid var(--rule);background:var(--sheet)}
-.live-named h3{flex:1;min-width:0;margin:0;overflow:hidden;color:var(--ink);font-size:13px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.live-named h3{flex:1;min-width:0;margin:0;overflow:hidden;color:var(--ink);font-size:var(--t-small);font-weight:600;text-overflow:ellipsis;white-space:nowrap}
 .live-scope input:not([type=checkbox]){flex:1;min-width:0;height:30px;padding:0 8px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit}
 .live-empty{margin:0;padding:14px 16px 0;background:var(--paper)}
 .live-over{margin:0;padding:12px 16px;border-top:1px solid var(--rule)}
@@ -194,19 +194,19 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-scope button.live-link:hover{text-decoration:underline}
 .live-side{display:none;flex-direction:column;min-width:0;min-height:0;background:var(--sheet)}
 .live-scope .live-side>header{min-height:44px}
-.live-side header h3{flex:1;margin:0;color:var(--ink);font-size:13px;font-weight:600}
+.live-side header h3{flex:1;margin:0;color:var(--ink);font-size:var(--t-small);font-weight:600}
 .live-rows{flex:1;overflow:auto;padding:4px 8px 16px;overflow-wrap:anywhere}
 .live-rows>p{padding:0 8px}
 .live-scope .live-chats>input{flex:none;margin:8px 16px 4px}
 .live-rows :is(ul,ol){margin:0;padding:0;list-style:none}
-.live-rows section h3{display:flex;gap:6px;margin:12px 8px 4px;color:var(--muted);font-size:11px;font-weight:600}
+.live-rows section h3{display:flex;gap:6px;margin:12px 8px 4px;color:var(--muted);font-size:var(--t-caption);font-weight:600}
 .live-rows section h3 span{font-weight:400}
 .live-rows section>.live-link{margin:4px 8px}
 .live-rows section li{display:flex;align-items:center;gap:6px}
 .live-scope button.live-chat{flex:1;min-width:0;height:auto;min-height:44px;flex-direction:column;align-items:stretch;justify-content:center;gap:3px;padding:6px 8px;border-color:transparent;text-align:left;line-height:1.35}
 .live-scope button.live-chat[aria-current]{border-color:var(--rule-2);background:var(--accent-soft)}
 .live-chat span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.live-chat .live-muted{font-size:11px;font-weight:400}
+.live-chat .live-muted{font-size:var(--t-caption);font-weight:400}
 [data-live-group=needsYou] .live-chat .live-muted{color:var(--status-attention-ink)}
 [data-live-group=working] .live-chat .live-muted{color:var(--status-inprogress-ink)}
 .live-tasks form{padding:8px 16px}
@@ -228,7 +228,7 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-before p{margin:0}
 .live-scope .live-row:hover{background:none}
 .live-row{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;padding:6px 8px}
-.live-on-page{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink);font:400 13px/1.45 var(--f-ui)}
+.live-on-page{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink);font:400 var(--t-small)/1.45 var(--f-ui)}
 .live-on-page .live-side{display:flex}
 .live-on-page .live-others>button{margin:8px 16px;gap:6px}
 .live-on-page .live-others>.live-side,.live-on-page[data-show=chats] .live-talk{display:none}

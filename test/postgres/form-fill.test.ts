@@ -772,7 +772,7 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
                   form.querySelector<HTMLElement>('[value="prepare"]'),
                 ),
               );
-            await dialog.getByRole('button', { name: 'Edit inputs' }).click();
+            await dialog.getByRole('button', { name: 'Change' }).click();
             await input('notes').waitFor();
             assert.equal(await input('notes').inputValue(), 'Gutter leaks');
             assert.deepEqual(

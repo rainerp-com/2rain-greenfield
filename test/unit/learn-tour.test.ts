@@ -291,7 +291,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="requestApproval">': 1,
     // TASKS-SURVIVE-1: the refused-journal review keeps Edit and Confirm;
     // an unfinished Task's Finish on its record page.
-    // UNIT-EXCHANGE-1 adds one: Edit inputs beside a refused exchange, which
+    // UNIT-EXCHANGE-1 adds one: Change beside a refused exchange, which
     // saves nothing. HIRE-CORRECT-1 adds two: the same beside refused dates
     // and beside a refused correction. COUNT-BOOKS-1 adds one: beside a review
     // that asks what found stock cost. EXCHANGE-ASKS-1 adds one.

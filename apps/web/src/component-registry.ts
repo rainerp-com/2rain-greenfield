@@ -321,7 +321,11 @@ import {
 } from './report-records.js';
 import { dateTimeZones } from './date-time-zones.js';
 import { addressEditor } from './address-context.js';
-import { dateTimeBindings } from './date-time-field.js';
+import {
+  dateTimeBindings,
+  quietDate,
+  recordZoneText,
+} from './date-time-field.js';
 import {
   isViewerBoundView,
   hasCondition,
@@ -1325,23 +1329,20 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
       ownsDataResolution: true,
       renderer: (context) =>
         context.data?.status === 'READY' && context.data.composition
-          ? context.data.compositionTask &&
-            !context.surface.composition?.presentation?.task
-            ? context.data.compositionTask
-            : (context.data.compositionTask ?? '') +
-              renderCompositionChildren(
-                context.data.composition,
-                context.surface,
-                context.view,
-                context.surface.layouts?.some(
-                  (l) =>
-                    l.body.mode === 'detail' &&
-                    l.body.blocks.some((b) => b.kind === 'children'),
-                )
-                  ? 'rail'
-                  : 'all',
-                renderDefaultParts(context, 'afterTables'),
+          ? (context.data.compositionTask ?? '') +
+            renderCompositionChildren(
+              context.data.composition,
+              context.surface,
+              context.view,
+              context.surface.layouts?.some(
+                (l) =>
+                  l.body.mode === 'detail' &&
+                  l.body.blocks.some((b) => b.kind === 'children'),
               )
+                ? 'rail'
+                : 'all',
+              renderDefaultParts(context, 'afterTables'),
+            )
           : '',
     },
     'record:sections': {
@@ -8629,7 +8630,7 @@ function renderRelationFreeze(
           .join('')
       : '';
   return fixed.length
-    ? `${later}<aside class="relation-freeze" data-relation-freeze role="note"><h3>Locked after creation</h3><ul>${fixed.map((relation) => `<li data-relation-id="${escapeHtml(relation.relationId)}"><strong>${label(relation.relationId)}</strong> is chosen when this record is created and cannot be changed later.</li>`).join('')}</ul></aside>`
+    ? `${later}<aside class="relation-freeze" data-relation-freeze role="note"><h3>Cannot be changed later</h3><ul>${fixed.map((relation) => `<li data-relation-id="${escapeHtml(relation.relationId)}"><strong>${label(relation.relationId)}</strong> was chosen when this was made.</li>`).join('')}</ul></aside>`
     : later;
 }
 
@@ -9039,7 +9040,7 @@ function feedbackHtml(
   }
   if (feedback && 'refusal' in feedback) return moveRefusalHtml(feedback);
   return feedback
-    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${escapeHtml(feedback.label)} ${feedback.press.takenBack ? 'was done before, and taken back since' : feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'complete'}.</strong> The saved record is reflected below${feedback.trustLinked ? ' and its trust evidence is linked' : ''}.${pressNotesHtml(feedback.press)}</section>`
+    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${feedback.press.takenBack || feedback.press.nothingDrafted || !['create', 'update'].includes(feedback.intent) ? `${escapeHtml(feedback.label)} ${feedback.press.takenBack ? 'was done before, and taken back since' : feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'complete'}` : 'Saved'}.</strong>${pressNotesHtml(feedback.press)}</section>`
     : '';
 }
 
@@ -10301,7 +10302,9 @@ function recordFieldValue(
   const value = record.values[fieldId];
   if (value === null || value === undefined || typeof value === 'number')
     return renderValue(value);
-  return escapeHtml(displayFieldValue(context.view, record, fieldId, value));
+  return quietDate(
+    escapeHtml(displayFieldValue(context.view, record, fieldId, value)),
+  );
 }
 
 function renderValue(value: unknown): string {
@@ -11108,14 +11111,14 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const current = state.sort[0];
   const sortControls =
     sortable.length > 0
-      ? `<div class="form-field"><label for="${controlId('sort')}">Sort by</label><select id="${controlId('sort')}" name="sort">${sortable
+      ? `<div class="form-field list-controls__sort"><label for="${controlId('sort')}">Sort by</label><select id="${controlId('sort')}" name="sort">${sortable
           .map(
             (column) =>
               `<option value="${escapeHtml(column.columnId)}"${current?.columnId === column.columnId ? ' selected' : ''}>${escapeHtml(column.label)}</option>`,
           )
           .join(
             '',
-          )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
+          )}</select></div><div class="form-field list-controls__sort"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
   const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, holds: undefined, referenceScope: undefined, treeScope: undefined, page: 1, search: '' }).toString()}`;
   // UI-POLISH-1: one control row -- search, filters, sort, Apply, then
@@ -11131,7 +11134,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     (state.treeScope !== undefined ? 1 : 0) +
     (state.holds?.length ?? 0);
   const exportControl = listExportControl(list, input, state, base, coverage);
-  const controls = `<details class="list-filter" data-list-filter${input.engine?.answersText ? ' open' : ''}${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
+  const controls = `<details class="list-filter" data-list-filter${input.engine?.answersText ? ' open' : ''}${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search${filterControls ? '' : ' data-only-search'} method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
   // What the view says about itself (who it is filtered to, what it is pinned
   // to) and Export stay outside the disclosure: a phone that never opens
   // Filter still reads why a List is empty and can still export it.
@@ -11478,7 +11481,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           const shown =
             text === null
               ? '<span class="muted">—</span>'
-              : clipped(column, escapeHtml(text));
+              : clipped(column, quietDate(escapeHtml(text)));
           const share = sizing.get(column.field)?.bar
             ? percentShare(record.values[column.field])
             : null;
@@ -11769,7 +11772,7 @@ export function renderDateTimeEntry(
     // The recorded capture: re-sending it unchanged leaves it untouched.
     parts.push(
       `<input type="hidden" name="${name}:recorded" value="${escapeHtml(`${saved.civil}|${saved.zone}|${String(saved.offsetSeconds)}`)}">`,
-      `<small class="form-hint">Recorded ${escapeHtml(formatRecordZone(saved))}</small>`,
+      `<small class="form-hint">Saved as ${escapeHtml(recordZoneText(saved) ?? '')}</small>`,
     );
   }
   if (binding.zoneSource.kind === 'perRecordIana') {

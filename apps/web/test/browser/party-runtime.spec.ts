@@ -61,10 +61,7 @@ test('real Party surface renders roles, creates, and archives/restores through t
       .getByLabel('Contact summary', { exact: true })
       .fill('created@example.test');
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toContainText('Create complete');
-    await expect(page.getByRole('status')).toContainText(
-      'trust evidence is linked',
-    );
+    await expect(page.getByRole('status')).toContainText('Saved');
 
     await page.goto(surfaceUrl(fixture.baseUrl, 'party_list'));
     await expect(

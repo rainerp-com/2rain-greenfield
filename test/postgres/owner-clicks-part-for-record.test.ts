@@ -276,7 +276,7 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
           await o.press('Take work lines from stock');
           await o.press('Review Take work lines from stock');
           await o.press('Confirm Take work lines from stock');
-          await o.press('Back to order');
+          await o.press('Back');
           await o.press('Open work lines slip');
           return o.record();
         };

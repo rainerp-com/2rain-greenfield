@@ -79,7 +79,7 @@ test('a rule drafted in Customize refuses an empty field on the live form until 
         await expect(description).toHaveAttribute('aria-invalid', 'true');
         await description.fill('Reviewed at receiving.');
         await page.getByRole('button', { name: 'Save', exact: true }).click();
-        await expect(page.getByRole('status')).toContainText('Create complete');
+        await expect(page.getByRole('status')).toContainText('Saved');
 
         await page.goto(customize);
         await page
@@ -89,7 +89,7 @@ test('a rule drafted in Customize refuses an empty field on the live form until 
           page.locator('[data-customize-result="rolledBack"]'),
         ).toBeVisible({ timeout: 180_000 });
         await makeItem('GUARD-WEB-BACK');
-        await expect(page.getByRole('status')).toContainText('Create complete');
+        await expect(page.getByRole('status')).toContainText('Saved');
       } finally {
         await app.close();
       }

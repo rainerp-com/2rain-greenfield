@@ -617,7 +617,7 @@ test('the web control preserves typed entry, leaves an untouched capture alone a
   assert.match(edit, /<option value="America\/Toronto" selected>/u);
   assert.match(
     edit,
-    /Recorded November 1, 2026, 01:30:15\.250 UTC\u221205:00 America\/Toronto/u,
+    /Saved as Nov 1, 2026, 1:30:15\.250 AM UTC\u221205:00 Toronto/u,
   );
   // Re-sending the shown minute with the recorded zone is untouched, so the
   // sub-minute capture survives; any change submits a whole typed entry.

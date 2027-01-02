@@ -206,7 +206,7 @@ async function journey(page: Page, baseUrl: string, pool: pg.Pool) {
     .locator('[name="relation:northstar.app:relation.party_role_party"]')
     .selectOption(customerPartyId);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Create complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
 
   await page.goto(url('sales_order', 'form'));
   // The order number is assigned by the server on first save.

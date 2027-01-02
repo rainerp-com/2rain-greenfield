@@ -212,7 +212,7 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
         );
         await o.press('Confirm Take entries from stock');
         assert.match(await o.text(), /Take entries from stock: done/u);
-        await o.press('Back to order');
+        await o.press('Back');
         await o.press('Open entries slip');
         assert.equal(await o.heading(), 'Order 1/1');
         const slip = o.record();

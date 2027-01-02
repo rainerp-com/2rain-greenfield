@@ -1966,7 +1966,7 @@ test('relation inputs are visibly frozen on update forms', async () => {
   );
   assert.match(rendered.html, /<strong>Parent<\/strong>/u);
   assert.doesNotMatch(rendered.html, /Master role parent/u);
-  assert.match(rendered.html, /Locked after creation/u);
+  assert.match(rendered.html, /Cannot be changed later/u);
   assert.match(rendered.html, /cannot be changed later/u);
   assert.doesNotMatch(
     rendered.html,
@@ -2000,7 +2000,7 @@ test('relation inputs stay visibly frozen when the update precondition does not 
     rendered.html,
     new RegExp(`data-relation-id="${REQUIRED_RELATION_ID}"`),
   );
-  assert.match(rendered.html, /Locked after creation/u);
+  assert.match(rendered.html, /Cannot be changed later/u);
   assert.match(rendered.html, /cannot be changed later/u);
   assert.doesNotMatch(rendered.html, /<form id="surface-record-form"/u);
   const refusedCommandBar = rendered.html.match(
@@ -10062,7 +10062,7 @@ test('native Task policy reuses non-Sales forms, fresh Record context and exact 
   assert.equal(fixture.calls.length, 0);
   const result = await fixture.submit(fixture.confirmation(replacement.html));
   assert.match(result.html, /data-task-phase="result"/);
-  assert.match(result.html, /Closing this task does not undo submitted work/);
+  assert.match(result.html, /Details for support/);
   assert.equal(fixture.calls.length, 2);
   await fixture.submit(fixture.confirmation(replacement.html));
   assert.equal(fixture.calls.length, 2);
@@ -15755,7 +15755,7 @@ test('LOCATIONS slice 2: a location names the location it is inside, its contain
     `/?${new URLSearchParams({ surface: id('surface', 'location_form'), record: bin }).toString()}`,
     f.gateways,
   );
-  assert.match(editing.html, /Locked after creation/u);
+  assert.match(editing.html, /Cannot be changed later/u);
   assert.doesNotMatch(editing.html, /name="relation:/u);
 });
 

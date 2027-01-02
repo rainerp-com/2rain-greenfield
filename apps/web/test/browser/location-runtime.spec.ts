@@ -92,10 +92,7 @@ test('real Location surface creates a location and archives/restores through the
       .getByRole('combobox', { name: 'Type', exact: true })
       .selectOption(`${namespace}:option.store`);
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toContainText('Create complete');
-    await expect(page.getByRole('status')).toContainText(
-      'trust evidence is linked',
-    );
+    await expect(page.getByRole('status')).toContainText('Saved');
 
     await page.goto(surfaceUrl(fixture.baseUrl, 'location_list'));
     await expect(

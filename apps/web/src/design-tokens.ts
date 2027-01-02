@@ -73,12 +73,12 @@ color-scheme:light dark;
 --f-doc:"IBM Plex Serif",Georgia,"Times New Roman",serif;
 --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 
---t-caption:12px;--t-small:13px;--t-body:14px;--t-section:15px;--t-title:20px;--t-record:24px;--t-metric:28px;
+--t-caption:13px;--t-small:14px;--t-body:15px;--t-section:16px;--t-title:24px;--t-record:26px;--t-metric:28px;
 --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;--s-10:40px;
 --r-xs:6px;--r-sm:10px;--r-md:12px;--r-lg:16px;
 
 --row-y:12px;--row-h:44px;--ctl-h:36px;--nav-h:32px;--gap:20px;--pad-x:20px;--sheet-y:34px;--sheet-x:40px;
---side-w:212px;--rail-w:300px;--page-max:1240px;--gutter:28px;
+--side-w:240px;--rail-w:300px;--page-max:1240px;--gutter:28px;
 
 --motion-duration:120ms;--motion-easing:ease;
 --shimmer-duration:2000ms;

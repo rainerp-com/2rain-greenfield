@@ -572,7 +572,7 @@ test('the string wire is normalised before the real provider parser admits it', 
     stage: 'operation-input',
     subjectId: null,
   });
-  await expect(page.getByRole('status')).toContainText('Update complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
 
   const stored = fieldKindExecutor.readRecord(recordId);
   assert.ok(stored);
@@ -737,7 +737,7 @@ test('a create sets a boolean and omits a blank optional date', async ({
       subjectId: null,
     },
   ]);
-  await expect(page.getByRole('status')).toContainText('Create complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
 
   const stored = fieldKindExecutor.readRecord(String(params.get('recordId')));
   assert.ok(stored);
@@ -779,7 +779,7 @@ test('the adopted profile-v1 bare form converts a boolean and omits a blank date
       subjectId: null,
     },
   ]);
-  await expect(page.getByRole('status')).toContainText('Create complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
 
   const stored = adoptedFieldKindExecutor.readRecord(
     String(params.get('recordId')),
@@ -860,7 +860,7 @@ for (const profile of [
           subjectId: null,
         },
       ]);
-      await expect(page.getByRole('status')).toContainText('Update complete');
+      await expect(page.getByRole('status')).toContainText('Saved');
 
       const stored = profileExecutor.readRecord(recordId);
       assert.ok(stored);
@@ -1080,7 +1080,7 @@ for (const profile of [
     // With a value again, the same form saves.
     await name.fill('Named again');
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toContainText('Update complete');
+    await expect(page.getByRole('status')).toContainText('Saved');
     const stored = profileExecutor.readRecord(recordId);
     assert.ok(stored);
     assert.equal(stored.values[nameId], 'Named again');
@@ -1330,7 +1330,7 @@ for (const profile of [
         subjectId: null,
       },
     ]);
-    await expect(page.getByRole('status')).toContainText('Create complete');
+    await expect(page.getByRole('status')).toContainText('Saved');
 
     const stored = profileExecutor.readRecord(String(params.get('recordId')));
     assert.ok(stored);
@@ -1350,7 +1350,7 @@ test('an unrelated edit preserves both stored null and absent optional values', 
   await page.goto(formUrl(recordId));
   await page.getByLabel('Name', { exact: true }).fill('After unrelated edit');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toContainText('Update complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
 
   const stored = fieldKindExecutor.readRecord(recordId);
   assert.ok(stored);
@@ -1424,7 +1424,7 @@ test('typed controls preserve and disclose every stored value they cannot displa
       subjectId: null,
     },
   ]);
-  await expect(page.getByRole('status')).toContainText('Update complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
 
   const stored = fieldKindExecutor.readRecord(recordId);
   assert.ok(stored);
@@ -1459,7 +1459,7 @@ test('blank plus explicit Clear sends null; a blank optional without a stored va
     .locator(`[name="value:${FIXTURE_IDS.fieldIds.parentNotes}"]`)
     .fill('');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toContainText('Update complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
 
   const stored = fieldKindExecutor.readRecord(recordId);
   assert.ok(stored);
@@ -1725,7 +1725,7 @@ test('a provider refusal cannot be manufactured into browser success', async ({
 
   assert.equal(response.status(), 422);
   const refusalHtml = await response.text();
-  assert.doesNotMatch(refusalHtml, /Create complete/);
+  assert.doesNotMatch(refusalHtml, /Saved/);
   await page.setContent(refusalHtml);
   await expectCompleteMessage(page, {
     code: 'OPERATION_REFUSED',
@@ -1775,10 +1775,7 @@ test('fixture list and form render live DTOs and reflect a semantic create', asy
       subjectId: null,
     },
   ]);
-  await expect(page.getByRole('status')).toContainText('Create complete');
-  await expect(page.getByRole('status')).toContainText(
-    'trust evidence is linked',
-  );
+  await expect(page.getByRole('status')).toContainText('Saved');
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
     'Browser-created master',
   );
@@ -2042,7 +2039,7 @@ for (const unsupportedSlot of ['activity', 'childTables'] as const) {
           subjectId: null,
         },
       ]);
-      await expect(page.getByRole('status')).toContainText('Create complete');
+      await expect(page.getByRole('status')).toContainText('Saved');
     } finally {
       await closeServer(slotServer);
     }

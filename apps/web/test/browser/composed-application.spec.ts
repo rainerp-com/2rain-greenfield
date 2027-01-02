@@ -1982,7 +1982,7 @@ async function repairedFormAnatomyJourney(
   // `legal_entity_form` is the specimen because it is the one repaired surface
   // with NO required relation and NO legal-entity system input, so the anatomy
   // is the only thing that ever stood between the operator and the record.
-  await expect(page.getByRole('status')).toContainText('Create complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
   await expect(page.locator('[data-diagnostic-code]')).toHaveCount(0);
 
   // The untouched twin, through the same helper.
@@ -2160,11 +2160,11 @@ async function createScopedStockCountLine(
     .locator('[data-platform-slot="record:commandBar"]')
     .getByRole('button', { name: 'Save' })
     .click();
-  await expect(page.getByRole('status')).toContainText('Create complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
   await expect(page.locator('[data-diagnostic-code]')).toHaveCount(0);
   const frozenRelations = page.locator('[data-relation-freeze]');
   await expect(
-    frozenRelations.getByRole('heading', { name: 'Locked after creation' }),
+    frozenRelations.getByRole('heading', { name: 'Cannot be changed later' }),
   ).toBeVisible();
   await expect(frozenRelations).toContainText('Session');
   await expect(frozenRelations).not.toContainText('Transaction line');
@@ -2669,7 +2669,7 @@ async function partyLifecycleJourney(
     .getByLabel('Contact summary', { exact: true })
     .fill('browser-persisted@example.test');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toContainText('Create complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
   await expect(
     page.locator('[data-diagnostic-code="UNSUPPORTED_COMPONENT"]'),
   ).toHaveCount(0);
@@ -2778,7 +2778,7 @@ async function partyLifecycleJourney(
     .getByLabel('Contact summary', { exact: true })
     .fill('updated-after-navigation@example.test');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toContainText('Update complete');
+  await expect(page.getByRole('status')).toContainText('Saved');
 
   const detailUrl = `${surfaceUrl(baseUrl, 'party_detail')}&record=${encodeURIComponent(createdRecordId ?? '')}`;
   await page.goto(detailUrl);

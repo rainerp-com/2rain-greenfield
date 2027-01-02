@@ -369,7 +369,7 @@ export async function task(o: OwnerClicks, name: string): Promise<string> {
   const reviewed = await o.text();
   await o.press('Confirm ' + name);
   assert.match(await o.text(), new RegExp(name + ': done', 'u'));
-  await o.press('Back to order');
+  await o.press('Back');
   return reviewed;
 }
 
@@ -428,7 +428,7 @@ export async function invoiceAndCollect(
   await o.press('Edit');
   await o.fill('Document date', today);
   await o.press('Save');
-  assert.match(await o.text(), /Update complete\./u);
+  assert.match(await o.text(), /Saved\./u);
   await o.press('Cancel');
   await act(o, 'Issue');
   await o.press('Show open balances');
@@ -458,7 +458,7 @@ export async function bringBack(
   await o.fill('Send them again?', 'No, they are no longer owed');
   await o.press('Review Put back');
   await o.press('Confirm Put back');
-  await o.press('Back to order');
+  await o.press('Back');
   await o.openRow(' return ', 'Ready');
   assert.match(
     await act(o, 'Put back in stock'),

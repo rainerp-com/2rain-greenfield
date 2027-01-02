@@ -100,7 +100,7 @@ export async function shipNext(
     /Take entries from stock: done/u,
     'no slip was prepared for what the order still needs',
   );
-  await o.press('Back to order');
+  await o.press('Back');
   await o.openRow(order + '/', 'Ready');
   const slip = o.record();
   await o.press('Take from stock');
