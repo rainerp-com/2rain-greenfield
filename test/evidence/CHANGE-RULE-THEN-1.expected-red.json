@@ -56,18 +56,8 @@
         },
         {
           "file": "test/postgres/posting-rule-then.test.ts",
-          "name": "a release that is taken back",
-          "expected": "an entry that was reversed still held the line"
-        },
-        {
-          "file": "test/postgres/posting-rule-then.test.ts",
           "name": "a rule that is replaced",
           "expected": "an entry that was reversed still held the line"
-        },
-        {
-          "file": "test/postgres/posting-rule-then.test.ts",
-          "name": "a calculation that ended",
-          "expected": "an entry that was reversed still held the hours"
         }
       ]
     },
@@ -146,8 +136,8 @@
       "name": "posted-then-leaves",
       "claim": "While no rule of the type is there, no step takes a posted record out of its stage without a reversal in the books.",
       "file": "packages/postgres-provider/src/posting-rule-then.ts",
-      "original": "  return (!then || then.rules.some(posts)) && !rules.some(posts);",
-      "replacement": "  return (!then || then.rules.some(posts)) && rules.some(posts) && false;",
+      "original": "  (!then || reversedByKernel(then.rules, type, move)) &&\n  !reversedByKernel(rules, type, move);",
+      "replacement": "  (!then || reversedByKernel(then.rules, type, move)) && false;",
       "test": {
         "files": ["test/postgres/posting-rule-then.test.ts"]
       },
@@ -229,6 +219,40 @@
           "file": "test/postgres/posting-rule-then.test.ts",
           "name": "a rate that changed before the reverse step",
           "expected": "the reverse step was held by what it works out again"
+        }
+      ]
+    },
+    {
+      "name": "posted-then-sets",
+      "claim": "A reverse step that works out how many sets a line stands for writes the parts of them as well.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              { recordId, creates: false, asks: true },\n              reversingBy(request, header, headerId),",
+      "replacement": "              { recordId, creates: false, asks: true },\n              {},",
+      "test": {
+        "files": ["test/postgres/posting-rule-then-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then-sets.test.ts",
+          "name": "the reverse step works the parts of a set out again",
+          "expected": "the parts of a set held the reverse step"
+        }
+      ]
+    },
+    {
+      "name": "posted-then-unproved",
+      "claim": "An entry whose release nobody can prove can still be taken back by its reverse step.",
+      "file": "packages/postgres-provider/src/posting-rule-then.ts",
+      "original": "      then === null &&\n      write.kind === 'transitionStateEffect' &&\n      reversedByKernel(scope.rules, type, write));",
+      "replacement": "      then === null &&\n      write.kind === 'transitionStateEffect' &&\n      false);",
+      "test": {
+        "files": ["test/postgres/posting-rule-then-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-then-sets.test.ts",
+          "name": "the reverse step works the parts of a set out again",
+          "expected": "an entry without its receipt could never be taken back"
         }
       ]
     },

@@ -183,11 +183,14 @@ test('SPEED-1 read snapshot: one transaction per page, writes apart, policy chan
           return { joined, own };
         });
         assert.deepEqual(settings.joined, {
+          // What a page asks is never compiled first: that took seconds.
+          compiled: 'off',
           isolation: 'repeatable read',
           principal: principalId,
           read_only: 'on',
         });
         assert.deepEqual(settings.own, {
+          compiled: 'off',
           isolation: 'read committed',
           principal: principalId,
           read_only: 'off',
@@ -210,6 +213,7 @@ test('SPEED-1 read snapshot: one transaction per page, writes apart, policy chan
           );
         });
         assert.deepEqual(afterFailure, {
+          compiled: 'off',
           isolation: 'repeatable read',
           principal: principalId,
           read_only: 'on',
@@ -1054,7 +1058,7 @@ test('SPEED-1 identical-read keys: release, query, arguments, plans and company 
   assert.equal(key({}), keys[0]);
 });
 
-const settingsSql = `SELECT current_setting('transaction_isolation') AS isolation,
+const settingsSql = `SELECT current_setting('jit') AS compiled, current_setting('transaction_isolation') AS isolation,
          current_setting('north_star.principal_id') AS principal,
          current_setting('transaction_read_only') AS read_only`;
 

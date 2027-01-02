@@ -468,6 +468,11 @@
           "file": "test/postgres/company-moves-step.test.ts",
           "name": "a second window with the same goods is read again, and told",
           "expected": "200 !== 409"
+        },
+        {
+          "file": "test/postgres/company-moves-step.test.ts",
+          "name": "one box while both follow it alike, two where only one does",
+          "expected": "4410"
         }
       ]
     }

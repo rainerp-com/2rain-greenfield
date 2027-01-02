@@ -143,7 +143,11 @@ interface Move {
 }
 
 /** Whether a rule posts into the stage this step leaves: then the kernel
- * reverses what was posted right after it, or refuses the step. */
+ * reverses what was posted right after it, or refuses the step. It asks for the
+ * stage and not for the step, since no other step out of it is let through:
+ * `requirePostingRuleUnlocked` stops it under a rule in force, the kernel
+ * (`postingRule.leftPosted`) under an ended one, and `linkedMoveBypassesRule`
+ * where another record takes it. */
 export const reversedByKernel = (
   rules: readonly unknown[],
   type: string,

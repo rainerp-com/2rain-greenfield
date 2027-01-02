@@ -72,6 +72,21 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "switched off in the middle of a page: the page is not sent",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login waits briefly, and holds nobody up for long",
+          "expected": "it reads on without a key"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "no pass"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login reads for its live call alone, whatever its settings say",
+          "expected": "no pass"
         }
       ]
     },
@@ -89,6 +104,26 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "switching off waits for a write that is under way",
           "expected": "it did not wait"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login waits briefly, and holds nobody up for long",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "no pass"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login reads for its live call alone, whatever its settings say",
+          "expected": "no pass"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "only the owner makes and ends a key, and sees what was refused",
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -384,6 +419,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "only the owner makes and ends a key, and sees what was refused",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a column that an engine works out is named as not given, never blank or zero",
+          "expected": "reading 'length'"
         }
       ]
     },
@@ -401,6 +441,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login reads for its live call alone, whatever its settings say",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "no report runs past the live call and the tick: a function with rights of its own asks first",
+          "expected": "program_type"
         }
       ]
     },
@@ -423,6 +468,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "whatever asks for a login by name asks the answering one no less",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "no report runs past the live call and the tick: a function with rights of its own asks first",
+          "expected": "read_tenant_release_artifacts"
         }
       ]
     },
@@ -836,7 +886,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "a column that an engine works out is named as not given, never blank or zero",
-          "expected": "Open,Ordered"
+          "expected": "reading 'includes'"
         }
       ]
     },

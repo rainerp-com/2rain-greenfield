@@ -1,6 +1,6 @@
 # BATCH-314 — Change or end what a company added, and keep what happened
 
-Status: BUILT. The independent read of the joined work is under way.
+Status: BUILT. Its independent reads end with ACCEPT at d32e4faad0.
 CI tier: pull request
 
 ## For the owner
@@ -34,9 +34,9 @@ Where older records may lack a box that new ones must fill, the setup check asks
 it of each new record, and never takes it for certain of an older one.
 
 Two reads of the joined work at 4613e321e8 found four musts. Reads of the cures
-found four more at 3bb90a6b63, three at dc2a5c98aa and two at 4d440489f8. Each is
-answered in CHANGE-RULE-THEN-1 or CHANGE-COUNT-5, and the last answers are read once
-more.
+found four more at 3bb90a6b63, three at dc2a5c98aa, two at 4d440489f8, two at
+69283050aa and one, in a test, at 74278f9b67. The cures are in CHANGE-RULE-THEN-1 and
+CHANGE-COUNT-5, and the read at d32e4faad0 finds none left.
 
 ## Database and access
 
