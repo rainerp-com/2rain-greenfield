@@ -90,6 +90,11 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "a link that is changed beside editing says what editing asks",
           "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: a check on a figure that is worked out holds no longer once what it is of is written",
+          "expected": "did not match"
         }
       ]
     },
@@ -147,6 +152,11 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "a link that is changed beside editing says what editing asks",
           "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: a check on a figure that is worked out holds no longer once what it is of is written",
+          "expected": "did not match"
         }
       ]
     },
@@ -184,6 +194,11 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "nor in two steps",
           "expected": "falsy"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "what the check cannot follow is gone round by no fix",
+          "expected": "a new way"
         }
       ]
     },
@@ -296,6 +311,11 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: what a new way opens behind the stage it leads to is said too",
           "expected": "Make it"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: of two ways on, each with its own check, a stage further on loses neither",
+          "expected": "did not match"
         }
       ]
     },
@@ -313,6 +333,11 @@
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: what a new way opens behind the stage it leads to is said too",
           "expected": "Make it"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: of two ways on, each with its own check, a stage further on loses neither",
+          "expected": "did not match"
         }
       ]
     },
@@ -339,6 +364,11 @@
         {
           "file": "test/unit/config-cure-rules.test.ts",
           "name": "C3: what a stage that nobody could reach lets somebody write is said",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: a check on a figure that is worked out holds no longer once what it is of is written",
           "expected": "did not match"
         }
       ]
