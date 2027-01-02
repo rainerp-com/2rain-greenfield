@@ -196,7 +196,7 @@
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
           "name": "a journal whose lines say what they are for, by choices",
-          "expected": "invalid input syntax for type date"
+          "expected": "it names its day, and “”[\\s\\S]*\\+   'went'[\\s\\S]*-   'SEMANTIC_OPERATION_CONFIRMATION_REQUIRED'"
         }
       ]
     },
@@ -268,7 +268,7 @@
         {
           "file": "test/postgres/books-act-equals.test.ts",
           "name": "a month and a year are closed and opened by choices as on their pages",
-          "expected": "\"papers\":\"missing\""
+          "expected": "-         exception_count: 1,[\\s\\S]*-         new_through: '2026-02-28',[\\s\\S]*-         prior_through: '2026-01-31',"
         }
       ]
     },
@@ -286,7 +286,7 @@
         {
           "file": "test/postgres/books-act-equals.test.ts",
           "name": "a month and a year are closed and opened by choices as on their pages",
-          "expected": "missing"
+          "expected": "-         exception_count: 1,[\\s\\S]*-         new_through: '2026-02-28',[\\s\\S]*-         prior_through: '2026-01-31',"
         }
       ]
     },
@@ -790,7 +790,7 @@
         {
           "file": "test/postgres/journal-by-hand-equals.test.ts",
           "name": "a journal by hand, by choices",
-          "expected": "custom_unit"
+          "expected": "\\+         account: '1000',[\\s\\S]*\\+         amount: 4000,[\\s\\S]*\\+     opposite: false,[\\s\\S]*- \\[\\]"
         }
       ]
     },
