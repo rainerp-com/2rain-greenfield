@@ -7,6 +7,7 @@
  */
 import test from 'node:test';
 
+import { appQualityClientProbe } from '../helpers/app-quality-client.js';
 import { dayInTheShop } from '../helpers/app-quality-day.js';
 import { SHOP_STEPS } from '../helpers/app-quality-shop.js';
 import { withThreeInOne } from '../helpers/three-in-one.js';
@@ -18,6 +19,11 @@ const say = (kind: string, name: string, body: string) => {
       `APPQ ${kind} ${name.replaceAll(/[^a-zA-Z0-9]+/gu, '_')} ${String(index + 1)}/${String(parts.length)} ${part}\n`,
     );
 };
+
+test(
+  'the shared client keeps pending lookup, menu budget and editable payment suggestion truthful',
+  appQualityClientProbe,
+);
 
 test('a day in a trailer shop: clicks, boxes and how each page reads', async (t) => {
   await withThreeInOne(

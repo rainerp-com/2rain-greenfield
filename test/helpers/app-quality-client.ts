@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { chromium, type Browser } from '@playwright/test';
+import { SURFACE_CLIENT_SCRIPT } from '../../apps/web/src/surface-client.js';
+
+/** The actual shipped browser client, over a tiny loopback fragment server.
+ * No ERP state or rights are invented. The full day's browser fixture still
+ * asserts all actual network answers, stock and money. This narrow probe
+ * controls the response delay so the debounce/focus race is reproducible. */
+export async function appQualityClientProbe(): Promise<void> {
+  const field = (
+    seq = 0,
+    selected = '',
+  ) => `<div id="location-field" data-reference-field data-reference-generation="1">
+<label for="location">Location</label><input id="location" role="combobox" data-reference-search name="search" data-selected-label="${selected}" value="${selected}">
+<button type="button" data-reference-submit value="lookup">Search</button>
+<div id="location-lookup" data-reference-lookup data-reference-seq="${String(seq)}" data-reference-shown="true"><div data-reference-popup><button type="button" id="north" role="option" value="pick">North depot</button></div></div></div>`;
+  const html = `<!doctype html><html><head><title>Picker probe</title></head><body>
+<nav aria-label="Work queues" class="work-queues"><a href="#">Today</a><a href="#">Due</a><a href="#">Open</a></nav>
+<nav data-nav-memory data-principal="probe" aria-label="Release navigation"><ul class="navigation-tree"><li class="navigation-node--surface"><a href="#">Direct</a></li>
+${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i === 3 ? ' data-current="true"' : ''}><summary><span class="nav-group-label">Group ${String(i)}</span></summary>${Array.from({ length: 3 }, (_, j) => `<a href="#">Entry ${String(i)}-${String(j)}</a>`).join('')}</details></li>`).join('')}
+</ul></nav><main><form id="draft-editor-form" action="/pick"><input type="hidden" name="draftSession" value="probe"><input type="hidden" name="draftVersion" value="1">${field()}</form><button id="away">Away</button>
+<form data-payment-suggest><label>Document<select name="balanceTarget"><option value="">Choose</option><option value="one" data-apply-amount="50.00">One</option><option value="two" data-apply-amount="11.02">Two</option></select></label><label>Amount<input name="balanceAmount"></label></form></main><script>${SURFACE_CLIENT_SCRIPT}</script></body></html>`;
+  const received: { action: string | null; term: string | null }[] = [];
+  let releaseFirst!: () => void;
+  let sawFirst!: () => void;
+  const first = new Promise<void>((resolve) => {
+    sawFirst = resolve;
+  });
+  const release = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const server = createServer(async (req, res) => {
+    if (req.method === 'GET') {
+      res.setHeader('content-type', 'text/html');
+      res.end(html);
+      return;
+    }
+    let body = '';
+    for await (const part of req) body += String(part);
+    const p = new URLSearchParams(body);
+    const action = p.get('draftAction');
+    const seq = Number(p.get('draftLookupSeq'));
+    received.push({ action, term: p.get('search') });
+    if (received.length === 1) {
+      sawFirst();
+      await release;
+    }
+    res.setHeader('x-rain-fragment', 'fragment');
+    res.setHeader('content-type', 'text/html');
+    res.end(
+      action === 'pick'
+        ? `<template data-fragment-target="location-field">${field(seq, 'North depot')}</template>`
+        : `<template data-fragment-target="location-lookup"><div id="location-lookup" data-reference-lookup data-reference-seq="${String(seq)}" data-reference-shown="true"><div data-reference-popup><button type="button" id="north" role="option" value="pick">North depot</button></div></div></template>`,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ args: ['--no-proxy-server'] });
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    page.setDefaultTimeout(10_000);
+    const failed: (string | undefined)[] = [];
+    const errors: string[] = [];
+    page.on('requestfailed', (request) =>
+      failed.push(request.failure()?.errorText),
+    );
+    page.on('pageerror', (error) => errors.push(error.message));
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    await page.goto('http://127.0.0.1:' + String(address.port));
+    const links = await page
+      .locator('nav a')
+      .evaluateAll(
+        (all) =>
+          all.filter(
+            (link) =>
+              !(link.closest('details') as HTMLDetailsElement | null) ||
+              (link.closest('details') as HTMLDetailsElement).open,
+          ).length,
+      );
+    assert.ok(links <= 12, 'initial shown links ' + String(links));
+    const input = page.getByRole('combobox', { name: 'Location' });
+    const busy = page.locator('#location-field');
+    await input.click();
+    // The first response is held by the server, not a guessed sleep.
+    await Promise.race([
+      first,
+      new Promise<never>((_, reject) => {
+        setTimeout(
+          () => reject(new Error('first lookup did not arrive')),
+          10_000,
+        ).unref();
+      }),
+    ]);
+    await page.getByRole('button', { name: 'Away' }).click();
+    await input.click();
+    assert.equal(await busy.getAttribute('aria-busy'), 'true');
+    releaseFirst();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#location-field')?.getAttribute('aria-busy') !==
+        'true',
+    );
+    assert.equal(
+      received.filter(({ action }) => action === 'lookup').length,
+      1,
+    );
+    await input.fill('North');
+    assert.equal(
+      await busy.getAttribute('aria-busy'),
+      'true',
+      'the debounce itself is busy',
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#location-field')?.getAttribute('aria-busy') !==
+        'true',
+    );
+    await page.getByRole('option', { name: 'North depot' }).click();
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('#location') as HTMLInputElement | null)
+          ?.value === 'North depot',
+    );
+    const doc = page.locator('select[name=balanceTarget]');
+    const amount = page.locator('input[name=balanceAmount]');
+    assert.equal(await doc.inputValue(), '');
+    assert.equal(await amount.inputValue(), '');
+    await doc.selectOption('one');
+    assert.equal(await amount.inputValue(), '50.00');
+    await doc.selectOption('two');
+    assert.equal(await amount.inputValue(), '11.02');
+    await amount.fill('4.00');
+    await doc.selectOption('one');
+    assert.equal(
+      await amount.inputValue(),
+      '4.00',
+      'preserve a manually entered amount',
+    );
+    assert.deepEqual(
+      received.map(({ action }) => action),
+      ['lookup', 'lookup', 'pick'],
+      'no duplicate or automatic payment submit',
+    );
+    assert.deepEqual(failed, []);
+    assert.deepEqual(errors, []);
+  } finally {
+    releaseFirst();
+    await browser?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}

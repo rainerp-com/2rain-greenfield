@@ -164,6 +164,22 @@ const smallerPhoto = async (file, large, drawings) => {
   }
 })();
 (() => {
+  // Only suggest an amount after the person intentionally chooses a
+  // document. The server supplied its exact authorized same-currency limit.
+  // Never select a document or overwrite a typed amount, and never submit.
+  for (const form of document.querySelectorAll('form[data-payment-suggest]')) {
+    const documentBox = form.elements.namedItem('balanceTarget');
+    const amount = form.elements.namedItem('balanceAmount');
+    if (!documentBox || !amount) continue;
+    let typed = amount.value !== '';
+    amount.addEventListener('input', () => { typed = true; });
+    documentBox.addEventListener('change', () => {
+      if (typed) return;
+      amount.value = documentBox.selectedOptions[0]?.dataset.applyAmount || '';
+    });
+  }
+})();
+(() => {
   // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. The
   // first (top work) group and the group holding the current page start open,
   // and so do the next ones while no more than twelve links show; what is used
@@ -182,13 +198,20 @@ const smallerPhoto = async (file, large, drawings) => {
   const name = (group) => group.querySelector(':scope > summary .nav-group-label')?.textContent || '';
   const apply = () => {
     if (!wide.matches) return;
-    let room = 12;
-    groups.forEach((group, index) => {
+    // Queues and ungrouped links consume the same initial visible budget.
+    // Reserve room for the current group (and explicit remembered choices)
+    // before opening any other group. A person's choice to open more stays.
+    let room = 12 - document.querySelectorAll('nav.work-queues a').length
+      - nav.querySelectorAll(':scope > .navigation-tree > .navigation-node--surface a').length;
+    const mustOpen = (group) => group.hasAttribute('data-current') || chosen[name(group)] === true;
+    for (const group of groups) if (mustOpen(group)) room -= group.querySelectorAll('a').length;
+    groups.forEach((group) => {
       const remembered = chosen[name(group)];
       const links = group.querySelectorAll('a').length;
-      const fits = index === 0 || (links <= room && !group.hasAttribute('data-now-and-then'));
-      room -= fits ? links : 0;
-      const open = group.hasAttribute('data-current') || (typeof remembered === 'boolean' ? remembered : fits);
+      const fits = links <= room && !group.hasAttribute('data-now-and-then');
+      const mandatory = mustOpen(group);
+      const open = mandatory || (typeof remembered !== 'boolean' && fits);
+      if (open && !mandatory) room -= links;
       group.dataset.navApplied = String(open);
       group.open = open;
     });
@@ -663,7 +686,7 @@ const smallerPhoto = async (file, large, drawings) => {
   const state = (field) => {
     let known = states.get(field.id);
     if (!known) {
-      known = { seq: Number(lookupOf(field)?.getAttribute('data-reference-seq') || 0), timer: 0, controller: null, active: -1, term: null, quiet: false, pending: false, enter: 0, deferred: '', mutating: false };
+      known = { seq: Number(lookupOf(field)?.getAttribute('data-reference-seq') || 0), timer: 0, controller: null, active: -1, term: null, requestedTerm: null, quiet: false, pending: false, enter: 0, deferred: '', mutating: false };
       states.set(field.id, known);
     }
     return known;
@@ -762,18 +785,24 @@ const smallerPhoto = async (file, large, drawings) => {
     if (known.mutating) return;
     clearTimeout(known.timer);
     known.timer = 0;
-    known.controller?.abort();
-    known.controller = new AbortController();
-    const seq = ++known.seq;
     const term = input.value === input.getAttribute('data-selected-label') ? '' : input.value;
+    // Focus and typing can ask for the same result together. One request
+    // already answering it is enough; only a genuinely newer search aborts.
+    if (verb !== 'more' && known.pending && known.requestedTerm === term) return;
+    known.controller?.abort();
+    const controller = new AbortController();
+    known.controller = controller;
+    known.requestedTerm = term;
+    const seq = ++known.seq;
     const allowed = allowedFor(field);
     known.pending = true;
     field.setAttribute('aria-busy', 'true');
-    post({ draftSession: valueOf('draftSession'), draftVersion: valueOf('draftVersion'), draftAction: button.value, draftLookupSeq: String(seq), [input.name]: term }, known.controller.signal)
+    post({ draftSession: valueOf('draftSession'), draftVersion: valueOf('draftVersion'), draftAction: button.value, draftLookupSeq: String(seq), [input.name]: term }, controller.signal)
       .then(({ html }) => {
         // A newer request owns the field; an older answer is dropped unseen.
         if (seq !== known.seq || !html) return;
         known.pending = false;
+        known.controller = null;
         apply(html, allowed);
         known.term = term;
         prepare(field);
@@ -798,7 +827,10 @@ const smallerPhoto = async (file, large, drawings) => {
       .finally(() => {
         if (seq === known.seq) {
           known.pending = false;
-          field.removeAttribute('aria-busy');
+          known.controller = null;
+          // Typing schedules the next lookup before its debounce starts.
+          // The field is still busy until that scheduled request answers.
+          if (!known.timer) field.removeAttribute('aria-busy');
         }
       });
   };
@@ -986,7 +1018,7 @@ const smallerPhoto = async (file, large, drawings) => {
   }
   document.addEventListener('focusin', (event) => {
     const field = fieldOf(event.target);
-    if (!field || event.target !== inputOf(field) || state(field).quiet) return;
+    if (!field || event.target !== inputOf(field) || state(field).quiet || state(field).timer) return;
     const input = inputOf(field);
     const term = input.value === input.getAttribute('data-selected-label') ? '' : input.value;
     if (state(field).term === term && field.querySelector('[data-reference-popup], .reference-status p')) setOpen(field, true);
@@ -1012,6 +1044,9 @@ const smallerPhoto = async (file, large, drawings) => {
     if (!field || event.target !== inputOf(field)) return;
     const known = state(field);
     clearTimeout(known.timer);
+    // A pending debounce is work just as an outstanding fetch is. Do not
+    // show stale results as ready to choose while new words are waiting.
+    field.setAttribute('aria-busy', 'true');
     known.timer = setTimeout(() => {
       known.timer = 0;
       lookup(field, 'search');

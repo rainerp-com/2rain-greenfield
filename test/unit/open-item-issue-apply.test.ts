@@ -36,6 +36,7 @@ import {
   appliedPaymentRows,
   openBalanceRows,
   paymentAmountFits,
+  suggestedPaymentAmount,
   renderTargetIssueSourceChoice,
   targetIssueSourceChoices,
 } from '../../apps/web/src/surface-runtime.js';
@@ -1208,4 +1209,16 @@ test('the stage of a type that an engine alone moves is found for a button on it
     'the stage of an open item was not found',
   );
   assert.equal(sourceStateFieldId(payload, `${NOTE}_nobody_made`), undefined);
+});
+
+test('APP-QUALITY-1: payment suggestion uses exact matching available and document units', () => {
+  assert.equal(suggestedPaymentAmount('50.00', '50.01', 2), '50.00');
+  assert.equal(suggestedPaymentAmount('100.00', '13.02', 2), '13.02');
+  assert.equal(
+    suggestedPaymentAmount('9007199254740993.01', '9007199254740993.00', 2),
+    '9007199254740993.00',
+  );
+  assert.equal(suggestedPaymentAmount('0.00', '5.00', 2), null);
+  assert.equal(suggestedPaymentAmount('5.00', '0.00', 2), null);
+  assert.equal(suggestedPaymentAmount('5.001', '10.00', 2), null);
 });

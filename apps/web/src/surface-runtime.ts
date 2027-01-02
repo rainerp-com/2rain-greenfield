@@ -19533,7 +19533,7 @@ async function openBalances(
     if (!rows) return balancesUnavailable;
     const code = escapeHtml(currency);
     const body = rows.length
-      ? '<form method="post" action="' +
+      ? '<form method="post" data-payment-suggest action="' +
         href +
         '">' +
         '<input type="hidden" name="operationId" value="' +
@@ -19549,6 +19549,11 @@ async function openBalances(
             (row) =>
               '<option value="' +
               escapeHtml(row.recordId) +
+              '" data-apply-amount="' +
+              escapeHtml(
+                suggestedPaymentAmount(available, row.balance, source.scale) ??
+                  '',
+              ) +
               '">' +
               escapeHtml(row.label) +
               ' · ' +
@@ -19560,7 +19565,7 @@ async function openBalances(
           .join('') +
         '</select></label><label>Amount to apply (' +
         code +
-        ')<input name="balanceAmount" inputmode="decimal" required></label>' +
+        ')<input name="balanceAmount" inputmode="decimal" required aria-describedby="payment-amount-hint"></label><small id="payment-amount-hint">When you choose a document, the amount available to apply is suggested. You can change it before review.</small>' +
         '<button type="submit" class="primary-action">Review payment</button></form>'
       : '<p>No distinct open documents to show in ' + code + '.</p>';
     return (
@@ -19596,6 +19601,23 @@ export function paymentAmountFits(
     units <= openItemUnits(available, scale) &&
     units <= openItemUnits(owed, scale)
   );
+}
+
+/** A presentational suggestion only. Both amounts are read from the same
+ * authorized company/currency; use exact minor units, never JS floats. The
+ * review and final confirmation validate the entered amount as before. */
+export function suggestedPaymentAmount(
+  available: string,
+  owed: string,
+  scale: number,
+): string | null {
+  const valid = (value: string) =>
+    /^(?:0|[1-9]\d{0,19})(?:\.\d{1,18})?$/u.test(value) &&
+    (value.split('.')[1]?.length ?? 0) <= scale;
+  if (!valid(available) || !valid(owed)) return null;
+  if (paymentAmountFits(available, available, owed, scale)) return available;
+  if (paymentAmountFits(owed, available, owed, scale)) return owed;
+  return null;
 }
 
 async function submitPayment(
