@@ -9,7 +9,9 @@
       "original": "if (typed.length !== undefined && !same(typed.length, makes?.length))",
       "replacement": "if (false as boolean)",
       "test": {
-        "files": ["test/unit/booking-making.test.ts"],
+        "files": [
+          "test/unit/booking-making.test.ts"
+        ],
         "namePattern": "a role that chose nothing gives the engine the very values it was given"
       },
       "kills": [
@@ -27,7 +29,9 @@
       "original": "throw error instanceof BehaviorRefusal && error.code.startsWith('behavior.')\n      ? notAsked(error.value)\n      : error;",
       "replacement": "throw error;",
       "test": {
-        "files": ["test/unit/booking-making.test.ts"],
+        "files": [
+          "test/unit/booking-making.test.ts"
+        ],
         "namePattern": "every way is made from the boxes it shows alone, and is refused without one of them"
       },
       "kills": [
@@ -45,7 +49,9 @@
       "original": "else delete b.makes;",
       "replacement": "else void b;",
       "test": {
-        "files": ["test/unit/booking-making.test.ts"],
+        "files": [
+          "test/unit/booking-making.test.ts"
+        ],
         "namePattern": "a company chooses a way, changes it and takes it off; then the design is as it was"
       },
       "kills": [
@@ -63,7 +69,9 @@
       "original": "    settleKindMaking(authored, slotId);\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/booking-making.test.ts"],
+        "files": [
+          "test/unit/booking-making.test.ts"
+        ],
         "namePattern": "the asking by kind follows the role, whichever of the two is chosen first"
       },
       "kills": [
@@ -81,13 +89,15 @@
       "original": "const { makes } = booking;",
       "replacement": "booking = { ...booking, makes: booking.makes ?? { begins: 'now' } };\n  const { makes } = booking;",
       "test": {
-        "files": ["test/postgres/booking-making-live.test.ts"]
+        "files": [
+          "test/postgres/booking-making-live.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/booking-making-live.test.ts",
-          "name": "the customer beside it is asked as ever",
-          "expected": "notAskedHere"
+          "name": "a live app, and the customer beside it",
+          "expected": "booking\\.notAskedHere"
         }
       ]
     },
@@ -98,12 +108,49 @@
       "original": "      if (unasked.has(input.inputId))\n        return input.type === 'interval'",
       "replacement": "      if (false as boolean)\n        return input.type === 'interval'",
       "test": {
-        "files": ["test/postgres/booking-making-one.test.ts"]
+        "files": [
+          "test/postgres/booking-making-one.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "_kind_count"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
           "expected": "_kind_count"
         }
       ]
@@ -115,13 +162,55 @@
       "original": "await asMade(request.definition.booking, args),",
       "replacement": "args,",
       "test": {
-        "files": ["test/postgres/booking-making-one.test.ts"]
+        "files": [
+          "test/postgres/booking-making-one.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
           "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"amount\":\"one\"}",
-          "expected": "booking\\.invalid|MODULE_|null"
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "some of a kind: {\"begins\":\"now\",\"length\":{\"count\":3,\"unit\":\"hours\"},\"firm\":\"atOnce\",\"amount\":\"one\"}",
+          "expected": "resourceId"
+        },
+        {
+          "file": "test/postgres/booking-making-one.test.ts",
+          "name": "what is filled in makes the row that typing it makes",
+          "expected": "booking\\.invalidInterval"
         }
       ]
     },
@@ -132,7 +221,9 @@
       "original": "ELSE (start_at AT TIME ZONE zone_name+make_interval(days=>(entered#>>'{length,count}')::integer)) AT TIME ZONE zone_name END;",
       "replacement": "ELSE start_at+make_interval(hours=>24*(entered#>>'{length,count}')::integer) END;",
       "test": {
-        "files": ["test/postgres/booking-making-live.test.ts"]
+        "files": [
+          "test/postgres/booking-making-live.test.ts"
+        ]
       },
       "kills": [
         {
@@ -149,7 +240,9 @@
       "original": "            { value: 'happened', must: false, empty: 'nothing more is said' },",
       "replacement": "            { value: 'happened', must: true },",
       "test": {
-        "files": ["test/unit/stock-correcting.test.ts"]
+        "files": [
+          "test/unit/stock-correcting.test.ts"
+        ]
       },
       "kills": [
         {
@@ -166,13 +259,20 @@
       "original": "          shows: [must('reason'), must('happened')],",
       "replacement": "          shows: [\n            must('reason'),\n            { value: 'happened', must: false, empty: 'nothing' },\n          ],",
       "test": {
-        "files": ["test/unit/stock-correcting.test.ts"]
+        "files": [
+          "test/unit/stock-correcting.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/stock-correcting.test.ts",
           "name": "what was asked before is asked after, and is a must as before",
           "expected": "happened"
+        },
+        {
+          "file": "test/unit/stock-correcting.test.ts",
+          "name": "no combination wants what nobody is asked, or asks for nothing",
+          "expected": "unmarked must"
         }
       ]
     },
@@ -183,7 +283,9 @@
       "original": "  IF wanted='reason' AND NOT north_star_internal.stock_part_open('reasonAlone') THEN RAISE EXCEPTION 'stockReason.notOpen'; END IF;\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/stock-correcting.test.ts"]
+        "files": [
+          "test/postgres/stock-correcting.test.ts"
+        ]
       },
       "kills": [
         {
@@ -200,13 +302,20 @@
       "original": "      WHERE (r.tenant_id,r.environment_id,r.company_id)=(t,e,c) AND r.thing_id IS NULL\n        AND r.part IN ('northstar.stock:part.correction_reason','northstar.stock:part.correction_reason_alone')\n      ORDER BY r.change_no DESC LIMIT 1) n ON true",
       "replacement": "      WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.thing_id IS NULL AND r.state='begun'\n        AND r.part IN ('northstar.stock:part.correction_reason','northstar.stock:part.correction_reason_alone')\n      ORDER BY r.change_no DESC LIMIT 1) n ON true",
       "test": {
-        "files": ["test/postgres/stock-correcting.test.ts"]
+        "files": [
+          "test/postgres/stock-correcting.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/stock-correcting.test.ts",
           "name": "of two companies each asks its own",
           "expected": "PICK-1 the answer of one company was asked in the other"
+        },
+        {
+          "file": "test/postgres/stock-correcting.test.ts",
+          "name": "nobody but the owner, and shut again",
+          "expected": "'nothing'"
         }
       ]
     },
@@ -217,13 +326,15 @@
       "original": "        (now.asks !== 'nothing' && !one.reason) ||\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/stock-correcting.test.ts"]
+        "files": [
+          "test/postgres/stock-correcting.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/stock-correcting.test.ts",
           "name": "asked for after the review was read",
-          "expected": "refused|done"
+          "expected": "'done' !== 'refused'"
         }
       ]
     }
