@@ -1,4 +1,4 @@
-// postgres-suite: postgres-367 (estimate 150 s)
+// postgres-suite: postgres-542 (estimate 185 s)
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';

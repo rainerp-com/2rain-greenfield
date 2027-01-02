@@ -21,6 +21,7 @@ import {
   bookingStem,
   ownerBookingsIds,
 } from './booking-slot.js';
+import { fillsHours } from './booking-slot-making.js';
 import { slug } from '../../canonical-model/src/record-field.js';
 import { draftResourceRowsRevision } from './resource-rows-revision.js';
 
@@ -105,6 +106,8 @@ export const BOOKING_SET_REFUSALS = {
     '{Owner} already has a permission “{id}” this change did not create.',
   capability:
     'This app already declares booking in a way this change cannot reuse.',
+  fillsHours:
+    'A set books its roles for the same hours, which are typed. “{role}” fills in by itself when it begins or ends: let that be asked again first.',
   noTimes:
     'The hours of “{role}” cannot be changed by themselves, so the times of the set cannot be changed either.',
   timesNow:
@@ -807,6 +810,13 @@ export function applyBookingSet(
   for (const s of c.slots) {
     const problem = roleProblem(source, owner, s.slotId, s.slotRevision);
     if (problem) return { ...problem, words: { ...words, ...problem.words } };
+    // PICK-1: booked together, for the hours that are typed.
+    if (fillsHours(source, s.slotId))
+      return {
+        cause: 'fillsHours',
+        subject: s.slotId,
+        words: { ...words, role: roleOf(source, s.slotId)!.roleLabel },
+      };
     if (times && !roleOf(source, s.slotId)!.members[TIMES])
       return {
         cause: 'noTimes',

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-348 (estimate 60 s)
+// postgres-suite: postgres-719 (estimate 100 s)
 /**
  * GATE-1 in the real sign-in: what the check of a set-up found stands on the
  * review of a person's own change, without what they may not read; and with the
@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import {
@@ -25,6 +26,24 @@ async function owner(f: BrowserStaffFixture) {
   const visit = transport(f, handle);
   return {
     open: (path: string) => visit(path),
+    reopen: async (html: string) => {
+      const patchId = /data-patch-id="([0-9a-f-]{36})"/u.exec(html)?.[1];
+      assert.ok(patchId, 'the same saved draft has an identity');
+      const opened = await visit(
+        PAGE,
+        new URLSearchParams({
+          _csrf: csrf(handle),
+          action: 'reviewChange',
+          patchId,
+        }),
+      );
+      assert.equal(
+        /data-patch-id="([0-9a-f-]{36})"/u.exec(opened.html)?.[1],
+        patchId,
+        'only the original saved change is reopened',
+      );
+      return opened;
+    },
     draft: (label: string, entity = ITEM) =>
       visit(
         PAGE,
@@ -37,15 +56,50 @@ async function owner(f: BrowserStaffFixture) {
   };
 }
 
+/** GATE-1 explicitly answers within three seconds, then works on in its
+ * own thread (30 s maximum). A busy runner may see that honest intermediate
+ * answer. Reopen the very same page as the user is told to do; never accept
+ * a broken, missing or indefinitely unfinished check. All content and
+ * visibility assertions below still need the real checked answer. */
+async function checkedPage<T extends { html: string; status: number }>(
+  first: T,
+  reopen: () => Promise<T>,
+): Promise<T> {
+  const until = performance.now() + 35_000;
+  let page = first;
+  for (;;) {
+    assert.equal(
+      page.status,
+      200,
+      'the signed-in page must still be available',
+    );
+    assert.ok(performance.now() < until, 'the setup check never finished');
+    if (/data-setup-findings="checked"/u.test(page.html)) return page;
+    assert.match(page.html, /data-setup-findings="notInTime"/u);
+    assert.match(
+      page.html,
+      /That stops nothing\. Open this again in a moment/u,
+    );
+    await sleep(200);
+    page = await reopen();
+  }
+}
+
 test(
   'a signed-in author reads what was found, and nothing of what they may not read',
   { timeout: 600_000 },
   async () => {
     await withStaffBrowser(
       async (f) => {
-        const { open, draft } = await owner(f);
-        const first = await draft('Shelf mark');
-        assert.match(first.html, /data-customize-result="drafted"/u);
+        const { open, draft, reopen } = await owner(f);
+        const saved = await draft('Shelf mark');
+        assert.match(saved.html, /data-customize-result="drafted"/u);
+        assert.match(
+          saved.html,
+          /reviewToken/u,
+          'even a pending check must not stop sending',
+        );
+        const first = await checkedPage(saved, () => reopen(saved.html));
         assert.match(
           first.html,
           /data-setup-findings="checked"/u,
@@ -56,7 +110,7 @@ test(
           /In what this change brings: Nothing found\./u,
         );
         assert.match(first.html, /reviewToken/u, 'it can be sent all the same');
-        const whole = await open(LIVE);
+        const whole = await checkedPage(await open(LIVE), () => open(LIVE));
         assert.match(whole.html, /What is live: does it fit together\?/u);
         assert.doesNotMatch(whole.html, /data-setup-left-out/u);
         assert.match(whole.html, /This check cannot follow “/u);
@@ -72,9 +126,16 @@ test(
           [f.realm.tenantId, f.realm.environmentId],
         );
         assert.ok(hidden.rowCount! > 0);
+        const rack = await draft('Rack mark', PARTY);
+        assert.match(rack.html, /data-customize-result="drafted"/u);
+        assert.match(
+          rack.html,
+          /reviewToken/u,
+          'the second draft can be sent all the same',
+        );
         for (const { html } of [
-          await draft('Rack mark', PARTY),
-          await open(LIVE),
+          await checkedPage(rack, () => reopen(rack.html)),
+          await checkedPage(await open(LIVE), () => open(LIVE)),
         ]) {
           const panel =
             /<section[^>]*data-setup-findings="checked".*?<\/section>/su.exec(

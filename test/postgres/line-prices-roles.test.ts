@@ -1,4 +1,4 @@
-// postgres-suite: postgres-694 (estimate 460 s)
+// postgres-suite: postgres-104 (estimate 449 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL: a role that may not see what a supplier asks
  * learns it neither from the line, nor from its note, its amount or a refusal;

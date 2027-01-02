@@ -1,4 +1,4 @@
-// postgres-suite: postgres-754 (estimate 240 s)
+// postgres-suite: postgres-436 (estimate 230 s)
 /**
  * SOURCES-MORE-1, clicked in a real browser: a pottery makes a list of the hours
  * at its kilns and one of what waits for a yes, over a record type named

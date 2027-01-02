@@ -1,4 +1,4 @@
-// postgres-suite: postgres-897 (estimate 103 s)
+// postgres-suite: postgres-774 (estimate 57 s)
 /**
  * MONEY-TO-BANK-1 at the service: what the deposit page offers (one company's
  * payments not banked, each once, beside the balance of undeposited funds)

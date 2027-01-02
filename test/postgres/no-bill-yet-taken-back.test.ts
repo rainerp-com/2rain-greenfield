@@ -1,4 +1,4 @@
-// postgres-suite: postgres-703 (estimate 98 s)
+// postgres-suite: postgres-690 (estimate 115 s)
 /**
  * ACCRUE-1 on PostgreSQL: what stands in the books at the end of a month. The
  * ledger dates the void of a paper, and the way back of an entry by hand, on a

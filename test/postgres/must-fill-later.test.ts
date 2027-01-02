@@ -1,4 +1,4 @@
-// postgres-suite: postgres-219 (estimate 60 s)
+// postgres-suite: postgres-552 (estimate 118 s)
 /**
  * MUST-FILL-1, the read's two musts: a text that must be filled and was ADDED
  * LATER, in a second release, to a type with records. Its column may be empty

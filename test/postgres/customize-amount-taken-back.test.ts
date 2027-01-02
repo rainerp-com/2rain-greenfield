@@ -1,4 +1,4 @@
-// postgres-suite: postgres-632 (estimate 330 s)
+// postgres-suite: postgres-323 (estimate 292 s)
 /**
  * ROLLBACK-DRIFT-2 slice 4 on PostgreSQL, through the Customize service: an
  * amount typed in CAD never comes back in USD after OTHER changes went live in

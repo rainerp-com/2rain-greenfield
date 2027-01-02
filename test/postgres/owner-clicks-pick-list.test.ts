@@ -1,4 +1,4 @@
-// postgres-suite: postgres-698 (estimate 300 s)
+// postgres-suite: postgres-63 (estimate 518 s)
 /**
  * PICK-LIST-1, clicked in a real browser by the owner of a firm that hires out
  * and repairs: the choice is made once, on the page of the company; Monday's list has the

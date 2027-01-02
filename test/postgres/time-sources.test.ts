@@ -1,4 +1,4 @@
-// postgres-suite: postgres-750 (estimate 90 s)
+// postgres-suite: postgres-722 (estimate 98 s)
 /**
  * SOURCES-MORE-1 on PostgreSQL: clocked time as rows of lists that Customize
  * makes, in a repair shop whose record types the code names nowhere. The hours

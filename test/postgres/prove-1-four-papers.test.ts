@@ -1,4 +1,4 @@
-// postgres-suite: postgres-854 (estimate 600 s)
+// postgres-suite: postgres-191 (estimate 373 s)
 /**
  * PROVE-1, item 3, and PAPERS-GAPS-1: four papers of one shipment from a
  * company's own templates: pick list, packing slip, bill of lading and a

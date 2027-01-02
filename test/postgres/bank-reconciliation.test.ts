@@ -1,4 +1,4 @@
-// postgres-suite: postgres-365 (estimate 157 s)
+// postgres-suite: postgres-721 (estimate 85 s)
 import { booksActDone, booksPage, hasYes } from '../helpers/books-act-press.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

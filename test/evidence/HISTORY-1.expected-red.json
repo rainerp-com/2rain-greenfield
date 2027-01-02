@@ -323,7 +323,7 @@
     },
     {
       "name": "history-rule-taken-off",
-      "claim": "A price worked out from a cost is never told as typed, with its old figures, once the rule is off.",
+      "claim": "A price worked out from a cost is never told as typed, nor passed over in silence, once the rule is off.",
       "file": "packages/postgres-provider/src/record-changes-read.ts",
       "original": "'lax $.operations[*].inputContract.derivedFields[*]'",
       "replacement": "'lax $.operations[*].inputContract.derived[*]'",
@@ -334,7 +334,7 @@
         {
           "file": "test/postgres/change-history-later.test.ts",
           "name": "a price that was worked out from a cost: once the rule is off, no old figure and nobody who typed it",
-          "expected": "expected to not match|64"
+          "expected": "what was worked out is passed over in silence"
         }
       ]
     },

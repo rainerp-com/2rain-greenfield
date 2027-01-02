@@ -1,4 +1,4 @@
-// postgres-suite: postgres-33 (estimate 223 s)
+// postgres-suite: postgres-471 (estimate 239 s)
 /**
  * PROOF-3: the same shop hires out its pumps: the check a hire opens, a hire
  * nobody signed, an exchange, the return and a pump put right to another yard.

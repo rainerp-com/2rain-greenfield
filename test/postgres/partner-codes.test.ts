@@ -1,4 +1,4 @@
-// postgres-suite: postgres-817 (estimate 150 s)
+// postgres-suite: postgres-691 (estimate 114 s)
 /**
  * PARTNER-CODES-1 on PostgreSQL: what one partner calls a thing. The types are
  * a made-up garden's (`partner-codes-types.ts`); the program knows none.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-619 (estimate 134 s)
+// postgres-suite: postgres-558 (estimate 178 s)
 /**
  * BATCH-278: LOST-SAYS-1 with KIND-COUNT-1. A list of steps on two machines of
  * one kind takes both and the kind in one statement, by key. Beside a hand-over

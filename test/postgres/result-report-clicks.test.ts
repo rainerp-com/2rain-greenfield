@@ -1,4 +1,4 @@
-// postgres-suite: postgres-590 (estimate 90 s)
+// postgres-suite: postgres-674 (estimate 124 s)
 /**
  * SHOP-RESULT-1B, clicked in a real browser: from the income statement to the
  * columns, from an amount to its entries, and back; on a phone and on paper.

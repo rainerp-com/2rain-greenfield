@@ -1,4 +1,4 @@
-// postgres-suite: postgres-658 (estimate 240 s)
+// postgres-suite: postgres-354 (estimate 202 s)
 /**
  * CANCELLED-CHARGES-1 on PostgreSQL: a price by time and an amount that repeats
  * stop at the moment the record is cancelled, on record types nobody of us has

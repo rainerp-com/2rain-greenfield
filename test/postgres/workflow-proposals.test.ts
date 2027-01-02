@@ -1,4 +1,4 @@
-// postgres-suite: postgres-626 (estimate 200 s)
+// postgres-suite: postgres-683 (estimate 120 s)
 /**
  * CODE-FLOW-1 on PostgreSQL. A zibbet comes back with 260 hours: the company's
  * own workflow proposes its move to In service and a levy of 150.00, and waits

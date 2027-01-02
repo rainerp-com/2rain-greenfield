@@ -1,4 +1,4 @@
-// postgres-suite: postgres-664 (estimate 480 s)
+// postgres-suite: postgres-320 (estimate 293 s)
 /**
  * LOST-UNIT-2, step 3: an order with several units, one of which is lost.
  */

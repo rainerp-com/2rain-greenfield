@@ -1,4 +1,4 @@
-// postgres-suite: postgres-364 (estimate 93 s)
+// postgres-suite: postgres-736 (estimate 90 s)
 /**
  * CUSTOMER-TERMS-1 on PostgreSQL: one press of a list bills a job and issues
  * the invoice. Its draft has no due date yet, so the person and the approver

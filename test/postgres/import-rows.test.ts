@@ -1,4 +1,4 @@
-// postgres-suite: postgres-821 (estimate 120 s)
+// postgres-suite: postgres-768 (estimate 39 s)
 /**
  * IMPORT-BOOKS-1 on PostgreSQL, over the page's own forms: the moorings of a
  * harbour, a record type no code knows. Rows are pasted, one column for each

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-200 (estimate 173 s)
+// postgres-suite: postgres-311 (estimate 184 s)
 /**
  * BOOKED-STAGES-1 on PostgreSQL: a stage in which records cannot be edited.
  * What was approved stays as it was approved, on the page, by a direct request

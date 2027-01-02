@@ -11,6 +11,7 @@ import { linkTarget, recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
 import { bookingClassTargets } from './booking-class.js';
 import { slotDatesTaskId } from './booking-slot-dates.js';
+import { settleKindMaking } from './booking-slot-making.js';
 import {
   actionsOf,
   active,
@@ -567,6 +568,7 @@ export function settleKindRules(authored: Row): void {
         else bookingOf(asking)![key] = structuredClone(rule);
       }
     settleKindPage(authored, slotId, hold);
+    settleKindMaking(authored, slotId);
   }
 }
 
@@ -699,6 +701,12 @@ function writeKind(
   const ids = slotKindIds(slotId);
   const operations = authored.operations as Row[];
   const written = Object.values(ids.operations);
+  // PICK-1: how many at a time is a choice of its own, and stays.
+  const makes = asks(authored, slotId)
+    ? bookingOf(
+        operations.find((op) => op.operationId === ids.operations.hold) ?? {},
+      )?.makes
+    : undefined;
   // Asked for again after it was removed: the same IDs come back.
   authored.operations = operations.filter(
     (op) => !written.includes(String(op.operationId)),
@@ -762,6 +770,7 @@ function writeKind(
           memberEntity: b.resourceEntity,
           memberReadPermission: b.resourceReadPermission,
         }),
+        ...(verb === 'hold' && makes !== undefined && { makes }),
         ...(verb === 'chooseUnit' && {
           names: { slotId, holdOperationId: hold.operationId },
         }),

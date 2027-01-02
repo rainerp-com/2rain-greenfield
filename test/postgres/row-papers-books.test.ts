@@ -1,4 +1,4 @@
-// postgres-suite: postgres-305 (estimate 51 s)
+// postgres-suite: postgres-775 (estimate 57 s)
 /**
  * YEAR-SLIPS-1, done when, on PostgreSQL: a made-up company pays 40 suppliers in
  * two years. Each payment counts in the year it was made, and the papers of a

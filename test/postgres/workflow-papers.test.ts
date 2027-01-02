@@ -1,4 +1,4 @@
-// postgres-suite: postgres-446 (estimate 234 s)
+// postgres-suite: postgres-394 (estimate 263 s)
 /**
  * BILL-IN-1, slices B and C, on PostgreSQL: papers that come by email become DRAFTS with
  * all their lines, by a workflow, for a company that cuts reeds. The mail server

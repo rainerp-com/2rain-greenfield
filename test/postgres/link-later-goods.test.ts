@@ -1,4 +1,4 @@
-// postgres-suite: postgres-678 (estimate 150 s)
+// postgres-suite: postgres-678 (estimate 122 s)
 /**
  * LINK-SET-LATER S3, B2: goods are given back by quantity. Of 12 pieces that
  * went out 5 come back: 7 still stand on the record. With the 7 back as well,

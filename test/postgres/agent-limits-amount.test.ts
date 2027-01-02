@@ -1,4 +1,4 @@
-// postgres-suite: postgres-746 (estimate 120 s)
+// postgres-suite: postgres-316 (estimate 186 s)
 // AI-BASE-1: a limit above an amount, on the real database and gateway. The
 // record type is one that a company made itself, with lines that add up, and no
 // code names it. The model is scripted.

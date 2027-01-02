@@ -1,4 +1,4 @@
-// postgres-suite: postgres-467 (estimate 62 s)
+// postgres-suite: postgres-529 (estimate 91 s)
 /**
  * CHOICE-MEMORY-1 on PostgreSQL: a company sees what was chosen before as a
  * list, in the words of the list block, and forgets one of them. It says what

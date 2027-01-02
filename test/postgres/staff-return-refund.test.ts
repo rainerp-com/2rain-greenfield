@@ -1,4 +1,4 @@
-// postgres-suite: postgres-29 (estimate 746 s)
+// postgres-suite: postgres-116 (estimate 434 s)
 import test from 'node:test';
 import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import {

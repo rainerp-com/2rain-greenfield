@@ -1,4 +1,4 @@
-// postgres-suite: postgres-447 (estimate 101 s)
+// postgres-suite: postgres-709 (estimate 104 s)
 /**
  * BANK-RULES-1: before anybody agrees to a rule for rows, the review shows what it
  * would have done with the rows of the last 31 days, with the rights of who looks;

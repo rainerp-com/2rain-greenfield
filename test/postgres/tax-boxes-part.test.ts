@@ -1,4 +1,4 @@
-// postgres-suite: postgres-594 (estimate 150 s)
+// postgres-suite: postgres-622 (estimate 152 s)
 /**
  * TAX-BOXES-1 on PostgreSQL, the part itself: a credit and a void after the
  * return was filed, money paid in parts that a box counts, income when paid,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-653 (estimate 120 s)
+// postgres-suite: postgres-562 (estimate 126 s)
 /**
  * BILL-CONTROL-1, point 1, on the purchase design every company can start with
  * (orders, arrivals, supplier bills, goods sent back): a bill line is compared

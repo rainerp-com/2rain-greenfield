@@ -829,6 +829,7 @@ jobs:
           - test:unit:core:11
           - test:unit:core:12
           - test:unit:core:13
+          - test:unit:core:14
           - test:unit:compile-perf
           - test:unit:upgrade
           - test:unit:walkthroughs

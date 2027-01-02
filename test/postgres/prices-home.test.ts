@@ -1,4 +1,4 @@
-// postgres-suite: postgres-654 (estimate 300 s)
+// postgres-suite: postgres-567 (estimate 176 s)
 /**
  * PRICES-HOME-1 on PostgreSQL: a company without the sales module and one with
  * it price a trade order the same, bill it the same and read the same on the

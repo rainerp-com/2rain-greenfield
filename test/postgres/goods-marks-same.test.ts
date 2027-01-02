@@ -1,4 +1,4 @@
-// postgres-suite: postgres-75 (estimate 180 s)
+// postgres-suite: postgres-458 (estimate 236 s)
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

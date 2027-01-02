@@ -1,4 +1,4 @@
-// postgres-suite: postgres-468 (estimate 200 s)
+// postgres-suite: postgres-558 (estimate 178 s)
 /**
  * BATCH-270 on PostgreSQL: where two of its pieces meet. A tick, a hidden
  * field and "own records only" hold in the list of changes, in the figures of

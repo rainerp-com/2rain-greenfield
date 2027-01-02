@@ -819,7 +819,8 @@ const CLASSIFIED = 3514;
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 4 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298), 4 clauses that the DO block of 0436 puts
- * into functions that stand (WEAR-1).
+ * into functions that stand (WEAR-1), and six that the DO block of 0562 puts there (PICK-1),
+ * and one each of 0507, 0509 and 0538 (BATCH-315).
  */
 const PINNED_UNCLASSIFIED = [
   'a6-files-closed', // DO block (0473 changes staff_member_closed_part in place; nothing later restates it)
@@ -828,6 +829,7 @@ const PINNED_UNCLASSIFIED = [
   'a6-undo-over-added-file', // DO block (0473 changes press_touched in place; nothing later restates it)
   'adopt-mismatched-attempt', // Migration 0538 inserts the consent's attempt in the live open_item_adopt_groups function.
   'adopt-rule-once-for-a-group', // DO block (0522 puts the check into ledger_adopts_complete; nothing later restates it)
+  'adopt-yes-that-ended', // what the DO block of 0538 puts into open_item_adopt_groups
   'answers-row-asks-again', // DO block (0511 changes staff_upgrade_maker in place; run red, nothing later restates it)
   'answers-sender-approves', // DO block (0511, the same for staff_release_target)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
@@ -930,6 +932,14 @@ const PINNED_UNCLASSIFIED = [
   'payment-id-earned', // 0545 changes the live supplied-line date check in open_item_post in place.
   'payment-id-self', // 0543 builds the typed open_item_target_shape from the original predicate in a DO block.
   'payment-line-clock-running', // 0541 inserts this in open_item_settle. The 0542 edits preserve that check.
+  'pick-booking-days-by-calendar',
+  // PICK-1 (0562): each exact original occurs once in the regenerated live
+  // routine and once in its migration. 0563 does not restate either writer.
+  'pick-booking-raw-begins-now', // booking_apply, after endpoint permissions
+  'pick-booking-raw-kit-length', // booking_apply_kit, unconditional member check
+  'pick-booking-raw-length', // booking_apply, exact released length after permissions
+  'pick-booking-raw-one-only', // booking_apply, after endpoint permissions
+  'pick-booking-raw-outage-length', // booking_apply, unconditional non-commitment dispatch
   'ps1-failed-runs-hide-no-decision', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-answer-is-taken', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-clock-is-set', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
@@ -981,6 +991,8 @@ const PINNED_UNCLASSIFIED = [
   'wear-sold-before-it-is-worn', // DO-block clause (0436 fixed_asset_dispose; nothing later restates it)
   'work-log-read-not-for-customers', // GRANT (0134 work_log_for_record to the staff runtime only)
   'workflow-yes-closed-not-listed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'workflow-yes-lapsed-not-applied', // what the DO block of 0509 puts into staff_apply_decision
+  'workflow-yes-pushes-nothing-off', // what the DO block of 0507 puts into staff_review_choices
   'workflow-yes-ships-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
   'x14-sign-flag-grant', // GRANT (0128 signature_seal_flag to the staff runtime only)
   'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)

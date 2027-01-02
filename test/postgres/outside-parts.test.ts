@@ -1,4 +1,4 @@
-// postgres-suite: postgres-215 (estimate 60 s)
+// postgres-suite: postgres-769 (estimate 62 s)
 /**
  * OUTSIDE-1, the pictures and the lines together (migrations `outside_lines`
  * and `outside_pictures`): one view with fields, a picture, lines and linked

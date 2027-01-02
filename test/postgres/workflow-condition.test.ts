@@ -1,4 +1,4 @@
-// postgres-suite: postgres-6 (estimate 993 s)
+// postgres-suite: postgres-85 (estimate 485 s)
 /**
  * X4-CONDITION-TRIGGERS (ADR-0073 A1 conditionOnRecord, rulings A1-A8). A
  * rental Machine's meter reading reaching its next service reading starts a

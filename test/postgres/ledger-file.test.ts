@@ -1,4 +1,4 @@
-// postgres-suite: postgres-761 (estimate 90 s)
+// postgres-suite: postgres-583 (estimate 138 s)
 /**
  * LEDGER-FILE-1 on PostgreSQL, the whole ledger as one file. The rental
  * company's cash: 105.00 at the start, 7.00 in, 112.00 at the end. A month of

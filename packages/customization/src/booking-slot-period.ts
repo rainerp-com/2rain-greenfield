@@ -3,6 +3,11 @@ import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
 import {
+  booksOneRole,
+  fillsHours,
+  SLOT_MAKING_SENTENCES,
+} from './booking-slot-making.js';
+import {
   active,
   byOwnerAndRole,
   labelOf,
@@ -80,9 +85,9 @@ function periodRoles(source: unknown): PeriodRole[] {
       (q) => q.queryId === target(surface.dataSource),
     );
     return rows(surface.composition, 'actions').flatMap((action) => {
-      const steps = rows(action, 'steps');
+      const first = holds.get(target(rows(action, 'steps')[0]?.operation));
       const hold =
-        steps.length === 1 ? holds.get(target(steps[0]!.operation)) : undefined;
+        first && booksOneRole(source, action, first.op) ? first : undefined;
       const input = rows(action, 'inputs').find((i) => i.type === 'interval');
       return hold && input && target(read?.sourceEntity) === hold.b.ownerEntity
         ? [
@@ -111,6 +116,8 @@ export interface SlotPeriodTarget {
   readonly dates: readonly { readonly id: string; readonly label: string }[];
   /** The two dates the role takes today. */
   readonly taken?: { readonly start: string; readonly end: string };
+  /** Why it cannot take them as the app is now, in words. */
+  readonly problem?: string;
 }
 export const SLOT_PERIOD_SENTENCES = Object.freeze({
   unknown: 'Choose a listed booking role whose page has a Hold button.',
@@ -150,6 +157,9 @@ export function slotPeriodTargets(source: unknown): SlotPeriodTarget[] {
               ownerLabel: labelOf(source, role.owner),
               dates,
               ...(taken ? { taken } : {}),
+              ...(fillsHours(source, role.slotId)
+                ? { problem: SLOT_MAKING_SENTENCES.filled(role.role) }
+                : {}),
             },
           ]
         : [];
@@ -171,6 +181,7 @@ export function draftSlotPeriod(
   if (choice.action === 'leavePeriod') {
     if (!t.taken) throw new Error(SLOT_PERIOD_SENTENCES.notTaken(t.role));
   } else {
+    if (t.problem) throw new Error(t.problem);
     if (choice.start === choice.end)
       throw new Error(SLOT_PERIOD_SENTENCES.same);
     if (
@@ -215,6 +226,8 @@ export function applySlotPeriod(
     delete role.input.periodFrom;
     return null;
   }
+  if (fillsHours(authored, slotId))
+    return refuse(SLOT_MAKING_SENTENCES.filled(role.role));
   if (period.start === period.end)
     return refuse(SLOT_PERIOD_SENTENCES.same, period.start);
   const dates = datesOf(authored, role);

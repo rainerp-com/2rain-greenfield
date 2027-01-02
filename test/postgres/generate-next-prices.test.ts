@@ -1,4 +1,4 @@
-// postgres-suite: postgres-812 (estimate 260 s)
+// postgres-suite: postgres-641 (estimate 140 s)
 /**
  * DATES-CREDIT-2 on PostgreSQL: what Generate charges says about a booking that
  * was put right is reckoned at the prices of the charge it is about to make, as

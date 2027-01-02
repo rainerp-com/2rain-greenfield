@@ -1,4 +1,4 @@
-// postgres-suite: postgres-826 (estimate 120 s)
+// postgres-suite: postgres-724 (estimate 97 s)
 /**
  * NEW-BESIDE-1 in Chromium, on record types that no line of the program names:
  * a pottery writes down what goes into a firing, and the glaze is not there

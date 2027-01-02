@@ -1,4 +1,4 @@
-// postgres-suite: postgres-305 (estimate 52 s)
+// postgres-suite: postgres-750 (estimate 82 s)
 /**
  * BANK-RULES-1: rules on a harbour log that no code names, for people who are not shown
  * every column of it; and the note that somebody was shown what a rule would have done,

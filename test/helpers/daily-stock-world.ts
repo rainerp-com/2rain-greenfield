@@ -32,7 +32,7 @@ type World = Awaited<ReturnType<typeof prepareLineStockWorld>>;
 export async function openDailyStock(
   pool: Pool,
   scope: { readonly tenantId: string; readonly environmentId: string },
-  kinds: readonly ('lotExpiry' | 'pickList' | 'stockHold')[],
+  kinds: readonly ('lotExpiry' | 'pickList' | 'stockHold' | 'reasonAlone')[],
   opened = true,
 ): Promise<void> {
   await pool.query(

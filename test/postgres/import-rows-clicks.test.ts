@@ -1,4 +1,4 @@
-// postgres-suite: postgres-837 (estimate 420 s)
+// postgres-suite: postgres-70 (estimate 501 s)
 /**
  * IMPORT-BOOKS-1, clicked in a real browser: the owner of a harbour makes
  * three pages from the block “Records from a file” on record types of their

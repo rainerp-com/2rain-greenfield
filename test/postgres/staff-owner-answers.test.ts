@@ -1,4 +1,4 @@
-// postgres-suite: postgres-805 (estimate 150 s)
+// postgres-suite: postgres-608 (estimate 162 s)
 /**
  * OWNER-WHEN-STUCK-1: the owner's own answers to a new version of ours go by the
  * same exception. Use the migrated database as it stands. The closed case

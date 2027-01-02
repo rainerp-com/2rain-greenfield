@@ -1,4 +1,4 @@
-// postgres-suite: postgres-772 (estimate 200 s)
+// postgres-suite: postgres-288 (estimate 172 s)
 /**
  * BATCH-279, money: the price of a line that comes from the price lists
  * (PRICE-LIST-ANY-1), where the line goes to another record (LINES-MOVE-1) and

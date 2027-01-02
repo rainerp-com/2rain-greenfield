@@ -1,4 +1,4 @@
-// postgres-suite: postgres-707 (estimate 330 s)
+// postgres-suite: postgres-470 (estimate 240 s)
 /**
  * LINK-START-1 on PostgreSQL, through the Customize service: the rule is set,
  * taken off, set again and rolled back. Saved values stay; what says where a

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-590 (estimate 105 s)
+// postgres-suite: postgres-718 (estimate 100 s)
 /**
  * OTHER-NAMES-1: a company gives the records of a type it made other names by
  * clicking, reads what that means, publishes it, adds a name, finds the record

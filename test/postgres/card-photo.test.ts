@@ -1,4 +1,4 @@
-// postgres-suite: postgres-204 (estimate 56 s)
+// postgres-suite: postgres-216 (estimate 101 s)
 /**
  * CARD-1 in a browser: a crumpled receipt is photographed in the shop on a phone. It fills
  * the form, stays with the record that is saved, and finds its line. What is printed on it

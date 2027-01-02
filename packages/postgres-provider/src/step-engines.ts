@@ -306,6 +306,9 @@ export interface StepAsking {
    * (`goods.number`):
    * whatever is sent for it is the engine's to refuse. */
   readonly closed?: StepAnswers;
+  /** PICK-1: asks that may stay empty here, though the entry says that they are
+   * a must: how much is asked is the company's to choose. */
+  readonly free?: readonly string[];
   /** Asks whose turn has not come: a column before there is a file. They are not
    * drawn, and none of them is missing. */
   readonly later?: readonly string[];
@@ -2050,6 +2053,7 @@ export function createStepButtonGateway(options: {
     button: Button,
     answers: StepAnswers,
     closed: StepAnswers = {},
+    free: readonly string[] = [],
   ): { readonly at: string; readonly says: string } | null => {
     const worded = wordedAsks(button);
     for (const { ask, label, open } of worded.top) {
@@ -2078,7 +2082,11 @@ export function createStepButtonGateway(options: {
             if (says) return { at: id, says };
           }
       } else if (open || answers[ask.id]) {
-        const says = wrongAnswer(ask, label, answers[ask.id] ?? '');
+        const says = wrongAnswer(
+          free.includes(ask.id) ? { ...ask, required: false } : ask,
+          label,
+          answers[ask.id] ?? '',
+        );
         if (says) return { at: ask.id, says };
       }
     }
@@ -2160,7 +2168,7 @@ export function createStepButtonGateway(options: {
       label,
       // Without a list for this person it is typed.
       type: untold(ask, choices, waits) ? 'text' : ask.type,
-      required: ask.required,
+      required: ask.required && !asking.free?.includes(key),
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
       ...(ask.takes && { takes: ask.takes }),
       ...(key === ask.id && deciding.has(key) && { decides: true as const }),
@@ -2677,6 +2685,7 @@ export function createStepButtonGateway(options: {
     };
     // Two choices that depend on one another are filled in one after the other.
     let closed: StepAnswers = {};
+    let free: readonly string[] = [];
     let nothingLeft = false;
     let unlisted: Awaited<ReturnType<typeof listedNow>> = null;
     for (let turn = 0; ; turn += 1) {
@@ -2686,7 +2695,7 @@ export function createStepButtonGateway(options: {
       const problem = filled
         ? (unlisted ??
           found?.problem ??
-          problemOf(button, answers, closed) ??
+          problemOf(button, answers, closed, free) ??
           ticked.gone)
         : null;
       // What the company filled in by a name has to be found before anything is
@@ -2774,11 +2783,12 @@ export function createStepButtonGateway(options: {
         answers = { ...answers, ...taken(button, {}) };
         continue;
       }
-      // What this person is not asked is no answer that is missing.
-      if (problem && turn < 8 && seen.closed) {
-        const already = Object.keys(closed).length;
+      // What this person is not asked, or may leave empty, is no answer that is missing.
+      if (problem && turn < 8 && (seen.closed || seen.free)) {
+        const already = Object.keys(closed).length + free.length;
         closed = { ...closed, ...seen.closed };
-        if (Object.keys(closed).length > already) continue;
+        free = [...new Set([...free, ...(seen.free ?? [])])];
+        if (Object.keys(closed).length + free.length > already) continue;
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
       if (!named) {

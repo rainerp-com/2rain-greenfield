@@ -1,4 +1,4 @@
-// postgres-suite: postgres-824 (estimate 110 s)
+// postgres-suite: postgres-287 (estimate 172 s)
 /**
  * BANK-LINES-1 on real pages: a company puts four buttons and two lists on a record
  * type no line of the program knows, brings a statement in from a file, is asked what

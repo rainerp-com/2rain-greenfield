@@ -1,4 +1,4 @@
-// postgres-suite: postgres-794 (estimate 260 s)
+// postgres-suite: postgres-446 (estimate 232 s)
 /**
  * PICK-LIST-1 on PostgreSQL, the second half of pick-sheet with a company of its
  * own: lots, 500 lines on a page, who may not see all of it, and two companies.

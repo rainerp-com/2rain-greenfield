@@ -1,4 +1,4 @@
-// postgres-suite: postgres-681 (estimate 150 s)
+// postgres-suite: postgres-385 (estimate 213 s)
 /**
  * BILL-PRICE-1: a supplier's bill at another price than the goods came in at.
  * 10 came in at 12.00 and the bill says 13.00: the 10.00 follow the goods, into

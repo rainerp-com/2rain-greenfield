@@ -1,4 +1,4 @@
-// postgres-suite: postgres-739 (estimate 200 s)
+// postgres-suite: postgres-591 (estimate 168 s)
 /**
  * RENT-STOPS-1 on PostgreSQL: out, stopped, collected, back. The charge ends
  * with the stop, else with the collection, else with the return, whatever the

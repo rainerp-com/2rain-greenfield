@@ -1,4 +1,4 @@
-// postgres-suite: postgres-535 (estimate 252 s)
+// postgres-suite: postgres-346 (estimate 197 s)
 /**
  * BOOKED-STOCK-1: a unit that is also stock and is booked, or out on a booking,
  * is not free to leave stock some other way. On hand and value never change

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-79 (estimate 599 s)
+// postgres-suite: postgres-18 (estimate 713 s)
 import '../helpers/use-orders-design.js';
 import '../helpers/orders-design-assistant.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';

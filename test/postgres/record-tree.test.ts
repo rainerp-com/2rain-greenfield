@@ -1,4 +1,4 @@
-// postgres-suite: postgres-605 (estimate 132 s)
+// postgres-suite: postgres-670 (estimate 126 s)
 /**
  * RECORD-TREE-1 on PostgreSQL: links a company chose make a tree, and whoever
  * writes, a record never stands inside itself, nor in two places, nor too deep.

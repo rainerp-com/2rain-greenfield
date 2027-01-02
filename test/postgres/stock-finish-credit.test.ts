@@ -1,4 +1,4 @@
-// postgres-suite: postgres-563 (estimate 242 s)
+// postgres-suite: postgres-622 (estimate 151 s)
 /**
  * MAKE-STOCK-1: a supplier gives a part of an outside job back. Before the
  * finish it lowers what the goods cost. Once the cost is in stock no credit

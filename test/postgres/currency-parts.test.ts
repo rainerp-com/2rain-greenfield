@@ -1,4 +1,4 @@
-// postgres-suite: postgres-229 (estimate 70 s)
+// postgres-suite: postgres-770 (estimate 61 s)
 /**
  * CURRENCY-1 on PostgreSQL: the longer ways of a paper in dollars, each walked
  * to its end, where nothing of it stays, in dollars or at home. Books in CAD;

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-903 (estimate 240 s)
+// postgres-suite: postgres-481 (estimate 224 s)
 /**
  * NEXT-STEP-1 by clicking, in a real browser on the running application: a
  * company says what comes next at each stage of a round, a person presses it,

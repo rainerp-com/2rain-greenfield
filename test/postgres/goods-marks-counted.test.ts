@@ -1,4 +1,4 @@
-// postgres-suite: postgres-601 (estimate 140 s)
+// postgres-suite: postgres-628 (estimate 147 s)
 /**
  * SHOP-RESULT-2, trap (b): a counted or scrapped difference belongs to the shop
  * of the shelf, and its undo takes exactly that back.

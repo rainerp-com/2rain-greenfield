@@ -1,4 +1,4 @@
-// postgres-suite: postgres-605 (estimate 135 s)
+// postgres-suite: postgres-592 (estimate 146 s)
 /**
  * BOOKS-IN-1 by clicking: a company whose journals take no list adds the page in
  * Customize as it is offered, brings a workbook of entries in, posts it, takes it

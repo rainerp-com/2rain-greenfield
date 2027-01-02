@@ -1,4 +1,4 @@
-// postgres-suite: postgres-602 (estimate 70 s)
+// postgres-suite: postgres-754 (estimate 76 s)
 /**
  * BATCH-301: the rest of paying online in another currency than that of the books: all of it goes
  * back, several payments in one press, the fee on a line of the bank in dollars, and money that

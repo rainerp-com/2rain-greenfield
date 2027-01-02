@@ -1,4 +1,4 @@
-// postgres-suite: postgres-886 (estimate 330 s)
+// postgres-suite: postgres-568 (estimate 176 s)
 /**
  * UPGRADE-REPAIR-1: "Change it to fit" with another part in the place of one
  * that a new version of ours has no more. A rule goes on with another field; a

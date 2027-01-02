@@ -1,4 +1,4 @@
-// postgres-suite: postgres-835 (estimate 180 s)
+// postgres-suite: postgres-780 (estimate 46 s)
 /**
  * LOGIC-MUST-1: a company's own calculation cannot empty a field that must be
  * filled. On a record type the code never names, saved as a person saves: a new

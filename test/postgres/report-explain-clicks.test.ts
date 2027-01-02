@@ -1,4 +1,4 @@
-// postgres-suite: postgres-527 (estimate 76 s)
+// postgres-suite: postgres-730 (estimate 94 s)
 /**
  * EXPLAIN-1, clicked in a real browser: on record types made up for it an owner
  * makes a report of two months, ticks "Say what changed" and gives a limit; a

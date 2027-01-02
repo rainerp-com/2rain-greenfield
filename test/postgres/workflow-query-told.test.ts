@@ -1,4 +1,4 @@
-// postgres-suite: postgres-846 (estimate 480 s)
+// postgres-suite: postgres-46 (estimate 551 s)
 /**
  * BATCH-284 on PostgreSQL: a workflow that reads a company's own query is told
  * of to nobody who may not read everything under it, also what only NAMES a row

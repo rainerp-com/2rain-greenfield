@@ -1,4 +1,4 @@
-// postgres-suite: postgres-372 (estimate 160 s)
+// postgres-suite: postgres-656 (estimate 133 s)
 /**
  * DAILY-STEP: what becomes of a record when the machinery fails INSIDE the
  * application's own operation gateway. The database itself makes each fault, in the

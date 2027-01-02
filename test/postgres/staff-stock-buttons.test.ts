@@ -1,4 +1,4 @@
-// postgres-suite: postgres-747 (estimate 80 s)
+// postgres-suite: postgres-770 (estimate 62 s)
 /**
  * STOCK-REASON-1, the opening: in the real sign-in the owner puts "Add" and
  * "Take off" on the page of a product, a second person says yes, and the stock

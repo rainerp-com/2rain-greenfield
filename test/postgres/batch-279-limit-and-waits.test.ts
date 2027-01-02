@@ -1,4 +1,4 @@
-// postgres-suite: postgres-787 (estimate 260 s)
+// postgres-suite: postgres-308 (estimate 181 s)
 /**
  * BATCH-279: STAGE-BILLS-1 with the credit limit, LINES-MOVE-1, a customer
  * changed later (LINK-SET-LATER-S3) and a line without its item

@@ -30,6 +30,7 @@ import {
   layoutFromForm,
   layoutToForm,
 } from '../../../packages/customization/src/file-layout-text.js';
+import type { StockReasonAnswer } from '../../../packages/canonical-model/src/stock-correcting.js';
 import { LIST_FILE_DATES } from '../../../packages/canonical-model/src/list-file.js';
 import {
   PAGE_FACTS,
@@ -87,6 +88,7 @@ import {
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import {
   STOCK_SETTINGS_LINKS,
+  stockReasonSent,
   type StockReasonSettings,
   type StockTrackingSettings,
 } from './stock-tracking-settings.js';
@@ -261,6 +263,11 @@ import {
   slotLateSentence,
   type SlotLateTarget,
 } from '../../../packages/customization/src/booking-slot-late.js';
+import {
+  draftSlotMaking,
+  slotMakingSentence,
+  type SlotMakingTarget,
+} from '../../../packages/customization/src/booking-slot-making.js';
 import {
   draftSlotDates,
   slotDatesWords,
@@ -573,6 +580,7 @@ interface CustomizationTargets {
   readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
   readonly bookingSlotCorrections?: ServiceTargets['bookingSlotCorrections'];
   readonly bookingSlotLate?: ServiceTargets['bookingSlotLate'];
+  readonly bookingSlotMaking?: ServiceTargets['bookingSlotMaking'];
   readonly bookingSlotLosses?: ServiceTargets['bookingSlotLosses'];
   readonly lifecycleActions?: ServiceTargets['lifecycleActions'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
@@ -2646,6 +2654,21 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.makingAction
+        )
+          return await drafted(
+            await service.draft(
+              draftSlotMaking(
+                (await loadTargets()).bookingSlotMaking ?? [],
+                slotMakingChoice(submission),
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks' && submission.lateAction)
           return await drafted(
             await service.draft(
@@ -4220,6 +4243,7 @@ function overviewGroups(
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingSlotDatesForms(targets.bookingSlotDates ?? []),
+        bookingSlotMakingForms(targets.bookingSlotMaking ?? []),
         bookingSlotLateForms(targets.bookingSlotLate ?? []),
         bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
         bookingSlotLossesForms(targets.bookingSlotLosses ?? []),
@@ -9119,7 +9143,7 @@ export function renderStockTrackingSettings(
  * `renderStockReasonYes`, which says in words what changes and for whom.
  */
 export function stockReasonSection(
-  { owner, companies: known, refusal, words }: StockReasonSettings,
+  { owner, between, companies: known, refusal, words }: StockReasonSettings,
   companies: StaffNameList,
   changed: string | null,
 ): string {
@@ -9127,26 +9151,37 @@ export function stockReasonSection(
   const rows = companies.rows.flatMap((row) => {
     const now = known.get(row.id);
     if (!now) return [];
+    // Chosen while it was open, and shut since: it can be stopped for good.
+    const shut =
+      now.answer === 'nothing' && now.changes?.[0]?.answer === 'reason';
     const press = owner
-      ? ` <form method="post"><input type="hidden" name="stockReasonCompany" value="${h(row.id)}"><input type="hidden" name="stockReasonAsks" value="${now.asks ? 'no' : 'yes'}"><button type="submit" class="secondary-action">${now.asks ? 'Stop asking' : 'Ask'} in ${h(row.name)}</button></form>`
+      ? (['told', 'reason', 'nothing'] as const)
+          .filter((one) =>
+            one === now.answer ? shut : one !== 'reason' || between,
+          )
+          .map(
+            (one) =>
+              ` <form method="post"><input type="hidden" name="stockReasonCompany" value="${h(row.id)}"><input type="hidden" name="stockReasonAsks" value="${stockReasonSent(one)}"><button type="submit" class="secondary-action">${h(words.press[one](row.name))}</button></form>`,
+          )
+          .join('')
       : '';
     const history = now.changes?.length
-      ? `<ul data-stock-reason-history>${now.changes.map((one) => `<li>${h(one.at.slice(0, 16).replace('T', ' '))} UTC, ${h(one.by ?? 'somebody whose name is gone')}: ${one.asks ? 'asks why' : 'does not ask'}</li>`).join('')}</ul>`
+      ? `<ul data-stock-reason-history>${now.changes.map((one) => `<li>${h(one.at.slice(0, 16).replace('T', ' '))} UTC, ${h(one.by ?? 'somebody whose name is gone')}: ${h(words.now[one.answer].toLowerCase())}</li>`).join('')}</ul>`
       : '';
     return [
-      `<li data-stock-reason-company="${h(row.id)}" data-asks="${now.asks ? 'yes' : 'no'}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${now.asks ? 'Asks why' : 'Does not ask'}${press}${history}</li>`,
+      `<li data-stock-reason-company="${h(row.id)}" data-asks="${stockReasonSent(now.answer)}"><strong>${h(row.name)}</strong>${row.detail ? ' · ' + h(row.detail) : ''}: ${h(words.now[now.answer])}${shut ? `. ${h(words.shut)}` : ''}${press}${history}</li>`,
     ];
   });
   if (!rows.length && !refusal) return '';
   const done = companies.rows.find((row) => row.id === changed);
-  return `<section class="panel" id="stock-reason" data-stock-reason><h2>${h(words.label)}</h2>${refusal ? `<p role="alert" data-stock-reason-refused>${h(refusal)}</p>` : done && known.has(done.id) ? `<p role="status" data-stock-reason-changed>${h(words.yes[known.get(done.id)!.asks ? 'on' : 'off'](done.name))}</p>` : ''}<p>${h(words.screenText)}</p><p>${h(words.screenLimits)}</p><ul>${rows.join('')}</ul>${owner ? '' : '<p>Only the owner can change this.</p>'}</section>`;
+  return `<section class="panel" id="stock-reason" data-stock-reason><h2>${h(words.label)}</h2>${refusal ? `<p role="alert" data-stock-reason-refused>${h(refusal)}</p>` : done && known.has(done.id) ? `<p role="status" data-stock-reason-changed>${h(words.yes[known.get(done.id)!.answer](done.name))}</p>` : ''}<p>${h(words.screenText)}</p>${between ? `<p>${h(words.between)}</p>` : ''}<p>${h(words.screenLimits)}</p><ul>${rows.join('')}</ul>${owner ? '' : '<p>Only the owner can change this.</p>'}</section>`;
 }
 
 /** The one yes: what changes, and for which company. */
 export function renderStockReasonYes(
   { words }: StockReasonSettings,
   company: { readonly id: string; readonly name: string },
-  asks: boolean,
+  answer: StockReasonAnswer,
   stylesheetHref: string,
 ) {
   const h = escapeHtml;
@@ -9154,7 +9189,7 @@ export function renderStockReasonYes(
     stylesheetHref,
     words.label,
     pageHeading(words.label) +
-      `<form class="panel" method="post" action="/?customize=stock-tracking#stock-reason" data-stock-reason-confirm><p>${h(words.yes[asks ? 'on' : 'off'](company.name))}</p><input type="hidden" name="stockReasonCompany" value="${h(company.id)}"><input type="hidden" name="stockReasonAsks" value="${asks ? 'yes' : 'no'}"><input type="hidden" name="stockReasonYes" value="yes"><button class="primary-action" type="submit">Yes, ${asks ? 'ask' : 'stop asking'} in ${h(company.name)}</button></form><p class="panel"><a href="/?customize=stock-tracking#stock-reason">Back without changing it</a></p>`,
+      `<form class="panel" method="post" action="/?customize=stock-tracking#stock-reason" data-stock-reason-confirm><p>${h(words.yes[answer](company.name))}</p><input type="hidden" name="stockReasonCompany" value="${h(company.id)}"><input type="hidden" name="stockReasonAsks" value="${stockReasonSent(answer)}"><input type="hidden" name="stockReasonYes" value="yes"><button class="primary-action" type="submit">Yes, ${h(words.press[answer](company.name).replace(/^./u, (first) => first.toLowerCase()))}</button></form><p class="panel"><a href="/?customize=stock-tracking#stock-reason">Back without changing it</a></p>`,
   );
 }
 
@@ -12288,6 +12323,60 @@ function bookingSlotExchangeForms(
             'Review exchange',
             exchangeAsksFields(t),
           );
+    })
+    .join('');
+}
+
+/** PICK-1: what the form says of how a role is booked. */
+function slotMakingChoice(
+  submission: Readonly<Record<string, unknown>>,
+): Parameters<typeof draftSlotMaking>[1] {
+  const slotId = String(submission.slotId ?? '');
+  const said = (key: string) => String(submission[key] ?? '').trim();
+  const fixed = said('makingEnds') === 'length';
+  const count = Number(said('makingCount'));
+  if (fixed && !(Number.isInteger(count) && count >= 1 && count <= 366))
+    throw new Error('Type how long it lasts, as a whole number up to 366.');
+  const chosen = {
+    ...(said('makingBegins') === 'now' && { begins: 'now' as const }),
+    ...(fixed && {
+      length: {
+        count,
+        unit:
+          said('makingUnit') === 'days'
+            ? ('days' as const)
+            : ('hours' as const),
+      },
+    }),
+    ...(said('makingAmount') === 'one' && { amount: 'one' as const }),
+    ...(said('makingFirm') === 'atOnce' && { firm: 'atOnce' as const }),
+  };
+  return Object.keys(chosen).length
+    ? { action: 'chooseMaking', slotId, ...chosen }
+    : { action: 'askMaking', slotId };
+}
+/** PICK-1: what a person is asked when something is booked in a role. */
+function bookingSlotMakingForms(targets: readonly SlotMakingTarget[]): string {
+  return targets
+    .map((t) => {
+      const legend = `What is asked when ${escapeHtml(t.role)} is booked on a ${escapeHtml(t.ownerLabel)}`;
+      const now = t.making ?? {};
+      const pick = (
+        name: string,
+        label: string,
+        asked: string,
+        value: string,
+        words: string,
+        chosen: boolean,
+      ) =>
+        `<label>${label} <select name="${name}"><option value="">${asked}</option><option value="${value}"${chosen ? ' selected' : ''}>${words}</option></select></label>`;
+      const shut = t.placed ?? (t.making ? undefined : t.problem);
+      if (shut)
+        return `<fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(shut)}</p></fieldset>`;
+      const hours = t.hoursAsked
+        ? `<p>${escapeHtml(t.hoursAsked)}</p>`
+        : `${pick('makingBegins', 'When it begins', 'Asked', 'now', 'Right away', now.begins !== undefined)}${pick('makingEnds', 'When it ends', 'Asked', 'length', 'After a fixed length', now.length !== undefined)}<label>How long, where it is fixed <input name="makingCount" type="number" min="1" max="366" value="${String(now.length?.count ?? '')}"></label><label>Counted in <select name="makingUnit"><option value="hours">Hours</option><option value="days"${now.length?.unit === 'days' ? ' selected' : ''}>Days</option></select></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(slotMakingSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="makingAction" value="choose">${hours}${t.byKind === 'line' ? pick('makingAmount', 'How many, where some of a kind are booked', 'Asked', 'one', 'Always one', now.amount !== undefined) : ''}${pick('makingFirm', 'When it is firm', 'After a second press', 'atOnce', 'At once, by the same yes', now.firm !== undefined)}<button>Review what is asked</button></fieldset></form>`;
     })
     .join('');
 }

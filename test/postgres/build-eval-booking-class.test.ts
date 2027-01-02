@@ -1,4 +1,4 @@
-// postgres-suite: postgres-180 (estimate 176 s)
+// postgres-suite: postgres-369 (estimate 208 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';

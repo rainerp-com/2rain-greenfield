@@ -360,7 +360,9 @@ import {
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
   BOOKING_LATE_END_OPERATION_READER,
+  BOOKING_MAKES_OPERATION_READER,
   BOOKING_SET_TIMES_OPERATION_READER,
+  hasBookingMakes,
   hasBookingSetTimes,
   hasLateEnd,
   BOOKING_MOMENTS_OPERATION_READER,
@@ -879,6 +881,7 @@ export function postingOperationReaderFloors(
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
   if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
   if (hasLateEnd(revision)) declared.push(BOOKING_LATE_END_OPERATION_READER);
+  if (hasBookingMakes(revision)) declared.push(BOOKING_MAKES_OPERATION_READER);
   if (hasBookingSetTimes(revision))
     declared.push(BOOKING_SET_TIMES_OPERATION_READER);
   if (hasBookingKindChoice(revision))

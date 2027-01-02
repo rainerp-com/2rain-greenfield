@@ -1,4 +1,4 @@
-// postgres-suite: postgres-885 (estimate 150 s)
+// postgres-suite: postgres-695 (estimate 112 s)
 // IMPORT-FILE-1 (from AI-IMPORT-S1), over the signed-in staff ERP's own HTTPS
 // pages: a column with no field becomes the Builder's ordinary added field,
 // reviewed by another person and live before any row uses it; rows that repeat

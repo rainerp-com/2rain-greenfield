@@ -1,4 +1,4 @@
-// postgres-suite: postgres-700 (estimate 120 s)
+// postgres-suite: postgres-395 (estimate 218 s)
 /**
  * BUILT-IN-OUT-1 on PostgreSQL: what goods cost comes from a company's own
  * arrivals now. Who may not read those is told that costs are the reason, when

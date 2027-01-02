@@ -1,4 +1,4 @@
-// postgres-suite: postgres-802 (estimate 110 s)
+// postgres-suite: postgres-666 (estimate 128 s)
 /**
  * INTERCO-STOCK-1: what stops a move between two companies stops it whole, in
  * words, and before the yes. Nothing is written in either company.

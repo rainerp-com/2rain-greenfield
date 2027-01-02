@@ -1,4 +1,4 @@
-// postgres-suite: postgres-783 (estimate 420 s)
+// postgres-suite: postgres-454 (estimate 235 s)
 /**
  * BATCH-279: STAGE-BILLS-1 with LINES-MOVE-1. 150.00 is agreed for 214.00 of
  * work. No line leaves that job, for it would be billed beside the total on the

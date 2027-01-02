@@ -1,4 +1,4 @@
-// postgres-suite: postgres-174 (estimate 40 s)
+// postgres-suite: postgres-778 (estimate 50 s)
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -2477,6 +2477,32 @@ test('booking commitment writer', async (t) => {
             expectedOwnerRevision: 1,
             members: [member(61, 41), member(63, 42)],
           };
+          const count = async () =>
+            (
+              await admin.query<{ n: number }>(
+                'SELECT count(*)::int AS n FROM platform.booking_commitments',
+              )
+            ).rows[0]!.n;
+          const before = await count();
+          await assert.rejects(
+            call(left, 'kitHold', {
+              ...args,
+              members: [
+                {
+                  ...args.members[0]!,
+                  interval: {
+                    kind: 'time',
+                    start: '2030-02-11T12:00',
+                    length: { count: 2, unit: 'hours' },
+                  },
+                },
+                args.members[1]!,
+              ],
+            }),
+            /booking\.notAskedHere/u,
+            'PICK-1 SQL kit accepted an unchosen length',
+          );
+          assert.equal(await count(), before);
           const key = randomUUID();
           const first = await call(left, 'kitHold', args, key);
           assert.equal(first.state, 'hold', JSON.stringify(first));

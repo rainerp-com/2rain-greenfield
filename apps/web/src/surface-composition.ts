@@ -310,7 +310,6 @@ import {
   periodWords,
   loadLiveBookings,
   repeatedOffsets,
-  resolveInterval,
   resolveWhen,
   shownInterval,
   slotBinding,
@@ -332,6 +331,16 @@ import {
   whenWords,
   startWords,
 } from './booking-task.js';
+import {
+  madeInterval,
+  madePeriod,
+  madeWords,
+  makingHint,
+  makingOf,
+  notAsked,
+  resolveMade,
+  type Making,
+} from './booking-making.js';
 import {
   ownerExchangeNotes,
   ownerLossNotes,
@@ -5408,6 +5417,8 @@ interface TaskSession {
   presses?: ImmutableJsonValue[];
   /** NEXT-STEP-1: the presses this process made, for what each of them made;
    * one that another process made is not asked again. */
+  /** PICK-1: the bookings as they are since an earlier step held one. */
+  heldNow?: NonNullable<CompositionData['bookings']>;
   made?: {
     readonly operationId: string;
     readonly key: string;
@@ -6288,7 +6299,7 @@ async function submitTaskStage(
       hold.slotId,
       choices.map((choice) => choice.recordId),
       statusWords(choices[0]!.entityId),
-      intervalInstants(interval, zone) ??
+      hoursOf(interval, zone) ??
         (from
           ? recordPeriod(from, (id) => recordValue(data.record, id), zone)
           : null),
@@ -6380,7 +6391,11 @@ async function submitTaskStage(
               session,
               fresh,
               choices,
-              inputs[hold.intervalInputId] ?? '',
+              (inputs[hold.intervalInputId] ||
+                notAsked(makingOf(view, session.action)).get(
+                  hold.intervalInputId,
+                )) ??
+                '',
             );
             if (choices[0] && session.data.scope)
               displayHeld = await gateways.stockNumbers
@@ -7020,6 +7035,9 @@ async function submitTaskStage(
   const askedInputs = headerInputs.filter(
     ({ inputId }) => inputId !== needless.into,
   );
+  // PICK-1: what this role fills in by itself, and goes along unasked.
+  const making = makingOf(view, current.action);
+  const unasked = notAsked(making);
   const perRowInputs = ordered(current.action.inputs).filter(
     (input) => input.perRow,
   );
@@ -7261,7 +7279,7 @@ async function submitTaskStage(
           .filter((input) => input.inputId !== move?.inputId)
           .map(
             (input) =>
-              `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : stating && input.type === 'instant' ? (displayInputs[input.inputId] ?? '').replace('T', ' ') : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`,
+              `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownHours(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : stating && input.type === 'instant' ? (displayInputs[input.inputId] ?? '').replace('T', ' ') : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`,
           )
           .join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
@@ -7424,16 +7442,23 @@ async function submitTaskStage(
         : null;
     const typed = current.action.inputs.find((i) => i.type === 'interval');
     const interval = typed ? intervalValue(entered[typed.inputId] ?? '') : null;
+    // PICK-1: what begins right away, or whose end is filled in.
+    const made =
+      typed && !interval ? hoursOf(entered[typed.inputId] ?? '', zone) : null;
     const start =
       operation === 'start'
         ? Date.parse(statedAt ?? new Date().toISOString())
-        : interval && moment(interval.start, interval.startOffsetSeconds);
+        : made
+          ? Date.parse(made.start)
+          : interval && moment(interval.start, interval.startOffsetSeconds);
     const end =
       operation === 'start'
         ? agreedEnd
           ? Date.parse(agreedEnd)
           : null
-        : interval && moment(interval.end, interval.endOffsetSeconds);
+        : made
+          ? Date.parse(made.end)
+          : interval && moment(interval.end, interval.endOffsetSeconds);
     return start === null
       ? null
       : hoursNotBillable(
@@ -7696,6 +7721,10 @@ async function submitTaskStage(
     const collected: Record<string, string> = {};
     for (const input of headerInputs) {
       if (input.inputId === move?.inputId) continue;
+      if (unasked.has(input.inputId)) {
+        collected[input.inputId] = unasked.get(input.inputId)!;
+        continue;
+      }
       const presentation = input.presentation;
       let value = submittedInput(submission, input.inputId);
       if (presentation?.kind === 'derived') {
@@ -7717,7 +7746,7 @@ async function submitTaskStage(
         // which offset and is never resolved here silently (S6).
         const entry = intervalEntry(input.inputId, submission);
         intervalEntries[input.inputId] = entry;
-        const outcome = resolveInterval(entry, bookingZone(current.data));
+        const outcome = resolveMade(entry, bookingZone(current.data), making);
         value = '';
         if (outcome.kind === 'value')
           value = keptEnds(input, outcome.value, current.data.bookings);
@@ -8078,7 +8107,7 @@ async function submitTaskStage(
         // ASKED-SHORT-1: most people read this and do not press any more, so what
         // the review finds is an ask as well. The same one counts once.
         if (choice && taken && !counted.told.has(choice.recordId)) {
-          const hours = intervalInstants(
+          const hours = hoursOf(
             inputs[hold!.intervalInputId]!,
             bookingZone(current.data),
           );
@@ -8823,12 +8852,19 @@ async function submitTaskStage(
           if (!value) return [];
           if (input.type === 'interval') {
             const typed = intervalValue(value);
-            return typed
-              ? [
-                  { label: `${input.label}: start`, value: typed.start },
-                  { label: `${input.label}: end`, value: typed.end },
-                ]
-              : [];
+            const made = typed ? null : madeInterval(value);
+            return made
+              ? (['start', 'end'] as const).flatMap((part) =>
+                  made[part] === undefined
+                    ? []
+                    : [{ label: `${input.label}: ${part}`, value: made[part] }],
+                )
+              : typed
+                ? [
+                    { label: `${input.label}: start`, value: typed.start },
+                    { label: `${input.label}: end`, value: typed.end },
+                  ]
+                : [];
           }
           return input.type === 'instant' ||
             ['dateFieldType', 'dateTimeFieldType'].includes(
@@ -9163,9 +9199,13 @@ async function submitTaskStage(
       const row = run.row === null ? undefined : frozenRow(run.row);
       if (run.row !== null && (!row || !taskRowsDeclared))
         throw new Error('A task row is unavailable.');
-      const context = row
+      const read = row
         ? withRow(current.data, taskRowsDeclared!.datasetId, row.record)
         : current.data;
+      const context =
+        current.heldNow && heldEarlier(view, current, step)
+          ? { ...read, bookings: current.heldNow }
+          : read;
       const bound = current.boundInputs ?? current.inputs;
       const values =
         run.row === null
@@ -9452,6 +9492,20 @@ async function submitTaskStage(
         );
         if (!operation)
           throw new Error('The declared operation is unavailable.');
+        // PICK-1: what an earlier step of this yes held is there only now.
+        if (
+          !current.stepInputs[current.next] &&
+          heldEarlier(view, current, step)
+        )
+          current.heldNow = await loadLiveBookings(
+            view,
+            surface.composition!,
+            current.data.record.recordId,
+            current.data.scope,
+            (v, request) => gateways.queryGateway.invoke(v, request),
+            (fieldId) =>
+              presentedField(view, fieldId)?.kind === 'textFieldType',
+          );
         let input: Record<string, ImmutableJsonValue> =
           current.stepInputs[current.next] ??
           bindRunInput(current.next, catalog);
@@ -10155,6 +10209,10 @@ async function submitTaskStage(
     const controls = ordered(
       askedInputs.filter((input) => input.inputId !== move?.inputId),
     ).map((input) => {
+      if (unasked.has(input.inputId))
+        return input.type === 'interval'
+          ? `<p class="form-hint" data-task-made>${h(makingHint(making!))}</p>`
+          : '';
       if (input.inputId === needless.count)
         return `<input type="hidden" name="${h(input.inputId)}" value="1">`;
       const presentation = input.presentation;
@@ -10194,6 +10252,7 @@ async function submitTaskStage(
           problem,
           intervalOffsets[input.inputId] ?? {},
           takesFocus,
+          making,
         );
       if (input.type === 'reference' && input.query && input.labelField) {
         const choices = displayChoices[input.inputId] ?? [];
@@ -10498,6 +10557,39 @@ export function renderWhenInput(
   return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${atName}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${until ? 'Leave this empty if it still does not work.' : newEnd ? 'Its booked end has passed. The booking moves to this end with the hand-over, or neither happens.' : `${corrects ? 'What is recorded now is filled in; change it.' : operation === 'stop' ? 'Leave this empty if it stops now; it may be a day still to come.' : 'Leave this empty if it happens now.'}${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''}${corrects ? '' : ' An earlier time needs a note.'}`}</small></div>`;
 }
 
+/** Two hours as they are, also where the role fills one in (PICK-1). */
+const hoursOf = (value: string, zone: string | null) => {
+  const made = madeInterval(value);
+  return (
+    intervalInstants(value, zone) ??
+    (made ? madePeriod(made, zone, Date.now()) : null)
+  );
+};
+const shownHours = (value: string, zone: string | null): string => {
+  const made = intervalValue(value) ? null : madeInterval(value);
+  return made ? madeWords(made, zone, Date.now()) : shownInterval(value, zone);
+};
+
+/** PICK-1: whether this step is about a booking that an earlier step of the same
+ * press makes, so that it is read again once that one is done. */
+const heldEarlier = (
+  view: RequestRuntimeView,
+  { action }: Pick<TaskSession, 'action'>,
+  step: Action['steps'][number],
+): boolean => {
+  const [first] = action.steps;
+  const booking = firstStepBooking(view, action);
+  return (
+    first !== step &&
+    booking?.operation === 'hold' &&
+    booking.slotId !== undefined &&
+    step.bindings.some(
+      ({ value }) =>
+        value.source === 'booking' && value.slotId === booking.slotId,
+    )
+  );
+};
+
 /** T1's control. */
 /** Two datetime-local fields, the zone named under them, offsets when asked. */
 function renderIntervalInput(
@@ -10512,10 +10604,11 @@ function renderIntervalInput(
     readonly end?: readonly number[];
   },
   focus: boolean,
+  making: Making | null,
 ): string {
-  const stored = intervalValue(value);
+  const stored = intervalValue(value) ?? madeInterval(value);
   const shown = (part: 'start' | 'end') =>
-    entry?.[part] ?? (stored ? stored[part].slice(0, 16) : '');
+    entry?.[part] ?? stored?.[part]?.slice(0, 16) ?? '';
   const errorId = `${inputId}-error`;
   const invalid = problem
     ? ` aria-invalid="true" aria-describedby="${h(errorId)}"`
@@ -10531,7 +10624,7 @@ function renderIntervalInput(
         : ''
     }`;
   };
-  return `<fieldset class="composition-input composition-interval" data-task-interval="${h(inputId)}"><legend>${h(label)}</legend>${field('start', true)}${field('end', false)}<small class="form-hint">${zone ? `Times are in ${h(zone)}, the business calendar.` : 'The business calendar has no time zone yet.'}</small>${problem ? `<small class="field-error" id="${h(errorId)}">${h(problem)}</small>` : ''}</fieldset>`;
+  return `<fieldset class="composition-input composition-interval" data-task-interval="${h(inputId)}"><legend>${h(label)}</legend>${making?.start === false ? '' : field('start', true)}${making?.end === false ? '' : field('end', making?.start === false)}<small class="form-hint">${making ? `${h(makingHint(making))} ` : ''}${zone ? `Times are in ${h(zone)}, the business calendar.` : 'The business calendar has no time zone yet.'}</small>${problem ? `<small class="field-error" id="${h(errorId)}">${h(problem)}</small>` : ''}</fieldset>`;
 }
 
 export const taskTransportError =
