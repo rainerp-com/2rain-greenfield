@@ -7,16 +7,13 @@
  * goes through the pages of a person, never the engine's reading.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 
-import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { BehaviorRefusal } from '../../packages/canonical-model/src/act-behavior.js';
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation-schema.js';
 import {
   gatheringOf,
   gatherOnto,
   PAPER_GATHER,
-  type FoundRecord,
   type Gathered,
   type GatheredKind,
   type Held,
@@ -24,12 +21,7 @@ import {
 } from '../../packages/canonical-model/src/paper-gather-behavior.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import {
-  parsePinnedOperationCatalog,
-  SEMANTIC_OPERATION_REQUEST_VERSION,
-} from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { COMPANY } from '../agent/agent-world.js';
 import type { Row } from './company-rule-fixture.js';
 import { copied, moment, state } from './config-flow.js';
 import {
@@ -38,14 +30,20 @@ import {
   field,
   id,
   link,
-  operation,
   relation,
   stages,
   type,
 } from './config-made-up.js';
 import { kindOfAccount } from './config-papers.js';
 import { booksOf, papersOf } from './config-papers-world.js';
-import { ConfigDriver, type ConfigWorld } from './config-world.js';
+import type { ConfigWorld } from './config-world.js';
+import {
+  localOf,
+  paperPages,
+  stated,
+  type Plain,
+  type Values,
+} from './paper-pages-world.js';
 
 // ---------------------------------------------------------------- the design
 
@@ -351,7 +349,6 @@ export const gatherDesign = (papers: readonly number[] = [1, 2, 3]): Row => {
 
 // ----------------------------------------------------------------- the world
 
-type Values = Readonly<Record<string, string | undefined>>;
 /** One record of a source. The tariff is one of those there are; what is undefined
  * stays empty. */
 export interface Kite {
@@ -383,7 +380,6 @@ export interface Written {
   readonly otherId: string;
   readonly kiteIds: readonly string[];
 }
-type Plain = Readonly<Record<string, unknown>>;
 export interface Outcome {
   readonly said: string;
   readonly code: string;
@@ -410,15 +406,11 @@ export const FULL: Values = {
 const isMoment = (key: string) => key.endsWith('_at');
 
 export async function paperGatherWorld(at: ConfigWorld, design: Row) {
-  const driver = new ConfigDriver(at, design, { can: [] } as never, true);
-  const owner = driver.owner();
+  const pages = paperPages(at, design);
+  const { act, archive, change, create, driver, entriesOf } = pages;
+  const { found, listed, marksOf, over, table } = pages;
   const books = booksOf(at);
   const papers = papersOf(at, driver);
-  const table = (local: string) =>
-    `north_star_module.${physicalNameFor('table', entity(local))}`;
-  const over = (relationId: string) =>
-    physicalNameFor('column', `${relationId}/target-record-id`);
-  const localOf = (entityId: string) => entityId.split('custom_')[1]!;
   const gatherings = [1, 2, 3].map((paper) => {
     const button = (
       design.documentGenerations as unknown as DocumentGenerationDeclaration[]
@@ -430,106 +422,6 @@ export async function paperGatherWorld(at: ConfigWorld, design: Row) {
     gatheringFor(n).gathering.kinds.find(
       ({ source }) => source.entityId === entity(kiteOf(n)),
     )!;
-
-  /** One press, as a person of this company does it. */
-  const invoke = async (
-    operationId: string,
-    input: Record<string, ImmutableJsonValue>,
-    company: string = COMPANY,
-  ): Promise<{ said: string; result: Plain }> => {
-    const { operationGateway, operationMediation } = at.runtime;
-    return owner(async (view) => {
-      const asks = parsePinnedOperationCatalog(
-        view.projections.operation.payload,
-      ).find((one) => one.operationId === operationId)?.confirmation;
-      const { outcome, capabilityResult } = await operationGateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          ...{ operationId, input, idempotencyKey: randomUUID() },
-          confirmationGrant:
-            asks === 'humanRequired'
-              ? operationMediation.issueConfirmationGrant(
-                  view,
-                  operationId,
-                  input,
-                )
-              : null,
-        },
-        operationMediation.issueInvocation(view, 'UI', company),
-      );
-      return {
-        said: String(outcome),
-        result: (capabilityResult ?? {}) as Plain,
-      };
-    }).catch((error: unknown) => ({
-      said: `${String((error as { code?: string }).code)}: ${(error as Error).message}`,
-      result: {},
-    }));
-  };
-  const valuesOf = (local: string, values: Values) =>
-    Object.fromEntries(
-      Object.entries(values).flatMap(([key, value]) =>
-        value === undefined || key === 'tariff'
-          ? []
-          : [[field(`${local}_${key}`), value] as const],
-      ),
-    );
-  const create = async (
-    local: string,
-    values: Values,
-    relations: Record<string, string> = {},
-    company: string | null = COMPANY,
-  ) => {
-    const recordId = randomUUID();
-    const { said } = await invoke(
-      operation(`${local}_create`),
-      {
-        ...{ recordId, relations },
-        ...(company === null ? {} : { legalEntityId: company }),
-        values: valuesOf(local, values),
-      },
-      company ?? COMPANY,
-    );
-    assert.equal(said, 'succeeded', `${local} ${JSON.stringify(values)}`);
-    return recordId;
-  };
-  const revisionOf = async (local: string, recordId: string) =>
-    Number(
-      (
-        await at.pool.query<{ r: string }>(
-          `SELECT revision::text AS r FROM ${table(local)} WHERE record_id = $1`,
-          [recordId],
-        )
-      ).rows[0]!.r,
-    );
-  /** An act on a record as it stands now. */
-  const act = async (
-    local: string,
-    does: string,
-    recordId: string,
-    more: Record<string, ImmutableJsonValue> = {},
-    company: string = COMPANY,
-  ) =>
-    invoke(
-      operation(`${local}_${does}`),
-      {
-        ...{ recordId, expectedRevision: await revisionOf(local, recordId) },
-        ...more,
-      },
-      company,
-    );
-  const change = async (local: string, recordId: string, values: Values) => {
-    const { said } = await act(local, 'update', recordId, {
-      patch: Object.fromEntries(
-        Object.entries(values).map(([key, value]) => [
-          field(`${local}_${key}`),
-          value ?? null,
-        ]),
-      ),
-    });
-    return said;
-  };
 
   // -------------------------------------------------- what prices stand there
 
@@ -606,6 +498,7 @@ export async function paperGatherWorld(at: ConfigWorld, design: Row) {
               ([key]) =>
                 (counted === 'hours' || !isMoment(key)) &&
                 (counted === 'typed' || key !== 'count') &&
+                key !== 'tariff' &&
                 (money === 'own' || key !== 'currency'),
             ),
           ),
@@ -666,100 +559,6 @@ export async function paperGatherWorld(at: ConfigWorld, design: Row) {
 
   // ---------------------------------------------------- read as a person reads
 
-  const linksOf = (entityId: string) =>
-    (design.relations as Row[])
-      .filter((one) => driver.target(one.sourceEntity) === entityId)
-      .map((one) => String(one.relationId));
-  /** A page that did not change says the same. */
-  const pages = new Map<string, Promise<FoundRecord>>();
-  interface Listed {
-    readonly id: string;
-    readonly company: string | null;
-    readonly revision: string;
-    readonly archived: boolean;
-    readonly led: readonly (string | null)[];
-  }
-  const page = (local: string, one: Listed): Promise<FoundRecord> => {
-    const key = `${local} ${one.id} ${one.revision}`;
-    const known =
-      pages.get(key) ??
-      (async () => ({
-        recordId: one.id,
-        ...(one.company === null ? {} : { company: one.company }),
-        ...{ revision: one.revision, archived: one.archived },
-        values: {
-          // What was put away is on no page any more.
-          ...(one.archived
-            ? {}
-            : (
-                await worldOver(
-                  at.runtime,
-                  ...(['', '', undefined] as const),
-                  one.company ?? COMPANY,
-                ).read(`custom_${local}`, one.id)
-              ).values),
-          ...Object.fromEntries(
-            linksOf(entity(local)).map((link, k) => [link, one.led[k]]),
-          ),
-        },
-      }))();
-    pages.set(key, known);
-    return known;
-  };
-  const shared = new Set(
-    (design.entities as Row[])
-      .filter((one) => one.companyOwnership !== 'entityOwned')
-      .map((one) => String(one.entityId)),
-  );
-  const listed = async (local: string, where = 'true', ...values: unknown[]) =>
-    (
-      await at.pool.query<Listed>(
-        `SELECT record_id::text AS id, revision::text, archived_at IS NOT NULL AS archived,
-                ${shared.has(entity(local)) ? 'NULL::text' : 'legal_entity_id::text'} AS company,
-                ARRAY[${
-                  linksOf(entity(local))
-                    .map((one) => `${over(one)}::text`)
-                    .join(',') || 'NULL'
-                }]::text[] AS led
-           FROM ${table(local)} WHERE ${where} ORDER BY record_id`,
-        values,
-      )
-    ).rows;
-  const found = async (local: string, where?: string, ...values: unknown[]) => {
-    const all: FoundRecord[] = [];
-    for (const one of await listed(local, where, ...values))
-      all.push(await page(local, one));
-    return all;
-  };
-  const marksOf = async (where: string, ...values: unknown[]) =>
-    (
-      await at.pool.query<{
-        line_id: string;
-        item_id: string;
-        legal_entity_id: string;
-        line_revision: string;
-        counterparty_id: string;
-        currency: string;
-        supply_key: string;
-        sources: readonly {
-          entityId: string;
-          recordId: string;
-          revision: number;
-        }[];
-        earned: string;
-        consume_once: boolean;
-        header_fence: readonly Plain[];
-        hold: Plain;
-        declaration_digest: string;
-        issued: boolean;
-      }>(
-        `SELECT line_id::text, item_id::text, legal_entity_id::text, line_revision::text,
-                counterparty_id::text, currency, supply_key, sources, earned_through::text AS earned,
-                consume_once, header_fence, hold, declaration_digest, issued_at IS NOT NULL AS issued
-           FROM platform.open_item_supplied_lines WHERE released_at IS NULL AND ${where}`,
-        values,
-      )
-    ).rows;
   /** Which lines hold a record of this type, with their bill, whichever it is. */
   const heldOf = async (entityId: string): Promise<readonly Held[]> => {
     const marks = await marksOf(`sources->0->>'entityId' = $1`, entityId);
@@ -920,51 +719,14 @@ export async function paperGatherWorld(at: ConfigWorld, design: Row) {
       'platform.ledger_entries',
       'platform.ledger_lines',
     ];
-    const { rows } = await at.pool.query<{ name: string; stands: string }>(
-      all
-        .map(
-          (name) =>
-            `SELECT '${name}' AS name, count(*) || ' ' || coalesce(sum(hashtextextended(to_jsonb(r)::text, 0)), 0) AS stands FROM ${name} r`,
-        )
-        .join(' UNION ALL '),
-    );
-    return Object.fromEntries(rows.map(({ name, stands }) => [name, stands]));
+    return pages.standingOf(all);
   };
-  const entriesOf = async (paperId: string) =>
-    (
-      await at.pool.query<{
-        entry: string;
-        kind: string;
-        side: string;
-        role: string;
-        amount: string;
-      }>(
-        `SELECT x.entry_id::text AS entry, x.entry_kind AS kind, l.side, l.role_id AS role, l.amount::text
-           FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
-          WHERE x.record_id = $1 ORDER BY x.entry_number, l.side DESC, l.role_id, l.amount`,
-        [paperId],
-      )
-    ).rows;
   /** One more company of the same owner, with prices of its own. */
   const another = async () => {
-    const recordId = randomUUID();
-    const { said } = await invoke(id('operation.legal_entity_create'), {
-      ...{ recordId, relations: {} },
-      values: {
-        [id('field.legal_entity_name')]: 'The other company',
-        [id('field.legal_entity_code')]: 'OTHER',
-        [id('field.legal_entity_is_default')]: false,
-        [id('field.legal_entity_status')]: id(
-          'option.legal_entity_status_active',
-        ),
-      },
-    });
-    assert.equal(said, 'succeeded');
+    const recordId = await pages.another();
     await tablesOf(recordId, '9');
     return recordId;
   };
-  const archive = async (local: string, recordId: string) =>
-    (await act(local, 'archive', recordId)).said;
   /** A draft is put away: its lines first, as a person has to, or all at once,
    * as a program does that puts away what it made. */
   const putAway = async (written: Written, byHand: boolean) => {
@@ -995,31 +757,6 @@ export async function paperGatherWorld(at: ConfigWorld, design: Row) {
     ...{ press, putAway, standing, willStand, write },
   };
 }
-
-const isNature = (key: string) =>
-  key.endsWith('_line_number') || key.includes(':derived_state_field.');
-/** What is filled in, in one order, numbers without the zeros at their end. */
-const stated = (values: Plain): Plain =>
-  Object.fromEntries(
-    Object.entries(values)
-      .filter(
-        ([key, value]) =>
-          !isNature(key) &&
-          value !== null &&
-          value !== undefined &&
-          value !== '',
-      )
-      .map(
-        ([key, value]) =>
-          [
-            key,
-            typeof value === 'string' && /^-?\d+\.\d+$/u.test(value)
-              ? value.replace(/\.?0+$/u, '')
-              : value,
-          ] as const,
-      )
-      .sort(([a], [b]) => (a < b ? -1 : 1)),
-  );
 
 // ------------------------------------------------ the one held against the other
 
