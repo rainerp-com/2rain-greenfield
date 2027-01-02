@@ -55,8 +55,9 @@ uses the general correction buttons from an item or another record type.
   A later whole-source read REVISE: the length resolver and stock answer need
   independent SQL boundary checks. Fresh xhigh source ACCEPT 871fdbaac8; PG pending.
 - 53244871417 on 8714dbf331 reader and pre-repack reachability red; snapshot
-  53244873439 green before boundary corrections. 0562/0563 unmerged corrections
-  require rebuilt snapshots; 0564 remains billing.
+  53244873439 green before boundary corrections. 0562/0563 unmerged: actual PG16
+  regenerated 563 migrations at 3a660af10e, exactly three routine bodies changed.
+  0564 remains billing; full schema/replay gates still required.
 - Full run 53245430038 on 933348c46: unit 5/6 and own PG shards 193/506/641/772
   green; reader and four unrelated PG jobs red. Hosted attempt 2: 3/4 DB jobs
   green; staff setup shard 719 and unchanged reader still red. GATE test-only
