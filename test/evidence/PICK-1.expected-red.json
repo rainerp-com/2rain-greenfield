@@ -79,7 +79,7 @@
       "claim": "The choice of one customer changes nothing for the other one.",
       "file": "packages/canonical-model/src/booking-making.ts",
       "original": "const { makes } = booking;",
-      "replacement": "const makes = booking.makes ?? { begins: 'now' as const };",
+      "replacement": "booking = { ...booking, makes: booking.makes ?? { begins: 'now' } };\n  const { makes } = booking;",
       "test": {
         "files": ["test/postgres/booking-making-live.test.ts"]
       },
