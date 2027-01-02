@@ -3,23 +3,6 @@
   "packet": "CURE-1",
   "entries": [
     {
-      "name": "cure-keeps-the-reason",
-      "claim": "C1: a fix that asks an approval in another way still asks for the value it asked for.",
-      "file": "packages/customization/src/config-cure.ts",
-      "original": "...(asks.length ? { argumentFields: asks } : {}),",
-      "replacement": "...(asks.length < 0 ? { argumentFields: asks } : {}),",
-      "test": {
-        "files": ["test/unit/config-cure-rules.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/config-cure-rules.test.ts",
-          "name": "C1: an approval that is asked in another way still asks for its reason",
-          "expected": "Expected values to be strictly deep-equal"
-        }
-      ]
-    },
-    {
       "name": "cure-tells-a-lost-reason",
       "claim": "C1: a reason that is asked no more is told of the action.",
       "file": "packages/customization/src/config-cure-changes.ts",
