@@ -173,11 +173,11 @@ export function checkedSetUp(
           about: aboutOf(one),
           ...(one.back && { cure: one.cure }),
         })),
-      ...report.hints.map(({ kind, subject, story, cure }) => ({
+      ...report.hints.map(({ kind, subject, story, cure, entityIds }) => ({
         kind,
         subject,
         says: story,
-        about: [subject],
+        about: only([subject, ...(entityIds ?? [])]),
         ...(cure !== undefined && { cure }),
       })),
     ],

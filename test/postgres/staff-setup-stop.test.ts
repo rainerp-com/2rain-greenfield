@@ -285,10 +285,11 @@ test(
             panel,
             /One of the things in the way is about something/u,
           );
-          assert.doesNotMatch(
-            panel,
-            /“(?:Leave|Cast off|Boat|Trip)”|custom_(?:boat|trip)/u,
-          );
+          // Boat and its own action still belong to the permitted draft. Its
+          // independent advice must stay; the unreadable Trip and its action
+          // must not be named anywhere in the findings, including hints.
+          assert.match(panel, /“Cast off”: “Cast off” needs a yes/u);
+          assert.doesNotMatch(panel, /“(?:Leave|Trip)”|custom_trip/u);
         });
 
         // As it is today, nobody asks, and the same yes goes live.

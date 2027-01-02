@@ -405,6 +405,42 @@
           "expected": "the failed storage attempt left an exception"
         }
       ]
+    },
+    {
+      "name": "stop-linked-hint-keeps-record-identities",
+      "claim": "The record types attached by the checker are kept with its advice, so an unreadable caller does not show its action name.",
+      "file": "packages/canonical-model/src/config-told.ts",
+      "original": "about: only([subject, ...(entityIds ?? [])]),",
+      "replacement": "about: [subject],",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"],
+        "namePattern": "linked hints keep both record identities so only readable advice is shown"
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "linked hints keep both record identities so only readable advice is shown",
+          "expected": "the caller type is missing"
+        }
+      ]
+    },
+    {
+      "name": "stop-linked-hint-keeps-related-type",
+      "claim": "A linked operation hint names both types, so an unreadable linked type hides the advice even if its caller remains readable.",
+      "file": "packages/canonical-model/src/config-check.ts",
+      "original": "const entityIds = [...(owner ? [owner] : []), ...related];",
+      "replacement": "const entityIds = [...(owner ? [owner] : []), ...related.slice(0, 0)];",
+      "test": {
+        "files": ["test/unit/setup-stop.test.ts"],
+        "namePattern": "linked hints keep both record identities so only readable advice is shown"
+      },
+      "kills": [
+        {
+          "file": "test/unit/setup-stop.test.ts",
+          "name": "linked hints keep both record identities so only readable advice is shown",
+          "expected": "the linked type is missing"
+        }
+      ]
     }
   ]
 }

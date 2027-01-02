@@ -162,8 +162,22 @@ export interface Hint {
   readonly kind: HintKind;
   /** The act, or the company, it is about. */
   readonly subject: string;
+  /** The record types the words concern, including any linked act's type. */
+  readonly entityIds?: readonly string[];
   readonly story: string;
   readonly cure?: string;
+}
+/** Keep the same advice once, without losing the types it concerns in any of
+ * the ways it was found. The most recent words remain as before. */
+function keepHint(hints: Map<string, Hint>, one: Hint): void {
+  const key = `${one.subject} ${one.story}`;
+  const entityIds = [
+    ...new Set([
+      ...(hints.get(key)?.entityIds ?? []),
+      ...(one.entityIds ?? []),
+    ]),
+  ];
+  hints.set(key, { ...one, ...(entityIds.length && { entityIds }) });
 }
 /** What people read. “Holds” is never told as “works”: the check knows only
  * what was stated, and a setup can be unwise and still hold. */
@@ -3372,6 +3386,9 @@ function ofAll(
   for (const report of reports)
     for (const [id, labels] of report.waiting)
       waiting.set(id, [...new Set([...(waiting.get(id) ?? []), ...labels])]);
+  const hints = new Map<string, Hint>();
+  for (const report of reports)
+    for (const one of report.hints) keepHint(hints, one);
   return {
     verdict: worst(reports.map(({ verdict }) => verdict)),
     findings: [...findings.values()].map(({ one, names }) =>
@@ -3381,13 +3398,7 @@ function ofAll(
     ),
     asked: reports.reduce((sum, { asked }) => sum + asked, 0),
     takes: reports[0]!.takes,
-    hints: inOrder(
-      new Map(
-        reports
-          .flatMap(({ hints }) => hints)
-          .map((one) => [`${one.subject} ${one.story}`, one] as const),
-      ).values(),
-    ),
+    hints: inOrder(hints.values()),
     types: new Map(
       [...reports[0]!.types.keys()].map((id) => [
         id,
@@ -3454,11 +3465,16 @@ function walked(
     story: string,
     cure?: string,
     kind: HintKind = 'waits',
-  ) =>
-    hints.set(`${subject} ${story}`, {
+    related: readonly string[] = [],
+  ) => {
+    const owner = whole.acts.get(subject)?.entityId;
+    const entityIds = [...(owner ? [owner] : []), ...related];
+    keepHint(hints, {
       ...{ kind, subject, story },
+      ...(entityIds.length && { entityIds }),
       ...(cure === undefined ? {} : { cure }),
     });
+  };
   const follows = new Map<string, string[]>();
   /** It waits for something that is told elsewhere. */
   const follow = (act: Act) => {
@@ -3700,11 +3716,20 @@ function walked(
       const also = `“${act.label}” also does “${other.label}”`;
       for (const { otherwise, want, says } of other.needs)
         if (otherwise === 'refuse' && want.kind !== 'met')
-          hint(act.actId, `${also}: ${says}. Until then it is refused.`);
+          hint(
+            act.actId,
+            `${also}: ${says}. Until then it is refused.`,
+            undefined,
+            'waits',
+            [other.entityId],
+          );
       if (other.from && (isMove(other) || step.sets) && !step.madeBy)
         hint(
           act.actId,
           `${also}, which begins at ${real.names(other.from)}. Elsewhere it is refused.`,
+          undefined,
+          'waits',
+          [other.entityId],
         );
       if (world(act.entityId).yesOf.get(act)?.has(other))
         fault(
@@ -3829,8 +3854,8 @@ function walked(
       )
     )
       add(one);
-  for (const { subject, story, cure, kind } of time.hints)
-    hint(subject, story, cure, kind);
+  for (const { subject, story, cure, kind, entityIds } of time.hints)
+    hint(subject, story, cure, kind, entityIds);
   for (const act of time.follows) follow(act);
   for (const [reason, many] of time.because)
     because.set(reason, (because.get(reason) ?? 0) + many);

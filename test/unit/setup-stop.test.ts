@@ -497,6 +497,56 @@ test('of what somebody may not see it says that it is in the way, and no name', 
   assert.ok(!('stops' in toldTo(brought, () => true)));
 });
 
+test('linked hints keep both record identities so only readable advice is shown', () => {
+  const design = [
+    type('Boat'),
+    stages('boat', ['Moored', 'At sea', 'Cast off']),
+    type('Trip'),
+    link('trip', 'Boat', 'boat', true),
+    stages('trip', ['Planned', 'Out', 'Leave']),
+    {
+      kind: 'addLinkedStep',
+      entity: entity('trip'),
+      action: 'Leave',
+      link: relation('trip_boat'),
+      operation: operation('boat_action_cast_off'),
+    },
+    type('Lamp'),
+    stages('lamp', ['Dark', 'Lit', 'Light']),
+  ];
+  const said = toldChange(
+    checkedSetUp(designOf(design)),
+    checkedSetUp(
+      designOf([
+        ...design,
+        { kind: 'requireApproval', entity: entity('boat'), action: 'Cast off' },
+        { kind: 'requireApproval', entity: entity('lamp'), action: 'Light' },
+      ]),
+    ),
+  );
+  const linked = ({ says }: { readonly says: string }) =>
+    /“Leave” also does “Cast off”/u.test(says);
+  const own =
+    (name: string) =>
+    ({ says }: { readonly says: string }) =>
+      says.startsWith(`“${name}”:`);
+  const hint = said.hints.find(linked);
+  assert.ok(hint, 'the linked refusal hint is missing');
+  assert.ok(hint.about.includes(entity('trip')), 'the caller type is missing');
+  assert.ok(hint.about.includes(entity('boat')), 'the linked type is missing');
+  assert.ok(said.hints.some(own('Cast off')));
+  assert.ok(said.hints.some(own('Light')));
+  for (const type of ['trip', 'boat']) {
+    const visible = toldTo(said, (item) =>
+      JSON.stringify(item).includes(entity(type)),
+    );
+    assert.ok(visible.state === 'checked');
+    assert.ok(!visible.hints.some(linked), 'a linked hint was not hidden');
+    assert.ok(visible.hints.some(own('Light')), 'readable advice was hidden');
+    assert.equal(visible.hints.some(own('Cast off')), type === 'trip');
+  }
+});
+
 test('the page offers no yes that would be refused, and a refusal shows the page', async () => {
   const drafted = {
     status: 'drafted',
