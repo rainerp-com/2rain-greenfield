@@ -77,6 +77,13 @@ export {
 } from '../../../packages/runtime/src/refusal-sentences.js';
 
 export type BookingReadCause = 'permission' | 'usageLimit' | 'failed';
+export interface BookingRoleFact {
+  readonly label: string;
+  /** Name from the resource's own authorized read, never its id. */
+  readonly name?: string;
+  readonly state: string;
+}
+
 export type LiveBookings =
   | {
       readonly status: 'ready';
@@ -84,6 +91,8 @@ export type LiveBookings =
       readonly slots: ReadonlyMap<string, LiveBooking>;
       /** The unit's title under the person's own resource read, by booking. */
       readonly titles: ReadonlyMap<string, string>;
+      /** Ordinary role facts derived from this same authorized read. */
+      readonly facts?: readonly BookingRoleFact[];
       /** UNIT-EXCHANGE-1: its bookings that were exchanged, live or over. */
       readonly exchanged?: readonly BookingExchange[];
       /** EXCHANGE-ASKS-1: each exchange with the reason that was typed. */
@@ -306,6 +315,59 @@ export async function ownerLive(
  * Reads the owner's live bookings once for the record. A permission refusal,
  * a usage limit and any other failure each keep their own cause (§3.2.4).
  */
+/** Compact, faithful role facts from the owner's already-authorized live
+ * booking answer and the separately governed resource names. Nothing assigned
+ * is inferred from the promised order, a stock location, or a raw identifier. */
+export function bookedRoleFacts(
+  roles: ReadonlyMap<string, string>,
+  bookings: Extract<LiveBookings, { status: 'ready' }>,
+  byKind: ReadonlySet<string> = new Set(),
+): readonly BookingRoleFact[] {
+  return [...roles].map(([slotId, label]) => {
+    const live = bookings.slots.get(slotId);
+    const lapsed = bookings.lapsed?.slots.get(slotId);
+    const last = bookings.recorded?.find((one) => one.slotId === slotId);
+    const lost = bookings.lost?.find((one) => one.slotId === slotId);
+    if (live) {
+      if (live.unitLost) return { label, state: 'Unit lost' };
+      if (live.groupId) return { label, state: 'Booked in a group' };
+      const name = bookings.titles.get(live.bookingId);
+      if (byKind.has(slotId))
+        return {
+          label,
+          ...(name ? { name } : {}),
+          state: `${live.quantity ?? '1'} requested by kind`,
+        };
+      return {
+        label,
+        ...(name ? { name } : {}),
+        state:
+          { hold: 'Held', confirmed: 'Booked', inUse: 'In use' }[live.state] +
+          (name ? '' : ' · Name not shown'),
+      };
+    }
+    if (lapsed) {
+      const name = bookings.titles.get(lapsed.bookingId);
+      return {
+        label,
+        ...(name ? { name } : {}),
+        state: 'Previous booking lapsed',
+      };
+    }
+    if (lost) return { label, state: 'Previous unit lost' };
+    if (last) {
+      const name = !last.exchanged && bookings.titles.get(last.bookingId);
+      // A returned/exchanged role is historical, not a new assignment.
+      return {
+        label,
+        ...(name ? { name } : {}),
+        state: last.state === 'returned' ? 'Returned' : 'Previous use recorded',
+      };
+    }
+    return { label, state: 'Unassigned' };
+  });
+}
+
 export async function loadLiveBookings(
   view: RequestRuntimeView,
   composition: SurfaceComposition,
@@ -362,7 +424,30 @@ export async function loadLiveBookings(
       ).catch(() => null);
       if (title) titles.set(booking.bookingId, title);
     }
-    return {
+    // A returned unit may still be named as history, under the same
+    // resource query and scope as a live unit. Never guess after exchange.
+    for (const returned of answer.corrections ?? []) {
+      const binding = bindings.get(returned.slotId);
+      if (
+        !binding ||
+        returned.state !== 'returned' ||
+        !returned.resourceId ||
+        returned.exchanged ||
+        live.has(returned.slotId) ||
+        titles.has(returned.bookingId)
+      )
+        continue;
+      const title = await resourceTitle(
+        view,
+        binding,
+        returned.resourceId,
+        scope,
+        invoke,
+        isText,
+      ).catch(() => null);
+      if (title) titles.set(returned.bookingId, title);
+    }
+    const result: Extract<LiveBookings, { status: 'ready' }> = {
       status: 'ready',
       zone: answer.zone,
       slots: live,
@@ -390,6 +475,25 @@ export async function loadLiveBookings(
       ...(answer.pauses && {
         pauses: new Map(answer.pauses.map((one) => [one.slotId, one])),
       }),
+    };
+    return {
+      ...result,
+      facts: bookedRoleFacts(
+        new Map(
+          [...bindings].flatMap(([slot, binding]) =>
+            binding ? [[slot, binding.roleLabel] as const] : [],
+          ),
+        ),
+        result,
+        new Set(
+          slots.filter((slotId) =>
+            followsRole(view.projections.operation.payload, {
+              slotId,
+              kind: 'class',
+            }),
+          ),
+        ),
+      ),
     };
   } catch (error) {
     return { status: 'unavailable', cause: bookingReadCause(error) };

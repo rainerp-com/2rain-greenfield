@@ -4,7 +4,19 @@
  */
 import { menuOffers } from '../../packages/customization/src/change-kinds/declare-menu.js';
 import { suggestedWorklists } from '../../packages/customization/src/worklists.js';
-import { entity, field, set, STEPS, TYPES } from './three-in-one-setup.js';
+import assert from 'node:assert/strict';
+import {
+  rows,
+  target,
+} from '../../packages/canonical-model/src/record-fact.js';
+import {
+  entity,
+  field,
+  relation,
+  set,
+  STEPS,
+  TYPES,
+} from './three-in-one-setup.js';
 
 /** The last thing a setup does: what waits, and the menu by what it does. */
 const LOOK = [
@@ -20,6 +32,60 @@ const LOOK = [
       earlier: 'keep',
       name: 'yes',
     }),
+  },
+  {
+    // The owner asked for the destination at a glance. This shop's own
+    // ordinary saved view selects its actual configured fields; no renderer
+    // or generic runtime sees any of these test labels.
+    name: 'Rental list shows customer, destination, dates and state',
+    draft: (authored: Record<string, unknown>) => {
+      const queries = new Set(
+        rows(authored, 'queries')
+          .filter((q) => target(q.sourceEntity) === entity(TYPES.rental))
+          .map((q) => String(q.queryId)),
+      );
+      const surface = rows(authored, 'surfaces').find(
+        (one) =>
+          one.surfaceRole === 'list' &&
+          queries.has(target(one.dataSource) ?? '') &&
+          one.list,
+      );
+      assert.ok(surface, 'the configured rental list has its own definition');
+      const columns = rows(surface.list, 'columns');
+      const requested = [
+        field(`${TYPES.rental}_name`),
+        relation(`${TYPES.rental}_customer`),
+        field(`${TYPES.rental}_fulfilment`),
+        field(`${TYPES.rental}_destination`),
+        field(`${TYPES.rental}_starts_at`),
+        field(`${TYPES.rental}_ends_at`),
+      ];
+      const shown = requested.map((id) => {
+        const column = columns.find((column) => column.field === id);
+        assert.ok(column, id);
+        return String(column.columnId);
+      });
+      const status = columns.find((column) => column.role === 'status');
+      assert.ok(status);
+      return set([
+        {
+          kind: 'saveListView',
+          surface: surface.surfaceId,
+          label: 'All',
+          columns: [...shown, String(status.columnId)],
+          sort: [],
+          filters: [],
+        },
+        {
+          kind: 'saveListView',
+          surface: surface.surfaceId,
+          label: 'All columns',
+          columns: columns.map((column) => String(column.columnId)),
+          sort: [],
+          filters: [],
+        },
+      ]);
+    },
   },
   {
     name: 'What waits stands on Today and in the menu',
@@ -91,9 +157,30 @@ export const SHOP_STEPS = STEPS.filter(
           name: step.name,
           draft: (authored: Record<string, unknown>) =>
             set(
-              (
-                step.draft(authored) as { patches: { kind: string }[] }
-              ).patches.filter(({ kind }) => kind !== 'requireApproval'),
+              (step.draft(authored) as { patches: { kind: string }[] }).patches
+                .filter(({ kind }) => kind !== 'requireApproval')
+                .map((patch) =>
+                  patch.kind === 'addRecordType'
+                    ? {
+                        ...patch,
+                        fields: [
+                          ...((patch as { fields?: readonly unknown[] })
+                            .fields ?? []),
+                          {
+                            label: 'Fulfilment',
+                            type: 'choice',
+                            options: ['Customer pickup', 'Delivery'],
+                            required: true,
+                          },
+                          {
+                            label: 'Destination',
+                            type: 'text',
+                            required: true,
+                          },
+                        ],
+                      }
+                    : patch,
+                ),
             ),
         }
       : step,

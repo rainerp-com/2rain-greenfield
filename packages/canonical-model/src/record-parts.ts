@@ -309,6 +309,8 @@ export interface RecordPartAnswer {
   readonly say: readonly string[];
   /** Optional non-actionable background; refusals and warnings stay in say. */
   readonly explain?: readonly string[];
+  /** A navigation-only relationship answer; safe to stand in the ordinary Related rail. */
+  readonly related?: true;
   readonly ways?: readonly PartWay[];
   /** There is more than is shown, and it can be looked for: a box that opens
    * this page again with `name` in its address, beside what stands there. */

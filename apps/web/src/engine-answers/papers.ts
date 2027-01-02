@@ -83,6 +83,11 @@ registerEngineSourceReader({
             return found.records.length
               ? {
                   source: RAISED_FROM_SOURCE,
+                  ...(found.records.length <= 4 &&
+                  !found.more &&
+                  found.records.every(({ record }) => record)
+                    ? { related: true as const }
+                    : {}),
                   columns: named(RAISED_FROM_COLUMNS),
                   rows: found.records.map(({ entityId, record: from }, k) =>
                     row(

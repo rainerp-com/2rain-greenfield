@@ -20,6 +20,7 @@ import {
   bookingReview,
   bookingValue,
   bookingNotices,
+  bookedRoleFacts,
   resolveInterval,
   resolveWhen,
   shownInterval,
@@ -549,6 +550,61 @@ const none: LiveBookings = {
   slots: new Map(),
   titles: new Map(),
 };
+test('APP-QUALITY-1: booking role facts distinguish assignment, withheld name, kind, group and history', () => {
+  const roles = new Map([[SLOT, 'Equipment']]);
+  const ready = (b: LiveBookings) => {
+    assert.equal(b.status, 'ready');
+    return b as Extract<LiveBookings, { status: 'ready' }>;
+  };
+  assert.deepEqual(bookedRoleFacts(roles, ready(none)), [
+    { label: 'Equipment', state: 'Unassigned' },
+  ]);
+  for (const [state, word] of [
+    ['hold', 'Held'],
+    ['confirmed', 'Booked'],
+    ['inUse', 'In use'],
+  ] as const)
+    assert.deepEqual(bookedRoleFacts(roles, ready(live(state))), [
+      { label: 'Equipment', name: 'U-7', state: word },
+    ]);
+  assert.deepEqual(bookedRoleFacts(roles, ready(live('confirmed', null))), [
+    { label: 'Equipment', state: 'Booked · Name not shown' },
+  ]);
+  assert.deepEqual(bookedRoleFacts(roles, ready(live('hold', 'U-7', 'g'))), [
+    { label: 'Equipment', state: 'Booked in a group' },
+  ]);
+  assert.deepEqual(
+    bookedRoleFacts(roles, ready(live('hold')), new Set([SLOT])),
+    [{ label: 'Equipment', name: 'U-7', state: '1 requested by kind' }],
+  );
+  const previous = ready(live('confirmed'));
+  assert.deepEqual(
+    bookedRoleFacts(roles, {
+      ...ready(none),
+      titles: previous.titles,
+      lapsed: { slots: previous.slots, actionIds: new Set() },
+    }),
+    [{ label: 'Equipment', name: 'U-7', state: 'Previous booking lapsed' }],
+  );
+  const returned = {
+    ...ready(none),
+    titles: new Map([['b-1', 'U-7']]),
+    recorded: [
+      { slotId: SLOT, bookingId: 'b-1', state: 'returned', exchanged: false },
+    ],
+  } as Extract<LiveBookings, { status: 'ready' }>;
+  assert.deepEqual(bookedRoleFacts(roles, returned), [
+    { label: 'Equipment', name: 'U-7', state: 'Returned' },
+  ]);
+  assert.deepEqual(
+    bookedRoleFacts(roles, {
+      ...returned,
+      recorded: [{ ...returned.recorded![0]!, exchanged: true }],
+    }),
+    [{ label: 'Equipment', state: 'Returned' }],
+  );
+});
+
 function pageData(bookings: LiveBookings | undefined): CompositionData {
   return {
     record: { recordId: 'o-1', revision: 3, values: {} } as never,

@@ -1348,6 +1348,7 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
                 ? 'rail'
                 : 'all',
               renderDefaultParts(context, 'afterTables'),
+              renderRelatedDefaultParts(context),
             )
           : '',
     },
@@ -8047,16 +8048,102 @@ export const renderPlacedPart = (
     : renderKnownPart(context, part.label.text, part.entries, part.id, true);
 };
 
+/** A small existing navigation-only record part fits the Related rail.
+ * No new engine read is made here. Do not move warnings, editable actions,
+ * lists of amounts, searches, trees, folded or manually placed parts. */
+function relatedDefaultParts(
+  context: SurfaceComponentContext,
+): readonly DefaultPart[] {
+  const { surface, data } = context;
+  if (
+    data?.status !== 'READY' ||
+    !data.composition ||
+    data.addressLayout ||
+    surface.presentation ||
+    surface.layouts?.some((layout) => layout.body.mode === 'detail') ||
+    !surface.slots?.some((slot) => slot.slot === 'childTables')
+  )
+    return [];
+  const answered = data.known ?? [];
+  const pageOf = (entityId: string) => recordPageOf(context, entityId);
+  const readOnlyWay = (way: PartWay) =>
+    typeof way.opens === 'object' &&
+    'record' in way.opens &&
+    !way.sends &&
+    !!pageOf(way.opens.record.entityId);
+  return defaultPartsFor(pageKindOf(surface)).filter(
+    (part) =>
+      part.stands === 'body' &&
+      part.entries.every((entry) => {
+        if (entry.show !== 'sentence') return false;
+        const answer = answered.find(
+          (one) => one.source === entry.source && !one.live,
+        );
+        if (
+          !answer ||
+          !answer.related ||
+          answer.state ||
+          answer.folded ||
+          answer.look ||
+          answer.say.length ||
+          answer.explain?.length ||
+          answer.rows.length > 4 ||
+          data.partButtons?.buttons.some(
+            (button) => button.source === entry.source,
+          )
+        )
+          return false;
+        const chosenWays = (ways: readonly PartWay[]) =>
+          entry.ways
+            ? ways.filter((way) =>
+                entry.ways!.some((entry) => entry.wayId === way.wayId),
+              )
+            : ways;
+        const ways = chosenWays(answer.ways ?? []);
+        if (!ways.every(readOnlyWay)) return false;
+        const columns = new Set(entry.columns.map(({ columnId }) => columnId));
+        const rowLink = (row: RecordPartAnswer['rows'][number]) => {
+          if (
+            row.say?.length ||
+            row.stands ||
+            row.whose ||
+            !chosenWays(row.ways ?? []).every(readOnlyWay)
+          )
+            return false;
+          const records = Object.entries(row.cells).filter(
+            ([id, cell]) =>
+              columns.has(id) && cell.record && pageOf(cell.record.entityId),
+          );
+          return records.length > 0 || !!chosenWays(row.ways ?? []).length;
+        };
+        return (
+          answer.rows.every(rowLink) && !!(answer.rows.length || ways.length)
+        );
+      }),
+  );
+}
+
+function renderRelatedDefaultParts(context: SurfaceComponentContext): string {
+  return relatedDefaultParts(context)
+    .map(
+      (part) =>
+        `<div data-composition-rail class="related-default-part">${renderDefaultPart(context, part)}</div>`,
+    )
+    .join('');
+}
+
 /** RECORD-PARTS-1: the default parts that stand beside the page's tables,
  * where those have a slot of their own. */
 export const renderDefaultParts = (
   context: SurfaceComponentContext,
   stands: DefaultPart['stands'],
-): string =>
-  defaultPartsFor(pageKindOf(context.surface))
-    .filter((one) => one.stands === stands)
+): string => {
+  const related = new Set(relatedDefaultParts(context).map(defaultPartId));
+  return defaultPartsFor(pageKindOf(context.surface))
+    .filter((one) => one.stands === stands && !related.has(defaultPartId(one)))
     .map((one) => renderDefaultPart(context, one))
     .join('');
+};
 const renderDefaultPart = (
   context: SurfaceComponentContext,
   one: DefaultPart,
@@ -8114,6 +8201,7 @@ function sameNamePart(
 
 function renderSections(context: SurfaceComponentContext): string {
   const page = pageKindOf(context.surface);
+  const related = new Set(relatedDefaultParts(context).map(defaultPartId));
   /** The page as its company arranged it, else as `pageOrder` has it. */
   const inOrder = (own: readonly string[], tables?: string): string =>
     pageOrder<string>(
@@ -8121,8 +8209,11 @@ function renderSections(context: SurfaceComponentContext): string {
       tables,
       // Without a layout the tables, and what follows them, have their own slot.
       defaultPartsFor(page).filter(
-        ({ stands }) =>
-          stands !== 'afterTables' || tables !== undefined || !page.composed,
+        (part) =>
+          (part.stands !== 'afterTables' ||
+            tables !== undefined ||
+            !page.composed) &&
+          !related.has(defaultPartId(part)),
       ),
       {
         part: (one) => renderDefaultPart(context, one),
@@ -9058,7 +9149,7 @@ function feedbackHtml(
   }
   if (feedback && 'refusal' in feedback) return moveRefusalHtml(feedback);
   return feedback
-    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${feedback.press.takenBack || feedback.press.nothingDrafted || !['create', 'update'].includes(feedback.intent) ? `${escapeHtml(feedback.label)} ${feedback.press.takenBack ? 'was done before, and taken back since' : feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'complete'}` : 'Saved'}.</strong>${pressNotesHtml(feedback.press)}</section>`
+    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"${!feedback.press.takenBack && !feedback.press.nothingDrafted && !feedback.press.notes.length ? ' data-feedback-compact' : ''}><strong>${feedback.press.takenBack || feedback.press.nothingDrafted || !['create', 'update'].includes(feedback.intent) ? `${escapeHtml(feedback.label)} ${feedback.press.takenBack ? 'was done before, and taken back since' : feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'complete'}` : 'Saved'}.</strong>${pressNotesHtml(feedback.press)}</section>`
     : '';
 }
 

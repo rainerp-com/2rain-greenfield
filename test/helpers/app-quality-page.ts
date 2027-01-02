@@ -69,18 +69,46 @@ export function measureQuality(): PageQuality {
   };
   const sheet = document.querySelector('dialog:modal');
   const scope = sheet ?? document.querySelector('main') ?? document.body;
+  // Only actually visible glyphs count. Different-sized letters, inline
+  // controls and disclosure icons on the same visual line can have slightly
+  // different baseline bottoms; group overlapping vertical glyph rectangles,
+  // instead of rounding their absolute bottom into arbitrary 6px bins.
+  const visibleWords = (element: Element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const words: string[] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode())
+      if (
+        node.parentElement &&
+        visible(node.parentElement) &&
+        clean(node.textContent)
+      )
+        words.push(node.textContent ?? '');
+    return clean(words.join(''));
+  };
   const lines = (element: Element) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    const tops = new Set<number>();
+    const rects: { top: number; bottom: number }[] = [];
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!clean(node.textContent) || !node.parentElement) continue;
       if (!visible(node.parentElement)) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       for (const box of range.getClientRects())
-        if (box.width > 1) tops.add(Math.round(box.bottom / 6));
+        if (box.width > 1 && box.height > 1)
+          rects.push({ top: box.top, bottom: box.bottom });
     }
-    return tops.size;
+    const rows: { top: number; bottom: number }[] = [];
+    for (const rect of rects.sort((a, b) => a.top - b.top)) {
+      const row = rows.find(
+        (line) =>
+          Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top) >=
+          Math.min(line.bottom - line.top, rect.bottom - rect.top) * 0.5,
+      );
+      if (!row) rows.push(rect);
+      // Keep the reference band fixed: do not join adjacent real lines by a
+      // chain of mixed-height glyphs.
+    }
+    return rows.length;
   };
   const own = (label: Element) => {
     const copy = label.cloneNode(true) as Element;
@@ -140,7 +168,7 @@ export function measureQuality(): PageQuality {
     ))
       codes.add(code[0]);
   }
-  const short = (element: Element) => clean(element.textContent).slice(0, 60);
+  const short = (element: Element) => visibleWords(element).slice(0, 60);
   const wrapped = [
     ...scope.querySelectorAll(
       'label,th,dt,button,.button,.primary-action,.secondary-action,.badge,summary',

@@ -7,6 +7,7 @@ import {
   recordZoneText,
 } from '../../apps/web/src/date-time-field.js';
 import { SURFACE_CLIENT_SCRIPT } from '../../apps/web/src/surface-client.js';
+import { pageQuality } from './app-quality-page.js';
 
 /** The actual shipped browser client, over a tiny loopback fragment server.
  * No ERP state or rights are invented. The full day's browser fixture still
@@ -34,7 +35,7 @@ export async function appQualityClientProbe(): Promise<void> {
 <nav data-nav-memory data-principal="probe" aria-label="Release navigation"><ul class="navigation-tree"><li class="navigation-node--surface"><a href="#">Direct</a></li>
 ${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i === 3 ? ' data-current="true"' : ''}><summary><span class="nav-group-label">Group ${String(i)}</span></summary>${Array.from({ length: 3 }, (_, j) => `<a href="#">Entry ${String(i)}-${String(j)}</a>`).join('')}</details></li>`).join('')}
 </ul></nav><main><form id="draft-editor-form" action="/pick"><input type="hidden" name="draftSession" value="probe"><input type="hidden" name="draftVersion" value="1">${field()}</form><button id="away">Away</button>
-<form data-payment-suggest><label>Document<select name="balanceTarget"><option value="">Choose</option><option value="one" data-apply-amount="50.00">One</option><option value="two" data-apply-amount="11.02">Two</option></select></label><label>Amount<input name="balanceAmount"></label></form>${capturedTimeDisclosure(capture, recordZoneText(capture)!, new Date('2026-07-01T00:00:00Z'))}</main><script>${SURFACE_CLIENT_SCRIPT}</script></body></html>`;
+<form data-payment-suggest><label>Document<select name="balanceTarget"><option value="">Choose</option><option value="one" data-apply-amount="50.00">One</option><option value="two" data-apply-amount="11.02">Two</option></select></label><label>Amount<input name="balanceAmount"></label></form><dl><dt>Capture</dt><dd>${capturedTimeDisclosure(capture, recordZoneText(capture)!, new Date('2026-07-01T00:00:00Z'))}</dd><dt>Wrapping value</dt><dd style="width:72px">One real wrapped value</dd></dl></main><script>${SURFACE_CLIENT_SCRIPT}</script></body></html>`;
   const received: { action: string | null; term: string | null }[] = [];
   let releaseFirst!: () => void;
   let sawFirst!: () => void;
@@ -102,6 +103,15 @@ ${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i 
     assert.match(await exact.innerText(), /UTC\u221204:00 America\/Toronto/u);
     await captured.locator('summary').click();
     assert.equal(await exact.isVisible(), false);
+    const measured = await pageQuality(page);
+    assert.ok(
+      measured.brokenValues.includes('One real wrapped value'),
+      'actual wrapping is still recorded',
+    );
+    assert.ok(
+      measured.brokenValues.every((one) => !one.includes('America/Toronto')),
+      'closed date details are not visible wrapping',
+    );
     const links = await page
       .locator('nav a')
       .evaluateAll(

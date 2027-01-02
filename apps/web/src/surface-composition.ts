@@ -3262,7 +3262,7 @@ function rowCapture(row: Row, column: Column): string | null {
   const value = row.cells[column.columnId];
   return value === undefined
     ? null
-    : capturedTimeDisclosure(row.record.values[column.field], value);
+    : capturedTimeDisclosure(row.record?.values?.[column.field], value);
 }
 
 function compositionCell(
@@ -3283,14 +3283,49 @@ function compositionCell(
   );
 }
 
-/** What stands under a record's name: what its design says, and where it says
- * nothing the first two records it links to (APP-QUALITY-1). */
+/** An ordinary unarranged record gets the quiet defaults, never a page the
+ * company explicitly arranged. Neither the release nor its saved layout is
+ * changed; every value is from the same governed read. */
+function unarrangedComposition(surface: CompiledSurfaceDefinition): boolean {
+  return (
+    !!surface.composition?.presentation?.header &&
+    !surface.presentation &&
+    !surface.layouts?.some((layout) => layout.body.mode === 'detail') &&
+    !surface.fields?.some((field) => field.kind === 'addressFieldType')
+  );
+}
+
+/** What stands under a record's name: the design's own subtitle, else the
+ * first two named reference fields. A hidden field is not a source of context. */
+function compositionSubtitleIds(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+): readonly string[] {
+  const header = surface.composition!.presentation!.header!;
+  const columns = surface.composition!.fields;
+  const look = pageLook(surface, data.record);
+  const shown = (id: string) =>
+    !look?.hides(
+      'field',
+      columns.find((column) => column.columnId === id)?.field ?? '',
+    );
+  if (header.subtitle.length) return header.subtitle.filter(shown);
+  return ordered(columns)
+    .filter(
+      ({ reference, columnId }) =>
+        reference &&
+        shown(columnId) &&
+        !isQuietFigure(data.fields.cells[columnId]),
+    )
+    .map(({ columnId }) => columnId)
+    .slice(0, 2);
+}
+
 function subtitleCells(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
 ): readonly string[] {
-  const said = surface.composition!.presentation!.header!.subtitle;
-  const subtitleValue = (id: string): string => {
+  return compositionSubtitleIds(surface, data).map((id) => {
     const column = surface.composition!.fields.find(
       (one) => one.columnId === id,
     );
@@ -3298,17 +3333,90 @@ function subtitleCells(
       (column ? rowCapture(data.fields, column) : null) ??
       h(data.fields.cells[id] ?? '—')
     );
-  };
-  const known = (id: string) => {
-    const value = data.fields.cells[id];
-    return value && value !== '—' ? [subtitleValue(id)] : [];
-  };
-  return said.length
-    ? said.map(subtitleValue)
-    : ordered(surface.composition!.fields)
-        .filter(({ reference }) => reference)
-        .flatMap(({ columnId }) => known(columnId))
-        .slice(0, 2);
+  });
+}
+
+const compositionBookingFacts = (
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+) =>
+  unarrangedComposition(surface) &&
+  !surface.composition?.presentation?.header?.facts.length &&
+  data.bookings?.status === 'ready'
+    ? (data.bookings.facts ?? [])
+    : [];
+
+/** Only present, ordinary short fields in an unarranged record's key facts.
+ * The title, state and subtitle already name the context; totals and composed
+ * multi-field blocks keep their declared places. Nothing is read afresh. */
+export function compositionFactIds(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+): readonly string[] {
+  const composition = surface.composition;
+  const header = composition?.presentation?.header;
+  if (!composition || !header) return [];
+  if (
+    header.facts.length ||
+    !unarrangedComposition(surface) ||
+    !data.fields?.record ||
+    data.fieldsFailed
+  )
+    return header.facts;
+  const excluded = new Set([
+    header.title,
+    header.status,
+    ...compositionSubtitleIds(surface, data),
+    ...(composition.presentation?.print?.totals ?? []),
+    ...(composition.presentation?.blocks ?? []).flatMap(
+      (block) => block.columns,
+    ),
+    ...composition.children.flatMap((child) => child.totals ?? []),
+  ]);
+  const look = pageLook(surface, data.record);
+  return ordered(composition.fields)
+    .filter((column) => {
+      const value = data.fields.cells[column.columnId];
+      // A named reference can open in Related; no duplicate name here.
+      if (
+        excluded.has(column.columnId) ||
+        column.reference ||
+        look?.hides('field', column.field) ||
+        data.record?.withheldFieldIds?.includes(column.field) ||
+        surface.withheldFieldIds?.includes(column.field) ||
+        isQuietFigure(value) ||
+        value === NAME_NOT_SHOWN ||
+        value === NOT_SHOWN_FOR_ROLE ||
+        value === NOT_VISIBLE_TO_YOU ||
+        value === 'Unavailable'
+      )
+        return false;
+      const kind = surface.fields?.find(
+        ({ fieldId }) => fieldId === column.field,
+      )?.kind;
+      // Only a declared simple value or an actual captured point, not raw
+      // engine instructions, attachment payload, or an arbitrary object.
+      if (rowCapture(data.fields, column)) return true;
+      return (
+        !!kind &&
+        [
+          'textFieldType',
+          'booleanFieldType',
+          'integerFieldType',
+          'exactDecimalFieldType',
+          'moneyFieldType',
+          'dateFieldType',
+          'timeFieldType',
+          'dateTimeFieldType',
+          'quantityFieldType',
+          'enumFieldType',
+        ].includes(kind) &&
+        value!.length <= 48 &&
+        !/\n/u.test(value!)
+      );
+    })
+    .slice(0, Math.max(0, 6 - compositionBookingFacts(surface, data).length))
+    .map(({ columnId }) => columnId);
 }
 
 /** Presentation consumes refreshed, governed cells; it never derives business quantities. */
@@ -3342,7 +3450,10 @@ function renderCompositionFacts(
   data: CompositionData,
 ): string {
   const header = surface.composition?.presentation?.header;
-  if (!header?.facts.length || data.fieldsFailed) return '';
+  const factIds = compositionFactIds(surface, data);
+  const bookings = compositionBookingFacts(surface, data);
+  if (!header || (!factIds.length && !bookings.length) || data.fieldsFailed)
+    return '';
   const label = (id: string) =>
     h(
       surface.composition!.fields.find((column) => column.columnId === id)!
@@ -3351,9 +3462,7 @@ function renderCompositionFacts(
   const look = pageLook(surface, data.record);
   const fieldOf = (id: string) =>
     surface.composition!.fields.find((column) => column.columnId === id)!.field;
-  const shownFacts = header.facts.filter(
-    (id) => !look?.hides('field', fieldOf(id)),
-  );
+  const shownFacts = factIds.filter((id) => !look?.hides('field', fieldOf(id)));
   const facts = shownFacts.map((id) => {
     const value = data.fields.cells[id] ?? '—';
     // A fact declared showWhenEmpty stays shown even when empty.
@@ -3367,7 +3476,7 @@ function renderCompositionFacts(
   });
   const said = (id: string, _value: string) =>
     compositionCell(surface, data, id);
-  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), said(id, facts[index]!.value)) ?? said(id, facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
+  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${bookings.map(({ label, name, state }) => `<div data-booking-fact><dt>${h(label)}</dt><dd>${name ? `${h(name)} <span class="booking-fact-state">${h(state)}</span>` : h(state)}</dd></div>`).join('')}${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), said(id, facts[index]!.value)) ?? said(id, facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
 }
 
 /**
@@ -3675,6 +3784,7 @@ export function renderCompositionProgression(
     })
     .join('');
   let next = '';
+  let compact = false;
   const nextLink = (action: Action) =>
     actionLink(
       action,
@@ -3685,9 +3795,12 @@ export function renderCompositionProgression(
     );
   if (nextStep && 'action' in nextStep) {
     const { action } = nextStep;
-    next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div><p class="eyebrow">Next step</p><strong>${h(nextSentence(surface, action, data))}</strong></div>${pageLook(surface, data.record)?.dress(action.actionId, nextLink(action)) ?? nextLink(action)}</div>`;
+    const sentence = nextSentence(surface, action, data);
+    compact = sentence === recordSentence(surface, data);
+    next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div${compact ? ' class="sr-only"' : ''}><p class="eyebrow">Next step</p><strong>${h(sentence)}</strong></div>${pageLook(surface, data.record)?.dress(action.actionId, nextLink(action)) ?? nextLink(action)}</div>`;
   } else if (nextStep) {
-    next = `<div class="composition-progression-next" data-next-operation="${h(nextStep.operationId)}"><div><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${pageLook(surface, data.record)?.dress(nextStep.operationId, nextStep.control()) ?? nextStep.control()}</div>`;
+    compact = true;
+    next = `<div class="composition-progression-next" data-next-operation="${h(nextStep.operationId)}"><div class="sr-only"><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${pageLook(surface, data.record)?.dress(nextStep.operationId, nextStep.control()) ?? nextStep.control()}</div>`;
   }
   // At phone width the stepper's labels give way to this one line.
   const currentIndex = states.findIndex(
@@ -3697,7 +3810,7 @@ export function renderCompositionProgression(
     currentIndex >= 0
       ? `Step ${String(currentIndex + 1)} of ${String(states.length)} · ${progression.steps[currentIndex]!.label}`
       : null;
-  return `<section class="panel composition-progression" aria-labelledby="composition-progression-heading" data-composition-progression><header class="composition-progression-heading"><p class="eyebrow">Stages</p><h2 id="composition-progression-heading">${h(progression.title)}</h2></header><ol class="composition-progression-steps">${steps}</ol>${stepLine ? `<p class="composition-progression-phone" aria-hidden="true">${h(stepLine)}</p>` : ''}${next}</section>`;
+  return `<section class="panel composition-progression" aria-labelledby="composition-progression-heading" data-composition-progression${compact ? ' data-compact-progression' : ''}><header class="composition-progression-heading"><p class="eyebrow">Stages</p><h2 id="composition-progression-heading">${h(progression.title)}</h2></header><ol class="composition-progression-steps">${steps}</ol>${stepLine ? `<p class="composition-progression-phone" aria-hidden="true">${h(stepLine)}</p>` : ''}${next}</section>`;
 }
 
 /**
@@ -4550,8 +4663,13 @@ export function renderCompositionFields(
   const assigned = header
     ? [
         header.title,
-        ...header.subtitle,
-        ...header.facts,
+        ...(unarrangedComposition(surface)
+          ? compositionSubtitleIds(surface, data)
+          : header.subtitle),
+        ...compositionFactIds(surface, data),
+        ...relatedReferenceActions(surface, data).map(
+          ({ column }) => column.columnId,
+        ),
         ...(header.status ? [header.status] : []),
         // The totals block shows these under the lines (LOOK-1 round 2).
         ...(surface.composition!.presentation?.print?.totals ?? []),
@@ -4594,8 +4712,13 @@ export function renderCompositionFields(
         // an owner-built record type, which has none, folds its empty fields.
         // A header that names no facts of its own is one Customize wrote too.
         const quiet =
-          !(header?.facts.length && column.showWhenEmpty) &&
-          isQuietFigure(value);
+          !(
+            header &&
+            (header.facts.length ||
+              !unarrangedComposition(surface) ||
+              !data.fields.record) &&
+            column.showWhenEmpty
+          ) && isQuietFigure(value);
         const text = compositionCell(surface, data, column.columnId);
         return {
           orderKey: column.orderKey,
@@ -4658,8 +4781,17 @@ export function renderCompositionChildren(
   region: 'all' | 'rail' | 'body' = 'all',
   /** Parts of the page that stand after its lists. */
   after = '',
+  /** Existing, governed linked-record parts that belong in the default rail. */
+  related = '',
 ): string {
   const rail: string[] = [];
+  let hasRelated = false;
+  if (region !== 'body' && surface && view) {
+    const references = renderRelatedReferences(surface, data, view);
+    if (references) rail.push(references);
+    if (related) rail.push(related);
+    hasRelated = !!(references || related);
+  }
   if (region !== 'body' && data.taskJournals?.length)
     rail.push(
       renderTaskJournals(
@@ -4811,8 +4943,95 @@ export function renderCompositionChildren(
     datasets +
     (region === 'rail' ? '' : after + renderCompositionWorkLog(data));
   return rail.length > 0
-    ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked</h2>${rail.join('')}</section>`
+    ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">${hasRelated ? 'Related' : 'Linked'}</h2>${rail.join('')}</section>`
     : children;
+}
+
+/** Move only an already offered, named, read-only record reference into the
+ * ordinary Related rail. The subtitle/key facts/explicit placement are not
+ * duplicated. A withheld label, failed read, or arranged page never acquires
+ * a new link. The same existing navigate action supplies the destination. */
+export function relatedReferenceActions(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+): readonly { action: Action; column: Column; name: string }[] {
+  if (
+    !unarrangedComposition(surface) ||
+    data.fieldsFailed ||
+    !surface.slots?.some((slot) => slot.slot === 'childTables')
+  )
+    return [];
+  const composition = surface.composition!;
+  const header = composition.presentation!.header!;
+  const assigned = new Set([
+    header.title,
+    header.status,
+    ...compositionSubtitleIds(surface, data),
+    ...compositionFactIds(surface, data),
+  ]);
+  const look = pageLook(surface, data.record);
+  const links: { action: Action; column: Column; name: string }[] = [];
+  for (const column of ordered(composition.fields)) {
+    if (
+      !column.reference ||
+      assigned.has(column.columnId) ||
+      look?.hides('field', column.field)
+    )
+      continue;
+    const name = data.fields.cells[column.columnId];
+    if (
+      !name ||
+      isQuietFigure(name) ||
+      name === NAME_NOT_SHOWN ||
+      name === NOT_VISIBLE_TO_YOU ||
+      name === NOT_SHOWN_FOR_ROLE ||
+      name === 'Unavailable' ||
+      data.record?.withheldFieldIds?.includes(column.field) ||
+      surface.withheldFieldIds?.includes(column.field)
+    )
+      continue;
+    const action = composition.actions.find(
+      (candidate) =>
+        !candidate.presentation &&
+        !candidate.datasetId &&
+        !composition.presentation?.progression?.next.some(
+          (step) => 'action' in step && step.action === candidate.actionId,
+        ) &&
+        candidate.navigate?.record.source === 'record' &&
+        candidate.navigate.record.field === column.field &&
+        !look?.stops(candidate.actionId) &&
+        applicable(candidate, data),
+    );
+    if (
+      !action ||
+      links.some((link) => link.action.actionId === action.actionId) ||
+      // This is an existing ordinary menu/context action, not a new offer.
+      !(
+        composition.presentation?.progression ||
+        composition.presentation?.context ||
+        composition.presentation?.recordActions === 'progressive'
+      )
+    )
+      continue;
+    links.push({ action, column, name });
+  }
+  return links.slice(0, 4);
+}
+
+export function renderRelatedReferences(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+  view: RequestRuntimeView,
+): string {
+  const links = relatedReferenceActions(surface, data);
+  return links.length
+    ? `<section class="related-reference-group" data-composition-rail><ul class="related-reference-list">${links
+        .map(
+          ({ action, column, name }) =>
+            `<li><span class="related-reference-label">${h(column.label)}</span><span class="related-reference-name">${h(name)}</span><a class="secondary-action" href="${h(navigateHref(action, data, view))}">${h(action.label)}</a></li>`,
+        )
+        .join('')}</ul></section>`
+    : '';
 }
 
 /**
@@ -4826,8 +5045,12 @@ function recordTasksOf(
   data: CompositionData,
   nextActionId?: string,
 ) {
+  const related = new Set(
+    relatedReferenceActions(surface, data).map(({ action }) => action.actionId),
+  );
   return ordered(surface.composition!.actions).filter(
     (value) =>
+      !related.has(value.actionId) &&
       !value.presentation &&
       !value.datasetId &&
       applicable(value, data) &&

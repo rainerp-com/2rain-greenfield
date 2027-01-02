@@ -333,6 +333,9 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .diagnostic-release{margin-top:16px;color:var(--muted)}
 .operation-feedback{grid-column:1/-1;padding:10px var(--pad-x);border:1px solid transparent;border-radius:var(--r-md);background:var(--success-soft);color:var(--success)}
 .operation-feedback strong{margin-right:4px}
+.operation-feedback[data-feedback-compact]{padding:3px 0;border:0;background:transparent;color:var(--success);font-size:var(--t-caption);width:fit-content}
+.operation-feedback[data-feedback-compact] strong{font-weight:500}
+
 .data-panel,.data-empty{grid-column:1/-1}
 
 /* ---------- tables ---------- */
@@ -352,9 +355,9 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 /* A dense timed cell preserves the complete capture rather than clipping
  * its zone or offset. The floor is the ordinary 13px caption token. */
 .captured-time{display:inline-block;vertical-align:baseline;max-width:100%}
-.captured-time>summary{display:inline-flex;align-items:center;gap:3px;cursor:pointer;list-style:none;white-space:nowrap;font:inherit}
+.captured-time>summary{display:inline-flex;align-items:baseline;gap:3px;cursor:pointer;list-style:none;white-space:nowrap;font:inherit}
 .captured-time>summary::-webkit-details-marker{display:none}
-.captured-time>summary>span{color:var(--muted);font-size:var(--t-caption)}
+.captured-time>summary>span{color:var(--muted);font-size:inherit}
 .captured-time__detail{font-size:var(--t-caption);white-space:normal;overflow-wrap:anywhere;max-width:22ch;line-height:1.4;padding-block:4px}
 .part-explanation{font-size:var(--t-caption);margin-block:4px}
 .part-explanation>summary{cursor:pointer;color:var(--muted)}
@@ -727,6 +730,8 @@ a.known-tree__turn{border:1px solid var(--rule-2);border-radius:var(--r-sm);back
 .composition-subtitle{margin:3px 0 0;color:var(--muted);font-size:var(--t-small)}
 .composition-facts{padding:calc(var(--row-y) + 8px) var(--pad-x) calc(var(--row-y) + 10px)}
 .composition-header-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 22px;margin:0}
+@container ledger (min-width:901px){.composition-header-facts{grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:12px 18px}}
+.booking-fact-state{font-size:var(--t-caption);color:var(--muted);white-space:nowrap}
 .composition-header-facts dt,.composition-cell-label{color:var(--muted);font-size:var(--t-caption);font-weight:500}
 .composition-header-facts dd{margin:3px 0 0;color:var(--ink);font-size:var(--t-small);overflow-wrap:anywhere}
 .composition-totals{display:grid;gap:5px;width:min(100%,300px);margin:12px 0 0 auto;font-size:var(--t-small)}
@@ -779,6 +784,15 @@ a.known-tree__turn{border:1px solid var(--rule-2);border-radius:var(--r-sm);back
 .composition-progression-next strong{font-size:14px;font-weight:500}
 .composition-progression-next p{margin:3px 0 0;color:var(--muted);font-size:var(--t-small)}
 .composition-progression-next form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+/* A redundant record/title sentence is announced, not repeated as its own
+   large card. The action shares the narrow stage row when there's room. */
+.composition-progression[data-compact-progression] .composition-progression-next{padding:8px 12px}
+@container ledger (min-width:901px){
+.composition-progression[data-compact-progression]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.composition-progression[data-compact-progression] .composition-progression-steps{padding:8px 12px;grid-template-columns:repeat(auto-fit,minmax(5.5rem,1fr))}
+.composition-progression[data-compact-progression] .composition-progression-next{border-top:0;justify-content:flex-end;padding:8px 12px}
+}
+
 .composition-context{grid-column:1/-1;padding:calc(var(--row-y) + 4px) var(--pad-x);border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet)}
 .composition-context h2{margin:0;font-size:var(--t-small)}
 .composition-context p{margin:3px 0;color:var(--muted);font-size:var(--t-small)}
@@ -895,6 +909,14 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:var(--t-s
 /* Inside the one Linked documents panel each dataset is a divided row. */
 .composition-rail>[data-composition-rail]{border:0;border-radius:0;border-bottom:1px solid var(--rule);background:transparent}
 .composition-rail>[data-composition-rail]:last-child{border-bottom:0}
+.related-default-part>.panel{padding:0;border:0;background:transparent}
+.related-reference-list{list-style:none;display:grid;gap:0;margin:0;padding:0}
+.related-reference-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 8px;padding:7px 0;border-bottom:1px solid var(--rule)}
+.related-reference-list li:last-child{border:0}
+.related-reference-label{font-size:var(--t-caption);color:var(--muted);grid-column:1/-1}
+.related-reference-name{color:var(--ink);font-weight:500;min-width:0;overflow-wrap:anywhere}
+.related-reference-list a{font-size:var(--t-caption)}
+
 .composition-rail>[data-composition-rail] h2{font-size:var(--t-caption);font-weight:500;color:var(--ink-2)}
 .composition-rail>[data-composition-rail][data-resolution=empty] [data-message-sentence],.composition-rail>[data-composition-rail][data-resolution=empty] .composition-message strong{display:inline-flex;align-items:center;height:20px;padding:0 8px;border:1px solid var(--rule-2);border-radius:999px;color:var(--muted);font-size:var(--t-caption);font-weight:500}
 [data-composition-rail]{padding:calc(var(--row-y) + 4px) var(--pad-x) calc(var(--row-y) + 6px)}

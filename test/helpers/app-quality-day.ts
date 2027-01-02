@@ -140,9 +140,22 @@ async function newRental(
   [from, until]: readonly [string, string],
 ): Promise<string> {
   await o.sidebar('Rental orders');
+  const list = page.locator('main [data-declared-list]');
+  if (await list.locator('tbody tr').count()) {
+    assert.equal(
+      await list.getByRole('columnheader', { name: /Destination/u }).count(),
+      1,
+    );
+    assert.match(
+      await list.locator('tbody').innerText(),
+      /Example works site, Calgary/u,
+    );
+  }
   await o.press('New');
   await o.fill('Customer', 'Customer A');
   await need(o, page, 'Currency', 'CAD');
+  await o.fill('Fulfilment', 'Delivery');
+  await o.fill('Destination', 'Example works site, Calgary');
   await o.fill('Starts at', from);
   await o.fill('Ends at', until);
   await o.press('Save');
@@ -244,19 +257,39 @@ export async function dayInTheShop(
     let called = '';
     const until = wall(2 * 24 * 60);
     await job('3 rent a trailer out', async () => {
-      rental = await newRental(o, page, [wall(1), until]);
+      // Use one actual future period on the quote and its hold. A period
+      // differing by a minute is a genuine warning, not a screen defect.
+      const opens = wall(3);
+      rental = await newRental(o, page, [opens, until]);
       await o.press('Agree');
       await o.press('Confirm Agree');
-      let opens = '';
-      // Read the clock after opening the booking task and drawing its page.
-      // Holding a unit is refused if its start has passed before the review.
+      const facts = page.getByRole('region', { name: 'Key facts' });
+      assert.match(
+        await facts.innerText(),
+        /Destination\s+Example works site, Calgary/u,
+      );
+      assert.match(await facts.innerText(), /Fulfilment\s+Delivery/u);
+      assert.match(await facts.innerText(), /Fleet unit\s+Unassigned/u);
+      // Use the quote's exact hours, and refuse a stale fixture period.
       await act(o, page, 'Hold Fleet unit', () => {
-        opens = wall(2);
+        assert.ok(
+          wall(0) < opens,
+          'the configured quote still starts in the future',
+        );
         return { Start: opens, End: until, 'Which Fleet unit': TRAILER };
       });
+      assert.match(await facts.innerText(), /Fleet unit\s+Trailer 101\s+Held/u);
       await act(o, page, 'Confirm Fleet unit');
+      assert.match(
+        await facts.innerText(),
+        /Fleet unit\s+Trailer 101\s+Booked/u,
+      );
       while (wall(0) < opens) await page.waitForTimeout(500);
       await act(o, page, 'Hand over Fleet unit');
+      assert.match(
+        await facts.innerText(),
+        /Fleet unit\s+Trailer 101\s+In use/u,
+      );
     });
     await job('4 take it back and bill it', async () => {
       await o.sidebar('Rental orders');
@@ -288,7 +321,12 @@ export async function dayInTheShop(
         'Document',
         `${called === '—' ? number : `${called} · ${number}`} · CAD 50.00`,
       );
-      await need(o, page, 'Amount to apply (CAD)', '50');
+      // A suggested amount already equal in exact minor units is no extra
+      // box entered. Leave it as is, including a trailing .00.
+      const amount = page.getByLabel('Amount to apply (CAD)', { exact: true });
+      const typed = await amount.inputValue();
+      if (!/^50(?:\.0{1,2})?$/u.test(typed))
+        await o.fill('Amount to apply (CAD)', '50');
       await o.press('Review payment');
       await o.press('Confirm payment application');
     });

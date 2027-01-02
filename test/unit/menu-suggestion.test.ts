@@ -13,6 +13,13 @@ import {
 import { suggestedMenu } from '../../packages/customization/src/menu-suggestion.js';
 import { renderFormControl } from '../../apps/web/src/component-registry.js';
 import {
+  compositionFactIds,
+  relatedReferenceActions,
+  renderCompositionFields,
+  renderCompositionHeader,
+  type CompositionData,
+} from '../../apps/web/src/surface-composition.js';
+import {
   orderedColumns,
   readDeclaredListState,
 } from '../../apps/web/src/list-declaration.js';
@@ -380,5 +387,161 @@ test('APP-QUALITY-1: a fresh wide list gets an ordinary compact All view and kee
     last.list.views.some(
       (v) => v.label === 'All' && !v.layout && !v.conditions,
     ),
+  );
+});
+
+test('APP-QUALITY-1: unarranged record key facts and related links are governed, compact, and never replace authored placement', () => {
+  const reference = {
+    query: { targetId: 'q' },
+    labelField: { targetId: 'title' },
+  };
+  const ids = [
+    'title',
+    'stage',
+    'company',
+    'start',
+    'total',
+    'zero',
+    'notes',
+    'material',
+    'withheld',
+    'vendor',
+    'other',
+    'refused',
+  ];
+  const fields = ids.map((field, orderKey) => ({
+    field,
+    columnId: field,
+    label: field,
+    orderKey,
+    ...(['company', 'vendor', 'other', 'refused'].includes(field)
+      ? { reference }
+      : {}),
+    showWhenEmpty: true,
+  }));
+  const values = {
+    title: 'WO-1',
+    stage: 'Ready',
+    company: 'customer-id',
+    start: '2026-02-01',
+    total: '30.00',
+    zero: '0',
+    notes: 'long text '.repeat(10),
+    material: 'Oak',
+    withheld: 'restricted',
+    vendor: 'vendor-id',
+    other: 'other-id',
+    refused: 'refused-id',
+  };
+  const cells = {
+    ...values,
+    company: 'Example customer',
+    vendor: 'Named vendor',
+    other: 'Other named record',
+    refused: 'Not shown to you',
+  };
+  const record = {
+    recordId: 'row',
+    entityId: 'test.widget',
+    values,
+    withheldFieldIds: ['withheld', 'refused'],
+  };
+  const surface = {
+    surfaceId: 'test:surface.widget',
+    surfaceRole: 'record',
+    label: 'Widget',
+    slots: [{ slot: 'childTables' }],
+    fields: ids.map((fieldId) => ({
+      fieldId,
+      kind: fieldId === 'start' ? 'dateFieldType' : 'textFieldType',
+    })),
+    composition: {
+      fields,
+      children: [],
+      actions: ['company', 'vendor', 'other', 'refused'].map((field) => ({
+        actionId: 'open-' + field,
+        label: 'Open ' + field,
+        orderKey: 1,
+        conditions: [],
+        inputs: [],
+        steps: [],
+        navigate: {
+          surface: { targetId: 'test:surface.target' },
+          query: { targetId: 'test:query.target' },
+          record: { source: 'record', field },
+        },
+      })),
+      presentation: {
+        header: {
+          title: 'title',
+          status: 'stage',
+          subtitle: ['company'],
+          facts: [],
+        },
+        recordActions: 'progressive',
+      },
+    },
+  } as unknown as CompiledSurfaceDefinition;
+  const data = {
+    record,
+    fields: { record, cells },
+    fieldsFailed: false,
+    children: [],
+    offeredActionIds: new Set(),
+    url: '/',
+  } as unknown as CompositionData;
+  assert.deepEqual(compositionFactIds(surface, data), [
+    'start',
+    'total',
+    'zero',
+    'material',
+  ]);
+  assert.deepEqual(
+    relatedReferenceActions(surface, data).map(({ action }) => action.actionId),
+    ['open-vendor', 'open-other'],
+  );
+  const header = renderCompositionHeader(surface, data);
+  assert.match(header, /aria-label="Key facts"/u);
+  assert.match(header, /<dt>zero<\/dt><dd>0<\/dd>/u);
+  assert.match(header, /Example customer/u);
+  assert.doesNotMatch(header, /Named vendor|restricted|long text/u);
+  const details = renderCompositionFields(surface, data);
+  assert.match(details, /long text/u);
+  assert.doesNotMatch(details, /Example customer|Named vendor|<dt>zero<\/dt>/u);
+  // The explicit field remains in details even if repeated in a company-authored
+  // layout; no runtime guess moves it, and the original navigation stays.
+  const authored = {
+    ...surface,
+    layouts: [{ body: { mode: 'detail' } }],
+  } as unknown as CompiledSurfaceDefinition;
+  assert.deepEqual(compositionFactIds(authored, data), []);
+  assert.deepEqual(relatedReferenceActions(authored, data), []);
+  const declared = {
+    ...surface,
+    composition: {
+      ...surface.composition!,
+      presentation: {
+        ...surface.composition!.presentation!,
+        header: {
+          ...surface.composition!.presentation!.header!,
+          facts: ['total'],
+        },
+      },
+    },
+  };
+  assert.deepEqual(compositionFactIds(declared, data), ['total']);
+  const booked = {
+    ...data,
+    bookings: {
+      status: 'ready' as const,
+      zone: 'UTC',
+      slots: new Map(),
+      titles: new Map(),
+      facts: [{ label: 'Equipment', name: 'Unit 72', state: 'In use' }],
+    },
+  };
+  assert.match(
+    renderCompositionHeader(surface, booked),
+    /<dt>Equipment<\/dt><dd>Unit 72 <span class="booking-fact-state">In use<\/span>/u,
   );
 });

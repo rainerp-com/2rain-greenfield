@@ -81,21 +81,30 @@ export function chargeAnswers(
       say: [
         ...(charge.overBilled ?? []),
         ...(charge.byHand ?? []),
-        `As of ${told.asOf(charge.asOf)} · Before tax`,
-        ...(charge.calledOff?.since
-          ? [calledOffWords(charge)]
-          : [
-              ...(atEndNote(charge) ? [atEndNote(charge)] : []),
-              ...(charge.nothingDueYet ? ['Not due yet.'] : []),
-              ...(charge.waits?.length ? ['Some charges are waiting.'] : []),
-              ...(!charge.nothingDueYet &&
-              !charge.atEnd &&
-              !charge.waits?.length &&
-              !/[1-9]/u.test(charge.unbilled) &&
-              /[1-9]/u.test(charge.billed)
-                ? ['Nothing more is due now.']
-                : []),
-            ]),
+        [
+          `As of ${told.asOf(charge.asOf)} · Before tax`,
+          ...(!charge.calledOff?.since
+            ? [
+                ...(atEndNote(charge)
+                  ? [
+                      charge.atEnd === 'all'
+                        ? 'Billed at end'
+                        : 'Part billed at end',
+                    ]
+                  : []),
+                ...(charge.nothingDueYet ? ['Not due yet'] : []),
+                ...(charge.waits?.length ? ['Some charges waiting'] : []),
+                ...(!charge.nothingDueYet &&
+                !charge.atEnd &&
+                !charge.waits?.length &&
+                !/[1-9]/u.test(charge.unbilled) &&
+                /[1-9]/u.test(charge.billed)
+                  ? ['Nothing more is due now.']
+                  : []),
+              ]
+            : []),
+        ].join(' · '),
+        ...(charge.calledOff?.since ? [calledOffWords(charge)] : []),
       ],
       explain: [
         ...(charge.reasons?.length
