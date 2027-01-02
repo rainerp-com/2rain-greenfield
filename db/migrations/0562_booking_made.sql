@@ -19,8 +19,8 @@ DO $$ DECLARE one record; said text; BEGIN FOR one IN SELECT * FROM (VALUES
     -- The shared resolver does not own the company choice: direct runtime calls
     -- and all set members must still be constrained by the released binding.
     ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',1,
-      $a$  released_binding := op->'booking'; command := released_binding->>'operation';$a$,
-      $a$  released_binding := op->'booking'; command := released_binding->>'operation';
+      $a$  PERFORM north_star_internal.booking_require_permission(t,e,principal,target_company,released_binding->>'resourceReadPermission',diary.entity_id);$a$,
+      $a$  PERFORM north_star_internal.booking_require_permission(t,e,principal,target_company,released_binding->>'resourceReadPermission',diary.entity_id);
   IF released_binding->>'bindingVersion'='booking.commitment/v1' AND command='hold' THEN
     IF released_binding#>>'{makes,begins}'='now' AND (input#>>'{interval,kind}' IS DISTINCT FROM 'now'
       OR (input->'interval') ?| ARRAY['start','startOffsetSeconds']) THEN RAISE EXCEPTION 'booking.notAskedHere'; END IF;

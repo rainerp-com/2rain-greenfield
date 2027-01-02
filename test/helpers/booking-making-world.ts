@@ -46,19 +46,21 @@ export async function rawHold(
   kind: boolean,
   interval: Record<string, unknown>,
   quantity = '1',
+  unauthorisedPrincipal?: string,
 ) {
   const local = `custom_${owner}`;
   const expectedOwnerRevision = (await world.read(local, recordId)).revision;
   return world.runtime.entry.run(
     { headers: { cookie: 'northstar-demo-actor=manager' } },
     async (view) => {
+      const principal = unauthorisedPrincipal ?? view.principalId;
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
         await client.query('SET LOCAL ROLE north_star_runtime');
         await client.query(
           "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true),set_config('north_star.request_id',$4,true)",
-          [view.tenantId, view.environmentId, view.principalId, view.requestId],
+          [view.tenantId, view.environmentId, principal, view.requestId],
         );
         const result = await client.query<{ result: Record<string, unknown> }>(
           'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
@@ -78,7 +80,7 @@ export async function rawHold(
             {
               executionPrincipal: {
                 kind: 'HUMAN',
-                principalId: view.principalId,
+                principalId: principal,
               },
               requestId: view.requestId,
               channel: 'UI',

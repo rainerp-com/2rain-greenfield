@@ -107,6 +107,33 @@ test(
             'PICK-1 SQL Hold ignored its right-away choice',
           );
           assert.deepEqual(await bookedOf(w.pool, next.recordId), []);
+          // The same lack of permission says the same thing whether the
+          // company's choice would admit the supplied interval or not.
+          const stranger = randomUUID();
+          for (const interval of [
+            { kind: 'now', length: { count: 2, unit: 'days' } },
+            {
+              kind: 'time',
+              start: at('10:00'),
+              length: { count: 3, unit: 'days' },
+            },
+          ]) {
+            await assert.rejects(
+              rawHold(
+                w.pool,
+                w.world,
+                'watch',
+                next.recordId,
+                lamp,
+                false,
+                interval,
+                '1',
+                stranger,
+              ),
+              /booking\.endpointUnavailable/u,
+            );
+            assert.deepEqual(await bookedOf(w.pool, next.recordId), []);
+          }
           // What was held before is confirmed as it was made.
           const [old] = await bookedOf(w.pool, first.recordId);
           const firm = await first.press(
