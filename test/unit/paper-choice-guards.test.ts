@@ -19,6 +19,12 @@ import {
   type PaperTerms,
 } from '../../packages/canonical-model/src/paper-issue-behavior.js';
 import {
+  issueWithMoney,
+  type ReadBooks as MoneyBooks,
+  type ReadDraft,
+  type ReadPaper,
+} from '../../packages/canonical-model/src/paper-money-behavior.js';
+import {
   draftCredit,
   shareUpTo,
   turnedRound,
@@ -394,4 +400,87 @@ test('a matched bank entry alone refuses void', async () => {
 test('paper tax halves round away from nothing', () => {
   assert.equal(written(rounded(exact('0.125'), 2)), '0.13');
   assert.equal(written(rounded(exact('-0.125'), 2)), '-0.13');
+});
+
+// The issued paper's own posting day is checked before the payment's room.
+const money: ReadPaper = {
+  recordId: 'money',
+  company: 'mine',
+  party: 'buyer',
+  currency: 'CAD',
+  stage: 'open',
+  revision: 2,
+  total: '10',
+  applied: '0',
+  balance: '10',
+  booked: { entryId: 'receipt', account: 'due', day: DAY },
+};
+const joined = (day: string, more: Partial<MoneyBooks> = {}) => {
+  const draft: ReadDraft = {
+    recordId: 'draft',
+    company: 'mine',
+    party: 'buyer',
+    currency: 'CAD',
+    stage: 'draft',
+    revision: 1,
+    amount: '5',
+    day,
+    control: { account: 'due', role: 'receivable' },
+    counter: { account: 'bank', role: 'cash' },
+  };
+  return issueWithMoney(
+    { owed: 'toUs', from: 'payment', withinBilled: false, scale: 2 },
+    { money: 'money', paper: 'draft' },
+    {
+      company: 'mine',
+      books: {
+        home: 'CAD',
+        today: TODAY,
+        start: DAY,
+        decimalsOf: () => 2,
+        inUse: () => true,
+        ...more,
+      },
+      paper: () => Promise.resolve(money),
+      draft: () => Promise.resolve(draft),
+    },
+  );
+};
+const noJoined = (
+  day: string,
+  code: string,
+  value: string,
+  books: Partial<MoneyBooks> = {},
+) =>
+  assert.rejects(
+    joined(day, books),
+    (error: unknown) =>
+      error instanceof BehaviorRefusal &&
+      error.code === code &&
+      error.value === value,
+    code,
+  );
+
+test('a joined issue cannot post on a future document day', async () => {
+  await noJoined(LATER, 'openItemPost.forwardDate', 'day');
+  // A future document day takes precedence even before books begin.
+  await noJoined(LATER, 'openItemPost.forwardDate', 'day', { start: LATER });
+});
+
+test('a joined issue cannot post on or before the closed-through day', async () => {
+  await noJoined(DAY, 'ledger.closedBooks', 'day', { closedThrough: DAY });
+  // A closed day is told before a day prior to the start.
+  await noJoined('2026-05-31', 'ledger.closedBooks', 'day', {
+    closedThrough: DAY,
+  });
+});
+
+test('a joined issue cannot post before the begun books', async () => {
+  await noJoined('2026-05-31', 'ledger.beforeBooksStart', 'day');
+  const plan = await joined(DAY);
+  assert.equal(plan.issued?.day, DAY);
+});
+
+test('a joined issue requires books to have begun by the trusted day', async () => {
+  await noJoined(DAY, 'openItem.postingRequired', 'paper', { start: LATER });
 });

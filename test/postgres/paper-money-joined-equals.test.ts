@@ -122,6 +122,96 @@ test(
           },
         );
         await w.begin(COMPANY, '2026-01-01');
+        await t.test(
+          'the joined issue obeys the ordinary posting day, and a refusal writes nothing',
+          async () => {
+            const way = 'wick_back_uses';
+            const today = (await w.readBooks(COMPANY)).today;
+            const tomorrow = new Date(`${today}T00:00:00Z`);
+            tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+            const future = tomorrow.toISOString().slice(0, 10);
+            const money = { amount: '9', day: THIRD };
+            const ends = await w.writeDraft(
+              { way, money },
+              { amount: '5', day: future },
+            );
+            const beforeStart = await more(ends, 'CAD', {
+              amount: '5',
+              day: '2025-12-31',
+            });
+            const onClosed = await more(ends, 'CAD', {
+              amount: '5',
+              day: FIRST,
+            });
+            const refuseDay = async (
+              what: string,
+              draft: Ends,
+              code: string,
+              value = 'day',
+            ) => {
+              const before = await w.rowsOf(draft.company);
+              await no(
+                what,
+                draft,
+                { money: draft.money, paper: draft.papers[0]! },
+                code,
+                value,
+              );
+              // Exact rows, not just counts: no changed balance, state, journal
+              // line, settlement, or paper revision may survive the refusal.
+              assert.deepEqual(await w.rowsOf(draft.company), before, what);
+            };
+            await refuseDay(
+              'after trusted company day',
+              ends,
+              'openItemPost.forwardDate',
+            );
+            await refuseDay(
+              'before the books start',
+              beforeStart,
+              'ledger.beforeBooksStart',
+            );
+            await w.close(COMPANY, FIRST);
+            try {
+              await refuseDay(
+                'on the closed-through day',
+                onClosed,
+                'ledger.closedBooks',
+              );
+              await refuseDay(
+                'closed day is told before the books start',
+                beforeStart,
+                'ledger.closedBooks',
+              );
+            } finally {
+              await w.close(COMPANY, null);
+            }
+
+            // A chosen first day in the future is not a begun ledger. Use
+            // another company so its date does not disturb earlier proofs.
+            const company = await w.anotherCompany('FUTURE-BOOKS');
+            await w.begin(company, future);
+            const waiting = await w.writeDraft(
+              { way, money, company },
+              { amount: '5', day: today },
+            );
+            await refuseDay(
+              'books have a future start',
+              waiting,
+              'openItem.postingRequired',
+              'paper',
+            );
+            const futureDraft = await more(waiting, 'CAD', {
+              amount: '5',
+              day: future,
+            });
+            await refuseDay(
+              'forward document day is told before books have begun',
+              futureDraft,
+              'openItemPost.forwardDate',
+            );
+          },
+        );
         const money = { amount: '60.05', day: THIRD };
         const drafts = [
           { amount: '33.33', day: SECOND },
@@ -142,7 +232,7 @@ test(
           assert.deepEqual([count.made, count.entries], [14, 8 + 6 + 5]);
         });
         await t.test(
-          'money paid ahead in another currency: today has no way to book it',
+          'known non-parity: foreign supplier prepayment is planned but the entire press rolls back',
           async () => {
             // Found here, and not put right here. The blocks say what would stand
             // there; the journal takes no second entry beside one of this kind,
@@ -153,6 +243,7 @@ test(
                 { amount: '33.33', day },
               );
               const before = await w.counted();
+              const rows = await w.rowsOf(ends.company);
               const plan = await w.planJoined(ends, {
                 ...{ money: ends.money, paper: ends.papers[0]! },
               });
@@ -161,6 +252,7 @@ test(
               const { said } = await w.todayJoined(ends, 'USD');
               assert.equal(said, 'P0001: ledger.oneEntryPerTransaction');
               assert.deepEqual(await w.counted(), before);
+              assert.deepEqual(await w.rowsOf(ends.company), rows);
             }
           },
         );

@@ -1308,7 +1308,7 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
   // ------------------------------------------------------------------ the company
 
   /** One more company of the same owner. */
-  const anotherCompany = async () => {
+  const anotherCompany = async (code = 'OTHER') => {
     const recordId = randomUUID();
     sure(
       await driver.invoke(
@@ -1319,7 +1319,7 @@ export async function paperMoneyWorld(at: ConfigWorld, design: Row) {
           relations: {},
           values: {
             [id('field.legal_entity_name')]: 'The other company',
-            [id('field.legal_entity_code')]: 'OTHER',
+            [id('field.legal_entity_code')]: code,
             [id('field.legal_entity_is_default')]: false,
             [id('field.legal_entity_status')]: id(
               'option.legal_entity_status_active',

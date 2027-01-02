@@ -1418,6 +1418,78 @@
           "expected": "an issued bill of all of them is not there"
         }
       ]
+    },
+    {
+      "name": "pick-joined-forward-day",
+      "claim": "The joined issue does not book the future document day.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "if (draft.day > books.today)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "a joined issue cannot post on a future document day"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "a joined issue cannot post on a future document day",
+          "expected": "Missing expected rejection: openItemPost.forwardDate"
+        }
+      ]
+    },
+    {
+      "name": "pick-joined-closed-day",
+      "claim": "The joined issue does not book a closed document day.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "if (books.closedThrough !== undefined && draft.day <= books.closedThrough)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "a joined issue cannot post on or before the closed-through day"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "a joined issue cannot post on or before the closed-through day",
+          "expected": "Missing expected rejection: ledger.closedBooks"
+        }
+      ]
+    },
+    {
+      "name": "pick-joined-before-books",
+      "claim": "The joined issue is not booked before the begun books.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "if (begun && draft.day < books.start!)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "a joined issue cannot post before the begun books"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "a joined issue cannot post before the begun books",
+          "expected": "Missing expected rejection: ledger.beforeBooksStart"
+        }
+      ]
+    },
+    {
+      "name": "pick-joined-future-start",
+      "claim": "A chosen books start in the future is not begun.",
+      "file": "packages/canonical-model/src/paper-money-behavior.ts",
+      "original": "const begun = books.start !== undefined && books.start <= books.today;",
+      "replacement": "const begun = books.start !== undefined;",
+      "test": {
+        "files": ["test/unit/paper-choice-guards.test.ts"],
+        "namePattern": "a joined issue requires books to have begun by the trusted day"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-choice-guards.test.ts",
+          "name": "a joined issue requires books to have begun by the trusted day",
+          "expected": "openItem.postingRequired"
+        }
+      ]
     }
   ]
 }

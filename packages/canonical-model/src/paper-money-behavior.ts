@@ -195,7 +195,9 @@ export const TAKE_MONEY_OFF: ActContract = {
  * back to a customer, held for a record, or paid to a supplier ahead
  * (`openItem.issueApply/v2`). What Issue asks of the paper itself, an account
  * and an open day, is the other act's. That money is issued together with its
- * use (`v1`) no change of Customize can say, so it is not described. */
+ * use (`v1`) no change of Customize can say, so it is not described. Foreign-
+ * currency supplier prepayment is a known non-parity witness: the description
+ * plans the entries, but today's engine rejects and rolls back the press. */
 export const ISSUE_WITH_MONEY: ActContract = {
   act: 'paper.issueWithMoney',
   label: 'Issue a paper with the money it is paid from',
@@ -835,7 +837,14 @@ function atRate(
  * A draft issued, and all that it comes to taken from one money, in one press:
  * it is settled at once. First the paper's own entry, on its day; in another
  * currency the money and the paper may be worth different amounts at home, and
- * that is a gain or a loss as with any use.
+ * that is a gain or a loss as with any use. This closed description assumes
+ * the ordinary Issue preflight supplied the document day, valid currency,
+ * accounts and rate: it does not reproduce account selection, rate lookup,
+ * tax, stock, approval, or gateway preflight. Posting day and the actual
+ * books start still constrain the proposed entry. For a supplier prepayment
+ * in foreign currency it deliberately describes the proposed rows only:
+ * today's gateway rolls back with ledger.oneEntryPerTransaction, so that
+ * case is not an equality claim.
  */
 export async function issueWithMoney(
   use: MoneyUse,
@@ -867,8 +876,18 @@ export async function issueWithMoney(
   const total = stored(draft.amount!, scale);
   if (total < 0n)
     no('openItem.amountNegative', 'amount', 'It is below nothing.');
+  // The ordinary issue review plans the paper's own entry before it checks
+  // whether the joined payment can be used. Future and closed days still
+  // refuse before books begin; only a begun start bounds the entry below.
+  if (draft.day > books.today)
+    no('openItemPost.forwardDate', 'day', 'That day is still to come.');
+  if (books.closedThrough !== undefined && draft.day <= books.closedThrough)
+    no('ledger.closedBooks', 'day', `Closed through ${books.closedThrough}.`);
+  const begun = books.start !== undefined && books.start <= books.today;
+  if (begun && draft.day < books.start!)
+    no('ledger.beforeBooksStart', 'day', `They begin on ${books.start}.`);
   if (total === 0n) no('openItem.amountInvalid', 'amount', 'It is nothing.');
-  if (books.start === undefined)
+  if (!begun)
     no('openItem.postingRequired', 'paper', 'The books have not begun.');
   takesFrom(money);
   if (draft.party !== money.party)

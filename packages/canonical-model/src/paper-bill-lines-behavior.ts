@@ -844,8 +844,10 @@ const shareLacks = (
       ? (lines as DocumentGenerationRelationLines).amountFieldId
       : (lines as DocumentGenerationRelationLines).share!.depositFieldId!;
 
-/** Everything that the press writes, worked out from what was read, or the first
- * thing that stops it, by its name, before anything is written. */
+/** Everything that the standalone bill-lines press writes, worked out from
+ * what was read, or the first thing that stops it, before anything is written.
+ * It omits zero-amount lines; compound internal draft-and-issue paths may
+ * retain informational zero lines and are outside this description. */
 export async function billLinesOf(
   billing: LineBilling,
   read: ReadForBilling,
