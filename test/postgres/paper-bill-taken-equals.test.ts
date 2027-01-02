@@ -117,9 +117,11 @@ const work = async (desk: Desk) => {
     // What is taken now is billed on a draft of its own.
     await w.take(one, [undefined, '3.5', '2.5']);
     const last = await both(one, `${words}: the rest`);
-    assert.ok('values' in last.planned.plan!.paper!, words);
+    const plan = last.planned.plan;
+    assert.ok(plan?.paper, words);
+    assert.ok('values' in plan.paper, words);
     assert.deepEqual(
-      last.planned.plan.lines.map(({ values }) => values[paper.amountId]),
+      plan.lines.map(({ values }) => values[paper.amountId]),
       // 4.305 and 0.025: to the even one.
       ['4.30', '0.02'],
       words,
