@@ -18,10 +18,10 @@ export const EXPECTED: Readonly<Record<string, Expected>> = {
   'live: a link that is a must, to a type nobody can make': [null],
   'live: a list is read by a query that was taken off': 'notStorable',
   'live: a move waits for a stage that is not there': [
-    'with: Permit gets the stage “Stamped” and the action “Make it Stamped”, from Asked.',
+    'with: From today “Sail” no longer asks for this: the linked Permit has to be northstar.app:state.custom_permit_stamped.',
   ],
   'live: a move waits for a stage whose action was taken off': [
-    'with: Permit gets the action “Give again”, from Asked to Given, for whoever had “Give”.',
+    'with: From today “Sail” no longer asks for this: the linked Permit has to be Given.',
   ],
   'live: a must that no form shows': 'notStorable',
   'live: a paper is sent to a customer who may be missing': [null],
@@ -30,7 +30,7 @@ export const EXPECTED: Readonly<Record<string, Expected>> = {
   ],
   'live: a stage nobody can ever reach': [null],
   'live: a step begins where the other record never stands': [
-    'with: Boat gets the action “Cast off again”, from Moored to At sea, for whoever had “Cast off”.',
+    'with: “Leave” no longer does “Haul out” as well.',
   ],
   'live: a step over a link that may stay empty': [
     'with: “Boat” has to be filled in on every new Trip from now on. Those that are there already may go on without it.',
@@ -40,13 +40,13 @@ export const EXPECTED: Readonly<Record<string, Expected>> = {
     'with: The workflow “ask-to-give” is taken off.',
   ],
   'live: an action also does something that was taken off': [
-    'with: Boat gets the action “Cast off again” for whoever had “Cast off”, and “Leave” does that one.',
+    'with: “Leave” no longer does “Cast off” as well.',
   ],
   'live: an action taken from everybody who had it': [null],
   'live: an action whose right was taken off': [null],
   'live: an answer on the lines that no form of theirs shows': 'notStorable',
   'live: an end waits for records that never get there': [
-    'with: Watch gets the action “Stand down again”, from Standing to Stood, for whoever had “Stand down”.',
+    'with: From today “Close” no longer asks for this: every Watch that links to it has to be Stood.',
   ],
   'live: one check that never passes': [null],
   'live: own code reads a field that was taken off': [null],
@@ -78,9 +78,7 @@ export const EXPECTED: Readonly<Record<string, Expected>> = {
   'reader: a-part-nobody-stated': 'notStorable',
   'reader: acts-on-what-it-cannot-open': [null],
   'reader: always-no-beside-approval': [],
-  'reader: answer-that-sticks': [
-    'with: Trial and its lines can also be edited while it is Done.',
-  ],
+  'reader: answer-that-sticks': [null],
   'reader: approval-on-a-shared-record': [
     'with: Whoever asks for “Take” may approve it too.',
   ],
@@ -101,12 +99,8 @@ export const EXPECTED: Readonly<Record<string, Expected>> = {
   'reader: links-that-never-agree-again': [],
   'reader: longer-than-the-box': [null, null],
   'reader: must-on-the-linked-record': [],
-  'reader: no-other-in-a-locked-stage': [
-    'with: Permit and its lines can also be edited while it is Read.',
-  ],
-  'reader: number-that-sticks': [
-    'with: Trial and its lines can also be edited while it is Done.',
-  ],
+  'reader: no-other-in-a-locked-stage': [null],
+  'reader: number-that-sticks': [null],
   'reader: photo-after-three': 'refused',
   'reader: photo-no-box-says-so': [],
   'reader: photo-nobody-may-add': [null],

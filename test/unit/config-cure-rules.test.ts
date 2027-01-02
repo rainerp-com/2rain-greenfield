@@ -48,6 +48,7 @@ import {
   designOf as made,
   entity,
   field,
+  fixed,
   id,
   lines,
   link,
@@ -919,7 +920,14 @@ test('C3: a check on a figure that is worked out holds no longer once what it is
 test('what the check cannot follow is gone round by no fix', () => {
   const some = {
     ...SEEN,
-    askedWhen: compare(own('permit_cost'), 'greaterThan', whole(1000)),
+    askedWhen: compare(
+      own('permit_cost'),
+      'greaterThan',
+      fixed({
+        ...{ kind: 'decimal', value: '1000', precision: 18, scale: 6 },
+        ...{ unit: null, currency: null },
+      }),
+    ),
   };
   for (const [name, trial, question, subject] of [
     [
@@ -933,7 +941,13 @@ test('what the check cannot follow is gone round by no fix', () => {
       liveTrial(
         withHistory(() =>
           made([
-            ...PERMIT,
+            PERMIT[0],
+            stages(
+              'permit',
+              ['Asked', 'Checked', 'Check'],
+              ['Checked', 'Weighed', 'Weigh'],
+              ['Weighed', 'Filed', 'File'],
+            ),
             ROWS,
             some,
             waits('permit', 'File', {

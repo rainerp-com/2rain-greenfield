@@ -359,6 +359,57 @@
           "expected": "both steps would be gone"
         }
       ]
+    },
+    {
+      "name": "cure-keeps-off-the-stages",
+      "claim": "A fix that changes the way through the stages is offered to nobody yet.",
+      "file": "packages/customization/src/config-cure.ts",
+      "original": "WAYS.filter((one) => stages || !OF_STAGES.has(one))",
+      "replacement": "WAYS",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "a fix that changes the way through the stages is offered to nobody yet",
+          "expected": "transitions"
+        }
+      ]
+    },
+    {
+      "name": "cure-reads-a-figure",
+      "claim": "C3: a check on a figure that is worked out holds no longer once anything is written.",
+      "file": "packages/customization/src/config-cure-changes.ts",
+      "original": "(text.match(VALUE_ID) ?? []).some((id) => !boxes.has(id));",
+      "replacement": "false;",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "C3: a check on a figure that is worked out holds no longer once what it is of is written",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "cure-stays-off-the-unseen",
+      "claim": "What the check cannot follow is gone round by no fix.",
+      "file": "packages/customization/src/config-cure-changes.ts",
+      "original": "givenByAnAct(asked, cured) ?? unseen(asked, cured)",
+      "replacement": "givenByAnAct(asked, cured)",
+      "test": {
+        "files": ["test/unit/config-cure-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/config-cure-rules.test.ts",
+          "name": "what the check cannot follow is gone round by no fix",
+          "expected": "a new way"
+        }
+      ]
     }
   ]
 }

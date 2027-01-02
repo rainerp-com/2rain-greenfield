@@ -177,15 +177,6 @@ const CASES: readonly LiveCase[] = [
   },
   {
     ...SEASON,
-    name: 'cure-way',
-    fix: /^Watch gets the action “Make it Stood”, from Standing/u,
-    tells: [/“Make it Stood” on Watch can be done by whoever holds/u],
-    records: closing((press, watch) => [
-      () => press('watch', 'watch_action_make_it_stood', watch),
-    ]),
-  },
-  {
-    ...SEASON,
     name: 'cure-off',
     fix: /^From today “Close” no longer asks for this/u,
     tells: [/“Close” on Season no longer asks for this/u],

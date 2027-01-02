@@ -557,11 +557,12 @@ interface Asked {
   readonly reads: (value: string) => boolean;
   readonly again: (act: Act) => boolean;
 }
-/** `boxes`: what somebody can write. Of a figure that is worked out it is not read
- * here from what; so whatever is written may change it. */
+const VALUE_ID = /[a-z.]+:field\.[a-z0-9_.-]+/gu;
+/** `boxes`: what somebody fills in, on whatever record. Any other value is worked
+ * out or looked up, and it is not read here from what; so whatever is written may
+ * change it. */
 const askedFacts = (
   acts: readonly Act[],
-  fields: readonly string[],
   boxes: ReadonlySet<string>,
 ): readonly Asked[] =>
   acts.flatMap((act) => [
@@ -575,7 +576,7 @@ const askedFacts = (
       // A yes is given for all of it; what nobody can follow may be as well.
       const all =
         ['yes', 'open'].includes(need.want.kind) ||
-        fields.some((id) => !boxes.has(id) && text.includes(`"${id}"`));
+        (text.match(VALUE_ID) ?? []).some((id) => !boxes.has(id));
       return {
         key,
         reads: (value) => all || text.includes(`"${value}"`),
@@ -696,6 +697,13 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
     return of(before, hung) !== of(after, hangs);
   };
   const [hung, hangs] = [hanging(before, design), hanging(after, design)];
+  const boxes = new Set(
+    [before, after].flatMap((whole) =>
+      [...whole.acts.values()].flatMap(({ shows }) =>
+        shows.map(({ value }) => value),
+      ),
+    ),
+  );
   for (const [entityId, { states }] of after.stages) {
     const stages = before.stages.get(entityId);
     if (!stages) continue;
@@ -760,17 +768,7 @@ function reached(before: Whole, after: Whole, design: Design): string[] {
               }
         }
       }
-    const facts = askedFacts(
-      old,
-      rows(design, 'fields')
-        .filter((one) => target(one.entity) === entityId)
-        .map(({ fieldId }) => String(fieldId)),
-      new Set(
-        [...(before.of.get(entityId) ?? []), ...now].flatMap(({ shows }) =>
-          shows.map(({ value }) => value),
-        ),
-      ),
-    );
+    const facts = askedFacts(old, boxes);
     const was = undoneBy(before, entityId, facts, hung.get(entityId) ?? []);
     const is = undoneBy(after, entityId, facts, hangs.get(entityId) ?? []);
     const were = waysFrom(stages.initial, new Set(), old, wasAsked, true, was);
