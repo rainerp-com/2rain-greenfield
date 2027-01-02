@@ -8,6 +8,7 @@ import {
   canonicalZone,
   canonicalize,
   normalizeApplicationPackage,
+  processTzdbVersion,
   resolveTypedEntry,
 } from '../../packages/canonical-model/src/index.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
@@ -745,6 +746,40 @@ test('the web control preserves typed entry, leaves an untouched capture alone a
   assert.equal(
     web.compactRecordZoneText(formerCalendar),
     '2026-07-04 09:15 UTC\u221206:00 America/Edmonton',
+  );
+  const latest = { ...ordinary, tzdbVersion: processTzdbVersion() };
+  const now = new Date('2026-07-01T00:00:00Z');
+  const summary = (html: string) => html.split('</summary>')[0]!;
+  const disclosure = web.capturedTimeDisclosure(
+    latest,
+    web.recordZoneText(latest)!,
+    now,
+  )!;
+  assert.match(summary(disclosure), /Jul 4, 09:15/u);
+  assert.doesNotMatch(summary(disclosure), /America\/Toronto|UTC/u);
+  assert.match(disclosure, /2026-07-04 09:15 UTC\u221204:00 America\/Toronto/u);
+  const overlap = { ...saved, tzdbVersion: processTzdbVersion() };
+  const repeated = web.capturedTimeDisclosure(
+    overlap,
+    web.recordZoneText(overlap)!,
+    now,
+  )!;
+  assert.match(summary(repeated), /Nov 1, 01:30:15\.250 UTC\u221205:00/u);
+  assert.doesNotMatch(summary(repeated), /America\/Toronto/u);
+  const historical = web.capturedTimeDisclosure(
+    formerCalendar,
+    web.recordZoneText(formerCalendar)!,
+    now,
+  )!;
+  assert.match(summary(historical), /Jul 4, 09:15 UTC\u221206:00/u);
+  assert.match(historical, /America\/Edmonton/u);
+  assert.equal(
+    web.capturedTimeDisclosure(formerCalendar, 'Not shown to you', now),
+    null,
+  );
+  assert.equal(
+    web.capturedTimeDisclosure(ordinary.civil, ordinary.civil, now),
+    null,
   );
   assert.equal(web.compactRecordZoneText('2026-07-04T09:15:00.000'), null);
   assert.equal(web.recordZoneText('2026-11-01T06:30:00.000Z'), null);

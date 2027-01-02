@@ -351,7 +351,15 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .data-table-wrap td[data-column-priority="0"] .record-link{white-space:nowrap}
 /* A dense timed cell preserves the complete capture rather than clipping
  * its zone or offset. The floor is the ordinary 13px caption token. */
-@media(min-width:901px){.data-table-wrap td[data-cell-moment]{font-size:var(--t-caption);font-variant-numeric:tabular-nums;white-space:nowrap;padding-inline:8px}}
+.captured-time{display:inline-block;vertical-align:baseline;max-width:100%}
+.captured-time>summary{display:inline-flex;align-items:center;gap:3px;cursor:pointer;list-style:none;white-space:nowrap;font:inherit}
+.captured-time>summary::-webkit-details-marker{display:none}
+.captured-time>summary>span{color:var(--muted);font-size:var(--t-caption)}
+.captured-time__detail{font-size:var(--t-caption);white-space:normal;overflow-wrap:anywhere;max-width:22ch;line-height:1.4;padding-block:4px}
+.part-explanation{font-size:var(--t-caption);margin-block:4px}
+.part-explanation>summary{cursor:pointer;color:var(--muted)}
+.part-explanation>p{white-space:normal}
+@media(min-width:901px){.data-table-wrap td[data-cell-moment]{font-size:var(--t-body);font-variant-numeric:tabular-nums;white-space:nowrap;padding-inline:8px}}
 .data-panel>.data-table-wrap :is(th,td):first-child{padding-inline-start:var(--pad-x)}
 .data-panel>.data-table-wrap :is(th,td):last-child{padding-inline-end:var(--pad-x)}
 .data-panel>.data-table-wrap,.composition-collection>.data-table-wrap{margin:12px calc(-1 * var(--pad-x)) calc(-1 * (var(--row-y) + 8px));border-top:1px solid var(--rule)}

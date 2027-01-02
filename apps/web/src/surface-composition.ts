@@ -130,7 +130,11 @@ import {
   type FillField,
   type FillableFieldKind,
 } from '../../../packages/runtime/src/file-read.js';
-import { dateTimeBindings, quietDateOnly } from './date-time-field.js';
+import {
+  capturedTimeDisclosure,
+  dateTimeBindings,
+  quietDateOnly,
+} from './date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import {
   correctionReview,
@@ -3253,6 +3257,32 @@ export function taskRunsWithoutSections(
   );
 }
 
+/** Only use a captured value when the governed display independently says it. */
+function rowCapture(row: Row, column: Column): string | null {
+  const value = row.cells[column.columnId];
+  return value === undefined
+    ? null
+    : capturedTimeDisclosure(row.record.values[column.field], value);
+}
+
+function compositionCell(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+  id: string,
+): string {
+  const column = surface.composition?.fields.find((one) => one.columnId === id);
+  const value = data.fields.cells[id] ?? '—';
+  const capture = column ? rowCapture(data.fields, column) : null;
+  if (capture) return capture;
+  return totalLink(
+    data.fields.opens?.[id],
+    surface.fields?.find(({ fieldId }) => fieldId === column?.field)?.kind ===
+      'dateFieldType'
+      ? quietDateOnly(h(value))
+      : h(value),
+  );
+}
+
 /** What stands under a record's name: what its design says, and where it says
  * nothing the first two records it links to (APP-QUALITY-1). */
 function subtitleCells(
@@ -3260,12 +3290,21 @@ function subtitleCells(
   data: CompositionData,
 ): readonly string[] {
   const said = surface.composition!.presentation!.header!.subtitle;
+  const subtitleValue = (id: string): string => {
+    const column = surface.composition!.fields.find(
+      (one) => one.columnId === id,
+    );
+    return (
+      (column ? rowCapture(data.fields, column) : null) ??
+      h(data.fields.cells[id] ?? '—')
+    );
+  };
   const known = (id: string) => {
     const value = data.fields.cells[id];
-    return value && value !== '—' ? [value] : [];
+    return value && value !== '—' ? [subtitleValue(id)] : [];
   };
   return said.length
-    ? said.map((id) => data.fields.cells[id] ?? '—')
+    ? said.map(subtitleValue)
     : ordered(surface.composition!.fields)
         .filter(({ reference }) => reference)
         .flatMap(({ columnId }) => known(columnId))
@@ -3291,7 +3330,7 @@ export function renderCompositionHeader(
   // The facts stay in the header's markup and are laid out after the
   // stepper (the header is `display:contents`; see ledger-styles.ts).
   // The eyebrow names the record's type: "Purchase order", not its page.
-  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.oneLabel ?? surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${data.lineOf?.line ? h(data.lineOf.line) : cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><p class="composition-subtitle">${subtitleCells(surface, data).map(h).join(' · ')}</p></div>${renderCompositionFacts(surface, data)}</header>`;
+  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.oneLabel ?? surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${data.lineOf?.line ? h(data.lineOf.line) : cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><div class="composition-subtitle">${subtitleCells(surface, data).join(' · ')}</div></div>${renderCompositionFacts(surface, data)}</header>`;
 }
 
 /**
@@ -3326,14 +3365,8 @@ function renderCompositionFacts(
       quiet: !column?.showWhenEmpty && isQuietFigure(value),
     };
   });
-  const said = (id: string, value: string) =>
-    totalLink(
-      data.fields.opens?.[id],
-      surface.fields?.find(({ fieldId }) => fieldId === fieldOf(id))?.kind ===
-        'dateFieldType'
-        ? quietDateOnly(h(value))
-        : h(value),
-    );
+  const said = (id: string, _value: string) =>
+    compositionCell(surface, data, id);
   return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), said(id, facts[index]!.value)) ?? said(id, facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
 }
 
@@ -4283,7 +4316,7 @@ function renderPresentedChild(
     values
       .map(
         (column) =>
-          `<span${ranked ? cardFact(column.columnId) : ''}><span class="composition-cell-label">${h(column.label)}</span> ${h(row.cells[column.columnId] ?? '—')}</span>`,
+          `<span${ranked ? cardFact(column.columnId) : ''}><span class="composition-cell-label">${h(column.label)}</span> ${rowCapture(row, column) ?? h(row.cells[column.columnId] ?? '—')}</span>`,
       )
       .join('');
   // LINE-HOST-1: a record's own line opens its page, where its clock, its
@@ -4354,10 +4387,12 @@ function renderPresentedChild(
               const after = (column: Column) =>
                 `${judged?.cell(column.field) ?? ''}${column === titleColumn ? (judged?.rowWord ?? '') : ''}`;
               const text = (column: Column) =>
+                rowCapture(row, column) ??
                 arranged?.clip(
                   column.field,
                   h(row.cells[column.columnId] ?? '—'),
-                ) ?? h(row.cells[column.columnId] ?? '—');
+                ) ??
+                h(row.cells[column.columnId] ?? '—');
               return `<tr data-compact-card="true"${judged?.row ?? ''} data-presented-row="true" data-record-id="${h(row.record.recordId)}" ${selected ? 'data-selected="true"' : ''}>${displayed.map((column) => `<td data-column-label="${h(column.label)}"${arranged?.marks(column.field) ?? ''} data-column-priority="${column.presentation?.priority ?? column.orderKey}" data-cell-role="${column.presentation?.role ?? (column === titleColumn && !definition.presentation?.compact ? 'title' : 'value')}"${column === titleColumn ? '' : cardFact(column.columnId)}>${column === primary ? `<strong>${text(column)}</strong>${after(column)}<div class="composition-cell-secondary">${cells(row, secondary, true)}</div>${detail.length ? `<details class="composition-cell-details" data-cell-role="detail"><summary>Supporting details</summary><div class="composition-cell-secondary">${cells(row, detail)}</div></details>` : ''}` : text(column) + after(column)}</td>${column === actionsAfter ? actionCell : ''}${column === primary ? progressCell(row) : ''}`).join('')}</tr>`;
             })
             .join('')}</tbody></table></div>`;
@@ -4561,13 +4596,7 @@ export function renderCompositionFields(
         const quiet =
           !(header?.facts.length && column.showWhenEmpty) &&
           isQuietFigure(value);
-        const text = totalLink(
-          data.fields.opens?.[column.columnId],
-          surface.fields?.find(({ fieldId }) => fieldId === column.field)
-            ?.kind === 'dateFieldType'
-            ? quietDateOnly(h(value))
-            : h(value),
-        );
+        const text = compositionCell(surface, data, column.columnId);
         return {
           orderKey: column.orderKey,
           quiet,
@@ -4770,7 +4799,7 @@ export function renderCompositionChildren(
                   );
                   const judged = arranged?.judge(row.record.values);
                   const text = (column: Column) =>
-                    `${arranged?.clip(column.field, h(row.cells[column.columnId] ?? '—')) ?? h(row.cells[column.columnId] ?? '—')}${judged?.cell(column.field) ?? ''}${column === primary ? (judged?.rowWord ?? '') : ''}`;
+                    `${rowCapture(row, column) ?? arranged?.clip(column.field, h(row.cells[column.columnId] ?? '—')) ?? h(row.cells[column.columnId] ?? '—')}${judged?.cell(column.field) ?? ''}${column === primary ? (judged?.rowWord ?? '') : ''}`;
                   return `<tr data-compact-card="true"${judged?.row ?? ''} data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"${rowOwn ? ' data-row-buttons' : ''}><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a>${rowOwn?.(row.record) ?? ''}${openLine ? ` ${lineLink(openLine(row.record))}` : ''}</td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}"${arranged?.marks(column.field) ?? ''} data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${text(column)}</td>`).join('')}</tr>`;
                 })
                 .join('')}</tbody></table></div>`

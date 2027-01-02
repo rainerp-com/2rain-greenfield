@@ -1270,3 +1270,25 @@ test('who approves that a part is taken off reads which button goes with it', ()
   assert.match(after({ action: 'removePart', member }), goes);
   assert.doesNotMatch(after({ action: 'rename', member, label: 'Tide' }), goes);
 });
+
+test('optional engine explanation stays behind a closed disclosure, refusal stays visible', () => {
+  const page = context([
+    {
+      source: TIDES,
+      columns: [{ columnId: HIGH, label: 'High water' }],
+      rows: [{ rowId: 'a', cells: { [HIGH]: { text: '4' } } }],
+      say: ['Action required: adjust the reading.'],
+      explain: ['Background calculation only.'],
+    },
+  ]);
+  const html = renderKnownPart(
+    { ...page, surface: { surfaceId: PAGE } as typeof page.surface },
+    'Water',
+    [{ ...tides([{ columnId: HIGH }]), show: 'sentence' }],
+    'part',
+  );
+  assert.match(
+    html,
+    /<p>Action required: adjust the reading\.<\/p><details class="part-explanation"><summary>How it works<\/summary><p>Background calculation only\.<\/p><\/details>/u,
+  );
+});

@@ -325,7 +325,7 @@ import { dateTimeZones } from './date-time-zones.js';
 import { addressEditor } from './address-context.js';
 import {
   dateTimeBindings,
-  compactRecordZoneText,
+  capturedTimeDisclosure,
   quietDateOnly,
   recordZoneText,
 } from './date-time-field.js';
@@ -7975,7 +7975,7 @@ function renderKnownEntry(
   const lookFor = answer.look
     ? `<form method="get" action="/" role="search" aria-label="${escapeHtml(answer.look.label)}">${answer.look.beside.map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join('')}<label>${escapeHtml(answer.look.label)} <input type="search" name="${escapeHtml(answer.look.name)}" value="${escapeHtml(answer.look.value)}" maxlength="120"></label> <button type="submit" class="secondary-action">Look</button></form>`
     : '';
-  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${answer.folded && body ? `<details><summary>${escapeHtml(answer.folded)}</summary>${body}</details>` : body}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? (answer.ways?.some(({ sends }) => sends) ? `<div>${ways.join(' ')}</div>` : `<p>${ways.join(' ')}</p>`) : ''}</div>`;
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${answer.folded && body ? `<details><summary>${escapeHtml(answer.folded)}</summary>${body}</details>` : body}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${answer.explain?.length ? `<details class="part-explanation"><summary>How it works</summary>${said(answer.explain)}</details>` : ''}${lookFor}${ways.length ? (answer.ways?.some(({ sends }) => sends) ? `<div>${ways.join(' ')}</div>` : `<p>${ways.join(' ')}</p>`) : ''}</div>`;
 }
 
 /** RECORD-PARTS-1: a part whose every entry has nothing to say is not there,
@@ -10382,9 +10382,10 @@ function recordFieldValue(
   const value = record.values[fieldId];
   if (value === null || value === undefined || typeof value === 'number')
     return renderValue(value);
-  const said = escapeHtml(
-    displayFieldValue(context.view, record, fieldId, value),
-  );
+  const governed = displayFieldValue(context.view, record, fieldId, value);
+  const captured = capturedTimeDisclosure(value, governed);
+  if (captured !== null) return captured;
+  const said = escapeHtml(governed);
   return presentedField(context.view, fieldId)?.kind === 'dateFieldType' ||
     isDateOnlyField(context.view, fieldId)
     ? quietDateOnly(said)
@@ -11060,17 +11061,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     column: (typeof columns)[number],
     record: SemanticRecordDto,
   ) => {
-    const said = declaredCellText(
-      column,
-      record,
-      input.present,
-      labelsWithheld,
-    );
-    return said !== null &&
-      !columnNameWithheld(column, labelsWithheld) &&
-      input.dateTimeFields?.has(column.field)
-      ? (compactRecordZoneText(record.values[column.field]) ?? said)
-      : said;
+    return declaredCellText(column, record, input.present, labelsWithheld);
   };
   const activeView = viewOf(list, state, state.viewId);
   const titleColumn =
@@ -11580,15 +11571,26 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           const note = input.engine?.note?.(record, column.field) ?? null;
           if (note !== null)
             return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}<br><span class="muted" data-figure-note>${escapeHtml(note)}</span>${pill}</td>`;
+          const captured =
+            text !== null &&
+            input.dateTimeFields?.has(column.field) &&
+            !(state.typing && typed.has(column.columnId) && !record.archived)
+              ? capturedTimeDisclosure(
+                  record.values[column.field],
+                  text,
+                  input.now,
+                )
+              : null;
           const shown =
-            text === null
+            captured ??
+            (text === null
               ? '<span class="muted">—</span>'
               : clipped(
                   column,
                   input.dateOnly?.has(column.field)
                     ? quietDateOnly(escapeHtml(text), input.now)
                     : escapeHtml(text),
-                );
+                ));
           const share = sizing.get(column.field)?.bar
             ? percentShare(record.values[column.field])
             : null;

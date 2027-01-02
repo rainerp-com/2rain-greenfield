@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { chromium, type Browser } from '@playwright/test';
+import { processTzdbVersion } from '../../packages/canonical-model/src/date-time-field.js';
+import {
+  capturedTimeDisclosure,
+  recordZoneText,
+} from '../../apps/web/src/date-time-field.js';
 import { SURFACE_CLIENT_SCRIPT } from '../../apps/web/src/surface-client.js';
 
 /** The actual shipped browser client, over a tiny loopback fragment server.
@@ -15,12 +20,21 @@ export async function appQualityClientProbe(): Promise<void> {
 <label for="location">Location</label><input id="location" role="combobox" data-reference-search name="search" data-selected-label="${selected}" value="${selected}">
 <button type="button" data-reference-submit value="lookup">Search</button>
 <div id="location-lookup" data-reference-lookup data-reference-seq="${String(seq)}" data-reference-shown="true"><div data-reference-popup><button type="button" id="north" role="option" value="pick">North depot</button></div></div></div>`;
-  const html = `<!doctype html><html><head><title>Picker probe</title></head><body>
+  const capture = {
+    schemaVersion: 'northstar.date-time-value/v1',
+    civil: '2026-07-04T09:15:00.000',
+    instant: '2026-07-04T13:15:00.000Z',
+    zone: 'America/Toronto',
+    offsetSeconds: -14400,
+    tzdbVersion: processTzdbVersion(),
+    zoneSource: { kind: 'perRecordIana' },
+  };
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Picker probe</title></head><body>
 <nav aria-label="Work queues" class="work-queues"><a href="#">Today</a><a href="#">Due</a><a href="#">Open</a></nav>
 <nav data-nav-memory data-principal="probe" aria-label="Release navigation"><ul class="navigation-tree"><li class="navigation-node--surface"><a href="#">Direct</a></li>
 ${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i === 3 ? ' data-current="true"' : ''}><summary><span class="nav-group-label">Group ${String(i)}</span></summary>${Array.from({ length: 3 }, (_, j) => `<a href="#">Entry ${String(i)}-${String(j)}</a>`).join('')}</details></li>`).join('')}
 </ul></nav><main><form id="draft-editor-form" action="/pick"><input type="hidden" name="draftSession" value="probe"><input type="hidden" name="draftVersion" value="1">${field()}</form><button id="away">Away</button>
-<form data-payment-suggest><label>Document<select name="balanceTarget"><option value="">Choose</option><option value="one" data-apply-amount="50.00">One</option><option value="two" data-apply-amount="11.02">Two</option></select></label><label>Amount<input name="balanceAmount"></label></form></main><script>${SURFACE_CLIENT_SCRIPT}</script></body></html>`;
+<form data-payment-suggest><label>Document<select name="balanceTarget"><option value="">Choose</option><option value="one" data-apply-amount="50.00">One</option><option value="two" data-apply-amount="11.02">Two</option></select></label><label>Amount<input name="balanceAmount"></label></form>${capturedTimeDisclosure(capture, recordZoneText(capture)!, new Date('2026-07-01T00:00:00Z'))}</main><script>${SURFACE_CLIENT_SCRIPT}</script></body></html>`;
   const received: { action: string | null; term: string | null }[] = [];
   let releaseFirst!: () => void;
   let sawFirst!: () => void;
@@ -71,6 +85,23 @@ ${Array.from({ length: 5 }, (_, i) => `<li><details class="navigation-group"${i 
     const address = server.address();
     assert.ok(address && typeof address !== 'string');
     await page.goto('http://127.0.0.1:' + String(address.port));
+    const captured = page.locator('.captured-time');
+    const exact = captured.locator('.captured-time__detail');
+    assert.equal(await exact.isVisible(), false);
+    assert.match(
+      await captured.locator('summary').innerText(),
+      /Jul 4, 09:15/u,
+    );
+    assert.doesNotMatch(
+      await captured.locator('summary').innerText(),
+      /America\/Toronto/u,
+    );
+    await captured.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await exact.isVisible(), true);
+    assert.match(await exact.innerText(), /UTC\u221204:00 America\/Toronto/u);
+    await captured.locator('summary').click();
+    assert.equal(await exact.isVisible(), false);
     const links = await page
       .locator('nav a')
       .evaluateAll(

@@ -71,3 +71,7 @@ Each refusal identifies the logical type, field and requested consumer or operan
 ## Amendment L1 · line-table rows (LINE-ROWS-1, 2026-11-28)
 
 The line-table target gap is closed for the point field. A line row of a tenant record type is itself a tenant record type, so the existing `{ kind: "tenantRecordType", recordTypeId }` target names it with no new variant. The zone source is the line's own company calendar, which is its header's (a line inherits its header's company ownership and its parent foreign key carries the company). The value is entered in the header's document editor as a civil time and shown in the header page's line table; those are the only two new admitted positions. Surface rung 62 (`LINE_DATE_TIME_FIELD_READER`). Intervals, first-party masters and document headers stay gaps.
+
+## Amendment P1 · owner presentation ruling (2027-01-02)
+
+The owner rejected showing the whole timezone and long explanatory sentences by default in interactive lists and records. Default timed cells show a short **captured civil** date and time, with a compact offset where the capture may be ambiguous or the calendar version is not current. Exact civil precision, captured IANA zone and offset remain accessible through an explicit keyboard- and pointer-operable disclosure. This changes only default interactive presentation, not the stored capture, interpretation, audit/export/print/notification content or the record's authority. Never substitute the viewer's timezone or re-resolve the capture. Do not place withheld information in a disclosure.

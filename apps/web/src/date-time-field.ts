@@ -3,8 +3,11 @@ import {
   SavedDateTimeSchema,
   formatRecordZone,
   offsetLabel,
+  processTzdbVersion,
+  resolveTypedEntry,
   type DateTimeBinding,
 } from '@north-star/canonical-model';
+import { escapeHtml } from './html.js';
 
 /**
  * ADR-0087 on the web: a logical dateTime field is entered as a civil date and
@@ -44,9 +47,9 @@ export function recordZoneText(value: unknown): string | null {
   return saved.success ? formatRecordZone(saved.data) : null;
 }
 
-/** Compact record-zone words for a dense list. Civil date, time precision,
- * captured IANA name and captured offset are still all visible. This is not
- * a viewer-zone conversion and is not used for exports. */
+/** Exact compact record-zone words for the on-demand disclosure. Civil date,
+ * time precision, captured IANA name and captured offset remain intact. This
+ * is not a viewer-zone conversion and is not used for exports. */
 export function compactRecordZoneText(value: unknown): string | null {
   const saved = SavedDateTimeSchema.safeParse(value);
   if (!saved.success) return null;
@@ -60,6 +63,55 @@ export function compactRecordZoneText(value: unknown): string | null {
     offsetLabel(offsetSeconds) +
     (seconds ? ':' + String(seconds).padStart(2, '0') : '');
   return `${civil.slice(0, 10)} ${time} ${offset} ${zone}`;
+}
+
+/** Owner ruling 2027-01-02: quietly show the recorded civil time, with
+ * exact captured details available on demand. Never derive the displayed time
+ * from the instant. The caller's governed text must match this capture before
+ * the raw value may be rendered (including inside the closed disclosure). */
+export function capturedTimeDisclosure(
+  value: unknown,
+  authorizedText: string,
+  now: Date = new Date(),
+): string | null {
+  const saved = SavedDateTimeSchema.safeParse(value);
+  if (!saved.success || recordZoneText(value) !== authorizedText) return null;
+  const { civil, offsetSeconds, zone, tzdbVersion } = saved.data;
+  const [year, month, day] = civil.slice(0, 10).split('-');
+  const time = civil
+    .slice(11)
+    .replace(/:00\.000$/u, '')
+    .replace(/\.000$/u, '');
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const calendarDate = `${months[Number(month) - 1]} ${Number(day)}${year === String(now.getUTCFullYear()) ? '' : `, ${year}`}`;
+  // A different tzdb or an unresolved/repeated civil time needs an explicit
+  // captured offset to distinguish otherwise identical default readings.
+  let showOffset = true;
+  if (tzdbVersion === processTzdbVersion()) {
+    try {
+      const entry = resolveTypedEntry(civil, zone);
+      showOffset =
+        entry.status !== 'resolved' || entry.offsetSeconds !== offsetSeconds;
+    } catch {
+      // An old or not-currently-known zone keeps the capture's offset.
+    }
+  }
+  const short = `${calendarDate}, ${time}${showOffset ? ` ${offsetLabel(offsetSeconds)}` : ''}`;
+  const exact = compactRecordZoneText(value)!;
+  return `<details class="captured-time"><summary>${escapeHtml(short)} <span aria-label="Recorded time details">ⓘ</span></summary><div class="captured-time__detail">${escapeHtml(exact)}</div></details>`;
 }
 
 /** Compact only a field the caller knows is date-only. Keep its full year

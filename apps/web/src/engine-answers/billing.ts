@@ -1,6 +1,8 @@
 import { OVER_BILLED_UNSEEN } from '../../../../packages/customization/src/rate-price-words.js';
 import { billedSoFar } from '../../../../packages/canonical-model/src/bill-share.js';
 import {
+  atEndNote,
+  calledOffWords,
   dueNote,
   type ChargesSoFar,
 } from '../../../../packages/canonical-model/src/billing-running-charge.js';
@@ -79,10 +81,28 @@ export function chargeAnswers(
       say: [
         ...(charge.overBilled ?? []),
         ...(charge.byHand ?? []),
+        `As of ${told.asOf(charge.asOf)} · Before tax`,
+        ...(charge.calledOff?.since
+          ? [calledOffWords(charge)]
+          : [
+              ...(atEndNote(charge) ? [atEndNote(charge)] : []),
+              ...(charge.nothingDueYet ? ['Not due yet.'] : []),
+              ...(charge.waits?.length ? ['Some charges are waiting.'] : []),
+              ...(!charge.nothingDueYet &&
+              !charge.atEnd &&
+              !charge.waits?.length &&
+              !/[1-9]/u.test(charge.unbilled) &&
+              /[1-9]/u.test(charge.billed)
+                ? ['Nothing more is due now.']
+                : []),
+            ]),
+      ],
+      explain: [
         ...(charge.reasons?.length
           ? ['How the part not yet billed is worked out:', ...charge.reasons]
           : []),
-        `As of ${told.asOf(charge.asOf)}. Before tax. Generate charges drafts the part not yet billed, one billing period at a time.${due ? ` ${due}` : ''}`,
+        'Generate charges drafts the part not yet billed, one billing period at a time.',
+        ...(due ? [due] : []),
       ],
       ways: told.credits,
     },

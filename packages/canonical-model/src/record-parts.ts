@@ -307,6 +307,8 @@ export interface RecordPartAnswer {
   readonly folded?: string;
   /** Said whatever columns are shown: what is left out, what is not told. */
   readonly say: readonly string[];
+  /** Optional non-actionable background; refusals and warnings stay in say. */
+  readonly explain?: readonly string[];
   readonly ways?: readonly PartWay[];
   /** There is more than is shown, and it can be looked for: a box that opens
    * this page again with `name` in its address, beside what stands there. */
