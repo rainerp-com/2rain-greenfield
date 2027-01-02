@@ -6,8 +6,8 @@
       "name": "cure-tells-a-lost-reason",
       "claim": "C1: a reason that is asked no more is told of the action.",
       "file": "packages/customization/src/config-cure-changes.ts",
-      "original": "      if (!shown)\n        drops.push(",
-      "replacement": "      if (!shown && act.shows.length < 0)\n        drops.push(",
+      "original": "const shown = now.shows.find(({ value }) => value === box.value);",
+      "replacement": "const shown =\n        now.shows.find(({ value }) => value === box.value) ?? box;",
       "test": {
         "files": ["test/unit/config-cure-rules.test.ts"]
       },
