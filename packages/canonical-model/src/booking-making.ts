@@ -28,6 +28,8 @@ const WHEN = 'booking.invalidCalendar';
 const MANY = 'booking.invalidQuantity';
 /** Given all the same, where the company chose that nobody is asked. */
 export const BOOKING_NOT_ASKED = 'booking.notAskedHere';
+/** The start is asked, and what was given is no one moment. */
+export const BOOKING_ONE_START = 'booking.oneStartHere';
 
 const named = { from: [], mayFail: false } as const;
 
@@ -185,6 +187,12 @@ const notAsked = (value: string) =>
     value,
     `Nobody is asked for ${nameOfValue(MAKE_BOOKING, value)} here.`,
   );
+const oneStart = () =>
+  new BehaviorRefusal(
+    BOOKING_ONE_START,
+    'start',
+    'The start has to be one day with its hour, or right away.',
+  );
 /** All that hours are said with. */
 const PARTS: readonly string[] = [
   ...['kind', 'start', 'end', 'length'],
@@ -232,12 +240,14 @@ export async function completeMaking(
   )
     throw notAsked('start');
   if (length && typed.endOffsetSeconds !== undefined) throw notAsked('end');
+  // So many hours run from an hour: a day alone would begin when business does.
+  if (length?.unit === 'hours' && typed.kind === 'date') throw oneStart();
   // “Now” beside an hour: one of the two is not meant, and nobody can say which.
   if (
     typed.kind === 'now' &&
     (typed.start !== undefined || typed.startOffsetSeconds !== undefined)
   )
-    throw notAsked('start');
+    throw makes.begins ? notAsked('start') : oneStart();
   const values = await completeAct(
     MAKE_BOOKING,
     chosenMaking(booking),

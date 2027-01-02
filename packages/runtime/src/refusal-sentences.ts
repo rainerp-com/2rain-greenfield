@@ -473,6 +473,11 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `Your company set what a booking of a ${w.role} is made with here, so that is filled in and not asked. Leave it out. Nothing was held.`,
       returnsToEntry: true,
     },
+    'booking.oneStartHere': {
+      sentence: (w) =>
+        `A booking of a ${w.role} needs one start here: a day with its hour, or right away, and not both. Nothing was held.`,
+      returnsToEntry: true,
+    },
     'booking.classFullyAssigned': {
       sentence: () => 'Nothing more is asked for by kind here.',
       returnsToEntry: false,
