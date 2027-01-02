@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import type { SurfaceList } from '@north-star/canonical-model';
+import { renderDeclaredList } from '../../apps/web/src/component-registry.js';
 import {
   declaredListArguments,
   declaredListParameters,
@@ -59,11 +60,15 @@ test('what cannot be a group, a column or a row is left out, not trusted', () =>
   assert.equal(state('group=nothing').group, undefined);
   assert.equal(state('column=nothing').shown, undefined);
   assert.equal(state('typing=drop%20table').typing, undefined);
-  // Every column chosen is no choice.
-  assert.equal(
+  // Explicitly showing every column remains a choice; reset is absence.
+  assert.deepEqual(
     state(columns.map((c) => `column=${enc(c.columnId)}`).join('&')).shown,
-    undefined,
+    columns.map((column) => column.columnId),
   );
+  assert.deepEqual(state(`column=${enc(title.columnId)}`).shown, [
+    title.columnId,
+  ]);
+  assert.equal(state('').shown, undefined);
 });
 
 test('the title always stays, and the address gives the same state back', () => {
@@ -94,5 +99,92 @@ test('an open row is not carried to another page of the list', () => {
       'typing',
     ),
     'on',
+  );
+});
+
+test('APP-QUALITY-1: authored wide and saved layouts keep every header; Display can select all, title-only and reset', () => {
+  const wideColumns = Array.from({ length: 10 }, (_, i) => ({
+    ...title,
+    columnId: `northstar.app:column.lantern_column_${i}`,
+    field: `northstar.app:field.lantern_field_${i}`,
+    label: `Lantern property ${i}`,
+    orderKey: (i + 1) * 10,
+    role: i === 0 ? ('title' as const) : ('value' as const),
+    sortable: false,
+  }));
+  const authored = [...wideColumns].reverse();
+  const viewColumns = authored.map(({ columnId }) => columnId);
+  const wide: SurfaceList = {
+    ...list,
+    columns: wideColumns,
+    defaultSort: [],
+    views: [
+      {
+        viewId: 'northstar.app:list_view.lantern_saved',
+        label: 'Our view',
+        orderKey: 1,
+        filters: [],
+        layout: { columns: viewColumns, sort: [] },
+      },
+    ],
+    filters: [],
+  };
+  const base = new URLSearchParams({ surface: 'lanterns' });
+  const render = (query = '') =>
+    renderDeclaredList({
+      base,
+      coverage: {
+        schemaVersion: 'v1',
+        totalCount: 1,
+        returnedCount: 1,
+        effectivePageSize: 25,
+        pageOffset: 0,
+      },
+      detailHref: () => null,
+      exportLimit: null,
+      list: wide,
+      now: new Date('2026-12-25T12:00:00Z'),
+      present: (_record: unknown, _field: unknown, value: unknown) =>
+        String(value ?? ''),
+      progressWithheld: null,
+      supplyWithheld: null,
+      recordLabel: 'Lantern',
+      records: [
+        {
+          recordId: 'lantern-record',
+          values: Object.fromEntries(
+            wideColumns.map(({ field }) => [field, 'Value']),
+          ),
+        },
+      ],
+      rowActionHref: () => null,
+      selectionCell: null,
+      state: readDeclaredListState(wide, new URL(`http://x/?${query}`)),
+    } as never);
+  const headers = (html: string) =>
+    [
+      ...html.matchAll(/<th scope="col"[^>]*>(Lantern property \d+)<\/th>/gu),
+    ].map((m) => m[1]);
+  const chosenAll = viewColumns.map((id) => `column=${enc(id)}`).join('&');
+  const expected = authored.map(({ label }) => label);
+  assert.deepEqual(headers(render()), expected);
+  assert.deepEqual(headers(render(chosenAll)), expected);
+  const titleOnly = render(`column=${enc(wideColumns[0]!.columnId)}`);
+  assert.deepEqual(headers(titleOnly), [wideColumns[0]!.label]);
+  assert.match(titleOnly, /<input type="hidden" name="column"/u);
+  const reset = /data-list-display-reset href="([^"]+)"/u.exec(titleOnly)?.[1];
+  assert.ok(reset);
+  assert.doesNotMatch(reset, /column=/u);
+  assert.deepEqual(
+    headers(
+      render(
+        new URL(reset.replaceAll('&amp;', '&'), 'http://x').search.slice(1),
+      ),
+    ),
+    expected,
+  );
+  assert.deepEqual(
+    headers(render('view=all')),
+    wideColumns.map(({ label }) => label),
   );
 });

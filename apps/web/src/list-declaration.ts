@@ -238,8 +238,9 @@ export function readDeclaredListState(
     filterValues: Object.freeze(filterValues),
     ...(holds.length ? { holds } : {}),
     ...(group ? { group } : {}),
-    ...(columns.some((column) => chosen.has(column.columnId)) &&
-    shown.length < columns.length
+    // An explicit all-columns choice is still a choice, as is title only.
+    // Reset (no valid column parameter) returns to the authored view.
+    ...(columns.some((column) => chosen.has(column.columnId))
       ? { shown: Object.freeze(shown) }
       : {}),
     ...(typing &&

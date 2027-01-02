@@ -1971,9 +1971,6 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${renderDeclaredList(
         {
           base: drawnListBase(context),
-          ...(context.surface.priceProposalFieldIds && {
-            keptByEngine: context.surface.priceProposalFieldIds,
-          }),
           ...(context.data?.status === 'READY' && context.data.places
             ? { places: context.data.places }
             : {}),
@@ -10561,8 +10558,6 @@ function listTotalHref(
 }
 
 export interface DeclaredListRenderInput {
-  /** Fields an engine keeps on the record for itself. */
-  readonly keptByEngine?: readonly string[];
   /** CODE-SCREEN-1: the view drawn, or the way back to its drawing. */
   readonly drawing?: { readonly html: string } | { readonly note: string };
   readonly base: URLSearchParams;
@@ -11023,7 +11018,7 @@ function listDisplayControl(
     .map((column) => {
       // The title always shows, so it is said and not drawn as a dead tick.
       if (column.role === 'title')
-        return `<p class="list-display__always">${escapeHtml(column.label)} <span>always shows</span></p>`;
+        return `<input type="hidden" name="column" value="${escapeHtml(column.columnId)}"><p class="list-display__always">${escapeHtml(column.label)} <span>always shows</span></p>`;
       return `<label><input type="checkbox" name="column" value="${escapeHtml(column.columnId)}" aria-label="${escapeHtml(`Show ${column.label}`)}"${shown.includes(column) ? ' checked' : ''}> ${escapeHtml(column.label)}</label>`;
     })
     .join(
@@ -11033,42 +11028,6 @@ function listDisplayControl(
 
 /** How many columns a list shows until a person asks for more (APP-QUALITY-1). */
 const COLUMNS_AT_FIRST = APP_QUALITY_LIMITS.columns;
-
-/**
- * The columns of a wide list that show at first: its name, its stage, what it
- * is counted by and the others in their order, until there are seven. Every
- * other one is a tick away under "Display", and a file still holds them all. A
- * list that counts (what is open, short or on its way) shows every figure.
- */
-function mainColumns(
-  all: readonly DeclaredListColumn[],
-  counts: boolean,
-  /** What an engine keeps on the record for itself: nobody reads it in a row. */
-  kept: readonly string[] = [],
-): readonly DeclaredListColumn[] {
-  const offered = kept.length
-    ? all.filter(
-        ({ field, role }) => role === 'title' || !kept.includes(String(field)),
-      )
-    : all;
-  if (counts || offered.length <= COLUMNS_AT_FIRST) return offered;
-  const weight = (column: DeclaredListColumn) =>
-    column.role === 'title'
-      ? 0
-      : column.role === 'status'
-        ? 1
-        : column.format === 'money' || column.total
-          ? 2
-          : 3;
-  const main = new Set(
-    [...offered]
-      .map((column, index) => ({ column, index }))
-      .sort((a, b) => weight(a.column) - weight(b.column) || a.index - b.index)
-      .slice(0, COLUMNS_AT_FIRST)
-      .map(({ column }) => column),
-  );
-  return offered.filter((column) => main.has(column));
-}
 
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
@@ -11082,11 +11041,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // SCREENS-UPGRADE-1: the columns this person chose, and what groups the rows.
   const columns = state.shown
     ? offered.filter((column) => state.shown!.includes(column.columnId))
-    : mainColumns(
-        offered,
-        input.engine !== undefined || numericListFields(list).size > 0,
-        input.keptByEngine,
-      );
+    : offered; // Stored layout is the company's decision, never a renderer guess.
   const groupColumn = offered.find(
     (column) => column.columnId === state.group && column.sortable,
   );

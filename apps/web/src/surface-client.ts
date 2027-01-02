@@ -2790,8 +2790,9 @@ const smallerPhoto = async (file, large, drawings) => {
   form.addEventListener('submit', () => {
     const chosen = new URLSearchParams();
     if (form.elements.group?.value) chosen.append('group', form.elements.group.value);
-    const columns = [...form.querySelectorAll('input[name=column]')];
-    if (columns.some((box) => !box.checked)) for (const box of columns) if (box.checked && !box.disabled) chosen.append('column', box.value);
+    // Title is a hidden successful control, and explicit all/title-only
+    // are both choices. Only Reset removes the saved column choice.
+    for (const value of new FormData(form).getAll('column')) chosen.append('column', String(value));
     try { if (chosen.size) localStorage.setItem(key, chosen.toString()); else localStorage.removeItem(key); } catch {}
   });
   display.querySelector('[data-list-display-reset]')?.addEventListener('click', () => { try { localStorage.removeItem(key); } catch {} });
