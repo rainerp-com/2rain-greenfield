@@ -140,15 +140,19 @@ export function setUpChecker(options: SetUpCheckerOptions): SetUpChecker {
 
 /** One design in a fresh thread. PEOPLE-1 sends anonymous seats with it,
  * without ever passing a staff result through the cache of designs. */
-export const inThread = (
+export function inThread(
   design: Uint8Array | PeopleJob,
   longestMs: number,
-): Promise<unknown> => threadOf('setup-check-worker', design, longestMs);
+): Promise<unknown> {
+  return threadOf('setup-check-worker', design, longestMs);
+}
 /** CURE-1: fixes for a fault, or the drafts of some, in a thread of their own. */
-export const curesInThread = (
+export function curesInThread(
   job: CureJob | DraftedJob,
   longestMs: number,
-): Promise<unknown> => threadOf('setup-cure-worker', job, longestMs);
+): Promise<unknown> {
+  return threadOf('setup-cure-worker', job, longestMs);
+}
 async function threadOf(
   worker: string,
   design: unknown,
